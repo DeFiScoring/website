@@ -88,6 +88,10 @@ research_entry: false
 # Rollback: set both false.
 pro_reports: false
 
+# Client reports (#779, #781). Shows the link on the Reports page. The Worker's
+# own switch is client_books in PRO_REPORT_FLAGS; the page says so while it is off.
+client_books: false
+
 # Responsive product shell (#809): phone bottom bar with Overview, Positions,
 # Alerts, Reports (needs pro_reports) and More. Off: layout unchanged.
 pro_shell: false
@@ -101,6 +105,12 @@ portfolios_page: false
 # Runs also need the Worker's PORTFOLIO_RISK_API_ENABLED. Off until the owner
 # releases both. Rollback: set false.
 stress_lab: false
+
+# Research assistant (#806). Builds /dashboard/research-assistant/, links it in
+# the sidebar and points to it from the Risk Profiler and the AI Risk Advisor.
+# Answers also need the Worker's PORTFOLIO_RISK_API_ENABLED. No AI service is
+# used. Off until the owner releases both. Rollback: set false.
+research_assistant: false
 
 # Build settings. /feed.xml (formerly the jekyll-feed plugin) is written by
 # scripts/build-site.mjs.
@@ -140,6 +150,7 @@ exclude:
   - worker
   - workers
   - migrations
+  - release  # release/d1-evidence.json (#550): the deploy gate reads it, never published
   - scripts
   - test
   - validation

@@ -328,6 +328,11 @@ const ALLOWED_WRITERS = new Map([
   // shared_observations, shared_observation_jobs/_subscriptions/_projections
   // (#848 shared public read jobs and per-book projections, migration 0059)
   [path.join("worker", "lib", "shared-observation-store-d1.js"), WRITE_RE],
+  // protocol_control_observations: reviewed control readings of one deployment
+  // (#506, migration 0051). Not market or chain observations, so not applyBatch's.
+  [path.join("worker", "lib", "deployment-evidence-d1.js"), WRITE_RE],
+  // insert helper of the two evidence stores (#506, #507); it accepts only their tables
+  [path.join("worker", "lib", "evidence-rows.js"), DYNAMIC_WRITE_RE],
   // price_, supply_, fx_, tvl_observations through insert(db, table, row) (#160)
   [path.join("worker", "lib", "observations.js"), DYNAMIC_WRITE_RE],
   // registry tables through an interpolated UPDATE (no observations table)

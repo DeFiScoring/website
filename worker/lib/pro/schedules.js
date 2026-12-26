@@ -12,60 +12,9 @@
 //   status(db, schedule_id)           last successful cutoff and missed periods, no "continuous" claim
 // ----------------------------------------------------------------------------
 
-export const CADENCES = Object.freeze(["weekly", "monthly", "quarterly"]);
-export const PERIOD_KEY = /^\d{4}-(?:W\d{2}|Q[1-4]|\d{2})$/;
+import { CADENCES, PERIOD_KEY, localMidnight, periodOf } from "../../../assets/js/pro/periods.js";
 
-function localParts(ms, tz) {
-  const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-  const p = Object.fromEntries(f.formatToParts(new Date(ms)).filter((x) => x.type !== "literal").map((x) => [x.type, Number(x.value)]));
-  return p;
-}
-function offsetMs(ms, tz) {
-  const p = localParts(ms, tz);
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
-}
-/** UTC instant of local midnight on y-m-d in tz (exact across DST changes). */
-export function localMidnight(y, m, d, tz) {
-  const guess = Date.UTC(y, m - 1, d);
-  let t = guess - offsetMs(guess, tz);
-  t = guess - offsetMs(t, tz);
-  return t;
-}
-
-function isoWeek(y, m, d) {
-  const t = new Date(Date.UTC(y, m - 1, d));
-  const day = (t.getUTCDay() + 6) % 7;
-  t.setUTCDate(t.getUTCDate() - day + 3);
-  const wy = t.getUTCFullYear();
-  const first = new Date(Date.UTC(wy, 0, 4));
-  const wk = 1 + Math.round(((t - first) / 864e5 - 3 + ((first.getUTCDay() + 6) % 7)) / 7);
-  return { wy, wk };
-}
-
-/** The most recently closed period at `now`; its cutoff is the local start of the current period. */
-export function periodOf(now, cadence, tz) {
-  const ms = typeof now === "string" ? Date.parse(now) : now;
-  const p = localParts(ms, tz);
-  let cur, prevKey;
-  if (cadence === "monthly") {
-    cur = [p.year, p.month, 1];
-    const py = p.month === 1 ? p.year - 1 : p.year, pm = p.month === 1 ? 12 : p.month - 1;
-    prevKey = `${py}-${String(pm).padStart(2, "0")}`;
-  } else if (cadence === "quarterly") {
-    const q = Math.floor((p.month - 1) / 3);
-    cur = [p.year, q * 3 + 1, 1];
-    prevKey = q === 0 ? `${p.year - 1}-Q4` : `${p.year}-Q${q}`;
-  } else if (cadence === "weekly") {
-    const dow = (new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay() + 6) % 7; // Monday = 0
-    const mon = new Date(Date.UTC(p.year, p.month - 1, p.day - dow));
-    cur = [mon.getUTCFullYear(), mon.getUTCMonth() + 1, mon.getUTCDate()];
-    const prev = new Date(Date.UTC(cur[0], cur[1] - 1, cur[2] - 7));
-    const { wy, wk } = isoWeek(prev.getUTCFullYear(), prev.getUTCMonth() + 1, prev.getUTCDate());
-    prevKey = `${wy}-W${String(wk).padStart(2, "0")}`;
-  } else throw new RangeError(`unknown cadence ${cadence}`);
-  const cutoff = new Date(localMidnight(cur[0], cur[1], cur[2], tz)).toISOString();
-  return { key: prevKey, cutoff };
-}
+export { CADENCES, PERIOD_KEY, localMidnight, periodOf };
 
 export async function createSchedule(db, { schedule_id, book_id, owner_user_id, cadence, tz, template_id, now }) {
   if (!CADENCES.includes(cadence)) return { ok: false, reason: "invalid_cadence" };
@@ -87,7 +36,10 @@ export async function tick(db, { now, permitted, createDraft, limit = 50, after 
   if (rows.length === limit) out.next = rows.at(-1).schedule_id;
   for (const s of rows) {
     const per = periodOf(now, s.cadence, s.tz);
-    const perm = await permitted(s);
+    let perm;
+    try { perm = await permitted(s); }
+    // A permission that cannot be read pauses nothing: the schedule stays active and the next run asks again.
+    catch { out.failed++; continue; }
     if (!perm.ok) {
       // A revoked permission or a downgrade pauses the next job; history is untouched.
       await db.prepare(`UPDATE pro_schedules SET state = 'paused', paused_reason = ?, updated_at = ? WHERE schedule_id = ? AND state = 'active'`).bind(perm.reason, now, s.schedule_id).run();

@@ -25,6 +25,8 @@ import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { formatAlertWebhook } from "../worker/lib/alerts.js";
+import { band as protocolBand } from "../worker/lib/protocol-score.js";
+import { bandForScore } from "../worker/lib/score.js";
 import { SCORE_MIN, SCORE_MAX, BAND_META } from "../worker/lib/bands.js";
 import { installStubs, EMPTY_WALLET, unexpected } from "./fixtures/legacy-api-stubs.mjs";
 
@@ -80,6 +82,14 @@ const env = { HEALTH_DB: new D1(path.join(root, "migrations")), DEFI_CACHE: new 
 await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
   .bind(STORED, 742, JSON.stringify({ coverage: 0.8, model: "2026.11" }), Date.UTC(2026, 7, 20)).run();
 
+// One stored row on each side of every band floor, and both ends of the scale (#180).
+const BOUNDARY = { 300: "poor", 579: "poor", 580: "fair", 659: "fair", 660: "good", 719: "good", 720: "excellent", 850: "excellent" };
+const boundaryWallet = (score) => "0x" + String(score).padStart(40, "0");
+for (const score of Object.keys(BOUNDARY)) {
+  await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
+    .bind(boundaryWallet(score), Number(score), JSON.stringify({ coverage: 0.8, model: "2026.11" }), Date.UTC(2026, 7, 20)).run();
+}
+
 const CASES = [
   { id: "wallet_scored", method: "GET", target: `/api/wallet-score?address=${WALLET}` },
   { id: "wallet_scored_alias", method: "GET", target: `/api/wallet-score?wallet=${WALLET}` },
@@ -92,6 +102,12 @@ const CASES = [
   { id: "badge_stored", method: "GET", target: `/badge/${STORED}.svg`, bytes: true },
   { id: "badge_unknown", method: "GET", target: "/badge/0x00000000000000000000000000000000000000d4.svg", bytes: true },
   { id: "health_score_post", method: "POST", target: "/api/health-score", json: { wallet: WALLET } },
+  { id: "protocol_upstream_down", method: "GET", target: "/api/score/upstream-down" },
+  { id: "protocol_withheld", method: "GET", target: "/api/score/name-only" },
+  { id: "health_history_invalid", method: "GET", target: "/api/health-score/0x1234/history" },
+  { id: "health_score_post_invalid", method: "POST", target: "/api/health-score", json: { wallet: "0x1234" } },
+  { id: "health_score_post_empty", method: "POST", target: "/api/health-score", json: {} },
+  ...Object.keys(BOUNDARY).map((score) => ({ id: `badge_at_${score}`, method: "GET", target: `/badge/${boundaryWallet(score)}.svg`, bytes: true })),
   { id: "card_stored", method: "GET", target: `/card/${STORED}.svg`, bytes: true },
 ];
 const observed = {};
@@ -154,6 +170,14 @@ check("the wallet scale bounds are still 300 and 850", SCORE_MIN === 300 && SCOR
 check("the wallet band keys are still excellent/good/fair/poor (+unscored)", [...WALLET_BANDS].sort().join() === "excellent,fair,good,poor,unscored", [...WALLET_BANDS]);
 const p = observed.protocol_scored.body;
 check("protocol score is 0–100 with a green/yellow/red band", Number.isFinite(p.score) && p.score >= 0 && p.score <= 100 && ["green", "yellow", "red"].includes(p.band), { score: p.score, band: p.band });
+{
+  // The published cut-offs and keys (methodology.md §3.5), written out here: a renamed key or a moved floor is a contract change.
+  const want = (s) => (s >= 80 ? "green" : s >= 50 ? "yellow" : "red");
+  const wrong = Array.from({ length: 101 }, (_, s) => s).filter((s) => protocolBand(s) !== want(s));
+  check("every protocol score from 0 to 100 keeps its published band", wrong.length === 0, wrong.slice(0, 5).map((s) => [s, protocolBand(s)]));
+  const wallet = Object.entries(BOUNDARY).filter(([s, key]) => bandForScore(Number(s)) !== key);
+  check("a wallet score on either side of every band floor keeps its published band", wallet.length === 0, wallet);
+}
 check("webhook score_change keeps wallet-point units", observed.webhook_score_change.body.snapshot.score === 702 && observed.webhook_score_change.body.snapshot.delta === 52);
 
 // ── no asset severity on an unversioned path ───────────────────────────────

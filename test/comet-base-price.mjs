@@ -34,7 +34,7 @@ const addrWord = (a) => "0".repeat(24) + a.slice(2);
 
 // One fixture market. `principal` is userBasic's signed principal; `base` is
 // the base feed's answer (null = the feed read fails, 0 = the feed answers 0).
-function stub({ principal, amount, base, feedFails = false }) {
+function stub({ principal, amount, base, feedFails = false, only = {} }) {
   const seen = [];
   globalThis.fetch = async (input) => {
     const u = new URL(String(input?.url || input));
@@ -45,6 +45,8 @@ function stub({ principal, amount, base, feedFails = false }) {
     const sel = d.slice(0, 10);
     seen.push(sel);
     if (to !== MARKET) return R("0x" + w(0));
+    const planted = only[sel]?.(d);                                                        // one answer replaced
+    if (planted !== undefined) return planted === null ? new Response("bad gateway", { status: 502 }) : R(planted);
     switch (sel) {
       case "0xdc4abafd": return R("0x" + w(principal) + w(0).repeat(4));                 // userBasic
       case "0x70a08231": return R("0x" + w(principal > 0n ? amount : 0n));                // balanceOf
@@ -154,6 +156,36 @@ for (const [label, opts] of [["feed address unreadable", { feedFails: true, base
   const [p] = await getCompoundV3Positions(chain, e, WALLET);
   check("second scan reuses the cached feed address", !seen.includes("0xe7dad6bd"), seen);
   check("second scan reads a fresh price", p.basePriceUsd === 0.5, p.basePriceUsd);
+}
+
+// 8. A read that did not answer is a failed input, never a zero balance or a lower health factor (#124).
+{
+  const run = async (only, e = env()) => {
+    stub({ principal: -USDC(1000), amount: USDC(1000), base: 1, only });
+    const [p] = await getCompoundV3Positions(chain, e, WALLET);
+    return { p, failed: failedInputs({ defiByChain: [{ chain: "ethereum", protocols: [p] }] }).map((f) => f.source).join(), pillar: pillarLoanReliability([{ protocols: [p] }]) };
+  };
+  const ok = await run({});
+  check("every read answered: health factor 2 × 3000 × 0.85 / 1000 = 5.1, no failed input", ok.p.healthFactor === 5.1 && ok.failed === "", ok);
+  const gone = await run({ "0x374c49b4": () => null });
+  check("an unread borrow balance is a failed input", gone.p.readFailed === true && gone.failed === "compound-v3:read", gone);
+  stub({ principal: USDC(1000), amount: USDC(1000), base: 1, only: { "0x70a08231": () => null } });
+  const [unseen] = await getCompoundV3Positions(chain, env(), WALLET);
+  check("an unread supply balance is marked too", unseen.hasPosition === false && unseen.readFailed === true, unseen);
+  // Two collateral assets: the wallet holds 2 WETH of each. Losing one would halve the health factor.
+  const SECOND = "0x" + "77".repeat(20);
+  const two = { "0xa46fe83b": () => "0x" + w(2), "0xc8c7fe6b": (d) => "0x" + w(0) + addrWord(BigInt("0x" + d.slice(10, 74)) ? SECOND : CWETH) + addrWord(CFEED) + w(10n ** 18n) + w(8n * 10n ** 17n) + w(85n * 10n ** 16n) + w(0) };
+  check("two assets read: 10.2", (await run(two)).p.healthFactor === 10.2);
+  for (const [what, only] of [["balance", { "0x2b92a07d": (d) => (d.toLowerCase().includes("77".repeat(20)) ? null : undefined) }], ["price", { "0x41976e09": (d) => (d.includes(CFEED.slice(2)) ? null : undefined) }], ["price of zero", { "0x41976e09": (d) => (d.includes(CFEED.slice(2)) ? "0x" + w(0) : undefined) }]]) {
+    const x = await run({ ...two, ...only });
+    check(`collateral with an unread ${what}: no health factor, a failed input, a neutral pillar`, x.p.healthFactor === null && x.p.collateralUsd === null && x.failed === "compound-v3:collateral" && x.pillar.value === 50, x);
+  }
+  const liq = await run({ ...two, "0x2b92a07d": () => null, "0x042e02cf": () => "0x" + w(1) });
+  check("the protocol's own 'liquidatable' still counts when collateral is unread, and the read is still named", liq.p.healthFactor === 0.99 && liq.pillar.value === 0 && liq.failed === "compound-v3:collateral", liq);
+  const e = env();
+  const half = await run({ ...two, "0xc8c7fe6b": (d) => (BigInt("0x" + d.slice(10, 74)) ? null : two["0xc8c7fe6b"](d)) }, e);
+  const next = await run(two, e);
+  check("an asset list read in part is not used and not cached: the next scan is whole", half.p.healthFactor === null && half.failed === "compound-v3:collateral" && next.p.healthFactor === 10.2, [half.p, next.p]);
 }
 
 const passed = results.filter((r) => r.ok).length;

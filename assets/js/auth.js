@@ -148,9 +148,18 @@
 
   /* ---------- core flows ---------- */
 
+  /* Who is signed in, for the other tabs: a browser tells them when this
+     changes. Only the account id, and none after signing out. An ended session
+     leaves it, so that the same person signing in again disturbs nothing. */
+  var WHO = "defi_session_user";
+  function tellTabs(id) {
+    try { if (id) localStorage.setItem(WHO, id); else localStorage.removeItem(WHO); } catch (e) { /* no storage: Back still asks */ }
+  }
+
   async function fetchMe() {
     var r = await api("/api/auth/me");
     if (r && r.success) {
+      if (r.user) tellTabs(r.user.id);
       state.user = r.user;
       state.subscription = r.subscription;
       state.error = null;
@@ -234,6 +243,7 @@
   async function signOut(all) {
     var result = await api("/api/auth/" + (all === "all" ? "sessions/revoke-all" : "logout"), { method: "POST" });
     if (!result.success) throw new Error("sign_out_failed");
+    tellTabs(null);
     state.user = null;
     state.subscription = null;
     state.wallets = [];
@@ -242,13 +252,33 @@
     return snapshot();
   }
 
+  /* What went wrong and what to do next, for the pages that show the error as
+     it is. `code` keeps the machine reason. Another account owning the wallet
+     says nothing about that account. */
+  var WALLET_PROBLEMS = {
+    wallet_owned_by_another_user: "this wallet already belongs to another account. Sign in with that wallet to use that account, or unlink it there first. Accounts are not merged. If you do not know that account, contact support.",
+    wallet_limit_reached: "your plan has no room for another wallet. Unlink one or change plan.",
+    recent_signin_required: "for your safety, sign out and sign in again, then retry.",
+    cannot_unlink_primary_wallet: "this is your main wallet, so it cannot be unlinked.",
+    last_signin_method: "this is your only way to sign in. Add another one first, under Account.",
+    user_rejected_signature: "no signature was given, so nothing changed.",
+    nonce_lookup_failed: "we could not check the signature right now. Nothing changed. Try again in a minute.",
+  };
+  function walletProblem(code, detail) {
+    var known = Object.prototype.hasOwnProperty.call(WALLET_PROBLEMS, code);
+    var err = new Error(known ? WALLET_PROBLEMS[code] : "something went wrong and nothing changed. Try again.");
+    err.code = code || "unknown";
+    err.detail = detail || null;
+    return err;
+  }
+
   async function linkWallet(address, signFn, label) {
     if (!state.user) throw new Error("not_signed_in");
     if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("invalid_address");
     if (typeof signFn !== "function") throw new Error("missing_sign_fn");
 
     var nonceResp = await api("/api/auth/nonce?intent=link&address=" + encodeURIComponent(address));
-    if (!nonceResp.success) throw new Error("nonce_failed:" + nonceResp.error);
+    if (!nonceResp.success) throw walletProblem(nonceResp.error, nonceResp);
 
     var addrInMessage = nonceResp.address_checksum || address;
 
@@ -258,17 +288,13 @@
     });
 
     var signature = await signFn(message, address);
-    if (!signature) throw new Error("user_rejected_signature");
+    if (!signature) throw walletProblem("user_rejected_signature");
 
     var r = await api("/api/wallets/link", {
       method: "POST",
       body: JSON.stringify({ message: message, signature: signature, label: label || null }),
     });
-    if (!r.success) {
-      var err = new Error("link_failed:" + r.error);
-      err.detail = r;
-      throw err;
-    }
+    if (!r.success) throw walletProblem(r.error, r);
     await fetchWallets();
     notify();
     return r;
@@ -277,7 +303,7 @@
   async function unlinkWallet(address) {
     if (!state.user) throw new Error("not_signed_in");
     var r = await api("/api/wallets/" + encodeURIComponent(address), { method: "DELETE" });
-    if (!r.success) throw new Error("unlink_failed:" + r.error);
+    if (!r.success) throw walletProblem(r.error, r);
     await fetchWallets();
     notify();
     return r;
@@ -314,6 +340,11 @@
   global.addEventListener("pageshow", function (e) { if (e.persisted) recheck(true); });
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") recheck(false); });
   global.addEventListener("focus", function () { recheck(false); });
+  // Another tab signed out, or signed in as someone else. This tab would still
+  // show the earlier person's data, and save into the new person's account.
+  global.addEventListener("storage", function (e) {
+    if (e.key === WHO && state.user && e.newValue !== state.user.id) recheck(true);
+  });
 
   function subscribe(cb) {
     if (typeof cb !== "function") return function () {};

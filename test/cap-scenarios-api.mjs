@@ -24,6 +24,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
 import { makeValidator } from "./lib/schema-lite.mjs";
+import { licenceForTest } from "./lib/test-licences.mjs";
+
+licenceForTest(["src:venue", "src:agg", "src:chain", "market-a", "market-b", "chain", "issuer-a"]);
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NEED = {
@@ -47,7 +50,7 @@ if (missing.length) {
 
 const imp = (f) => import(pathToFileURL(path.join(root, f)).href);
 const { D1 } = await import("./d1.mjs");
-const { nftRow, nftEvidence } = await imp("worker/lib/cohort-transforms.js");
+const { nftRow, nftEvidence, rwaRow, navEvidence } = await imp("worker/lib/cohort-transforms.js");
 const validate = makeValidator(JSON.parse(fs.readFileSync(path.join(root, "docs/data-contracts/schemas/read-api-v1.schema.json"), "utf8")));
 const { applyEvent, mintRegistryId } = await imp("worker/lib/registry-lifecycle.js");
 const { addRelationship } = await imp("worker/lib/registry.js");
@@ -256,7 +259,7 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
   const spam = await mintRegistryId(db, "collection");
   // A collection priced by its floor, published in the 'nft' cohort the router accepts.
   const flAt = T1 - 10 * DAY;
-  const m = { ...S(col, "nft_collection"), decision: "eligible", price: { amount: "3", currency: "USD", observed_at: iso(flAt) }, supply: { base: "5000", decimals: 0, observed_at: iso(T1 - H) }, inputs: null };
+  const m = { ...S(col, "nft_collection"), decision: "eligible", price: { amount: "3", currency: "USD", observed_at: iso(flAt) }, supply: { base: "5000", decimals: 0, observed_at: iso(T1 - H) }, inputs: { nft: { floor_source_id: "market-a", eligible_supply_source_id: "chain" } } };
   const fresh = { ...m, price: { ...m.price, observed_at: iso(T1 - H) } };
   await publish(db, "nft", T1, [m, { ...S(spam, "nft_collection"), decision: "excluded", reason: "excluded-spam", inputs: null }], { maxAge: 3 * DAY });
   const r = await api(db, "/api/v1/rankings/nft?include=all");
@@ -306,7 +309,7 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
     zero.executed_sales.status === "observed-zero" && zero.executed_sales.count === "0" && zero.bid_depth.status === "observed-zero" && zero.bid_depth.absorbable_floor_sales === "0", zero);
   const old = nftEvidence(nftRow(seen, obs({ count: "4" }, {}).map((o) => (["sales", "bids"].includes(o.kind) ? { ...o, observed_at: T2 - 9 * DAY } : o)), { asOf: T2, floorBudgetMs: 3 * DAY }));
   check("integrated", "evidence (#172): an old part is stale with its date and no figure", PARTS.every((f) => old[f].status === "stale" && old[f].observed_at && !("count" in old[f]) && !("levels" in old[f])), old);
-  for (const [k, x] of Object.entries({ rankingRow: [nr, e3, read, { ...e3, ...zero }, { ...e3, ...old }], capitalizationDetail: [d3] })) {
+  for (const [k, x] of Object.entries({ rankingRow: [nr, e3, read, ...[zero, old].map((x) => ({ ...e3, executed_sales: x.executed_sales, bid_depth: x.bid_depth }))], capitalizationDetail: [d3] })) {
     const errs = x.flatMap((v) => validate(k, v));
     check("integrated", `schema (#172): every form of the two parts is valid in ${k}`, errs.length === 0, errs);
   }
@@ -330,6 +333,44 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
   const ex = await api(db, "/api/v1/excluded", handleV1Directory);
   gap("#172/#168(5): the spam collection appears in /api/v1/excluded with its reason", ex?.status === 200 && ex.text.includes(spam),
     "worker/lib/inclusion.js recordDecision (#153) / worker/handlers/v1/assets.js excluded() (#157) for nft_collection subjects", { recordDecision: recErr || "ok", data: ex?.body?.data });
+}
+
+// ---- #171: real-world assets, two cohorts at issuer NAV -----------------------------------
+console.log("\n── #171 real-world asset cohorts");
+{
+  const db = new D1(MIG);
+  const fund = await mintRegistryId(db, "asset"), credit = await mintRegistryId(db, "asset"), bare = await mintRegistryId(db, "asset");
+  const review = { steward_role: "rwa-steward", document_ref: "fixture://doc/statement", review_date: T1 - 30 * DAY };
+  const rowFor = (id, type, supply, amount, curated) => rwaRow({ id, tokenizationType: type, typeEvidence: review }, [
+    { subject_id: id, kind: "supply", observed_at: T1 - H, source: "chain", evidence: "fixture://supply", supply: { base: supply, decimals: 0 }, ...(curated ? { curated } : {}) },
+    { subject_id: id, kind: "nav", observed_at: T1 - H, source: "issuer-a", evidence: "fixture://nav", navPerToken: { amount, currency: "USD" }, valuation_date: T1 - DAY, series: "daily" },
+  ], { asOf: T1, navBudgetMs: 3 * DAY });
+  const mem = (id, supply, amount, row) => ({ ...S(id), decision: "eligible", price: { amount, currency: "USD", observed_at: iso(T1 - DAY) }, supply: { base: supply, decimals: 0, observed_at: iso(T1 - H) }, inputs: row ? { rwa: navEvidence(row) } : null });
+  const fr = rowFor(fund, "distributed", "1000", "100"), cr = rowFor(credit, "represented", "50", "2000", review);
+  await publish(db, "rwa-distributed", T1, [mem(fund, "1000", "100", fr), mem(bare, "10", "1", null)], { maxAge: 3 * DAY });
+  await publish(db, "rwa-represented", T1, [mem(credit, "50", "2000", cr)], { maxAge: 3 * DAY });
+  const d = await api(db, "/api/v1/rankings/rwa-distributed"), p = await api(db, "/api/v1/rankings/rwa-represented");
+  const f = rowOf(d.body, fund), c = rowOf(p.body, credit), b = rowOf(d.body, bare);
+  check("integrated", "API (#171): two cohorts, each ranked at supply × issuer NAV and labelled so",
+    f?.rwa_nav_value?.value === fr.value.value && c?.rwa_nav_value?.value === cr.value.value && [f, c].every((x) => x.rank === 1 && x.rwa_nav_value.measure === "supply-at-nav" && /not market cap/.test(x.rwa_nav_value.label)), { f, c });
+  check("integrated", "API (#171): an asset is listed only in the cohort of its type", !rowOf(p.body, fund) && !rowOf(d.body, credit));
+  check("integrated", "API (#171): never under a capitalization key, on the ranking, detail or history",
+    ![d.text, p.text, ...(await Promise.all(["", "/history"].map((x) => api(db, `/api/v1/assets/${fund}/capitalization${x}?cohort=rwa-distributed`)))).map((r) => { if (r.status !== 200) throw new Error("status " + r.status); return r.text; })].some((t) => t.includes("circulating_market_cap")));
+  check("integrated", "API (#171): the snapshot names one measure and its label", [d, p].every((r) => r.body.meta.coverage.snapshot.measure === "rwa_nav_value" && /not market cap/.test(r.body.meta.coverage.snapshot.label)));
+  check("integrated", "API (#171): each row gives the type, the NAV's valuation date, series, source and age",
+    f.valuation.tokenization_type === "distributed" && f.valuation.nav_valuation_date === iso(T1 - DAY) && f.valuation.nav_age_s === DAY / 1000 && f.valuation.nav_source_id === "issuer-a" && f.valuation.nav_series === "daily", f.valuation);
+  check("integrated", "API (#171): a curated value shows the steward's role, document and review date, and no name",
+    Object.keys(c.valuation.supply_review).sort().join() === "document_ref,reviewed_at,steward_role" && c.valuation.supply_review.steward_role === "rwa-steward" && c.valuation.supply_review.reviewed_at === iso(T1 - 30 * DAY) && c.valuation.type_review && f.valuation.supply_review === null, c.valuation);
+  check("integrated", "API (#171): a row stored without NAV evidence says not-recorded", b.valuation === null && b.valuation_reason === "not-recorded", b);
+  const one = (await api(db, `/api/v1/assets/${fund}/capitalization?cohort=rwa-distributed`)).body.data;
+  const hist = (await api(db, `/api/v1/assets/${fund}/capitalization/history?cohort=rwa-distributed`)).body.data;
+  check("integrated", "API (#171): the detail serves the same value and evidence", one.rwa_nav_value.value === f.rwa_nav_value.value && JSON.stringify(one.valuation) === JSON.stringify(f.valuation), one);
+  const errs = [...[f, c, b].flatMap((x) => validate("rankingRow", x)), ...validate("capitalizationDetail", one), ...hist.flatMap((x) => validate("historyPoint", x))];
+  check("integrated", "schema (#171): rows, detail and history validate", hist.length === 1 && errs.length === 0, errs);
+  check("integrated", "schema (#171): a row with two measure keys is refused",
+    validate("rankingRow", { ...f, circulating_market_cap: { value: "1", unit: "USD", reason: null, cap_status: "computed" } }).length > 0);
+  const gone = await api(db, "/api/v1/rankings/rwa");
+  check("integrated", "API (#171): there is no single rwa cohort", gone.status === 404, gone.status);
 }
 
 // ---- 6. delisting ------------------------------------------------------------------------

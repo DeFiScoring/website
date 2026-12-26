@@ -16,3 +16,9 @@
 - The control record exists as a Durable Object class that nothing binds. The
   drill passes twice on local D1, R2, KV and Durable Objects. No remote restore
   was run.
+- Publishing a rank snapshot now passes the same fence. Without a known, open
+  control record the publication gate refuses and writes nothing. Nothing is
+  bound in production, and nothing publishes there today.
+- If a restore undoes a published correction, the check after the restore names
+  it, and reopening needs an approval that states how many were undone.
+- The second, unused fence library is removed.

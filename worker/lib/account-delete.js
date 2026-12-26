@@ -154,6 +154,9 @@ export const USER_SCOPED = [
   ["portfolio_sources", `DELETE FROM portfolio_sources WHERE ${inUserPortfolios}`],
   ["portfolios", "DELETE FROM portfolios WHERE user_id = ?"],
   ["admin_notes", "DELETE FROM admin_notes WHERE user_id = ?"],
+  // What a staff account confirmed stays in the audit log; the signed texts, which name its wallet, do not.
+  ["step_up_consumptions", "DELETE FROM step_up_consumptions WHERE grant_id IN (SELECT id FROM step_up_grants WHERE principal_id = ?)"],
+  ["step_up_grants", "DELETE FROM step_up_grants WHERE principal_id = ?"],
   ["subscriptions", "DELETE FROM subscriptions WHERE user_id = ?"],
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],

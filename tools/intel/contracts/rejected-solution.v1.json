@@ -1,5 +1,5 @@
 {
-  "$comment": "Rejected-solution (negative knowledge) contract (INT-041, DeFiScoring/website#1109). Internal engineering-intelligence tooling only. tools/intel/memory/negative-knowledge.mjs implements it; test/intel-negative-knowledge.mjs fails when the two disagree. Status provisional: INT-025 (admission), INT-038 and INT-039 are not merged at the audited commit.",
+  "$comment": "Rejected-solution (negative knowledge) contract (INT-041, DeFiScoring/website#1109). Internal engineering-intelligence tooling only. tools/intel/memory/negative-knowledge.mjs implements it; test/intel-negative-knowledge.mjs fails when the two disagree. Status provisional: INT-025 (admission), INT-038 and INT-039 are merged but none is accepted. tools/intel/lib/failure-dossier.mjs joins records to confirmed root causes.",
   "contract": "intel.rejected-solution",
   "contract_version": "1",
   "status": "provisional",

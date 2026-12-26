@@ -34,11 +34,11 @@ const MAX = 30 * DAY; // fixture bound; the governance maximum is set under #117
 const db = new D1(path.join(root, "migrations"));
 
 // Synthetic stored evidence the overrides cite (evidence store manifest, 0032).
-const EV = "sha256:" + "a1".repeat(32), EV_EXPIRED = "sha256:" + "b2".repeat(32);
+const EV = "sha256:" + "a1".repeat(32), EV_CHAIN = "sha256:" + "f6".repeat(32), EV_EXPIRED = "sha256:" + "b2".repeat(32);
 async function seedEvidence(db) {
-  for (const [ref, state] of [[EV, "stored"], [EV_EXPIRED, "expired"]]) {
+  for (const [ref, state, type = "issuer_disclosure"] of [[EV, "stored"], [EV_CHAIN, "stored", "chain_state"], [EV_EXPIRED, "expired"]]) {
     await db.prepare(`INSERT INTO evidence_objects (ref, key, cls, size, state, evidence_type, ingested_at, tombstone_rule, tombstone_reason, expired_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-      .bind(ref, "evidence/" + ref, "evidence", 10, state, "issuer_disclosure", T(0), state === "expired" ? "retention" : null, state === "expired" ? "synthetic" : null, state === "expired" ? T(0) : null).run();
+      .bind(ref, "evidence/" + ref, "evidence", 10, state, type, T(0), state === "expired" ? "retention" : null, state === "expired" ? "synthetic" : null, state === "expired" ? T(0) : null).run();
   }
 }
 async function setupModel(db) {
@@ -387,6 +387,21 @@ check("#525: a code outside the vocabulary cannot be stored (library)", override
 check("#525: an evidence type that cannot confirm the condition is refused", overrideProblems(base(cond({ condition_evidence_type: "derived" })), { max_seconds: MAX }).includes("condition_evidence_type_cannot_confirm"));
 check("#525: the confirming evidence must be one of the override's cited references", overrideProblems(base(cond({ condition_evidence_ref: "evidence:other" })), { max_seconds: MAX }).includes("condition_evidence_ref_not_cited"));
 
+{
+  // The declared type must be the type the store holds the evidence under.
+  const d = new D1(path.join(root, "migrations"));
+  await seedEvidence(d);
+  const put = (ref, type) => d.prepare("INSERT INTO evidence_objects (ref, key, cls, size, state, evidence_type, ingested_at) VALUES (?,?,?,?,?,?,?)").bind(ref, "evidence/" + ref, "evidence", 10, "stored", type, T(0)).run();
+  const DERIVED = "sha256:" + "d4".repeat(32), UNTYPED = "sha256:" + "e5".repeat(32);
+  await put(DERIVED, "derived"); await put(UNTYPED, null);
+  const store = (ref, type) => err(() => createOverride(d, base({ ...SUBJECTS[20], evidence_refs: [ref], ...cond({ condition_evidence_ref: ref, condition_evidence_type: type }) }), { max_seconds: MAX, at: T(0) }));
+  const [derived, untyped, other] = [await store(DERIVED, "chain_state"), await store(UNTYPED, "issuer_disclosure"), await store(EV, "chain_state")];
+  check("#525: evidence stored under another type, or none, cannot be declared as a confirming type; nothing is written",
+    [derived, untyped, other].every((e) => e?.code === "override_invalid" && /condition_evidence_type_mismatch/.test(e.message)) &&
+    !(await d.prepare("SELECT 1 FROM risk_overrides").first()), [derived, untyped, other].map((e) => e?.message));
+  check("#525: the same override with its evidence's stored type is recorded", (await store(EV, "issuer_disclosure")) == null && !!(await d.prepare("SELECT 1 FROM risk_overrides").first()));
+}
+
 // Before migration 0048 a condition is refused, never silently dropped.
 const before48 = fs.mkdtempSync(path.join(os.tmpdir(), "overrides-before-0048-"));
 for (const f of fs.readdirSync(path.join(root, "migrations")).filter((f) => f !== "0048_override_conditions.sql")) fs.copyFileSync(path.join(root, "migrations", f), path.join(before48, f));
@@ -417,10 +432,11 @@ const plan = [
 ];
 const codes = ["impaired_redemption", "broken_backing", "confirmed_exploit"];
 const types = ["issuer_disclosure", "issuer_disclosure", "chain_state"];
+plan[2].evidence_refs = [EV_CHAIN]; // each condition cites evidence stored under its own type
 const idsA = [], idsB = [];
 for (let i = 0; i < plan.length; i++) {
   idsA.push((await createOverride(dA, plan[i], { max_seconds: MAX, at: T(0) })).override_id);
-  idsB.push((await createOverride(dB, { ...plan[i], ...cond({ condition_code: codes[i], condition_evidence_type: types[i] }) }, { max_seconds: MAX, at: T(0) })).override_id);
+  idsB.push((await createOverride(dB, { ...plan[i], ...cond({ condition_code: codes[i], condition_evidence_type: types[i], condition_evidence_ref: plan[i].evidence_refs[0] }) }, { max_seconds: MAX, at: T(0) })).override_id);
 }
 const recordNoCond = { subject_type: plan[0].subject_type, subject_id: plan[0].subject_id, kind: plan[0].kind, dimension_key: "peg", min_severity: 0, reason_code: plan[0].reason_code,
   reason_text: plan[0].reason_text, evidence_refs: plan[0].evidence_refs, actor_role: plan[0].actor_role, approval_ref: plan[0].approval_ref, starts_at: plan[0].starts_at,
@@ -479,6 +495,28 @@ check("#525: history names the condition when it started and ended; its state is
 
 // ── public output and wallet ───────────────────────────────────────────────
 check("public override output names roles, not people", list.every((o) => !Object.keys(o).some((k) => /name|email|user/i.test(k)) && o.actor_role === "risk_reviewer"));
+// ── exact instants and boundary values ─────────────────────────────────────
+{
+  const probs = (o) => overrideProblems(base(o), { max_seconds: MAX });
+  const cap = (o) => probs({ kind: "cap_dimension", dimension_key: "concentration", min_severity: 5, ...o }).includes("cap_requires_dimension_and_severity");
+  check("a cap needs a whole severity from 0 to 100", [0, 100].every((v) => !cap({ min_severity: v })) && [-1, 101, 5.5, undefined, "5"].every((v) => cap({ min_severity: v })) && cap({ dimension_key: undefined }));
+  check("an override needs both the subject type and the subject", probs({ subject_type: "" }).includes("scope_required") && probs({ subject_id: "" }).includes("scope_required") && !probs({}).includes("scope_required"));
+  const term = (review_by) => probs({ review_by }).includes("review_by_within_term");
+  check("the review date may be the first or the last instant of the term, and nothing outside it", !term(T(0)) && !term(T(1, 18)) && term(T(-1)) && term(T(1, 19)));
+  check("a review date cannot be judged without a readable start and end", probs({ starts_at: "never" }).includes("review_by_within_term") && probs({ expires_at: "never" }).includes("review_by_within_term"));
+  check("half a condition is refused: evidence named without a condition code", probs({ condition_evidence_type: "issuer_disclosure" }).includes("condition_code_unknown:undefined") && probs({ condition_evidence_ref: EV }).includes("condition_code_unknown:undefined"));
+  const o = { ...base({ review_by: T(1) }), audited: true, condition_code: "impaired_redemption" };
+  check("in force from the first instant, ended at the last", overrideState({ ...o, audited: false }, T(0)) === "proposed" && overrideState(o, T(0)) !== "proposed" && overrideState({ ...o, starts_at: T(0, 1) }, T(0)) === "proposed" && overrideState(o, T(1, 18)) === "expired" && overrideState(o, "2026-01-01T00:00:00.000Z") === "proposed");
+  check("a term of no length is unreadable, so it never applies", overrideDatesInvalid({ ...o, expires_at: o.starts_at }) === true && overrideDatesInvalid(o) === false);
+  const sum = (at) => conditionSummary([{ condition_code: "impaired_redemption", conditions_version: "v-test", review_by: T(1), override_id: "x" }], at);
+  check("a review is overdue after its date, not on it, in the live state and in the summary",
+    conditionState(o, T(1)) === "active" && conditionState(o, T(1, 1)) === "review_overdue" && sum(T(1)).state === "active" && sum(T(1, 1)).state === "review_overdue" && sum(T(1)).conditions_version === "v-test");
+  const at = async (s, t) => (await overrideHistory(db, s, t)).map((h) => h.entry).join();
+  check("the history states an end from the instant it happened, and not before",
+    (await at(SUBJECTS[2], T(1, 18))) === "override_started,override_expired" && (await at(SUBJECTS[2], T(1, 17))) === "override_started" &&
+    (await at(SUBJECTS[4], T(2, 20))) === "override_started,override_revoked" && (await at(SUBJECTS[4], T(2, 19))) === "override_started");
+}
+
 check("the wallet score does not read overrides", !/overrides/.test(fs.readFileSync(path.join(root, "worker/lib/score.js"), "utf8")));
 const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
 check("methodology describes overrides: withhold or less favourable only, always expiring, marked, and not applied to the wallet score",

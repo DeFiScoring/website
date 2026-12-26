@@ -22,7 +22,7 @@ import { isConfigured as emailConfigured } from "../../lib/email.js";
 import { isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { sanctionsStatus } from "../../lib/sanctions.js";
 import { allJobLag, parseDisabledJobs, slotReport } from "../../lib/job-lag.js";
-import { disabledJobs, weekBaseline } from "../../lib/health-baseline.js";
+import { JOB_SWITCH, disabledJobs, weekBaseline } from "../../lib/health-baseline.js";
 import { freshnessReport } from "../../lib/freshness.js";
 import { ingestLagQueue } from "../ingest.js";
 import { queueMetrics, STATE } from "../../lib/review-queue.js";
@@ -73,6 +73,10 @@ function channelHealth(name, configured, stats) {
     detail = attempts
       ? `${attempts} delivery attempt(s) in the last 7 days with no credentials set — these cannot have been delivered.`
       : "No credentials set. Rules using this channel will never deliver.";
+  } else if (!stats) {
+    // Not "idle": every send may have failed, and nobody would know.
+    status = "unknown";
+    detail = "Configured, but the delivery history could not be read.";
   } else if (!s || attempts === 0) {
     status = "idle";
     detail = "Configured, but nothing was sent in the last 7 days.";
@@ -86,7 +90,7 @@ function channelHealth(name, configured, stats) {
     status = "ok";
     detail = `${s.sent} delivered in the last 7 days.`;
   }
-  return { channel: name, configured, status, detail, last_7d: s || { sent: 0, failed: 0, other: 0 } };
+  return { channel: name, configured, status, detail, last_7d: stats ? s || { sent: 0, failed: 0, other: 0 } : null };
 }
 
 async function count(env, sql, ...binds) {
@@ -143,10 +147,10 @@ async function datasetAsOf(env) {
   return out;
 }
 
-// Jobs that are off on purpose: DISABLED_JOBS, and ingestion while INGEST_ENABLED is not "1" (#753).
+// Jobs that are off on purpose: DISABLED_JOBS, and those whose own switch is not "1" (#753, #165).
 function jobsOff(env) {
   const off = parseDisabledJobs(env.DISABLED_JOBS);
-  for (const job of disabledJobs(env)) off[job] ??= { reason: "INGEST_ENABLED is not 1" };
+  for (const job of disabledJobs(env)) off[job] ??= { reason: `${JOB_SWITCH[job]} is not 1` };
   return off;
 }
 
@@ -184,12 +188,16 @@ export async function handleAdminHealth(request, env) {
   // Surface only what a human should act on today.
   const warnings = [];
   for (const c of channels) {
-    if (c.status === "not_configured" && c.last_7d.sent + c.last_7d.failed > 0) {
+    if (c.status === "not_configured" && c.last_7d && c.last_7d.sent + c.last_7d.failed > 0) {
       warnings.push(`${c.channel}: attempts are being made but no credentials are configured.`);
     } else if (c.status === "failing") {
       warnings.push(`${c.channel}: every delivery in the last 7 days failed.`);
     }
   }
+  // A check that could not run must not read as a check that passed.
+  const unread = [[stats, "delivery history"], [jobs.active_alert_rules, "active alert rules"],
+    [jobs.scores_last_24h, "scores of the last 24h"], [jobs.deliveries_last_24h, "deliveries of the last 24h"]].filter(([v]) => v === null).map(([, name]) => name);
+  if (unread.length) warnings.push(`health: could not be read, so not checked: ${unread.join(", ")}.`);
   if (sanctions.feed_configured && sanctions.stale) {
     warnings.push("sanctions: feed is configured but has not refreshed within its 48h freshness budget — screening is running on the seed list.");
   }

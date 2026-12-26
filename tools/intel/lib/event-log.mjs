@@ -46,25 +46,49 @@ export async function loadLog(db, stream, { expect } = {}) {
   return { log, head };
 }
 
+const HEAD_SQL = "SELECT 'moved at ' || COALESCE(MAX(seq), 0) || ':' || COALESCE((SELECT hash FROM ei_event_log WHERE stream = ?1 ORDER BY seq DESC LIMIT 1), ?2) AS h FROM ei_event_log WHERE stream = ?1";
+/** Fails the whole batch unless the stream still ends at head: json() of that text is an error. */
+const guard = (db, stream, head) => db.prepare(`SELECT CASE WHEN h = ?3 THEN 1 ELSE json(h) END AS unchanged FROM (${HEAD_SQL})`).bind(stream, GENESIS, `moved at ${head.seq}:${head.hash}`);
+
 /** Appends log[head.seq..]. Returns the new head, or null when the stream has moved on. */
-export async function saveLog(db, stream, head, log, { now = () => Date.now() } = {}) {
-  if (!STREAMS.includes(stream)) throw new TypeError("unknown stream");
-  if (!Array.isArray(log) || log.length < head.seq) throw new TypeError("the log is shorter than its saved head");
-  if (log.length - head.seq > MAX_SAVE) throw new RangeError(`at most ${MAX_SAVE} events in one save`);
-  let next = head;
-  const at = now(), rows = [];
-  for (const event of log.slice(head.seq)) {
-    const text = JSON.stringify(event), seq = next.seq + 1;
-    const hash = await eventHash(stream, seq, next.hash, text);
-    rows.push(db.prepare("INSERT INTO ei_event_log (stream, seq, event_json, prev_hash, hash, recorded_at) VALUES (?, ?, ?, ?, ?, ?)").bind(stream, seq, text, next.hash, hash, at));
-    next = { seq, hash };
+export async function saveLog(db, stream, head, log, opts) {
+  const r = await saveLogs(db, { [stream]: { head, log } }, opts);
+  return r && r[stream];
+}
+
+/**
+ * The same for several streams, all or none: { stream: { head, log } } gives { stream: head }.
+ * A stream given without new events is only checked: if it moved after it was
+ * read, nothing is saved, because the decision rests on what it said.
+ */
+export async function saveLogs(db, streams, { now = () => Date.now() } = {}) {
+  const at = now(), guards = [], rows = [], next = {};
+  for (const [stream, { head, log }] of Object.entries(streams)) {
+    if (!STREAMS.includes(stream)) throw new TypeError("unknown stream");
+    if (!Array.isArray(log) || log.length < head.seq) throw new TypeError("the log is shorter than its saved head");
+    let h = head;
+    for (const event of log.slice(head.seq)) {
+      const text = JSON.stringify(event), seq = h.seq + 1;
+      const hash = await eventHash(stream, seq, h.hash, text);
+      rows.push(db.prepare("INSERT INTO ei_event_log (stream, seq, event_json, prev_hash, hash, recorded_at) VALUES (?, ?, ?, ?, ?, ?)").bind(stream, seq, text, h.hash, hash, at));
+      h = { seq, hash };
+    }
+    if (h === head) guards.push(guard(db, stream, head));
+    next[stream] = h;
   }
-  if (!rows.length) return head;
-  try { await db.batch(rows); } catch (e) {
-    const cur = (await headOf(db, stream)) ?? { seq: 0, hash: GENESIS };
+  if (rows.length > MAX_SAVE) throw new RangeError(`at most ${MAX_SAVE} events in one save`);
+  if (!rows.length) return next;
+  try { await db.batch([...guards, ...rows]); } catch (e) {
+    let saved = true, moved = false;
+    for (const [stream, { head }] of Object.entries(streams)) {
+      const cur = (await headOf(db, stream)) ?? { seq: 0, hash: GENESIS };
+      const is = (h) => cur.seq === h.seq && cur.hash === h.hash;
+      if (next[stream] !== head && !is(next[stream])) saved = false;
+      if (!is(head)) moved = true;
+    }
     // The answer to a save that did succeed can be lost.
-    if (cur.seq === next.seq && cur.hash === next.hash) return next;
-    if (cur.seq !== head.seq || cur.hash !== head.hash) return null;
+    if (saved) return next;
+    if (moved) return null;
     throw e;
   }
   return next;

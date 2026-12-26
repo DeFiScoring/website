@@ -20,9 +20,10 @@
 //             (subjects are walked in subject_id order); null starts a cycle.
 // ----------------------------------------------------------------------------
 
+import { storeRawResponse, evidenceUsable } from "./raw-evidence.js";
 import { DATASETS, SourceFailure, callSource, recordProblem, sourceGate } from "./sources/contract.js";
 import { SOURCE_KINDS } from "./observations.js";
-import { writeRecord } from "../handlers/ingest-market.js";
+import { newestRow, writeRecord } from "../handlers/ingest-market.js";
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -122,40 +123,49 @@ export function marketAdapter(src, opts = {}) {
 
 /**
  * The `market` sink. opts: { sources: { [source_id]: #162 source adapter },
- *   evidence: { put(key, text) } (create-only store, #377), metrics? }
+ *   evidence: the { bucket, manifest } store of evidence-runtime.js, metrics? }
  * Without an evidence store every write is refused (#196).
- * Returns { id, write } for SINKS / opts.sinks.
+ * Returns { id, before, write } for SINKS / opts.sinks.
  * write() → { written, outcomes } ; throws only when storage fails.
  */
 export function marketSink(opts = {}) {
   const sources = opts.sources || {};
   return Object.freeze({
     id: "market",
-    async write(env, { source, partition, observations, now }) {
+    // Before each request: the newest stored row. A response may restate only
+    // rows that were there when it was asked for (see ResponseOvertaken).
+    async before(env, { partition }) {
+      if (!DATASETS.includes(partition)) return null;
+      return { value: await newestRow(env.HEALTH_DB, partition), metrics: { rows_read: 1 } };
+    },
+    async write(env, { source, partition, observations, now, before }) {
       if (!observations.length) return { written: 0, outcomes: {} };
       const src = sources[source];
       // A sink that cannot attribute rows to a registered source refuses them
       // (storage-side error: the page is read again once the source is fixed).
       if (!src) throw new Error(`market sink: source ${source} is not registered`);
-      if (typeof opts.evidence?.put !== "function") throw new Error("market sink: evidence_unavailable");
+      if (!evidenceUsable(opts.evidence)) throw new Error("market sink: evidence_unavailable");
       const m = { rows_read: 0, rows_written: 0, raw_stored: 0 };
       const ctx = { db: env.HEALTH_DB, env, now: () => now, m, opts: { evidence: opts.evidence } };
-      const stored = new Set();
+      const stored = new Map(); // body hash → object key
       const outcomes = {};
-      for (const o of observations) {
-        const ev = o.evidence;
-        const rawKey = `market/${src.source_id}/${ev.hash}.json`;
-        // Raw evidence first: no row is written without the body it came from.
-        if (!stored.has(ev.hash)) {
-          stored.add(ev.hash);
-          await opts.evidence.put(rawKey, ev.text);
-          m.raw_stored++;
+      try {
+        for (const o of observations) {
+          const ev = o.evidence;
+          // Raw evidence first: no row is written without the body it came from.
+          if (!stored.has(ev.hash)) {
+            stored.set(ev.hash, await storeRawResponse(opts.evidence, src, { sub_kind: partition === "price" ? "spot_price" : "supply", res: ev, now }));
+            m.raw_stored++;
+          }
+          const res = { hash: ev.hash, received_at: ev.received_at, locator: ev.locator, newest_before: before };
+          outcomes[o.subject_id] = await writeRecord(ctx, src, partition, { subject_type: o.subject_type, subject_id: o.subject_id }, o.record, res, stored.get(ev.hash));
         }
-        const res = { hash: ev.hash, received_at: ev.received_at, locator: ev.locator };
-        outcomes[o.subject_id] = await writeRecord(ctx, src, partition, { subject_type: o.subject_type, subject_id: o.subject_id }, o.record, res, rawKey);
+      } catch (e) {
+        if (e && typeof e === "object") e.metrics = { ...m }; // what the page cost before it failed
+        throw e;
       }
       if (opts.metrics) for (const k of Object.keys(m)) opts.metrics[k] = (opts.metrics[k] || 0) + m[k];
-      return { written: m.rows_written, outcomes };
+      return { written: m.rows_written, outcomes, metrics: m };
     },
   });
 }

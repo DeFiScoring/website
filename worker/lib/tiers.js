@@ -103,17 +103,39 @@ export async function getSubscription(env, userId) {
 
   // Downgrade past_due/canceled subscriptions to free for entitlement purposes
   // (we keep the row so Stripe webhook history stays consistent).
-  if (row.status === "canceled") return { tier: "free", status: row.status };
-  if (row.status === "past_due" && row.current_period_end && row.current_period_end < Date.now()) {
-    return { tier: "free", status: row.status };
+  if (row.status === "canceled") return { tier: "free", status: row.status, lapsed_tier: row.tier };
+  if (row.status === "past_due" && row.current_period_end && row.current_period_end <= Date.now()) {
+    return { tier: "free", status: row.status, lapsed_tier: row.tier };
   }
   // A subscription set to cancel at period end is free once that period has
   // passed, even if Stripe's customer.subscription.deleted event never arrived
   // (owner decision, 2026-12-15; #83). Entitlement never outlives what was paid.
-  if (row.cancel_at_period_end && row.current_period_end && row.current_period_end < Date.now()) {
-    return { tier: "free", status: row.status, cancel_at_period_end: row.cancel_at_period_end, current_period_end: row.current_period_end };
+  if (row.cancel_at_period_end && row.current_period_end && row.current_period_end <= Date.now()) {
+    return { tier: "free", status: row.status, lapsed_tier: row.tier, cancel_at_period_end: row.cancel_at_period_end, current_period_end: row.current_period_end };
   }
   return row;
+}
+
+/**
+ * The plan, or a 503 `billing_unavailable` when it cannot be read: a paid
+ * feature is then paused, never guessed (#223).
+ */
+export async function planOr503(userId, env) {
+  try {
+    return await getSubscription(env, userId);
+  } catch {
+    return new Response(JSON.stringify({ success: false, error: "billing_unavailable" }),
+      { status: 503, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }
+}
+
+/**
+ * What a 402 adds when the account's own plan would have been enough had it not
+ * ended. `error` keeps its older word, so pages already open keep working.
+ */
+export function lapsedReason(sub, wouldAllow) {
+  if (!sub.lapsed_tier || !wouldAllow(sub.lapsed_tier)) return {};
+  return { reason: "subscription_lapsed", subscription_status: sub.status === "past_due" ? "past_due" : "canceled", data_retained: true };
 }
 
 /**
@@ -126,7 +148,8 @@ export async function getSubscription(env, userId) {
  *   if (sub instanceof Response) return sub;
  */
 export async function requireTier(userId, minTier, env) {
-  const sub = await getSubscription(env, userId);
+  const sub = await planOr503(userId, env);
+  if (sub instanceof Response) return sub;
   if ((TIER_RANK[sub.tier] ?? 0) < (TIER_RANK[minTier] ?? 0)) {
     return new Response(
       JSON.stringify({
@@ -135,6 +158,7 @@ export async function requireTier(userId, minTier, env) {
         current_tier: sub.tier,
         required_tier: minTier,
         upgrade_url: "/pricing/",
+        ...lapsedReason(sub, (tier) => TIER_RANK[tier] >= TIER_RANK[minTier]),
       }),
       { status: 402, headers: { "content-type": "application/json" } },
     );

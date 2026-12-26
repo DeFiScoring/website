@@ -28,6 +28,9 @@ const at = (s) => `${s.start.line}:${s.start.col}-${s.end.line}:${s.end.col}`;
 const syms = (src) => parseModule(src).symbols.map((s) => `${s.kind} ${s.name} ${at(s)}${s.exported ? " exported" : ""}`);
 const imps = (src) => parseModule(src).imports.map((i) => `${i.kind} ${i.specifier}`);
 
+same("parser: a property named like an operator, or async, ends its statement at the line break", [
+  imps("const run = cfg.delete\nimport { q } from './b.js'\n"), imps("const run = cfg?.in\nimport { q } from './b.js'\n"), parseModule("let async\nexport const z = 1\n").exports.length, imps("const run = typeof\nimport('./b.js')\n")],
+  [["static ./b.js"], ["static ./b.js"], 1, ["dynamic ./b.js"]]);
 // ---------------- the graph oracle ----------------
 // Every expected value below is written by hand from the source text.
 const FIXTURE = {

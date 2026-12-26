@@ -56,6 +56,7 @@ export const DENIAL_REASONS = Object.freeze({
   purpose_not_permitted: "This book's purpose does not allow reports.",
   source_restricted: "A source in this book does not permit this use.",
   grant_missing: "This needs a separate permission that this account has not granted.",
+  permission_unknown: "This permission could not be checked, so the action is paused. Try again later.",
   feature_disabled: "This feature is not enabled.",
   quota_unknown: "The usage counter is unavailable, so metered operations are paused.",
   quota_exhausted: "The allowance for this period is used up.",
@@ -83,7 +84,7 @@ export const DEFAULT_FLAGS = Object.freeze({
  *   account: { id, plan, plan_status: active|trialing|past_due|expired|canceled|null, contracted? } | null,
  *   book:    { id, owner_id, kind: personal|client, purpose, membership?: { role, revoked } } | null,
  *   sources: [{ id, permits: [actions...] }]   // source policy for the book's evidence
- *   grants:  { sync?: true, issuance?: true, ... }
+ *   grants:  { sync?: true, issuance?: true, ..., unreadable?: [grant names whose record could not be read] }
  *   flags:   { report_sync?: bool, ... }      // defaults all false
  *   quota:   { "sync.objects": { remaining: number } | { unavailable: true } }
  *   authorized_local: [revision_digest...]    // revisions already previewed while entitled
@@ -172,11 +173,12 @@ function decide(action, ctx, planState, flags) {
     return { ok: false, reason: planState === "lapsed" ? "plan_expired" : "plan_unknown" };
   }
 
-  // Restricted: own grant + own flag; plan only gates that the account is in good standing.
+  // Restricted: own grant + own flag, on a paid plan in good standing. A plan never grants one, and a downgrade to Free ends it.
   const rule = RESTRICTED_RULES[action];
   if (!flags[rule.flag]) return { ok: false, reason: "feature_disabled" };
   if (planState !== "active") return { ok: false, reason: planState === "lapsed" ? "plan_expired" : "plan_unknown" };
-  if (!ctx.grants?.[rule.grant]) return { ok: false, reason: "grant_missing" };
+  if (!PLAN_CATALOG[acct.plan]?.personal_reports) return { ok: false, reason: "plan_required" };
+  if (!ctx.grants?.[rule.grant]) return { ok: false, reason: ctx.grants?.unreadable?.includes(rule.grant) ? "permission_unknown" : "grant_missing" };
   if (rule.metered) {
     const q = ctx.quota?.[rule.metered];
     if (!q || q.unavailable || typeof q.remaining !== "number") return { ok: false, reason: "quota_unknown" };

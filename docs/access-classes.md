@@ -94,26 +94,21 @@ Each refusal returns a typed `error` and renders distinctly through
 The Worker's own words are unchanged, so older clients keep working.
 `assets/js/access-state.js` maps each one to a typed reason.
 `test/access-refusals-worker.mjs` sends real requests to the routes in
-`worker/index.js` and feeds the actual responses to the reader. The suite is
-not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200.
+`worker/index.js` and feeds the actual responses to the reader. The suite runs in CI.
 
 | Worker answer | Where | Read as |
 |---|---|---|
 | 401 `unauthorized` (no, forged or expired session) | `requireSession()` | `sign_in_required` |
 | 401 `unauthorized`, reason `session_hmac_key_unset` | server cannot issue sessions | `unknown` (signing in cannot help) |
 | 402 `upgrade_required` with `required_tier` | `requireTier()` | `tier_required` |
+| 402 with the older `error` word and `reason: "subscription_lapsed"`, `subscription_status`, `data_retained` | `requireTier()`, creating an API key; only when the plan that ended would have been enough | `subscription_lapsed` |
+| 503 `billing_unavailable` | `requireTier()`, creating an API key, watching a wallet: the plan could not be read | `billing_unavailable` |
 | 402 `api_access_not_in_plan` (no `required_tier`) | API keys | `tier_required`, names no tier |
 | 402 `watchlist_limit_reached`, `wallet_limit_reached`, `alert_limit_reached`, `channel_limit_reached` (`current`, `limit`) | size limits | `quota_exhausted`; the key comes from the word; no reset |
 | 429 `api_quota_exceeded` (`used`, `limit`, `retry_at`, Retry-After) | API key daily budget | `quota_exhausted`, with the window's reset time |
 | 429 with a sentence body and Retry-After | shared per-IP limiter | `rate_limited` |
 
-Open for the worker owner (the test prints these as notes and does not fail on them):
-- A canceled or past-due subscription is refused as `tier_required` with
-  `current_tier: "free"`. That is safe, since it never widens access and keeps
-  the data, but it is not the typed `subscription_lapsed`.
-- When the subscription lookup fails, a paid route ends in an uncaught 500. It
-  fails closed and public reads are unaffected, but the answer is not the typed
-  `billing_unavailable`.
+Still open:
 - Two public `/api/v1` rows in the map are not routed on `main` yet:
   rating and licences. They are covered once they land.
 
@@ -127,8 +122,7 @@ Open for the worker owner (the test prints these as notes and does not fail on t
   review.
 - `getSubscription()` returns `free/active` when `HEALTH_DB` is missing. That
   is safe for paid features only because free has no paid entitlements. A
-  failed lookup is not distinguished from "no subscription", so
-  `billing_unavailable` cannot be raised today.
+  failed lookup is answered as `billing_unavailable`, never as "no subscription".
 - Refusal counts by reason: the counter and its contract are in place (below). Wiring it into
   the Worker and an admin read is the remaining step for the worker/API owner.
 

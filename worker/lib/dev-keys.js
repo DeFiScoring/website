@@ -6,10 +6,13 @@
 // production key cannot be issued without an approval reference.
 //
 //   draftKey → confirmKey (raw shown once) | cancelDraft (nothing issued)
-//   rotateKey → new key, old key valid only for a bounded overlap
+//   rotateKey → new key, old key valid only for a bounded overlap; both draw
+//     on one quota (quota_id), and an expired key cannot be renewed this way
 //   revokeKey → refused from the next request on
 //   (rotate and revoke need a key admin of the key's own tenant; anyone
 //    else gets not_found, exactly like a nonexistent key: S12 criterion 23)
+//   snapshotKeys / restoreKeys → a restore re-applies the revocation journal,
+//     so a key revoked or rotated after the backup does not come back
 //   authenticate → { tenant, key_id, env, scopes, books } or a refusal code
 //   chargeKey → counted or refused; a lost counter refuses, never estimates
 //
@@ -39,7 +42,7 @@ function digest(raw, pepper) {
 /** Metadata safe to show anywhere: no secret, no hash. */
 export function redact(rec) {
   return {
-    key_id: rec.key_id, label: rec.label, env: rec.env, prefix: rec.prefix, tenant: rec.tenant,
+    key_id: rec.key_id, quota_id: rec.quota_id, label: rec.label, env: rec.env, prefix: rec.prefix, tenant: rec.tenant,
     scopes: [...rec.scopes], books: [...rec.books], created_at: rec.created_at, expires_at: rec.expires_at,
     revoked_at: rec.revoked_at ?? null, rotated_to: rec.rotated_to ?? null, last_used_day: rec.last_used_day ?? null,
   };
@@ -87,7 +90,7 @@ export function confirmKey(store, draft_id, { now, random, pepper, actor }) {
   if (!KEY_RE.test(raw)) throw new Error('random() must return hex');
   const key_id = 'key_' + random(8);
   const rec = {
-    key_id, label: d.label, env: d.env, tenant: d.tenant, prefix: raw.slice(0, PREFIX[d.env].length + 4),
+    key_id, quota_id: key_id, label: d.label, env: d.env, tenant: d.tenant, prefix: raw.slice(0, PREFIX[d.env].length + 4),
     hash: digest(raw, pepper), scopes: [...d.scopes], books: [...d.books], created_by: d.created_by,
     approval_ref: d.approval_ref ?? null, created_at: now, expires_at: d.expires_at, revoked_at: null, rotated_to: null,
   };
@@ -97,7 +100,6 @@ export function confirmKey(store, draft_id, { now, random, pepper, actor }) {
   return { ok: true, raw, display_once: true, key: redact(rec) };
 }
 
-/** New key with the same grants; the old one keeps working for `overlap_ms` only. */
 /**
  * Rotate and revoke act on a key by id, so they must check who asks.
  * isKeyAdmin(tenant, actor) is supplied by the caller (tenant membership and
@@ -109,19 +111,26 @@ function canManage(k, actor, isKeyAdmin) {
   try { return isKeyAdmin(k.tenant, actor) === true; } catch { return false; }
 }
 
+/** New key with the same grants, expiry and quota; the old one keeps working for `overlap_ms` only. */
 export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_ms, isKeyAdmin }) {
   const old = store.keys.get(key_id);
   // Another tenant's key answers exactly like a nonexistent one.
   if (!old || old.revoked_at != null || !canManage(old, actor, isKeyAdmin)) return fail('not_found');
   if (old.rotated_to) return fail('already_rotated');
+  // Rotation carries the approval over, so it cannot extend it past its expiry.
+  if (now >= old.expires_at) return fail('expired');
   if (!Number.isInteger(overlap_ms) || overlap_ms < 0 || overlap_ms > MAX_OVERLAP_MS) return fail('invalid_overlap');
   const d = draftKey(store, { tenant: old.tenant, env: old.env, scopes: old.scopes, books: old.books, tenantBooks: old.books,
-    expires_at: old.expires_at > now ? old.expires_at : now + 30 * 24 * 3600_000, label: old.label, created_by: actor, approval_ref: old.approval_ref }, { now, random });
+    expires_at: old.expires_at, label: old.label, created_by: actor, approval_ref: old.approval_ref }, { now, random });
   if (!d.ok) return d;
   const c = confirmKey(store, d.draft_id, { now, random, pepper, actor });
   if (!c.ok) return c;
+  // Same quota as before: rotating must not hand out a fresh daily allowance.
+  store.keys.get(c.key.key_id).quota_id = old.quota_id;
+  c.key.quota_id = old.quota_id;
   old.rotated_to = c.key.key_id;
   old.expires_at = Math.min(old.expires_at, now + overlap_ms);
+  store.revocations.push({ key_id, expires_at: old.expires_at, rotated_to: old.rotated_to });
   audit(store, { at: now, actor, action: 'key.rotate', key_id, to: c.key.key_id, overlap_ms });
   return c;
 }
@@ -130,7 +139,7 @@ export function revokeKey(store, key_id, { now, actor, isKeyAdmin }) {
   const k = store.keys.get(key_id);
   // Another tenant's key answers exactly like a nonexistent one.
   if (!k || !canManage(k, actor, isKeyAdmin)) return fail('not_found');
-  if (k.revoked_at == null) k.revoked_at = now;
+  if (k.revoked_at == null) { k.revoked_at = now; store.revocations.push({ key_id, revoked_at: now }); }
   audit(store, { at: now, actor, action: 'key.revoke', key_id });
   return { ok: true, key: redact(k) };
 }
@@ -144,8 +153,8 @@ export function authenticate(store, raw, { now, pepper, isActiveMember }) {
   if (k.revoked_at != null && now >= k.revoked_at) return fail('revoked');
   if (now >= k.expires_at) return fail('expired');
   // Permission loss: a key dies with its creator's membership in the tenant.
-  if (!isActiveMember(k.tenant, k.created_by)) return fail('permission_lost');
-  return { ok: true, auth: { tenant: k.tenant, key_id: k.key_id, env: k.env, scopes: [...k.scopes], books: [...k.books] } };
+  if (isActiveMember(k.tenant, k.created_by) !== true) return fail('permission_lost');
+  return { ok: true, auth: { tenant: k.tenant, key_id: k.key_id, quota_id: k.quota_id, env: k.env, scopes: [...k.scopes], books: [...k.books] } };
 }
 
 /**
@@ -154,10 +163,12 @@ export function authenticate(store, raw, { now, pepper, isActiveMember }) {
  * is refused and no usage is recorded or estimated.
  */
 export function quotaFor(counter, { limitPerDay }) {
+  // A missing limit would compare as "never reached".
+  if (!Number.isSafeInteger(limitPerDay) || limitPerDay < 0) throw new TypeError('quotaFor needs a whole daily limit');
   return {
-    consume({ key_id, now }) {
+    consume({ key_id, quota_id = key_id, now }) {
       const day = new Date(now).toISOString().slice(0, 10);
-      const n = counter.increment(key_id, day);          // throws when unavailable
+      const n = counter.increment(quota_id, day);         // throws when unavailable
       if (!Number.isInteger(n)) throw new Error('counter returned no count');
       if (n > limitPerDay) {
         const reset = Date.parse(day + 'T00:00:00Z') + 86_400_000;
@@ -168,11 +179,11 @@ export function quotaFor(counter, { limitPerDay }) {
   };
 }
 
-/** Usage chart rows. A missing day is null (unknown), never 0. */
-export function usageSeries(counter, key_id, days) {
+/** Usage chart rows for one quota_id (shared by a key and its rotations). A missing day is null (unknown), never 0. */
+export function usageSeries(counter, quota_id, days) {
   return days.map((day) => {
     let n = null, reason = null;
-    try { n = counter.read(key_id, day); } catch { reason = 'counter_unavailable'; }
+    try { n = counter.read(quota_id, day); } catch { reason = 'counter_unavailable'; }
     if (n == null && !reason) reason = 'not_recorded';
     return { day, requests: n, reason };
   });
@@ -181,7 +192,30 @@ export function usageSeries(counter, key_id, days) {
 function audit(store, e) { store.audit.push(e); }
 
 export function emptyKeyStore() {
-  return { drafts: new Map(), keys: new Map(), byHash: new Map(), audit: [] };
+  return { drafts: new Map(), keys: new Map(), byHash: new Map(), audit: [], revocations: [] };
+}
+
+/** Backup of keys (hashes, never a raw key). Drafts expire in minutes and are not kept; the journal is kept apart. */
+export function snapshotKeys(store) {
+  return JSON.parse(JSON.stringify({ keys: [...store.keys.values()] }));
+}
+
+/** Restore a backup and re-apply every later revocation and rotation. Refused without the journal, as for grants. */
+export function restoreKeys(snapshot, { revocations } = {}) {
+  if (!Array.isArray(revocations)) return fail('revocations_unavailable');
+  const store = emptyKeyStore();
+  for (const k of snapshot.keys) {
+    store.keys.set(k.key_id, { ...k, scopes: [...k.scopes], books: [...k.books] });
+    store.byHash.set(k.hash, k.key_id);
+  }
+  for (const r of revocations) {
+    const k = store.keys.get(r.key_id);
+    if (!k) continue;
+    if (r.revoked_at != null) k.revoked_at = Math.min(k.revoked_at ?? Infinity, r.revoked_at);
+    if (r.expires_at != null) { k.expires_at = Math.min(k.expires_at, r.expires_at); k.rotated_to = r.rotated_to; }
+  }
+  store.revocations = revocations.map((r) => ({ ...r }));
+  return { ok: true, store };
 }
 
 // Credential scanner for examples, diagnostics, logs and browser history.

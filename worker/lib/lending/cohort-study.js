@@ -61,20 +61,45 @@ function residualDebt(value) {
   return null;
 }
 
+/** What is still owed after the last liquidation. Two last ones that disagree leave it unknown. */
+function residualAfter(liqs) {
+  const end = liqs.at(-1).t, left = new Set(liqs.filter((l) => l.t === end).map((l) => residualDebt(l.residual_debt)));
+  return left.size === 1 ? [...left][0] : null;
+}
+
+/** A time in seconds. Anything else is unknown: null would compare as 0, and undefined as neither early nor late. */
+const isTime = (t) => typeof t === "number" && Number.isFinite(t);
+
 /** One position's outcome from the events visible at the cutoff. */
 export function classify(pos, { cutoff, label_maturity_days }) {
   const ev = (pos.events ?? []).filter((e) => e.t <= cutoff && (e.available_at ?? e.t) <= cutoff).sort((a, b) => a.t - b.t);
+  // An event without a time cannot be placed before or after the cutoff. It is
+  // not dropped: that would hide a liquidation. Only a dated one is certain.
+  const undated = (pos.events ?? []).filter((e) => !isTime(e.t));
+  if (undated.length) {
+    const seen = ev.find((e) => e.kind === "liquidation" && isTime(e.t));
+    if (!seen) return { outcome: "unresolved", reason: "event_time_unknown" };
+    if (undated.some((e) => e.kind === "liquidation")) return { outcome: "liquidated", at: seen.t, residual_debt: null };
+  }
   const has = (k) => ev.find((e) => e.kind === k);
-  const liq = has("liquidation");
-  if (liq) return { outcome: "liquidated", at: liq.t, residual_debt: residualDebt(liq.residual_debt) };
-  const distress = has("distress");
-  const repay = has("repay_full"), topup = has("top_up");
-  if (distress && (repay || topup) && (repay ?? topup).t > distress.t) return { outcome: "rescued", at: (repay ?? topup).t };
+  const liqs = ev.filter((e) => e.kind === "liquidation");
+  if (liqs.length) return { outcome: "liquidated", at: liqs[0].t, residual_debt: residualAfter(liqs) };
+  // Distress is over only when something ends it afterwards. A rescue before
+  // the last distress did not rescue the position from it, and a top-up keeps
+  // the position open, so leaving after a top-up is judged by where it went.
+  const last = (k) => ev.findLast((e) => e.kind === k);
+  const distress = last("distress"), after = (e) => e && (!distress || e.t > distress.t);
+  const repay = ev.find((e) => e.kind === "repay_full" && after(e)), topup = ev.find((e) => e.kind === "top_up" && after(e));
+  const left = ev.find((e) => (e.kind === "migration" || e.kind === "disappeared") && after(e));
+  const rescue = distress && (repay ?? (left ? null : topup));
+  if (rescue) return { outcome: "rescued", at: rescue.t };
   const mig = has("migration");
   if (mig) return mig.destination ? { outcome: "migrated", at: mig.t, destination: mig.destination } : { outcome: "unresolved", at: mig.t, reason: "migration_destination_unknown" };
   if (repay) return { outcome: "repaid", at: repay.t };
   const gone = has("disappeared");
   if (gone) return { outcome: "unresolved", at: gone.t, reason: "disappeared_without_outcome" };
+  // Not knowing how long a position was watched is not having watched it long enough.
+  if (!Number.isFinite(pos.observed_until)) return { outcome: "censored", reason: "observation_end_unknown", observed_until: null };
   const observedUntil = Math.min(pos.observed_until, cutoff);
   if (observedUntil < pos.opened_at + label_maturity_days * DAY) return { outcome: "censored", reason: "label_not_mature", observed_until: observedUntil };
   if (distress) return { outcome: "economic_distress", at: distress.t };
@@ -91,8 +116,17 @@ export function runStudy({ prereg, prereg_digest }, slice, { expected_digest } =
   const windowFrom = cutoff - target_days * DAY;
   const exclusions = [];
   const population = [];
+  // One position is one member of the denominator. A repeated record counts
+  // once; two records of one id that differ leave nothing to choose between.
+  const forms = new Map();
+  for (const p of slice.positions) forms.set(p.id, (forms.get(p.id) ?? new Set()).add(digest(p)));
+  const taken = new Set();
   for (const pos of slice.positions) {
+    if (forms.get(pos.id).size > 1) { exclusions.push({ id: pos.id, reason: "conflicting_duplicate" }); continue; }
+    if (taken.has(pos.id)) { exclusions.push({ id: pos.id, reason: "duplicate_position" }); continue; }
+    taken.add(pos.id);
     if (pos.deployment !== prereg.deployment) { exclusions.push({ id: pos.id, reason: "other_deployment" }); continue; }
+    if (!isTime(pos.opened_at)) { exclusions.push({ id: pos.id, reason: "opening_time_unknown" }); continue; }
     if (pos.opened_at < windowFrom || pos.opened_at > cutoff) { exclusions.push({ id: pos.id, reason: "opened_outside_window" }); continue; }
     if (!allowed_data.includes(pos.source)) { exclusions.push({ id: pos.id, reason: "source_not_preregistered" }); continue; }
     if (pos.rights !== "permitted") { exclusions.push({ id: pos.id, reason: "rights_not_permitted" }); continue; }

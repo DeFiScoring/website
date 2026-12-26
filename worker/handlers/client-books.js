@@ -11,7 +11,7 @@
 
 import { can, DENIAL_REASONS } from "../../assets/js/pro/capabilities.js";
 import * as B from "../lib/pro/books.js";
-import { correct, createGrant, revokeGrant } from "../lib/pro/distribution.js";
+import { correct, createGrant, readRefusal, revokeGrant } from "../lib/pro/distribution.js";
 import * as schedules from "../lib/pro/schedules.js";
 import { TEMPLATES } from "../../assets/js/pro/library.js";
 import { stillValid } from "../lib/pro/instant.js";
@@ -48,8 +48,10 @@ export async function handleClientBooks(request, parts, c) {
 
 const member = (c, book_id, action) => B.authorizeBook(c.db, { user_id: c.user.id, book_id, action, now: c.now });
 const denied = (a) => refuse(a.reason, a.status);
+/** A plan or grant that could not be read is unknown, not refused. Thrown, so a route answers 503 and a run tries again. */
+const readable = (x) => { if (x.unreadable) throw new Error("permission_unreadable"); return x; };
 async function permitted(c, action, book_id) {
-  const r = can({ account: c.account, flags: c.flags, grants: await c.grantsFor(book_id), quota: c.quota }, action);
+  const r = can({ account: readable(c.account), flags: c.flags, grants: readable(await c.grantsFor(book_id)), quota: c.quota }, action);
   return r.ok ? null : refuse(r.reason, 403, { action, message: DENIAL_REASONS[r.reason] });
 }
 const count = async (c, sql, ...args) => Number((await c.db.prepare(sql).bind(...args).first()).n);
@@ -116,6 +118,12 @@ const ROUTES = {
     return ok({ review: rv, replaced_approval: old?.invalidated ?? false }, r.created ? 201 : 200);
   },
 
+  // Every review of one book, so its author and owner can find one after it leaves their inbox.
+  "GET books/:id/reviews": async (c) => {
+    const a = await member(c, c.ref, "read");
+    return a.ok ? ok({ role: a.role, reviews: await B.listReviews(c.db, { book_id: c.ref }) }) : denied(a);
+  },
+
   "GET reviews/:id": async (c) => {
     const rv = await B.getReview(c.db, c.ref);
     const a = rv ? await member(c, rv.book_id, "read") : null;
@@ -146,8 +154,19 @@ const ROUTES = {
       if (a.ok && !(await B.ownerConsents(c.db, { book_id: c.ref, scope: "client_share" }))) return refuse("share_consent_absent", 403);
     }
     if (!a.ok) return denied(a);
-    const rows = (await c.db.prepare(`SELECT artifact_id, revision_digest, format, sha256, status, replaced_by, issued_at FROM pro_issued WHERE book_id = ? ORDER BY issued_at DESC, artifact_id LIMIT 200`).bind(c.ref).all()).results;
-    return ok({ issued: a.role === "client_viewer" ? rows.filter((r) => r.status !== "withdrawn") : rows });
+    const rows = (await c.db.prepare(`SELECT i.artifact_id, i.revision_digest, i.format, i.sha256, i.status, i.replaced_by, i.issued_at, i.book_id, j.review_id, b.owner_user_id AS book_owner
+        FROM pro_issued i JOIN pro_books b ON b.book_id = i.book_id LEFT JOIN pro_issue_jobs j ON j.job_id = i.job_id WHERE i.book_id = ? ORDER BY i.issued_at DESC, i.artifact_id LIMIT 200`).bind(c.ref).all()).results;
+    const shown = ({ book_id: _b, review_id: _r, book_owner: _o, ...row }) => row;
+    if (a.role !== "client_viewer") return ok({ issued: rows.map(shown) });
+    // A client sees a copy under the same conditions as a recipient's link. One review can stand behind several copies.
+    const open = new Map(), issued = [];
+    for (const r of rows) {
+      const key = `${r.review_id}|${r.status}`;
+      if (!open.has(key)) open.set(key, await readRefusal(c.db, r, c.now));
+      if (open.get(key) === "plan_unknown") return refuse("reports_unavailable", 503);
+      if (!open.get(key)) issued.push(shown(r));
+    }
+    return ok({ issued });
   },
 
   "GET issued/:id/links": async (c) => {
@@ -237,9 +256,9 @@ export const PERSONAL = "personal";
 
 /** The same question when a schedule is made, resumed and run: plan, saved-draft consent and book access. */
 async function schedulePermission(c, s) {
-  const personal = can({ account: c.account, flags: c.flags, grants: {}, quota: {} }, "create");
+  const personal = can({ account: readable(c.account), flags: c.flags, grants: {}, quota: {} }, "create");
   if (!personal.ok) return personal;
-  if (!(await c.grantsFor(null)).sync) return { ok: false, reason: "sync_consent_required" };
+  if (!readable(await c.grantsFor(null)).sync) return { ok: false, reason: "sync_consent_required" };
   if (s.book_id === PERSONAL) return { ok: true };
   if (!c.flags.client_books) return { ok: false, reason: "feature_disabled" };
   return B.authorizeBook(c.db, { user_id: s.owner_user_id, book_id: s.book_id, action: "edit", now: c.now });

@@ -232,8 +232,10 @@ function wellFormed(r, action, outcome) {
     if (spec.reason) check(`${label}: reason stored`, got.every((g) => g.reason === spec.reason), got.map((g) => g.reason));
     return got;
   }
+  await q("INSERT INTO step_up_grants (id, principal_id, wallet_address, action, payload_digest, method_class, nonce, statement, status, challenge_issued_at, challenge_expires_at) VALUES ('su_fx', ?, ?, 'roles.grant', 'd', 'wallet_signature', 'n', 's', 'verified', 1, 2)", target.id, "0x" + "1".repeat(40)).run();
   await expectRows("PATCH user (suspend)", () => call(userPath, { ...A, method: "PATCH", body: { suspended: true, reason: "fixture: abuse report" } }),
     { status: 200, action: "user.patch", outcomes: ["succeeded"], reason: "fixture: abuse report" });
+  check("a suspension also ends the account's open confirmations", (await first("SELECT status FROM step_up_grants WHERE id = 'su_fx'")).status === "cancelled");
   const sus = await first("SELECT suspended_at FROM users WHERE id = ?", target.id);
   check("PATCH user (suspend): the change landed with its row", sus.suspended_at > 0, sus);
   await expectRows("PATCH user (note only, routine, no reason needed)", () => call(userPath, { ...A, method: "PATCH", body: { note: "routine note" } }),
@@ -342,8 +344,8 @@ function wellFormed(r, action, outcome) {
   // Every exported admin handler is named in exactly one group, so a new one
   // fails here until someone says how it is audited.
   const READS = ["UsersList", "UserDetail", "IncidentsRead", "UniverseRead", "UniversePreview", "OwnerStatus", "SubsList", "ProviderRegistry",
-    "Health", "NodesList", "NodeDetail", "Evidence", "CredentialInventory", "AuditList", "ModelsRead", "RolesList", "RolesMe", "ConsoleRead", "LeadsList", "AlertDeliveries"];
-  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay", "AlertReconcile"];
+    "Health", "NodesList", "NodeDetail", "Evidence", "CredentialInventory", "AuditList", "ModelsRead", "RolesList", "RolesMe", "ConsoleRead", "LeadsList", "AlertDeliveries", "CorrectionsQueue"];
+  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay", "AlertReconcile", "CorrectionDecision"];
   // Committed with commitAudited inside worker/lib (roles, owner, endpoint and credential modules).
   const IN_LIB = ["RoleGrant", "RoleChange", "RoleRevoke", "RoleRevokeAll", "OwnerBootstrap", "RecoveryRequest", "RecoveryVerify", "RecoveryCancel", "RecoveryComplete",
     "NodeRegister", "NodeTransition", "CredentialAdd", "CredentialOperation"];

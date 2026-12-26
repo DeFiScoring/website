@@ -272,5 +272,5 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
   // already records the attempt).
   if (!completed) await insertDelivery.run().catch(() => {});
 
-  return json({ success: status === "sent", delivery_id: newRow.id, status, error: errorMsg });
+  return json({ success: status === "sent", delivery_id: newRow.id, status, error: errorMsg, ...(completed ? {} : { audit: "intent_only" }) });
 }

@@ -39,16 +39,13 @@ try {
     assert.equal((await run('unavailable', 200)).rating.value, null);
     assert.equal((await run('evidence', 200)).id, 'ev_0000000000000104');
     assert.equal((await run('stress', 200)).health_factor.value, '1.0625');
-    await run('rating', 200);
-    await run('rating', 200);
-    assert.equal((await run('rating', 429)).error.code, 'quota_exhausted');
     assert.equal((await run('stale', 503)).error.code, 'stale');
     assert.equal((await run('denied', 403)).error.code, 'denied_book');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${width}px request and response wrap`);
 
     await page.getByRole('button', { name: 'Rotate key' }).click();
     await page.getByLabel('Use previous key').check();
-    await run('rating', 429);
+    await run('rating', 200);
     await page.getByRole('button', { name: 'End fixture overlap' }).click();
     await run('rating', 401);
     await page.getByLabel('Use previous key').uncheck();
@@ -57,6 +54,8 @@ try {
     assert.equal(await page.getByRole('button', { name: 'Show key once' }).count(), 0);
     await run('rating', 200);
     assert.equal(await page.locator('#credential').textContent(), '');
+    // Six reads across both keys: rotation does not hand out a fresh allowance.
+    assert.equal((await run('rating', 429)).error.code, 'quota_exhausted');
     await page.getByLabel('Fixture member has permission').uncheck();
     await run('rating', 401);
     await page.getByLabel('Fixture member has permission').check();

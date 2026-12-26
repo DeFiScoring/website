@@ -89,6 +89,18 @@ function serve() {
   await p.goto(U('P00')); await p.getByRole('button', { name: '12:02:00' }).click(); let t = await txt();
   ok('P00: at 12:02:00 the current HF is suppressed', /Current result hidden/.test(t) && /Historical: 1\.25 at 12:00:00 UTC/.test(t), t.slice(0, 300));
   ok('P00: all six status variants present', ['Observed · provisional','Finalized','Stale','Unavailable','Corrected','Unsupported'].every(s => t.includes(s)), '');
+  ok('P00: the three score scales are listed apart, each with its direction', /Wallet score: 300 to 850\. Higher is better/.test(t) && /Protocol safety: 0 to 100\. Higher is safer/.test(t) && /Asset risk severity \(demo\): 0 to 100\. Higher is riskier/.test(t) && /never added, averaged or converted/.test(t), '');
+  for (const st of ['stale', 'retry']) {
+    await p.goto(U('P00', `?scenario=${st}`)); t = await txt();
+    ok(`P00: the ${st} state shows no current health factor or total`, /Current result hidden/.test(t) && /was 1\.25 at 12:00:00 UTC/.test(t) && /Totals as of 12:00:00 UTC\. They are not current/.test(t), t.slice(0, 400));
+  }
+  // P06: a changed factor leads to its evidence, and back
+  await p.goto(U('P06')); await p.getByRole('button', { name: 'Open EX-104' }).press('Enter'); t = await txt();
+  ok('P06: the changed factor opens EX-104 with block, contract, time, model, digest and correction', await p.evaluate(() => document.activeElement.id === 'ev-h')
+    && ['24,000,000', '0x0000…a11e', '12:00:00 UTC', 'hf-demo.1', 'sha256:', 'EX-103 retracted'].every((x) => t.includes(x)) && /does not show that the inputs are correct/.test(t), '');
+  await p.getByRole('button', { name: 'Back to the price change' }).press('Enter'); ok('P06: back returns focus to the changed factor', await p.evaluate(() => document.activeElement.id === 'why-ev'), '');
+  await p.getByRole('button', { name: 'Model change' }).click(); t = await txt(); ok('P06: a model change is not shown as a price change', /Comparison suppressed/.test(t) && !/−4\.58%/.test(t), '');
+  await p.getByRole('tab', { name: 'Lending market' }).click(); await p.getByRole('checkbox', { name: /governance evidence missing/ }).check(); t = await txt(); ok('P06: missing mandatory governance evidence hides the aggregate', /Insufficient coverage/.test(t) && !/71 \/ 100/.test(t), '');
   // P04 fixtures
   await p.goto(U('P04'));
   for (const [preset, hf, lab] of [['0%','1.25','Above threshold'],['−15%','1.0625','under the 1.10 review line'],['−20%','1.00','At threshold'],['−25%','0.9375','Below threshold in this scenario']]) {
@@ -113,6 +125,24 @@ function serve() {
   await p.getByRole('button', { name: 'Dismiss for now' }).click(); t = await txt(); ok('P02: dismissed onboarding keeps Book North scope', /Getting started is hidden\. Your scope stays: Book North · C-017 · Data gaps/.test(t), '');
   await p.getByRole('button', { name: 'Reopen getting started' }).first().click(); ok('P02: reopen restores focus to Getting started', await p.evaluate(() => document.activeElement.id === 'gs-h'), '');
   await p.getByRole('button', { name: 'Watch a public address' }).click(); await p.getByRole('button', { name: 'Duplicate' }).click(); await p.getByRole('button', { name: 'Watch address' }).click(); t = await txt(); ok('P02: duplicate address handled', /Already watched as "Treasury 2"/.test(t), '');
+  // P02 route map and address (#718)
+  const nav = [...fs.readFileSync(path.join(ROOT, "_data/nav.yml"), "utf8").matchAll(/^ +- \{.*?path: *([^,\s]+),.*$/gm)].map((m) => [m[1], (m[0].match(/flag: *(\w+)/) || [])[1] || "none"]);
+  for (const f of ["P02_1440", "P02_320"]) {
+    await p.setViewportSize(f === "P02_320" ? { width: 360, height: 688 } : { width: 1480, height: 1000 }); await p.goto(U(f)); await p.waitForTimeout(60);
+    const shown = await p.evaluate(() => [...document.querySelectorAll("#dc-root table tbody tr, #dc-root li")].filter((r) => /^\/\S*\/$/.test(r.querySelector("code")?.textContent || "") && /top level|More|Positions|Alerts|Reports/.test(r.textContent)).map((r) => ({ path: r.querySelector("code").textContent, text: r.textContent })));
+    const map = new Map(shown.map((r) => [r.path, r.text]));
+    ok(`${f}: the route map lists every sidebar destination with its flag`, nav.length > 30 && nav.every(([q, flag]) => (map.get(q) || "").includes(flag)), JSON.stringify(nav.filter(([q, flag]) => !(map.get(q) || "").includes(flag))));
+  }
+  await p.setViewportSize({ width: 430, height: 964 });
+  await p.goto(U("P02")); await p.fill("#rsearch", "rwa research"); t = await txt(); ok("P02: the directory finds all ten RWA modules", /10 of \d+ research destinations/.test(t), t.match(/\d+ of \d+ research[^\n]*/)?.[0]);
+  await p.goto(U("P02")); await p.getByRole("button", { name: "Data gaps" }).click(); await p.selectOption("#sort", "debt"); await p.getByRole("button", { name: "Dismiss for now" }).click(); await p.waitForTimeout(60);
+  const same = async () => /Data gaps · sorted by largest known debt/.test(await txt()) && await p.locator("#sort").inputValue() === "debt" && await p.locator("#gs-reopen").count() === 1;
+  const kept = new URL(p.url()).search; ok("P02: the address carries the view, sort and dismissed onboarding", kept === "?view=gaps&sort=debt&start=dismissed", kept);
+  await p.reload(); await p.waitForTimeout(60); ok("P02: reload keeps them", await same(), await txt());
+  await p.goto(U("P03")); await p.goBack(); await p.waitForTimeout(60); ok("P02: Back from another screen keeps them", await same(), p.url());
+  for (const f of ["P02_320", "P02_1440"]) { await p.goto(U(f, kept)); await p.waitForTimeout(60); ok(`${f}: opens the same link the same way`, await same(), await txt()); }
+  await p.goto(U("P02", "?view=nope&sort=nope")); await p.waitForTimeout(60); ok("P02: an unknown value opens the default view", /Needs review · sorted by smallest buffer/.test(await txt()), "");
+  await p.getByRole("button", { name: "Watch a public address" }).click(); await p.getByRole("button", { name: "Duplicate" }).click(); await p.waitForTimeout(60); ok("P02: a typed address never reaches the address bar", !/0x/i.test(p.url()), p.url());
   // P08 downloads and issuance
   await p.goto(U('P08')); const btn = await p.getByRole('button', { name: 'Preview report' }).boundingBox(); ok('P08: Preview report above the fold at 390×844', btn && btn.y + btn.height < 844, JSON.stringify(btn));
   const csv = decodeURIComponent((await p.getByRole('link', { name: 'Download CSV' }).getAttribute('href')).split(',').slice(1).join(','));
@@ -127,6 +157,15 @@ function serve() {
   await p.getByRole('button', { name: /Synthetic asset 04/ }).first().click(); t = await txt(); ok('P13: record has a deep link', /\/research\/asset\/SA04\?cutoff=/.test(t), '');
   await p.getByRole('button', { name: '← Back to index' }).click(); ok('P13: back returns focus to the row', await p.evaluate(() => document.activeElement.id === 'r-SA04'), '');
   await p.selectOption('#cut', 'nov'); t = await txt(); ok('P13: SA19 is ranked at the November cutoff (history unchanged)', /#\d+ · Synthetic asset 19/.test(t), '');
+  await p.goto(U('P13')); await p.getByRole('button', { name: 'Public view' }).click(); await p.selectOption('#cls', 'Stablecoin'); await p.getByRole('button', { name: 'Save these filters' }).click(); t = await txt();
+  ok('P13: saved filters and the public link carry the filters and cutoff only', /Saved on this device: Stablecoin/.test(t) && /\/research\/discover\?cutoff=[^&\s]+&class=Stablecoin&chain=all&coverage=all/.test(t) && /No saved lists, account or book data/.test(t), '');
+  await p.goto(U('P13')); const boxes = p.locator('input[type=checkbox]');
+  for (let i = 0; await p.locator('input[type=checkbox]:checked').count() < 4; i++) if (!(await boxes.nth(i).isChecked())) await boxes.nth(i).click();
+  const fifth = p.locator('input[type=checkbox]').nth(9); await fifth.click(); t = await txt();
+  ok('P13: a fifth pick is refused, says why and leaves its box clear', !(await fifth.isChecked()) && /Four assets are picked, which is the most\. Clear one to add SA\d+\./.test(t), '');
+  await p.goto(U('P13', '?scenario=flag')); t = await txt(); ok('P13: with the flag off no rank or asset is shown', /Discovery is off/.test(t) && !/Synthetic asset/.test(t), '');
+  await p.setViewportSize({ width: 1480, height: 1000 }); await p.goto(U('P13_1440')); await p.getByRole('button', { name: 'Market cap' }).press('Enter');
+  ok('P13: the desktop index sorts from the keyboard and says so', await p.locator('th[aria-sort="descending"]').innerText() === 'Market cap', '');
   await b.close();
   srv.close();
   console.log(`\n${passed} passed, ${failed} failed`);
