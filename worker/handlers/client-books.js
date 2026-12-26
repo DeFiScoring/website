@@ -116,6 +116,12 @@ const ROUTES = {
     return ok({ review: rv, replaced_approval: old?.invalidated ?? false }, r.created ? 201 : 200);
   },
 
+  // Every review of one book, so its author and owner can find one after it leaves their inbox.
+  "GET books/:id/reviews": async (c) => {
+    const a = await member(c, c.ref, "read");
+    return a.ok ? ok({ role: a.role, reviews: await B.listReviews(c.db, { book_id: c.ref }) }) : denied(a);
+  },
+
   "GET reviews/:id": async (c) => {
     const rv = await B.getReview(c.db, c.ref);
     const a = rv ? await member(c, rv.book_id, "read") : null;
