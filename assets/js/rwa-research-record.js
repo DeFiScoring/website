@@ -294,11 +294,14 @@
         last = publish(opts.key, { status: "unavailable", issuer_id: null, value: null, reason: "render_failed", model_version: MODEL_VERSION });
       }
     }
-    async function tryAgain() {
+    // "Try again" and "Refresh" are drawn anew with the page. The focus goes back
+    // to the button that was pressed, or to what stands in its place.
+    async function tryAgain(e) {
+      const id = e && e.currentTarget && e.currentTarget.id;
       await render();
       const container = root.document.getElementById(opts.box), S = root.DefiStatus;
-      const failed = container.querySelector("[data-rwa-retry]"), next = failed || container;
-      if (!failed) container.tabIndex = -1;
+      const failed = container.querySelector("[data-rwa-retry]"), same = id && root.document.getElementById(id), next = same || failed || container;
+      if (next === container) container.tabIndex = -1;
       next.focus();
       if (S) S.announce(root.document.body, failed ? page.title + " still could not be shown." : page.title + " is shown.");
     }
@@ -331,7 +334,8 @@
       });
     }
 
-    return { render: () => render(), setIssuer, result: () => last, start };
+    // The modules bind render to their "Refresh" button, which hands over its click.
+    return { render: (e) => (e && e.currentTarget ? tryAgain(e) : render()), setIssuer, result: () => last, start };
   }
 
   root.DefiRwaResearch = { LABEL, MODEL_VERSION, resolveIssuer, candidateIssuer, gate, usableIssuers, publishUsable,
