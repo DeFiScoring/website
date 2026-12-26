@@ -1,6 +1,6 @@
 /* DeFi Scoring – portfolio-import.js
  *
- * Read-only portfolio import with a preview before anything is kept (#224
+ * Read-only portfolio import with a preview before anything is added (#224
  * frames; data #229) at /research/portfolio/import/?id=prt_…  The server
  * parses and validates (session 11's parseImportFile / validateImport, PR
  * #426, contract docs/data-contracts/portfolio-adapter.md); this page shows
@@ -32,7 +32,9 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  var MAX_BYTES = 524288, MAX_ROWS = 5000; // worker/lib/portfolio-import.js DEFAULT_LIMITS
+  // The most one import takes: worker/handlers/portfolio-v1.js IMPORT_LIMITS.
+  // research/portfolio/import/index.html states both.
+  var MAX_BYTES = 131072, MAX_ROWS = 200;
   // What is wrong with a row: every code worker/lib/portfolio-import.js can
   // send. test/portfolio-import.mjs keeps them in step.
   var CODE = {
@@ -181,7 +183,7 @@
       // Only the limit the file broke is known when the service refuses it.
       var limits = [b.max_bytes && Math.round(b.max_bytes / 1024) + " KB", b.max_rows && b.max_rows + " rows"].filter(Boolean);
       return '<div class="pi-error" role="alert" data-refusal="file_too_large"><p><strong>The file is too large.</strong> ' +
-        (limits.length ? "The limit is " + esc(limits.join(" or ")) + ". " : "") + "Nothing was imported.</p></div>";
+        (limits.length ? "The limit is " + esc(limits.join(" or ")) + ". " : "") + "Nothing was imported. Split it into smaller files and import them one after another.</p></div>";
     }
     // Other refusals of the service itself: b.ok is false. A route that is not
     // served answers in another shape and is not a refusal.
@@ -278,8 +280,9 @@
 
   function tooLarge(text) {
     if (new Blob([text]).size > MAX_BYTES) return true;
-    // CSV only, one header line. A JSON row may span several lines, so the service counts those.
-    return !/^\s*\[/.test(text) && text.trimEnd().split(/\r\n|\r|\n/).length > MAX_ROWS + 1;
+    // CSV only, one header line; an empty line and a break inside quotes are no
+    // row. A JSON row may span several lines, so the service counts those.
+    return !/^\s*\[/.test(text) && text.replace(/"[^"]*"/g, "").split(/\r\n|\r|\n/).filter(function (line) { return line.trim(); }).length > MAX_ROWS + 1;
   }
   function refuseLarge() {
     out.innerHTML = refusal({ status: 413, body: { error: "file_too_large", max_bytes: MAX_BYTES, max_rows: MAX_ROWS } });

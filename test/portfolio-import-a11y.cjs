@@ -177,11 +177,11 @@ async function run(browser, base, vp) {
   }
   const s3 = stub();
   ({ ctx, page } = await open(browser, base, vp, s3));
-  // Over 512 KB in few lines: many short ones freeze Chromium 161 for a minute.
+  // Over 128 KB in few lines: many short ones freeze Chromium 161 for a minute.
   await page.evaluate(() => { document.getElementById("pi-paste").value = "quantity\n" + ("1".repeat(1999) + "\n").repeat(270); });
   await page.click('#pi-form button[type="submit"]');
   await page.waitForSelector('[data-refusal="file_too_large"]');
-  ok(`${vp.name} too large: refused before any upload`, !s3.calls.length && /512 KB/.test(await page.textContent("#pi-out")));
+  ok(`${vp.name} too large: refused before any upload`, !s3.calls.length && /The limit is 128 KB or 200 rows\./.test(await page.textContent("#pi-out")));
   await ctx.close();
 
   // A paste over either limit never reaches the box. True when the page stopped it.
@@ -192,9 +192,11 @@ async function run(browser, base, vp) {
     document.getElementById("pi-out").innerHTML = "";
     return !document.getElementById("pi-paste").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
   }, [head, line, n]);
-  ok(`${vp.name} paste of 5,000 rows: allowed`, !(await stopped("quantity\n", "1\n", 5000)) && !(await page.$("[data-refusal]")));
-  ok(`${vp.name} paste of 5,001 rows: refused, both limits named`, (await stopped("quantity\n", "1\n", 5001)) && /512 KB or 5000 rows/.test(await page.textContent('[data-refusal="file_too_large"]')));
-  ok(`${vp.name} paste over 512 KB: refused, announced, box still empty, nothing sent`, (await stopped("quantity\n", "1\n", 270000)) && !!(await page.$('[data-refusal="file_too_large"]')) &&
+  ok(`${vp.name} paste of 200 rows: allowed`, !(await stopped("quantity\n", "1\n", 200)) && !(await page.$("[data-refusal]")));
+  ok(`${vp.name} paste of 200 rows with empty lines, or with breaks inside quotes: allowed, they are no rows`, !(await stopped("quantity\n", "1\n\n", 200)) && !(await stopped("quantity,label\n", '1,"a\nb"\n', 200)) && !(await page.$("[data-refusal]")));
+  ok(`${vp.name} paste of 201 rows: refused, both limits named, and what to do`, (await stopped("quantity\n", "1\n", 201)) && /128 KB or 200 rows\. Nothing was imported\. Split it into smaller files/.test(await page.textContent('[data-refusal="file_too_large"]')));
+  ok(`${vp.name} paste over 128 KB, few rows: refused`, await stopped("quantity\n", "1".repeat(1999) + "\n", 70));
+  ok(`${vp.name} paste of tens of thousands of lines: refused, announced, box still empty, nothing sent`, (await stopped("quantity\n", "1\n", 270000)) && !!(await page.$('[data-refusal="file_too_large"]')) &&
     (await heard(page, /File too large/)) && (await page.inputValue("#pi-paste")) === "" && !s4.calls.length);
   ok(`${vp.name} paste of JSON over many lines: allowed, the service counts its rows`, !(await stopped("[\n", "{},\n", 6000)));
   await ctx.close();

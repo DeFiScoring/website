@@ -26,7 +26,7 @@ the suite that proves it. "In SUITES" means the suite runs in `npm test`.
 | # | Step | Module (pure unless stated) | Page | Proof |
 |---|---|---|---|---|
 | 1 | Create a portfolio | `worker/lib/portfolio-store-d1.js` (D1 adapter, no route) | — | `test/portfolio-store-d1.mjs` (in SUITES) |
-| 2a | Add a read-only file source (CSV or JSON paste/upload), preview before anything is kept | `worker/lib/portfolio-import.js` `parseImportFile`, `validateImport` | `/research/portfolio/import/` (`assets/js/portfolio-import.js`) | `test/portfolio-adapter.mjs`, `test/portfolio-import.mjs` (in SUITES); `portfolio-import-a11y.cjs` (workflow step) |
+| 2a | Add a read-only file source (CSV or JSON paste/upload), preview before any holding is added | `worker/lib/portfolio-import.js` `parseImportFile`, `validateImport` | `/research/portfolio/import/` (`assets/js/portfolio-import.js`) | `test/portfolio-adapter.mjs`, `test/portfolio-import.mjs` (in SUITES); `portfolio-import-a11y.cjs` (workflow step) |
 | 2b | Add a public address or one of the user's own linked or watched wallets | `worker/lib/portfolio-sources.js` | — | `test/portfolio-sources.mjs` (**not in SUITES**; line requested on #200) |
 | 3 | Reconcile and review unpriced, unknown and failed rows | `worker/lib/lookthrough.js` statuses; `portfolio-import.js` row errors | import preview; `/research/portfolio/` | `test/lookthrough.mjs`, `test/portfolio-analysis.mjs` (in SUITES) |
 | 4 | Look-through tree (wrapped counted once, bridged under both, cycles and depth limit) | `worker/lib/lookthrough.js` | `/research/portfolio/` | `test/lookthrough.mjs` (in SUITES) |
@@ -45,7 +45,7 @@ publicly, and asks for nothing that could move funds or act for the user.
 
 | Method | What is read | What the product never requests |
 |---|---|---|
-| File (CSV or JSON) | The rows the user pastes or uploads; a preview is shown and nothing is kept until the user confirms. Assets resolve by chain and contract, never by ticker. | Any wallet connection, signature, approval or credential. |
+| File (CSV or JSON) | The rows the user pastes or uploads; a preview is shown and no holding is added until the user confirms. The service stores the checked rows with that preview. Assets resolve by chain and contract, never by ticker. | Any wallet connection, signature, approval or credential. |
 | Public address | Public chain balances for that address through the server's own providers. | A signature proving ownership, an approval, a connection, or any transaction. |
 | Linked or watched wallet | The address of a wallet already linked or watched by this account; another user's reference reads as not found. | A new connection, a signature, an approval or spending permission. |
 | Custodial or exchange account | **Out of scope** (#224): these need credentials and are a later decision. | — |

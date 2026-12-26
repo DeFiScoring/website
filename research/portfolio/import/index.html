@@ -2,7 +2,7 @@
 layout: default
 permalink: /research/portfolio/import/
 title: Import positions
-description: Import positions into one of your portfolios from a CSV or JSON file, with a preview of exactly what was read before anything is kept. Read-only; requires an account.
+description: Import positions into one of your portfolios from a CSV or JSON file, with a preview of exactly what was read before anything is added. Read-only; requires an account.
 noindex: true
 sitemap: false
 ---
@@ -20,11 +20,11 @@ sitemap: false
   {% include research-crumbs.html current="Import" parent="Portfolio exposure" parent_href="/research/portfolio/" parent_id="pi-back" %}
   {% include research-nav.html %}
   <h1>Import positions</h1>
-  <p class="rs-lede">Read-only. We read asset and quantity columns, show you exactly what we understood, and keep nothing until you confirm. Nothing moves, and no wallet is connected.</p>
+  <p class="rs-lede">Read-only. We read asset and quantity columns, show you exactly what we understood, and add nothing to your portfolio until you confirm. Nothing moves, and no wallet is connected.</p>
   <form id="pi-form" novalidate>
-    <div class="tr-field"><label for="pi-file">CSV or JSON file</label><input type="file" id="pi-file" name="file" accept=".csv,.json,text/csv,application/json"></div>
+    <div class="tr-field"><label for="pi-file">CSV or JSON file</label><input type="file" id="pi-file" name="file" accept=".csv,.json,text/csv,application/json" aria-describedby="pi-paste-hint"></div>
     <div class="tr-field"><label for="pi-paste">Or paste rows</label><textarea id="pi-paste" name="paste" rows="5" spellcheck="false" aria-describedby="pi-paste-hint pi-src-err"></textarea>
-      <p class="pi-note" id="pi-paste-hint">Columns: asset_id, chain, contract, symbol, quantity, label, as_of. Write quantities as plain decimals.</p>
+      <p class="pi-note" id="pi-paste-hint">Columns: asset_id, chain, contract, symbol, quantity, label, as_of. Write quantities as plain decimals. At most 200 rows and 128 KB at a time.</p>
       <p class="tr-err" id="pi-src-err" hidden></p></div>
     <button type="submit" class="pf-act">Check the file</button>
   </form>

@@ -11,6 +11,7 @@
 // general sentence while only the console names it.
 import { readFileSync } from "node:fs";
 import { DEFAULT_LIMITS, parseImportFile, validateImport } from "../worker/lib/portfolio-import.js";
+import { IMPORT_LIMITS } from "../worker/handlers/portfolio-v1.js";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,9 +66,9 @@ const ir = text(I.refusal({ status: 400, body: C.invalid_row.result }));
 ok("invalid rows: nothing imported, each row, column and problem", /Nothing was imported\. 4 rows need fixing/.test(ir) && /1 quantity quantity is negative/.test(ir) && /2 quantity quantity is not a plain decimal/.test(ir) && /3 asset_id no asset id, contract or symbol/.test(ir) && /4 contract contract is not a valid address/.test(ir), ir);
 ok("unsupported chain: named per row", /this chain is not supported yet/.test(text(I.refusal({ status: 422, body: C.unsupported_chain.result }))));
 ok("invalid format: unknown columns listed with the allowed ones", /Unknown column: ticker\. Allowed: asset_id/.test(text(I.refusal({ status: 400, body: C.invalid_format.result }))));
-ok("too large: the limit in KB", /The limit is 512 KB\. Nothing was imported\./.test(text(I.refusal({ status: 413, body: C.file_too_large.result }))));
+ok("too large: the limit in KB, and what to do", /The limit is 512 KB\. Nothing was imported\. Split it into smaller files and import them one after another\./.test(text(I.refusal({ status: 413, body: C.file_too_large.result }))));
 ok("too large: only the limit the service names is stated", /too large\. The limit is 200 rows\. Nothing/.test(text(I.refusal({ status: 413, body: { ok: false, error: "file_too_large", max_rows: 200, rows: 201 } }))) &&
-  text(I.refusal({ status: 413, body: { ok: false, error: "payload_too_large" } })) === "The file is too large. Nothing was imported.");
+  text(I.refusal({ status: 413, body: { ok: false, error: "payload_too_large" } })) === "The file is too large. Nothing was imported. Split it into smaller files and import them one after another.");
 ok("other errors are not mistaken for refusals", I.refusal({ status: 500, body: { error: "server_error" } }) === null &&
   I.refusal({ status: 503, body: { ok: false, error: "store_unavailable" } }) === null && I.refusal({ status: 404, body: { data: { error: { code: "not_found" } }, status: "error" } }) === null);
 
@@ -101,8 +102,10 @@ const odd = text(I.refusal({ status: 400, body: { ok: false, error: "invalid_row
   I.refusal({ status: 409, body: { ok: false, error: "new_refusal" } }) + I.notImported({ status: 409, body: { ok: false, error: "new_conflict" } }));
 ok("a code without words gets a true general sentence, named in the console only", /this value cannot be used/.test(odd) && /in a form we can read/.test(odd) && /could not use this request/.test(odd) && /did not accept it/.test(odd) && !/new_|new (rule|format|refusal|conflict)/.test(odd) &&
   ["new_rule", "new_format", "new_refusal", "new_conflict"].every((c) => warned.some((w) => w.endsWith(c))), [odd, warned]);
-ok("client limit equals the contract's default", I.MAX_BYTES === C.file_too_large.result.max_bytes);
-ok("client limits equal the service's: size and rows", I.MAX_BYTES === DEFAULT_LIMITS.max_bytes && I.MAX_ROWS === DEFAULT_LIMITS.max_rows);
+ok("client limits equal the route's, which are inside the parser's own: size and rows", I.MAX_BYTES === IMPORT_LIMITS.max_bytes && I.MAX_ROWS === IMPORT_LIMITS.max_rows && I.MAX_BYTES <= DEFAULT_LIMITS.max_bytes && I.MAX_ROWS <= DEFAULT_LIMITS.max_rows, [I.MAX_BYTES, I.MAX_ROWS, IMPORT_LIMITS]);
+const shell = readFileSync(path.join(ROOT, "research/portfolio/import/index.html"), "utf8");
+ok("the form states the route's limits before a file is chosen, also to a screen reader on the file field", shell.includes(`At most ${IMPORT_LIMITS.max_rows} rows and ${IMPORT_LIMITS.max_bytes / 1024} KB at a time.`) && /id="pi-file"[^>]*aria-describedby="pi-paste-hint"/.test(shell));
+ok("the page promises only what the service does: a preview is stored, a holding is not", /INSERT INTO portfolio_import_runs \([^)]*preview_json/.test(store) && /add nothing to your portfolio until you confirm/.test(shell) && !/keep nothing|is kept/.test(shell));
 
 const x = JSON.parse(JSON.stringify(m)); x.positions[0].label = "<img src=x onerror=1>"; x.needs_choice[0].symbol = '"><script>1</script>';
 const escapedPreview = I.preview(x, L, none);
