@@ -27,7 +27,7 @@
     .defi-votes__title{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim,#94a3b8);margin:0}
     .defi-votes__name{font-weight:700;font-size:15px;color:var(--defi-text,#e6ebff);margin:0;line-height:1.2}
     .defi-votes__cat{font-size:12px;color:var(--defi-text-dim,#94a3b8);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
-    .defi-votes__heading{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+    .defi-votes__heading{display:flex;flex-direction:column;gap:2px;min-width:min-content;flex:1 1 140px}
     .defi-votes__badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
     .defi-votes__badge--verified{background:rgba(34,197,94,.12);color:#4ade80;border:1px solid rgba(34,197,94,.4)}
     .defi-votes__badge--unverified{background:rgba(148,163,184,.1);color:#94a3b8;border:1px solid rgba(148,163,184,.3)}

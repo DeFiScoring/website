@@ -13,6 +13,7 @@ module.exports = async function accountLoginCases(browser, base) {
   let googleOpened = false;
   let googleFails = false;
   let dead = false; // the session ended: data calls answer 401
+  let logoutFails = null; // what signing out answers instead: a status, or "drop"
   let portalAsked = null;
   let extra = {}, removals = 0, removeError = null, revokeFails = false;
   const address = "0x1111111111111111111111111111111111111111";
@@ -79,6 +80,7 @@ module.exports = async function accountLoginCases(browser, base) {
         signedIn = true;
         return reply(200, { success: true });
       case "/api/auth/logout":
+        if (logoutFails) return logoutFails === "drop" ? route.abort() : reply(logoutFails, { success: false, error: "internal_error" });
         signedIn = false;
         return reply(200, { success: true });
       case "/api/auth/google/start":
@@ -280,6 +282,14 @@ module.exports = async function accountLoginCases(browser, base) {
     dead = false; signedIn = true;
     await page.reload();
     await settingsBecome(live);
+    // Signing out that fails is said, and the page stays signed in.
+    for (const [fails, says] of [[500, "You were not signed out because of a problem on our side."], ["drop", "we can't tell whether you were signed out"]]) {
+      logoutFails = fails;
+      await page.locator("#ds-signout-btn").click();
+      await page.locator(".defi-toast").filter({ hasText: says }).waitFor({ timeout: 5000 });
+      await settingsBecome(live);
+    }
+    logoutFails = null;
     // Signing out reloads the page: read the buttons on the new one.
     await Promise.all([page.waitForEvent("load"), page.locator("#ds-signout-btn").click()]);
     await settingsBecome(out);
@@ -321,7 +331,7 @@ async function dataAndFailures(browser, base) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const w = {};
-  const reset = (over) => Object.assign(w, { signedIn: true, methods: 200, me: 200, identities: 200, remove: null, exported: { success: true, complete: true }, exportStatus: 200, byAddress: null, deletes: 0, held: null, tier: "pro", refuse: true, link: null, nonce: null }, over);
+  const reset = (over) => Object.assign(w, { sub: null, signedIn: true, methods: 200, me: 200, identities: 200, remove: null, exported: { success: true, complete: true }, exportStatus: 200, byAddress: null, deletes: 0, held: null, tier: "pro", refuse: true, link: null, nonce: null }, over);
   await context.addInitScript((address) => {
     const provider = { async request({ method }) {
       if (method === "eth_requestAccounts") return [address];
@@ -337,7 +347,7 @@ async function dataAndFailures(browser, base) {
     switch (url.pathname) {
       case "/api/auth/me":
         if (w.me !== 200) return reply(w.me, { success: false, error: "internal_error" });
-        return w.signedIn ? reply(200, { success: true, user: { primary_wallet: address, email: "contact@example.test" }, subscription: w.tier && { tier: w.tier } }) : reply(401, { success: false });
+        return w.signedIn ? reply(200, { success: true, user: { primary_wallet: address, email: "contact@example.test" }, subscription: w.tier && { tier: w.tier, ...w.sub } }) : reply(401, { success: false });
       case "/api/auth/methods": return w.methods === "drop" ? route.abort() : w.methods === 200 ? reply(200, { wallet: true, email: true, google: true }) : reply(w.methods, { success: false, error: "internal_error" });
       case "/api/auth/identities": return w.identities === 200 ? reply(200, { success: true, wallet: !w.link, google: false, email: Boolean(w.link), email_address: null }) : reply(w.identities, { success: false, error: "internal_error" });
       case "/api/wallets": return reply(200, { success: true, wallets: [] });
@@ -453,6 +463,17 @@ async function dataAndFailures(browser, base) {
     await said("Your account data could not be downloaded.");
     await open({ tier: null });
     assert.match(await page.locator("#account-plan").innerText(), /^Your plan could not be read\./);
+    for (const [tier, sub, says] of [
+      ["pro", { status: "incomplete" }, "Plan: Pro. The payment for this plan is not complete. Manage your plan"],
+      ["pro", { status: "past_due" }, "Plan: Pro. Your last payment did not go through. Manage your plan"],
+      ["free", { status: "past_due" }, "Plan: Free. Your last payment did not go through. Manage your plan"],
+      ["plus", { status: "active", cancel_at_period_end: true, current_period_end: Date.UTC(2027, 0, 15, 12) }, "Plan: Plus. It runs until January 15, 2027 and will not renew. Manage your plan"],
+      ["plus", { status: "active", cancel_at_period_end: true, current_period_end: null }, "Plan: Plus. It will not renew. Manage your plan"],
+      ["free", { status: "canceled", cancel_at_period_end: true }, "Plan: Free. See plans"],
+    ]) {
+      await open({ tier, sub });
+      assert.equal(await page.locator("#account-plan").innerText(), says);
+    }
 
     // Deletion. Nothing is sent by opening, leaving or not confirming.
     const dialog = page.getByRole("dialog", { name: "Delete your account and data?" });
@@ -550,6 +571,14 @@ async function dataAndFailures(browser, base) {
     assert.equal(await status.textContent(), "You are signed in.");
     assert.equal(await page.evaluate(() => window.DefiAuth.isSessionExpired()), false);
     assert.ok(await button("Sign out").isVisible());
+    for (const [tier, says] of [["pro", "Your Pro plan includes 3 linked wallets and you have 3, so nothing was linked. Unlink one in the dashboard's wallet menu to make room."],
+      ["free", "Your Free plan includes 1 linked wallet and you have 1, so nothing was linked. Choose a larger plan to link more."]]) {
+      const n = tier === "pro" ? 3 : 1;
+      await link({ link: [402, { success: false, error: "wallet_limit_reached", current: n, limit: n, current_tier: tier, upgrade_url: "/pricing/" }] });
+      await said(says);
+      assert.equal(await alert(says).getByRole("link", { name: "See plans" }).getAttribute("href"), "/pricing/");
+      await focused("account-wallet");
+    }
     await link({ link: no(403, "recent_signin_required") });
     await said("Sign out and sign in again with your existing method before linking another.");
     await link({ nonce: no(403, "recent_signin_required") });

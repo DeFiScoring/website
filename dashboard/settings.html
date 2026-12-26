@@ -223,8 +223,13 @@ sitemap: false
     // Sign out
     if (signoutBtn) {
       signoutBtn.addEventListener('click', async function () {
-        if (window.DefiAuth && typeof window.DefiAuth.signOut === 'function') {
-          await window.DefiAuth.signOut();
+        try { await window.DefiAuth.signOut(); }
+        catch (e) {
+          console.warn('[settings] not signed out:', e);
+          window.DefiToast(e instanceof TypeError
+            ? "No answer from DeFi Scoring, so we can't tell whether you were signed out. Check your connection and try again."
+            : 'You were not signed out because of a problem on our side. Try again in a few minutes.', 'bad');
+          return;
         }
         window.location.reload();
       });
