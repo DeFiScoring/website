@@ -26,6 +26,9 @@ import { selectCohort } from "../../worker/lib/cohort-selection.js";
 import { buildSnapshot, persistSnapshot } from "../../worker/lib/rank-snapshot.js";
 import { computeCoverage, persistCoverage } from "../../worker/lib/coverage.js";
 import { submitRequest, stewardAction } from "../../worker/lib/corrections.js";
+import { licenceForTest } from "./test-licences.mjs";
+
+licenceForTest("src:fixture");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 

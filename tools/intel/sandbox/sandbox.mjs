@@ -71,6 +71,14 @@ export const SYSTEM_READONLY = Object.freeze(["/usr", "/bin", "/lib", "/lib64", 
 export const ETC_ALLOWED = Object.freeze(["/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives"]);
 // Workspace entries always hidden: version-control and local secret files.
 export const WORKSPACE_MASK = Object.freeze([".git", ".env", ".dev.vars", ".wrangler", ".npmrc", ".netrc", ".git-credentials", ".aws", ".ssh", ".docker", ".kube", ".config/gcloud"]);
+// The same names are hidden in every folder of the workspace, and so is every
+// file the repository index keeps out as a secret (keys, credentials, variable
+// files): one list for both. Committed examples stay readable.
+const SECRET_FILES = JSON.parse(fs.readFileSync(new URL("../contracts/repo-index-policy.v1.json", import.meta.url), "utf8"))
+  .paths.filter((r) => r.rule === "secret-file").flatMap((r) => r.patterns.map((p) => new RegExp(p, r.ignore_case ? "i" : "")));
+if (!SECRET_FILES.length) throw new Error("no_secret_file_rule");
+const EXAMPLE_FILE = /\.(?:example|sample|template|dist)$/;
+const MAX_MASKS = 512;
 // A read-only or output mount may not be, contain or sit inside these.
 export const DENIED_PATHS = Object.freeze(["/root", "/home", "/etc", "/run", "/var/run", "/proc", "/sys", "/dev", "/boot", "/tmp", "/var/tmp", "/var/lib/docker", "/var/lib/containerd", "/var/lib/containers", "/var/lib/kubelet", "/mnt", "/media", "/srv"]);
 // The workspace and output folder may sit inside these (projects live in home
@@ -103,6 +111,7 @@ export const ERROR_CODES = Object.freeze([
   "backend-untested",      // known, but not exercised by the tests: refused unless allow_untested
   "image-not-pinned",      // OCI image without an @sha256: digest
   "setup-failed",          // the sandbox could not be built; nothing ran
+  "command-not-started",   // the sandbox was built, but argv[0] is not a program it can start
   "timed-out",             // the deadline passed; the whole sandbox was killed
   "aborted",               // the caller's AbortSignal fired
   "spawn-failed",          // the launcher could not be started
@@ -248,14 +257,15 @@ function safeHomedir() { try { return os.homedir(); } catch { return null; } }
 export function validateCommand(argv) {
   if (!Array.isArray(argv) || argv.length === 0 || argv.length > 256) return "command-invalid";
   if (!argv.every((a) => typeof a === "string" && !a.includes("\0") && a.length <= 32768)) return "command-invalid";
-  if (!isCleanAbsolute(argv[0])) return "command-invalid";
+  // The launcher reads a first word with "=" as a variable and would run argv[1].
+  if (!isCleanAbsolute(argv[0]) || argv[0].includes("=")) return "command-invalid";
   return null;
 }
 
 // ------------------------------------------------------------------- backends
 // Absolute tool paths for the linux-namespaces backend, looked up in fixed
 // system folders only (never the caller's PATH).
-const LINUX_TOOLS = ["unshare", "chroot", "setpriv", "prlimit", "env", "sh", "mount"];
+const LINUX_TOOLS = ["unshare", "chroot", "setpriv", "prlimit", "env", "sh", "mount", "timeout"];
 const TOOL_DIRS = ["/usr/bin", "/usr/sbin", "/bin", "/sbin"];
 
 // detectBackend(name, deps) → { backend, available, reason?, tools?, mode? }
@@ -322,6 +332,29 @@ export async function checkBackends({ detect = detectBackend, launch = run } = {
 }
 
 // --------------------------------------------------------- linux-namespaces
+// Runs inside the finished sandbox, as the command's user and under its limits,
+// and prints "ok" when the kernel can start $1: a readable, executable ELF file,
+// or a script whose interpreter is one. Without this, a missing or damaged
+// command ends with 126 or 127, or runs as a shell script, and reads as a result
+// of the command. Shell builtins only: the process limit may allow no fork.
+export const COMMAND_CHECK = `c="$1"; n=0; tab="\t"
+while [ "$n" -lt 5 ]; do
+  [ -e "$c" ] || { echo missing; exit; }
+  [ -f "$c" ] || { echo not-a-file; exit; }
+  [ -x "$c" ] || { echo not-executable; exit; }
+  [ -r "$c" ] || { echo not-readable; exit; }
+  l=""; IFS= read -r l < "$c" || :
+  case "$l" in
+    "\x7fELF"*) echo ok; exit ;;
+    "#!"*) l="\${l#??}" ;;
+    *) echo not-a-program; exit ;;
+  esac
+  while :; do case "$l" in " "*|"$tab"*) l="\${l#?}" ;; *) break ;; esac; done
+  c="\${l%%[ $tab]*}"; n="$((n + 1))"
+  case "$c" in /*) ;; *) echo interpreter-not-absolute; exit ;; esac
+done
+echo interpreter-too-deep`;
+
 // The setup script runs as root inside the new mount namespace, builds the new
 // root, then hands over to the exec chain. Every value reaches it as a
 // positional argument; nothing is interpolated into the script text.
@@ -331,6 +364,7 @@ export const SETUP_SCRIPT = `set -eu
 fail() { echo "${SETUP_MARKER} $1" >&3 2>/dev/null || true; exit ${SETUP_EXIT}; }
 real() { [ "$(readlink -f -- "$1")" = "$1" ] || fail "symlinked:$1"; }
 R="$1"; shift
+LAUNCH=0
 [ -d "$R" ] || fail root-missing
 mount -t tmpfs -o size=4m,mode=0755,nosuid,nodev tmpfs "$R" || fail root-tmpfs
 ro() {
@@ -360,12 +394,29 @@ while [ "$#" -gt 0 ]; do
     dev) mkdir -p "$R/dev" && : > "$R/dev/$2" && mount --bind "/dev/$2" "$R/dev/$2" || fail "dev:$2"; shift 2 ;;
     proc) mkdir -p "$R/proc" && mount -t proc -o nosuid,nodev,noexec proc "$R/proc" || fail proc; shift 1 ;;
     seal) mount -o remount,ro,bind,nosuid,nodev "$R" || fail seal; shift 1 ;;
+    launch) LAUNCH="$2"; ENV="$3"; SH="$4"; CHECK="$5"; CMD="$6"; shift 6 ;;
     --) shift; break ;;
     *) fail "bad-op" ;;
   esac
 done
 [ "$#" -gt 0 ] || fail no-command
 cd "$R" || fail cd
+# The same limits, root, identity and folder as the command gets, ending in
+# env, which prints nothing. If this cannot run, neither can the command, and
+# its exit status must not be read as the command's.
+try_launch() (
+  exec 3>&-
+  # Keep the first LAUNCH words: move them to the end, then drop the rest.
+  all="$#"; n=0
+  while [ "$n" -lt "$LAUNCH" ]; do set -- "$@" "$1"; shift; n="$((n + 1))"; done
+  shift "$((all - LAUNCH))"
+  if [ "$STEP" = launch ]; then "$@" "$ENV"; else "$@" PATH=/usr/bin:/bin "$SH" -c "$CHECK" sh "$CMD"; fi
+)
+if [ "$LAUNCH" -gt 0 ]; then
+  STEP=launch; try_launch "$@" >/dev/null 2>&1 || fail launch
+  STEP=command; WHY="$(try_launch "$@" 2>/dev/null)" || WHY=""
+  [ "$WHY" = ok ] || fail "command:\${WHY:-unchecked}"
+fi
 # The shell stays as PID 1 of the namespace, so the command gets ordinary
 # signal handling; when it ends, the namespace and every process left in it
 # are killed. A command killed by signal N exits 128+N.
@@ -396,7 +447,7 @@ export function sandboxEnv(policy) {
   return { ...policy.env, PATH: policy.path.join(":"), TZ: FIXED.tz, HOME: FIXED.home };
 }
 
-function planLinux(policy, argv, env, { mount_root, tools, mode = "root" }) {
+function planLinux(policy, argv, env, { mount_root, tools, mode = "root", hidden = [] }) {
   if (!isCleanAbsolute(mount_root || "")) return { ok: false, code: "setup-failed", errors: ["mount-root-invalid"] };
   const t = tools || Object.fromEntries(LINUX_TOOLS.map((n) => [n, `/usr/bin/${n}`]));
   const f = policy.filesystem, p = policy.process;
@@ -406,7 +457,7 @@ function planLinux(policy, argv, env, { mount_root, tools, mode = "root" }) {
   for (const s of f.extra_readonly) ops.push("ro", s, s);
   if (f.workspace) {
     ops.push("ro", f.workspace, FIXED.workspace_mount);
-    for (const m of f.workspace_mask) ops.push("mask", `${FIXED.workspace_mount}/${m}`);
+    for (const m of new Set([...f.workspace_mask, ...hidden])) ops.push("mask", `${FIXED.workspace_mount}/${m}`);
   }
   if (f.output) ops.push("rw", f.output, FIXED.output_mount);
   ops.push("tmp", String(f.scratch_bytes));
@@ -414,21 +465,29 @@ function planLinux(policy, argv, env, { mount_root, tools, mode = "root" }) {
   ops.push("proc", "seal");
   const unshare = [t.unshare, "--mount", "--net", "--pid", "--ipc", "--uts", "--fork", "--kill-child=SIGKILL", "--propagation", "private"];
   if (mode === "user-namespace") unshare.push("--user", "--map-root-user");
+  // The caller stops the run at its deadline. This stops it a second later when
+  // the caller was killed before that.
+  const stop = [t.timeout, "--foreground", "--signal=KILL", String((policy.time.deadline_ms + 1000) / 1000), ...unshare];
   const ids = mode === "root" ? [`--reuid=${FIXED.uid}`, `--regid=${FIXED.gid}`, "--clear-groups"] : [];
-  const chain = [
+  const launch = [
     t.prlimit, `--nproc=${p.max_processes}`, `--nofile=${p.max_open_files}`, `--fsize=${p.max_file_bytes}`,
     `--as=${p.address_space_bytes}`, `--cpu=${p.cpu_seconds}`, "--core=0", "--",
     t.chroot, mount_root,
     t.setpriv, ...ids, "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--bounding-set=-all", "--",
     t.env, "-i", "-C", f.workspace ? FIXED.workspace_mount : FIXED.home,
+  ];
+  // Before "seal": the plan ends with the sealing step.
+  ops.splice(-2, 0, "launch", String(launch.length), t.env, t.sh, COMMAND_CHECK, argv[0]);
+  const chain = [
+    ...launch,
     ...Object.entries(env).sort(([a], [b]) => a.localeCompare(b)).map(([k, val]) => `${k}=${val}`),
     // env(1) takes the command right after the assignments; argv[0] is
-    // absolute, so it cannot be read as an option or an assignment.
+    // absolute and holds no "=", so it is not read as an option or an assignment.
     ...argv,
   ];
   return {
     ok: true, backend: "linux-namespaces", mode,
-    argv: [...unshare, "--", t.sh, "-c", SETUP_SCRIPT, "intel-sandbox", mount_root, ...ops, "--", ...chain],
+    argv: [...stop, "--", t.sh, "-c", SETUP_SCRIPT, "intel-sandbox", mount_root, ...ops, "--", ...chain],
     env: { PATH: POSIX_PATH },
   };
 }
@@ -464,9 +523,9 @@ function planOci(policy, argv, env, { backend, image, tools, name, masks }) {
 
 // The masked entries that exist, for the OCI backends: { masks } or { error }.
 // A link anywhere along one is refused, as the setup script does.
-export function hostMasks(policy) {
+export function hostMasks(policy, hidden = []) {
   const f = policy.filesystem, masks = [];
-  for (const m of f.workspace ? f.workspace_mask : []) {
+  for (const m of f.workspace ? new Set([...f.workspace_mask, ...hidden]) : []) {
     let at = f.workspace, st = null;
     for (const part of m.split("/")) {
       at = path.join(at, part);
@@ -488,6 +547,7 @@ function result(fields) {
 // opts: { backend = "linux-namespaces", image, signal, allow_untested, deps, home, realpath, scan }
 export async function run(policy, argv, opts = {}) {
   const started = Date.now();
+  opts ??= {};
   const backend = opts.backend || "linux-namespaces";
   try {
     if (!BACKENDS.includes(backend)) return result({ code: "backend-unknown", backend });
@@ -500,12 +560,14 @@ export async function run(policy, argv, opts = {}) {
     const det = detectBackend(backend, opts.deps || nodeDeps());
     if (!det.available) return result({ code: "backend-unavailable", errors: [det.reason], backend });
     if (backend === "linux-namespaces" && holdsKeys((opts.deps?.keys ?? nodeDeps().keys)())) return result({ code: "backend-unavailable", errors: ["caller-keyring-not-empty"], backend });
+    const hidden = policy.filesystem.workspace ? credentialEntries(policy.filesystem.workspace, policy.filesystem.workspace_mask) : [];
+    if (hidden.length > MAX_MASKS) return result({ code: "policy-invalid", errors: ["too-many-credential-files"], backend });
     let mountRoot = null;
     if (backend === "linux-namespaces") mountRoot = fs.mkdtempSync(path.join(os.tmpdir(), "intel-sandbox-"));
-    const oci = backend === "linux-namespaces" ? {} : { ...hostMasks(policy), name: `intel-sandbox-${crypto.randomBytes(8).toString("hex")}` };
+    const oci = backend === "linux-namespaces" ? {} : { ...hostMasks(policy, hidden), name: `intel-sandbox-${crypto.randomBytes(8).toString("hex")}` };
     if (oci.error) return result({ status: "setup-failed", code: "setup-failed", errors: [oci.error], backend });
     try {
-      const plan = planLaunch(policy, argv, { backend, mount_root: mountRoot, tools: det.tools, mode: det.mode, image: opts.image, home: opts.home, name: oci.name, masks: oci.masks });
+      const plan = planLaunch(policy, argv, { backend, mount_root: mountRoot, tools: det.tools, mode: det.mode, image: opts.image, home: opts.home, name: oci.name, masks: oci.masks, hidden });
       if (!plan.ok) return result({ code: plan.code, errors: plan.errors || [], backend });
       return await execute(plan, policy, opts.signal, started);
     } finally {
@@ -564,6 +626,29 @@ function specialFile(root, masks = []) {
   return null;
 }
 
+// Credential files and folders below the workspace's first level, and secret
+// files such as .env.local or id_rsa anywhere: [relative path]. Hidden like the masks
+// themselves. An unreadable folder was already refused by specialFile().
+// `.env -> .env.example` shows only what the example shows. Any other link is refused later.
+function linksToExample(root, at, entry) {
+  if (!entry.isSymbolicLink()) return false;
+  try { const to = fs.realpathSync(path.join(root, at)); return within(to, root) && EXAMPLE_FILE.test(path.basename(to)); } catch { return false; }
+}
+export function credentialEntries(root, masks = []) {
+  const names = WORKSPACE_MASK.map((m) => m.split("/")), found = [], stack = [""];
+  while (stack.length && found.length <= MAX_MASKS) {
+    const rel = stack.pop();
+    for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+      const at = rel ? `${rel}/${e.name}` : e.name;
+      if (masks.includes(at)) continue;
+      const parts = at.split("/");
+      if (names.some((n) => n.every((x, i) => parts[parts.length - n.length + i] === x)) || (!e.isDirectory() && SECRET_FILES.some((re) => re.test(at.replace(/~$/, ""))) && !EXAMPLE_FILE.test(e.name))) { if (!linksToExample(root, at, e)) found.push(at); }
+      else if (e.isDirectory()) stack.push(at);
+    }
+  }
+  return found.sort();
+}
+
 // checkHostPaths(policy, realpath) → errors[]. The workspace, the output
 // folder and every extra read-only folder must exist and contain no symlink
 // anywhere in their path, so a validated path is the path that is mounted.
@@ -580,6 +665,25 @@ export function checkHostPaths(policy, realpath = fs.realpathSync, scan = specia
   }
   return errors;
 }
+
+/**
+ * Descriptors above 2 that a child of this process would inherit: [numbers],
+ * or null when that cannot be told. Node marks its own close-on-exec, but not
+ * those its parent left open (`exec 200>lock`, a CI runner's log). They point
+ * past every mount, so the command must not get them.
+ */
+export function inheritedDescriptors(dir = "/proc/self/fdinfo") {
+  try {
+    return fs.readdirSync(dir).map(Number).filter((fd) => {
+      if (!(fd > 2)) return false;
+      let text;
+      try { text = fs.readFileSync(`${dir}/${fd}`, "utf8"); } catch { return false; } // the one that listed the folder
+      const flags = /^flags:\s*([0-7]+)$/m.exec(text);
+      return !flags || (Number.parseInt(flags[1], 8) & 0o2000000) === 0;
+    }).sort((a, b) => a - b);
+  } catch { return null; }
+}
+const MAX_INHERITED = 1023, FREE_DESCRIPTORS = 32;
 
 // The daemon may still be creating the container when the client dies, so a
 // failed removal is tried again for two seconds.
@@ -611,9 +715,16 @@ function execute(plan, policy, signal, started) {
       resolve(result({ backend: plan.backend, stdout: text("stdout"), stderr: text("stderr"), stdout_truncated: out.cut.stdout, stderr_truncated: out.cut.stderr, duration_ms: Date.now() - started, ...fields }));
     };
     let child;
+    // An inherited descriptor is replaced by /dev/null in the launcher.
+    const held = plan.backend === "linux-namespaces" ? inheritedDescriptors() : [];
+    // Every number up to the highest is taken by a cover, so the command needs room above it.
+    if (!held || held.at(-1) > MAX_INHERITED || held.at(-1) + FREE_DESCRIPTORS > policy.process.max_open_files) return finish({ status: "setup-failed", code: "setup-failed", errors: ["inherited-descriptors"] });
+    let empty = null; // a real descriptor: "ignore" leaves everything above 2 as it was
     try {
-      child = spawn(plan.argv[0], plan.argv.slice(1), { env: plan.env, stdio: ["ignore", "pipe", "pipe", "pipe"], detached: true });
-    } catch (e) { return finish({ status: "spawn-failed", code: "spawn-failed", errors: [String(e && e.code || "error")] }); }
+      if (held.length) empty = fs.openSync("/dev/null", "r");
+      const cover = Array.from({ length: Math.max(0, (held.at(-1) ?? 3) - 3) }, () => empty);
+      child = spawn(plan.argv[0], plan.argv.slice(1), { env: plan.env, stdio: ["ignore", "pipe", "pipe", "pipe", ...cover], detached: true });
+    } catch (e) { return finish({ status: "spawn-failed", code: "spawn-failed", errors: [String(e && e.code || "error")] }); } finally { if (empty !== null) fs.closeSync(empty); }
     const kill = () => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* gone */ } try { child.kill("SIGKILL"); } catch { /* gone */ } };
     timer = setTimeout(() => { timedOut = true; kill(); }, policy.time.deadline_ms);
     const onAbort = () => { aborted = true; kill(); };
@@ -637,7 +748,7 @@ function execute(plan, policy, signal, started) {
       if (timedOut) return finish({ status: "timed-out", code: "timed-out", exit_code: code, signal: sig });
       if (aborted) return finish({ status: "aborted", code: "aborted", exit_code: code, signal: sig });
       const setup = classifySetupFailure(plan.backend, code, Buffer.concat(out.stderr).toString("utf8"), Buffer.concat(channel).toString("utf8"));
-      if (setup) return finish({ status: "setup-failed", code: "setup-failed", errors: [setup], exit_code: code });
+      if (setup) return finish({ status: "setup-failed", errors: [setup], exit_code: code, ...(setup.startsWith("command:") ? { code: "command-not-started" } : { code: "setup-failed" }) });
       finish({ status: "completed", ok: code === 0, exit_code: code, signal: sig });
     });
   });

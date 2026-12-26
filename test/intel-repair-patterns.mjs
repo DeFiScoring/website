@@ -16,8 +16,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  deriveCandidate, verifyCandidate, admissionSubmission, isTestPath, describe, REFUSAL_CODES, DATA_CLASS,
-} from "../tools/intel/lib/repair-patterns.mjs";
+  deriveCandidate, verifyCandidate, admissionSubmission, isTestPath, describe, REFUSAL_CODES, DATA_CLASS, isProsePath } from "../tools/intel/lib/repair-patterns.mjs";
 import { RootCauseLedger, Observations, buildEvidence } from "../tools/intel/lib/root-causes.mjs";
 import { artifact, jsonl, beta, alphaPass, REPO, C1, C2, C3 } from "./fixtures/intel-failure-fingerprint/build.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
@@ -229,10 +228,37 @@ for (const [name, over, code] of reviewCases) {
   check("white box: the real loader is restored", RootCauseLedger.load === realLoad && deriveCandidate(request(S, ["beta"])).ok);
 }
 
+/* ---------- names of test files ---------- */
+{
+  const tests = ["Test/beta.mjs", "TESTS/a.js", "spec/a.js", "e2e/login.mjs", "cypress/e2e/login.cy.js", "src/a.snap", "worker/a.golden.json", "worker/beta_test.mjs", "src/__mocks__/a.js", "src/__fixtures__/a.json", "lib/testdata/x.json", "pkg/a_test.go", "app/test_models.py", "app/conftest.py", "src/PaymentControllerTests.java", "app/tests.py", "test.js", "jest.config.js", "test-utils/a.js", "unittests/a.py", "foo_test.cc", "packages/app/e2e/login.ts", "jest.setup.ts", "src/setupTests.ts", "internal/mocks/repo.go", "features/support/env.rb"];
+  check("test files are recognised in any folder convention and letter case", tests.every(isTestPath), tests.filter((p) => !isTestPath(p)));
+  const code = ["worker/lib/latest.js", "worker/contest/a.js", "tools/intel/code/test-map.mjs", "worker/lib/inspect.js", "worker/attest.js", "src/snapshot.js", "package-lock.json", "src/product-spec.ts", "src/specs/sizes.ts", "src/license.ts", "lib/changelog.js", "src/authors.ts", "app/Latest.java", "requirements.txt", "docs/package.json", "docs/.vitepress/config.ts", "CMakeLists.txt", "requirements/base.txt", "docs/Makefile", "_includes/notice.html", "_data/news.json", "bin/install", "install.ps1", "src/e2e/crypto.ts", "worker/lib/ab-test.js", "src/contests.js", "app/setup.ts"];
+  check("ordinary code is not taken for a test or a document", code.every((p) => !isTestPath(p) && !isProsePath(p)), code.filter((p) => isTestPath(p) || isProsePath(p)));
+  check("a readme in any format and repository settings are not code", ["README.html", ".gitignore", "x/.gitattributes", "LICENSE-MIT", "NEWS", "docs/spec/protocol.md", ".vscode/settings.json"].every(isProsePath));
+}
+
+{
+  // Labelled by somebody who had not seen the rules. The author has seen it since: a floor, not a measurement.
+  const kind = (p) => (isTestPath(p) ? "test" : isProsePath(p) ? "prose" : "code");
+  for (const day of ["2026-12-25", "2026-12-26"]) {
+    const { heldout, measured } = JSON.parse(fs.readFileSync(path.join(root, `test/fixtures/intel-path-classes/heldout/cohort-${day}.json`), "utf8"));
+    const right = Object.fromEntries(Object.entries(heldout).map(([k, list]) => [k, list.filter((p) => kind(p) === k).length]));
+    check(`the paths labelled independently on ${day} are read no worse than when they were measured`, Object.keys(right).length === 3 && Object.entries(right).every(([k, n]) => n >= measured.heldout_passes[k][1]), right);
+  }
+}
+
 /* ---------- the change itself ---------- */
 {
   const onlyTest = request(S, ["beta"]); onlyTest.changes[S.ids.beta].files = [{ path: "test/beta.mjs", status: "modified", additions: 1, deletions: 1 }];
   check("a change to the failing test only (assertion edited) → test_only_repair", deriveCandidate(onlyTest).codes?.join() === "test_only_repair", deriveCandidate(onlyTest));
+  const prose = (p) => { const r = request(S, ["beta"]); r.changes[S.ids.beta].files = [{ path: "test/beta.mjs", status: "modified", additions: 1, deletions: 1 }, { path: p, status: "added", additions: 1, deletions: 0 }]; return deriveCandidate(r); };
+  check("a test change with only a changelog note or a document beside it → test_only_repair", ["_changelog/x.md", "CHANGELOG.md", "docs/a.md"].every((p) => prose(p).codes?.join() === "test_only_repair"));
+  check("a lockfile beside a test is a dependency change, not prose", prose("package-lock.json").ok);
+  const only = (...files) => { const r = request(S, ["beta"]); r.changes[S.ids.beta].files = files.map(([p, additions = 1, status = "modified"]) => ({ path: p, status, additions, deletions: 0 })); return deriveCandidate(r).codes?.join() ?? "accepted"; };
+  const nothing = [[["docs/a.md"]], [["_changelog/1.md", 3, "added"]], [["README.md"], ["CHANGELOG.md"]], [["LICENSE"], ["docs/README"]], [["worker/a.js", 0, "changed"]], [["worker/b.js", 0, "renamed"]], [["test/beta.mjs"], ["worker/a.js", 0, "renamed"]]];
+  check("documents, notes, a rename or a mode change repair nothing → no_code_change", nothing.every((f) => only(...f) === "no_code_change"), nothing.map((f) => only(...f)));
+  check("nested test folders, snapshots and a LICENSE beside a test → test_only_repair", [[["worker/test/a.mjs"]], [["tools/__tests__/a.js"]], [["worker/__snapshots__/a.snap"]], [["test/beta.mjs"], ["LICENSE"]]].every((f) => only(...f) === "test_only_repair"));
+  check("one changed line of code beside documents is a repair", only(["worker/a.js"], ["docs/a.md", 200]) === "accepted");
   const fixtures = request(S, ["beta"]); fixtures.changes[S.ids.beta].files = [
     { path: "test/fixtures/beta/expected.json", status: "modified", additions: 1, deletions: 1 },
     { path: "worker/lib/cache.test.mjs", status: "added", additions: 9, deletions: 0 }];
