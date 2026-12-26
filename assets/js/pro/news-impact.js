@@ -30,30 +30,40 @@ const str = (v, dp = 2) => { const neg = v < 0n; let a = neg ? -v : v; const u =
 
 /**
  * Holdings that look through to `subject` at `at`, with every path. A holding
- * reached by two paths is listed once, and its value is counted once.
+ * reached by two paths is listed once, and its value is counted once. The walk
+ * continues through a holding, so a loan backed by a held vault share is found.
+ * An edge whose dates cannot be read, or one id with two values, makes the
+ * result partial.
  */
 export function affectedHoldings(book, subject, at) {
   const cutoff = parseWhen(at);
   const edges = new Map();
+  const undatedFrom = new Set();
   for (const edge of book.edges) {
+    if (!Number.isFinite(parseWhen(edge.valid_from)) || (edge.valid_to != null && !Number.isFinite(parseWhen(edge.valid_to)))) undatedFrom.add(edge.from);
     if (!(parseWhen(edge.valid_from) <= cutoff) || (edge.valid_to != null && !(cutoff < parseWhen(edge.valid_to)))) continue;
     if (!edges.has(edge.from)) edges.set(edge.from, new Set());
     edges.get(edge.from).add(edge.to);
   }
-  const byId = new Map(book.holdings.map((holding) => [holding.id, holding]));
+  const byId = new Map();
+  for (const holding of book.holdings) {
+    const seen = byId.get(holding.id);
+    byId.set(holding.id, seen && dec(seen.value) !== dec(holding.value) ? { ...seen, value: null } : seen ?? holding);
+  }
   const paths = new Map();
-  let truncated = false;
+  let truncated = false, undated = false;
   const walk = (node, path) => {
     if (path.slice(0, -1).includes(node)) return;
     if (path.length > 12) { truncated = true; return; }
-    if (byId.has(node)) { if (!paths.has(node)) paths.set(node, []); paths.get(node).push(path); return; }
+    if (undatedFrom.has(node)) undated = true;
+    if (byId.has(node)) { if (!paths.has(node)) paths.set(node, []); paths.get(node).push(path); }
     for (const next of edges.get(node) || []) walk(next, [...path, next]);
   };
   if (Number.isFinite(cutoff)) walk(subject, [subject]);
   const holdings = [...byId.values()].filter((h) => paths.has(h.id)).map((h) => ({ ...h, paths: paths.get(h.id) }));
   const total = holdings.reduce((s, h) => s + (dec(h.value) ?? 0n), 0n);
   const unpriced = holdings.filter((h) => dec(h.value) === null).map((h) => h.id);
-  const coverage = !Number.isFinite(cutoff) ? "unavailable" : unpriced.length || truncated ? "partial" : "complete";
+  const coverage = !Number.isFinite(cutoff) ? "unavailable" : unpriced.length || truncated || undated ? "partial" : "complete";
   return { subject, at, holdings, exposure_value: coverage !== "unavailable" && (!holdings.length || unpriced.length < holdings.length) ? str(total) : null,
     coverage, unpriced, counted_once: true };
 }
