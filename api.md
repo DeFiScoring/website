@@ -679,6 +679,21 @@ GET /api/defi?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&
 }
 ```
 
+#### Concentration index
+
+The look-through concentration read returns an `index` beside its rows. It is
+the Herfindahl-Hirschman index (`name: "HHI"`): the sum of the squares of
+`share_of_valued` over the identified rows, rounded to 12 decimal places.
+
+- A share is a row's value divided by the total value of the priced holdings,
+  so the index runs from near 0 (many small rows) to 1 (one identified row
+  holds everything).
+- `opaque` and `unknown` rows are left out of the sum. Their combined share is
+  in `excluded_share`: read the two together, because a low index with a high
+  excluded share does not show a spread portfolio.
+- `index` is `null` for the bridge view and when nothing is valued. It is never
+  filled with 0.
+
 ## 4. Error Codes
 
 | Code | Meaning |
@@ -1278,6 +1293,7 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "source_verdict": "agreed",
     "divergent_definitions": { "alternatives": 1, "spread_bps": null },
     "representations_netted": [],
+    "represents": null,
     "netting_status": null,
     "netting_reason": null,
     "fully_diluted_valuation": null,
@@ -1287,6 +1303,11 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
   "status": "populated"
 }
 ```
+
+`representations_netted` lists each bridged part that is not counted, with its
+reason and the deployment that backs it. `represents` is set on a wrapped token
+or a receipt: `kind`, and in `of` the asset it is counted through. Both are
+given for ranked, withheld and excluded rows.
 
 A withheld row has no cap and no rank, and says why:
 
