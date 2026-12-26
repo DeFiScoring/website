@@ -272,6 +272,8 @@ async function touch(browser, base, vp) {
     return [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 3, r.top + 3], [r.right - 3, r.top + 3]].some(([x, y]) => { const hit = document.elementFromPoint(x, y); return !(hit && (hit === e || e.contains(hit))); });
   }).map((e) => e.textContent.trim() || e.id));
   ok(`${vp.name}, touch screen: and it covers none of the row's other controls`, covered.length === 0, covered);
+  const views = await page.$eval(".vw-menu > summary", (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
+  ok(`${vp.name}, touch screen: the Views button is a 44px target`, views.every((n) => n >= 44), views);
   await ctx.close();
 }
 
