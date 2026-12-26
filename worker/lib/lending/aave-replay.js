@@ -36,12 +36,14 @@ export const REASONS = Object.freeze([
   "mixed_block_hash", "unknown_upgrade", "missing_reserve_price", "pruned_starting_state",
   "unsupported_asset_mode", "incomplete_predecessor_range", "unreconciled_residual",
   "duplicate_event", "unanchored_read", "index_decreased", "liquidation_mode_unstated", "ambiguous_rule_order",
-  "stale_index", "stale_price",
+  "stale_index", "stale_price", "unpinned_input", "rule_value_missing",
 ]);
-const GLOBAL = new Set(["pruned_starting_state", "incomplete_predecessor_range", "unknown_upgrade"]);
+const GLOBAL = new Set(["pruned_starting_state", "incomplete_predecessor_range", "unknown_upgrade", "unpinned_input"]);
 // A start or cutoff on another branch makes every number a number of that branch.
 const isGlobal = (r) => GLOBAL.has(r.code) || (r.code === "mixed_block_hash" && ["start_state", "cutoff"].includes(r.at.scope));
 const EVENT_TYPES = new Set(["index_update", "supply", "withdraw", "transfer", "borrow", "repay", "collateral", "liquidation", "upgrade"]);
+
+const isBps = (v) => Number.isInteger(v) && v >= 0 && v <= 10_000;
 
 // An eMode category carries its own thresholds and price source, which this replay does not model.
 const supported = (meta) => SUPPORTED_ASSET_MODES.includes(meta.asset_mode) && Number(meta.emode_category ?? 0) === 0;
@@ -99,6 +101,11 @@ export function replay(sealed) {
   if (!onChain(m.cutoff.block, m.cutoff.hash)) flag("mixed_block_hash", { block: m.cutoff.block, scope: "cutoff" });
   const impl = m.implementation;
   if (!(m.cutoff.block >= impl.valid_from_block && m.cutoff.block <= impl.valid_to_block)) flag("unknown_upgrade", { scope: "cutoff_outside_valid_range" });
+  // The pinned code must also be the code that ran at the first replayed block.
+  else if (!(impl.valid_from_block <= m.start_state.block + 1)) flag("unknown_upgrade", { scope: "range_starts_before_implementation" });
+  for (const [name, v] of [["pool", m.pool], ["addresses_provider", m.addresses_provider], ["implementation.code_hash", impl.code_hash], ["abi.digest", m.abi?.digest]]) {
+    if (typeof v !== "string" || !v) flag("unpinned_input", { input: name });
+  }
   for (const [r, meta] of Object.entries(m.reserves)) {
     if (!supported(meta)) flag("unsupported_asset_mode", { reserve: r, mode: SUPPORTED_ASSET_MODES.includes(meta.asset_mode) ? `emode:${meta.emode_category}` : meta.asset_mode });
   }
@@ -198,8 +205,12 @@ export function replay(sealed) {
   }
   for (const g of m.governance ?? []) if (!onChain(g.block, g.hash)) { flag("mixed_block_hash", { block: g.block, scope: "governance", id: g.id }); badReserve.add(g.reserve); }
 
+  // The threshold in force before any governance change is a rule value too.
+  for (const [r, meta] of Object.entries(m.reserves)) if (!isBps(meta?.lt_bps)) { flag("rule_value_missing", { reserve: r, id: "reserve" }); badReserve.add(r); }
+
   const execAt = new Set();
   for (const g of (m.governance ?? []).filter((x) => x.type === "execution")) {
+    if (!isBps(g.lt_bps)) { flag("rule_value_missing", { reserve: g.reserve, id: g.id }); badReserve.add(g.reserve); }
     const k = `${g.reserve}|${g.block}|${g.log_index ?? 0}`;
     if (execAt.has(k)) { flag("ambiguous_rule_order", { reserve: g.reserve, block: g.block }); badReserve.add(g.reserve); }
     execAt.add(k);
@@ -223,7 +234,8 @@ export function replay(sealed) {
   const priced = {};
   for (const r of Object.keys(m.reserves)) {
     const o = m.oracle_rounds?.[r];
-    if (!o || o.price == null || o.block > m.cutoff.block) { priced[r] = null; continue; }
+    // A round without a block cannot be shown to be known at the cutoff.
+    if (!o || o.price == null || !Number.isSafeInteger(o.block) || o.block > m.cutoff.block) { priced[r] = null; continue; }
     // Zero or below is a failed feed, not a worthless asset: as a price it
     // would erase the debt of that reserve and report no health factor at all.
     const price = big(o.price);

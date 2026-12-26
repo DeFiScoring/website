@@ -124,6 +124,12 @@ export function positionState(m, who, quote) {
     return out;
   }
   const price = BigInt(quote.price);
+  // Zero or below is a failed feed, not worthless collateral.
+  if (price <= 0n) {
+    out.collateral_value = { withheld: true, reason: "invalid_quote" };
+    out.health = { withheld: true, reason: "invalid_quote" };
+    return out;
+  }
   const value = mulDivDown(p.collateral, price, ORACLE_PRICE_SCALE);
   const maxBorrow = mulDivDown(value, m.params.lltv, WAD);
   const debt = BigInt(out.debt_assets);
@@ -141,8 +147,12 @@ export function positionState(m, who, quote) {
 export function lookThrough({ markets, vault, holder }) {
   const unknown = Object.entries(markets).find(([, m]) => m.withheld);
   if (unknown) return { withheld: true, reason: unknown[1].reason, market: unknown[0] };
+  // One market under two names would be counted twice.
+  const misnamed = Object.entries(markets).find(([k, m]) => m.id !== k);
+  if (misnamed) return { withheld: true, reason: "market_id_mismatch", market: misnamed[0] };
   const hs = BigInt(vault.holders[holder] ?? 0), ts = BigInt(vault.total_shares);
-  if (hs < 0n || hs > ts) return { withheld: true, reason: "vault_shares_inconsistent", holder_shares: hs.toString(), total_shares: ts.toString() };
+  const issued = Object.values(vault.holders).reduce((a, v) => a + BigInt(v), 0n);
+  if (hs < 0n || hs > ts || issued > ts) return { withheld: true, reason: "vault_shares_inconsistent", holder_shares: hs.toString(), total_shares: ts.toString() };
   const times = new Set(Object.values(markets).map((m) => m.lastUpdate));
   if (times.size > 1) return { withheld: true, reason: "markets_not_accrued_to_one_time", times: [...times].sort() };
   const exposures = {};
@@ -159,6 +169,8 @@ export function lookThrough({ markets, vault, holder }) {
   for (const [mid, shares] of Object.entries(vault.allocations)) {
     const m = markets[mid];
     if (!m) return { withheld: true, reason: "unknown_market_configuration", market: mid };
+    // A vault cannot hold more of a market than the market has issued.
+    if (BigInt(shares) < 0n || BigInt(shares) > m.supplyShares) return { withheld: true, reason: "allocation_exceeds_market_supply", market: mid };
     const v = toAssetsDown(BigInt(shares), m.supplyAssets, m.supplyShares);
     alloc[mid] = v; vaultAssets += v;
   }
@@ -176,8 +188,13 @@ export function lookThrough({ markets, vault, holder }) {
   };
 }
 
-/** Production use needs this market's own admission record. */
+/**
+ * Production use needs this market's own admission record, and only one: the
+ * records carry no order, so two of them do not say which one stands.
+ */
 export function productionUse(mid, admissions = []) {
-  const rec = admissions.find((a) => a.market === mid && a.verdict === "admitted");
+  const own = admissions.filter((a) => a?.market === mid);
+  if (own.length > 1) return { allowed: false, reason: "ambiguous_admission_records", market: mid, records: own.map((a) => a.id ?? null) };
+  const rec = own.find((a) => a.verdict === "admitted");
   return rec ? { allowed: true, record: rec.id } : { allowed: false, reason: "no_admission_record_for_market", market: mid };
 }

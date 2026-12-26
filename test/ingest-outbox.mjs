@@ -181,8 +181,8 @@ for (const point of CRASH_POINTS) {
   const poison = (ref) => ref.range[0] === 30;
   let rounds = 0;
   while (w.queue.depth && rounds++ < 50) consumeBatch({ ...base, apply: w.apply, fail: poison });
-  check("24 effects applied; the poison message is dead-lettered after 5 attempts", w.effects.length === 24 && w.queue.dead.length === 1 && w.queue.dead[0].attempts === 5, { e: w.effects.length, dead: w.queue.dead });
-  check("metrics record bytes, attempts and the oldest age", w.queue.metrics.bytes > 0 && w.queue.metrics.attempts === 24 + 5 && w.queue.oldestAgeMs() === 0, w.queue.metrics);
+  check("24 effects applied; the poison message is dead-lettered after the first delivery and 5 retries", w.effects.length === 24 && w.queue.dead.length === 1 && w.queue.dead[0].attempts === SETTINGS.max_retries + 1, { e: w.effects.length, dead: w.queue.dead });
+  check("metrics record bytes, attempts and the oldest age", w.queue.metrics.bytes > 0 && w.queue.metrics.attempts === 24 + 6 && w.queue.oldestAgeMs() === 0, w.queue.metrics);
   check("a replay without actor and reason is refused", await throwsCode(() => replayDeadLetter({ ...base, index: 0, clock: w.clock }), "receipt_incomplete"));
   const receipt = replayDeadLetter({ ...base, index: 0, actor: "operator-1", reason: "fixed decoder", apply: w.apply, clock: w.clock });
   check("a dead-letter replay applies once and leaves a receipt", receipt.outcome === "applied" && w.effects.length === 25 && w.stores.d1.receipts.length === 1 && w.queue.dead.length === 0, receipt);
