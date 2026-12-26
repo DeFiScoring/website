@@ -106,10 +106,10 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("public view: the result is announced", await H.heard(page, "score-public", /Public score for 0x1111…1111: 694 out of 850, Good\./));
     ok("public view: search engines are kept out, as on the rest of the dashboard", /noindex/.test(await page.getAttribute('meta[name="robots"]', "content")) && (await page.locator('link[rel="canonical"]').count()) === 0);
     await page.waitForTimeout(1200);
-    ok("public view: no welcome dialog and no upgrade banner in front of it", (await page.locator("#defi-ob-backdrop.is-open, #defi-nudge").count()) === 0);
+    ok("public view: no welcome dialog and no upgrade banner in front of it", (await page.locator("#defi-ob-backdrop.is-open, #defi-nudge, #defi-tour-line").count()) === 0);
     ok("public view: no page errors", errors.length === 0, errors);
     await page.goto(base + PAGE);
-    ok("the same newcomer is welcomed on the page without an address (control)", await page.waitForSelector("#defi-ob-backdrop.is-open", { timeout: 5000 }).then(() => true, () => false));
+    ok("the same newcomer is offered the tour on the page without an address (control)", await page.waitForSelector("#defi-tour-line", { timeout: 5000 }).then(() => true, () => false));
     await ctx.close();
   }
 
