@@ -31,6 +31,11 @@
 
   function live() { return root.DEFI_RESEARCH_LIVE === true; }
 
+  // What could not be read, in words. The raw reason is for the console only.
+  function unread(what, e, more) {
+    console.warn("[research] " + what + " could not be loaded: " + e.message);
+    return Object.assign({ ok: false, reason: "unavailable", message: what + " could not be loaded." }, more);
+  }
   async function getJson(url) {
     var res = await fetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) { var e = new Error("HTTP " + res.status); e.status = res.status; throw e; }
@@ -107,8 +112,7 @@
       // the call, so a later failure is still reported as unavailable.
       data = await (q.memo ? (q.memo[file] = q.memo[file] || getJson(file)) : getJson(file));
     } catch (e) {
-      return { ok: false, reason: "unavailable", message: "The snapshot could not be loaded (" + e.message + ").",
-        lastGood: cohort.snapshots.filter(function (d) { return d !== date; })[0] || null };
+      return unread("The snapshot", e, { lastGood: cohort.snapshots.filter(function (d) { return d !== date; })[0] || null });
     }
     return Object.assign(pageOf(data.rows || [], q), {
       ok: true, demo: data.snapshot.demo !== false, snapshot: data.snapshot,
@@ -189,7 +193,7 @@
   function fromLive(name) {
     var args = [].slice.call(arguments, 1);
     return liveSource().then(function (L) { return L[name].apply(L, args); }).catch(function (e) {
-      return { ok: false, reason: "unavailable", message: "The read API client could not be used (" + e.message + ")." };
+      return unread("A part of this page", e);
     });
   }
 
@@ -197,7 +201,7 @@
   function rankings(q) {
     q = Object.assign({ cohort: "fungible", sort: "rank", page: 1 }, q || {});
     return live() ? fromLive("rankings", q) : fixtureRankings(q).catch(function (e) {
-      return { ok: false, reason: "unavailable", message: "The demo snapshot index could not be loaded (" + e.message + ")." };
+      return unread("The list of sample snapshots", e);
     });
   }
 
@@ -236,7 +240,7 @@
       d = await getJson(FIXTURES + "assets/" + id + ".json");
     } catch (e) {
       if (e.status === 404) return notFound(id, "No asset with identifier " + id + " in this dataset.");
-      return { ok: false, reason: "unavailable", message: "The asset record could not be loaded (" + e.message + ")." };
+      return unread("The asset record", e);
     }
     if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
     var r = resolveSnapshot(d, asOf);
@@ -391,7 +395,7 @@
   }
   function peers(id, asOf) {
     return (live() ? fromLive("peers", id, asOf) : fixturePeers(id, asOf)).catch(function (e) {
-      return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." };
+      return unread("Peers", e);
     });
   }
 

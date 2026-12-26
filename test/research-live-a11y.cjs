@@ -51,7 +51,7 @@ async function sound(o, vp, what) {
   ok(`${vp.name} ${what}: no sideways page scroll`, !wide, wide);
   ok(`${vp.name} ${what}: no script error, no demo fixture read, no demo label`, !o.errors.length && !o.fixtures.length && !(await o.page.$('[data-state="demo"]')), { e: o.errors, f: o.fixtures });
   const t = await text(o.page);
-  ok(`${vp.name} ${what}: no undefined, null, NaN or "[object" on the page`, !/\bundefined\b|\bNaN\b|\[object|\bnull\b/.test(t), t.match(/.{30}(undefined|NaN|\[object|\bnull\b).{10}/));
+  ok(`${vp.name} ${what}: no undefined, null, NaN, "[object" or raw status code on the page`, !/\bundefined\b|\bNaN\b|\[object|\bnull\b|HTTP \d/.test(t), t.match(/.{30}(undefined|NaN|\[object|\bnull\b|HTTP \d).{0,10}/));
 }
 
 async function journey(browser, base, vp) {

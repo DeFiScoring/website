@@ -457,7 +457,8 @@
         var host = $("ra-peers");
         if (mine !== peersSeq || !host) return;
         host.removeAttribute("aria-busy");
-        host.innerHTML = '<h2 id="ra-peers-h">Peers</h2>' + S.block("unavailable", { title: "Peers", missing: "Peers could not be shown (" + e.message + ").", rely: "The rest of this page does not depend on it." });
+        console.warn("[research] peers: " + e.message);
+        host.innerHTML = '<h2 id="ra-peers-h">Peers</h2>' + S.block("unavailable", { title: "Peers", missing: "Peers could not be shown.", rely: "The rest of this page does not depend on it." });
       });
     }
     var dimsHost = $("ra-dims");
