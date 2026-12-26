@@ -67,8 +67,7 @@ from D1, and nothing else is affected.
 - **No secrets in answers.** Channels are listed as id, kind, label and
   verified. Destinations and verification tokens are never selected.
 - **Nothing is sent.** These routes store rules and preferences. Evaluation
-  and delivery are the scan loop's job (S07 #293; #906 for the durable send
-  claim).
+  and delivery are a scheduled job, `subject-alert-scan.md`, off by default.
 
 ## Account data (#255)
 
@@ -82,9 +81,6 @@ deletes in `handleAccountDelete` (`worker/handlers/account-data.js`) are a sessi
 ## Not in this slice
 
 - Server-side legacy wallet-list import, which needs wallet proof.
-- The published-history source for dry runs.
-- Evaluating `subject_alert_rules` on snapshot publish.
-- Delivery reading `alert_preferences`.
 - The preferences screen.
 - The 410 read-only window for `/api/watchlist/{wallet}`.
 - Separate nav entries (`_data/nav.yml`, S03).

@@ -299,6 +299,8 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
   check("deleteForUser removes the user's rules without relying on the FK cascade", (await repo.deleteForUser("usr_a")) >= 1 && (await repo.countForUser("usr_a")) === 0);
 }
 
+check("a malformed % in an item path is matched, not thrown", matchAccountRiskRoute("/api/v1/watchlists/assets/awl_" + "a".repeat(26) + "/items/%E0%A4%A")?.route === "awl_item");
+
 /* ---------- #228 preferences ---------- */
 {
   const db = await fresh();
@@ -335,6 +337,14 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
   check("refused writes leave version 1 in place", db.db.prepare("SELECT version FROM alert_preferences WHERE user_id = 'usr_a'").get().version === 1);
   const off = await call("PUT", "/api/v1/alerts/preferences", { body: { timezone: "Europe/London" }, headers: { "if-match": "1" } });
   check("a zone with no window is valid: version 2, no quiet period stored", off.status === 200 && off.body.version === 2 && !("quiet_start" in off.body.prefs), off.body);
+  {
+    // A channel that is removed must not block later saves.
+    await call("PUT", "/api/v1/alerts/preferences", { body: prefs, headers: { "if-match": "2" } });
+    db.db.exec("CREATE TEMP TABLE gone AS SELECT * FROM alert_channels WHERE id = 'ch_a2'; DELETE FROM alert_channels WHERE id = 'ch_a2'");
+    const r = await call("PUT", "/api/v1/alerts/preferences", { body: prefs, headers: { "if-match": "3" } });
+    check("an override for a channel removed since is dropped, and the save works", r.status === 200 && !r.body.prefs.channels, r.body);
+    db.db.exec("INSERT INTO alert_channels SELECT * FROM gone; DROP TABLE gone; UPDATE alert_preferences SET version = 2 WHERE user_id = 'usr_a'");
+  }
   const bG = await call("GET", "/api/v1/alerts/preferences", { sid: "ses_b" });
   check("another user sees no preferences", bG.body.configured === false, bG.body);
   const bP = await call("PUT", "/api/v1/alerts/preferences", { sid: "ses_b", body: { timezone: "UTC" }, headers: { "if-match": "2" } });

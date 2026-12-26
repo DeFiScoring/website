@@ -44,6 +44,22 @@
 - Staff can record whether an unconfirmed alert arrived, with a reason, on the
   admin page. It can no longer be sent again blindly, and "Recent triggers"
   says that delivery was not confirmed.
+- Quiet hours now hold wallet alerts too, as the alerts page says. They go out
+  together when the quiet hours end, each with its own time. Nothing changes
+  for an account that has set none. If the quiet hours
+  are made longer while alerts wait, they wait for the new end.
+- An operator's resend goes only to a verified channel of a member who is not
+  suspended, and not for an alert that is still held. It writes the alert again
+  from its stored figures instead of "(no body)", and a refusal by the mail or
+  Telegram service is recorded as failed, no longer as sent.
+- The hourly limit per channel counts messages, not alerts. After a digest of
+  20 alerts, the next alert was dropped.
+- An asset alert says when a figure was restated or an earlier one was put back,
+  so that it does not read as a market move. A figure that no longer applies is
+  not called "back inside your limit".
+- Removing a channel no longer blocks saving quiet hours or pausing a rule that
+  named it. A rule whose limit is not a number is refused, because it could
+  never fire. Many approvals at once still fit in one Telegram message.
 - The wallet alert scan no longer loses these alerts. If one chain could not be
   read, its positions were hidden for up to six hours; it is now read again on
   the next tick, and a healthy figure from the other chains is not taken for

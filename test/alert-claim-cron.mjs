@@ -358,7 +358,7 @@ function failing(db, match) {
   globalThis.fetch = t.fetch;
   let a, b;
   try {
-    a = await scanAlertRules(env, { waitUntil() {} }, { d1Budget: 14 });
+    a = await scanAlertRules(env, { waitUntil() {} }, { d1Budget: 15 });
     b = await scanAlertRules(env, { waitUntil() {} }, {});
   } finally { globalThis.fetch = real; }
   const total = t.sent.webhook + t.sent.telegram;
@@ -700,7 +700,7 @@ const HOUR = 3600_000;
   const scans = [], run = w.run;
   for (const budget of [14, 14, 14, 30, 30, 60]) { w.env.ALERT_SCAN_D1_BUDGET = budget; scans.push(await run()); }
   check("approvals: every run stays within its budget, and each account is told once",
-    scans.every((s) => s.d1_calls <= s.d1_budget) && w.said().split(" ").sort().join() === "1:1,2:1", scans.map((s) => [s.d1_calls, s.processed]));
+    scans.every((s) => s.d1_calls <= s.d1_budget) && w.said().split(" ").sort().join() === "1:1,2:1", [w.said(), scans]);
 }
 
 // 26. more wallets than one run can read from the chain take turns
@@ -728,7 +728,133 @@ const HOUR = 3600_000;
     seen[0] < 10 && seen.at(-1) === 10 && new Set(firsts).size > 1, { seen, firsts });
 }
 
-// 20. The scan itself must not lose an alert. A simulated chain: `chain.hf`
+/* ---------- quiet hours for wallet alerts (#228) ---------- */
+{
+  const RealDate = Date;
+  const T = (h, m = 0, d = 0) => RealDate.UTC(2026, 11, 1 + d, h, m);
+  const tickAt = async (env, t, ms) => {
+    globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [ms])); } static now() { return ms; } };
+    try { return await tick(env, t); } finally { globalThis.Date = RealDate; }
+  };
+  const quietWorld = async (prefs, o) => {
+    const w = await world(o);
+    await w.db.prepare("INSERT INTO alert_preferences (user_id, prefs_json, version, updated_at) VALUES ('u1', ?, 1, 1)").bind(JSON.stringify(prefs)).run();
+    return w;
+  };
+  const NIGHT = { timezone: "UTC", quiet_start: "22:00", quiet_end: "07:00" };
+  const rows = (db) => db.prepare("SELECT * FROM alert_deliveries ORDER BY channel_id, fired_at, id").all().then((r) => r.results);
+  const again = (db, score = 700) => db.prepare("UPDATE alert_rules SET last_value = ?").bind(JSON.stringify({ score })).run();
+  /** Records each body, as transports() counts. */
+  const recording = (mode) => { const t = transports(mode), bodies = []; const f = t.fetch; t.bodies = bodies; t.fetch = async (u, i) => { bodies.push({ url: String(u), body: JSON.parse(i.body), headers: i.headers }); return f(u, i); }; return t; };
+  {
+    const { db, env } = await quietWorld(NIGHT, { rules: ["r1", "r2"] });
+    const t = recording();
+    await tickAt(env, t, T(23));
+    let r = await rows(db);
+    check("quiet hours: nothing is sent, and each alert is recorded as held until 07:00", t.sent.webhook + t.sent.telegram === 0 && r.length === 4 && r.every((x) => x.status === "deferred" && x.reason === "quiet_period" && x.until_at === T(7, 0, 1) && x.fired_at === T(23)), r);
+    check("quiet hours: a held alert starts the cooldown", (await rule(db)).last_fired_at === T(23));
+    await again(db); await tickAt(env, t, T(23, 5));
+    check("quiet hours: the next tick holds no second copy", (await rows(db)).length === 4);
+    await again(db); await tickAt(env, t, T(1, 0, 1));
+    await tickAt(env, t, T(6, 59, 1));
+    check("06:59: still nothing sent", t.sent.webhook + t.sent.telegram === 0 && (await rows(db)).length === 8);
+    const out = await tickAt(env, t, T(7, 0, 1));
+    r = await rows(db);
+    const hook = t.bodies.find((b) => b.url.startsWith(HOOK)), tg = t.bodies.find((b) => !b.url.startsWith(HOOK));
+    check("07:00: one message on each channel, with all four alerts", t.sent.webhook === 1 && t.sent.telegram === 1 && out.held.messages === 2 && hook.body.event === "alert.digest" && hook.body.alerts.length === 4 && r.every((x) => x.status === "sent" && x.reason === "digest" && x.delivered_at === T(7, 0, 1)), { sent: t.sent, out, r });
+    check("…each with its own time, and a note that the values are from then", hook.body.alerts.map((a) => a.fired_at).join() === [T(23), T(23), T(1, 0, 1), T(1, 0, 1)].join() && tg.body.text.includes("2026-12-01 23:00 UTC") && tg.body.text.includes("2026-12-02 01:00 UTC") && /may have changed since/.test(tg.body.text), [hook.body, tg.body]);
+    await tickAt(env, t, T(7, 5, 1));
+    check("the message is sent once", t.sent.webhook === 1 && t.sent.telegram === 1);
+    await again(db); await tickAt(env, t, T(12, 0, 1));
+    check("by day alerts go out at once, as before", t.sent.webhook === 3 && t.sent.telegram === 3, t.sent);
+  }
+  {
+    const { db, env } = await quietWorld({ ...NIGHT, channels: { ch_webhook: { quiet: false } } });
+    const t = transports(); await tickAt(env, t, T(23));
+    check("a channel set to never be quiet is sent at once; the other is held", t.sent.webhook === 1 && t.sent.telegram === 0 && (await rows(db)).map((r) => r.status).join() === "deferred,sent", await rows(db));
+  }
+  {
+    const { env } = await quietWorld({ ...NIGHT, bypass_severity: "warning" });
+    const t = transports(); await tickAt(env, t, T(23));
+    check("an alert as severe as the user's own exception is sent at once", t.sent.webhook === 1 && t.sent.telegram === 1, t.sent);
+    const c = await quietWorld({ ...NIGHT, bypass_severity: "critical" });
+    const u = transports(); await tickAt(c.env, u, T(23));
+    check("…and a lesser one is held", u.sent.webhook + u.sent.telegram === 0, u.sent);
+  }
+  {
+    const { db, env } = await world();
+    db.db.exec("DROP TABLE alert_preferences");
+    const t = transports(); await tickAt(env, t, T(23));
+    check("without the preferences table alerts are sent as before", t.sent.webhook === 1 && t.sent.telegram === 1, t.sent);
+  }
+  const held = async (o = {}) => { const w = await quietWorld(NIGHT, { rules: ["r1", "r2"], channels: ["webhook"], ...o }); await tickAt(w.env, transports(), T(23)); await w.db.prepare("UPDATE alert_rules SET last_value = NULL").run(); await w.db.prepare("DELETE FROM health_scores").run(); return w; };
+  {
+    const { db, env } = await held();
+    const t = transports();
+    const outs = await Promise.all(Array.from({ length: 6 }, () => tickAt(env, t, T(7, 0, 1))));
+    check("six overlapping ticks send the held alerts once", t.sent.webhook === 1 && (await rows(db)).every((r) => r.status === "sent"), { sent: t.sent, outs });
+  }
+  {
+    const { db, env } = await held();
+    const t = transports({ webhook: "throw" });
+    for (const m of [0, 5, 30]) await tickAt(env, t, T(7, m, 1));
+    const r = await rows(db);
+    check("an answer that is lost: not sent again, and all alerts of the message say so", t.sent.webhook === 1 && r.length === 2 && r.every((x) => x.status === "sending" && x.reason === "outcome_unknown" && x.message_id === r[0].message_id), { sent: t.sent, r });
+  }
+  {
+    const { db, env } = await held();
+    const t = transports({ webhook: "http500" }); await tickAt(env, t, T(7, 0, 1)); await tickAt(env, t, T(7, 5, 1));
+    check("a refusal is a known failure on every alert", t.sent.webhook === 1 && (await rows(db)).every((r) => r.status === "failed" && /http_500/.test(r.error_message)), await rows(db));
+  }
+  for (const [name, sql, want] of [
+    ["the channel is no longer verified", "UPDATE alert_channels SET is_verified = 0", "recipient_removed"],
+    ["the channel was deleted", "DELETE FROM alert_channels", "recipient_removed"],
+    ["the rule stopped using it", "UPDATE alert_rules SET channels_json = '[\"email\"]'", "recipient_removed"],
+  ]) {
+    const { db, env } = await held(); db.db.exec("PRAGMA foreign_keys = ON"); db.db.exec(sql);
+    const t = transports(); await tickAt(env, t, T(7, 0, 1));
+    check(`held, then ${name}: not sent, and recorded`, t.sent.webhook === 0 && (await rows(db)).every((r) => r.status === "suppressed" && r.reason === want), await rows(db));
+  }
+  {
+    const { db, env } = await held(); db.db.exec("UPDATE users SET suspended_at = 1");
+    const t = transports(); await tickAt(env, t, T(7, 0, 1));
+    check("a suspended account receives no held alert", t.sent.webhook === 0 && (await rows(db)).every((r) => r.status === "deferred"));
+    db.db.exec("UPDATE users SET suspended_at = NULL"); await tickAt(env, t, T(8, 0, 3));
+    check("…and after two days it is too late to send it", t.sent.webhook === 0 && (await rows(db)).every((r) => r.reason === "expired"), await rows(db));
+  }
+  {
+    const { db, env } = await held(), t = transports();
+    await db.prepare("UPDATE alert_preferences SET prefs_json = ?").bind(JSON.stringify({ ...NIGHT, quiet_end: "09:00" })).run();
+    await tickAt(env, t, T(7, 0, 1));
+    check("quiet hours made longer meanwhile: the held alerts wait for the new end", t.sent.webhook === 0 && (await rows(db)).every((r) => r.status === "deferred" && r.until_at === T(9, 0, 1)), await rows(db));
+    await tickAt(env, t, T(9, 0, 1));
+    check("…and then go out once", t.sent.webhook === 1 && (await rows(db)).every((r) => r.status === "sent"));
+    const w = await held(); await w.db.prepare("UPDATE alert_preferences SET prefs_json = ?").bind(JSON.stringify({ timezone: "UTC", quiet_start: "00:00", quiet_end: "23:59" })).run();
+    for (const d of [1, 2, 3]) await tickAt(w.env, t, T(8, 0, d));
+    check("…but not for ever: two days after the alert it is recorded as expired", t.sent.webhook === 1 && (await rows(w.db)).every((r) => r.reason === "expired"), await rows(w.db));
+  }
+  {
+    const w = await quietWorld(NIGHT, { rules: ["r1"] }), t = transports();
+    await tickAt(w.env, t, T(23)); w.db.db.exec("UPDATE alert_deliveries SET payload_json = 'not json' WHERE channel_id = 'ch_telegram'");
+    await tickAt(w.env, t, T(7, 0, 1));
+    check("one channel with a damaged row does not hold up the others", t.sent.webhook === 1 && t.sent.telegram === 0 && (await rows(w.db)).map((r) => r.status).sort().join() === "deferred,sent", await rows(w.db));
+  }
+  {
+    const { heldMessage } = await import("../worker/lib/held-alerts.js");
+    const many = Array.from({ length: 80 }, (_, i) => ({ rule_id: "r", kind: "score_change", wallet_address: WALLET, reason: "x", snapshot: { note: "<b>&", i }, fired_at: T(23) }));
+    const m = heldMessage(many);
+    check("80 held alerts: 50 listed, the rest counted, and within Telegram's limit", m.webhook.alerts.length === 50 && m.webhook.omitted === 30 && /30 more are listed/.test(m.text) && m.telegram.length <= 4096 && /more are listed/.test(m.telegram) && !/<b>&"/.test(m.html), { tg: m.telegram.length });
+  }
+  {
+    const w = await quietWorld(NIGHT, { rules: Array.from({ length: 30 }, (_, i) => "r" + i), channels: ["webhook"] });
+    const t = transports(); let over = 0;
+    const budgeted = async (ms) => { globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [ms])); } static now() { return ms; } }; const f = globalThis.fetch; globalThis.fetch = t.fetch; try { const o = await scanAlertRules(w.env, { waitUntil() {} }, { d1Budget: 40 }); if (o.d1_calls > 40) over++; } finally { globalThis.fetch = f; globalThis.Date = RealDate; } };
+    for (let i = 0; i < 12; i++) await budgeted(T(23, 5 * i % 60, 0));
+    await budgeted(T(7, 0, 1)); await budgeted(T(7, 5, 1));
+    check("a D1 budget is kept, and 30 held alerts still arrive as one message", over === 0 && t.sent.webhook === 1 && (await rows(w.db)).filter((r) => r.status === "sent").length === 30, { over, sent: t.sent, n: (await rows(w.db)).length });
+  }
+}
+// 27. The scan itself must not lose an alert. A simulated chain: `chain.hf`
 // gives each wallet's Aave health factor per chain, `chain.logs` its approvals.
 const hex = (n) => BigInt(n).toString(16).padStart(64, "0");
 function onChain(t, chain) {

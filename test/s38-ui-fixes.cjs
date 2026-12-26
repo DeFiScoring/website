@@ -72,7 +72,7 @@ function contrastOf(sel) {
   // A script listed twice runs twice: every Alerts button was bound twice, so
   // "+ Add rule" opened the form and closed it again.
   {
-    const twice = [], mute = [], says = new Map();
+    const twice = [], mute = [], unguarded = [], says = new Map();
     const fs = require("fs"), path = require("path");
     // Does this script show messages with DefiToast(), which toast.js defines?
     const usesToast = (src) => {
@@ -87,10 +87,15 @@ function contrastOf(sel) {
       const dup = srcs.filter((s, i) => srcs.indexOf(s) !== i);
       if (dup.length) twice.push([path.relative(H.SITE, f), ...dup]);
       if (srcs.filter(usesToast).length && !srcs.includes("/assets/js/toast.js")) mute.push(path.relative(H.SITE, f));
+      // auth.js anywhere, or private-page.js before the first script that reads as the member.
+      const reads = srcs.findIndex((s) => /^\/assets\/js\//.test(s) && !/\/(auth|private-page)\.js$/.test(s) && /credentials:\s*["'](include|same-origin)/.test(fs.readFileSync(path.join(H.SITE, s), "utf8")));
+      const guard = srcs.indexOf("/assets/js/private-page.js");
+      if (reads >= 0 && !srcs.includes("/assets/js/auth.js") && (guard < 0 || guard > reads)) unguarded.push([path.relative(H.SITE, f), srcs[reads]]);
     });
     walk(H.SITE);
     ok("no built page loads the same script twice", twice.length === 0, twice);
     ok("every page whose scripts show messages loads the message box", mute.length === 0 && [...says.values()].filter(Boolean).length >= 3, mute);
+    ok("#1043 every page that reads private data handles Back after signing out", unguarded.length === 0, unguarded);
     for (const kind of ["rule", "channel"]) {
       const posts = [];
       const { ctx, page } = await open("/dashboard/alerts/", { me: ME.member, api: (u, r) => {
@@ -995,6 +1000,44 @@ function contrastOf(sel) {
       await page.waitForTimeout(700);
       const gone = await bar(page);
       ok(`${name}: Back after signing out: not shown as signed in`, !gone.tier && /Session ended|Not signed in/.test(gone.status), gone);
+      await ctx.close();
+    });
+    // A page the browser kept in memory (Back) still holds what it drew. After
+    // signing out, or once someone else is signed in, none of it may stay.
+    const SEEN = "0x" + "c3".repeat(20);
+    const LIST = (n) => ({
+      "/api/watched-wallets": { success: true, entries: [{ id: "w", wallet: SEEN, label: n, score: 700, scored_at: "2026-01-01T00:00:00Z" }] },
+      "/api/alerts/channels": { success: true, channels: [{ id: "c", kind: "email", destination: `${n}@example.test`, label: n, is_verified: true }] },
+      "/api/alerts/rules": { success: true, rules: [] },
+      "/api/admin/users": { success: true, users: [{ id: "u", primary_wallet: SEEN, email: `${n}@example.test`, tier: "pro" }] },
+    });
+    for (const route of ["/dashboard/watchlist/", "/dashboard/alerts/", "/admin/"]) for (const then of ["signed out", "someone else"]) jobs.push(async () => {
+      let name = "firstperson";
+      const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
+        if (!name) return json(r, 401, { success: false });
+        if (u.pathname === "/api/auth/me") return json(r, 200, { ...ME.admin, user: { ...ME.admin.user, id: name } });
+        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [] });
+        return LIST(name)[u.pathname] ? json(r, 200, LIST(name)[u.pathname]) : json(r, 404, { success: false });
+      } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+      const seen = (n) => page.evaluate((t) => document.body.innerText.includes(t), n);
+      const back = async () => { await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))); await page.waitForTimeout(1500); };
+      await page.goto(base + route);
+      await page.waitForTimeout(1200);
+      ok(`#1043 Back ${route}, ${then}: private data was on the page`, await seen("firstperson"));
+      name = then === "signed out" ? null : "secondperson";
+      await back();
+      ok(`#1043 Back ${route}, ${then}: nothing of the first person stays`, !(await seen("firstperson")) && (!name || await seen("secondperson")));
+      await ctx.close();
+    });
+    // The pages without auth.js: only a page that showed private data reloads.
+    for (const signedIn of [true, false]) jobs.push(async () => {
+      const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => json(r, signedIn ? 200 : 401, { success: signedIn }) });
+      await page.goto(base + "/research/watchlists/");
+      await page.waitForTimeout(800);
+      await page.evaluate(() => { window.keptInMemory = true; window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); });
+      await page.waitForTimeout(1000);
+      ok(`#1043 Back /research/watchlists/, ${signedIn ? "signed in" : "signed out"}: ${signedIn ? "loads again" : "stays as it was"}`, (await page.evaluate(() => window.keptInMemory === true)) === !signedIn);
       await ctx.close();
     });
     await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));

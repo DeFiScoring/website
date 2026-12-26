@@ -191,7 +191,8 @@ export function validateRule(body, { catalogue, channels = [] } = {}) {
   // channel"); it then carries a warning that nothing will be delivered.
   // A channel id the user does not own is refused.
   const chans = Array.isArray(b.channels) ? [...new Set(b.channels)] : [];
-  if (chans.length > MAX_CHANNELS) fields.channels = "too_many";
+  if (b.channels != null && !Array.isArray(b.channels)) fields.channels = "invalid";
+  else if (chans.length > MAX_CHANNELS) fields.channels = "too_many";
   else if (chans.some((id) => !channels.some((c) => c.id === id))) fields.channels = "unknown_channel";
   const status = b.status == null ? "active" : b.status;
   if (!["active", "paused"].includes(status)) fields.status = "invalid";
@@ -236,6 +237,7 @@ export function notificationContent(rule, event, item, previousItem = null) {
  *   repo: { list(user_id), get(user_id, id), insert(rule), update(user_id, id, expected_version, patch) → bool, remove(user_id, id) → bool,
  *           countForUser(user_id) },
  *   legacyRules(user_id) → rows of alert_rules (0007), channels(user_id) → [{ id, kind, verified }],
+ *   ownsSubject(user_id, subject_type, subject_id) → bool (optional; false refuses the rule),
  *   availability() → availabilityFrom(...), history(subject_type, subject_id) → [{ at, state }],
  *   newId() → string, now() → ms
  * }
@@ -249,6 +251,9 @@ export function alertRulesService(deps) {
     return { key: "alerts.rules", used, limit };
   };
   const view = (r) => ({ ...r });
+  // Another user's list answers exactly like one that does not exist.
+  const owns = async (user, rule) => !deps.ownsSubject || deps.ownsSubject(user.id, rule.subject_type, rule.subject_id);
+  const unknownSubject = () => ({ status: 422, body: { ok: false, status: 422, error: "invalid_rule", fields: { subject_id: "unknown_subject" } } });
   return {
     async metrics(user, subjectType) {
       const c = await catalogueFor(subjectType);
@@ -263,6 +268,7 @@ export function alertRulesService(deps) {
       if (q.used >= q.limit) return { status: 402, body: { error: "quota_reached", quota: q } };
       const v = validateRule(body, { catalogue: await catalogueFor(body?.subject_type), channels: await deps.channels(user.id) });
       if (!v.ok) return { status: v.status, body: v };
+      if (!(await owns(user, v.rule))) return unknownSubject();
       const now = deps.now();
       const rule = { id: deps.newId(), user_id: user.id, ...v.rule, version: 1, state: "armed", coverage: "ok", state_since: null,
         last_value: null, last_observed_at: null, last_tick_at: null, gap_since: null, last_reason: null, created_at: now, updated_at: now };
@@ -275,7 +281,10 @@ export function alertRulesService(deps) {
       if (ifMatch != null && Number(ifMatch) !== cur.version) return { status: 409, body: { error: "stale_version", current_version: cur.version } };
       // The subject is fixed for a rule's life; every other field revalidates.
       const merged = { ...cur, ...body, subject_type: cur.subject_type, subject_id: cur.subject_id };
-      const v = validateRule(merged, { catalogue: await catalogueFor(cur.subject_type), channels: await deps.channels(user.id) });
+      const channels = await deps.channels(user.id);
+      // A channel the rule already named and that has since been removed is dropped, or the rule could not even be paused.
+      if (Array.isArray(merged.channels)) merged.channels = merged.channels.filter((c) => channels.some((x) => x.id === c) || !(cur.channels || []).includes(c));
+      const v = validateRule(merged, { catalogue: await catalogueFor(cur.subject_type), channels });
       if (!v.ok) return { status: v.status, body: v };
       const patch = { ...v.rule, version: cur.version + 1, updated_at: deps.now() };
       // A changed condition re-arms: the evaluator memory belongs to the old levels.
@@ -293,6 +302,7 @@ export function alertRulesService(deps) {
     async dryRun(user, body) {
       const v = validateRule(body, { catalogue: await catalogueFor(body?.subject_type), channels: await deps.channels(user.id) });
       if (!v.ok) return { status: v.status, body: v };
+      if (!(await owns(user, v.rule))) return unknownSubject();
       return { status: 200, body: dryRun(v.rule, await deps.history(v.rule.subject_type, v.rule.subject_id, user)) };
     },
   };
@@ -333,12 +343,27 @@ export function toEvaluatorRule(rule, id = rule.id ?? null) {
   return r;
 }
 
-/** What the evaluator sees for one published subject state (item, or items for a watchlist). */
-export function observe(rule, subjectState, at) {
+/**
+ * What the evaluator sees for one published subject state (item, or items for a
+ * watchlist). `ids` names the watchlist members in the same order, so that the
+ * evaluator can tell which member lost its data.
+ */
+export function observe(rule, subjectState, at, ids = null) {
   const m = findMetric(rule.subject_type, rule.metric);
   if (!m) throw new TypeError("unknown metric " + rule.metric);
   const o = m.observe(subjectState);
-  return { at, status: o.status, value: o.value, ...(o.reason ? { reason: o.reason } : {}) };
+  return { at, status: o.status, value: o.value, ...(o.reason ? { reason: o.reason } : {}), ...(rule.subject_type === "asset_watchlist" && ids ? members(rule, subjectState, ids) : {}) };
+}
+
+function members(rule, items, ids) {
+  const one = findMetric("asset", rule.metric).observe;
+  const beyond = [], missing = [];
+  ids.forEach((id, i) => {
+    const o = one(items[i] ?? null);
+    if (o.status !== "observed") missing.push(id);
+    else if (Number.isFinite(o.value) && (rule.comparator === "below" ? o.value < rule.clear : o.value > rule.clear)) beyond.push(id);
+  });
+  return { beyond, missing };
 }
 
 /* ---------- dry run ---------- */
@@ -355,7 +380,7 @@ export function dryRun(rule, history = []) {
     .filter((h) => Number.isFinite(h.ms)).sort((a, b) => a.ms - b.ms);
   if (!rows.length) return { replay: true, available: false, reason: "no_history", label, snapshots: 0, events: [] };
   const evalRule = toEvaluatorRule(rule, "dry_run");
-  const obs = rows.map((h) => observe(rule, h.state, h.ms));
+  const obs = rows.map((h) => observe(rule, h.state, h.ms, h.ids));
   const r = replay(evalRule, obs.map(({ reason, ...o }) => o));
   let changes = 0, prev;
   for (const o of obs) { if (o.status === "observed" || o.status === "partial") { if (prev !== undefined && o.value !== prev) changes++; prev = o.value; } }

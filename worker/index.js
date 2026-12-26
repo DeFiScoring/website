@@ -97,6 +97,7 @@ import {
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
+import { scanSubjectAlerts, pruneSubjectAlerts, enabled as subjectAlertsEnabled } from "./handlers/subject-alerts.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
@@ -377,6 +378,7 @@ export default {
 
     if (event.cron === "17 3 * * *") {
       track("retention-prune", () => runRetentionPrune(env));
+      if (subjectAlertsEnabled(env)) track("subject-alert-prune", () => pruneSubjectAlerts(env));
       // Same tick: sanctions overlay and review-queue producers, each independent (a failure skips no other).
       track("review-queue", () => runReviewQueueProducers(env));
       track("sanctions-refresh", () =>
@@ -389,6 +391,7 @@ export default {
     }
     if (event.cron === "*/5 * * * *") {
       track("alert-scan", () => scanAlertRules(env, ctx));
+      if (subjectAlertsEnabled(env)) track("subject-alert-scan", () => scanSubjectAlerts(env, ctx));
       return;
     }
     if (event.cron === "*/15 * * * *") {

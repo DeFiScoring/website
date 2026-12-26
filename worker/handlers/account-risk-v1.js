@@ -16,6 +16,8 @@
  *   POST   /api/v1/alerts/rules/dry-run                     replay of past published data; nothing is sent or stored
  *   PUT    /api/v1/alerts/rules/{id}                        If-Match: version
  *   DELETE /api/v1/alerts/rules/{id}
+ *   GET    /api/v1/alerts/events                            what the rules recorded, what was sent, when it was seen
+ *   POST   /api/v1/alerts/events/{id}/acknowledge
  *   GET    /api/v1/alerts/preferences
  *   PUT    /api/v1/alerts/preferences                       If-Match: version (0 for the first write)
  *
@@ -39,6 +41,8 @@ import { D1AssetWatchlistStore, QUOTA_KEY as AWL_QUOTA_KEY } from "../lib/asset-
 import { prefetchAssetResolver } from "../lib/asset-registry-resolver.js";
 import { alertRulesService, availabilityFrom } from "../lib/alert-rules-v1.js";
 import { D1RuleRepo } from "../lib/alert-rules-store-d1.js";
+import { publishedHistory, watchlistAssets } from "../lib/subject-alert-source.js";
+import { userStatusView } from "../lib/alert-delivery.js";
 import { validatePreferences, D1AlertPreferences } from "../lib/alert-preferences.js";
 
 export const ACCOUNT_RISK_ROUTES = Object.freeze([
@@ -55,6 +59,8 @@ export const ACCOUNT_RISK_ROUTES = Object.freeze([
   { method: "POST", path: "/api/v1/alerts/rules/dry-run", issue: 227 },
   { method: "PUT", path: "/api/v1/alerts/rules/{id}", issue: 227 },
   { method: "DELETE", path: "/api/v1/alerts/rules/{id}", issue: 227 },
+  { method: "GET", path: "/api/v1/alerts/events", issue: 811 },
+  { method: "POST", path: "/api/v1/alerts/events/{id}/acknowledge", issue: 721 },
   { method: "GET", path: "/api/v1/alerts/preferences", issue: 228 },
   { method: "PUT", path: "/api/v1/alerts/preferences", issue: 228 },
 ]);
@@ -84,6 +90,9 @@ function ifMatch(request) {
   return /^\d+$/.test(v) ? Number(v) : NaN;
 }
 
+// A malformed % escape names no asset. It must not throw before the session check.
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
 /** Which route of this module a path is, or null. Exported for the dispatch test. */
 export function matchAccountRiskRoute(pathname) {
   const p = pathname.replace(/\/+$/, "");
@@ -92,13 +101,16 @@ export function matchAccountRiskRoute(pathname) {
   let m = /^\/api\/v1\/watchlists\/assets\/(awl_[0-9a-z]{26})$/.exec(p);
   if (m) return { route: "awl_list", list_id: m[1] };
   m = /^\/api\/v1\/watchlists\/assets\/(awl_[0-9a-z]{26})\/items\/([^/]{1,64})$/.exec(p);
-  if (m) return { route: "awl_item", list_id: m[1], asset_id: decodeURIComponent(m[2]) };
+  if (m) return { route: "awl_item", list_id: m[1], asset_id: decoded(m[2]) };
   if (p.startsWith(AWL + "/")) return { route: "awl_not_found" };
   if (p === ALERTS + "/metrics") return { route: "metrics" };
   if (p === ALERTS + "/rules") return { route: "rules" };
   if (p === ALERTS + "/rules/dry-run") return { route: "dry_run" };
   m = /^\/api\/v1\/alerts\/rules\/([A-Za-z0-9_-]{1,64})$/.exec(p);
   if (m) return { route: "rule", id: m[1] };
+  if (p === ALERTS + "/events") return { route: "events" };
+  m = /^\/api\/v1\/alerts\/events\/([A-Za-z0-9:_.-]{1,200})\/acknowledge$/.exec(p.replace(/%3A/gi, ":"));
+  if (m) return { route: "event_ack", id: m[1] };
   if (p === ALERTS + "/preferences") return { route: "preferences" };
   if (p === ALERTS || p.startsWith(ALERTS + "/")) return { route: "alerts_not_found" };
   return null;
@@ -216,9 +228,11 @@ function rulesServiceFor(env, opts) {
       publishedSnapshots: opts.publishedSnapshots ? await opts.publishedSnapshots() : await publishedSnapshotCount(db),
       portfolioSeries: opts.portfolioSeries ? await opts.portfolioSeries() : false,
     }),
-    // Published-history source for dry runs is not wired; with none the
-    // service answers available:false, reason no_history, and no events.
-    history: opts.history || (async () => []),
+    // Past published snapshots; with none the service answers available:false,
+    // reason no_history, and no events.
+    history: opts.history || ((type, id, user) => publishedHistory(db, type, id, user)),
+    // A rule may watch only a list its owner has.
+    ownsSubject: opts.ownsSubject || (async (uid, type, id) => type !== "asset_watchlist" || (await watchlistAssets(db, uid, id)) !== null),
     newId: opts.newRuleId || (() => "sar_" + authNewId().toLowerCase().replace(/[^0-9a-z]/g, "").slice(0, 26)),
     now: opts.now || Date.now,
   });
@@ -260,6 +274,67 @@ async function alertRules(request, env, auth, match, opts) {
   }
 }
 
+/* ---------- #811 what the rules recorded, and what was sent ---------- */
+
+const EVENTS_MAX = 100;
+
+async function alertEvents(request, env, auth) {
+  if (request.method !== "GET") return methodNotAllowed(["GET"]);
+  const db = env.HEALTH_DB, uid = auth.user.id;
+  const q = new URL(request.url).searchParams;
+  const limit = Math.min(EVENTS_MAX, Math.max(1, Number.parseInt(q.get("limit") ?? "50", 10) || 50));
+  const before = /^(\d{1,15})_([A-Za-z0-9:_.-]{1,200})$/.exec(q.get("before") ?? "");
+  if (q.get("before") && !before) return json({ error: "invalid_cursor" }, 400);
+  const at = before ? Number(before[1]) : Number.MAX_SAFE_INTEGER, id = before ? before[2] : "";
+  // Both reads name the owner; an event is reached only through the owner's rule.
+  const { results } = await db.prepare(
+    `SELECT e.id, e.rule_id, e.type, e.at, e.event_json, a.at AS acknowledged_at FROM subject_alert_events e JOIN subject_alert_rules r ON r.id = e.rule_id
+       LEFT JOIN subject_alert_acks a ON a.event_id = e.id
+      WHERE r.user_id = ? AND (e.at < ? OR (e.at = ? AND e.id < ?)) ORDER BY e.at DESC, e.id DESC LIMIT ?`,
+  ).bind(uid, at, at, id, limit + 1).all();
+  const rows = (results || []).slice(0, limit);
+  const sent = rows.length ? (await db.prepare(
+    `SELECT d.event_id, d.channel_id, c.kind, c.label, d.status, d.reason, d.attempt, d.delivered_at, d.until_at FROM subject_alert_deliveries d
+       LEFT JOIN alert_channels c ON c.id = d.channel_id AND c.user_id = d.user_id
+      WHERE d.user_id = ? AND d.event_id IN (SELECT value FROM json_each(?)) ORDER BY d.id`,
+  ).bind(uid, JSON.stringify(rows.map((r) => r.id))).all()).results || [] : [];
+  // Later events that revise one of these, so that a corrected alert leads to its replacement.
+  const fixes = rows.length ? (await db.prepare(
+    `SELECT e.id, e.type, e.at, json_extract(e.event_json, '$.content.correction.corrects_event_id') AS corrects FROM subject_alert_events e JOIN subject_alert_rules r ON r.id = e.rule_id
+      WHERE r.user_id = ? AND json_extract(e.event_json, '$.content.correction.corrects_event_id') IN (SELECT value FROM json_each(?)) ORDER BY e.at, e.id`,
+  ).bind(uid, JSON.stringify(rows.map((r) => r.id))).all()).results || [] : [];
+  const last = rows.at(-1);
+  return json({
+    events: rows.map((r) => {
+      const e = JSON.parse(r.event_json);
+      return {
+        id: r.id, rule_id: r.rule_id, type: r.type, at: r.at, content: e.content ?? null,
+        ...(e.since != null ? { since: e.since } : {}), ...(e.previous_value != null ? { previous_value: e.previous_value } : {}),
+        notify: e.notify !== false,
+        acknowledged_at: r.acknowledged_at ?? null,
+        corrected_by: fixes.filter((f) => f.corrects === r.id).map((f) => ({ id: f.id, type: f.type, at: f.at })),
+        // The receiver's own error text can quote its address, so only the reason code is shown.
+        deliveries: sent.filter((d) => d.event_id === r.id).map((d) => ({
+          channel: d.channel_id ? { id: d.channel_id, kind: d.kind, label: d.label ?? null } : null,
+          status: d.status, ...userStatusView(d.status, d.reason), reason: d.reason, reason_text: userStatusView(d.status, d.reason).reason, attempts: d.attempt, delivered_at: d.delivered_at, until: d.until_at,
+        })),
+      };
+    }),
+    next_before: (results || []).length > limit ? `${last.at}_${last.id}` : null,
+  });
+}
+
+/** Says once that the owner has seen an alert. A second request answers with the first time. */
+async function acknowledge(request, env, auth, id, now) {
+  if (request.method !== "POST") return methodNotAllowed(["POST"]);
+  const db = env.HEALTH_DB, uid = auth.user.id;
+  await db.prepare(`INSERT INTO subject_alert_acks (event_id, user_id, at)
+      SELECT e.id, r.user_id, ? FROM subject_alert_events e JOIN subject_alert_rules r ON r.id = e.rule_id WHERE e.id = ? AND r.user_id = ?
+      ON CONFLICT (event_id) DO NOTHING`).bind(now, id, uid).run();
+  const row = await db.prepare("SELECT at FROM subject_alert_acks WHERE event_id = ? AND user_id = ?").bind(id, uid).first();
+  return row ? json({ id, acknowledged_at: row.at }) : json({ error: "not_found" }, 404);
+}
+
 /* ---------- #228 delivery preferences ---------- */
 
 async function preferences(request, env, auth, opts) {
@@ -279,7 +354,7 @@ async function preferences(request, env, auth, opts) {
   if (Number.isNaN(expected)) return json({ error: "invalid_if_match" }, 400);
   const r = await readBody(request);
   if (r.error) return r.error;
-  const v = validatePreferences(r.body, { channels: await userChannels(db, user.id) });
+  const v = validatePreferences(r.body, { channels: await userChannels(db, user.id), stored: (await store.get(user.id)).prefs });
   if (!v.ok) return json(v, v.status);
   const w = await store.put(user.id, v.prefs, expected);
   if (!w.ok) return json(w, w.status);
@@ -300,6 +375,13 @@ export async function handleAccountRiskV1(request, env, opts = {}) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
   if (match.route.startsWith("awl")) return assetWatchlists(request, env, auth, match, opts);
+  if (match.route === "events" || match.route === "event_ack") {
+    try { return match.route === "events" ? await alertEvents(request, env, auth) : await acknowledge(request, env, auth, match.id, (opts.now || Date.now)()); } catch (e) {
+      const unmigrated = /no such table/i.test(String(e?.message));   // before migrations 0071 and 0075
+      if (unmigrated) return json({ error: "store_unavailable" }, 503);
+      throw e;
+    }
+  }
   if (match.route === "preferences") return preferences(request, env, auth, opts);
   return alertRules(request, env, auth, match, opts);
 }

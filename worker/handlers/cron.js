@@ -29,6 +29,7 @@ import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
 import { sha256Hex } from "../lib/audit.js";
 import { DEFAULT_POLICY } from "../lib/alert-delivery.js";
+import { readPrefs, heldUntil, sendHeld } from "../lib/held-alerts.js";
 import { onPlanSql } from "../lib/tiers.js";
 import { withScoringBudget } from "../lib/scoring-fetch.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
@@ -39,7 +40,7 @@ const RULE_BATCH = 100;          // process up to 100 rules per scan
 // the most each step can spend; test/alert-claim-cron.mjs checks that a
 // budgeted tick never exceeds its budget.
 const D1_RESERVE = 4;      // checkpoint write (up to 2) + oldest-waiting read + slack
-const RULE_MIN_D1 = 2;     // channel lookup, reference/cooldown write
+const RULE_MIN_D1 = 3;     // channel lookup, quiet hours, reference/cooldown write
 const STATE_MAX_D1 = 1;    // stored score read
 const CURSOR_READ_D1 = 3;  // approval cursor of one chain: read, or taken over from KV
 const CURSOR_WRITE_D1 = 2; // its write, and one more read when another run was first
@@ -51,7 +52,10 @@ export function d1Meter(budget) {
   const limit = budget != null && budget !== "" && Number.isFinite(n) && n >= 0 ? n : Infinity;
   let used = 0, held = 0;
   const count = (fn) => (...a) => { used++; return fn(...a); };
-  const stmt = (st) => ({
+  // batch() needs the binding's own statements, not the counting wrappers.
+  const inner = new WeakMap();
+  const stmt = (st) => { const w = wrapStmt(st); inner.set(w, st); return w; };
+  const wrapStmt = (st) => ({
     bind: (...a) => stmt(st.bind(...a)),
     run: count((...a) => st.run(...a)),
     all: count((...a) => st.all(...a)),
@@ -67,7 +71,7 @@ export function d1Meter(budget) {
     wrap: (db) => db && new Proxy(db, {
       get(t, k) {
         if (k === "prepare") return (sql) => stmt(t.prepare(sql));
-        if (k === "batch") return count((...a) => t.batch(...a));
+        if (k === "batch") return count((list) => t.batch(list.map((x) => inner.get(x) ?? x)));
         const v = t[k];
         return typeof v === "function" ? v.bind(t) : v;
       },
@@ -164,6 +168,7 @@ async function scanRules(rawEnv, opts) {
   // (prices are global, not per-wallet), one block-tip cache per chain.
   const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
   shared.waited = new Map(); // account, and account and host → how long its webhooks have kept this run waiting
+  shared.prefs = new Map(); // account → its notification settings
   shared.approvals = new Map(); // wallet → its new approvals, for every rule of this run
   // Alerts belong to the paid plans. Without one, like during a suspension,
   // rules are neither checked nor sent, and go on when there is a plan again.
@@ -171,6 +176,10 @@ async function scanRules(rawEnv, opts) {
   // Rules whose live read the fetch budget refused. The next tick starts at
   // the first of them, or the same wallets would go unread every time.
   let unread = 0, firstUnread = null, previousId = null;
+
+  // Alerts held for quiet hours that are over go out first, one message for each channel (#228).
+  const held = await sendHeld(env.HEALTH_DB, { now: tickStart, send: (ch, m, id) => sendMessage(env, ch, m, id), known: knownRejection, mayPass, left: meter.left, reserve: D1_RESERVE + RULE_MIN_D1 + CHANNEL_MAX_D1 + STATE_MAX_D1 })
+    .catch((e) => { console.warn("[cron] held alerts could not be sent:", redactAddresses(e.message)); return null; });
 
   let budgetStop = false, timeStop = false;
   for (const pass of passes) {
@@ -371,10 +380,19 @@ async function scanRules(rawEnv, opts) {
     ...(budgetStop ? { stopped_on: "d1_budget" } : {}), ...(timeStop ? { stopped_on: "time" } : {}),
     d1_calls: meter.used(), ...(Number.isFinite(meter.limit) ? { d1_budget: meter.limit } : {}),
     waiting,
+    ...(held?.messages || held?.waiting || held?.expired || held?.removed ? { held } : {}),
     outcome: capped ? "aborted" : "ok",
     attempted: processed, succeeded: processed,
     ...(firstUnread != null || capped ? { resume_after: firstUnread ?? lastId } : {}),
   };
+}
+
+/** One rendered message to one channel. */
+async function sendMessage(env, ch, m, id) {
+  if (ch.kind === "email") return emailConfigured(env) ? sendEmail(env, { to: ch.destination, subject: m.subject, html: m.html, text: m.text }) : { ok: false, error: "email_not_configured" };
+  if (ch.kind === "telegram") return telegramConfigured(env) ? sendTelegram(env, { chatId: ch.destination, text: m.telegram }) : { ok: false, error: "telegram_not_configured" };
+  // Checks the address again and needs the channel's secret.
+  return sendWebhook(env, { url: ch.destination, secret: ch.secret, deliveryId: id, payload: m.webhook });
 }
 
 // What is stored as the rule's last reading. `at` is when the value was read, so
@@ -405,7 +423,7 @@ function datedReading(rule, state, { snapshot, held }) {
  * not hold up the others. `nobody` is set when no channel is confirmed.
  */
 async function dispatchRule(env, rule, evalRes, meter, shared) {
-  const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [], later: new Map() };
+  const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [], held: [], later: new Map() };
   // Load this user's verified channels matching the rule's channel kinds
   const placeholders = rule.channels.map(() => "?").join(",");
   const { results } = await env.HEALTH_DB.prepare(
@@ -423,6 +441,8 @@ async function dispatchRule(env, rule, evalRes, meter, shared) {
     return out;
   }
 
+  if (!shared.prefs.has(rule.user_id)) shared.prefs.set(rule.user_id, await readPrefs(env.HEALTH_DB, rule.user_id));
+
   // With a D1 budget that may not be enough for all of them they go one after
   // another, so that each one sees what is left.
   const enough = meter.left() >= D1_RESERVE + CHANNEL_MAX_D1 * results.length + 1;
@@ -434,7 +454,7 @@ async function dispatchRule(env, rule, evalRes, meter, shared) {
   // An endpoint that is too slow for this run must not keep the rule due once
   // another channel has the alert: that channel would get it again whenever the
   // reading moves, or never again while the claim on it stands.
-  const reached = out.sent.length || out.unknown.length || out.skipped.some((s) => s.reason === "claim_done");
+  const reached = out.sent.length || out.unknown.length || out.held.length || out.skipped.some((s) => s.reason === "claim_done");
   // Nobody has the alert, and a provider only said "not now": the next run
   // tries again. Its row stays as a failed try, under another id than the claim.
   if (!reached) {
@@ -471,6 +491,12 @@ async function sendInTurn(env, rule, evalRes, meter, shared, results, out, at) {
       continue;
     }
     try {
+      const until = ch.in_plan ? heldUntil(shared.prefs.get(rule.user_id), ch.id, rule, Date.now()) : null;
+      if (until != null) {
+        const claim = await startDelivery(env, rule, ch, evalRes, until);
+        if (claim.id || claim.done) out.held.push(ch.id); else out.deferred.push({ channel: ch.id, reason: claim.reason });
+        continue;
+      }
       if (ch.kind === "email") {
         if (!emailConfigured(env)) {
           await logDelivery(env, rule, ch, "failed", evalRes, "email_not_configured");
@@ -602,7 +628,7 @@ export function claimKey(rule, channel, approvals = []) {
 
 const eventId = (rule) => `${rule.id}:${rule.last_fired_at == null ? 0 : Number(rule.last_fired_at)}`;
 
-async function startDelivery(env, rule, channel, evalRes) {
+async function startDelivery(env, rule, channel, evalRes, until = null) {
   if (!env.HEALTH_DB) return { id: null, reason: "db_unavailable" };
   const id = claimKey(rule, channel, rule.kind === "approval_change" ? evalRes.snapshot.new : []);
   const now = Date.now();
@@ -610,8 +636,8 @@ async function startDelivery(env, rule, channel, evalRes) {
     const res = await env.HEALTH_DB.prepare(
       `INSERT INTO alert_deliveries
          (id, rule_id, channel_id, user_id, fired_at, status, payload_json, error_message, delivered_at,
-          event_id, claimed_at)
-       SELECT ?, ?, ?, ?, ?, 'sending', ?, NULL, NULL, ?, ?
+          event_id, claimed_at, until_at, reason)
+       SELECT ?, ?, ?, ?, ?, ${until == null ? "'sending'" : "'deferred'"}, ?, NULL, NULL, ?, ?, ?, ?
        WHERE EXISTS (SELECT 1 FROM alert_rules JOIN alert_channels ch ON ch.id = ? AND ch.user_id = alert_rules.user_id
          WHERE alert_rules.id = ? AND ${ALLOWED} AND ch.is_verified = 1
            AND ch.kind IN (SELECT value FROM json_each(alert_rules.channels_json))
@@ -621,7 +647,7 @@ async function startDelivery(env, rule, channel, evalRes) {
       // the row (a suppression, usually) would be lost. See 0011.
       id, rule.id, channel?.id ?? null, rule.user_id, now,
       JSON.stringify({ kind: rule.kind, reason: evalRes.reason, snapshot: evalRes.snapshot }),
-      eventId(rule), now, channel.id, rule.id,
+      eventId(rule), until == null ? now : null, until, until == null ? null : "quiet_period", channel.id, rule.id,
     ).run();
     return res.meta.changes ? { id } : { id: null, reason: "not_allowed" };
   } catch (e) {
@@ -629,10 +655,10 @@ async function startDelivery(env, rule, channel, evalRes) {
     // defer, but only the first is expected under overlapping ticks.
     const held = await env.HEALTH_DB.prepare("SELECT status, claimed_at FROM alert_deliveries WHERE id = ?")
       .bind(id).first().catch(() => null);
-    // A terminal claim (sent, failed) means this logical event already had
+    // A terminal claim (sent, failed), or one held for quiet hours, means this logical event already had
     // its known outcome on this channel, e.g. the cooldown write after it
     // was lost: nothing to send, and nothing left to wait for.
-    if (held && (held.status === "sent" || held.status === "failed")) return { id: null, reason: "claim_done", done: true };
+    if (held && ["sent", "failed", "deferred", "suppressed"].includes(held.status)) return { id: null, reason: "claim_done", done: true };
     if (held && held.status === "sending" && held.claimed_at != null && now - held.claimed_at >= DEFAULT_POLICY.sending_lease_ms) {
       await markOutcomeUnknown(env, id, "interrupted");
       return { id: null, reason: "outcome_unknown", unknown: true };
