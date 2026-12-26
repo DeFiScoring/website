@@ -314,8 +314,11 @@ traffic first.
 | 7 | Non-allowlisted operation | The platform cannot express it; the connector refuses it locally; nothing reaches the node. |
 | 8 | Caller-supplied target | Refused by the platform before sending, and by the connector for every target key. |
 | 9 | Two connectors for two chains, one revoked | The other stays `serving` with unchanged results. One chain's key cannot authenticate as the other endpoint. |
+| 10 | Connector as its own process over loopback TCP | The handshake completes across the process boundary; a read equals the simulator at the same block; revocation closes the session and the process exits; a new process with the revoked identity is refused before serving; the process log names ids and reasons only. |
 
 Limits are also tested: back-pressure, timeout, drain and session duration.
+`test/connector.mjs` checks this table against itself: every row has at least
+one check whose name starts with its number, and every numbered check has a row.
 
 ## 10. Open items
 
