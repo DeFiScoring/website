@@ -28,11 +28,11 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "portfolios", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
-  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "usage", "exports"];
+  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "usage", "exports", "client-reports", "report-periods"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "admin/incidents", "admin/models", "admin/nodes", "admin/universe", "api", "api/migration", "audits", "badge", "disclaimer",
   "methodology/capitalization", "methodology/corrections", "methodology/inclusion-policy",
   "methodology", "methodology/history", "methodology/validation", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
-  "pricing", "privacy", "terms", "trust",
+  "pricing", "privacy", "terms", "trust", "trust/shared-report",
   "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare", "research/dependencies",
   "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
   "research/review/report", "research/review/verify", "research/views", "research/watchlists"];
@@ -48,7 +48,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("33 dashboard pages are built", DASHBOARD.length === 33 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("35 dashboard pages are built", DASHBOARD.length === 35 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));

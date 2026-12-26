@@ -264,6 +264,40 @@ check("each item names indicator, window and version", sink.items.every((i) => i
 }
 check("no rating, band, snapshot hash or registry state changed", hashes() === before);
 
+{
+  // One cohort, two classes, each with its own model: nothing moves, so neither model may show a shift.
+  const mixed = fresh();
+  const FAMS = { [CLASS]: FAM, native_crypto: "native-crypto-risk" };
+  const ids = {};
+  for (const [cls, family_id] of Object.entries(FAMS)) {
+    await registerFamily(mixed, { family_id, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+    const v = await registerVersion(mixed, { family_id, version: "1.0.0", class_label: cls, subject_types: ["asset"], params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
+    ids[cls] = v.version_id;
+    for (const a of ARTIFACTS) await recordArtifact(mixed, v.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+    for (const st of ["shadow", "canary", "active"]) await transition(mixed, v.version_id, st, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(mixed) });
+    await recordGateEvent(mixed, cls, "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+  }
+  const classOf = (id) => (Number(id.split("_").pop()) <= 5 ? CLASS : "native_crypto");
+  // Subjects 1 to 5 rate moderate, 6 to 20 rate elevated; on day 2 one of the 15 moves to high.
+  const members = Array.from({ length: 20 }, (_, k) => ({ subject_type: "asset", subject_id: `mixed_${k + 1}` }));
+  const out = [];
+  for (let d = 0; d <= 2; d++) {
+    for (const [k, S] of members.entries()) for (const [key, value_text, unit] of [["price_consensus", "1.0000", "USD"], ["top10_share", k < 5 ? "0.30" : d === 2 && k === 19 ? "0.70" : "0.50", "ratio"]]) {
+      const o = await recordObservation(mixed, { ...S, metric_key: key, unit, source_id: "feed", source_class: "indexer", evidence: syntheticEvidence("indexer"), value_text, status: "observed", observed_at: T(d, 11), ingested_at: T(d, 11) });
+      await recordFeature(mixed, { ...S, feature_key: key, definition_version: "1", value_text, unit, status: "observed", window_start: T(d, 11), window_end: T(d, 11), sampling: {}, computed_at: T(d, 11), age_seconds: 0, missingness: [], disagreement: null }, [o.observation_id]);
+    }
+    const { snapshot_id } = await runPublicationJob(mixed, { cohort_id: COHORT, familyFor: (c) => FAMS[c], subjects: members, as_of: T(d, 12), published_at: T(d, 12), evaluators: { [FAM]: EVAL[FAM], "native-crypto-risk": EVAL[FAM] },
+      contextFor: async (x) => ({ class: classOf(x.subject_id), coverage: 1, sources: 2, history_days: 60 }) });
+    const row = {};
+    for (const [cls, version_id] of Object.entries(ids)) row[cls] = Object.fromEntries((await M.computeIndicators(mixed, { snapshot_id, version_id })).map((i) => [i.indicator, [i.numerator, i.denominator]]));
+    out.push(row);
+  }
+  check("two classes in one cohort: with every band unchanged, neither model shows a band shift",
+    out[1][CLASS].band_distribution_shift.join("/") === "0/1" && out[1].native_crypto.band_distribution_shift.join("/") === "0/1" && out[1][CLASS].coverage.join("/") === "1/1", out[1]);
+  check("…and a move of 1 in 15 shows as 1/15 for its own model only",
+    out[2][CLASS].band_distribution_shift.join("/") === "0/1" && out[2].native_crypto.band_distribution_shift.join("/") === "1/15" && out[2].native_crypto.band_change_share.join("/") === "1/15", out[2]);
+}
+
 // ── review queue (S14) ──────────────────────────────────────────────────────
 {
   const queue = [];

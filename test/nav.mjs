@@ -216,6 +216,8 @@ for (const f of footerPages) {
 // route with no linking file says so and how a reader arrives (a shared link,
 // a notification); docs/navigation-map.md lists those as open gaps.
 const UNLINKED = {
+  "/dashboard/client-reports/": { reason: "client reports: opened from the Reports page once client_books is on (#779)", from: ["dashboard/reports.html"] },
+  "/dashboard/report-periods/": { reason: "compares saved reports: opened from the Reports page (#782)", from: ["dashboard/reports.html"] },
   "/dashboard/exports/": { reason: "saved exports: its routes answer only once REPORT_RECORDS_ENABLED is set, so nothing links to it until then (#234)", from: [] },
   "/dashboard/market-intel/": { reason: "usage telemetry, linked from the wallet bar's operator entry, not a reader task", from: ["_includes/dashboard/wallet-bar.html"] },
   "/dashboard/states-gallery/": { reason: "design review gallery of #138 states; noindex, never in the sidebar", from: [] },
