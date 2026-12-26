@@ -225,6 +225,7 @@ let sameContent;
   check('split fixture: both ids were merged by review', decide(s, merge, allow).ok && resolve(s, b.canonical_id).canonical_id === idA);
   check('split without authorization is refused', decide(s, split).rejection?.code === 'reviewer_not_authorized');
   check('split by the original proposer is refused', decide(s, { ...split, reviewer: ' COLLECTOR-A ' }, equivalentReviewer).rejection?.code === 'reviewer_is_proposer');
+  check('a split by either of them under a second name is refused', decide(s, { ...split, reviewer: 'agent:collector-a' }, { authorize: () => true }).rejection?.code === 'reviewer_is_proposer' && decide(s, { ...split, reviewer: 'reviewer-1@v2' }, { authorize: () => true }).rejection?.code === 'reviewer_is_merge_reviewer');
   check('split by the original merge reviewer is refused', decide(s, { ...split, reviewer: ' REVIEWER-1 ' }, equivalentReviewer).rejection?.code === 'reviewer_is_merge_reviewer');
   check('split needs a reason and a valid UTC time at or after the merge', decide(s, { ...split, reason: ' ' }, allow).rejection?.code === 'missing_reason'
     && decide(s, { ...split, at: '2026-02-30T12:00:00Z' }, allow).rejection?.code === 'invalid_time'

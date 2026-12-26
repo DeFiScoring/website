@@ -39,6 +39,7 @@
 
 import { canonicalJson, sha256Hex } from "./crosswalk.js";
 import { containsSecretMaterial } from "./identities.mjs";
+import { sameActor } from "./identity.mjs";
 
 export const ADMISSION_CONTRACT = "intel.admission-state.v1";
 export const ADMISSION_VERSION = 1;
@@ -110,7 +111,8 @@ const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const isTime = (t) => typeof t === "string" && ISO.test(t) && !Number.isNaN(Date.parse(t));
 const text = (s) => typeof s === "string" && s.trim().length > 0 && s.length <= MAX_TEXT && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s);
 const actorOk = (a) => isObj(a) && ROLES.includes(a.role) && typeof a.id === "string" && IDENT.test(a.id);
-const sameId = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
+// One party under two names (`agent@v1`, `agent:agent`) is still one party.
+const sameId = sameActor;
 
 function evidenceOk(list) {
   if (!Array.isArray(list) || list.length === 0) return "evidence-required";

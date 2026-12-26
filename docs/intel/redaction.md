@@ -70,7 +70,7 @@ the variable name.
 | `jwt`                  | restricted | three base64url segments starting `eyJ` |
 | `url_credentials`      | restricted | `user:password@` after a URL scheme (scheme kept) |
 | `authorization_header` | restricted | `Authorization: Bearer/Basic/Token …`, `Bearer …` |
-| `secret_assignment`    | restricted | `NAME=value` where NAME mentions secret/token/password/api key/access key/private key/credential |
+| `secret_assignment`    | restricted | `NAME=value`, `NAME: value` or JSON `"NAME":"value"` where NAME mentions secret/token/password/api key/access key/private key/credential |
 | `secret_field`         | restricted | Any string or number in a field named like a secret (`api_key`, `clientSecret`, `password`, `session`, `cookie`, …). Counters such as `token_count` are kept. |
 | `email`                | customer-data | Addresses, except reserved domains (`example.com/org/net`, `.invalid`, `.test`, `.localhost`) |
 | `ipv4_public`          | customer-data | Public IPv4. Private, loopback, CGNAT, link-local and documentation ranges are kept. |
@@ -170,6 +170,9 @@ check, and the depth guard.
   they are almost always fixtures or public contracts, so they are not
   treated as customer data; a wallet linked to a person in a record would be.
   The architecture's owner should confirm this (#1069).
+- A random hex string alone (32 or 48 characters, say) is not detected: it looks
+  like a digest. Behind a name such as `api_key=` it is. The same goes for a
+  bearer value under 12 characters.
 - IPv6 addresses, phone numbers and names are not detected. CI artifacts
   rarely carry them; add detectors if INT-007 schemas allow such fields.
 - When two keys in one object redact to the same marker, only the last value

@@ -24,6 +24,7 @@
 
 import { canonicalJson, sha256Hex } from "./crosswalk.js";
 import { authorize as authorizeService } from "./identities.mjs";
+import { sameActor } from "./identity.mjs";
 
 export const REVIEWER_AUTHZ_CONTRACT = "intel.reviewer-authz.v1";
 export const REVIEWER_AUTHZ_VERSION = 1;
@@ -91,23 +92,25 @@ export function validateRegistry(contract, reg) {
   const errors = [];
   const err = (m) => errors.push(m);
   if (!isObj(reg) || reg.version !== 1 || !Array.isArray(reg.grants)) return { ok: false, errors: ["registry must be { version: 1, grants: [] }"] };
-  const ids = new Set();
-  const reviewers = new Set(reg.grants.filter((g) => isObj(g) && Array.isArray(g.roles) && g.roles.length).map((g) => String(g.id).toLowerCase()));
+  const ids = [];
+  const reviewers = reg.grants.filter((g) => isObj(g) && Array.isArray(g.roles) && g.roles.length).map((g) => String(g.id));
   for (const [i, g] of reg.grants.entries()) {
     const at = `grants[${i}]`;
     if (!isObj(g)) { err(`${at}: not an object`); continue; }
     const extra = Object.keys(g).filter((k) => !["id", "roles", "duties", "granted_by", "granted_at", "expires_at", "revoked_at"].includes(k));
     if (extra.length) err(`${at}: unknown field ${extra[0]}`);
     if (typeof g.id !== "string" || !IDENT.test(g.id)) { err(`${at}: bad id`); continue; }
-    if (ids.has(g.id.toLowerCase())) err(`${at}: duplicate id ${g.id}`);
-    ids.add(g.id.toLowerCase());
+    if (ids.some((x) => same(x, g.id))) err(`${at}: duplicate id ${g.id}`);
+    // Two grants under two names would let one person hold duties that exclude each other.
+    else if (ids.some((x) => sameActor(x, g.id))) err(`${at}: ${g.id} is another name of a person already listed`);
+    ids.push(g.id);
     if (!strList(g.roles) || g.roles.some((r) => !Object.hasOwn(contract.roles, r))) err(`${at}: unknown role`);
     const duties = g.duties ?? [];
     if (!strList(duties) || duties.some((d) => !DUTIES.includes(d))) err(`${at}: unknown duty`);
     if (g.roles?.length && duties.some((d) => CONFLICTING_DUTIES.includes(d))) err(`${at}: conflicting-duties: a reviewer cannot also be ${duties.filter((d) => CONFLICTING_DUTIES.includes(d)).join(", ")}`);
     if (typeof g.granted_by !== "string" || !IDENT.test(g.granted_by)) err(`${at}: bad granted_by`);
-    else if (same(g.granted_by, g.id)) err(`${at}: self-grant`);
-    else if (reviewers.has(g.granted_by.toLowerCase())) err(`${at}: granted by a reviewer (grants come from the owner's designate, who holds no reviewer role)`);
+    else if (sameActor(g.granted_by, g.id)) err(`${at}: self-grant`);
+    else if (reviewers.some((r) => sameActor(r, g.granted_by))) err(`${at}: granted by a reviewer (grants come from the owner's designate, who holds no reviewer role)`);
     if (!isTime(g.granted_at) || !isTime(g.expires_at) || Date.parse(g.expires_at) <= Date.parse(g.granted_at)) err(`${at}: bad grant window`);
     else if (Date.parse(g.expires_at) - Date.parse(g.granted_at) > contract.max_grant_days * DAY_MS) err(`${at}: grant longer than ${contract.max_grant_days} days`);
     if (g.revoked_at !== undefined && g.revoked_at !== null && !isTime(g.revoked_at)) err(`${at}: bad revoked_at`);
@@ -148,9 +151,9 @@ export function authorizeDecision(contract, registry, ctx, opts = {}) {
 
   // Separation of duties on the item (also enforced by INT-025; checked here
   // so that the hook alone never lets a submitter or processor decide).
-  if (same(ctx.actor.id, item.submitter.id)) return deny("self-approval");
+  if (sameActor(ctx.actor.id, item.submitter.id)) return deny("self-approval");
   const others = [...(item.processors ?? []), ...(item.reviewer_must_not_be ?? [])];
-  if (others.some((x) => same(x, ctx.actor.id))) return deny("separation-of-duties");
+  if (others.some((x) => sameActor(x, ctx.actor.id))) return deny("separation-of-duties");
 
   // Scope.
   if (!contract.knowledge_kinds.includes(item.subject.kind)) return deny("unknown-kind");
