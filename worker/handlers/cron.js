@@ -211,7 +211,9 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
               last_value: row.last_value,
             };
             const evalRes = evaluateRule(rule, state);
-            const snapshot = JSON.stringify(evalRes.snapshot || null);
+            // Without a reading an empty reference stays empty: the text "null"
+            // in its place would give a deferred event another claim key.
+            const snapshot = evalRes.snapshot ? JSON.stringify(evalRes.snapshot) : null;
             // Update last_value so the next tick has a reference — except
             // for a fired rule that ends up deferred (below): its reference
             // must stay where it was, or the next tick would see no change
@@ -340,6 +342,16 @@ async function dispatchRule(env, rule, evalRes, meter, shared) {
   results.forEach((ch, i) => lanes[i % lanes.length].push(ch));
   const at = Date.now(); // every message about this alert names the same time
   await Promise.all(lanes.map((lane) => sendInTurn(env, rule, evalRes, meter, shared, lane, out, at)));
+
+  // An endpoint that is too slow for this run must not keep the rule due once
+  // another channel has the alert: that channel would get it again whenever the
+  // reading moves, or never again while the claim on it stands.
+  const reached = out.sent.length || out.unknown.length || out.skipped.some((s) => s.reason === "claim_done");
+  if (reached && out.deferred.every((d) => d.reason === "endpoint_slow") && meter.left() > D1_RESERVE + out.deferred.length) {
+    for (const d of out.deferred.splice(0)) {
+      await logDelivery(env, rule, results.find((ch) => ch.id === d.channel), "failed", evalRes, "endpoint_slow");
+    }
+  }
   return out;
 }
 
@@ -390,8 +402,9 @@ async function sendInTurn(env, rule, evalRes, meter, shared, results, out, at) {
           continue;
         }
         // It did not answer, or has had its share: waiting for it again would
-        // hold up everybody's alerts. The rule stays due for the next run. An
-        // approval is read once, so that one is recorded as not sent.
+        // hold up everybody's alerts. The rule stays due for the next run,
+        // unless another channel has the alert (dispatchRule). An approval is
+        // recorded as not sent.
         const waited = shared.waited.get(ch.destination) || 0, from = Date.now();
         if (waited >= ENDPOINT_MS) {
           if (rule.kind === "approval_change") {

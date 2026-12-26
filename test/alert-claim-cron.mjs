@@ -482,18 +482,54 @@ const answer = () => new Response(JSON.stringify({ ok: true, result: { message_i
   check("long run: the next one sends the rest, and nothing twice", sent === 60 && !second.capped && (await deliveries(db)).length === 60, { sent, second });
 }
 
-// 19. an event that was held up and is over does not use up the next one
+// 19. an endpoint that does not answer, and another channel that has the alert:
+//     the cooldown starts, whichever way the reading moves after that
 {
   const { db, env } = await world({ rules: ["r1", "r2"] });
   const score = (n) => db.prepare("UPDATE health_scores SET score = ?").bind(n).run();
   let telegram = 0;
   const t = { fetch: async (url) => { if (String(url).startsWith(HOOK)) return timeout(); telegram++; return answer(); } };
   const first = await tick(env, t);
-  await score(700);
+  const held = (await db.prepare("SELECT status, error_message FROM alert_deliveries WHERE rule_id = 'r2' AND channel_id = 'ch_webhook'").all()).results;
+  check("slow endpoint: the other channel has the alert, so the rule is not due again", first.deferred === 0 && telegram === 2 && (await rule(db, "r2")).last_fired_at != null, { first, telegram });
+  check("slow endpoint: its own line says that nothing was sent there", held.length === 1 && held[0].status === "failed" && held[0].error_message === "endpoint_slow", held);
+  for (const n of [700, 800, 700, 800]) { await score(n); await tick(env, t); }
+  check("slow endpoint: a reading that moves around the limit does not repeat the alert in the cooldown", telegram === 2, telegram);
+  await db.prepare("UPDATE alert_rules SET last_fired_at = last_fired_at - 3700000, last_value = ?").bind(JSON.stringify({ score: 700 })).run();
   await tick(env, t);
-  await score(800);
-  await tick(env, t);
-  check("held up, then over: the next event of that rule is sent too", first.deferred === 1 && telegram === 3, { first, telegram });
+  check("slow endpoint: after the cooldown the next event is sent to the other channel", telegram === 4, telegram);
+}
+
+// 20. a new rule is deferred on one channel, and the next run has no reading:
+//     the event is still the same one for the channel that has it
+{
+  const { db, env } = await world({ channels: ["telegram"] });
+  const price = { price: 1 }, token = "0x" + "aa".repeat(20);
+  await db.prepare("DELETE FROM alert_rules").run();
+  await db.prepare(`INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('ch_two', 'u1', 'telegram', '434343', 1, ?)`).bind(NOW).run();
+  await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, created_at, updated_at)
+    VALUES ('r1', 'u1', ?, 'price', ?, '["telegram"]', ?, ?)`).bind(WALLET, JSON.stringify({ token, threshold: 2 }), NOW, NOW).run();
+  const prepare = db.prepare.bind(db), chats = [];
+  const t = { fetch: async (url, init) => {
+    if (String(url).includes("telegram.org")) { chats.push(JSON.parse(init.body).chat_id); return answer(); }
+    if (!String(url).includes("llama.fi") || price.price == null) throw new Error("no network in this test");
+    return Response.json({ coins: { ["ethereum:" + token]: { price: price.price } } });
+  } };
+  const run = () => { env.DEFI_CACHE = new KV(); return tick(env, t); }; // no price from the cache
+  let refused = false;
+  db.prepare = (sql) => {
+    const st = prepare(sql);
+    if (!/INSERT INTO alert_deliveries[\s\S]*'sending'/.test(sql)) return st;
+    return { bind: (...a) => (a[2] === "ch_two" && !refused ? { run: async () => { refused = true; throw new Error("synthetic D1 failure"); } } : st.bind(...a)) };
+  };
+  const first = await run();
+  db.prepare = prepare;
+  price.price = null;
+  await run();
+  check("no reading: a reference that was empty stays empty", (await db.prepare("SELECT last_value FROM alert_rules").first()).last_value === null);
+  price.price = 1;
+  await run();
+  check("no reading in between: each channel has the event once", refused && first.deferred === 1 && chats.sort().join() === "424242,434343", { first, chats });
 }
 
 const failed = results.filter((r) => !r.ok).length;

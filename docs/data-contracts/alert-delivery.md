@@ -178,9 +178,12 @@ rule (no send without a claim) using its own claim row:
 - **Endpoints that answer late.** The channels of one rule are sent to side by
   side, five at a time, and a webhook has 5 seconds to answer. An endpoint that
   did not, or that has taken 20 seconds of the tick in all, gets nothing more in
-  that tick. Its other rules are deferred, so the next tick tries them. An
-  `approval_change` event is recorded as `failed: endpoint_slow` instead,
-  because of the exception above.
+  that tick. A rule that reached nobody else is deferred, so the next tick tries
+  it. When another channel has the alert, the endpoint gets a `failed:
+  endpoint_slow` row instead and the cooldown starts. Otherwise that channel
+  would get the alert again whenever the reading moves around the limit, or
+  never again while its claim stands. An `approval_change` event is always
+  recorded as `failed: endpoint_slow`.
 - **Time.** A tick ends after 4 minutes, before the next one starts, and reports
   `capped` with `stopped_on: "time"`. The next one goes on from the cursor.
 - **D1 call budget.** `scanAlertRules(env, ctx, { d1Budget })`, or the
