@@ -263,6 +263,35 @@ async function touch(browser, base, vp) {
   await ctx.close();
 }
 
+// Whatever is chosen in a list of the filters can be read in full, last digit included: a list
+// is measured against a copy of itself that holds one option and takes the width it needs.
+const cutOptions = (page) => page.$$eval("#rs-picks select", (lists) => lists.flatMap((list) => [...list.options].filter((o) => {
+  const copy = list.cloneNode(false);
+  copy.appendChild(o.cloneNode(true));
+  copy.style.cssText = "position: absolute; visibility: hidden; width: auto; max-width: none;";
+  list.parentNode.appendChild(copy);
+  const needs = copy.getBoundingClientRect().width;
+  copy.remove();
+  return needs > list.getBoundingClientRect().width + 0.5;
+}).map((o) => `${list.id}: ${o.text}`)));
+async function readable(browser, base) {
+  const holds = { fungible: "Demo chain 990002", nft: "NFT collection", rwa: "Real-world asset" };
+  for (const width of [1440, 1200, 1024, 768, 390, 360, 320]) {
+    const { ctx, page } = await open(browser, base, { width, height: 900 }, "/research/");
+    for (const [cohort, name] of Object.entries(holds)) {
+      await page.goto(`${base}/research/?cohort=${cohort}`);
+      await settled(page);
+      await unfold(page);
+      const at = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth, lines: new Set([...document.querySelectorAll("#rs-picks select")].map((l) => Math.round(l.getBoundingClientRect().top))).size,
+        names: [...document.querySelectorAll("#rs-picks option")].map((o) => o.text) }));
+      const cut = await cutOptions(page);
+      ok(`${width}px ${cohort}: every choice of every filter fits its list${width < 1200 ? "" : ", and the lists fit one line"}`,
+        cut.length === 0 && at.names.includes(name) && at.wide <= width && (width < 1200 || at.lines === 1), [cut, at]);
+    }
+    await ctx.close();
+  }
+}
+
 // Nothing on screen moves when the list arrives, nor when the next one does (#537).
 async function steady(browser, base, vp) {
   const { ctx, page } = await open(browser, base, vp, "/research/", { init: H.recordMoves });
@@ -689,6 +718,8 @@ async function cohortExport(browser, base, vp) {
       await asOfMismatch(browser, base, vp);
       await cohortExport(browser, base, vp);
     }
+    console.log("\nfilter lists, wide to narrow");
+    await readable(browser, base);
     console.log("\n200% zoom");
     await zoom(browser, base);
   } finally {

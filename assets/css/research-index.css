@@ -16,7 +16,9 @@
 .rs-bar .vw-slot { margin: 0; }
 .rs-legend { margin: 0 0 8px; font-size: 12px; color: var(--ds-text-dim); }
 #rs-export { margin: 14px 0; }
-@media (min-width: 1200px) { .rs-picks { flex-wrap: nowrap; } .rs-picks > * { flex: 1 1 auto; } }
+/* The gap leaves room for all six lists on one line. Where a wider font does not,
+   the last one wraps: squeezed, a list would cut the text of its own choice. */
+@media (min-width: 1200px) { .rs-picks { column-gap: 8px; } .rs-picks > * { flex: 1 1 auto; max-width: 300px; } }
 @media (max-width: 900px) {
   .ds-page { padding-top: 24px; } /* this page only: room for the first ratings */
   .rs-legend { display: none; }
@@ -27,6 +29,11 @@
   #rs-filters .rs-btn, #rs-filters input, #rs-filters select { min-height: 44px; }
   #rs-filters .rs-field--grow { flex-basis: 150px; }
   #rs-filters .rs-field--grow label { white-space: nowrap; }
+}
+@media (max-width: 480px) {
+  /* Class and chain names need a phone's whole width, the narrowest every list. */
+  .rs-picks { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  .rs-picks > :nth-child(-n+4) { grid-column: 1 / -1; }
 }
 
 .rs-dup { display: block; font-size: 11px; color: var(--ds-text-muted); }
