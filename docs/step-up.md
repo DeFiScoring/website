@@ -165,7 +165,7 @@ included, with the library's body flat (`{ error, reason, ... }`). The route-lev
 nodes waits for S03 routing; the remaining required actions wait for a handler that serves them.
 
 **Console flow.** Built for the one change the console can already make that needs step-up: the admin flag in the
-Users section (`assets/js/admin-step-up.js`). The node, model and source sections stay read-only by owner decision
+Users section (`assets/js/admin-step-up.js`). The reason is a required field of the account dialog. The node, model and source sections stay read-only by owner decision
 (#244). `AdminStepUp.run({ api, send, action, resource, payload, change })` sends the change, and only when the server
 answers `step_up_required` opens a dialog with the change, its before and after, the reason and the text to sign.
 Cancelling, a declined signature, the wrong wallet and an expired request each say that nothing was changed and keep
