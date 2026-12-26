@@ -9,6 +9,7 @@
   {"id": "access-classes", "file": "test/access-classes.mjs", "lane": "runner", "prerequisites": [], "owner": "#418", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 120},
   {"id": "access-refusals-worker", "file": "test/access-refusals-worker.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#223", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "access-state-a11y", "file": "test/access-state-a11y.cjs", "lane": "workflow-step", "workflows": [".github/workflows/tests.yml"], "prerequisites": ["chromium", "site-build"], "owner": "#223", "exit": {"code": 0, "total": "none"}, "budget_s": 120, "timeout_s": 240},
+  {"id": "account-age", "file": "test/account-age.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "designated owner", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "account-export", "file": "test/account-export.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#255", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "account-login-ui", "file": "test/account-login-ui.cjs", "lane": "helper", "prerequisites": [], "owner": "designated owner", "role": "browser login helper required by the account UI tests"},
   {"id": "account-matrix", "file": "test/account-matrix.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#255", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
