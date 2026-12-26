@@ -120,7 +120,19 @@ counts that pillar as read, but without a health factor its 50 is no reading, so
 the page leaves its weight out of the live data.
 
 A pillar for which only some of the sources answered keeps its value and its
-weight, and the page says "Partly read" and that the real value can differ.
+weight.
+
+A score that was made without some of its reads says so once, beside the number:
+"Incomplete.", what could not be read, and "Try again" (`incompleteHtml` in
+`assets/js/score-credential.js`, the same line on My Score, the Overview and the
+public score). The pillars keep their own notes.
+
+A wallet without a score has no pillar values either. Each pillar then reads
+"Not scored" with what was found, never the neutral 50 or a reading, and the line
+under the headline says why there is no score.
+
+The breakdown of a pillar names only what the pillar reads. That list is
+`PILLAR_INPUTS` in `worker/lib/score.js`.
 
 ### The public score of any address
 

@@ -297,6 +297,11 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   letter-spacing: .12em; text-transform: uppercase;
 }
 .defi-cred__headline { font-size: 20px; font-weight: 700; line-height: 1.35; text-wrap: pretty; }
+.defi-cred__incomplete { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; font-size: 13px; line-height: 1.5; color: var(--defi-text); overflow-wrap: anywhere; }
+.defi-cred__incomplete:empty { margin-top: -12px; } /* no gap for a line that is not there; hidden, it would not be announced */
+.defi-cred__incomplete > span { flex: 1 1 260px; }
+.defi-cred__incomplete .defi-btn { min-height: 44px; }
+.defi-cred__incomplete b { color: var(--defi-warn); }
 .defi-cred__stamp {
   font-family: var(--defi-font-mono); font-size: 11px; color: var(--defi-text-muted);
 }

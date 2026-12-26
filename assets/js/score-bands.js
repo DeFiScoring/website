@@ -58,14 +58,15 @@
   // Where a pillar's data came from. The engine gives two cases the same neutral
   // 50, and they must not share a word: `inactive` was read and the wallet does
   // nothing there, `estimated` could not be read. `absent` has no value at all,
-  // which is not a zero. `note` is what every page prints for the pillar.
+  // which is not a zero. `note` is what every page prints for the pillar;
+  // `found` is the same for a wallet without a score, where no value is shown.
   var SOURCES = {
-    observed:  { key: "observed",  label: "observed",     glyph: "●", color: "#2bd4a4", note: "" },
+    observed:  { key: "observed",  label: "observed",     glyph: "●", color: "#2bd4a4", note: "", found: "" },
     inactive:  { key: "inactive",  label: "no activity found", glyph: "∅", color: UNKNOWN.color,
-                 note: "No activity found, so this is held at a neutral 50." },
+                 note: "No activity found, so this is held at a neutral 50.", found: "No activity found." },
     estimated: { key: "estimated", label: "could not be read, estimated", glyph: ESTIMATED_GLYPH, color: "#facc15",
-                 note: "Could not be read, so this is estimated at a neutral 50." },
-    absent:    { key: "absent",    label: "nothing read", glyph: "○", color: "#7c8a9b", note: "" },
+                 note: "Could not be read, so this is estimated at a neutral 50.", found: "Could not be read." },
+    absent:    { key: "absent",    label: "nothing read", glyph: "○", color: "#7c8a9b", note: "", found: "" },
   };
 
   /*

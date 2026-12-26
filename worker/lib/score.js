@@ -137,6 +137,39 @@ export const PILLAR_WEIGHTS = {
 };
 
 /**
+ * What each pillar below reads: the field its function works with, the line the breakdown
+ * dialog (assets/js/score-breakdown.js) prints for it, and the words that stand
+ * for it in a sentence. The dialog may name nothing else for a pillar:
+ * test/wallet-score-inputs.mjs compares this with the functions and the dialog.
+ */
+export const PILLAR_INPUTS = {
+  loan_reliability: {
+    lowestHealthFactor: { line: 'Lowest health factor across every protocol and chain read', words: ['health factor'] },
+    totalCollateralUsd: { line: 'Collateral supplied', words: ['collateral', 'lending'] },
+    totalDebtUsd:       { line: 'Debt owed', words: ['debt', 'loan', 'borrow'] },
+  },
+  portfolio_health: {
+    topPositionShare: { line: 'Share of the largest position', words: ['largest position', 'position above'] },
+    totalUsd:         { line: 'Total value (USD)', words: ['in total', 'balances'] },
+    activeChains:     { line: 'Number of chains with a balance', words: ['chain'] },
+  },
+  liquidity_provision: {
+    lpValueUsd:   { line: 'Value of the live positions (USD)', words: ['uniswap', 'liquidity'] },
+    lpCount:      { line: 'Number of live positions, scored only when no value is known', words: ['number of positions', 'closed position'] },
+    chainsWithLp: { line: 'Number of chains with a live position', words: ['chain'] },
+  },
+  governance: {
+    voteCount:  { line: 'Number of Snapshot votes, up to 1,000', words: ['vote', 'snapshot'] },
+    uniqueDaos: { line: 'Number of distinct DAOs, which is shown but not scored', words: ['dao'] },
+  },
+  account_age: {
+    firstTxAt:      { line: 'Date of the earliest first transaction found on any scored chain', words: ['first transaction', 'age'] },
+    firstTxChain:   { line: 'Which chain that transaction was on', words: ['chain'] },
+    chainsAnswered: { line: 'How many chains answered the lookup', words: [] },
+  },
+};
+
+/**
  * How much of a score rests on data we actually observed: the summed weight
  * of the pillars backed by real data. 1.0 means every pillar was answered;
  * 0.5 means half the score is a neutral placeholder.

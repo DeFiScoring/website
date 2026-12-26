@@ -65,6 +65,7 @@
       state: score.scored && Number.isFinite(score.score) ? "scored" : "unscored",
       score: score.score,
       coverage: score.coverage,
+      missing: score.missing,
       reason: score.reason,
       model: score.model,
       updated_at: data.timestamp || null, // never the time of this visit
@@ -276,6 +277,7 @@
         '<div class="defi-cred__band ' + (scored ? B.className(answer.score) + '">' : '" style="color:' + B.UNKNOWN.color + '">') +
           meta.glyph + " " + esc(meta.label) + (scored ? " · " + B.rangeFor(meta.key) : "") + '</div>' +
         (scored ? "" : '<div class="defi-cred__headline">' + esc(C.unscoredHeadline(answer)) + '</div>') +
+        (scored && answer.missing ? '<div class="defi-cred__incomplete">' + C.incompleteHtml(answer).replace("data-score-again", "data-score-retry") + '</div>' : "") +
         '<div class="defi-public__address">' + esc(address) + '</div>' +
         stampHtml(answer, scored) +
         '<div class="defi-cred__cov">' + C.coverageHtml(answer.factors, answer.coverage, scored) + '</div>' +

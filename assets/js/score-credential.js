@@ -8,8 +8,9 @@
  * looked alike.
  *
  * Assigns to globalThis (not window) so Node can load it, which is what lets
- * test/facts.mjs check the geometry rather than trusting a screenshot. Nothing
- * here touches the DOM — every function returns a markup string.
+ * test/facts.mjs check the geometry rather than trusting a screenshot. Every
+ * function returns a markup string, except drawIncomplete, which also keeps the
+ * focus when its button is replaced.
  */
 (function () {
   "use strict";
@@ -163,16 +164,60 @@
   }
 
   /** A pillar's state when it is not a reading, then the engine's own sentence. */
-  function foundHtml(cls, src, detail) {
-    if (!src.note && !detail) return "";
+  function foundHtml(cls, src, detail, scored) {
+    var note = scored === false ? src.found : src.note;
+    if (!note && !detail) return "";
     return '<div class="' + cls + '">' +
-      (src.note ? '<span class="defi-pillar-note">' + esc(src.note) + '</span> ' : "") + esc(detail || "") + '</div>';
+      (note ? '<span class="defi-pillar-note">' + esc(note) + '</span> ' : "") + esc(detail || "") + '</div>';
+  }
+
+  /**
+   * One line beside the number, on every page that shows it: what a score was
+   * made without, or why there is none. An answer without pillars is a refusal
+   * or an outage of our own, which the headline explains.
+   */
+  function incompleteHtml(data) {
+    if (!(data.factors || []).length) return "";
+    var scored = data.scored !== false && data.score != null, missing = data.missing || "";
+    var text = !scored ? data.explanation || "" : missing ? missing + " could not be read in full, so the real score can differ." : "";
+    var again = scored ? !!missing : !!missing || data.reason !== "no_onchain_history";
+    if (!text && !again) return "";
+    return '<span>' + (scored ? '<b><span aria-hidden="true">\u25d0</span> Incomplete.</b> ' : "") +
+        esc(text.charAt(0).toUpperCase() + text.slice(1)) + '</span>' +
+      (again ? ' <button type="button" class="defi-btn defi-btn--ghost" data-score-again>Try again</button>' : "");
+  }
+
+  function drawIncomplete(data) {
+    var host = document.getElementById("score-incomplete");
+    if (!host) return;
+    var here = host.contains(document.activeElement);
+    host.innerHTML = incompleteHtml(data);
+    var again = host.querySelector("[data-score-again]");
+    if (again) again.onclick = function () {
+      if (again.getAttribute("aria-disabled")) return;
+      again.setAttribute("aria-disabled", "true");
+      again.textContent = "Trying again\u2026";
+      document.dispatchEvent(new CustomEvent("defi:scan", { detail: { wallet: window.DefiState.wallet } }));
+    };
+    var next = here && (again || document.getElementById("score-headline"));
+    if (!next) return;
+    if (!again) next.setAttribute("tabindex", "-1");
+    next.focus();
+  }
+
+  /** The notes under the score, without the ones that the line above already says. */
+  function notesOf(data, noAdjustments) {
+    return String(data.notice || "").split(" \u2022 ").filter(function (n) {
+      return n && !(data.scored !== false && data.missing && /^(Could not be read|Partly read):/.test(n)) &&
+        !((data.factors || []).length && n === data.explanation) && !(noAdjustments && /^Adjustments:/.test(n));
+    });
   }
 
   // `data`: the score these pillars belong to, when there is one.
   function contributionHtml(factors, data) {
     if (!factors.length) return "";
     data = data || {};
+    var scored = data.scored !== false; // without a score a pillar has no points either
     var max = factors.reduce(function (m, f) { return Math.max(m, f.weight || 0); }, 1);
     // The engine's own total when it sent one, because the pillars are rounded here.
     var total = typeof data.raw_h_s === "number" ? data.raw_h_s : factors.reduce(function (s, f) { return s + contribution(f); }, 0);
@@ -184,7 +229,8 @@
       // half-filled 35% loan-reliability one.
       return '<div class="defi-contrib' + (src.key === "observed" ? "" : " is-" + src.key) + '"' +
         ' data-factor-name="'   + esc(f.name) + '"' +
-        ' data-factor-value="'  + (f.value == null ? "" : esc(f.value)) + '"' +
+        ' data-factor-value="'  + (f.value == null || !scored ? "" : esc(f.value)) + '"' +
+        ' data-factor-scored="' + scored + '"' +
         ' data-factor-weight="' + esc(f.weight) + '"' +
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
@@ -198,15 +244,15 @@
             esc((f.name || "").split(" (")[0]) +
             '<span class="defi-contrib__weight">' + esc(f.weight) + '%</span>' +
           '</span>' +
-          '<span class="defi-contrib__pts"><b>' + (Math.round(pts * 100) / 100) + '</b> / ' + esc(f.weight || 0) + ' pts</span>' +
+          '<span class="defi-contrib__pts">' + (scored ? '<b>' + (Math.round(pts * 100) / 100) + '</b> / ' + esc(f.weight || 0) + ' pts' : esc(B.UNKNOWN.label)) + '</span>' +
         '</div>' +
-        '<div class="defi-contrib__track" style="width:' + ((f.weight || 0) / max * 100).toFixed(1) + '%">' +
+        (scored ? '<div class="defi-contrib__track" style="width:' + ((f.weight || 0) / max * 100).toFixed(1) + '%">' +
           '<div class="defi-contrib__fill" style="width:' + (f.value == null ? 0 : f.value) + '%"></div>' +
-        '</div>' +
-        foundHtml("defi-contrib__why", src, f.detail) +
+        '</div>' : "") +
+        foundHtml("defi-contrib__why", src, f.detail, scored) +
       '</div>';
     }).join("");
-    return rows +
+    return !scored ? rows : rows +
       '<div class="defi-contrib__total">' +
         '<span>Weighted pillar score</span>' +
         '<span><b>' + (Math.round(total * 100) / 100) + '</b> / 100</span>' +
@@ -237,6 +283,6 @@
     CX: CX, CY: CY, R: R, SW: SW, START: START, SWEEP: SWEEP,
     polar: polar, gaugeHtml: gaugeHtml, coverageHtml: coverageHtml,
     contribution: contribution, contributionHtml: contributionHtml, stepsHtml: stepsHtml, foundHtml: foundHtml,
-    unscoredHeadline: unscoredHeadline,
+    unscoredHeadline: unscoredHeadline, incompleteHtml: incompleteHtml, drawIncomplete: drawIncomplete, notesOf: notesOf,
   };
 })();

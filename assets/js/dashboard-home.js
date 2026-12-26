@@ -220,11 +220,14 @@
 
     var stamp = document.getElementById("score-mini-meta");
     if (stamp) {
-      stamp.textContent = unscored
+      // With pillars to show, the line under the headline says why there is no score.
+      stamp.textContent = unscored && score.factors.length ? "" : unscored
         ? (score.explanation || "Use this wallet on-chain, then re-scan to get a score.")
         : ["Computed " + new Date(score.updated_at).toLocaleTimeString(),
            score.model ? "model " + score.model : null].filter(Boolean).join(" · ");
     }
+
+    C.drawIncomplete(score);
 
     var cov = document.getElementById("score-coverage");
     if (cov) cov.innerHTML = C.coverageHtml(score.factors, score.coverage, !unscored);
@@ -709,8 +712,7 @@
       renderTrend(hist, histMeta);
 
       // The line under the points has the adjustments, and My Score the reasons.
-      const notes = String(score.notice || "").split(" \u2022 ").filter((n) => score.scored === false || !/^Adjustments:/.test(n));
-      const notices = notes.concat(portfolio.notice).filter(Boolean);
+      const notices = C.notesOf(score, score.scored !== false).concat(portfolio.notice).filter(Boolean);
       setNotice("home-status", notices.join("  •  "));
     } catch (e) {
       if (generation !== refreshGeneration) return;
