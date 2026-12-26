@@ -250,12 +250,15 @@ async function cases(browser, base, vp) {
     const r = await route.fetch(), d = await r.json();
     for (const s of Object.values(d.snapshots)) Object.assign(s.rating, { confidence: "very_sure", withheld_reason: "new_code" });
     d.asset.subject_type = "new_kind";
+    d.timeline.events[0].type = "new_event";
     return route.fulfill({ response: r, json: d });
   });
   await settled(o.page);
   await o.page.click(".ra-about > summary");
   const odd = await text(o.page, ".ra-rating");
   ok(`${vp.name} codes without words: said in general, never printed`, !/very_sure|new_code|new_kind/.test(odd) && /The recorded reason has no description yet/.test(odd) && /CONFIDENCE\s*Not described here/i.test(odd) && /SUBJECT\s*Not described here/i.test(odd), odd);
+  const oddEvent = await o.page.$eval('section[aria-labelledby="ra-tl-h"]', (e) => e.innerText.replace(/\s+/g, " "));
+  ok(`${vp.name} codes without words: an event has the same general words in the timeline and in the list of types`, !/new_event/.test(oddEvent) && (oddEvent.match(/Other change/g) || []).length === 2, oddEvent);
   await o.ctx.close();
 
   // What was typed can be searched for, unless the index search would not cover it.

@@ -306,7 +306,7 @@
     }
     var types = events.map(function (e) { return e.type; }).filter(function (t, i, a) { return a.indexOf(t) === i; });
     h.push('<fieldset class="ra-filter"><legend>Show event types</legend>' + types.map(function (t) {
-      return '<label><input type="checkbox" name="tl-type" value="' + esc(t) + '"' + (!filter || filter.indexOf(t) >= 0 ? " checked" : "") + "> " + esc(TL_TYPE[t] || t) + "</label>";
+      return '<label><input type="checkbox" name="tl-type" value="' + esc(t) + '"' + (!filter || filter.indexOf(t) >= 0 ? " checked" : "") + "> " + esc(label(TL_TYPE, t, "Other change")) + "</label>";
     }).join("") + "</fieldset>");
     var items = events.filter(function (e) { return !filter || filter.indexOf(e.type) >= 0; }).map(function (e) { return { at: e.occurred_at, e: e }; })
       .concat(gaps.map(function (g) { return { at: g.from, gap: g }; }));
