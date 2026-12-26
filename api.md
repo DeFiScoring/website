@@ -184,12 +184,16 @@ GET /api/score/aave-v3
   "methodology": "S = 0.4*Trust + 0.3*Liveness + 0.3*Security; unobserved components earn no points; score withheld below 50% coverage",
   "sources": ["defillama", "etherscan"],
   "source": "defillama+etherscan",
+  "evidence_type": "derived",
   "cached": false,
   "timestamp": "2026-12-08T16:00:00.000Z",
   "as_of": "2026-12-08T16:00:00.000Z",
   "disclaimer": "Not financial advice. DeFi Scoring outputs are research opinions, not audits and not investment guidance. See https://defiscoring.com/disclaimer/."
 }
 ```
+
+`evidence_type` says what kind of evidence a figure is: `derived` for the score, which is computed.
+Each entry of `inputs` has its own. It is `null` when no kind applies.
 
 `protocol.contract` is `null` when DeFiLlama lists no primary contract for
 the protocol; contract age and the security pillar then have no input.
