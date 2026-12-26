@@ -63,6 +63,27 @@ UPDATE, keyed on `changes()`. Before this fix, two updates of the same endpoint 
 pass the `(version, updated_at)` condition: the loser closed the winner's open history row, leaving none open. The
 test reproduces that case.
 
+## Operator notices
+
+`worker/lib/chain/endpoint-notices.js`, table `endpoint_notices` (migration 0084). Tests: `test/endpoint-notices.mjs`
+(`--workerd` repeats them on D1 in local workerd).
+
+`relayEndpointNotices(db, { sender, now })` sends one notice for each automatic quarantine (`guard_quarantine` in
+`endpoint_events`). Manual steps send none: a person took them, and they are in the audit log.
+
+| What happens | Notice becomes | Sent again? |
+|---|---|---|
+| The sender accepts it | `sent`; `endpoint_events.delivered_at` is set in the same batch | No |
+| The sender refuses it | `retry_scheduled`, then `failed: max_attempts` after four attempts | Until the limit |
+| It is not known whether it went out | `failed: outcome_unknown` | No |
+| No sender is configured | Unchanged; nothing is written | It waits |
+
+- A notice is claimed before it is sent, so overlapping runs send it once. `sent` and `failed` are final in the database.
+- `unresolvedNotices(db)` lists every quarantine whose notice is not confirmed as sent, with the reason.
+- The message holds registry ids, the cause, the former state and share, and the time. It holds no locator, and
+  the sender's error text is not stored.
+- Not wired: no route or cron calls it. The recipient and the channel are an owner decision (#214).
+
 ## Not in this slice
 
 - **Routes and the admin UI** (state, allocation, last verified block and hash, health fields; desktop and 390 px
