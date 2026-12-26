@@ -173,14 +173,14 @@ function contrastOf(sel) {
   // First-run step 3: the rule it makes is the one it describes, and without an
   // address that mail can go to it makes none and says so.
   for (const [name, channels, posts, says] of [
-    ["a confirmed address", [{ id: "c", kind: "email", is_verified: 1 }], 1, /Rule active/],
-    ["an address that is not confirmed", [{ id: "c", kind: "email", is_verified: 0 }], 0, /not confirmed yet, so no rule was made/],
-    ["no address", [{ id: "c", kind: "telegram", is_verified: 1 }], 0, /no email address for alerts yet, so no rule was made/],
+    ["a confirmed address", [{ id: "c", kind: "email", destination: "m@example.test", is_verified: 1 }], 1, /Rule active\..* we'll email m@example\.test when/],
+    ["an address that is not confirmed", [{ id: "c", kind: "email", destination: "m@example.test", is_verified: 0 }], 0, /not confirmed yet, so no rule was made/],
+    ["no address", [{ id: "c", kind: "telegram", destination: "4242424242", is_verified: 1 }], 0, /no email address for alerts yet, so no rule was made/],
     ["settings that cannot be read", null, 0, /could not be read, so no rule was made/],
   ]) {
     const made = [];
     const { ctx, page } = await open("/account/privacy/", { me: ME.member, api: (u, r) => {
-      if (u.pathname === "/api/alerts/channels") return channels ? json(r, 200, { success: true, channels }) : json(r, 500, { success: false, error: "internal_error" });
+      if (u.pathname === "/api/alerts/channels") return channels ? json(r, 200, { success: true, channels, sign_in_email: null }) : json(r, 500, { success: false, error: "internal_error" });
       if (u.pathname === "/api/alerts/rules" && r.request().method() === "POST") { made.push(r.request().postDataJSON()); return json(r, 200, { success: true, id: "r" }); }
       return json(r, 404, { success: false });
     } });

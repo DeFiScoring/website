@@ -12,7 +12,8 @@
      2. First scan → fetch /api/wallet-score (GET), show 300-850 number,
         confetti for >= 670.
      3. Stay protected → pre-fill HF<1.3 rule for largest borrow position;
-        Pro+ users can one-click create, free users see upgrade CTA.
+        Pro+ users can one-click create, and add the address they sign in
+        with when there is none for alerts. Free users see upgrade CTA.
      4. Unlock more → soft upsell to /pricing/ + "Done"
 
    Soft nudge: after the user's 5th scan on the free tier we show a
@@ -447,7 +448,7 @@
         ' via email, with a 1-hour cooldown.' +
       '</div>' +
       (isPaid ?
-        '<div id="ob-alert-result" style="margin-bottom:14px"></div>' : '') +
+        '<div id="ob-alert-result" role="status" style="margin-bottom:14px;font-size:13px;overflow-wrap:anywhere"></div>' : '') +
       (!isPaid ?
         '<div class="defi-ob__upsell">' +
           '<h4>Alerts unlock with Pro ($15/mo)</h4>' +
@@ -468,7 +469,7 @@
 
     if (isPaid) {
       document.getElementById("ob-skip-rule").addEventListener("click", function () { renderStep(4); });
-      document.getElementById("ob-create-rule").addEventListener("click", createSuggestedRule);
+      document.getElementById("ob-create-rule").addEventListener("click", function () { createSuggestedRule(this); });
     } else {
       document.getElementById("ob-go-pricing").addEventListener("click", function () {
         // We mark complete BEFORE the navigation so the modal doesn't pop again on return.
@@ -477,47 +478,107 @@
     }
   }
 
-  async function createSuggestedRule() {
-    var snap = window.DefiAuth.snapshot();
-    var btn = document.getElementById("ob-create-rule");
-    var resultEl = document.getElementById("ob-alert-result");
-    btn.disabled = true; btn.textContent = "Creating…";
+  // The alert settings of this account. Never rejects: no answer is __status 0.
+  function alertSettings(path, body) {
+    return api("/api/alerts/" + path, body && { method: "POST", body: JSON.stringify(body) })
+      .catch(function () { return { success: false, error: "no_answer", __status: 0 }; });
+  }
 
-    // Mail goes to a confirmed address only (handlers/cron.js). Without one the
-    // rule could not reach anyone, so none is made here and the Alerts page, where
-    // an address is added and confirmed, is the next step.
-    var chans = await api("/api/alerts/channels");
+  // Refusals that have a reason of their own. DefiToast.whyNot() has the rest.
+  var NO_RULE = {
+    channel_limit_reached: "Your plan has no room for another delivery channel, so no rule was made. Remove one on the Alerts page first.",
+    alert_limit_reached: "Your plan has no room for another alert rule, so none was made. Remove one on the Alerts page first.",
+    upgrade_required: "Your plan no longer includes alerts, so no rule was made.",
+    email_unavailable: "We can't send email right now, so no rule was made. Try again later.",
+    wallet_not_linked_to_user: "This wallet is no longer linked to your account, so no rule was made. Link it again first.",
+  };
+  function noRule(r, what, done) { return { text: NO_RULE[r.error] || window.DefiToast.whyNot(r, what, done), tone: "bad" }; }
+
+  // Mail goes to a confirmed address only (handlers/cron.js). Without one the
+  // rule could not reach anyone, so none is made. The address this account signs
+  // in with is confirmed as soon as it is added: `address` is that one, once the
+  // person has chosen it. Returns what to say, and what comes next: `offer`, an
+  // address to choose, or `made`.
+  async function makeSuggestedRule(address) {
+    var chans = await alertSettings("channels");
+    if (chans.__status === 401) return noRule(chans, "the rule", "made");
+    if (!chans.success) return { text: "Your alert settings could not be read, so no rule was made. Try again, or make it on the Alerts page.", tone: "warn" };
     var emails = (chans.channels || []).filter(function (c) { return c.kind === "email"; });
-    if (!emails.some(function (c) { return c.is_verified; })) {
-      resultEl.innerHTML =
-        '<div style="color:var(--defi-warn);font-size:13px">' +
-        (!chans.success ? "Your alert settings could not be read, so no rule was made. Try again, or make it on the " :
-          emails.length ? "Your alert email address is not confirmed yet, so no rule was made. Confirm it, then make the rule on the " :
-          "There is no email address for alerts yet, so no rule was made. Add one, then make the rule on the ") +
-        '<a href="/dashboard/alerts/" style="color:var(--defi-accent)">Alerts page</a>.' +
-        '</div>';
-      btn.disabled = false; btn.textContent = "Create rule →";
+    var confirmed = emails.filter(function (c) { return c.is_verified; });
+    if (!confirmed.length && address) {
+      var added = await alertSettings("channels", { kind: "email", destination: address });
+      return added.success ? makeSuggestedRule() : noRule(added, "your email address", "added");
+    }
+    if (!confirmed.length) {
+      var own = chans.sign_in_email;
+      return { tone: "warn", offer: own, text: (emails.length ? "Your alert email address is not confirmed yet, so no rule was made. " : "There is no email address for alerts yet, so no rule was made. ") +
+        (own ? "We can use the one you sign in with, or you can " + (emails.length ? "confirm yours" : "add another") + " on the Alerts page."
+          : emails.length ? "Confirm it on the Alerts page, then make the rule there."
+          : "Add one on the Alerts page and confirm it with the code we send. Then make the rule there.") };
+    }
+    var r = await alertSettings("rules", {
+      wallet_address: window.DefiAuth.snapshot().primaryWallet,
+      kind: "health_factor",
+      params: { threshold: 1.3, direction: "below" },
+      channels: ["email"],
+      cooldown_secs: 3600,
+    });
+    if (!r.success) return noRule(r, "the rule", "made");
+    return { made: true, tone: "good", text: "✓ Rule active. Rules are evaluated on a 5-minute schedule, and we'll email " +
+      (confirmed.length === 1 ? confirmed[0].destination : "you") + " when this one sees a health factor below 1.3." };
+  }
+
+  // Shows a message under the suggested rule, with the Alerts page as a link.
+  function sayRule(text, tone) {
+    var el = document.getElementById("ob-alert-result"), parts = text.split("Alerts page");
+    el.style.color = "var(--defi-" + tone + ")";
+    el.textContent = parts[0];
+    if (parts.length === 1) return;
+    var link = document.createElement("a");
+    link.href = "/dashboard/alerts/";
+    link.style.color = "var(--defi-accent)";
+    link.textContent = "Alerts page";
+    // The tour opens on every dashboard page until it is over. It must not
+    // cover the page it sends someone to.
+    link.addEventListener("click", function () { finishOnboarding("complete"); });
+    el.append(link, parts[1]);
+  }
+
+  async function createSuggestedRule(btn, address) {
+    if (btn.getAttribute("aria-busy")) return;
+    var label = btn.textContent;
+    btn.setAttribute("aria-busy", "true"); // not disabled: disabling would drop keyboard focus
+    btn.textContent = "Creating…";
+    var result = await makeSuggestedRule(address);
+    // The tour can be open over the Alerts page itself.
+    if (address || result.made) document.dispatchEvent(new CustomEvent("defi:alerts-changed"));
+    if (!btn.isConnected) return; // another step is open by now
+    btn.removeAttribute("aria-busy");
+    btn.textContent = label;
+    sayRule(result.text, result.tone);
+    if (!result.offer && !result.made) {
+      btn.scrollIntoView({ block: "center" }); // the message can push it out of a low dialog
       return;
     }
 
-    var r = await api("/api/alerts/rules", {
-      method: "POST",
-      body: JSON.stringify({
-        wallet_address: snap.primaryWallet,
-        kind: "health_factor",
-        params: { threshold: 1.3, direction: "below" },
-        channels: ["email"],
-        cooldown_secs: 3600,
-      }),
-    });
-    if (!r.success) {
-      resultEl.innerHTML = '<div style="color:var(--defi-bad);font-size:13px">' +
-        'Couldn\'t create rule: ' + r.error + '</div>';
-      btn.disabled = false; btn.textContent = "Create rule →";
-      return;
+    // One button takes the place of the last one, and the focus.
+    btn.remove();
+    var next = document.createElement("button"), actions = document.querySelector("#defi-ob-body .defi-ob__actions");
+    next.type = "button";
+    next.className = "defi-btn defi-btn--primary";
+    if (result.made) {
+      next.textContent = "Next →";
+      next.addEventListener("click", function () { renderStep(4); });
+      actions.replaceChildren(next);
+    } else {
+      next.classList.add("defi-ob__offer");
+      next.textContent = "Send alerts to " + result.offer;
+      // It can come up under the pointer: a double click on "Create rule" must
+      // not answer it.
+      next.addEventListener("click", function (ev) { if (ev.detail < 2) createSuggestedRule(next, result.offer); });
+      actions.before(next);
     }
-    resultEl.innerHTML = '<div style="color:var(--defi-good);font-size:13px">✓ Rule active. Rules are evaluated on a 5-minute schedule, and we\'ll email you when this one sees HF below 1.3.</div>';
-    setTimeout(function () { renderStep(4); }, 1100);
+    next.focus();
   }
 
   function renderStep4(body) {

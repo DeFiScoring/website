@@ -2,6 +2,7 @@
 // Confirming an alert channel on the Alerts page, in front of the real Worker:
 // the code is read from the message that went out, typed on the page, and the
 // next alert is found at that address. Done with the keyboard at three widths.
+// Also the first-run tour, which can add the address that someone signs in with.
 // Names, descriptions, states and announcements are read from Chromium's
 // accessibility tree, so they are what assistive technology is given.
 //
@@ -73,11 +74,13 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
   const server = await H.serve(), base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
-  const open = async (w, { width = 1440, height = 900 } = {}) => {
+  // `tour`: a page to open with the third step of the first-run tour over it.
+  const open = async (w, { width = 1440, height = 900, tour = null } = {}) => {
     const { ctx, page, errors } = await H.newPage(browser, base, { width, height, api: w.api });
     const x = { ctx, page, errors, windows: [] };
     page.on("dialog", (d) => { x.windows.push(d.message()); d.dismiss(); });
-    await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+    // Only while nothing is stored: what the page writes itself has to last.
+    await ctx.addInitScript((st) => { try { if (!localStorage.getItem("defi_onboarding_state")) localStorage.setItem("defi_onboarding_state", st); } catch (_) {} }, tour ? '{"status":"in_progress","step":3}' : '{"status":"skipped"}');
     const cdp = await ctx.newCDPSession(page);
     x.tree = async () => {
       const { nodes } = await cdp.send("Accessibility.getFullAXTree"), byId = new Map(nodes.map((n) => [n.nodeId, n]));
@@ -105,7 +108,9 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
       small: [...document.querySelectorAll(".defi-code :is(button, input)")].filter((e) => e.offsetHeight < (card ? 40 : 24)).map((e) => e.textContent || e.id) }), width < 800);
     // The control with the focus, or another element, is in view and not behind a bar or the message box.
     x.clear = (at) => page.evaluate((sel) => { const a = sel ? document.querySelector(sel) : document.activeElement, r = a.getBoundingClientRect(); return [r.top + 2, r.top + r.height / 2, r.bottom - 2].every((y) => { const hit = document.elementFromPoint(r.left + r.width / 2, y); return !!hit && a.contains(hit); }); }, at);
-    await page.goto(base + "/dashboard/alerts/");
+    await page.goto(base + (tour || "/dashboard/alerts/"));
+    if (tour) await page.waitForSelector(".defi-ob-backdrop.is-open #ob-create-rule");
+    if (!page.url().endsWith("/alerts/")) return x;
     await page.waitForSelector("#channels-loading", { state: "hidden" });
     await page.waitForSelector("#deliveries-loading", { state: "hidden" });
     return x;
@@ -326,6 +331,70 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     }
     await x.add("email", MAIL);
     ok("limit: a fourth code to one address is refused, nothing is added and the address stays typed", await x.says("alert", /^Too many codes in a short time, so the channel was not added\. Try again in \d+ minutes?\.$/) && w.sent.length === 3 && await page.isVisible("#channels-empty") && await page.inputValue("#channel-destination") === MAIL, x.heard);
+    await x.ctx.close();
+  }
+
+  /* ---------- the first-run tour: the address someone signs in with, in one press ---------- */
+
+  const NO_ADDRESS = "There is no email address for alerts yet, so no rule was made. ", CREATE = "Create rule \u2192";
+  const stored = (w) => JSON.stringify([w.env.HEALTH_DB.db.prepare("SELECT kind, destination, is_verified FROM alert_channels ORDER BY created_at, destination").all(), w.env.HEALTH_DB.db.prepare("SELECT kind, params_json, channels_json FROM alert_rules").all()].map((l) => l.map((r) => Object.values(r).join(" "))));
+  const RULE = 'health_factor {"threshold":1.3,"direction":"below"} ["email"]';
+  for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) {
+    const OWN = "a-rather-long-name.with-parts@mail-of-a-company.example.test";
+    const w = await world({ proven: OWN }), x = await open(w, { width, height, tour: "/dashboard/alerts/" }), { page } = x, n = (s) => `tour @${width}: ${s}`;
+    const inside = () => page.evaluate(() => { const d = document.getElementById("defi-ob"), b = d.getBoundingClientRect(); return d.scrollWidth <= d.clientWidth && [...d.querySelectorAll("#defi-ob-body button")].every((e) => { const r = e.getBoundingClientRect(); return r.left >= b.left && r.right <= b.right && r.height >= (e.matches(".defi-btn") ? 44 : 24); }); });
+    await x.tab(CREATE);
+    await page.keyboard.press("Enter");
+    ok(n("without an address for alerts no rule is made, and the reason is announced"), await x.says("status", NO_ADDRESS + "We can use the one you sign in with, or you can add another on the Alerts page.") && stored(w) === "[[],[]]", [x.heard, stored(w)]);
+    ok(n("one button offers the address of the account. It has the focus, and it fits"), await x.at("button", "Send alerts to " + OWN) && await x.clear() && await inside() && await page.locator("#ob-create-rule").count() === 0, x.now);
+    await page.keyboard.press("Enter");
+    ok(n("one press adds it, confirmed and without a message, and makes the rule"), await x.says("status", `\u2713 Rule active. Rules are evaluated on a 5-minute schedule, and we'll email ${OWN} when this one sees a health factor below 1.3.`) && stored(w) === JSON.stringify([[`email ${OWN} 1`], [RULE]]) && w.sent.length === 0, [x.heard, stored(w)]);
+    ok(n("the Alerts page behind it lists both"), await until(() => page.evaluate(() => [document.getElementById("channels-tbody").textContent, document.querySelectorAll("#rules-tbody tr").length]), ([t, r]) => t.includes(OWN) && r === 1).then(([t, r]) => t.includes(OWN) && r === 1));
+    ok(n("Next has the focus, and leads to the last step"), await x.at("button", "Next \u2192") && await x.clear() && await inside() && (await page.keyboard.press("Enter"), await x.at("heading", "You're all set")), x.now);
+    w.run("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, 640, '{\"model\":\"2026.12\",\"coverage\":1,\"health_factor\":1.25}', ?)", WALLET, Date.now() - MIN);
+    await w.scan();
+    ok(n("the scheduled run sends the alert of that rule to that address"), w.sent.length === 1 && w.sent[0].to === OWN && /health factor/i.test(w.sent[0].text), w.sent.map((m) => [m.kind, m.to]));
+    ok(n("no page errors"), x.errors.length === 0, x.errors);
+    await x.ctx.close();
+  }
+  {
+    // No address that is known to be theirs: what to do instead, and the tour is over when they go there.
+    const w = await world(), x = await open(w, { width: 390, height: 844, tour: "/dashboard/" }), { page } = x;
+    await page.focus("#ob-create-rule");
+    await page.keyboard.press("Enter");
+    ok("tour: without an address to offer it says what to do, and the focus stays", await x.says("status", NO_ADDRESS + "Add one on the Alerts page and confirm it with the code we send. Then make the rule there.") && await x.at("button", CREATE) && await page.locator(".defi-ob__offer").count() === 0, x.heard);
+    await x.tab("Alerts page", "Shift+Tab");
+    await page.keyboard.press("Enter");
+    await page.waitForURL("**/dashboard/alerts/");
+    await page.waitForSelector("#channels-empty", { state: "visible" });
+    ok("tour: the link leads to the Alerts page, and the tour does not open over it", await page.locator(".defi-ob-backdrop.is-open").count() === 0 && await x.tab("+ Add channel") && stored(w) === "[[],[]]");
+    await x.ctx.close();
+  }
+  {
+    // An address that still waits for its code, and what can go wrong on the way.
+    const w = await world({ proven: "me@example.test" });
+    w.run("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c1', 'u1', 'email', ?, 0, 1)", MAIL);
+    const x = await open(w, { tour: "/dashboard/" }), { page } = x, waiting = `[["email ${MAIL} 0"],[]]`, both = JSON.stringify([[`email ${MAIL} 0`, "email me@example.test 1"], [RULE]]);
+    const offer = page.locator(".defi-ob__offer"), press = async (says) => { await page.keyboard.press("Enter"); return x.says("status", says); };
+    await page.focus("#ob-create-rule");
+    ok("tour: an address that is not confirmed is called that, and the other one is offered", await press("Your alert email address is not confirmed yet, so no rule was made. We can use the one you sign in with, or you can confirm yours on the Alerts page.") && await x.at("button", "Send alerts to me@example.test") && stored(w) === waiting, x.heard);
+    // The offer can come up under the pointer.
+    await offer.hover();
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.waitForTimeout(300);
+    ok("tour: the second half of a double click does not accept the offer", stored(w) === waiting && await offer.count() === 1, stored(w));
+    const { GMAIL_SENDER } = w.env;
+    delete w.env.GMAIL_SENDER;
+    ok("tour: when we cannot send mail, nothing is stored and the page says so", await press("We can't send email right now, so no rule was made. Try again later.") && await x.at("button", "Send alerts to me@example.test") && stored(w) === waiting, x.heard);
+    w.env.GMAIL_SENDER = GMAIL_SENDER;
+    w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? [402, { success: false, error: "alert_limit_reached", limit: 10, current: 10 }] : null);
+    ok("tour: no room for another rule is said in words", await press("Your plan has no room for another alert rule, so none was made. Remove one on the Alerts page first."), x.heard);
+    w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? "drop" : null);
+    ok("tour: no answer: it does not claim to know, and the button works again", await press("No answer from DeFi Scoring, so we can't tell whether the rule was made. Check your connection and try again.") && await x.at("button", "Send alerts to me@example.test") && !x.now.busy, [x.heard, x.now]);
+    w.answer = null;
+    ok("tour: another press makes the rule, and the address is not added a second time", await press(/^\u2713 Rule active\..* we'll email me@example\.test when/) && stored(w) === both && w.sent.length === 0, [x.heard, stored(w)]);
+    ok("tour: no page errors", x.errors.length === 0, x.errors);
     await x.ctx.close();
   }
 

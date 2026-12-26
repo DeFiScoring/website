@@ -1051,6 +1051,8 @@
       else if (ev.repeat && ev.key !== "Tab") ev.preventDefault();
     });
 
+    // The first-run tour adds a channel and a rule (onboarding.js).
+    document.addEventListener("defi:alerts-changed", function () { renderChannels().then(renderRules); });
     window.DefiAuth.subscribe(applyAuthState);
     window.DefiAuth.init().then(function () { applyAuthState(window.DefiAuth.snapshot()); });
   });
