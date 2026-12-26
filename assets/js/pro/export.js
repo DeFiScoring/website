@@ -341,7 +341,7 @@ thead{display:table-header-group}tr{break-inside:avoid}tbody tr:first-child{brea
 th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
-.scoped-loans{font-size:9pt}.scoped-loans td.num{white-space:normal}
+.loans,.scoped-loans{font-size:9pt}.scoped-loans td.num{white-space:normal}
 /* Alternate digits and hyphens reach a PDF as private codes that some readers cannot turn back into figures. */
 @media print{body{font-variant-ligatures:none}td.num{font-variant-numeric:normal}}
 @media screen and (max-width:700px){
