@@ -173,6 +173,7 @@ async function states(browser, base, vp) {
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 402, body: { success: false, error: "upgrade_required", current_tier: "free", required_tier: "pro", upgrade_url: "/pricing/" } })));
   ok(`${vp.name} plan refusal: existing 402 reads as a plan feature, no tables`, !!(await page.$('[data-access-reason="tier_required"]')) && !(await page.$("table")));
+  ok(`${vp.name} plan refusal: announced`, await H.heard(page, "portfolio-analysis", /^Portfolio analysis is not available on your plan\.$/));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 404, body: { error: "not_found" } })));
@@ -185,6 +186,11 @@ async function states(browser, base, vp) {
   ok(`${vp.name} insufficient inputs: names each missing input`, /exit depth for ast_stab1/.test(mt) && /a value for position pos_addrfail/.test(mt) && (await page.$$("[data-missing] li")).length === 2, mt);
   ok(`${vp.name} insufficient inputs: no figure at all`, !/\$|\d+\.\d+%/.test(mt) && !(await page.$("table")));
   ok(`${vp.name} insufficient inputs: announced with the count`, await H.heard(page, "portfolio-analysis", /2 inputs missing/));
+  ok(`${vp.name} insufficient inputs: the analysis is unavailable; nothing is said about a withheld rating`, (await page.textContent("#pf-body .defi-state__label")) === "Unavailable · Portfolio analysis" && /^There is not enough data for this analysis\./.test(await page.textContent("#pf-body .defi-state__sentence")) && !/rating/i.test(mt), mt);
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 403, body: { error: "forbidden" } })));
+  ok(`${vp.name} not permitted: neither shown nor announced as a plan limit`, !!(await page.$('[data-access-reason="not_permitted"]')) && !/your plan/.test(await page.textContent("#pf-body")) && (await H.heard(page, "portfolio-analysis", /^Portfolio analysis is not available right now\.$/)));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 500, body: { error: "server_error" } })));

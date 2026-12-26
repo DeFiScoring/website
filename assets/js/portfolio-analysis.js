@@ -512,7 +512,7 @@
     body.removeAttribute("aria-busy");
     if (r.status === 401 || r.status === 402 || r.status === 403) {
       body.innerHTML = A.html(r, { feature: "Portfolio analysis" }) + '<p>The public asset pages stay open without an account. <a href="/research/">Asset index</a></p>';
-      say(A.reason(r) === "sign_in_required" ? "Sign in to see your portfolio." : "Portfolio analysis is not available on your plan.");
+      say({ sign_in_required: "Sign in to see your portfolio.", tier_required: "Portfolio analysis is not available on your plan." }[A.reason(r)] || "Portfolio analysis is not available right now.");
       return;
     }
     if (r.status === 404 && r.body.error === "not_found") {
@@ -522,7 +522,7 @@
     }
     if (r.status === 422 && r.body.error === "insufficient_inputs") {
       var miss = r.body.missing || [];
-      body.innerHTML = '<div data-state-root>' + S.block("insufficient", { title: "Not enough data for this analysis", detail: "No figures are shown, because a partial figure would be misleading." }) +
+      body.innerHTML = '<div data-state-root>' + S.block("unavailable", { title: "Portfolio analysis", detail: "There is not enough data for this analysis. No figures are shown, because a partial figure would be misleading." }) +
         '<h2 id="pf-miss-h">Missing</h2><ul class="pf-unc" data-missing aria-labelledby="pf-miss-h">' + miss.map(function (m) { return "<li>" + esc(missingText(m, {})) + "</li>"; }).join("") + "</ul></div>";
       say("Not enough data: " + miss.length + " input" + (miss.length === 1 ? "" : "s") + " missing.");
       return;
