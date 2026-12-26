@@ -614,6 +614,9 @@ jobs:
       - name: "Trust center over the corrections route (browser, #200)"
         run: node test/trust-center-a11y.cjs
 
+      - name: "Saved exports page (browser, #234)"
+        run: node test/exports-page.cjs
+
       # pro_shell and pro_reports stay off in _config.yml (#809).
       - name: Build the Pro shell copy, flag on
         run: |
