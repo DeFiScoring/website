@@ -27,8 +27,9 @@ const ms = (t) => Date.parse(t);
 export function createView(entries, decision_time, { touched = [] } = {}) {
   const D = ms(decision_time);
   const guard = (e) => {
-    if (ms(e.ingested_at) > D) throw new LookAheadError(e, decision_time, 'entry ingested after decision time');
-    if (e.kind === 'observation' && ms(e.observed_at) > D) throw new LookAheadError(e, decision_time, 'observation after decision time');
+    // Written so that a time that cannot be read is refused as well.
+    if (!(ms(e.ingested_at) <= D)) throw new LookAheadError(e, decision_time, 'entry ingested after decision time');
+    if (e.kind === 'observation' && !(ms(e.observed_at) <= D)) throw new LookAheadError(e, decision_time, 'observation after decision time');
     touched.push(e);
     return e;
   };
@@ -36,12 +37,17 @@ export function createView(entries, decision_time, { touched = [] } = {}) {
   const versionKey = (e) => e.kind === 'observation'
     ? `${e.subject_id}|${e.source}|${e.dataset}|${e.observed_at}`
     : `${e.universe}|${e.subject_id}|${e.valid_from}`;
+  const content = (e) => JSON.stringify([e.value ?? null, e.status ?? null, e.valid_to ?? null, e.end_reason ?? null]);
   const latestKnown = (list) => {
     const byKey = new Map();
     for (const e of list) {
       if (!known(e)) continue;
       const prev = byKey.get(versionKey(e));
       if (!prev || ms(e.ingested_at) > ms(prev.ingested_at)) byKey.set(versionKey(e), e);
+      // As in the archive (pit-archive.js): knowledge time has to order every restatement.
+      else if (prev !== e && ms(e.ingested_at) === ms(prev.ingested_at) && content(e) !== content(prev)) {
+        throw Object.assign(new Error(`ambiguous_restatement: two contents for ${versionKey(e)} at ${e.ingested_at}`), { code: 'ambiguous_restatement' });
+      }
     }
     return [...byKey.values()];
   };
