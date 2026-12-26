@@ -192,6 +192,8 @@ export function pillarLoanReliability(defiByChain) {
   // Debt held in a position whose price was not observed (#189): it exists,
   // so the wallet is a borrower, but it has no USD amount to add.
   let unpricedDebtPositions = 0;
+  // Morpho debt with no readable price or market state. Never "no outstanding debt".
+  let unassessedMorpho = 0;
   const seen = new Set();
 
   const noteHf = (hf, label) => {
@@ -221,6 +223,8 @@ export function pillarLoanReliability(defiByChain) {
         hasAnyPosition = true;
         seen.add('Morpho Blue');
         noteHf(p.healthFactor, 'Morpho Blue');
+        // The reader reports a position only for a debt. Without a health factor it is a borrower we cannot assess.
+        if (p.healthFactor == null) unassessedMorpho += 1;
       } else if (p.protocol === 'compound-v3' && p.hasPosition) {
         hasAnyPosition = true;
         seen.add('Compound V3');
@@ -260,7 +264,7 @@ export function pillarLoanReliability(defiByChain) {
   // debt-free position — so an observed HF is proof of borrowing even when
   // the dollar amount is unknown. Testing USD alone would file a leveraged
   // Morpho borrower as a debt-free saver and hand them an 80.
-  if (totalDebt === 0 && lowestHf == null && unpricedDebtPositions === 0) {
+  if (totalDebt === 0 && lowestHf == null && unpricedDebtPositions === 0 && unassessedMorpho === 0) {
     return { real: true, value: 80, lowestHealthFactor: null, totalCollateralUsd: totalCollateral,
              totalDebtUsd: 0, protocols,
              rationale: `${named} supplier with no outstanding debt.` };
