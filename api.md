@@ -184,12 +184,16 @@ GET /api/score/aave-v3
   "methodology": "S = 0.4*Trust + 0.3*Liveness + 0.3*Security; unobserved components earn no points; score withheld below 50% coverage",
   "sources": ["defillama", "etherscan"],
   "source": "defillama+etherscan",
+  "evidence_type": "derived",
   "cached": false,
   "timestamp": "2026-12-08T16:00:00.000Z",
   "as_of": "2026-12-08T16:00:00.000Z",
   "disclaimer": "Not financial advice. DeFi Scoring outputs are research opinions, not audits and not investment guidance. See https://defiscoring.com/disclaimer/."
 }
 ```
+
+`evidence_type` says what kind of evidence a figure is: `derived` for the score, which is computed.
+Each entry of `inputs` has its own. It is `null` when no kind applies.
 
 `protocol.contract` is `null` when DeFiLlama lists no primary contract for
 the protocol; contract age and the security pillar then have no input.
@@ -628,6 +632,13 @@ Two related routes follow the same rule:
   only USD amounts (`totalCollateralUsd`, `totalDebtUsd`, `totalNetUsd`), so its
   `fiat` is always `USD`. A non-USD `?fiat=` is echoed as `requested_fiat`, with
   `fx` `unavailable` and reason `usd_only`.
+  `healthSummary.complete` is `false` when a lending read failed, or a wallet has
+  more Morpho markets than one scan reads: a position or a lower health factor
+  may then be missing. `healthSummary.band` is `no-debt`
+  only when every lending read answered and none found a debt. It is `unknown`
+  when a read failed, or a debt has no readable health factor. Protocol rows
+  whose read failed carry `readFailed: true`. A row with reason
+  `chain_not_scanned` was not checked, which is not a failure.
 - <span class="endpoint">/api/onchain/snapshot</span> (native balances) keeps
   `price_usd` and `value_usd` in dollars. `price` and `value` are in `fiat`: the
   requested currency when its rate was read, otherwise USD with `requested_fiat`

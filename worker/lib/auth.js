@@ -686,7 +686,8 @@ function unauthorized(reason) {
 
 /* ---------- middleware: optionalSession ----------
  *
- * Like requireSession, but never throws / never returns a Response. Returns
+ * Like requireSession, but never returns a Response. Throws when the session or
+ * the account cannot be read: that is unknown, not signed out. Returns
  * { user, session } when a valid session cookie is present, otherwise null.
  * Use this on endpoints that work for both anonymous and signed-in callers
  * (e.g. /api/health-score/.../history clamps row count by tier when signed
@@ -702,7 +703,7 @@ export async function optionalSession(request, env) {
   if (!session) return null;
   const user = await env.HEALTH_DB.prepare(
     "SELECT id, primary_wallet, email, display_name, is_admin, created_at, last_login_at FROM users WHERE id = ? AND suspended_at IS NULL"
-  ).bind(session.user_id).first().catch(() => null);
+  ).bind(session.user_id).first();
   if (!user || (user.is_admin && !session.wallet_address)) return null;
   return { user, session };
 }

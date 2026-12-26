@@ -237,11 +237,11 @@ export function seedLines() {
   const L = (id, status, stage, evidence, blocker) => ({ id, title: ACCEPTANCE_LINES.find((a) => a.id === id).title, reviewer: null, revision: null, status, stage, evidence, blocker, reassess_on: REASSESS });
   return [
     L('A1', 'fixture', 'synthetic_research', ['docs/decisions/cloudflare-network-admission.json', 'test/gateway-eligibility.mjs'], 'Account-specific rights, review and expiry are unresolved (#785, #786)'),
-    L('A2', 'fixture', 'synthetic_research', ['test/strict-gateway.mjs', 'test/ingest-outbox.mjs', 'test/fork-recovery.mjs', 'test/qualification-gaps.mjs'], 'Approved live test access and measured archive, recovery and finality are outstanding (#787–#789)'),
+    L('A2', 'fixture', 'synthetic_research', ['test/strict-gateway.mjs', 'test/ingest-outbox.mjs', 'test/fork-recovery.mjs', 'test/qualification-gaps.mjs', 'test/pilot-rehearsal.mjs'], 'Approved live test access and measured archive, recovery and finality are outstanding (#787–#789)'),
     L('A3', 'fixture', 'synthetic_research', ['test/lending-pilot.mjs C6', 'scripts/oracle/lending_position_oracle.py'], 'No approved deployment-era snapshot or independently reconciled live position (#790)'),
     L('A4', 'fixture', 'synthetic_research', ['test/position-math.mjs', 'test/loan-health.mjs', 'test/pro-acceptance.mjs', 'scripts/oracle/lending_position_oracle.py'], 'Repeat the arithmetic reconciliation at the admitted deployment and revision (#791)'),
     L('A5', 'fixture', 'synthetic_research', ['test/lending-pilot.mjs C8', 'test/fixtures/lending-pilot/alert-scenarios.json'], 'Licensed historical incident replay and actual delivery latency are outstanding (#792)'),
-    L('A6', 'fixture', 'synthetic_research', ['test/cost-model.mjs', 'scripts/validation/lending-storage-bench.mjs', 'docs/validation/risk/session-11-lending-qualification.md'], 'Account billing, RPC fees, queue age, retry rates and production timings are unmeasured (#793)'),
+    L('A6', 'fixture', 'synthetic_research', ['test/cost-model.mjs', 'scripts/validation/lending-storage-bench.mjs', 'docs/rehearsals/2026-12-23-pilot-pipeline.json', 'docs/validation/risk/session-11-lending-qualification.md'], 'Account billing, RPC fees, queue age, retry rates and production timings are unmeasured (#793)'),
     L('A7', 'fixture', 'synthetic_research', ['docs/validation/risk/S4-S5-I5-I6-S8-804-808.md'], null),
     L('A8', 'blocked', 'synthetic_research', ['docs/validation/risk/S1-801-willingness-to-pay.md', 'docs/validation/risk/S6-S7-830-831-pilot-economics.md'], 'No interviews or priced offers: owner-only outreach (#801, #830)'),
   ];
@@ -258,7 +258,7 @@ export function seedRecord(admission = null) {
     lines: seedLines(),
     verification: Object.fromEntries(VERIFICATION_ITEMS.map((k) => [k, { author: null, verified_by: null, result: null }])),
     evaluation: {
-      test_access: { state: 'not_granted', note: 'No approved test access; fixtures only.' },
+      test_access: { state: 'approved_not_provisioned', note: 'Sepolia test access approved 2026-12-23 (D06). The test_access gate is unresolved and no endpoint or credential exists; fixtures only.' },
       source_terms: { state: 'unresolved', note: 'C2 worksheet (#786) is owner-only.' },
       cost_uncertainty: { state: 'unknown', note: 'Unquoted source fees stay unknown (#793).' },
       incident_replay: { state: 'fixture', note: 'Synthetic scenarios only (#792, #955).' },
@@ -274,9 +274,11 @@ export function seedRecord(admission = null) {
       { metric: 'teams with qualified reviews in >= 3 of 4 eligible weeks (#830 repeat-use gate)', threshold: 2, status: 'pending' },
       { metric: 'paid continuations with a defined sustainable scope (#831)', threshold: 2, status: 'pending' },
     ],
-    test_log: { status: 'missing', note: 'No live test log: no approved test access.' },
+    test_log: { status: 'missing', note: 'No live test log: Sepolia test access is approved (D06), but no endpoint exists and the test_access gate is unresolved.' },
     capacity_assumptions: { status: 'fixture', location: 'docs/architecture/pilot-cost-profiles.json', note: 'Synthetic 36-month activity and local D1/R2 benchmark. Hosted capacity, storage retention and source charges remain unverified.' },
     proposed_decision: 'not_yet_decidable',
+    // The owner's stated direction. It is not a signature and decide() never reads it.
+    owner_direction: { direction: 'narrow', given_by: 'role:owner', given_on: '2026-12-23', scope: 'Ethereum fixtures and Sepolia test access only; no spending' },
     signature: null,
     authorizes: { spending: false, launch: false },
   };

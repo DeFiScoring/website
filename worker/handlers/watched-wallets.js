@@ -22,7 +22,7 @@
 
 import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import { requireSession, newId } from "../lib/auth.js";
-import { getSubscription, tierLimit } from "../lib/tiers.js";
+import { planOr503, tierLimit } from "../lib/tiers.js";
 import { syncPlanMembership } from "../lib/plan-membership-sync.js";
 
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -71,7 +71,8 @@ export async function handleWatchedWalletsAdd(request, env) {
   const label = typeof body?.label === "string" ? body.label.slice(0, 80) : null;
   if (!ADDR_RE.test(wallet)) return json({ success: false, error: "invalid_wallet_address" }, 400);
 
-  const sub = await getSubscription(env, auth.user.id);
+  const sub = await planOr503(auth.user.id, env);
+  if (sub instanceof Response) return sub;
   const cap = tierLimit(sub.tier, "watchlist.size");
   const id = newId();
   // One statement counts and inserts, so requests sent together cannot pass the limit.

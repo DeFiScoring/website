@@ -206,7 +206,16 @@ export function identifyPublisher(ledger, attestation, fetchReport = null, { sta
   const reportFor = (name) => (name === "site" && staticPublisher === "pages" ? pagesFetchReport : fetchReport);
   const workflowOf = (name) => (name === "site" && staticPublisher === "pages" ? "the Pages workflow (pages.yml)" : "the deploy workflow");
   const unreadFor = (sha, name = "worker") => { const rep = reportFor(name); return (Array.isArray(rep?.runs) ? rep.runs : []).filter((r) => READ_FAILURES.has(r.state) && r.head_sha && sameCommit(r.head_sha, sha)); };
-  const never = foreign.filter(([n, c]) => !unreadFor(c.commit, n).length);
+  // Older records that could not be listed, or were listed and not read, leave
+  // the same doubt: the commit may have been published before the newest runs.
+  const olderDoubt = (sha, name) => {
+    const older = reportFor(name)?.older;
+    if (!older || older.state === "not-needed") return null;
+    if (older.state !== "ok") return `older release records could not be listed (${older.detail ?? older.state})`;
+    const rows = (older.unread ?? []).filter((r) => r.head_sha && sameCommit(r.head_sha, sha));
+    return rows.length ? `the release record of ${rows.map((r) => `run ${r.run_id}`).join(", ")} for that commit was not read` : null;
+  };
+  const never = foreign.filter(([n, c]) => !unreadFor(c.commit, n).length && !olderDoubt(c.commit, n));
   if (never.length) {
     const [n, c] = never[0];
     const both = foreign.length === 2 && shas[0] === shas[1] && staticPublisher === "worker";
@@ -214,6 +223,8 @@ export function identifyPublisher(ledger, attestation, fetchReport = null, { sta
   }
   if (foreign.length) {
     const [fn, c] = foreign[0], rows = unreadFor(c.commit, fn);
+    if (!rows.length) return { publisher: "unknown", static_publisher: staticPublisher, commit: c.commit, components, unread_runs: [],
+      reason: `${c.commit.slice(0, 12)} is not in the ledger, and ${olderDoubt(c.commit, fn)}: whether ${workflowOf(fn)} published it is not known` };
     return { publisher: "unknown", static_publisher: staticPublisher, commit: c.commit, components, unread_runs: rows.map((r) => r.run_id),
       reason: `${c.commit.slice(0, 12)} is not in the ledger, and the release record of ${rows.map((r) => `run ${r.run_id} (${r.state})`).join(", ")} for that commit could not be read: `
         + `whether ${workflowOf(fn)} published it is not known` };

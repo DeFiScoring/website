@@ -19,6 +19,11 @@ import { jsonFeedAdapter } from "../worker/lib/sources/json-feed.js";
 import { marketAdapter, marketSink, marketRegistrations } from "../worker/lib/ingest-market-sink.js";
 import { ADAPTERS } from "../worker/lib/ingest-adapters.js";
 import { readCheckpoint } from "../worker/lib/jobs.js";
+import { registrySubjects } from "../worker/lib/ingest-subjects.js";
+import { createAsset, addMapping, closeRow } from "../worker/lib/registry.js";
+import { mintRegistryId } from "../worker/lib/registry-lifecycle.js";
+import { recordDecision } from "../worker/lib/inclusion.js";
+import { runScheduledJob } from "../worker/lib/scheduled-run.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FX = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/ingest-market/run-25.json"), "utf8"));
@@ -262,6 +267,71 @@ const rB = await tick(dbB, reg);
   const st3 = await partState(db, "src:feed-b:price");
   check("three budget-1 ticks finish the cycle: 25 rows, each batch requested once", st3.state === "fresh" && st3.cursor == null &&
     one(db, "SELECT COUNT(*) n FROM price_observations").n === 25 && new Set(tr.calls).size === 3 && tr.calls.length === 3, { st3, calls: tr.calls.length });
+}
+
+/* ---------- what a run cost is on its job_runs row (#162, #114) ---------- */
+{
+  const db = freshDb(), env = envFor(db);
+  const r = marketRegistrations(srcs(), { evidence: memStore(), subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
+  let t = NOW;
+  const run = (reg) => quiet(() => runScheduledJob(env, "ingest", () => runScheduledIngest(env, {}, { ...reg, now: NOW, clock: () => (t += 250) })));
+  const last = () => one(db, "SELECT outcome, subrequests_used, detail FROM job_runs ORDER BY id DESC LIMIT 1");
+  await run(r);
+  const first = last(), d = JSON.parse(first.detail);
+  const rows = one(db, "SELECT (SELECT COUNT(*) FROM price_observations) + (SELECT COUNT(*) FROM supply_observations) n").n;
+  check("cost record: requests, rows read, rows written, wall time and bodies stored are on the run's row",
+    first.outcome === "ok" && first.subrequests_used > 0 && d.rows_written === rows && rows === 100 && d.rows_read >= rows && d.wall_ms === 250 && d.raw_stored > 0, first);
+  await run(r);
+  const again = JSON.parse(last().detail);
+  check("cost record: a replay reads rows and writes none", again.rows_written === 0 && again.rows_read > 0, again);
+  const other = freshDb();
+  const res = await tick(other, { sources: [{ source_id: "s", adapter: "a", sink: "plain", partitions: ["p"] }],
+    adapters: { a: { id: "a", costPerPage: 1, fetchObservations: async () => ({ observations: [{}], nextCursor: null, asOf: NOW, status: "ok", subrequests: 1 }) } }, sinks: { plain: { id: "plain", write: async () => ({ written: 1 }) } } });
+  check("cost record: a sink that does not count its reads leaves them null, not 0", JSON.parse(res.detail).rows_read === null && JSON.parse(res.detail).rows_written === 1, res);
+}
+
+/* ---------- which subjects are asked for comes from the registry (#162, #153, #154) ---------- */
+{
+  const db = freshDb(), DAY = 86400e3, T0 = NOW - 10 * DAY;
+  let k = 0;
+  const prov = (at) => ({ sourceRef: "steward", observedAt: at, recordedAt: at, recordedBy: "steward:fixture", evidenceLocator: "fixture://registry" });
+  const ev = () => ({ reason: "fixture", eventKey: "subj:" + ++k });
+  const make = async (decision, maps) => {
+    const id = await mintRegistryId(db, "asset");
+    await createAsset(db, { id, status: "active", validFrom: T0 }, prov(T0), ev());
+    if (decision) await recordDecision(db, { subject: { subject_type: "asset", subject_id: id }, decided_at: T0, override: { decision, reason: "fixture", actor: "steward:fixture", expires_at: NOW + DAY } });
+    for (const [provider, providerId] of maps) await addMapping(db, { provider, providerId, subjectId: id, method: "steward", validFrom: T0 }, prov(T0), ev());
+    return id;
+  };
+  const both = await make("included", [["feed-a", "a-01"], ["feed-b", "b-01"]]);
+  const unranked = await make("unranked", [["feed-a", "a-02"]]);
+  const twice = await make("included", [["feed-a", "a-03"], ["feed-a", "a-03x"]]);
+  const contested = await make("included", [["feed-a", "a-04"]]);
+  const out = await Promise.all(["excluded", "pending", null].map((d, i) => make(d, [["feed-a", "a-1" + i]])));
+  db.db.prepare("UPDATE registry_identifier_mappings SET state = 'disputed' WHERE provider_id = 'a-04'").run();
+  const P = { "src:feed-a": "feed-a", "src:feed-b": "feed-b" };
+  const got = await registrySubjects(db, P, { at: NOW });
+  const at = (id) => got.subjects.find((x) => x.subject_id === id), why = (id, src) => got.skipped.find((x) => x.subject_id === id && x.source_id === src)?.reason;
+  check("registry subjects: included and unranked assets are asked for, with each provider's own id",
+    got.subjects.length === 2 && JSON.stringify(at(both).provider_ids) === '{"src:feed-a":"a-01","src:feed-b":"b-01"}' && JSON.stringify(at(unranked).provider_ids) === '{"src:feed-a":"a-02"}', got);
+  check("registry subjects: excluded, pending and undecided assets are not", out.every((id) => !at(id) && !why(id, "src:feed-a")), got);
+  check("registry subjects: two ids, a disputed one and a missing one are left out with the reason",
+    !at(twice) && !at(contested) && why(twice, "src:feed-a") === "ambiguous" && why(contested, "src:feed-a") === "disputed" && why(unranked, "src:feed-b") === "unmapped", got.skipped);
+  const row = one(db, "SELECT id FROM registry_identifier_mappings WHERE provider_id = 'b-01'");
+  await closeRow(db, "registry_identifier_mappings", row.id, { validTo: NOW - DAY }, prov(NOW - DAY), ev());
+  check("registry subjects: a closed mapping stops being used, and an earlier date still reads it",
+    !("src:feed-b" in (await registrySubjects(db, P, { at: NOW })).subjects.find((x) => x.subject_id === both).provider_ids) &&
+    (await registrySubjects(db, P, { at: NOW - 2 * DAY })).subjects.find((x) => x.subject_id === both).provider_ids["src:feed-b"] === "b-01");
+  // Used by a real run: only the mapped subjects are requested and stored.
+  const asked = [];
+  const feed = async (req) => { asked.push(req.url); const r = FX.recorded.find((x) => new URL(x.url).host === "feed-a.example" && /price/.test(x.url)); return { status: 200, text: r.text }; };
+  const reg = marketRegistrations([jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] })], { evidence: memStore(), subjects: got.subjects, allowRecorded: true, transport: feed });
+  await tick(db, reg);
+  check("registry subjects: a run stores prices for those subjects and no other",
+    JSON.stringify(all(db, "SELECT DISTINCT subject_id FROM price_observations ORDER BY 1").map((r) => r.subject_id)) === JSON.stringify([both, unranked].sort()) && asked.length === 1 && !/a-03|a-04|a-1\d/.test(asked[0]), asked);
+  let threw = null;
+  try { await registrySubjects({ prepare() { throw new Error("D1 down"); } }, P, { at: NOW }); } catch (e) { threw = e; }
+  check("registry subjects: a failed read throws, so it cannot pass for an empty list", /D1 down/.test(threw?.message));
 }
 
 /* ---------- adapter contract shape ---------- */

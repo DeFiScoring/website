@@ -6,12 +6,15 @@
 //   - a *scorer site* is a named function (or the nearest named function
 //     above the line) that compares a score-like identifier with a numeric
 //     literal: `score >= 750`, `e.score < 60`, `score.score >= 720`, or
-//     measures a distance from one: `720 - data.score`, `score - 660`;
+//     measures a distance from one: `720 - data.score`, `score - 660`. Either
+//     order counts (`750 <= score`), and in a function named for a grade, band,
+//     tier or rating (`gradeFor`) any compared identifier counts;
 //   - a *severity label* is one of the risk_severity labels in
 //     worker/lib/quantity.js, compared case-insensitively;
 //   - a *wallet band class* is `defi-band--<label>` used outside
 //     assets/js/score-bands.js;
-//   - a *band table* is a file with `floor: <number>` rows, the shape of the
+//   - a *band table* is a file with `floor: <number>` rows, or two or more
+//     rows such as `[750, 'Low']` or `{ min: 750, grade: 'A' }`, the shape of the
 //     shared tables (score-bands.js, asset-bands.js, rwa-grade-bands.js). A
 //     table-driven scorer compares a score with `row.floor`, which the
 //     cut-off pattern cannot see, so the table itself must be listed (#523);
@@ -36,6 +39,14 @@ import { fileURLToPath } from "node:url";
 export const SEVERITY_WORDS = ["low", "moderate", "elevated", "high", "severe"];
 const SEVERITY_RE = new RegExp(`\\b(${SEVERITY_WORDS.join("|")}) risk\\b`, "gi");
 const CUTOFF_RE = /\b((?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*))\s*(>=|>|<=|<)\s*(\d+(?:\.\d+)?)\b/g;
+// The same comparison written the other way round: `750 <= score`.
+const CUTOFF_REV_RE = /(?<![\w$.])(\d+(?:\.\d+)?)\s*(?:>=|>|<=|<)\s*((?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*))/g;
+// A function named for what it returns (gradeFor, bandOf, riskTier) is a scorer whatever it calls its argument.
+const SCORER_NAME_RE = /(?:^|[a-z_$])(?:[Gg]rade|[Bb]and|[Tt]ier|[Rr]ating)(?:For|Of|From|Label|Class|Colou?r)?$/;
+// Rows of a cut-off table: `[750, 'Low']`, `{ min: 750, grade: 'A' }`. Two or more make a table. A pair counts only
+// with a grade, a band word or a traffic-light colour, so a list of chain ids is not one.
+const PAIR_ROW_RE = /\[\s*(\d+(?:\.\d+)?)\s*,\s*["'](?:[A-F]{1,3}[+-]?|[^"']*\b(?:low|moderate|medium|elevated|high|severe|critical|poor|fair|good|strong|excellent|weak|safe|risky?|green|yellow|amber|orange|red)\b[^"']*)["']/gi;
+const MIN_ROW_RE = /\{[^{}]*\b(?:min|from|gte|at_least|threshold|cutoff)\s*:\s*(\d+(?:\.\d+)?)\b[^{}]*\b(?:grade|band|tier|rating|label|name|g)\s*:/g;
 const FN_RES = [
   /\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/,
   /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/,
@@ -98,6 +109,7 @@ export function scanSource(file, text) {
   const severity = [];
   const bandClass = [];
   const floors = new Set();
+  const rows = [];
   const maps = new Map();
   const composites = new Map();
   const siteOf = (store, i, init) => {
@@ -119,7 +131,10 @@ export function scanSource(file, text) {
       site.lines.add(i + 1);
       sites.set(key, site);
     };
-    for (const m of line.matchAll(CUTOFF_RE)) if (/score/i.test(m[2])) hit(m[4]);
+    const named = SCORER_NAME_RE.test(enclosingFunction(lines, i));
+    for (const m of line.matchAll(CUTOFF_RE)) if (/score/i.test(m[2]) || (named && m[2] !== "length")) hit(m[4]);
+    for (const m of line.matchAll(CUTOFF_REV_RE)) if (/score/i.test(m[3]) || (named && m[3] !== "length")) hit(m[1]);
+    for (const re of [PAIR_ROW_RE, MIN_ROW_RE]) for (const m of line.matchAll(re)) rows.push(Number(m[1]));
     for (const m of line.matchAll(DIFF_RE)) {
       if (m[1] && /score/i.test(m[2])) hit(m[1]);
       else if (m[4] && /score/i.test(m[3])) hit(m[4]);
@@ -138,6 +153,7 @@ export function scanSource(file, text) {
     for (const m of line.matchAll(SEVERITY_RE)) severity.push({ file, line: i + 1, label: m[0] });
     if (!file.endsWith("score-bands.js")) for (const _ of line.matchAll(BAND_CLASS_RE)) bandClass.push({ file, line: i + 1, function: enclosingFunction(lines, i) });
   });
+  if (rows.length > 1) for (const r of rows) floors.add(r);
   return {
     sites: [...sites.values()].map((s) => ({
       site: s.site, file: s.file, function: s.function,
@@ -170,12 +186,16 @@ function parseMap(k) {
 
 const mapKey = (m) => `${m.from.join("-")}>${m.to.join("-")}`;
 
-/** Scan every .js file directly under `dir` (repository-relative). */
+/** Every .js file under `dir`, folders included, in a fixed order. */
+function jsFiles(root, dir) {
+  return fs.readdirSync(path.join(root, dir), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))
+    .flatMap((e) => (e.isDirectory() ? jsFiles(root, `${dir}/${e.name}`) : e.name.endsWith(".js") ? [`${dir}/${e.name}`] : []));
+}
+
+/** Scan every .js file under `dir` (repository-relative), folders included. */
 export function scanTree(root, dir = "assets/js") {
   const out = { sites: [], severity: [], bandClass: [], tables: [], scaleMaps: [], composites: [] };
-  for (const name of fs.readdirSync(path.join(root, dir)).sort()) {
-    if (!name.endsWith(".js")) continue;
-    const file = `${dir}/${name}`;
+  for (const file of jsFiles(root, dir)) {
     const r = scanSource(file, fs.readFileSync(path.join(root, file), "utf8"));
     out.sites.push(...r.sites);
     out.severity.push(...r.severity);
