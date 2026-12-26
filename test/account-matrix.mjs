@@ -206,6 +206,7 @@ for (const fkOn of [true, false]) {
       check(`${label}: each method signs in to the same account`, uid && ids.every((x) => x === uid), { uid, ids });
       const ident = (await h.call("GET", "/api/auth/identities", cookie)).json;
       check(`${label}: the account lists exactly its methods`, ["wallet", "email", "google"].every((k) => ident[k] === combo.includes(k)), ident);
+      check(`${label}: it is named by its sign-in email only when it has one`, ident.email_address === (combo.includes("email") ? subj.email : null), ident);
       if (results.slice(-3).every(Boolean)) built.linking.add(label);
     }
 

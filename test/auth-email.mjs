@@ -65,7 +65,7 @@ try {
   assert.equal(me.user.email, null, "account email must not opt someone into alerts");
   assert.equal(me.subscription.tier, "free");
   assert.deepEqual(await (await call("/api/auth/identities", undefined, cookie)).json(),
-    { success: true, email: true, wallet: false, google: false });
+    { success: true, email: true, wallet: false, google: false, email_address: mailbox });
   assert.deepEqual((await (await call("/api/wallets", undefined, cookie)).json()).wallets, []);
   assert.equal((await (await call("/api/billing/portal", {}, cookie)).json()).error, "no_billing_account");
   const exported = await (await call("/api/account/export", undefined, cookie)).json();
