@@ -620,7 +620,7 @@
    "status": "main",
    "owner_issue": 755,
    "note": "requested by DFS-20261226-S03 on #200 (issuecomment-8094979920); the copy of the recovery generation that a publishing batch tests, publication permits, and triggers on rank_snapshots and coverage_metrics; additive, empty until the control record is copied",
-   "sha256": "9b6dc9600107c3d50ac937d22bcdd7a74dfe6525a77358e2167d309241a50135"
+   "sha256": "78988f539a99eca41fb4a9186d7639265d88b218ad16da42f558a14cd149f537"
   }
  ],
  "tables": [

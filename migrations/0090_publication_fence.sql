@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS publication_permits (
   generation  INTEGER NOT NULL,
   granted_at  TEXT NOT NULL,
   PRIMARY KEY (snapshot_id, generation)
-) WITHOUT ROWID;
+);
 
 CREATE TRIGGER IF NOT EXISTS trg_publication_permit_current
 BEFORE INSERT ON publication_permits
