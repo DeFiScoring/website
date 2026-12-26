@@ -135,7 +135,8 @@ export async function evaluatorFor(db, evaluators, versions) {
   };
 }
 
-async function compare(db, evaluators, event, first, asserted) {
+/** The two sides, their attribution and their evidence difference: for the scan, and for a report (incident-report.js). */
+export async function compare(db, evaluators, event, first, asserted) {
   const before = await snapshotSide(db, first, event.subject_type, event.subject);
   const after = await snapshotSide(db, event.after_snapshot_id, event.subject_type, event.subject);
   const strip = (s) => { if (!s) return null; const { evidence, ...rest } = s; return rest; };

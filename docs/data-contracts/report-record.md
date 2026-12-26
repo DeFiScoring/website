@@ -183,6 +183,7 @@ lookup goes through `deps`, and no clock, fetch or storage is read.
 |---|---|---|
 | `asset` | `build(loadSnapshot(snapshot_ids[0]), loadRegister(registry_version))`; exactly one snapshot id | `research-export/1` (research-export's object with `schema_version` added) |
 | `portfolio_exposure` | `buildSnapshot({ wallet, generated_at: created_at, modules, holdings })` from the cited holdings and module snapshots | `rwa-report/1` |
+| `incident` | `build(loadIncident(incident_id), { created_at })` in `worker/lib/incident-report.js`; the cited snapshots must still pass their hashes. Made at `POST /api/v1/review/incidents/{id}/reports` only (`incidents.md`, "Reports") | `incident-report/1` |
 | anything else | none yet | answers `unsupported_kind` |
 
 Typed answers instead of a snapshot (`{ ok: false, error, … }`):
