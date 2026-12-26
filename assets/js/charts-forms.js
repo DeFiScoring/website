@@ -223,7 +223,7 @@
       const rated = Number.isFinite(p.risk);
       cell.className = "defi-heat-cell" + (rated ? "" : " defi-heat-cell--unrated");
       if (rated) cell.style.background = riskColor(p.risk);
-      const risk = rated ? "risk " + p.risk + "/100" : "not rated";
+      const risk = rated ? "risk " + p.risk + "/100" : "not scored";
       const v = Number(p.value_usd);
       const val = p.value_usd != null && Number.isFinite(v) ? fmtMoney(v, currency) : "unpriced";
       cell.title = `${p.name} (${p.chain}) – ${risk}, ${val}`;

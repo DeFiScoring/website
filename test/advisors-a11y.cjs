@@ -105,7 +105,7 @@ async function profiler(browser, base, vp) {
     ok(`${at}, held as tokens: no score, no breaches, no summary, and no request to the AI service`, v.score === null && v.breaches === null && v.summary === null && v.longtail === null && !v.bars && !sent.length, [v, sent]);
     ok(`${at}, held as tokens: one sentence says why`, /^\S+ Rating withheld · Alignment with Balanced The target profiles are defined for lending, liquidity and perps positions, and all of this wallet's priced value is held as tokens\.$/.test(v.state), v.state);
     ok(`${at}, held as tokens: what it holds is still shown, by its own name and in plain groups`, /largest holding native eth 44\.8% of priced value, on Ethereum and Arbitrum One/i.test(v.shares) && /native coins 44\.8%/i.test(v.shares) && /other tokens 33%/i.test(v.shares) && /liquid staking tokens 22\.2%/i.test(v.shares), v.shares);
-    ok(`${at}, held as tokens: every tile says "not rated" and the title does not promise risk`, v.tiles.length === 4 && v.tiles.every((t) => / not rated$/.test(t)) && /^holdings by value$/i.test(v.holdings), [v.holdings, v.tiles]);
+    ok(`${at}, held as tokens: every tile says "not scored" and the title does not promise risk`, v.tiles.length === 4 && v.tiles.every((t) => / not scored$/.test(t)) && /^holdings by value$/i.test(v.holdings), [v.holdings, v.tiles]);
     ok(`${at}: a selected card says so in words and to a screen reader`, v.cards.map((c) => c.pressed).join() === "false,true,false,false" && v.cards.filter((c) => /Selected/.test(c.text)).length === 1 && /^Balanced Selected/.test(v.cards[1].text), v.cards);
     ok(`${at}: cards are cards: left aligned, not pills`, v.cards.every((c) => c.align === "left" && c.radius <= 16), v.cards.map((c) => [c.align, c.radius]));
     ok(`${at}: the result is announced`, await heard(page, /no score\. The target profiles are defined/));
@@ -126,7 +126,7 @@ async function profiler(browser, base, vp) {
     const { ctx, page, sent } = await open(browser, base, vp, route, { api: profilerApi(portfolio([...LENDING, ["ethereum", UNKNOWN(2), "MYSTERY", null]])) });
     await settled(page);
     const v = await look(page);
-    ok(`${at}, one unpriced token: it is named, the rest is described, and nothing is scored`, /1 token has no price: MYSTERY \(Ethereum\)\. Without it your full allocation is not known/.test(v.state) && /blue-chip lending 90%/i.test(v.shares) && v.score === null && !sent.length && v.tiles.some((t) => /MYSTERY Ethereum · unpriced not rated/.test(t)), [v.state, v.shares, v.tiles]);
+    ok(`${at}, one unpriced token: it is named, the rest is described, and nothing is scored`, /1 token has no price: MYSTERY \(Ethereum\)\. Without it your full allocation is not known/.test(v.state) && /blue-chip lending 90%/i.test(v.shares) && v.score === null && !sent.length && v.tiles.some((t) => /MYSTERY Ethereum · unpriced not scored/.test(t)), [v.state, v.shares, v.tiles]);
     await ctx.close();
   }
   { // the service does not answer, then does
