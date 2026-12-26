@@ -21,6 +21,7 @@ const CODE = {
   no_price: "No price available", no_value: "No value available", missing: "No value available", unsupported: "Not covered yet",
   market_not_covered: "This market is not covered yet", market_not_supported: "This market is not covered yet",
   deployment_not_admitted: "This version is not covered yet", source_outage: "The source did not answer",
+  excluded_by_owner: "Left out by the owner", leg_not_assessed: "Part of it has no value", restricted: "Hidden from this audience",
   stale_source: "The source was out of date", reorg: "The network replaced the block it was in",
   not_scanned: "Not read yet", partial_scan: "Only partly read", scan_failed: "Could not be read", borrowing_not_scanned: "Borrowing not read yet",
   later_read_partial: "A later read was only partly complete", later_read_failed: "A later read failed",

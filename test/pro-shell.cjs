@@ -441,7 +441,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.locator("[data-case]").first().click();
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pc-to-report").click()]);
       const doc = await previewDoc(P);
-      ok("#811 case → report: the incident section shows the original fire time and its evidence", doc.includes("2026-12-10T10:00:00Z") && doc.includes("ev_10_00"), doc.slice(0, 300));
+      ok("#811 case → report: the incident section shows the original fire time and its evidence", doc.includes("10 Dec 2026, 10:00 UTC") && doc.includes("ev_10_00"), doc.slice(0, 300));
       ok("#811 case → report: gap, reorg replacement and blocked delivery are in the exported section", /Monitoring gap — nothing checked/.test(doc) && /reorg/.test(doc) && /Delivery to webhook/.test(doc));
       await r.ctx.close();
     }
@@ -472,7 +472,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const P = r.page;
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-proto-report").click()]);
       const doc = await previewDoc(P);
-      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 2026-12-10T00:00:00Z/.test(doc) && /Proposed — not in effect/.test(doc) && !/from=/.test(P.url()));
+      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 10 Dec 2026, 00:00 UTC/.test(doc) && /Proposed — not in effect/.test(doc) && !/from=/.test(P.url()));
       await r.ctx.close();
     }
     {
@@ -502,7 +502,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("#815 pending, receivable and restricted are not cash now", /Available now\s+2000/.test(t) && /Pending \(not cash now\)\s+4000/.test(t) && /Restricted \(not cash now\)\s+100/.test(t) && /leg inaccessible/.test(t));
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-lt-report").click()]);
       const doc = await previewDoc(P);
-      ok("#815 look-through → report: availability split and the unresolved leg", /Position look-through/.test(doc) && /Pending \(not cash now\)/.test(doc) && /leg_inaccessible/.test(doc));
+      ok("#815 look-through → report: availability split and the unresolved leg", /Position look-through/.test(doc) && /Pending \(not cash now\)/.test(doc) && /Leg inaccessible/.test(doc) && !/leg_inaccessible/.test(doc));
       await r.ctx.close();
     }
     // ---- News impact (#853–#855) ----

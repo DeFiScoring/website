@@ -10,7 +10,8 @@ import { buildRevision, verifyRevision, SECTION_SCHEMAS, SECTION_IDS } from "../
 import { createLibrary, memoryStorage, draftFromView, switchBook, TEMPLATES } from "../assets/js/pro/library.js";
 import { defaultLayout, moveSection, setNotes, previewModel, computedFacts, currencySwitch, MANDATORY_DISCLOSURES, sourceFreshness, normalizeLayout } from "../assets/js/pro/composer.js";
 import { portfolioHandoff, numberToDecimal, writeHandoff, HANDOFF_KEY } from "../assets/js/pro/handoff.js";
-import { toJSON, toCSV, parseCSV, toPrintHTML, filenameFor, deliver, printReport, csvCell } from "../assets/js/pro/export.js";
+import { dateText } from "../assets/js/pro/readable.js";
+import { qualificationText, toJSON, toCSV, parseCSV, toPrintHTML, filenameFor, deliver, printReport, csvCell } from "../assets/js/pro/export.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -270,8 +271,27 @@ for (const [name, model] of Object.entries(specimens)) {
     rows.every((r) => r.revision_digest === model.revision_digest) &&
     rows.find((r) => r.id === "coverage").coverage === model.coverage.label &&
     rows.find((r) => r.id === "model").detail === `${model.model.id}@${model.model.version}` &&
-    html.includes(model.revision_digest) && html.includes(model.cutoff) && model.disclosures.every((d) => html.includes(d.text.replace(/'/g, "&#39;")));
+    html.includes(model.revision_digest) && html.includes(`Cutoff ${dateText(model.cutoff)}`) && model.disclosures.every((d) => html.includes(d.text.replace(/'/g, "&#39;")));
   check(`#778 ${name}: JSON, CSV and print agree with the frozen input (independent parser)`, ok, { name });
+}
+{
+  const seen = (m) => toPrintHTML(m).replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  const picked = previewModel(complete, defaultLayout(TEMPLATES.find((t) => t.id === "exceptions").sections), { output_mode: "exceptions_only" });
+  const partly = previewModel(R, defaultLayout(TEMPLATES.find((t) => t.id === "exceptions").sections), { output_mode: "exceptions_only" });
+  check("document: a partial report says why, in words", /Why exceptions only: 2 of 5 positions have no value\./.test(seen(m1)), seen(m1).slice(0, 400));
+  check("document: an exceptions layout over a complete book gives that reason instead", /Why exceptions only: this layout lists exceptions and leaves out the holdings\. All positions have a value\./.test(seen(picked)), seen(picked).slice(0, 400));
+  check("document: a complete report gives no such reason", !/Why exceptions only/.test(seen(specimens.complete)));
+  const raw = /\d{4}-\d{2}-\d{2}|\b(no_price|deployment_not_admitted|excluded_by_owner|no_debt|positions_not_assessed|missing_\w+|evidence_\w+)\b/;
+  check("document: no stored date or code in any state", [...Object.values(specimens), picked, partly].every((m) => !raw.test(seen(m))), [...Object.values(specimens), picked, partly].map((m) => seen(m).match(raw)?.[0]));
+  check("CSV and JSON keep the stored codes and dates", /"no_price"/.test(toJSON(m1)) && /,no_price,/.test(toCSV(m1)) && toJSON(m1).includes(`"cutoff": "${m1.cutoff}"`) && toCSV(m1).includes(m1.cutoff) && !/No price available/.test(toJSON(m1) + toCSV(m1)));
+  check("document: a coverage exception names its asset even where the holdings are left out", m1.exclusions.length > 0 && m1.exclusions.every((x) => seen(partly).includes(`${x.position_id} ${R.positions.find((p) => p.id === x.position_id).asset} `)), seen(partly));
+  check("document: the digest stands in a Verification line at the end, not in the header", toPrintHTML(m1).indexOf(m1.revision_digest) > toPrintHTML(m1).indexOf("</header>") && new RegExp(`Verification: revision ${m1.revision_id} · ${m1.revision_digest}</p></footer>`).test(toPrintHTML(m1)));
+  const withheld = previewModel(buildRevision({ ...clone(EX), evidence: EX.evidence.map((e, i) => (i ? e : { ...e, status: "retracted" })) }).revision, defaultLayout(), {});
+  check("document: a withheld revision says why in words", /This revision is withheld: 1 source reading was withdrawn/.test(seen(withheld)), seen(withheld).slice(0, 500));
+  const q = (o) => qualificationText(o, 5);
+  check("document: every reason a revision can carry has words", ["positions_not_assessed", "evidence_missing", "evidence_stale", "evidence_retracted", "cutoff_incompatible", "fx_unknown", "missing_required_input", "empty_book"].every((code) => !q({ code, ids: ["a"], currency: "EUR", field: "liquidation_threshold" }).includes("_") && q({ code, ids: ["a"], currency: "EUR", field: "liquidation_threshold" }) !== code.replace(/_/g, " ")) && q({ code: "positions_not_assessed", ids: ["a"] }) === "1 of 5 positions has no value");
+  const hash = "0x" + "11".repeat(20);
+  check("document: only a run too long to be a word may break, and it stays escaped", toPrintHTML({ ...m1, positions: [{ ...m1.positions[0], asset: hash }, { ...m1.positions[1], asset: "<i>" + "a".repeat(30) }] }).includes(`<span class="long">${hash}</span>`) && toPrintHTML({ ...m1, positions: [{ ...m1.positions[1], asset: "<i>" + "a".repeat(30) }] }).includes(`<span class="long">&lt;i&gt;${"a".repeat(30)}</span>`));
 }
 check("#778 no zero-fill: missing price has an empty value cell, not 0", parseCSV(toCSV(m1)).find((r) => r.id === "h2").value === null && toPrintHTML(m1).includes("not valued"));
 check("#778 recipient export contains no owner note or redacted quantity", !toJSON(recip).includes("Owner-only") && !toCSV(recip).includes("Owner-only") && !toPrintHTML(recip).includes("Owner-only") && parseCSV(toCSV(recip)).filter((r) => r.record_type === "position").every((r) => r.quantity === null));
