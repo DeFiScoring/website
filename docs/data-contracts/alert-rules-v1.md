@@ -48,7 +48,8 @@ through the #221 evaluator as kind `metric`, oldest first. The answer is
 labelled `replay: true` with the text "Replay of past published data with this
 rule. No alert was or will be sent from it." It lists `events` (breach, clear,
 and coverage events unless `notify_coverage_loss` is false), `gaps`,
-`snapshots`, `changes`, `from`/`to`, and the final state. No history →
+`snapshots`, `changes` (how often the value moved, not how often the rule
+fired), `from`/`to`, and the final state. No history →
 `available: false, reason: no_history`, no events.
 
 ## Legacy wallet rules

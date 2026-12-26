@@ -148,6 +148,26 @@
       '<span class="rs-sub">' + (rule.status === "paused" ? "Paused. Resume" : "Pause") + ' or delete it on the <a href="/dashboard/alerts/">wallet alerts page</a>.</span></li>';
   }
 
+  // What a rule would have done on past values. Its firings are counted from the
+  // events: `changes` in the answer is how often the value moved. A snapshot
+  // without a usable value was not checked, and that is said, so that "would not
+  // have fired" never covers a value nobody could read.
+  var DID = { breached: "fired", cleared: "cleared", coverage_lost: "data stopped arriving", coverage_restored: "data arriving again" };
+  function replay(b, m, checks) {
+    var ev = b.events || [], all = Number(b.snapshots) || 0, blind = (b.gaps || []).length, from = String(b.from).slice(0, 10), to = String(b.to).slice(0, 10);
+    var n = ev.filter(function (x) { return x.type === "breached"; }).length, did = "would " + (n ? "have fired " + (n === 1 ? "once" : n + " times") : "not have fired");
+    var none = blind >= all, text = none
+      ? (all === 1 ? "The one published snapshot, of " + from + "," : "None of the " + all + " published snapshots from " + from + " to " + to) + " has " + (all === 1 ? "no" : "a") + " usable value for this metric, so the rule could not be checked."
+      : "From " + from + " to " + to + " (" + all + " published snapshot" + (all === 1 ? "" : "s") + "), this rule " + did + "." +
+        (blind ? " " + blind + " of the snapshots " + (blind === 1 ? "has" : "have") + " no usable value for this metric, so the rule could not be checked on " + (blind === 1 ? "it." : "them.") : "") +
+        (Number(checks) > 0 ? " Each snapshot counts as one check." : "");
+    return { said: none ? "Replay finished: there is no past value to check." : "Replay finished: this rule " + did + ".",
+      html: '<section data-replay aria-labelledby="tr-replay-h"><h3 id="tr-replay-h">Replay of past data, not a prediction</h3><p>' + esc(text) + "</p>" +
+        (ev.length ? "<ul>" + ev.map(function (x) {
+          return "<li>" + esc(String(x.at).slice(0, 10) + ": " + (Object.prototype.hasOwnProperty.call(DID, x.type) ? DID[x.type] : "an event this page cannot name") + (x.value == null ? "" : " at " + fmt(x.value, m))) + "</li>";
+        }).join("") + "</ul>" : "") + '<p class="rs-sub">Past values do not tell you what will happen next.</p></section>' };
+  }
+
   async function api(method, path, body) {
     try {
       var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/alerts" + path, {
@@ -166,7 +186,7 @@
     return null;
   }
 
-  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, MAX_CHECKS: MAX_CHECKS, chip: chip, chipHtml: chipHtml, walletRow: walletRow, api: api, SUBJECT: SUBJECT };
+  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, MAX_CHECKS: MAX_CHECKS, chip: chip, chipHtml: chipHtml, walletRow: walletRow, replay: replay, api: api, SUBJECT: SUBJECT };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -434,7 +454,7 @@
       var v = readForm(), m = ctx.metrics.find(function (x) { return x.key === v.metric; }), res = validate(v, m), box = doc.getElementById("tr-dry");
       if (!res.ok) { draw(v, res.errors, "tr-errsum"); return; }
       box.innerHTML = '<p class="rs-sub">Replaying…</p>';
-      var r = await api("POST", "/rules/dry-run", payload(v)), said = "Replay finished.";
+      var r = await api("POST", "/rules/dry-run", payload(v)), said;
       if (r.status === 401 || r.status === 402 || r.status === 429) {
         box.innerHTML = refused(r);
         said = "The replay did not run.";
@@ -445,11 +465,9 @@
         box.innerHTML = S.block("empty", { title: "Replay", detail: "Not enough published history for this subject to replay the rule.", rely: "You can still save the rule." });
         said = "Not enough published history to replay the rule.";
       } else {
-        var b = r.body;
-        box.innerHTML = '<section data-replay aria-labelledby="tr-replay-h"><h3 id="tr-replay-h">Replay of past data, not a prediction</h3><p>Over ' + esc(b.from.slice(0, 10)) + " to " + esc(b.to.slice(0, 10)) + " (" + esc(b.snapshots) +
-          " published snapshots), this rule would have changed state <strong>" + esc(b.changes) + "</strong> time" + (b.changes === 1 ? "" : "s") + ".</p>" +
-          (b.events && b.events.length ? "<ul>" + b.events.map(function (x) { return "<li>" + esc(x.at.slice(0, 10)) + ": " + esc(x.type.replace("_", " ")) + " at " + esc(fmt(x.value, m)) + "</li>"; }).join("") + "</ul>" : "") +
-          '<p class="rs-sub">Past values do not tell you what will happen next.</p></section>';
+        var past = replay(r.body, m, v.dwell);
+        box.innerHTML = past.html;
+        said = past.said;
       }
       say(said);
     } else if (t.hasAttribute("data-pause") || t.hasAttribute("data-delete-rule")) {

@@ -222,7 +222,8 @@ async function formFlow(browser, base, vp) {
   await page.fill("#tr-clear", "85");
   await page.click("[data-dry-run]");
   await page.waitForSelector("[data-replay]");
-  ok(`${vp.name} replay: labelled as past data, not a prediction; counts changes`, /Replay of past data, not a prediction/.test(await page.textContent("[data-replay] h3")) && /changed state\s*1\s*time/.test(await page.textContent("[data-replay]")));
+  ok(`${vp.name} replay: labelled as past data, not a prediction; says how often the rule would have fired, and when`, /Replay of past data, not a prediction/.test(await page.textContent("[data-replay] h3")) && (await page.textContent("[data-replay] p")) === "From 2026-11-24 to 2026-12-01 (2 published snapshots), this rule would have fired once." &&
+    (await page.$$eval("[data-replay] li", (l) => l.map((li) => li.textContent).join())) === "2026-12-01: fired at 64%" && (await announced(page, /^Replay finished: this rule would have fired once\.$/)), await page.textContent("[data-replay]"));
 
   // Save fails once, entries kept; then saves.
   st.fail["POST /api/v1/alerts/rules"] = { status: 500 };

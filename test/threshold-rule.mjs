@@ -113,6 +113,28 @@ check("wallet alert: a score alert is called a drop or a rise only when it is li
 check("wallet alert: a kind without a word is an alert, its code is not shown", /^Wallet 0x2222…2222 · Alert Pause or delete it/.test(strip(row({ metric_label: "new_kind", comparator: null }))) && /· Alert /.test(strip(row({ metric_label: "constructor", comparator: null }))), row({ metric_label: "new_kind" }));
 check("wallet alert: id, wallet and level are escaped", !/<(img|script|b)\b/.test(row({ id: '"><img src=x>', subject_id: "<script>1</script>", trigger: "<b>1</b>" })) && /&lt;script&gt;/.test(row({ subject_id: "<script>1</script>" })), row({ id: '"><img src=x>' }));
 
+// ── Replay, from the service's own answer ────────────────────────────────
+const past = (values) => rulesLib.dryRun({ subject_type: "asset", metric: "rating.value", comparator: "above", trigger: 60, clear: 55, dwell: null, notify_coverage_loss: true },
+  values.map((v, i) => ({ at: Date.UTC(2026, 5, i + 1), state: v == null ? { state: "withheld", reasons: ["override_withholding"] } : { state: "rated", overall: { severity: v } } })));
+const told = (b, checks) => { const r = R.replay(b, sev, checks); return [r.said, strip(r.html).replace("Replay of past data, not a prediction ", "").replace(" Past values do not tell you what will happen next.", "")]; };
+const says = (name, got, said, text) => check(name, got[0] === said && got[1] === text, got);
+check("replay: the service's `changes` counts moves of the value, not firings", past([10, 20, 30, 62, 58, 50, 40]).changes === 6, past([10, 20, 30, 62, 58, 50, 40]).changes);
+says("replay: a value that moves six times and crosses once fired once", told(past([10, 20, 30, 62, 58, 50, 40])), "Replay finished: this rule would have fired once.",
+  "From 2026-06-01 to 2026-06-07 (7 published snapshots), this rule would have fired once. 2026-06-04: fired at 62 /100 2026-06-06: cleared at 50 /100");
+says("replay: two firings", told(past([62, 40, 70])), "Replay finished: this rule would have fired 2 times.",
+  "From 2026-06-01 to 2026-06-03 (3 published snapshots), this rule would have fired 2 times. 2026-06-01: fired at 62 /100 2026-06-02: cleared at 40 /100 2026-06-03: fired at 70 /100");
+says("replay: never past the trigger: not fired; with checks in a row, what counts as one", told(past([10, 59]), "3"), "Replay finished: this rule would not have fired.",
+  "From 2026-06-01 to 2026-06-02 (2 published snapshots), this rule would not have fired. Each snapshot counts as one check.");
+says("replay: snapshots without a value are counted apart, the gap is told in words", told(past([10, null, null, 30])), "Replay finished: this rule would not have fired.",
+  "From 2026-06-01 to 2026-06-04 (4 published snapshots), this rule would not have fired. 2 of the snapshots have no usable value for this metric, so the rule could not be checked on them. 2026-06-03: data stopped arriving 2026-06-04: data arriving again");
+const blind = told(past([null, null])), one = told(past([null]));
+check("replay: no value at all: not checked, never \"not fired\"", blind[0] === "Replay finished: there is no past value to check." && /^None of the 2 published snapshots from 2026-06-01 to 2026-06-02 has a usable value for this metric, so the rule could not be checked\./.test(blind[1]) && !/fired/.test(blind.join()), blind);
+says("replay: one snapshot without a value", one, "Replay finished: there is no past value to check.", "The one published snapshot, of 2026-06-01, has no usable value for this metric, so the rule could not be checked.");
+const each = rulesLib.DRY_RUN_EVENT_TYPES.map((type) => told({ from: "2026-06-01", to: "2026-06-02", snapshots: 2, events: [{ at: "2026-06-02", type, value: null }] })[1]);
+check("replay: every event the service lists has words, without a level it did not give", each.length === 4 && each.every((t) => !/_|cannot name| at |—/.test(t)), each);
+const odd = R.replay({ from: "<b>1</b>", to: "2026-06-02", snapshots: 2, events: [{ at: "<img src=x>", type: "constructor", value: "<i>1</i>" }] }, sev).html;
+check("replay: an unknown event shows no code, and the answer is escaped", /an event this page cannot name/.test(odd) && !/constructor|<(b|img|i)\b/.test(odd), odd);
+
 // ── Client rules ─────────────────────────────────────────────────────────
 check("no metric is hard-coded in the client (options come from the catalogue)", !/rating\.value|market_liquidity|"coverage"\s*:/.test(src), null);
 check("calls only /api/v1/alerts… with the session, no key", [...src.matchAll(/"(\/api\/[^"]*)"/g)].every((m) => m[1].startsWith("/api/v1/alerts")) && /credentials: "include"/.test(src) && !/x-api-key/i.test(src), null);
