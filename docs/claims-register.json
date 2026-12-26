@@ -1168,11 +1168,13 @@
       "class": "credit_rating",
       "file": "prototype/713/pass3/W14Desk.html",
       "match": "credit score",
-      "count": 3,
+      "count": 5,
       "lines_at_registration": [
-        57,
-        87,
-        117
+        59,
+        62,
+        89,
+        92,
+        124
       ],
       "disposition": "descriptive",
       "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
@@ -1183,14 +1185,289 @@
       "class": "credit_rating",
       "file": "prototype/713/pass3/W14Phone.html",
       "match": "credit score",
-      "count": 3,
+      "count": 5,
       "lines_at_registration": [
-        56,
-        86,
-        113
+        58,
+        61,
+        88,
+        91,
+        121
       ],
       "disposition": "descriptive",
       "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-080",
+      "class": "immediacy",
+      "file": "api.md",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        336
+      ],
+      "disposition": "descriptive",
+      "reason": "Means one point in time ('the same instant as'), not speed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-081",
+      "class": "coverage",
+      "file": "api.md",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        1550
+      ],
+      "disposition": "descriptive",
+      "reason": "Describes the list endpoint: one row for each asset with a published rating. The same paragraph says that an asset without a row was never rated.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-082",
+      "class": "coverage",
+      "file": "assets/js/dashboard-home.js",
+      "match": "Every chain",
+      "count": 1,
+      "lines_at_registration": [
+        614
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment about a failure: no chain could be read, so no figure is shown.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-083",
+      "class": "coverage",
+      "file": "assets/js/pro/flow-view.js",
+      "match": "all assets",
+      "count": 1,
+      "lines_at_registration": [
+        162
+      ],
+      "disposition": "descriptive",
+      "reason": "Name of the 'no filter' choice in a view of sample data.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-084",
+      "class": "coverage",
+      "file": "assets/js/pro/flow-view.js",
+      "match": "all protocols",
+      "count": 1,
+      "lines_at_registration": [
+        163
+      ],
+      "disposition": "descriptive",
+      "reason": "Name of the 'no filter' choice in a view of sample data.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-085",
+      "class": "coverage",
+      "file": "assets/js/pro/flows-app.js",
+      "match": "All assets",
+      "count": 1,
+      "lines_at_registration": [
+        29
+      ],
+      "disposition": "descriptive",
+      "reason": "Filter option that means 'no filter' on the listed data.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-086",
+      "class": "coverage",
+      "file": "assets/js/pro/flows-app.js",
+      "match": "All protocols",
+      "count": 1,
+      "lines_at_registration": [
+        30
+      ],
+      "disposition": "descriptive",
+      "reason": "Filter option that means 'no filter' on the listed data.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-087",
+      "class": "coverage",
+      "file": "assets/js/research-index.js",
+      "match": "All chains",
+      "count": 1,
+      "lines_at_registration": [
+        296
+      ],
+      "disposition": "descriptive",
+      "reason": "Filter option that means 'no filter' on the listed data.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-088",
+      "class": "coverage",
+      "file": "assets/js/research-live.js",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        198
+      ],
+      "disposition": "descriptive",
+      "reason": "Notice that a filter in the link was not applied, so the list is not filtered.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-089",
+      "class": "coverage",
+      "file": "assets/js/research-source.js",
+      "match": "Every token",
+      "count": 1,
+      "lines_at_registration": [
+        264
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment describing a lookup over the dated lists.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-090",
+      "class": "coverage",
+      "file": "assets/js/risk-scanner.js",
+      "match": "every chain",
+      "count": 1,
+      "lines_at_registration": [
+        91
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment stating a restriction: 'all' is said only when each chain answered.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-091",
+      "class": "coverage",
+      "file": "assets/js/subject-search.js",
+      "match": "every chain",
+      "count": 1,
+      "lines_at_registration": [
+        32
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment: the message names the chains tried instead of claiming all of them.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-092",
+      "class": "coverage",
+      "file": "assets/js/subject-search.js",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        145
+      ],
+      "disposition": "descriptive",
+      "reason": "Negation shown to the reader: the directory lists catalogued subjects, 'not every asset that exists'.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-093",
+      "class": "immediacy",
+      "file": "methodology/models/derivative-positions/index.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        46
+      ],
+      "disposition": "descriptive",
+      "reason": "Kind of redemption path of a rated position (instant, a queue of known length, or none), not a claim about this service.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-094",
+      "class": "coverage",
+      "file": "methodology/models/index.html",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        17
+      ],
+      "disposition": "descriptive",
+      "reason": "States that ratings are withheld: 'every asset's overall rating is withheld'.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-095",
+      "class": "immediacy",
+      "file": "methodology/models/stablecoin-algorithmic/index.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        62
+      ],
+      "disposition": "descriptive",
+      "reason": "Means one point in time (observations grouped by instant), not speed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-096",
+      "class": "immediacy",
+      "file": "methodology/models/stablecoin-crypto/index.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        62
+      ],
+      "disposition": "descriptive",
+      "reason": "Means one point in time (observations grouped by instant), not speed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-097",
+      "class": "immediacy",
+      "file": "methodology/models/stablecoin-fiat/index.html",
+      "match": "instant",
+      "count": 1,
+      "lines_at_registration": [
+        62
+      ],
+      "disposition": "descriptive",
+      "reason": "Means one point in time (observations grouped by instant), not speed.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-098",
+      "class": "uptime",
+      "file": "prototype/713/pass3/K4CReviewPhone.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        70
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-099",
+      "class": "uptime",
+      "file": "prototype/713/pass3/K4CSettingsPhone.html",
+      "match": "SLA",
+      "count": 1,
+      "lines_at_registration": [
+        145
+      ],
+      "disposition": "descriptive",
+      "reason": "#713 design R&D board page (prototype/713, generated from docs/design/issue-713): simulated product copy under a 'Research prototype · simulated data · not the DeFi Scoring product' banner, noindex, Disallow: /prototype/ in robots.txt, not linked from the site. Not a claim about the service; the boards' own owner placeholders and Q12 audit govern this copy.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-100",
+      "class": "coverage",
+      "file": "research/index.html",
+      "match": "All chains",
+      "count": 1,
+      "lines_at_registration": [
+        35
+      ],
+      "disposition": "descriptive",
+      "reason": "Filter option that means 'no filter' on the listed data.",
       "review_by": "2027-06-15"
     }
   ]
