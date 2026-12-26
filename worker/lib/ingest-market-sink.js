@@ -134,7 +134,10 @@ export function marketSink(opts = {}) {
     id: "market",
     // Before each request: the newest stored row. A response may restate only
     // rows that were there when it was asked for (see ResponseOvertaken).
-    async before(env, { partition }) { return DATASETS.includes(partition) ? newestRow(env.HEALTH_DB, partition) : null; },
+    async before(env, { partition }) {
+      if (!DATASETS.includes(partition)) return null;
+      return { value: await newestRow(env.HEALTH_DB, partition), metrics: { rows_read: 1 } };
+    },
     async write(env, { source, partition, observations, now, before }) {
       if (!observations.length) return { written: 0, outcomes: {} };
       const src = sources[source];
@@ -142,7 +145,7 @@ export function marketSink(opts = {}) {
       // (storage-side error: the page is read again once the source is fixed).
       if (!src) throw new Error(`market sink: source ${source} is not registered`);
       if (!evidenceUsable(opts.evidence)) throw new Error("market sink: evidence_unavailable");
-      const m = { rows_read: before == null ? 0 : 1, rows_written: 0, raw_stored: 0 };
+      const m = { rows_read: 0, rows_written: 0, raw_stored: 0 };
       const ctx = { db: env.HEALTH_DB, env, now: () => now, m, opts: { evidence: opts.evidence } };
       const stored = new Map(); // body hash → object key
       const outcomes = {};
@@ -154,7 +157,7 @@ export function marketSink(opts = {}) {
             stored.set(ev.hash, await storeRawResponse(opts.evidence, src, { sub_kind: partition === "price" ? "spot_price" : "supply", res: ev, now }));
             m.raw_stored++;
           }
-          const res = { hash: ev.hash, received_at: ev.received_at, locator: ev.locator, newest_before: before ?? undefined };
+          const res = { hash: ev.hash, received_at: ev.received_at, locator: ev.locator, newest_before: before };
           outcomes[o.subject_id] = await writeRecord(ctx, src, partition, { subject_type: o.subject_type, subject_id: o.subject_id }, o.record, res, stored.get(ev.hash));
         }
       } catch (e) {

@@ -188,7 +188,7 @@ try {
       await tick(faulty(rt), src, alt(transport()), NOW + 1000);
       release();
       const r = await first;
-      check("a response overtaken by a correction does not replace it, and its run says so", await heads() === now75 && r.partitions?.[0]?.reason === "sink_failed" && (await rowsOf(rt, id)).rows.length === N, [await heads(), r]);
+      check("a response overtaken by a correction does not replace it, and its run says so", await heads() === now75 && r.partitions?.[0]?.reason === "overtaken" && (await rowsOf(rt, id)).rows.length === N, [await heads(), r]);
       await tick(faulty(rt), src, transport(), NOW + 3600e3);
       check("…while a later response that goes back to the old value restates it", await heads() === old && (await rowsOf(rt, id)).rows.length === 2 * N, await heads());
     }
