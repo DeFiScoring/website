@@ -89,10 +89,15 @@ export function classify(st) {
       }
       break;
     }
-    case "INSERT": case "REPLACE": return { kind: "insert", table: name(up.indexOf("INTO") + 1), ...refused };
+    case "INSERT": case "REPLACE": return { kind: up[0] === "REPLACE" || up[2] === "REPLACE" || up.some((w, k) => w === "DO" && up[k + 1] === "UPDATE") ? "upsert" : "insert", table: name(up.indexOf("INTO") + 1), ...refused };
     case "UPDATE": return { kind: "update", table: name(up[1] === "OR" ? 3 : 1), ...refused };
     case "DELETE": return { kind: "delete", table: name(2), ...refused };
-    case "SELECT": case "WITH": case "ANALYZE": case "REINDEX": return { kind: up[0].toLowerCase(), ...refused };
+    case "WITH": {                                                    // the statement after the common tables
+      let depth = 0;
+      const k = up.findIndex((w, j) => { if (w === "(") depth++; else if (w === ")") depth--; return depth === 0 && (["DELETE", "UPDATE", "INSERT"].includes(w) || (w === "REPLACE" && up[j + 1] === "INTO")); });
+      return { ...(k > 0 ? classify(st.slice(k)) : { kind: "with" }), ...refused };
+    }
+    case "SELECT": case "ANALYZE": case "REINDEX": return { kind: up[0].toLowerCase(), ...refused };
   }
   return { kind: "other", ...refused };
 }

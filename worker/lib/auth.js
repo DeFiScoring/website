@@ -646,9 +646,14 @@ export async function loadSession(env, sessionId) {
   return row;
 }
 
+// False when the row could not be deleted: the session then still works, so
+// the caller must not say that it ended.
 export async function destroySession(env, sessionId) {
-  if (!sessionId || !env.HEALTH_DB) return;
-  await env.HEALTH_DB.prepare("DELETE FROM sessions WHERE id = ?").bind(sessionId).run().catch(() => {});
+  if (!sessionId || !env.HEALTH_DB) return true;
+  try {
+    await env.HEALTH_DB.prepare("DELETE FROM sessions WHERE id = ?").bind(sessionId).run();
+    return true;
+  } catch { return false; }
 }
 
 /* ---------- middleware: requireSession ----------

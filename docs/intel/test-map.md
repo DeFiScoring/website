@@ -77,7 +77,13 @@ INT-009's own `source_line_status` (`found`, `ambiguous`, `not_found`, `not_reso
 
 ## Invalidation
 
-`invalidated(map, delta)` takes an INT-035 update delta. It returns the keys of assertions whose suite file, linked files or linked symbol files are in `delta.affected`; those mappings must be rebuilt at the new commit. The test changes a transitively imported file and checks that the whole suite is invalidated and another suite is not.
+`invalidated(map, delta, { index, changedPaths })` takes an INT-035 update delta and the new index. It returns the keys of the assertions whose mapping must be rebuilt at the new commit:
+- the suite file, a linked file or a linked symbol's file is in `delta.affected`;
+- the file of an unresolved candidate changed or was deleted;
+- an added or changed file defines a symbol the assertion names;
+- `test/run.mjs`, `test/manifest.json` or `tools/intel/contracts/interfaces.v1.json` changed: every assertion, because requirement links come from these files.
+
+Pass `changedPaths` for changed files outside the index's scope. The test compares maps before and after five kinds of change and checks that every entry that differs is named. The test changes a transitively imported file and checks that the whole suite is invalidated and another suite is not.
 
 ## Measured on this repository
 
@@ -118,7 +124,7 @@ The results measured for these commands are in the pull request.
 
 ## Limitations
 
-- **Symbols come from the INT-035 stand-in extractor** until INT-032 (#1100). It sees unindented declarations only, so methods and members are not mapped.
+- **Top-level symbols only.** The command parses with INT-032, but methods and members are not mapped. The measurements above used the earlier stand-in extractor.
 - **Static imports only.** A suite that spawns a Worker with Wrangler, reads files at run time or builds imports dynamically has no file links for those targets. Per-suite coverage would add them, but CI does not record it yet.
 - **Names written with `${…}` are not mapped.** INT-009 already records them as `not_found` for their line; their symbol tokens are taken from the emitted name, which is the runtime text.
 - **The catalogue is not fetched.** No issue list is read from GitHub. Pass `ids` from a reviewed export, or links stay `verified: false`.

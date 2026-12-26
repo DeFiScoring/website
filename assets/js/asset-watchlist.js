@@ -60,7 +60,9 @@
     if (from.value == null) return "not scored → " + to.value + "/100" + when;
     var d = to.value - from.value;
     return from.value + " → " + to.value + " (" + (d > 0 ? "+" : d < 0 ? "−" : "±") + Math.abs(d) + ")" + when +
-      (from.band !== to.band ? "; band " + (BAND[from.band] || from.band) + " → " + (BAND[to.band] || to.band) : "");
+      (from.band !== to.band ? "; band " + (BAND[from.band] || from.band) + " → " + (BAND[to.band] || to.band) : "") +
+      (from.model_version && to.model_version && from.model_version !== to.model_version ? "; the model changed too" + (d ? ", so part of this may be the method" : "") : "") +
+      (from.corrected ? "; the earlier figure was corrected later" : "");
   }
 
   // What the row shows, as data, so it can be tested without a browser.
@@ -72,16 +74,17 @@
       text: g.status === "partially_assessed" ? "Partially assessed" : "Not scored" });
     if (it.cap_status === "stale") flags.push({ state: "stale", text: "Cap stale" });
     if (it.coverage_state === "lost") flags.push({ state: "unavailable", text: "Coverage lost since " + day(it.coverage_since) });
-    if (it.rank_status !== "ranked" && !tomb) flags.push({ state: "insufficient", text: "Unranked" });
+    if (it.rating_unavailable) flags.push({ state: "unavailable", text: "Rating could not be read" });
+    if (it.rank_status && it.rank_status !== "ranked" && !tomb) flags.push({ state: "insufficient", text: "Unranked" });
     return {
       tombstoned: tomb,
       successor: tomb && it.lifecycle.successor_id ? { id: it.lifecycle.successor_id, name: it.lifecycle.successor_name || it.lifecycle.successor_id } : null,
-      rank: it.rank_status === "ranked" || it.rank_status === "tied" ? "#" + it.rank + (it.rank_status === "tied" ? " (tied)" : "") : "Unranked" + (it.rank_reason ? ": " + (RANK_REASON[it.rank_reason] || it.rank_reason) : ""),
+      rank: !it.rank_status ? "Not shown here" : it.rank_status === "ranked" || it.rank_status === "tied" ? "#" + it.rank + (it.rank_status === "tied" ? " (tied)" : "") : "Unranked" + (it.rank_reason ? ": " + (RANK_REASON[it.rank_reason] || it.rank_reason) : ""),
       // One formatter per quantity (#535): the shared module keeps every digit
       // of the API's decimal string, as the index and comparison do.
-      cap: it.cap_usd != null && it.cap_status !== "unavailable" ? usd(it.cap_usd) : "No cap published",
+      cap: it.cap_usd != null && it.cap_status !== "unavailable" ? usd(it.cap_usd) : it.cap_status ? "No cap published" : "",
       capAsOf: it.cap_as_of,
-      sinceAdded: g || it.rating_at_added ? sinceText(it.rating_at_added, g, "added") : null,
+      sinceAdded: it.rating_unavailable ? null : g || it.rating_at_added ? sinceText(it.rating_at_added, g, "added") : null,
       sinceVisit: it.rating_at_last_visit ? sinceText(it.rating_at_last_visit, g, "last visit") : null,
       flags: flags,
     };
@@ -122,9 +125,10 @@
   }
 
   function nameCell(it, v) {
+    var sym = it.symbol && it.symbol !== it.name ? it.symbol : "";
     return (v.tombstoned
-      ? esc(it.name) + ' <span class="rs-sub">(' + esc(it.symbol) + ")</span>"
-      : '<a href="/research/asset/?id=' + esc(it.asset_id) + '">' + esc(it.name) + '</a> <span class="rs-sub">' + esc(it.symbol) + "</span>") +
+      ? esc(it.name) + (sym ? ' <span class="rs-sub">(' + esc(sym) + ")</span>" : "")
+      : '<a href="/research/asset/?id=' + esc(it.asset_id) + '">' + esc(it.name) + "</a>" + (sym ? ' <span class="rs-sub">' + esc(sym) + "</span>" : "")) +
       (it.note ? '<span class="rs-sub" data-note>Note: ' + esc(it.note) + "</span>" : "");
   }
   function ratingCell(it, v) {
@@ -132,6 +136,7 @@
     if (v.tombstoned) {
       return '<span data-successor>Retired ' + esc(day(it.lifecycle.date)) + (v.successor ? '. Successor: <a href="/research/asset/?id=' + esc(v.successor.id) + '">' + esc(v.successor.name) + "</a>" : "") + "</span>";
     }
+    if (it.rating_unavailable) return "The rating could not be read. Reload to try again.";
     if (!g) return "No rating published";
     return (g.value != null ? '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline">/100 · ' + esc(BAND[g.band] || g.band) + "</span> " : "") +
       C.html({ subject_type: "asset", asset_id: it.asset_id, snapshot_id: g.snapshot_id, value: g.value, band: g.band, status: g.status, withheld_reason: g.withheld_reason,
@@ -200,6 +205,8 @@
     if (!state.lists.length) {
       h += S.block("empty", { title: "Asset watchlists", detail: "You have no asset watchlists yet. Create one, then use Watch on any asset." });
     } else {
+      var D = root.DefiWatchlistChanges, ch = D.changes(state.lists, state.last_visit_at);
+      if (ch && ch.total) h += '<p data-changes>' + esc(D.changesText(ch, state.last_visit_at)) + "</p>";
       h += state.lists.map(listSection).join("");
     }
     body.innerHTML = h + createForm(false);
@@ -234,6 +241,8 @@
       return;
     }
     state = r.body;
+    // The registry may hold no name for an asset: its id is shown then.
+    state.lists.forEach(function (l) { l.items.forEach(function (it) { it.name = it.name || it.symbol || it.asset_id; }); });
     render();
     var n = state.lists.reduce(function (a, l) { return a + l.items.length; }, 0);
     say(state.lists.length + " list" + (state.lists.length === 1 ? "" : "s") + ", " + n + " asset" + (n === 1 ? "" : "s") + " loaded.");

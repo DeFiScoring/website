@@ -118,6 +118,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             <section aria-labelledby="pc-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
               <h2 id="pc-h" style="margin: 0; font-size: 18px; font-weight: 700">Peer comparison · {{ cutText }}</h2>
               <p style="margin: 0; font-size: 14px; color: #A3A3B2">Pick 2 to 4 assets. Only true peers are compared: same class, supported chain and the same supply method, at one cutoff.</p>
+              <p role="status" style="margin: 0; color: #FDE68A">{{ overMsg }}</p>
               <sc-if value="{{ hasRejects }}" hint-placeholder-val="{{ false }}"><ul style="margin: 0; padding-left: 20px; color: #FDE68A"><sc-for list="{{ rejects }}" as="x" hint-placeholder-count="1"><li>Not compared: {{ x.t }}</li></sc-for></ul></sc-if>
               <sc-if value="{{ tooFew }}" hint-placeholder-val="{{ true }}"><p style="margin: 0">{{ fewMsg }}</p></sc-if>
               <sc-if value="{{ showPair }}" hint-placeholder-val="{{ false }}">
@@ -251,7 +252,7 @@ class Component extends DCLogic {
     list = list.slice().sort(sorter);
     const pickSet = s.picks;
     const view = list.map((r) => ({ name: r.name, cls: r.cls, chain: r.chain, rid: 'r-' + r.id, rank: r.rankN ? String(r.rankN) : 'No rank', rankShort: r.rankN ? '#' + r.rankN : 'No rank', capText: r.cap === null ? 'Not computed' : usd(r.cap), supplySrc: r.supply === null ? 'Missing' : r.method, note: r.note || ('Price ' + (r.price >= 10 ? '$' + r.price.toFixed(0) : '$' + r.price.toFixed(4)) + ' · cutoff ' + (nov ? '2026-11-15' : '2026-12-17') + ' 12:00 UTC'), picked: pickSet.indexOf(r.id) >= 0,
-      pick: () => { const has = pickSet.indexOf(r.id) >= 0; if (!has && pickSet.length >= 4) return; this.setState({ picks: has ? pickSet.filter((z) => z !== r.id) : pickSet.concat([r.id]), pair: 0 }); },
+      pick: () => { const has = pickSet.indexOf(r.id) >= 0; if (!has && pickSet.length >= 4) { this.setState({ over: r.id }); return; } this.setState({ over: null, picks: has ? pickSet.filter((z) => z !== r.id) : pickSet.concat([r.id]), pair: 0 }); },
       open: () => this.setState({ open: r.id }, () => this.focusId('rec-h')) }));
     const chosen = rows.filter((r) => pickSet.indexOf(r.id) >= 0);
     const base = chosen[0];
@@ -281,6 +282,7 @@ class Component extends DCLogic {
       pub: s.pub, pubOn: s.pub ? 'true' : 'false', pubLabel: s.pub ? 'Hide public view' : 'Public view', togglePub: () => this.setState({ pub: !s.pub }),
       pubLink: '/research/discover?cutoff=' + (nov ? '2026-11-15T12:00Z' : '2026-12-17T12:00Z') + '&class=' + encodeURIComponent(s.cls) + '&chain=' + s.chn + '&coverage=' + s.cov,
       cutText: nov ? '2026-11-15 12:00 UTC' : '2026-12-17 12:00 UTC',
+      overMsg: s.over ? 'Four assets are picked, which is the most. Clear one to add ' + s.over + '.' : '',
       rejects, hasRejects: rejects.length > 0, peers: peers.map((p) => ({ name: p.id })),
       tooFew: peers.length < 2, fewMsg: peers.length === 1 ? 'One true peer left. Pick at least one more comparable asset.' : 'Pick at least two comparable assets.',
       showPair: peers.length >= 2,

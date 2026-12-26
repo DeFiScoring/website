@@ -68,7 +68,8 @@ export const ACTIONS = Object.freeze({
   // assignment row was active although the audit log records it revoked.
   "credential.restore_guard": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "from_state", "to_state", "by_audit_seq", "version"] },
   "node.restore_guard": { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "by_audit_seq", "revoked_refs"] },
-  "role.restore_guard": { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "status", "revoked_by_audit", "revoked_at"] },
+  "role.restore_guard": { criticality: "critical", resource: "role_assignment", fields: ["principal_id", "role_id", "scope", "expires_at", "status", "revoked_by_audit", "revoked_at", "by_audit_seq"] },
+  "user.restore_guard": { criticality: "critical", resource: "user", fields: ["is_admin", "suspended_at", "by_audit_seq"] },
   "node.transition":   { criticality: "critical", resource: "provider_endpoint", fields: ["from_state", "to_state", "from_bps", "to_bps", "version", "evidence_ref", "kind", "revoked_refs"] },
   // Credential references (#210): never a value; fingerprint at most.
   "credential.change": { criticality: "critical", resource: "chain_credential", fields: ["ref", "endpoint_id", "kind", "from_state", "to_state", "fingerprint", "env_class", "expires_at", "replaces_ref", "version"] },
@@ -294,6 +295,19 @@ async function recordRefusal(env, row, code) {
 }
 
 /**
+ * True (1) while the person who acts may still act. A request is authorized
+ * when it arrives; reads, a signature check or other changes come before the commit.
+ * A suspended account, or a staff member who has lost every role and the admin
+ * flag since, changes nothing. Actors that are not accounts (system:…) pass.
+ * Someone who asks for or completes a recovery need not be staff yet (#243).
+ */
+const NOT_STAFF_YET = ["owner.recovery_request", "owner.recovery_complete"];
+const ACTOR_STANDING = `SELECT NOT EXISTS (SELECT 1 FROM users u WHERE u.id = ?1 AND (u.suspended_at IS NOT NULL OR (?2 = 1
+  AND u.is_admin <> 1 AND NOT EXISTS (SELECT 1 FROM role_assignments a WHERE a.principal_id = u.id AND a.status = 'active' AND (a.expires_at IS NULL OR a.expires_at > ?3))))) AS ok`;
+const standing = (db, row, insert) => db.prepare((insert ? "INSERT INTO batch_guards (ok) " : "") + ACTOR_STANDING)
+  .bind(row.actor_id, row.actor_role && !NOT_STAFF_YET.includes(row.action) ? 1 : 0, Date.now());
+
+/**
  * Commit `mutations` (prepared D1 statements) and the audit row in one batch.
  * The audit row goes first, so even a store that applied statements one by
  * one would stop before the change if the audit insert failed. A concurrent
@@ -301,11 +315,15 @@ async function recordRefusal(env, row, code) {
  * the whole batch (mutations included) is retried on the new head.
  *
  * Throws AuditError("audit_unavailable", 503) when the batch cannot commit:
- * the change has not happened.
+ * the change has not happened. A change is also refused, with "access_ended"
+ * (403), when the actor lost access after the request was authorized. A row
+ * that completes an earlier one (`completes_id`) records what already happened
+ * and is always written.
  */
 export async function commitAudited(env, row, mutations = []) {
   const db = env.HEALTH_DB;
   if (!db) throw new AuditError("audit_unavailable", 503);
+  const guarded = (mutations.length > 0 || row.outcome === "intent") && !row.completes_id && !String(row.actor_id).startsWith("system:");
   let lastErr;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -313,13 +331,15 @@ export async function commitAudited(env, row, mutations = []) {
       const chained = { ...row, actor_wallet: await storedActorWallet(db, row.actor_wallet),
         chain_seq: head ? head.chain_seq + 1 : 1, prev_hash: head ? head.row_hash : null };
       chained.row_hash = rowHash(chained);
-      await db.batch([insertStmt(db, chained), ...mutations]);
+      await db.batch([insertStmt(db, chained), ...(guarded ? [standing(db, row, true)] : []), ...mutations]);
       return chained;
     } catch (e) {
       lastErr = e;
       // A database guard aborted the batch: the change did not happen.
       const guard = GUARDS.find((g) => g.re.test(String(e && e.message)));
       if (guard) {
+        // Every batch guard aborts with the same word, so ask which one it was.
+        if (guarded && guard.code === "version_conflict" && (await standing(db, row, false).first())?.ok !== 1) throw new AuditError("access_ended", 403);
         if (guard.recordRefusal) await recordRefusal(env, row, guard.code);
         throw new AuditError(guard.code, guard.status);
       }

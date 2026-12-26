@@ -495,6 +495,28 @@ check("#525: history names the condition when it started and ended; its state is
 
 // ── public output and wallet ───────────────────────────────────────────────
 check("public override output names roles, not people", list.every((o) => !Object.keys(o).some((k) => /name|email|user/i.test(k)) && o.actor_role === "risk_reviewer"));
+// ── exact instants and boundary values ─────────────────────────────────────
+{
+  const probs = (o) => overrideProblems(base(o), { max_seconds: MAX });
+  const cap = (o) => probs({ kind: "cap_dimension", dimension_key: "concentration", min_severity: 5, ...o }).includes("cap_requires_dimension_and_severity");
+  check("a cap needs a whole severity from 0 to 100", [0, 100].every((v) => !cap({ min_severity: v })) && [-1, 101, 5.5, undefined, "5"].every((v) => cap({ min_severity: v })) && cap({ dimension_key: undefined }));
+  check("an override needs both the subject type and the subject", probs({ subject_type: "" }).includes("scope_required") && probs({ subject_id: "" }).includes("scope_required") && !probs({}).includes("scope_required"));
+  const term = (review_by) => probs({ review_by }).includes("review_by_within_term");
+  check("the review date may be the first or the last instant of the term, and nothing outside it", !term(T(0)) && !term(T(1, 18)) && term(T(-1)) && term(T(1, 19)));
+  check("a review date cannot be judged without a readable start and end", probs({ starts_at: "never" }).includes("review_by_within_term") && probs({ expires_at: "never" }).includes("review_by_within_term"));
+  check("half a condition is refused: evidence named without a condition code", probs({ condition_evidence_type: "issuer_disclosure" }).includes("condition_code_unknown:undefined") && probs({ condition_evidence_ref: EV }).includes("condition_code_unknown:undefined"));
+  const o = { ...base({ review_by: T(1) }), audited: true, condition_code: "impaired_redemption" };
+  check("in force from the first instant, ended at the last", overrideState({ ...o, audited: false }, T(0)) === "proposed" && overrideState(o, T(0)) !== "proposed" && overrideState({ ...o, starts_at: T(0, 1) }, T(0)) === "proposed" && overrideState(o, T(1, 18)) === "expired" && overrideState(o, "2026-01-01T00:00:00.000Z") === "proposed");
+  check("a term of no length is unreadable, so it never applies", overrideDatesInvalid({ ...o, expires_at: o.starts_at }) === true && overrideDatesInvalid(o) === false);
+  const sum = (at) => conditionSummary([{ condition_code: "impaired_redemption", conditions_version: "v-test", review_by: T(1), override_id: "x" }], at);
+  check("a review is overdue after its date, not on it, in the live state and in the summary",
+    conditionState(o, T(1)) === "active" && conditionState(o, T(1, 1)) === "review_overdue" && sum(T(1)).state === "active" && sum(T(1, 1)).state === "review_overdue" && sum(T(1)).conditions_version === "v-test");
+  const at = async (s, t) => (await overrideHistory(db, s, t)).map((h) => h.entry).join();
+  check("the history states an end from the instant it happened, and not before",
+    (await at(SUBJECTS[2], T(1, 18))) === "override_started,override_expired" && (await at(SUBJECTS[2], T(1, 17))) === "override_started" &&
+    (await at(SUBJECTS[4], T(2, 20))) === "override_started,override_revoked" && (await at(SUBJECTS[4], T(2, 19))) === "override_started");
+}
+
 check("the wallet score does not read overrides", !/overrides/.test(fs.readFileSync(path.join(root, "worker/lib/score.js"), "utf8")));
 const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
 check("methodology describes overrides: withhold or less favourable only, always expiring, marked, and not applied to the wallet score",

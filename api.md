@@ -847,9 +847,9 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/assets` | Directory list. Filters: `class`, `chain`, `issuer`, `decision`, `q`. |
 | `GET /api/v1/assets/{id}` | One asset: deployments, issuer, control facets, relationships, inclusion decision and corrections marker. A retired id answers `200` with `status: tombstoned` and its successor. |
 | `GET /api/v1/resolve` | `?ticker=`, `?name=`, `?chain=&address=`, `?address=` alone or `?provider=&provider_id=`. The `resolution` is `resolved`, `ambiguous` (with every candidate listed), `tombstoned` or `not-found`. A ticker, name or bare address never resolves to one guess when several subjects match. |
-| `GET /api/v1/excluded` | The excluded queue, with reason codes. |
+| `GET /api/v1/excluded` | The excluded queue, with reason codes. `as_of` and `known_at` read it as it was. |
 | `GET /api/v1/entities/{id}` | An issuer or custodian, and its linked assets. |
-| `GET /api/v1/registry/changes` | Public feed of lifecycle events and corrections. |
+| `GET /api/v1/registry/changes` | Public feed of lifecycle events and corrections. `as_of` keeps the changes in effect by then. |
 | `GET /api/v1/corrections`, `GET /api/v1/assets/{id}/corrections` | Public corrections log. Reporter contact details are never published. |
 | `POST /api/v1/corrections` | Submit a correction request. Rate-limited, and no account is needed. |
 | `GET /api/v1/rankings/{cohort}` | Ranking rows from a published snapshot. `snapshot=` pins one snapshot. `class=`, `backing=` (stablecoins) and `chain=` select rows; ranks stay those of the whole cohort. |
@@ -1057,10 +1057,12 @@ GET /api/v1/excluded
       "policy_version": "1.0.0",
       "decided_at": "2026-11-01T00:00:00.000Z",
       "class": "protocol_token",
-      "chains": ["eip155:990001"]
+      "chains": ["eip155:990001"],
+      "under_review": false,
+      "provenance": [{ "field": "decision", "source_ref": "inclusion-policy/1.0.0", "recorded_at": "2026-11-01T00:00:00.000Z" }]
     }
   ],
-  "meta": { "coverage": { "scope": "catalogue", "included": 6, "unranked": 0, "excluded": 1, "pending": 5, "catalogued": 12 } },
+  "meta": { "coverage": { "scope": "catalogue", "included": 6, "unranked": 0, "excluded": 1, "pending": 5, "catalogued": 12, "inclusion_policy_url": "/methodology/inclusion-policy/" } },
   "status": "populated"
 }
 ```

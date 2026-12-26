@@ -5,15 +5,15 @@ import { canonical } from './bench.js';
 import { ALWAYS_EXCLUDED } from '../code/snapshot.mjs';
 import { checkPolicy, patchDigest, sealVerification, sha256 } from '../github/submit.mjs';
 import { defaultPolicy, RESULT_SCHEMA, run, validateCommand } from '../sandbox/sandbox.mjs';
+import { sameActor as sameId } from "./identity.mjs";
 
 // Case does not make another person, as in submit.mjs and gates.mjs.
-const sameId = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 export const VERIFICATION_SCHEMA = 'intel.patch-verification.v1';
 export const SUITE_SCHEMA = 'intel.patch-verification-suite.v1';
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const REVISION = /^[0-9a-f]{40}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
-const PATH = /^[A-Za-z0-9][A-Za-z0-9_.@+-]*(?:\/[A-Za-z0-9][A-Za-z0-9_.@+-]*)*$/;
+const PATH = /^[A-Za-z0-9_][A-Za-z0-9_.@+-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.@+-]*)*$/; // _changelog/, __tests__/
 const MAX_SOURCE_FILES = 128;
 const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
 const MAX_CASES = 20;
@@ -130,8 +130,9 @@ function writeCheckout(root, files) {
   }
 }
 
-async function runCase(launch, workspace, testCase, phase) {
+async function runCase(launch, workspace, toolchain, testCase, phase) {
   const policy = defaultPolicy();
+  policy.filesystem.extra_readonly = [...toolchain];
   policy.filesystem.workspace = workspace;
   policy.time.deadline_ms = DEADLINE_MS;
   policy.output_limit_bytes = MAX_OUTPUT_BYTES;
@@ -143,7 +144,8 @@ async function runCase(launch, workspace, testCase, phase) {
   }
   if (observation?.schema !== RESULT_SCHEMA || observation.backend !== 'linux-namespaces'
     || observation.status !== 'completed') {
-    return { case_id: testCase.case_id, phase, status: 'unavailable', runner_status: observation?.status ?? 'invalid_result' };
+    return { case_id: testCase.case_id, phase, status: 'unavailable', runner_status: observation?.status ?? 'invalid_result',
+      ...(observation?.code === 'command-not-started' ? { runner_code: 'command-not-started' } : {}) };
   }
   const expected = testCase[phase];
   const matched = observation.exit_code === expected.exit_code && observation.stdout === expected.stdout
@@ -151,15 +153,21 @@ async function runCase(launch, workspace, testCase, phase) {
   return { case_id: testCase.case_id, phase, status: matched ? 'matched' : 'mismatch', exit_code: observation.exit_code };
 }
 
-/** Verify a whole-file patch against an authorized suite on an exact local Git commit. */
+/**
+ * Verify a whole-file patch against an authorized suite on an exact local Git commit.
+ * `toolchain` lists folders of the host that the cases need, read-only, such as
+ * an interpreter outside /usr. The host decides; a patch cannot ask for one.
+ * The sandbox policy refuses folders that may hold credentials or host state.
+ */
 export async function verifyPatch(request, options = {}) {
-  const { repo, policy, suite, approved_suite_sha256, verifier, authorize, launch = run } = options;
-  const engine = launch === run ? 'linux-namespaces' : 'test-double';
+  const { repo, policy, suite, approved_suite_sha256, verifier, authorize, toolchain = [], launch = run } = options;
   const checks = [];
+  // Nothing was launched, so no engine verified anything.
+  const engineUsed = () => (!checks.length ? 'none' : launch === run ? 'linux-namespaces' : 'test-double');
   let inputs = {};
   const finish = (status, reason) => sealVerification({
-    schema: VERIFICATION_SCHEMA, ...inputs, status, reason, checks, engine,
-    verified: status === 'passed' && engine === 'linux-namespaces',
+    schema: VERIFICATION_SCHEMA, ...inputs, status, reason, checks, engine: engineUsed(),
+    verified: status === 'passed' && engineUsed() === 'linux-namespaces',
   });
 
   let patch;
@@ -190,6 +198,8 @@ export async function verifyPatch(request, options = {}) {
     // The host owns identity and authorization for a verification request.
   }
   if (!allowed) return finish('refused', 'access_denied');
+  if (!Array.isArray(toolchain) || toolchain.length > 4 || !toolchain.every((folder) => typeof folder === 'string')) return finish('refused', 'invalid_toolchain');
+  if (toolchain.length) inputs = { ...inputs, toolchain: [...toolchain] };
 
   let policyProblem;
   try { policyProblem = checkPolicy(patch, policy); } catch { return finish('refused', 'invalid_policy'); }
@@ -215,9 +225,9 @@ export async function verifyPatch(request, options = {}) {
     writeCheckout(candidate, checkouts.after);
     for (const [phase, workspace] of [['baseline', baseline], ['candidate', candidate]]) {
       for (const testCase of cases.cases) {
-        const check = await runCase(launch, workspace, testCase, phase);
+        const check = await runCase(launch, workspace, inputs.toolchain ?? [], testCase, phase);
         checks.push(check);
-        if (check.status === 'unavailable') return finish('refused', 'sandbox_unavailable');
+        if (check.status === 'unavailable') return finish('refused', check.runner_code ? 'command_not_started' : 'sandbox_unavailable');
         if (check.status === 'mismatch') return finish(phase === 'baseline' ? 'refused' : 'rejected', `${phase}_mismatch`);
       }
     }
