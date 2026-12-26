@@ -38,7 +38,7 @@ Grades (A+ 800 · A 750 · A- 700 · B 650 · B- 600 · C 550 · C- 500 · D) an
    - If none are observed, the status is `insufficient`.
    - In both cases the missing evidence is listed with its reason. Reason codes: `no_evidence`, `evidence_incomplete`, `evidence_future_dated`, `review_expired`, `tvl_missing`. The overall `reason` is `no_evidence_record`, `evidence_stale` or `evidence_incomplete`.
 5. **The issuer is never assumed.** The headline asset is chosen in this order:
-   1. The first tracked token held by the connected wallet. Its issuer comes from the token registry, keyed by contract address, and its evidence is matched by token address.
+   1. The first tracked token in the wallet the page describes (see "Which wallet"), largest value first. Its issuer comes from the token registry, keyed by contract address, and its evidence is matched by token address.
    2. Otherwise, the first feed row, in TVL order, that has an evidence record (matched by DeFiLlama slug). Its issuer comes from that record.
    3. Otherwise, `activeIssuer` is `null` and no score is shown. Downstream modules receive `defi:rwa:issuer` with `issuer: null`.
 
@@ -46,25 +46,48 @@ Grades (A+ 800 · A 750 · A- 700 · B 650 · B- 600 · C 550 · C- 500 · D) an
 
 - **Feed status.**
   - An empty successful feed renders "No RWA protocols returned" (`observed_zero`).
-  - An HTTP error or a malformed body renders the error card (`unavailable`).
+  - An HTTP error or a malformed body leaves the market card and the protocol table out and says so in their place (`unavailable`). The wallet and the records are shown all the same.
 - **Ordering.** Rows are ordered by reported TVL, descending. Rows with unknown TVL go last. The heading states this.
 - **Missing TVL.** It displays as "unavailable", never `$0.00`. It is excluded from the total, and the excluded count is shown.
-- **Ratings.** A row without an evidence record shows "not rated". A row with incomplete evidence shows "partial evidence".
+- **Ratings.** The score column appears once at least one evidence record is usable. A row without a record then shows "not scored", a row with incomplete evidence "partial evidence".
+
+## Which wallet
+
+`DefiWallet.pageWallet()` in `assets/js/wallet-connect.js` gives every page the same answer: `{ status, wallet, signedIn }`.
+
+| Status | When | What this page shows |
+|---|---|---|
+| `checking` | The session check has not answered | A loading block. Never the market view, never the sample portfolio of the exposure page |
+| `wallet` | Signed in: the linked wallet chosen in the account bar, else the primary one. Signed out: a browser wallet connected during this visit | The tracked tokens of that wallet |
+| `none-linked` | Signed in, no wallet linked | "Link a wallet" |
+| `unreadable` | The session or the linked wallets could not be read, or the session check gave no answer within 10 seconds | "We could not check your account", with a way to try again |
+| `signed-out` | Not signed in, no browser wallet connected | "Sign in" |
+
+`DefiWallet.onPageWallet(cb)` calls `cb` with that answer now and whenever it changes. `test/page-wallet.mjs` pins the table. The RWA exposure page, the RWA export and the community votes use the same answer.
 
 ## Wallet scan
 
-`DefiRWAScore.walletScan = { status, rows, as_of, source, reason, failed_calls }`
+Holdings come from `GET /api/portfolio` for that wallet, in USD and only for the chains of the tracked tokens. A position counts when its chain **and** contract are in the tracked list, never by its symbol. The browser wallet is asked (`balanceOf` for each tracked token) only when that answer is missing or incomplete.
+
+`DefiRWAScore.walletScan = { status, wallet, rows, as_of, source, reason, failed_calls, unread_chains, coverage }`
 
 | Status | When | Reason |
 |---|---|---|
-| `unavailable` | No wallet connected | `no_wallet_connected` |
-| `unavailable` | No provider | `no_provider` |
-| `unavailable` | Every read failed | `all_calls_failed` |
-| `partial` | Some reads failed | `some_calls_failed`, with `failed_calls` set |
-| `observed_zero` | Every read answered and nothing is held | — |
-| `observed` | Every read answered and at least one tracked token is held | — |
+| `unavailable` | There is no wallet to read | `no_wallet_connected`, `no_linked_wallet`, `account_unreadable` |
+| `unavailable` | The scan did not answer, and no browser wallet could replace it | `portfolio_unreachable`, `portfolio_http_<status>`, `portfolio_malformed`, `rate_limited` (429), `chains_unread`; with a browser wallet `all_calls_failed` or `wrong_network` |
+| `partial` | Some chains could not be read | `some_chains_unread`, with their names in `unread_chains` |
+| `partial` | The token list of a chain may have been shortened: 100 tokens, or the reader that only sees recently moved ones | `token_list_cut` |
+| `partial` | The browser wallet answered some of the reads | `some_calls_failed`, with `failed_calls` set |
+| `observed_zero` | Everything was read and no tracked token is held | `no_rwa_holdings` |
+| `observed` | Everything was read and at least one tracked token is held | — |
 
-Rows carry the raw balance only. They are `unpriced` with `value_usd: null`, because a raw balance is not a dollar value.
+A row carries the amount and its USD value. Without a price it is `unpriced` with `value_usd: null`; it is listed and never counted as 0. A row read through the browser wallet has the raw balance only and is always `unpriced`.
+
+The reasons are for the console and the report. The page says the same in a sentence with a next step (`walletState()`), through the shared block of `docs/state-vocabulary.md`.
+
+**Events.** `defi:rwa:wallet-scan` (`{ wallet, scan }`) as soon as the wallet has answered, which is what the exposure page waits for. `defi:rwa:issuer` when the page is complete.
+
+**Refresh**, "Try again" and Scan in the account bar read the wallet, the feed and the records again past the browser's cache. A request to draw that arrives during a run is carried out after it.
 
 ## Report publication (#120)
 
@@ -73,8 +96,10 @@ Rows carry the raw balance only. They are `unpriced` with `value_usd: null`, bec
 - `observed`, with the score as its value.
 - `insufficient`, with value `null`. The reason is the withheld reason, or `no_asset_selected`.
 
-Holdings are published only when a wallet is connected.
+Holdings are published, with the wallet they belong to, only when there is a wallet to read.
 
 ## Interim state
 
-`rwa-evidence.json` ships with **no records**, so every asset shows "not rated" until risk research enters dated, sourced records. This is intended. Do not restore the default issuer to fill the page.
+`rwa-evidence.json` ships with **no records**. Until risk research enters dated, sourced ones the page says once that no asset has a dated research record yet, lists the tracked tokens, and shows no score, no breakdown and no score column. The provenance banner then reads "No dated record published". This is intended. Do not restore the default issuer to fill the page.
+
+The portfolio risk score on `/dashboard/portfolio-rwa-exposure/` follows the same rule: the issuer profiles it averages have neither a review date nor a source, so a wallet gets its total, its classes and its concentration, and the score is withheld. Only the sample shown to signed-out visitors is scored, and every card of it is marked as invented.

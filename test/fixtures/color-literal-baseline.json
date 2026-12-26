@@ -120,7 +120,7 @@
     "colour": 22
   },
   "assets/js/portfolio-rwa-exposure.js": {
-    "colour": 40
+    "colour": 30
   },
   "assets/js/quota-widget.js": {
     "colour": 3
@@ -141,7 +141,7 @@
     "numeric": 1
   },
   "assets/js/rwa-asset-score.js": {
-    "colour": 15
+    "colour": 9
   },
   "assets/js/rwa-audit-toolkit.js": {
     "colour": 5

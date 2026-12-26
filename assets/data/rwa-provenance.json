@@ -12,12 +12,13 @@
   "modules": {
     "rwa-asset-score": {
       "summary": "Factor scores come only from dated research records; TVL is a live read from DeFiLlama.",
-      "detail": "TVL and the protocol list are fetched live from DeFiLlama's public protocols endpoint when the page loads, and the fetch time is shown beside them. Issuer, NAV, redemption, custody and oracle factors are scored only from curated research records, each with its own date and source; a factor without a record is shown as not yet evidenced and earns no points. Wallet holdings are read from the connected wallet for a fixed list of tracked token contracts. Nothing is read from an oracle or attestation endpoint.",
+      "detail": "TVL and the protocol list are fetched live from DeFiLlama's public protocols endpoint when the page loads, and the fetch time is shown beside them. Issuer, NAV, redemption, custody and oracle factors are scored only from curated research records, each with its own date and source; a factor without a record is shown as not yet evidenced and earns no points. Tokens in your wallet come from this site's wallet scan, or from your browser wallet where the scan is incomplete, matched by chain and contract against a fixed list of tracked tokens. Nothing is read from an oracle or attestation endpoint.",
+      "detail_without_records": "TVL and the protocol list are fetched live from DeFiLlama's public protocols endpoint when the page loads, and the fetch time is shown beside them. Issuer, NAV, redemption, custody and oracle are scored only from curated research records, each with its own date and source. None is published yet, so no asset has a score. Tokens in your wallet come from this site's wallet scan, or from your browser wallet where the scan is incomplete, matched by chain and contract against a fixed list of tracked tokens. Nothing is read from an oracle or attestation endpoint.",
       "reviewed_at": "2026-08-01",
       "sources": [
         "DeFiLlama public protocols endpoint (live read at page load)",
         "Curated research records (dated, per factor)",
-        "Connected wallet token balances for tracked contracts (live read, when connected)"
+        "Wallet scan for the tracked token contracts (read when the page loads)"
       ],
       "provenance": [
         {
@@ -33,7 +34,7 @@
         {
           "figure": "holdings",
           "kind": "live_wallet",
-          "source": "connected wallet"
+          "source": "wallet scan"
         }
       ]
     },
@@ -83,12 +84,13 @@
       ]
     },
     "portfolio-rwa-exposure": {
-      "summary": "Issuer profiles are curated research; holdings are read from the connected wallet.",
-      "detail": "With no wallet connected the page shows a sample portfolio, labelled as a sample on every card. A connected wallet is never shown the sample: holdings come only from the wallet, for a fixed list of tracked token contracts, and a wallet with none is shown as empty. Raw token balances carry no USD price here, so they are listed as unpriced and excluded from totals and the score. The per-issuer risk attributes are hand-compiled research, not a live feed.",
+      "summary": "Issuer profiles are curated research; holdings come from a scan of your wallet.",
+      "detail": "Signed out, the page shows a sample portfolio, labelled as a sample on every card. A wallet is never shown the sample: its holdings come from this site's wallet scan, or from your browser wallet where the scan is incomplete, for a fixed list of tracked tokens. A wallet with none is shown as empty; one that could not be read is not. Tokens without a USD price are listed as unpriced and excluded from totals and the score. The per-issuer risk attributes are hand-compiled research, not a live feed.",
+      "detail_without_records": "Signed out, the page shows a sample portfolio, labelled as a sample on every card. A wallet is never shown the sample: its holdings come from this site's wallet scan, or from your browser wallet where the scan is incomplete, for a fixed list of tracked tokens. A wallet with none is shown as empty; one that could not be read is not. Tokens without a USD price are listed as unpriced and excluded from totals. The per-issuer risk attributes are hand-compiled research. None has a review date and a source yet, so no wallet gets a score from them.",
       "reviewed_at": "2026-08-01",
       "sources": [
         "Issuer disclosures (curated)",
-        "Connected wallet token balances for tracked contracts (live read, when connected)"
+        "Wallet scan for the tracked token contracts (read when the page loads)"
       ],
       "provenance": [
         {
@@ -99,7 +101,7 @@
         {
           "figure": "holdings",
           "kind": "live_wallet",
-          "source": "connected wallet"
+          "source": "wallet scan"
         },
         {
           "figure": "sample_portfolio",

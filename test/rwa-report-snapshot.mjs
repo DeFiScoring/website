@@ -353,6 +353,29 @@ check("rwa-audit-toolkit.js: no invented holding values or sample fallback",
 check("audit-toolkit page and chatbot page load the snapshot library",
   ["dashboard/audit-toolkit.html", "dashboard/rwa-chatbot.html"].every((p) => read(p).includes("rwa-report-snapshot.js")));
 
+// The wallet a snapshot is about: the page's answer (DefiWallet.pageWallet()).
+{
+  const OTHER = "0x" + "9".repeat(40);
+  const about = (window, holdings) => {
+    vm.runInNewContext(GRADES_SRC, window);
+    vm.runInNewContext(LIB_SRC, window);
+    const reg = window.DefiRwaReport;
+    if (holdings) reg.publishHoldings(holdings);
+    return JSON.parse(JSON.stringify(reg.snapshot()));
+  };
+  const site = (page, address, userWallet) => { const w = { console, setTimeout, userWallet, DefiWallet: { address, pageWallet: () => page } }; w.window = w; return w; };
+  const rows = (wallet) => ({ status: "observed", wallet, as_of: AT, source: "wallet-scan", rows: [{ asset: "AAA", issuer: "I1", value_usd: 1000 }] });
+  const mine = about(site({ status: "wallet", wallet: WALLET, signedIn: true }, OTHER, OTHER), rows(WALLET));
+  check("snapshot: the page's wallet, not an address another script left", mine.subject.kind === "wallet" && mine.subject.wallet === WALLET && mine.holdings.rows.length === 1, mine.subject);
+  const none = ["none-linked", "unreadable", "checking"].map((status) => about(site({ status, wallet: null, signedIn: true }, OTHER, OTHER)).subject);
+  check("snapshot: signed in without a readable wallet, no other address stands in for it", none.every((s) => s.wallet === null), none);
+  const guest = [about(site({ status: "signed-out", wallet: null }, OTHER)), about(site({ status: "signed-out", wallet: null }, null, OTHER))].map((s) => s.subject.wallet);
+  check("snapshot: signed out, an address the page was given still counts", guest.every((w) => w === OTHER), guest);
+  const stale = about(site({ status: "wallet", wallet: WALLET, signedIn: true }), rows(OTHER)), same = about(site({ status: "wallet", wallet: WALLET, signedIn: true }), rows(WALLET.toUpperCase().replace("0X", "0x")));
+  check("snapshot: holdings read for another wallet are not this wallet's", stale.holdings.rows.length === 0 && stale.holdings.status === "unavailable" && stale.holdings.total_usd === null &&
+    same.holdings.rows.length === 1, stale.holdings);
+}
+
 async function runToolkit({ wallet, publish, proseInContainers, format = "json" }) {
   const downloads = [];
   const pdfText = [];

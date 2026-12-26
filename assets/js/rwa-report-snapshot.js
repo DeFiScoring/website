@@ -393,6 +393,21 @@
   }
 
   // ---- registry ---------------------------------------------------------------------
+  // The wallet the page describes. For a visitor who is signed in the account
+  // decides; an address another script left counts only without a session.
+  function pageAddress() {
+    if (typeof window === "undefined") return null;
+    const dw = window.DefiWallet;
+    const page = dw && typeof dw.pageWallet === "function" ? dw.pageWallet() : null;
+    if (page && (page.wallet || page.status !== "signed-out")) return page.wallet;
+    return (dw && dw.address) || window.userWallet || null;
+  }
+  // Holdings that name another wallet (it was switched a moment ago) are not this one's.
+  function holdingsOf(wallet, holdings) {
+    const of = holdings && holdings.wallet;
+    return of && wallet && String(of).toLowerCase() !== String(wallet).toLowerCase() ? null : holdings;
+  }
+
   function createRegistry(opts) {
     const env = opts || {};
     const modules = {};
@@ -411,11 +426,10 @@
       onChange(fn) { listeners.push(fn); },
       reset() { Object.keys(modules).forEach((k) => delete modules[k]); holdings = null; },
       snapshot(extra) {
-        const w = (extra && "wallet" in extra) ? extra.wallet
-          : (typeof window !== "undefined" ? ((window.DefiWallet && window.DefiWallet.address) || window.userWallet || null) : null);
+        const w = (extra && "wallet" in extra) ? extra.wallet : pageAddress();
         return buildSnapshot({
           wallet: w, generated_at: extra && extra.generated_at,
-          modules, holdings, now: env.now,
+          modules, holdings: holdingsOf(w, holdings), now: env.now,
         });
       },
     };

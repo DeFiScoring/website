@@ -4,11 +4,11 @@ permalink: /dashboard/rwa-asset-score/
 title: RWA Asset Risk Score
 dashboard_section: rwa-asset
 dashboard_title: RWA Asset Risk Score
-dashboard_subtitle: Scores a tokenized real-world asset 300–850 only from dated, sourced research records for its issuer, NAV, redemption, custody and oracle, plus TVL read live from DeFiLlama when the page loads. Assets without a complete record are shown as not rated.
+dashboard_subtitle: TVL of tokenized real-world asset protocols, read live from DeFiLlama when the page loads, and the tracked RWA tokens in your wallet. No asset has a score yet, because the research records behind it are under review.
 sitemap: false
 ---
 
-<div data-rwa-provenance="rwa-asset-score"></div>
+<div data-rwa-provenance="rwa-asset-score" data-usable-records=""></div>
 <script src="{{ '/assets/js/rwa-provenance.js' | relative_url }}" defer></script>
 <link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>

@@ -39,6 +39,8 @@ const fake = (digit) => "0x" + digit.repeat(40);
     }
     await r.ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
     await r.page.goto(base + "/dashboard/audit-toolkit/");
+    // The page's own modules report first: one that answers later would replace the fixture.
+    if (wallet) await r.page.waitForFunction(() => window.DefiRwaReport.reported().length === window.DefiRwaReport.MODULE_KEYS.length, null, { timeout: 15000 });
     if (wallet) await r.page.evaluate(({ address, holdings, modules }) => {
       window.userWallet = address; if (window.DefiWallet) window.DefiWallet.address = address;
       const reg = window.DefiRwaReport; reg.reset();

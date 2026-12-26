@@ -67,12 +67,13 @@ seconds have passed.
 
 ## Rules
 
+- **Which wallet.** The one the page describes, `DefiWallet.pageWallet()`: signed in, the account's; an address another script left counts only for a visitor who is signed out. Holdings published for a different wallet are not used (`holdings_not_reported`).
 - **No wallet → demo.** Sample rows, `subject.kind: "demo"`, `wallet: null`,
   watermark in every format, never logged as an export event. Rows a module
   publishes are ignored in demo.
-- **Wallet connected, scan found nothing → `observed_zero`:** an empty report
+- **Wallet known, scan found nothing → `observed_zero`:** an empty report
   with total 0, not a sample.
-- **Wallet connected, scan did not report / failed → `unavailable`:** no rows,
+- **Wallet known, scan did not report / failed → `unavailable`:** no rows,
   total "not available".
 - **Unpriced** rows are listed, have no share, are excluded from `total_usd`,
   and `unpriced_count` is reported next to the total (`total_status: partial`).
