@@ -51,6 +51,9 @@ async function world({ rules = ["r1"], channels = ["webhook", "telegram"], tier 
   return { db, env };
 }
 
+const timeout = () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
+const answer = () => new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { headers: { "content-type": "application/json" } });
+
 /** Stub transports. `mode` per host: ok | http500 | throw. Counts requests. */
 function transports(mode = {}) {
   const sent = { webhook: 0, telegram: 0, other: 0 };
@@ -365,6 +368,26 @@ function failing(db, match) {
     total === 3 && (await deliveries(db)).filter((r) => r.status === "sent").length === 3 && b.deferred === 0, { b, sent: t.sent });
 }
 
+// 13b. every message says when the reading was made, and an event links to the wallet's score
+{
+  const { db, env } = await world({ channels: ["webhook", "telegram"] });
+  Object.assign(env, MAIL_SETTINGS);
+  await db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('ch_email', 'u1', 'email', 'reader@example.test', 1, ?)").bind(NOW).run();
+  await db.prepare("UPDATE alert_rules SET channels_json = '[\"webhook\",\"telegram\",\"email\"]'").run();
+  const said = {};
+  await tick(env, { fetch: async (url, init) => {
+    const u = String(url);
+    if (u.includes("oauth2")) return Response.json({ access_token: "t", expires_in: 3600 });
+    if (u.startsWith(HOOK)) said.webhook = JSON.parse(init.body);
+    else if (u.includes("telegram.org")) said.telegram = JSON.parse(init.body).text;
+    else said.email = Buffer.from(JSON.parse(init.body).raw, "base64url").toString("utf8");
+    return answer();
+  } });
+  const minute = /Checked:? (\d{4}-\d\d-\d\d \d\d:\d\d) UTC/, times = [said.email, said.telegram].map((text) => Date.parse((minute.exec(text)?.[1] || "").replace(" ", "T") + "Z"));
+  check("messages: mail and Telegram name the time of the reading", times.every((t) => Math.abs(t - Date.now()) < 120_000), said);
+  check("messages: the event for an endpoint links to the score of the wallet", said.webhook.dashboard_url === "https://defiscoring.com/dashboard/score/?wallet=" + WALLET, said.webhook);
+}
+
 // 14. a rule needs a paid plan and a webhook Plus. The query that asks for many
 //     accounts at once gives the same answer as the lookup for one account.
 {
@@ -419,8 +442,6 @@ function failing(db, match) {
 }
 
 // 17. endpoints that answer late or not at all hold up nobody else
-const timeout = () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
-const answer = () => new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { headers: { "content-type": "application/json" } });
 {
   const { db, env } = await world({ channels: ["webhook"] });
   for (let i = 2; i <= 7; i++) {
