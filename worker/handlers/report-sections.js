@@ -8,7 +8,7 @@
  *       fx_version, opening, periods, lp?, exclusions?, rankings_suspended?, corrects? }
  *
  * Dispatched by handleV1 only when REPORT_SECTIONS_ENABLED is "true". Returns
- * null for any other path. Contract: docs/data-contracts/risk-pro-report-sections.md.
+ * null for any other path. The plan right itself needs `pro_reports` (#1019). Contract: docs/data-contracts/risk-pro-report-sections.md.
  *
  * The caller states their own bills, balances and flows; the server decides
  * access, calculates and freezes. Nothing is stored. The same request gives
@@ -18,6 +18,9 @@
 
 import { requireSession } from "../lib/auth.js";
 import { getSubscription } from "../lib/tiers.js";
+import { flagsOf } from "../lib/pro/flags.js";
+import { DENIAL_REASONS } from "../../assets/js/pro/capabilities.js";
+import { personalReportsReleased } from "../../assets/js/pro/personal-report-rights.js";
 import { allocate } from "../lib/risk/cash-allocator.js";
 import { returns } from "../lib/risk/performance-ledger.js";
 import { Q } from "../lib/risk/liquidation-journal.js";
@@ -201,8 +204,10 @@ export async function handleReportSections(request, env, opts = {}) {
   if (!plain(b)) return err(400, "invalid_json");
   if (!Object.hasOwn(KINDS, b.kind ?? "")) return err(400, "unknown_section_kind", { kinds: Object.keys(KINDS) });
   // Refused before the figures are read: a preview says what the section holds, never an amount.
+  const ended = access.reason === "upgrade_required" && sub.status && sub.status !== "active";
+  // While `pro_reports` is off no plan includes this export, so nobody is told to upgrade for it (#1019).
+  if (!ended && !personalReportsReleased(flagsOf(env))) return err(403, "feature_disabled", { message: DENIAL_REASONS.feature_disabled });
   if (!access.allowed) {
-    const ended = access.reason === "upgrade_required" && sub.status && sub.status !== "active";
     return err(access.status, ended ? "entitlement_expired" : access.reason, access.preview ? { preview: freePreview(b.kind) } : {});
   }
   let build;

@@ -2,6 +2,7 @@
 // correction and the shared report export. Synthetic figures only. Called by test/risk-pro-report-sections.mjs.
 import { D1 } from "../d1.mjs";
 import { handleV1 } from "../../worker/handlers/v1/index.js";
+import { handleReportsV2 } from "../../worker/handlers/reports-v2.js";
 import { SECTION_LIMITS } from "../../worker/handlers/report-sections.js";
 import { createSession, signSessionToken } from "../../worker/lib/auth.js";
 import { treasuryAttachment, performanceAttachment } from "../../assets/js/pro/risk-sections.js";
@@ -11,7 +12,7 @@ export async function reportSectionRouteChecks(check) {
   const db = new D1("./migrations"), T = Date.parse("2026-12-10T12:00:00Z"), DAY = 864e5;
   const sql = [];
   const spy = new Proxy(db, { get(t, p) { if (p === "prepare") return (q) => { sql.push(q); return t.prepare(q); }; const v = t[p]; return typeof v === "function" ? v.bind(t) : v; } });
-  const env = { HEALTH_DB: spy, SESSION_HMAC_KEY: "k", REPORT_SECTIONS_ENABLED: "true" };
+  const env = { HEALTH_DB: spy, SESSION_HMAC_KEY: "k", REPORT_SECTIONS_ENABLED: "true", PRO_REPORT_FLAGS: '{"pro_reports":true}' };
   const cookies = {};
   const plans = { pro: ["pro", "active", null, 0], free: null, canceled: ["pro", "canceled", null, 0], ended: ["pro", "active", Date.now() - DAY, 1], unpaid: ["pro", "past_due", Date.now() - DAY, 0] };
   for (const [uid, p] of Object.entries(plans)) {
@@ -43,6 +44,23 @@ export async function reportSectionRouteChecks(check) {
   for (const v of [undefined, "", "1", "TRUE"]) off.push((await call("pro", TRE, { e: { ...env, REPORT_SECTIONS_ENABLED: v } })).status);
   check("route: off unless the variable is exactly \"true\"", off.every((s) => s === 404), off);
   check("route: no session → 401, before the body is judged", (await call(null, TRE)).status === 401 && (await call(null, "{")).status === 401);
+  // The plan right is released by one switch (#1019); the capabilities route is asked with the same configuration.
+  const wrongSwitch = [];
+  for (const flags of [undefined, "", "{", "null", '{"pro_reports":false}', '{"pro_reports":"true"}', '{"pro_reports":1}', '{"report_issuance":true}']) {
+    const e = { ...env, PRO_REPORT_FLAGS: flags };
+    for (const uid of ["pro", "free"]) {
+      const caps = await (await handleReportsV2(new Request("https://x.test/api/v2/reports/capabilities"), e, { session: async () => ({ user: { id: uid } }) })).json();
+      for (const [q, action] of [["", "export_json"], ["?format=csv", "export_csv"]]) {
+        const r = await call(uid, TRE, { q, e });
+        if (r.status !== 403 || r.body?.error !== "feature_disabled" || r.body.error !== caps.denied[action] || r.body.message !== caps.messages[action] || /80000|50000|payroll|section_hash/.test(r.text)) wrongSwitch.push([flags, uid, q, r.status, r.body?.error, caps.denied[action]]);
+      }
+    }
+  }
+  check("route: with pro_reports off, no plan gets JSON or CSV, for the reason the capabilities route gives", wrongSwitch.length === 0, wrongSwitch);
+  const shut = { e: { ...env, PRO_REPORT_FLAGS: undefined } };
+  const first = await Promise.all([call(null, TRE, shut), call("canceled", TRE, shut), call("pro", "{", shut), call("pro", { kind: "constructor" }, shut), call("pro", { ...TRE, bills: "x" }, shut)]);
+  check("route: with pro_reports off, session, ended plan and unreadable body keep their own answer, and figures are not read",
+    first.map((r) => `${r.status} ${r.body.error}`).join() === `401 ${first[0].body.error},402 entitlement_expired,400 invalid_json,400 unknown_section_kind,403 feature_disabled`, first.map((r) => [r.status, r.body]));
   const free = await call("free", TRE);
   check("route: a free user gets 402 and a preview with no amount", free.status === 402 && free.body.error === "upgrade_required" && free.body.preview.export === false && !/80000|50000|payroll/.test(free.text), free.body);
   check("route: a free user cannot get the CSV either", (await call("free", TRE, { q: "?format=csv" })).status === 402 && (await call("free", PERF, { q: "?format=csv" })).status === 402);

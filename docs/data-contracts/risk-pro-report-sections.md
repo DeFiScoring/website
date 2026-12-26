@@ -33,7 +33,9 @@ Treasury rows carry the obligation's `due_at`, and `cutoff_utc` comes from the a
 - **Input:** amounts are decimal strings, never numbers. Instants carry an offset. An unknown amount or a missing mark is written as `null`; leaving the field out is refused. A field the contract does not list is refused and named, so a calculated figure cannot be sent in.
 - **Cutoff:** `as_of` is not after now, evidence is not dated after `as_of`, and a performance window has ended by `as_of`. At least one evidence item is needed.
 - **Answers:** 200 with `basis: "stated_by_caller"` and the section, or the same rows as CSV with the hash in `x-section-hash`. The label is there because no figure was checked against an account or a chain.
-- **Refusals:** 401 with no session. 402 `upgrade_required` or `entitlement_expired`, with a preview that holds no amount. 409 `stale_evidence`. 400 with the `field` that is wrong. 413 over 128 KB. 503 when the subscription cannot be read.
+- **Plan right:** the route needs `pro_reports` too ([entitlements](entitlements.md)). While it is off, every plan gets 403 `feature_disabled`, the reason `GET /api/v2/reports/capabilities` gives for JSON and CSV. An ended plan still reads `entitlement_expired`.
+- **Order:** session, format, plan lookup, body and kind, then the ended plan, the switch and the plan. The figures are read last.
+- **Refusals:** 401 with no session. 403 `feature_disabled`. 402 `upgrade_required` or `entitlement_expired`, with a preview that holds no amount. 409 `stale_evidence`. 400 with the `field` that is wrong. 413 over 128 KB. 503 when the subscription cannot be read.
 - **Retry:** the same request gives the same section and hash.
 - **Correction:** `corrects` takes the hash of the earlier section. The new section names it in `revises`. The server does not know whether that hash was ever issued, because it keeps none.
 - **Print and PDF:** the page passes the returned section to `treasuryAttachment` or `performanceAttachment`, like any other.
