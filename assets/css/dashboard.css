@@ -488,9 +488,13 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-input:focus, .defi-select:focus {
   border-color: var(--defi-accent);
   box-shadow: 0 0 0 3px rgba(0, 245, 255, 0.18);
-  background: rgba(255, 255, 255, 0.05);
+  background-color: rgba(255, 255, 255, 0.05); /* only the colour: a select has its arrow in the background too */
 }
 .defi-input[aria-invalid="true"] { border-color: var(--defi-bad); }
+/* What is wrong with a field, between its label and the field: there it keeps
+   the fields of one row in line, and a message at the bottom does not cover it. */
+.defi-field-error { margin: 0; color: var(--defi-bad); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.defi-field-error:empty { margin-top: -8px; } /* no gap for a line that says nothing */
 .defi-select {
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -887,8 +891,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 /* The code form in the row of a delivery channel that is not confirmed yet. */
 .defi-table tr:has(.defi-code) > td { vertical-align: baseline; }
 .defi-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 300px; max-width: 460px; margin: 4px 0; }
-.defi-code > * { scroll-margin: 140px 0 min(140px, 33vh); } /* clear of the top bar, and of a message at the bottom */
-@media (min-width: 721px) and (max-width: 1179px) { .defi-code > * { scroll-margin-top: min(310px, 50vh); } } /* its buttons wrap there */
+.defi-code > *, .defi-field-error { scroll-margin: 140px 0 min(140px, 33vh); } /* clear of the top bar, and of a message at the bottom */
+@media (min-width: 721px) and (max-width: 1179px) { .defi-code > *, .defi-field-error { scroll-margin-top: min(310px, 50vh); } } /* its buttons wrap there */
 .defi-code p { flex: 1 1 100%; margin: 0; color: var(--defi-text-dim); overflow-wrap: anywhere; }
 .defi-code p[role="alert"] { color: var(--defi-bad); }
 .defi-code p[role="alert"]:empty { margin-top: -8px; } /* no gap for a line that says nothing */

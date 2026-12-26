@@ -75,7 +75,8 @@ sitemap: false
       </div>
       <div class="defi-form-group" style="flex:2;min-width:180px">
         <label for="channel-destination" id="channel-destination-label">Email address</label>
-        <input class="defi-input" id="channel-destination" placeholder="you@example.com" required>
+        <p class="defi-field-error" id="channel-destination-error" role="alert"></p>
+        <input class="defi-input" id="channel-destination" placeholder="you@example.com" aria-describedby="channel-destination-error" required>
       </div>
       <div class="defi-form-group" style="flex:1;min-width:180px">
         <label for="channel-label">Label (optional)</label>
@@ -158,7 +159,8 @@ sitemap: false
       </div>
       <div class="defi-form-group" style="flex:1;min-width:140px" id="rule-threshold-group">
         <label for="rule-threshold" id="rule-threshold-label">Threshold</label>
-        <input class="defi-input" id="rule-threshold" placeholder="e.g. 1.5" required>
+        <p class="defi-field-error" id="rule-threshold-error" role="alert"></p>
+        <input class="defi-input" id="rule-threshold" placeholder="e.g. 1.5" aria-describedby="rule-threshold-error" required>
       </div>
       <div class="defi-form-group" style="flex:1.4;min-width:200px">
         <label id="rule-channels-label">Notify via</label>

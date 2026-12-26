@@ -317,6 +317,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     ok("code: a session that has ended is not a wrong code", await x.says("alert", "The channel was not confirmed because your session has ended. Sign in again first."), x.heard);
     w.answer = null;
     await x.reread();
+    ok("code: once the person is signed in again, the page no longer asks for it", await page.locator(".defi-code [role=alert]").innerText() === "", await page.locator(".defi-code [role=alert]").innerText());
     w.run("DELETE FROM alert_channels");
     await page.locator(".defi-code input").focus();
     await x.type("12345678");
@@ -325,14 +326,23 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await x.ctx.close();
   }
 
-  /* ---------- a channel that changes under an open question, and rules that are off ---------- */
+  /* ---------- one press is one try, and a channel that changes under an open question ---------- */
   {
-    const w = await world(), x = await open(w), { page } = x;
+    const w = await world(), x = await open(w), { page } = x, confirm = page.getByRole("button", { name: "Confirm " + MAIL, exact: true });
     w.rule("r1", "health_factor", { threshold: 1.3, direction: "below" }, ["email", "email"], { off: true });
     await page.reload();
-    const cell = () => page.locator('#rules-tbody td[data-label="Channels"]').innerText();
+    const cell = () => page.locator('#rules-tbody td[data-label="Channels"]').innerText(), left = async () => (/You have (\d) tr/.exec(await page.innerText(".defi-code [role=alert]")) || [])[1];
     await x.add("email", MAIL);
     const right = w.code();
+    await page.fill(".defi-code input", right === "12345678" ? "12345679" : "12345678");
+    await confirm.click();
+    await x.says("alert", /You have 4 tries left/);
+    await x.halfClick(confirm);
+    ok("press: a double click on Confirm uses up one try", await left() === "4", await left());
+    await page.locator(".defi-code input").focus();
+    await x.holdEnter();
+    ok("press: so does an Enter key that is held down, and it asks for no new code", await left() === "3" && w.sent.length === 1, [await left(), w.sent.length]);
+
     ok("a rule that is off does not say what it waits for, and names a kind of channel once", await cell() === "Email", await cell());
     const knob = page.locator("[data-rule-toggle]");
     await knob.press("Space");
@@ -346,22 +356,93 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     ok("confirmed while every rule for it is off: the page says to turn one on", await x.says("status", "Email channel confirmed. Turn a rule on to get alerts there."), x.heard);
     const question = async () => { await page.getByRole("button", { name: "Remove " + MAIL, exact: true }).click(); const text = (await page.getByRole("group", { name: `Remove ${MAIL}?`, exact: true }).innerText()).split("\n")[0]; await page.keyboard.press("Escape"); return text; };
     ok("removing: a rule that is off is not counted as one that loses its channel", await question() === "Remove this channel? Alerts will no longer be sent there.", await question());
-    ok("rules that are off: no page errors", x.errors.length === 0, x.errors);
+    ok("press: no page errors", x.errors.length === 0, x.errors);
+    await x.ctx.close();
+  }
+
+  /* ---------- adding a channel when something goes wrong on the way ---------- */
+  {
+    const w = await world(), x = await open(w, { width: 390, height: 844 }), { page } = x, rows = () => page.locator("#channels-tbody tr").count();
+    const post = (what) => { w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/channels" ? what : null); };
+    await page.click("#channel-new-btn");
+    await page.focus("#channel-kind");
+    ok("adding: the arrow of a select stays one arrow while it has the focus", await page.evaluate(() => getComputedStyle(document.activeElement).backgroundRepeat) === "no-repeat");
+    await page.focus("#channel-cancel");
+    await page.keyboard.press("Enter");
+    ok("adding: Cancel closes the form and gives the focus back", await x.at("button", "+ Add channel") && await page.isHidden("#channel-form"), x.now);
+    const NAN = "A Telegram chat ID is a whole number, such as 123456789. Nothing was added.";
+    await x.add("telegram", "@someone");
+    ok("adding: what is wrong with a destination stands at its field, and nothing covers either", await x.says("alert", NAN) && await x.at("textbox", /^telegram chat id$/i) && x.now.invalid === "true" && x.now.description === NAN && await x.clear() && await x.clear("#channel-destination-error") && await page.locator(".defi-toast.is-show").count() === 0 && w.sent.length === 0, [x.heard, x.now]);
+    await page.keyboard.type("1");
+    ok("adding: typing takes it away", (await x.focus()).invalid === "false" && (await x.focus()).description === "", await x.focus());
+    await page.click("#channel-cancel");
+
+    post("drop");
+    await x.add("email", MAIL);
+    ok("adding, no answer: the page does not claim to know, and the address stays typed", await x.says("alert", "No answer from DeFi Scoring, so we can't tell whether the channel was added. Check your connection and try again.") && await x.at("button", "Add") && await page.inputValue("#channel-destination") === MAIL && await rows() === 0, [x.heard, x.now]);
+    post("lose");
+    await page.keyboard.press("Enter");
+    ok("adding, only the answer got lost: the page finds the new channel and goes on with it", await x.says("status", "Email channel added. Enter the code we sent to confirm it.") && await x.at("textbox", "Code") && await page.isHidden("#channel-form") && await rows() === 1 && w.sent.length === 1, [x.heard, x.now, w.sent.length]);
+    await x.add("webhook", HOOK);
+    ok("adding a webhook, the answer got lost: the page says that the secret did", await x.says("alert", "Webhook channel added, but its signing secret did not arrive. If you need it, remove the channel and add it again.") && await x.at("textbox", "Code") && await rows() === 2, [x.heard, x.now]);
+    w.answer = null;
+    await x.add("email", "reader@EXAMPLE.test");
+    ok("adding what is there already: the page says so, and no second code goes out", await x.says("status", "That email address is already in the list. Enter the code we sent to confirm it.") && await x.at("textbox", "Code") && await rows() === 2 && w.sent.length === 2, [x.heard, x.now]);
+    await x.add("webhook", HOOK);
+    ok("adding a webhook that is there: and what to do without its secret", await x.says("status", "That webhook is already in the list. Enter the code we sent to confirm it. If you no longer have its signing secret, remove it and add it again.") && await rows() === 2 && w.sent.length === 2, x.heard);
+
+    w.answer = (u, method) => (method === "GET" && u.pathname === "/api/alerts/channels" ? [503, { success: false, error: "unavailable" }] : null);
+    await x.add("email", "second@example.test");
+    ok("added, but the list cannot be read: both sentences agree, and focus is on the way on", await x.says("status", "Email channel added.") && await page.innerText("#channels-error p") === "Your delivery channels could not be loaded just now. The new channel was added. Try again, then enter the code we sent to confirm it." && await x.at("button", "Try again"), [x.heard, x.now, await page.innerText("#channels-error")]);
+    w.answer = null;
+    await page.keyboard.press("Enter");
+    ok("added, and the list is back: it has a field for the code", await until(() => page.getByRole("form", { name: "Confirm second@example.test" }).count(), (n) => n === 1) === 1);
+    ok("adding: no page errors", x.errors.length === 0, x.errors);
     await x.ctx.close();
   }
 
   /* ---------- the rule form ---------- */
   {
-    const w = await world();
+    const w = await world(), TOKEN = "0x" + "22".repeat(20);
     w.channel("c1", "email", MAIL, 1);
     w.channel("c2", "email", "second@example.test", 1);
     w.channel("c3", "email", "third@example.test", 0);
     w.channel("c4", "telegram", CHAT, 0);
     w.channel("c5", "webhook", HOOK + "/" + "0123456789".repeat(14), 1);
-    const x = await open(w, { width: 390, height: 844 }), { page } = x;
+    const x = await open(w, { width: 390, height: 844 }), { page } = x, made = () => w.all("SELECT kind, params_json, channels_json FROM alert_rules ORDER BY created_at").map((r) => Object.values(r).join(" "));
     await page.click("#rule-new-btn");
     const boxes = await until(async () => (await x.tree()).filter((n) => n.role === "checkbox").map((n) => [n.name, n.checked, !!n.disabled].join(" | ")), (l) => l.length === 3);
     ok("rule form: one box for each kind of channel, with every address it stands for", boxes.join() === "Email: reader@example.test, second@example.test, third@example.test (not confirmed) | true | false,Telegram: 4242424242 (not confirmed) | false | true,Webhook: https://hooks.example.com/defiscoring/01\u20260123456789 | false | false", boxes);
+    await page.focus("#rule-cancel");
+    await page.keyboard.press("Enter");
+    ok("rule form: Cancel closes it and gives the focus back", await x.at("button", "+ Add rule") && await page.isHidden("#rule-form"), x.now);
+
+    const HF = "Enter a number above 0, such as 1.5.", PRICE = "Enter a price above 0 without a thousands separator, such as 1800 or 0.95.", POINTS = "Enter a whole number of points above 0, such as 30.";
+    const add = async (kind, typed) => {
+      if (await page.isHidden("#rule-form")) await page.click("#rule-new-btn");
+      await page.waitForSelector("#rule-channels input:enabled");
+      await page.selectOption("#rule-kind", kind);
+      if (kind === "price") await page.fill("#rule-token", TOKEN);
+      await page.fill("#rule-threshold", typed);
+      await page.press("#rule-threshold", "Enter");
+    };
+    for (const [kind, typed, want] of [["health_factor", "abc", HF], ["health_factor", "-1", HF], ["health_factor", "0", HF], ["score_change", "30.5", POINTS], ["price", "1,800", PRICE], ["price", "1.800,50", PRICE]]) {
+      await add(kind, typed);
+      ok(`rule form: "${typed}" for ${kind.replace("_", " ")} is not guessed at. The field says what to enter and keeps the focus`, await x.says("alert", want) && await x.at("textbox", /./) && x.now.invalid === "true" && x.now.description === want && await page.evaluate(() => document.activeElement.id) === "rule-threshold" && await page.inputValue("#rule-threshold") === typed && await x.clear() && await x.clear("#rule-threshold-error") && made().length === 0, [x.heard, x.now, made()]);
+    }
+    await page.selectOption("#rule-kind", "liquidation_risk");
+    ok("rule form: another trigger takes that sentence away", await page.innerText("#rule-threshold-error") === "");
+    for (const [kind, typed, params] of [["health_factor", "1,3", '{"threshold":1.3,"direction":"below"}'], ["liquidation_risk", "1.05", '{"threshold":1.05}'], ["score_change", "30", '{"delta":30,"direction":"down"}'], ["price", "0,95", `{"token":"${TOKEN}","chain":"ethereum","threshold":0.95,"direction":"below"}`]]) {
+      const before = made().length;
+      await add(kind, typed);
+      const now = await until(made, (l) => l.length > before);
+      ok(`rule form: "${typed}" for ${kind.replace("_", " ")} is stored as typed, and email once`, now.length === before + 1 && now.includes(`${kind} ${params} ["email"]`) && await x.at("button", "+ Add rule"), now);
+    }
+    w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? "lose" : null);
+    const before = made().length;
+    await add("health_factor", "1.2");
+    ok("rule form, only the answer got lost: the page finds the new rule, and there is one", await until(() => page.isHidden("#rule-form"), (v) => v) && await x.says("status", "Rule added and turned on.") && made().length === before + 1, [x.heard, made()]);
+    w.answer = null;
     ok("rule form: no page errors", x.errors.length === 0, x.errors);
     await x.ctx.close();
   }

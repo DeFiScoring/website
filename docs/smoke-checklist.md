@@ -122,9 +122,13 @@ regressed.
   that was sent to it. Someone who signs in by email can add that address
   without a code: it reads **Confirmed** at once. Google sign-in stores no
   address, so there a code is sent.
+- Adding a destination again does not add it twice. The page says that it is
+  already in the list, and no second code goes out.
 - The rule form has one box for each kind of channel, with every destination of
   that kind in it: a rule stores the kind and goes to all of them. On Pro a
   webhook from an earlier Plus plan is named there and cannot be chosen.
+- `abc` as a threshold, or `1,800` as a price, is refused at its field, and
+  nothing is stored.
 - Remove asks first, in the row, for a channel and for a rule.
 - After a paid plan has ended, the page says that the alerts are paused. The
   rules and channels are kept, and nothing is sent until there is a paid plan
