@@ -92,7 +92,7 @@ export function render(inv, chains) {
   L.push("");
   L.push(`- **Canonical:** ${inv.override_convention.canonical}.`);
   L.push(`- **Legacy:** ${inv.override_convention.legacy.map((e) => `\`${e}\``).join(", ")}. ${inv.override_convention.legacy_note}`);
-  L.push("- In every read above the override is never the first choice; only `ethCall` honours it, after the hosted tiers fail.");
+  L.push("- Only `ethCall` honours the override, after Alchemy and before the explorer, whose calls are limited per second. On a chain without Alchemy it is the first choice.");
   L.push("");
   L.push("## Chains");
   L.push("");
@@ -106,7 +106,7 @@ export function render(inv, chains) {
     + `vars ${inv.default_env.vars_from_wrangler.map((e) => `\`${e}\``).join(", ")} from \`wrangler.jsonc\`.`);
   L.push("");
   const env = defaultEnvNames(inv);
-  const cols = outbound.filter((o) => o.per_chain && ["ethCall", "getNativeBalance", "getErc20Balances", "getFirstTxTimestamp", "getLatestBlockNumber", "getTransactionCount", "priceTokensWithFallback", "getNftCollections"].includes(o.fn));
+  const cols = outbound.filter((o) => o.per_chain && ["ethCall", "getNativeBalance", "getErc20Balances", "getFirstTxTimestamps", "getLatestBlockNumber", "getTransactionCount", "priceTokensWithFallback", "getNftCollections"].includes(o.fn));
   L.push(`| Chain | Tier | ${cols.map((o) => `\`${o.fn}\``).join(" | ")} |`);
   L.push(`|---|---|${cols.map(() => "---").join("|")}|`);
   for (const c of chains) {

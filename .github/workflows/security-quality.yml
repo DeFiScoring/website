@@ -57,6 +57,9 @@ jobs:
       - name: Check whitespace in the PR diff
         if: ${{ !cancelled() }}
         run: git diff --check HEAD^1 HEAD
+      - name: Check that no large file is added
+        if: ${{ !cancelled() }}
+        run: node scripts/file-size-check.mjs --base HEAD^1
       - name: Check first-party JavaScript syntax
         if: ${{ !cancelled() }}
         # Every tracked script, CommonJS tests included; the vendored slider

@@ -7,3 +7,4 @@
 - `tests.yml` builds the site once, packs it as an artifact and tests those exact files in three browser jobs of about the same length. Before, two jobs built it separately, and the longer one took 17 minutes. No check was removed.
 - The evidence of the three jobs is joined into one record. It is refused when a job or a script is missing, or when a job tested another commit, lockfile, run or built site.
 - A deploy now runs and requires all 67 page checks. Before, its evidence named 40: it left out the second browser job, the Pro shell check and every suite not called `-ui` or `-a11y`.
+- CI refuses a new file over 300 KB (#1727), and the job summary lists Worker modules that nothing deployed imports (#1733).

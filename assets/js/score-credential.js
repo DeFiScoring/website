@@ -159,6 +159,7 @@
         ' data-factor-weight="' + esc(f.weight) + '"' +
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
+        ' data-factor-bound="'  + esc(f.bound || "") + '"' +
         ' role="button" tabindex="0" title="Click for breakdown">' +
         '<div class="defi-contrib__row">' +
           '<span class="defi-contrib__name">' +
