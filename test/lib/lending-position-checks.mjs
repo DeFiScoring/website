@@ -23,7 +23,7 @@ function flat({ supply, debt, lt = 8000, coll = {}, events = [] }) {
   const one = { liquidity_index: String(RAY), variable_borrow_index: String(RAY) };
   return {
     schema: AR.MANIFEST_SCHEMA, chain_id: 1, market: "fx-flat", pool: "fx-pool", addresses_provider: "fx-provider", abi: { id: "fx-abi", digest: "fx-abi-1" },
-    implementation: { id: "fx-impl", code_hash: "fx-code", valid_from_block: 0, valid_to_block: 1000 },
+    implementation: { id: "fx-impl", contract_version: "3.0", code_hash: "fx-code", valid_from_block: 0, valid_to_block: 1000 },
     cutoff: { block: 100, hash: hashAt(100) }, headers: Object.fromEntries([0, 50, 100].map((b) => [b, hashAt(b)])), ranges: [[1, 100]],
     reserves: { COL: reserve(6, lt), DBT: reserve(6, 7500) },
     oracle_rounds: { COL: { round_id: "c", price: "100000000", block: 90 }, DBT: { round_id: "d", price: "100000000", block: 90 } },
@@ -136,6 +136,11 @@ export function lendingPositionChecks({ check, root, raw, morpho }) {
     const lim = (limits) => run({ ...clone(raw), limits });
     check("#790 the age of the last index and price is always reported", good.freshness.reserves.USDC.index_lag_blocks === 200 && good.freshness.reserves.USDC.oracle_lag_blocks === 10 && good.freshness.limits.index_lag_blocks === null, good.freshness);
     check("#790 an index or price older than the manifest's own limit is refused", has(lim({ index_lag_blocks: 199 }), "stale_index") && has(lim({ oracle_lag_blocks: 4 }), "stale_price") && lim({ index_lag_blocks: 200, oracle_lag_blocks: 10 }).status === "complete");
+    for (const [name, block] of [["no block", undefined], ["a null block", null], ["a block that is not a number", "unknown"]]) for (const limits of [undefined, { oracle_lag_blocks: 100 }]) {
+      const p = clone(raw); p.limits = limits; p.oracle_rounds.USDC.block = block;
+      const x = run(p);
+      check(`#790 a price with ${name} is not a price at the cutoff${limits ? ", also under an age limit" : ""}`, x.status !== "complete" && has(x, "missing_reserve_price") && x.aggregates.reserves.USDC.withheld && x.aggregates.accounts["acct-1"].withheld && !x.reasons.some((r) => r.code === "missing_reserve_price" && r.at.reserve !== "USDC"), [x.status, x.reasons]);
+    }
     const g = clone(raw), x1 = g.governance.find((v) => v.type === "execution");
     g.governance.push({ ...x1, id: "gov-x2", lt_bps: 7000 });
     check("#790 two rule changes at one log position have no order, so the reserve is withheld", has(run(g), "ambiguous_rule_order") && run(g).aggregates.reserves.WETH.withheld, run(g).reasons);
@@ -150,7 +155,7 @@ export function lendingPositionChecks({ check, root, raw, morpho }) {
     check("#795 a refused borrow, withdrawal, repayment or negative amount changes nothing", throws(() => MO.act(m, { t, who: "new", kind: "borrow", assets: "200" }), /insufficient_liquidity/)
       && throws(() => MO.act(m, { t, who: "s", kind: "withdraw", assets: "500" }), /insufficient_liquidity/) && throws(() => MO.act(m, { t, who: "b", kind: "repay", assets: "5000" }), /repay_exceeds_debt/)
       && throws(() => MO.act(m, { t, who: "s", kind: "supply", assets: "-1" }), /negative_amount/) && snap() === before, [before, snap()]);
-    check("#795 a market with a protocol fee is withheld; the fee is not modelled", MO.openMarket({ ...morpho.markets[0], fee_wad: "100000000000000000" }).reason === "unsupported_market_fee" && !MO.openMarket({ ...morpho.markets[0], fee_wad: "0" }).withheld);
+    check("#795 a market with a protocol fee and no known recipient is withheld", MO.openMarket({ ...morpho.markets[0], fee_wad: "100000000000000000" }).reason === "unsupported_market_fee" && !MO.openMarket({ ...morpho.markets[0], fee_wad: "0" }).withheld);
   }
   {
     const mk = () => { const m = MO.openMarket(morpho.markets[0]); for (const a of morpho.actions.filter((v) => v.market === m.id)) MO.act(m, a); return m; };

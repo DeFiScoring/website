@@ -56,8 +56,8 @@ Each piece of evidence is an object sealed with `digest`: the SHA-256 of its can
 | `wrong_gate`, `wrong_subject` | It is for another gate or another subject |
 | `mock_evidence` | `source_kind` is `mock`, `synthetic`, `self-reported` or `estimated` |
 | `unknown_source_kind` | Any kind other than `measured-local` |
-| `stale_evidence`, `future_evidence` | It was measured more than 90 days before the assessment, or after it |
-| `evaluator_not_independent` | The evaluator is missing, is the operator, is one of the subject's listed operators, or is the subject itself |
+| `stale_evidence`, `future_evidence` | It was measured more than 90 days before the assessment, or after it. Its report and its evidence windows may not end after `measured_at` either |
+| `evaluator_not_independent` | The evaluator is missing, is the operator, is one of the subject's listed operators, or is the subject itself, under any of its names: with or without `specialist:` and the version. A name that is not plain ASCII never counts as somebody else |
 | `heldout_missing` | A held-out gate has no `heldout.dataset_digest` |
 | `heldout_contaminated` | `heldout.contaminated` is anything but `false`; unknown counts as contaminated |
 | `heldout_not_registered` | The dataset digest is not in the INT-062 registry passed in as `datasets` |

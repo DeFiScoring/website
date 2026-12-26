@@ -1,5 +1,6 @@
 // Independent oracles and property tests for the portfolio calculations
-// (#849, #850, #851): loan-health.js, flow-reconcile.js, model-compare.js.
+// (#849, #850, #851): loan-health.js, flow-reconcile.js, model-compare.js; and
+// the lending cohort study (#794), against scripts/oracle/cohort_study_oracle.py.
 //
 // The oracle works in exact fractions (a pair of BigInts) and shares no code
 // with the modules, which use 18-place fixed point. Cases come from a seeded
@@ -9,7 +10,10 @@
 import * as L from "../worker/lib/loan-health.js";
 import { reconcile, netPnl } from "../worker/lib/flow-reconcile.js";
 import * as C from "../worker/lib/model-compare.js";
+import * as CS from "../worker/lib/lending/cohort-study.js";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { dec, fixedHealth } from "../assets/js/pro/canon.js";
 import { healthFactor } from "../worker/lib/correction-cases.js";
 import { stressedHealthFactor } from "../worker/lib/ratings-v2.js";
@@ -291,6 +295,62 @@ property("shock: sales never exceed the asset's depth, and debt = sold + shortfa
 {
   const run = (o) => ({ metric: "conditional_tail", snapshot_hash: "s", membership_version: 1, cutoff: 1, price_basis: "p", ...o });
   check("comparison: a horizon neither run states is named, not treated as equal", C.incompatibilities(run(), run()).includes("horizon missing for conditional_tail") && C.incompatibilities(run({ horizon: "1d" }), run({ horizon: "1d" })).length === 0);
+}
+
+/* ---------- lending cohort study (#794) ---------- */
+// The reference is a separate Python program written from the contract. Times
+// fall on half days, so events, windows and the cutoff often coincide.
+{
+  const DAY = 86400, HALF = DAY / 2;
+  const cohort = (r) => {
+    const cutoff = 20 * DAY, half = (a, b) => int(r, a, b) * HALF, positions = [], history = [];
+    for (let i = int(r, 0, 8); i > 0; i--) {
+      const opened_at = half(2, 42);
+      const events = Array.from({ length: int(r, 0, 4) }, () => {
+        const e = { t: opened_at + half(0, 24), kind: pick(r, ["distress", "distress", "liquidation", "top_up", "repay_full", "migration", "disappeared"]) };
+        if (r() < 0.15) e.available_at = e.t + half(0, 20);
+        if (e.kind === "liquidation" && r() < 0.8) e.residual_debt = pick(r, ["0", "5", 0, 7, "", -1, null, "1e3", "00"]);
+        if (e.kind === "migration" && r() < 0.6) e.destination = "fixture:venue";
+        return e;
+      });
+      const p = { id: `p${int(r, 0, 9)}`, deployment: r() < 0.92 ? "d" : "other", source: r() < 0.92 ? "s" : "other", rights: r() < 0.92 ? "permitted" : pick(r, ["refused", null]), partition: pick(r, ["a", "b"]), opened_at, events };
+      if (r() < 0.9) p.observed_until = opened_at + half(0, 40);
+      if (r() < 0.1) p.available_at = opened_at + half(0, 30);
+      if (r() < 0.4) p.label_revisions = Array.from({ length: int(r, 1, 3) }, () => ({ rev: int(r, 1, 2), at: half(2, 48), label: pick(r, ["l", "m"]), reviewer: pick(r, ["r1", "r2"]) }));
+      positions.push(p);
+      if (r() < 0.1) positions.push(structuredClone(p));
+    }
+    if (r() < 0.5) history.push([0, 30 * DAY]);
+    else for (let i = int(r, 0, 4); i > 0; i--) { const a = half(0, 40); history.push([a, a + half(0, 20) - (r() < 0.5 ? 1 : 0)]); }
+    const failure_thresholds = { min_coverage: pick(r, [0.5, 0.75, 0.95]), max_censored_share: pick(r, [0.2, 0.25, 0.5]), min_population: int(r, 0, 5) };
+    return { prereg: { deployment: "d", target_days: 16, cutoff, allowed_data: ["s"], label_maturity_days: 5, failure_thresholds, registered_at: 0, feasibility: "synthetic", historical_feasibility: "synthetic" }, slice: { positions, history } };
+  };
+  const cases = Array.from({ length: 1500 }, (_, i) => cohort(rng(i + 1)));
+  const py = spawnSync("python3", ["-I", fileURLToPath(new URL("../scripts/oracle/cohort_study_oracle.py", import.meta.url))], { input: JSON.stringify(cases), encoding: "utf8", maxBuffer: 1 << 28 });
+  check("cohort study: python3 answered every case", py.status === 0, py.stderr || py.error?.message);
+  const refs = py.status === 0 ? JSON.parse(py.stdout) : [];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), by = (o) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1));
+  const PARTS = {
+    "who is counted, and why the others are not": (m, x) => [[m.manifest.population, m.manifest.exclusions.map((e) => [e.id, e.reason]).sort()], [x.population, x.left_out]],
+    "every outcome and its time": (m, x) => [m.rows.map((w) => [w.id, w.outcome, w.at ?? null]).sort(), by(x.rows).map(([id, w]) => [id, w.outcome, w.at ?? null])],
+    "debt left after a liquidation": (m, x) => [m.rows.map((w) => [w.id, w.residual_debt ?? null]).sort(), by(x.rows).map(([id, w]) => [id, w.residual == null ? null : String(w.residual)])],
+    "labels as known at the cutoff and as restated": (m, x) => [m.rows.map((w) => [w.id, w.label_historical, w.label_restated]).sort(), by(x.rows).map(([id, w]) => [id, w.historical, w.restated])],
+    "gaps in history and late events": (m, x) => [[m.manifest.gaps.map((g) => [g.from, g.to]), m.manifest.look_ahead_events_excluded], [x.gaps, x.look_ahead_events]],
+    "the first and last opening": (m, x) => [[m.manifest.timestamp_bounds.min_opened_at, m.manifest.timestamp_bounds.max_opened_at], x.opened],
+    "coverage": (m, x) => [Math.abs(m.manifest.coverage - x.coverage[0] / x.coverage[1]) <= 0.00005 + 1e-12, true],
+    "what blocks a claim": (m, x) => [m.verdict.blockers ?? [], x.blockers],
+    "the bounds on hidden losses": (m, x) => { const l = m.masked_loss; return [[l.loss_positions, l.residual_debt_positions, l.estimate], [{ lower: x.loss_positions[0], upper: x.loss_positions[1] }, { lower: x.residual_positions[0], upper: x.residual_positions[1] }, x.estimable ? "bounded_by_observation" : "not_estimable"]]; },
+  };
+  const ran = cases.map((c) => CS.runStudy(CS.preregister(c.prereg), c.slice));
+  for (const [name, part] of Object.entries(PARTS)) {
+    const at = refs.findIndex((x, i) => { const [got, want] = part(ran[i], x); return !same(got, want); });
+    check(`cohort study: ${name} (${cases.length} cases)`, refs.length === cases.length && at < 0, at < 0 ? refs.length : { seed: at + 1, module_then_reference: part(ran[at], refs[at]) });
+  }
+  // The cases reach every outcome, exclusion and blocker, so agreement is not agreement about nothing.
+  const met = (f) => new Set(refs.flatMap(f));
+  check("cohort study: the cases reach every outcome, exclusion and blocker", met((x) => Object.keys(x.counts)).size === CS.OUTCOMES.length && met((x) => x.left_out.map((e) => e[1])).size === 7 && met((x) => x.blockers).size === 4, [[...met((x) => x.left_out.map((e) => e[1]))], [...met((x) => x.blockers)]]);
+  const watched = (o) => CS.classify({ opened_at: 0, events: [{ kind: "distress", t: 1 }], ...o }, { cutoff: 100 * DAY, label_maturity_days: 5 });
+  check("cohort study: a position nobody says was watched long enough is censored", [{}, { observed_until: null }, { observed_until: NaN }].every((o) => watched(o).reason === "observation_end_unknown") && watched({ observed_until: 5 * DAY }).outcome === "economic_distress" && watched({ observed_until: 5 * DAY - 1 }).reason === "label_not_mature");
 }
 
 const failed = results.filter((x) => !x).length;
