@@ -184,6 +184,7 @@ const ERRORS = Object.freeze({
   quota_unknown: "No allowance is set for this yet, so it cannot start.",
   quota_exhausted: "The allowance for this period is used up.",
   plan_expired: "Your plan has ended, so new work cannot start.", plan_unknown: "Your plan could not be confirmed, so new work is paused.",
+  permission_unknown: "Your permission could not be checked, so this is paused. Try again later.",
   limit_reached: "You have reached the limit. Remove one first.",
   invalid_alias: "Enter a label of 1 to 80 characters.",
   member_not_found: "No account has this member ID. Ask the person to copy it from this page.",
