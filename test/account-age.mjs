@@ -5,6 +5,8 @@
  * whole scan, as the other sources. The pauses run on a clock of their own. The refusals are the texts of
  * the explorer's documentation. Synthetic dates; nothing reaches the network.
  */
+import fs from "node:fs";
+import vm from "node:vm";
 import { D1, KV } from "./d1.mjs";
 import { CHAINS } from "../worker/lib/chains.js";
 import { explorerRefusal, getFirstTxTimestamp, getFirstTxTimestamps, EXPLORER_RETRY } from "../worker/lib/providers.js";
@@ -464,6 +466,33 @@ for (const [name, says, want, failed] of [
   check("without one the score asks itself", own.pillars.account_age.ageDays === 400 && same(asked("explorer"), IDS), own.pillars.account_age);
   const keyless = await pillarAccountAge({ DEFI_CACHE: new KV() }, W);
   eq("without an explorer key: neutral, as before", keyless, { real: false, value: 50, rationale: "No Etherscan key — neutral score." });
+}
+
+/* ---------- what the score page says beside the sentence ---------- */
+{
+  const box = { console, URL, setTimeout, clearTimeout, CustomEvent: class {}, addEventListener() {}, dispatchEvent() {},
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    document: { addEventListener() {}, dispatchEvent: () => true, getElementById: () => null, querySelectorAll: () => [], readyState: "complete" } };
+  box.window = box;
+  vm.createContext(box);
+  for (const f of ["score-bands", "defi-onchain", "dashboard", "score-breakdown", "score-credential"]) vm.runInContext(fs.readFileSync(new URL(`../assets/js/${f}.js`, import.meta.url), "utf8"), box);
+  const page = async (explorer) => {
+    const { result } = await scan(world({ explorer }));
+    box.fetch = async () => J(result);
+    const f = (await box.DefiAPI.getScore(W)).factors.at(-1);
+    return { f, next: box.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null, f.bound), html: box.DefiCredential.contributionHtml([f]) };
+  };
+  const OLDER = "Nothing on your side — an older transaction on a chain that was not read would raise this. It also rises on its own with time.";
+  for (const [name, explorer, next] of [
+    ["every chain answered", { [ETH]: 400 }, "Nothing to do — this rises on its own with time and reaches the top 3 years after the first transaction."],
+    ["one chain gave no answer", { [ETH]: "busy", [OP]: 20 }, OLDER + " Scan again later."],
+    ["two chains left out by the plan: a later scan would not read them", { [ETH]: 120, [OP]: "plan", [BASE]: "plan" }, OLDER],
+    ["the top of the ladder: an older transaction would not raise it", { [ETH]: "busy", [POL]: 1095 }, "Nothing to do — this rises on its own with time and reaches the top 3 years after the first transaction."],
+    ["no date", { [ETH]: "busy", [OP]: "plan" }, "Nothing on your side — no first transaction was found, and not every chain was read. That is not an age of zero."],
+  ]) {
+    const p = await page(explorer);
+    check(`page, ${name}: the advice fits`, p.next === next && p.html.includes(`data-factor-bound="${p.f.bound || ""}"`), p);
+  }
 }
 
 /* ---------- the rule for failed inputs, on its own ---------- */

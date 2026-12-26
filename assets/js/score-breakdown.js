@@ -76,16 +76,18 @@
       improveAbsent: "Vote in a DAO proposal. Five votes takes this pillar from empty to strong.",
     },
     "Account age": {
-      what: "How long this wallet has been active on-chain. The oldest first transaction across every scored chain wins, so a wallet that started on an L2 keeps that age instead of being reset to the date it bridged to Ethereum.",
-      good: "First transaction ≥ 2 years ago with continuous monthly activity.",
-      bad:  "Brand-new wallet (< 30 days) or large gaps in activity.",
+      what: "How long this wallet has been active on-chain. The oldest first transaction found on the scored chains wins, so a wallet that started on an L2 keeps that age instead of being reset to the date it bridged to Ethereum. When one of those chains could not be read, the age is a lower bound and says \u201cat least\u201d.",
+      good: "First transaction 3 or more years ago.",
+      bad:  "First transaction less than 30 days ago, or none found.",
       inputs: [
         "Date of the earliest first transaction found on any scored chain",
         "Which chain that transaction was on",
         "How many chains answered the lookup",
       ],
-      improve: "Nothing to do \u2014 this rises on its own while the wallet stays active. It reads the oldest first transaction across every scored chain, so an L2 origin keeps its age.",
-      improveEstimated: "Nothing on your side \u2014 no first transaction was found and not every chain answered the lookup, so this is held at a neutral 50. A failed lookup is not an age of zero.",
+      improve: "Nothing to do \u2014 this rises on its own with time and reaches the top 3 years after the first transaction.",
+      // An age counted without all of its chains (`bound`, set in dashboard.js).
+      improveBound: "Nothing on your side \u2014 an older transaction on a chain that was not read would raise this. It also rises on its own with time.",
+      improveEstimated: "Nothing on your side \u2014 no first transaction was found, and not every chain was read. That is not an age of zero.",
       improveAbsent: "Make your first transaction. This pillar then grows on its own, and counts the oldest one found on any scored chain.",
     },
   };
@@ -121,8 +123,9 @@
    * Exported below so dashboard-score.js's credential and this modal read the
    * same sentence rather than authoring two.
    */
-  function improveFor(name, real, hasValue) {
+  function improveFor(name, real, hasValue, bound) {
     var tpl = templateFor(name);
+    if (bound && tpl.improveBound) return tpl.improveBound + (bound === "retry" ? " Scan again later." : "");
     if (hasValue === false) return tpl.improveAbsent || tpl.improve || "";
     if (real === false)     return tpl.improveEstimated || tpl.improve || "";
     return tpl.improve || "";
@@ -176,7 +179,7 @@
     var weight = factor.weight != null ? factor.weight + "%" : "—";
     var valueStr = factor.value == null ? "no data" : factor.value + " / 100";
     var detail = factor.detail ? '<p class="defi-breakdown-modal__detail">' + escapeHtml(factor.detail) + '</p>' : "";
-    var improve = improveFor(factor.name, factor.real, factor.value != null);
+    var improve = improveFor(factor.name, factor.real, factor.value != null, factor.bound);
 
     var inputsHtml = tpl.inputs.length
       ? '<ul class="defi-breakdown-modal__inputs">' +
@@ -248,6 +251,7 @@
       // that means estimated; an absent attribute reads as observed, which is
       // what every caller before this one implied.
       real:   row.dataset.factorReal !== "false",
+      bound:  row.dataset.factorBound || "",
       asOf:   row.dataset.factorAsOf || "",
       model:  row.dataset.factorModel || "",
     });
