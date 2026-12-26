@@ -397,7 +397,7 @@
       rows: (scan.rows || []).map((r) => {
         const priced = isNum(r.value_usd);
         return { asset: r.symbol, issuer: r.issuer || null, value_usd: priced ? r.value_usd : null,
-          chain: r.chain || null, contract: r.address || null, rawBalance: r.rawBalance || null,
+          chain: r.chain || null, contract: r.address || null, rawBalance: r.rawBalance || null, amount: isNum(r.amount) ? r.amount : null,
           status: priced ? r.status : "unpriced", reason: priced ? null : "no_price", as_of: r.as_of, source: r.source };
       }) };
   }
@@ -416,7 +416,9 @@
     if (n > 0 && n < 1) return "<$1";
     return n >= 1e6 ? fmtUsd(n) : "$" + Math.round(n).toLocaleString("en-US");
   }
-  function fmtAmount(n) { return n.toLocaleString("en-US", { maximumFractionDigits: n < 1 ? 6 : 2 }); }
+  function fmtAmount(n) {
+    return n > 0 && n < 1e-6 ? "<0.000001" : n.toLocaleString("en-US", { maximumFractionDigits: n < 1 ? 6 : 2 });
+  }
   function shorten(a) { return String(a).slice(0, 6) + "…" + String(a).slice(-4); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
   function gradeColor(score) { if (score == null) return "var(--defi-text-dim)"; return globalThis.DefiRwaGrades.colorOf(score, ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"]); }
@@ -643,7 +645,7 @@
       const ok = f.status === "observed" || f.status === "observed_zero";
       const pct = f.points != null ? Math.round((f.points / f.max) * 100) : 0;
       const val = f.points != null ? `${f.points}/${f.max}${ok ? "" : " (not counted)"}` : "no evidence";
-      const meta = f.as_of ? `as of ${esc(f.as_of)}${f.source ? " · " + esc(f.source) : ""}` : esc(REASON_TEXT[f.reason] || "");
+      const meta = f.as_of ? `as of <time datetime="${esc(f.as_of)}">${esc(String(f.as_of).slice(0, 10))}</time>${f.source ? " · " + esc(f.source === FEED_SOURCE ? "DeFiLlama" : f.source) : ""}` : esc(REASON_TEXT[f.reason] || "");
       return `
         <div style="margin-bottom:10px" data-factor="${esc(f.key)}" data-status="${esc(f.status)}">
           <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--defi-text-dim);margin-bottom:4px">

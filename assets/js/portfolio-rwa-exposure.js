@@ -330,7 +330,7 @@
             ${p.rated ? factsRow("Unassigned issuers", p.unassignedCount, p.unassignedCount ? "#f5b042" : null) +
               factsRow("Weighted risk score", p.weightedRisk == null ? "Withheld" : p.weightedRisk) +
               factsRow("Diversification bonus", p.diversificationBonus == null ? "Withheld" : (p.diversificationBonus >= 0 ? "+" : "") + p.diversificationBonus + " pts", p.diversificationBonus == null ? null : p.diversificationBonus >= 0 ? "#2bd4a4" : "#fc6464") : ""}
-            ${factsRow("Concentration by issuer (HHI)", hhiText, hhiColor)}`;
+            ${factsRow("Concentration by issuer (HHI)" + (p.unpricedCount ? ", priced tokens only" : ""), hhiText, hhiColor)}`;
 
     const headline = hasScore ? `
           <div style="font-size:64px;font-weight:800;line-height:1;color:${c};margin-top:18px" data-portfolio-score>${p.score}</div>
@@ -387,12 +387,12 @@ ${p.rated ? "" : `
         ${cardTitle("Holdings detail", mark)}
         ${holdingsHtml(p)}
         <div style="margin-top:12px;font-size:11px;color:var(--defi-text-dim);line-height:1.5">${p.rated ? `
-          Portfolio score = value-weighted average of curated per-issuer composite scores over holdings that are both priced
+          Portfolio score = value-weighted average of ${p.source === "demo" ? "sample issuer scores" : "curated per-issuer composite scores"} over holdings that are both priced
           and assigned to an issuer profile, plus diversification bonuses for distinct issuers (+15 each, cap +60) and asset
           classes (+12 each, cap +30), minus a Herfindahl–Hirschman concentration penalty when HHI > 5000. Unpriced holdings
           are listed and excluded from totals, weights and HHI; holdings whose issuer has no profile are unassigned and not
           rated. The score is withheld when fewer than ${Math.round(MIN_COUNT_COVERAGE * 100)}% of holdings can be used.` : `
-          Unpriced tokens are listed and left out of totals and shares. Concentration is the Herfindahl–Hirschman index over
+          Unpriced tokens are listed and left out of totals, shares and concentration. Concentration is the Herfindahl–Hirschman index over
           issuers: 10,000 means one issuer. It is withheld when fewer than ${Math.round(MIN_COUNT_COVERAGE * 100)}% of holdings are priced.`}
           Values are USD. Not investment advice. <a href="/methodology/" style="color:var(--defi-accent)">Methodology</a>
         </div>
@@ -500,19 +500,21 @@ ${p.rated ? "" : `
     const sample = portfolio.source === "demo";
     const T = window.DefiCharts.theme();
     window.DefiCharts.draw(canvas, { entry: "ranking", spec: {
-      period: "90-day estimates", source: "curated issuer profiles",
+      // The numbers of the sample were never measured, so it names no period and no research.
+      period: sample ? "none, invented for the sample" : "90-day estimates", source: sample ? "sample figures" : "curated issuer profiles",
       title: "Cross-asset correlation to BTC",
       summary: (sample ? "Sample data, not your wallet. " : "") +
-        enriched.length + " holding(s) with a curated issuer profile; " + portfolio.unassignedCount +
-        " unassigned holding(s) excluded. These are curated 90-day correlation estimates, not live measurements.",
+        enriched.length + (sample ? " holding(s) with sample issuer figures; " : " holding(s) with a curated issuer profile; ") + portfolio.unassignedCount +
+        " unassigned holding(s) excluded. " + (sample ? "The correlations are sample figures, not measurements."
+          : "These are curated 90-day correlation estimates, not live measurements."),
       unit: "Correlation coefficient (unitless)",
-      universe: "Curated issuer profiles · measurement date unavailable",
+      universe: sample ? "Sample figures, not measured · date unavailable" : "Curated issuer profiles · measurement date unavailable",
       columns: [
         { key: "asset", label: "Asset", rowHeader: true },
         { key: "correlation", label: "BTC correlation", numeric: true },
       ],
       rows: labels.map((asset, i) => ({ asset, correlation: values[i] })),
-      empty: "No holdings with a curated issuer profile.",
+      empty: sample ? "No holdings with sample issuer figures." : "No holdings with a curated issuer profile.",
     }, config: {
       type: "bar",
       data: {

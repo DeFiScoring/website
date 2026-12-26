@@ -365,6 +365,15 @@ const { lib } = await load({ feed: [] });
   check("all five dated factors + TVL: score published", s.status === "observed" && s.score === 711 && s.grade === "A-" &&
     s.coverage === 1, { status: s.status, score: s.score, grade: s.grade });
   check("each factor carries its date and source", s.factors.every((f) => f.as_of && f.source), s.factors);
+  {
+    const read = "2026-12-09T12:34:56.789Z";
+    const shown = lib.buildHtml({ page: { status: "wallet", wallet: "0x" + "1".repeat(40) }, scan: { status: "observed_zero", rows: [] }, feed: null, evidence: EVIDENCE, usable: 3, primary: { record: FULL, symbol: "FIXT" },
+      scored: lib.scoreAsset({ record: FULL, tvl: 3e9, tvl_as_of: read, now: NOW }) });
+    const row = (key) => (new RegExp(`data-factor="${key}"[\\s\\S]*?margin-top:3px">([\\s\\S]*?)</div>`).exec(shown) || [])[1];
+    check("the breakdown gives the day of each factor and names its source, without a time or a code",
+      row("tvl") === `as of <time datetime="${read}">2026-12-09</time> · DeFiLlama` && row("issuer") === `as of <time datetime="2026-10-01">2026-10-01</time> · fixture://doc/strong` &&
+      !/defillama:/.test(shown), [row("tvl"), row("issuer")]);
+  }
 }
 {
   const s = lib.scoreAsset({ record: NO_ORACLE, tvl: 3e9, now: NOW });
