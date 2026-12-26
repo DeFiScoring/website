@@ -35,8 +35,9 @@
     if (v.tombstoned) {
       return '<span data-successor>Retired ' + esc(day(it.lifecycle.date)) + (v.successor ? '. Successor: <a href="/research/asset/?id=' + esc(v.successor.id) + '">' + esc(v.successor.name) + "</a>" : "") + "</span>";
     }
-    if (!g) return g === undefined ? "The rating could not be loaded" : "No rating published";
-    if (g.model_withdrawn) return "Model version withdrawn, no rating in force";
+    if (it.rating_unavailable || g === undefined) return "The rating could not be loaded. Reload to try again.";
+    if (!g) return "No rating published";
+    if (g.withheld_reason === "model_withdrawn") return "Model version withdrawn, no rating in force";
     return (g.value != null ? '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline">/100 · ' + esc(BAND[g.band] || g.band) + "</span> " : "") +
       C.html({ subject_type: "asset", asset_id: it.asset_id, snapshot_id: g.snapshot_id, value: g.value, band: g.band, status: g.status, withheld_reason: g.withheld_reason,
         as_of: g.as_of, model_version: g.model_version, horizon: g.horizon, critical_condition: it.critical_condition }, { name: v.name });
@@ -105,6 +106,8 @@
     if (!state.lists.length) {
       h += S.block("empty", { title: "Asset watchlists", detail: "You have no asset watchlists yet. Create one, then use Watch on any asset." });
     } else {
+      var D = root.DefiWatchlistChanges, ch = D.changes(state.lists, state.last_visit_at);
+      if (ch && ch.total) h += '<p data-changes>' + esc(D.changesText(ch, state.last_visit_at)) + "</p>";
       h += state.lists.map(listSection).join("");
     }
     body.innerHTML = h + createForm(false);

@@ -26,16 +26,28 @@
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { handleAccountRiskV1, matchAccountRiskRoute, ACCOUNT_RISK_ROUTES } from "../worker/handlers/account-risk-v1.js";
 import { signSessionToken } from "../worker/lib/auth.js";
+import { registerFamily, registerVersion, transition } from "../worker/lib/model-registry.js";
+import { recordEvaluation, recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
+import { publishCohort, publishRevision, repointCurrent } from "../worker/lib/snapshot.js";
+import { PARAMS } from "./fixtures/snapshot-cohort-25.mjs";
+import { appendPrice, appendSupply } from "../worker/lib/observations.js";
+import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
+import { licenceForTest } from "./lib/test-licences.mjs";
+import { VISIT_GAP_MS } from "../worker/lib/asset-watchlist-store-d1.js";
 import { D1RuleRepo } from "../worker/lib/alert-rules-store-d1.js";
 import { MemoryRuleRepo, alertRulesService, availabilityFrom } from "../worker/lib/alert-rules-v1.js";
 import { applyEvent, resolveTicker } from "../worker/lib/registry-lifecycle.js";
 import { quietState } from "../worker/lib/alert-delivery.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
 import { savedViewChecks } from "./lib/saved-views-checks.mjs";
+
+licenceForTest("src:fixture");
 
 const results = [];
 function check(name, cond, detail) {
@@ -151,8 +163,8 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     const p3 = await call("PUT", `/api/v1/watchlists/assets/${listId}/items/ast_${"z".repeat(26)}`, { body: {} });
     check("an id the registry does not hold: 404 unknown_asset", p3.status === 404 && p3.body.error === "unknown_asset", p3);
     const g1 = await call("GET", "/api/v1/watchlists/assets");
-    check("GET: item listed with its lifecycle; quota counts it; previous visit recorded",
-      g1.body.lists[0].items.length === 1 && g1.body.lists[0].items[0].lifecycle.status === "active" && g1.body.quota.used === 1 && g1.body.quota.limit === 3 && g1.body.last_visit_at === NOW, g1.body);
+    check("GET: item listed with its lifecycle; quota counts it; the same moment is still the first visit",
+      g1.body.lists[0].items.length === 1 && g1.body.lists[0].items[0].lifecycle.status === "active" && g1.body.quota.used === 1 && g1.body.quota.limit === 3 && g1.body.last_visit_at === null, g1.body);
 
     // Import preview: a ticker the registry holds twice is ambiguous, never guessed.
     const amb = await resolveTicker(db, "ABC");
@@ -191,6 +203,157 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
   const c = await call("POST", "/api/v1/watchlists/assets", { body: { name: "L" } });
   const r = await call("PUT", `/api/v1/watchlists/assets/${c.body.list.list_id}/items/ast_${"a".repeat(26)}`, { body: {} });
   check("registry absent: adding an item is 503 registry_unavailable (not 'unknown', not 'added')", r.status === 503 && r.body.error === "registry_unavailable", r);
+}
+
+/* ---------- #226 / #719: what changed since you last looked ---------- */
+{
+  const DAY0 = Date.parse("2026-12-01T12:00:00Z"), iso = (t) => new Date(t).toISOString(), day = (d) => DAY0 + d * DAY;
+  const COH = "synthetic-watch", horizon = "P30D", direction = "higher_is_more_risk";
+  const A = FX["01-ticker-collision"].ids.A, B = FX["01-ticker-collision"].ids.B, OLD = FX["03-redenomination"].ids.A, NEW = FX["03-redenomination"].ids.S;
+  /** A database with a published model; publish(d, { id: severity | null }) publishes one snapshot. */
+  const world = async () => {
+    const db = await fresh();
+    await registerFamily(db, { family_id: "watch-test", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, iso(day(-1)));
+    const version = (v) => registerVersion(db, { family_id: "watch-test", version: v, class_label: "stablecoin", subject_types: ["asset"], params: { ...PARAMS, onboarding: { ...PARAMS.onboarding, effective_from: iso(day(v === "1.0.0" ? -2 : -1)) } }, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, iso(day(-1)));
+    const v = { a: await version("1.0.0"), b: await version("1.1.0") };
+    for (const x of [v.a, v.b]) await transition(db, x.version_id, "shadow", { actor_role: "model_owner", reason: "fixture", at: iso(day(-1)) });
+    // A rating that names no stored input is refused (#179), so each rated asset gets one synthetic input.
+    const input = async (subject_id, at) => {
+      const S = { subject_type: "asset", subject_id }, M = { ...S, metric_key: "price_usd" };
+      await recordObservation(db, { ...M, unit: "USD", source_id: "feed_a", source_class: "market_feed", evidence: syntheticEvidence("market_feed", `synthetic/${subject_id}`), value_text: "1", status: "observed", observed_at: at, ingested_at: at });
+      const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD", window_start: at, window_end: at, computed_at: at, required_sources: ["feed_a"] }, await observationsAsOf(db, M, at));
+      return recordFeature(db, feature, input_observation_ids);
+    };
+    const publish = async (d, values, { model = "a", cohort_id = COH, revision_of } = {}) => {
+      const as_of = iso(day(d) - (revision_of ? 3_600_000 : 0)), items = [];
+      for (const [subject_id, n] of Object.entries(values)) {
+        const S = { subject_type: "asset", subject_id, version_id: v[model].version_id };
+        const dimensions = [{ key: "peg", state: "assessed", severity: n ?? 0, band: "moderate", direction, horizon }];
+        const overall = { severity: n, band: n < 40 ? "moderate" : "elevated", direction, horizon };
+        const e = n == null ? null : await recordEvaluation(db, { ...S, params_hash: v[model].params_hash, as_of, evaluated_at: as_of, feature_ids: [await input(subject_id, as_of)], status: "complete", coverage: { value: 1 }, resolved_weights: { method: "worst_of" }, dimensions, overall });
+        items.push({ ...S, evaluation_id: e?.evaluation_id ?? null, class_label: "stablecoin", decision_inputs: { subject: { class: "stablecoin" }, coverage: n == null ? 0 : 1 },
+          decision: n == null ? { state: "withheld", reasons: ["input_stale"], overall: null, dimensions: [], label: "withheld" } : { state: "rated", reasons: [], overall, dimensions, label: overall.band } });
+      }
+      const job = { as_of, published_at: iso(day(d)), subjects: items.map((i) => ({ subject_type: "asset", subject_id: i.subject_id })), items };
+      const r = revision_of ? await publishRevision(db, { ...job, revision_of, revision_reason: "Synthetic correction.", revision: { revision_kind: "data_correction", actor_role: "data_steward" } }) : await publishCohort(db, { ...job, cohort_id });
+      if (r.state !== "published") throw new Error(JSON.stringify(r));
+      return r.snapshot_id;
+    };
+    let now = day(0);
+    const call = makeCall(db, { now: () => now });
+    const { body } = await call("POST", "/api/v1/watchlists/assets", { body: { name: "Mine" } });
+    const list = body.list.list_id;
+    return { db, publish, call, list, at: (t) => { now = t; },
+      add: (t, id) => { now = t; return call("PUT", `/api/v1/watchlists/assets/${list}/items/${id}`, { body: {} }); },
+      look: async (t, q = "") => { now = t; const r = await call("GET", "/api/v1/watchlists/assets" + q); return { ...r.body, item: (id) => r.body.lists[0].items.find((i) => i.asset_id === id) }; } };
+  };
+  const H = 3_600_000;
+  {
+    const w = await world();
+    await w.publish(0, { [A]: 30, [B]: 35 });
+    await w.add(day(0) + H, A); await w.add(day(0) + H, B);
+    const first = await w.look(day(0) + 2 * H);
+    check("ratings: the first visit shows the published rating and compares with no earlier visit",
+      first.item(A).rating.value === 30 && first.item(A).rating_at_added.value === 30 && !("rating_at_last_visit" in first.item(A)) && first.last_visit_at === null, first.item(A));
+    check("…with the asset's name and ticker from the registry", first.item(A).symbol && first.item(A).name && first.item(A).symbol !== A, first.item(A));
+    check("…and without a published ranking it is unranked, with the reason, and has no cap", first.item(A).rank_status === "unranked" && first.item(A).rank_reason === "not-in-a-published-snapshot" && first.item(A).cap_status === "unavailable", first.item(A));
+    await w.publish(1, { [A]: 45, [B]: 35 });
+    const second = await w.look(day(1) + H);
+    check("next visit: the figure shown then and the one published now", second.item(A).rating_at_last_visit.value === 30 && second.item(A).rating.value === 45 && second.last_visit_at === day(0) + 2 * H, second.item(A));
+    // The page's own code on this route's own answer: a stub cannot hide a missing field.
+    const sb = { window: {} };
+    for (const f of ["watchlist-changes.js", "asset-watchlist.js"]) vm.runInNewContext(fs.readFileSync(path.join(ROOT, "assets/js", f), "utf8"), sb);
+    const PW = sb.window.DefiWatchlist, WC = sb.window.DefiWatchlistChanges, seen = PW.itemView(second.item(A));
+    check("the page reads the route's answer: both changes, and the summary", seen.sinceVisit.startsWith("30 → 45 (+15) since last visit 2026-12-01") && seen.sinceAdded.startsWith("30 → 45 (+15)")
+      && /: 1 with a higher risk severity, 1 unchanged\.$/.test(WC.changesText(WC.changes(second.lists, second.last_visit_at), second.last_visit_at)), seen);
+    const reload = await w.look(day(1) + H + 60_000);
+    check("a reload a minute later keeps the comparison", reload.item(A).rating_at_last_visit.value === 30 && reload.last_visit_at === second.last_visit_at, reload.item(A));
+    await w.look(day(2), "?visit=0");
+    const later = await w.look(day(2) + 60_000);
+    check("the Watch control on another page is not a visit", later.last_visit_at === day(1) + H + 60_000 && later.item(A).rating_at_last_visit.value === 45, later);
+    const edge = await w.look(day(2) + 60_000 + VISIT_GAP_MS);
+    check("a pause of exactly the visit gap starts a new visit", edge.last_visit_at === day(2) + 60_000, edge.last_visit_at);
+    check("another user's visits and items are separate", (await w.call("GET", "/api/v1/watchlists/assets", { sid: "ses_b" })).body.lists.length === 0);
+  }
+  {
+    const w = await world();
+    const s0 = await w.publish(0, { [A]: 30, [B]: 35 });
+    await w.add(day(0) + H, A); await w.look(day(0) + 2 * H);
+    await w.publish(0.5, { [A]: 41, [B]: 35 }, { revision_of: s0 });
+    const c = (await w.look(day(1))).item(A);
+    check("corrected since: the figure the user saw is kept, and marked corrected", c.rating_at_last_visit.value === 30 && c.rating_at_last_visit.corrected === true && c.rating.value === 41 && !c.rating.corrected, c);
+    await repointCurrent(w.db, COH, s0, { reason: "fixture", actor_role: "model_owner", at: iso(day(2)) });
+    const back = (await w.look(day(2) + H)).item(A);
+    check("a rollback is followed: the current pointer decides, not the newest snapshot", back.rating.value === 30 && back.rating_at_last_visit.value === 41, back);
+  }
+  {
+    const w = await world();
+    await w.publish(0, { [A]: 30, [B]: null });
+    await w.add(day(0) + H, A); await w.add(day(0) + H, B); await w.look(day(0) + 2 * H);
+    await w.publish(1, { [A]: null, [B]: null }); await w.publish(2, { [A]: null, [B]: null }, { model: "b" });
+    const r = await w.look(day(3));
+    check("rated before and withheld now: no value, the reason, and lost since the first publication without one",
+      r.item(A).rating.value === null && r.item(A).rating.withheld_reason === "input_stale" && r.item(A).coverage_state === "lost" && r.item(A).coverage_since === iso(day(1)), r.item(A));
+    check("never rated: not reported as lost", r.item(B).coverage_state === "ok" && r.item(B).rating.value === null, r.item(B));
+    await w.publish(4, { [A]: 50, [B]: 35 }, { model: "b" });
+    const again = (await w.look(day(4) + H)).item(A);
+    check("rated again under another model: both model versions are given", again.coverage_state === "ok" && again.rating.value === 50 && again.rating_at_added.model_version !== again.rating.model_version, again);
+  }
+  {
+    const w = await world();
+    await w.add(day(0) - H, A);
+    const none = (await w.look(day(0) - H + 1)).item(A);
+    check("nothing published: rating null, not zero", none.rating === null && none.rating_at_added === null && none.coverage_state === "ok", none);
+    await w.publish(0, { [A]: 30, [B]: 35 }); await w.publish(1, { [A]: 52 }, { cohort_id: "synthetic-other" });
+    const two = (await w.look(day(1) + H)).item(A);
+    check("an asset in two cohorts shows the newest publication that holds it", two.rating.value === 52 && two.rating_at_added === null, two);
+    w.db.db.exec("DROP TRIGGER IF EXISTS risk_snapshot_items_no_update");
+    for (const t of w.db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'risk_snapshot_items'").all()) w.db.db.exec(`DROP TRIGGER ${t.name}`);
+    w.db.db.exec("UPDATE risk_snapshot_items SET item_json = replace(item_json, '52', '12')");
+    const bad = (await w.look(day(1) + 2 * H)).item(A);
+    check("a stored item that fails its hash is not shown, and not called unrated", bad.rating_unavailable === "integrity_error" && !("rating" in bad), bad);
+    for (const t of w.db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name LIKE 'risk_snapshot%'").all()) w.db.db.exec(`DROP TRIGGER ${t.name}`);
+    w.db.db.exec("ALTER TABLE risk_snapshot_pointer_events RENAME TO gone");
+    const down = await w.look(day(1) + 3 * H);
+    check("ratings unreadable: the lists still load, and each item says so", down.ok === true && down.item(A).rating_unavailable === "store_unavailable" && !("rating" in down.item(A)), down);
+  }
+  {
+    const w = await world();
+    await w.publish(0, { [A]: 30, [OLD]: 20 });
+    await w.add(day(0) + H, A);
+    w.db.db.prepare("INSERT INTO asset_watchlist_items (list_id, asset_id, added_at) VALUES (?, ?, ?)").run(w.list, OLD, day(0) + H);
+    const nameRow = w.db.db.prepare(`INSERT INTO registry_names (subject_id, name_kind, value, state, valid_from, valid_to, closed_at, source_ref, observed_at, recorded_at, recorded_by, evidence_locator)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'steward', 1700000000000, 1700000060000, 'steward:fixture', 'fixture:name')`);
+    nameRow.run(OLD, "display_name", "Synthetic Old", "closed", 1700000000000, 1700172800000, 1700172860000);
+    nameRow.run(OLD, "ticker", "SOLD", "closed", 1700000000000, 1700172800000, 1700172860000);
+    nameRow.run(NEW, "display_name", "Synthetic New", "current", 1700172800000, null, null);
+    const t = (await w.look(day(0) + 2 * H)).item(OLD);
+    check("a retired asset keeps its last name, and names its successor and the date", t.name === "Synthetic Old" && t.symbol === "SOLD" && t.lifecycle.status === "tombstoned" && t.lifecycle.successor_id === NEW && t.lifecycle.successor_name === "Synthetic New" && t.lifecycle.date === "2023-11-16T22:13:20.000Z", t);
+    // Rank and cap: from the published ranking that holds the asset.
+    const subject = { subject_type: "asset", subject_id: A }, t0 = day(0);
+    const ev = (k) => ({ source_id: "src:fixture", evidence_locator: `fixture:rank#${k}`, observed_at: t0, ingested_at: t0 + 1000, status: "observed" });
+    const price = await appendPrice(w.db, { subject, ...ev("p"), quote_currency: "USD", price: "2", source_kind: "aggregator" });
+    const supply = await appendSupply(w.db, { subject, ...ev("s"), definition: "circulating", amount_base: "1000", decimals: 0, units: "token", attribution: "third_party_computed", methodology_ref: "fixture" });
+    const built = await buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(t0), max_observation_age_s: 86400, policies: { inclusion: "1.0.0", source: "1.0.0", netting: "1.0.0" }, crawl: { complete: true },
+      members: [{ ...subject, decision: "eligible", price: { amount: "2", currency: "USD", observed_at: iso(t0) }, supply: { base: "1000", decimals: 0, observed_at: iso(t0) },
+        inputs: { price_obs_id: price.obs_id, supply_obs_id: supply.obs_id, source_verdict: "agreed" } }] });
+    await persistSnapshot(w.db, built, { now: iso(t0 + H) });
+    const placed = await w.look(day(0) + 2 * H);
+    check("rank and cap are those of the published ranking, dated; an asset it does not hold is unranked",
+      placed.item(A).rank === 1 && placed.item(A).rank_status === "ranked" && Number(placed.item(A).cap_usd) === 2000 && placed.item(A).cap_status === "observed" && Date.parse(placed.item(A).cap_as_of) === t0 &&
+      placed.item(OLD).rank === null && placed.item(OLD).rank_reason === "not-in-a-published-snapshot", [placed.item(A), placed.item(OLD)]);
+    const read = w.db.prepare;
+    w.db.prepare = (sql) => { if (/rank_snapshots/.test(sql)) throw new Error("synthetic outage"); return read.call(w.db, sql); };
+    const noRank = (await w.look(day(0) + 2 * H)).item(A);
+    w.db.prepare = read;
+    check("rankings unreadable: rank and cap are left out, never 'unranked', and the rating stays", !["rank", "rank_status", "cap_usd", "cap_status"].some((k) => k in noRank) && noRank.rating.value === 30, noRank);
+    let n = 0; const prepare = w.db.prepare.bind(w.db);
+    w.db.prepare = (sql) => { if (/risk_snapshot|model_versions/.test(sql)) n++; return prepare(sql); };
+    await w.look(day(0) + 3 * H); const few = n; n = 0;
+    for (let i = 1; i < 12; i++) await w.publish(i, { [A]: 30 + i, [OLD]: 20 });
+    n = 0; await w.look(day(12));
+    check("the reads do not grow with the number of publications", n <= few && few <= 8, { few, n });
+  }
 }
 
 /* ---------- #227 subject alert rules ---------- */

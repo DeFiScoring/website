@@ -789,6 +789,21 @@ GET /api/defi?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&
 }
 ```
 
+#### Concentration index
+
+The look-through concentration read returns an `index` beside its rows. It is
+the Herfindahl-Hirschman index (`name: "HHI"`): the sum of the squares of
+`share_of_valued` over the identified rows, rounded to 12 decimal places.
+
+- A share is a row's value divided by the total value of the priced holdings,
+  so the index runs from near 0 (many small rows) to 1 (one identified row
+  holds everything).
+- `opaque` and `unknown` rows are left out of the sum. Their combined share is
+  in `excluded_share`: read the two together, because a low index with a high
+  excluded share does not show a spread portfolio.
+- `index` is `null` for the bridge view and when nothing is valued. It is never
+  filled with 0.
+
 ## 4. Error Codes
 
 | Code | Meaning |
@@ -975,9 +990,9 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/assets` | Directory list. Filters: `class`, `chain`, `issuer`, `decision`, `q`. |
 | `GET /api/v1/assets/{id}` | One asset: deployments, issuer, control facets, relationships, inclusion decision and corrections marker. A retired id answers `200` with `status: tombstoned` and its successor. |
 | `GET /api/v1/resolve` | `?ticker=`, `?name=`, `?chain=&address=`, `?address=` alone or `?provider=&provider_id=`. The `resolution` is `resolved`, `ambiguous` (with every candidate listed), `tombstoned` or `not-found`. A ticker, name or bare address never resolves to one guess when several subjects match. |
-| `GET /api/v1/excluded` | The excluded queue, with reason codes. |
+| `GET /api/v1/excluded` | The excluded queue, with reason codes. `as_of` and `known_at` read it as it was. |
 | `GET /api/v1/entities/{id}` | An issuer or custodian, and its linked assets. |
-| `GET /api/v1/registry/changes` | Public feed of lifecycle events and corrections. |
+| `GET /api/v1/registry/changes` | Public feed of lifecycle events and corrections. `as_of` keeps the changes in effect by then. |
 | `GET /api/v1/corrections`, `GET /api/v1/assets/{id}/corrections` | Public corrections log. Reporter contact details are never published. |
 | `POST /api/v1/corrections` | Submit a correction request. Rate-limited, and no account is needed. |
 | `GET /api/v1/rankings/{cohort}` | Ranking rows from a published snapshot. `snapshot=` pins one snapshot. `class=`, `backing=` (stablecoins) and `chain=` select rows; ranks stay those of the whole cohort. |
@@ -1237,7 +1252,9 @@ GET /api/v1/excluded
       "policy_version": "1.0.0",
       "decided_at": "2026-11-01T00:00:00.000Z",
       "class": "protocol_token",
-      "chains": ["eip155:990001"]
+      "chains": ["eip155:990001"],
+      "under_review": false,
+      "provenance": [{ "field": "decision", "source_ref": "inclusion-policy/1.0.0", "recorded_at": "2026-11-01T00:00:00.000Z" }]
     }
   ],
   "meta": {
@@ -1247,7 +1264,8 @@ GET /api/v1/excluded
       "unranked": 0,
       "excluded": 1,
       "pending": 5,
-      "catalogued": 12
+      "catalogued": 12,
+      "inclusion_policy_url": "/methodology/inclusion-policy/"
     }
   },
   "status": "populated"
@@ -1564,6 +1582,7 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "source_verdict": "agreed",
     "divergent_definitions": { "alternatives": 1, "spread_bps": null },
     "representations_netted": [],
+    "represents": null,
     "netting_status": null,
     "netting_reason": null,
     "fully_diluted_valuation": null,
@@ -1577,6 +1596,11 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
   "status": "populated"
 }
 ```
+
+`representations_netted` lists each bridged part that is not counted, with its
+reason and the deployment that backs it. `represents` is set on a wrapped token
+or a receipt: `kind`, and in `of` the asset it is counted through. Both are
+given for ranked, withheld and excluded rows.
 
 A withheld row has no cap and no rank, and says why:
 

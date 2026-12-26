@@ -59,4 +59,8 @@ A subject not yet evaluated carries `not-evaluated`. A steward override carries 
 
 A new version is published with a later effective date. Decisions are re-evaluated from that date and recorded as new rows; earlier decisions stay readable, and published rank snapshots are never rewritten.
 
+### Changelog
+
+- **1.0.0** (2026-12-01): first published version.
+
 </div>

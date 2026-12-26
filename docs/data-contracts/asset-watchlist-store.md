@@ -75,17 +75,40 @@ does not depend on foreign-key enforcement.
 | `removeItem(user, list, asset)` | `DELETE …/{list_id}/items/{asset_id}` | 404 |
 | `importItems(user, {...})` | `POST /api/v1/watchlists/assets/import` | 400, 402, 404 |
 | `quota(user, limit)` | the `asset_watchlist.size` row of `GET /api/quota` | — |
-| `recordVisit(user)` | `last_visit_at` in the GET answer | — |
+| `recordVisit(user)`, `lastVisit(user)` | `last_visit_at` in the GET answer | — |
 | `exportForUser(user)` / `deleteForUser(user)` | account export and deletion (#255) | — |
 
 The handler adds what the store does not hold: the session check
 (`requireSession`: signed-out, revoked and expired sessions are refused before
-the store is called), the item read model (the same rating object as the index
-row, rank, cap), and the quota value from the tier. The store itself gives each
-item its registry `name` and `symbol`, null when none is recorded. In the item
-read model a field that could not be read is left out, and the page says it was
-not loaded; `rating: null` means that no rating is published. Coverage and the
-ratings at the time of adding and of the last visit are not served yet.
+the store is called), the ratings, rank and cap (next section), and the quota value from the
+tier.
+
+## What the GET answer adds to each item
+
+`worker/lib/asset-watchlist-read.js` adds the published ratings (#226, #719):
+
+| Field | Value |
+|---|---|
+| `rating` | the rating published now: `{ status, value, band, withheld_reason, horizon, as_of, snapshot_id, model_version }`, or null |
+| `rating_at_added` | the rating that was current when the asset was added, or null |
+| `rating_at_last_visit` | the rating that was current at `last_visit_at`; absent on the first visit |
+| `coverage_state`, `coverage_since` | `lost` when the asset was rated before and is not now, and the publication that ended it |
+| `critical_condition` | as on the published item |
+| `rating_unavailable` | `store_unavailable` or `integrity_error`: the ratings could not be read, and no rating field is sent |
+| `name`, `symbol`, `lifecycle` | from the registry; a retired asset keeps its last name, with its successor and the date |
+
+- **What was current** is read from the pointer log, so a rollback is followed
+  and a correction does not rewrite what the user saw. The earlier figure then
+  carries `corrected: true`.
+- **An asset in several cohorts** shows the newest publication that holds it.
+- **A visit** ends after 30 minutes without a request (`VISIT_GAP_MS`,
+  provisional), so a reload does not erase the comparison. `?visit=0` reads
+  the lists without a visit; the Watch control on other pages uses it.
+- **Rank and market cap** come from the published ranking that holds the asset:
+  `rank`, `rank_status`, `rank_reason`, `cap_usd`, `cap_status`, `cap_as_of`.
+  An asset in none is `unranked` with `not-in-a-published-snapshot`. If the
+  rankings could not be read these fields are left out, and the page says "Rank
+  not loaded".
 
 ## Legacy wallet-keyed list: retirement plan
 

@@ -7,6 +7,9 @@ dashboard_title: Risk Profiler
 dashboard_subtitle: Compare how your wallet is split with a target risk profile.
 sitemap: false
 ---
+{% if site.research_assistant %}
+<p class="defi-card" style="margin-bottom:18px">The <a href="{{ '/dashboard/research-assistant/' | relative_url }}">research assistant</a> answers questions about a price fall with cited figures, and without AI.</p>
+{% endif %}
 
 <div id="defi-risk-empty" class="defi-empty defi-gate">
   <p id="risk-gate-text" role="status">Checking your sign-in…</p>

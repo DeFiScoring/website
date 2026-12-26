@@ -29,14 +29,23 @@ import { registryAvailable } from "./registry.js";
 
 const ASSET_RE = /^ast_[0-9a-z]{26}$/;
 
+/** Name and ticker as the registry records them; null where it records none. */
+async function named(db, id, opts) {
+  const symbol = await nameAt(db, id, "ticker", opts);
+  return { asset_id: id, name: (await nameAt(db, id, "display_name", opts)) ?? symbol, symbol };
+}
+
 async function assetRecord(db, id, opts) {
   const r = await resolveAsset(db, id, opts);
   if (r.status === "tombstoned") {
     const successor = r.tombstone?.successor ?? r.tombstone?.successors?.[0] ?? null;
-    return { asset_id: id, name: await nameAt(db, id, "display_name", opts), symbol: await nameAt(db, id, "ticker", opts), lifecycle: { status: "tombstoned", successor_id: successor } };
+    const at = r.tombstone?.effective_at ?? null;
+    // Its names ended when it was retired: show the last ones it had.
+    return { ...(await named(db, id, at == null ? opts : { ...opts, asOf: at - 1 })),
+      lifecycle: { status: "tombstoned", successor_id: successor, successor_name: successor ? (await named(db, successor, opts)).name : null, date: at == null ? null : new Date(at).toISOString() } };
   }
   if (r.status === "resolved" || r.status === "resolved-historical") {
-    return { asset_id: id, name: await nameAt(db, id, "display_name", opts), symbol: await nameAt(db, id, "ticker", opts), lifecycle: { status: r.lifecycle === "active" ? "active" : r.lifecycle || "active" } };
+    return { ...(await named(db, id, opts)), lifecycle: { status: r.lifecycle === "active" ? "active" : r.lifecycle || "active" } };
   }
   return null;
 }

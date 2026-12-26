@@ -112,4 +112,8 @@ Coverage is of the catalogue, or of the reference that is named. It is never a s
 
 A published snapshot keeps the version of each rule it was built with. A correction is published as a new revision; the earlier one stays readable.
 
+## Changelog
+
+- **1.0.0** (2026-12-01): first version of the source rules. It sets the order of sources and the definitions of supply. The limits on how far sources may differ are still to be set.
+
 </div>

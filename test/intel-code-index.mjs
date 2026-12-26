@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { extract, mask, referenceExtractor } from "../tools/intel/code/extract.mjs";
 import { blobId, memorySnapshot, gitSnapshot, gitChangedPaths, makeScope } from "../tools/intel/code/snapshot.mjs";
-import { build, update, digest, findSymbol, chunks, dependents, dependencies, candidates, validateIndex, SCHEMA } from "../tools/intel/code/index.mjs";
+import { build, update, canonical, digest, findSymbol, chunks, dependents, dependencies, candidates, validateIndex, SCHEMA } from "../tools/intel/code/index.mjs";
 import { openStore } from "../tools/intel/code/store.mjs";
 import { main as cli } from "../tools/intel/code/cli.mjs";
 
@@ -70,6 +70,7 @@ const throws = (f, msg) => { try { f(); return false; } catch (e) { return msg ?
   const sc = makeScope({ include: ["src/"] });
   check("scope: include prefix", sc.accepts("src/a.js") && !sc.accepts("other/a.js") && !sc.accepts("srcx/a.js"));
   check("scope: held-out evaluation directories are never indexed", !sc.accepts("src/heldout/q.js") && !sc.accepts("src/x/held-out/a.md") && !sc.accepts("src/eval-answers/a.json"));
+  { const all = makeScope(); check("scope: replay data and answer-key files are never indexed, ordinary files with similar names are", ["tools/intel/replay/data/cases.json", "validation/explanation/answer-key.json", "x/Answer-Keys.v2.jsonl"].every((p) => !all.accepts(p)) && ["tools/intel/replay/evaluate.mjs", "test/answer-key-format.mjs", "docs/answers.md"].every((p) => all.accepts(p))); }
   check("scope: traversal, absolute, empty segments and node_modules refused", ["src/../x.js", "/src/a.js", "src//a.js", "src/./a.js", "src/node_modules/p/i.js", "src/a\u0000.js"].every((p) => !sc.accepts(p)));
   const ms = memorySnapshot("syn-1", { "src/a.js": "x", "src/bin.dat": "a\u0000b", "src/heldout/ans.md": "secret answer", "lib/z.js": "y" }, sc);
   check("memorySnapshot: binary, held-out and out-of-scope files dropped", eq(ms.paths(), ["src/a.js"]));
@@ -91,6 +92,7 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   const i0 = build(snap("syn-0", BASE));
   check("build: valid index document", validateIndex(i0).length === 0 && i0.schema === SCHEMA, validateIndex(i0));
   check("build: edges resolved by path set, unresolved targets stay null", eq(i0.edges, [["src/a.js", "src/b.js"], ["src/b.js", "src/c.js"], ["src/d.js", "src/a.js"]]) && i0.files["src/a.js"].imports[1].resolved === null, i0.edges);
+  check("candidates: \"..\" and \".\" name the index file of a directory, also at the root", candidates("a/x.js", "..").includes("index.js") && candidates("a/b/x.js", "..").includes("a/index.js") && candidates("a/x.js", ".").includes("a/index.js") && eq(candidates("x.js", ".."), []));
   check("candidates: package specifiers never resolve; traversal above root refused", eq(candidates("src/a.js", "lodash"), []) && eq(candidates("a.js", "../x"), []));
   check("dependencies: transitive forward closure", eq(dependencies(i0, "src/d.js"), ["src/a.js", "src/b.js", "src/c.js"]));
   check("dependents: transitive reverse closure", eq(dependents(i0.edges, ["src/c.js"]), ["src/a.js", "src/b.js", "src/c.js", "src/d.js"]));
@@ -121,6 +123,10 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   check("update refuses something that is not an index", throws(() => update({ files: {} }, snap("x", next2)), "bad_previous_index"));
   const other = { name: "other-extractor", version: "2", extract: referenceExtractor.extract };
   const i3 = update(i2, snap("syn-3", next2), { extractor: other });
+  {
+    const f = update(i0, snap("syn-f", next), { extractor: other }).delta;
+    check("delta after a full rebuild still says what was added, changed and deleted", eq(f.added, ["docs/b2.md", "src/ghost.js"]) && f.changed.includes("src/c.js") && !f.changed.includes("src/ghost.js") && eq(f.deleted, ["docs/b.md", "src/e.js"]) && f.deleted.every((p) => f.affected.includes(p)), f);
+  }
   check("a different extractor forces a full rebuild", i3.delta.full_rebuild === true && i3.extractor.name === "other-extractor" && digest(i3) === digest(build(snap("syn-3", next2), { extractor: other })));
   check("no-op update: empty delta, same content digest apart from commit", eq([i2.delta.added, i2.delta.changed].map((x) => x.length), [0, 1]) && update(i2, snap("syn-2", next2)).delta.affected.length === 0);
 }
@@ -237,6 +243,74 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   const lines = [];
   check("cli: index builds, then updates incrementally and verifies against a clean build", cli(["index", "--repo", repo, "--rev", c0, "--store", store, "--include", "src/,docs/"], { out: (s) => lines.push(s) }) === 0 && cli(["index", "--repo", repo, "--rev", c1, "--store", store, "--include", "src/,docs/", "--verify-clean"], { out: (s) => lines.push(s) }) === 0 && JSON.parse(lines[1]).equal_to_clean === true && JSON.parse(lines[1]).git_agrees === true && JSON.parse(lines[1]).mode === "incremental", lines);
   check("cli: refuses a store inside the repository", throws(() => cli(["index", "--repo", repo, "--store", path.join(repo, "idx")], { out: () => {} }), "store_inside_repository"));
+}
+
+// ---------------- names, locale and clone settings that must not change an index ----------------
+{
+  const files = (o) => Object.defineProperty({ ...o }, "__proto__", { value: "export const p = 1;\n", enumerable: true, configurable: true, writable: true });
+  const before = memorySnapshot("syn-n0", { "src/use.js": 'import "./constructor";\nimport "../__proto__";\n' }, makeScope());
+  const after = memorySnapshot("syn-n1", files({ "src/use.js": 'import "./constructor";\nimport "../__proto__";\n', "src/constructor": "x\n", constructor: "y\n", toString: "z\n" }), makeScope());
+  const i0 = build(before), i1 = update(i0, after);
+  check("names: files called constructor, toString and __proto__ are added, not changed or lost", eq([...i1.delta.added].sort(), ["__proto__", "constructor", "src/constructor", "toString"]) && i1.delta.changed.length === 0, i1.delta);
+  check("names: imports of such files resolve, and incremental equals clean", eq(i1.edges, [["src/use.js", "__proto__"], ["src/use.js", "src/constructor"]]) && digest(i1) === digest(build(after)), i1.edges);
+  const back = update(i1, before);
+  check("names: deleting them equals a clean build of the earlier tree", digest(back) === digest(i0) && back.delta.deleted.length === 4, back.delta);
+  const dir = path.join(tmp, "names"); const st = openStore(dir); st.publish(i1);
+  check("names: such an index survives the store", digest(st.load()) === digest(i1) && digest(update(st.load(), before)) === digest(i0));
+  check("names: a stored index that resolves to an inherited name is dangling", validateIndex({ ...i0, files: { "src/use.js": { ...i0.files["src/use.js"], imports: [{ specifier: "x", line: 1, kind: "static", resolved: "constructor" }] } } }).includes("dangling:src/use.js"));
+
+  const probe = `import { memorySnapshot } from ${JSON.stringify(path.join(root, "tools/intel/code/snapshot.mjs"))}; import { build, digest } from ${JSON.stringify(path.join(root, "tools/intel/code/index.mjs"))};
+    const names = ["aa", "ab", "Z", "a", "a-b", "a_b", "B", "\u007a"]; const f = {}; for (const n of names) f["src/" + n + ".js"] = "export const x = 1;\\n";
+    f["src/m.js"] = names.map((n) => 'import "./' + n + '.js";').join(" ") + "\\n"; console.log(new Intl.Collator().resolvedOptions().locale, digest(build(memorySnapshot("syn-l", f))));`;
+  const inLocale = (l) => execFileSync(process.execPath, ["--input-type=module", "-e", probe], { env: { ...process.env, LC_ALL: l, LANG: l } }).toString().trim().split(" ");
+  const en = inLocale("en_US.UTF-8"), da = inLocale("da_DK.UTF-8");
+  check("locale: the digest is the same under a locale that sorts differently", en[0] !== da[0] && en[1] === da[1], { en, da });
+}
+{
+  const repo = path.join(tmp, "settings");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  g("init", "-q", "-b", "main");
+  const secret = "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";
+  fs.writeFileSync(path.join(repo, "src/a.js"), "export const a = 1;\n");
+  fs.writeFileSync(path.join(repo, "src/s.js"), "export const s = 1;\n");
+  g("add", "-A"); g("commit", "-q", "-m", "c0");
+  const c0 = g("rev-parse", "HEAD"), want = digest(build(gitSnapshot(repo, c0)));
+  fs.writeFileSync(path.join(repo, ".gitattributes"), "*.js binary\n");
+  check("settings: an uncommitted .gitattributes does not change a pinned commit's index", digest(build(gitSnapshot(repo, c0))) === want);
+  check("settings: a snapshot from a subdirectory of the clone lists the whole commit", eq(gitSnapshot(path.join(repo, "src"), c0).paths(), ["src/a.js", "src/s.js"]));
+  fs.rmSync(path.join(repo, ".gitattributes"));
+  fs.writeFileSync(path.join(repo, "src/a.js"), "export const a = 2;\n");
+  fs.writeFileSync(path.join(repo, "src/s.js"), `export const s = "${secret}";\n`);
+  g("add", "-A"); g("commit", "-q", "-m", "c1");
+  const c1 = g("rev-parse", "HEAD");
+  const lines = [], store = path.join(tmp, "settings-store"), run = (rev) => cli(["index", "--repo", repo, "--rev", rev, "--store", store, "--verify-clean"], { out: (s) => lines.push(s) });
+  const codes = [run(c0), run(c1)], idx = openStore(store).load();
+  check("cli: applies the INT-031 policy, so a file that gains a credential format leaves the index", eq(codes, [0, 0]) && !Object.keys(idx.files).includes("src/s.js") && !JSON.stringify(idx).includes(secret) && JSON.parse(lines[1]).deleted === 1 && JSON.parse(lines[1]).git_agrees === true, { codes, lines });
+  check("cli: parses with the INT-032 structural extractor", idx.extractor.name !== referenceExtractor.name, idx.extractor);
+  g("replace", c0, c1);
+  check("settings: refs/replace does not substitute another commit's content", digest(build(gitSnapshot(repo, c0))) === want);
+}
+
+{
+  // An index stored under an older exclusion policy.
+  const old = build(memorySnapshot("0".repeat(39) + "1", { "src/a.js": "export const a = 1;\n" })), dir = path.join(tmp, "oldpolicy");
+  const heldout = structuredClone(old); heldout.files["test/heldout/k.mjs"] = structuredClone(heldout.files["src/a.js"]);
+  check("policy: an index that holds a held-out file is refused", validateIndex(heldout).includes("heldout:test/heldout/k.mjs") && throws(() => openStore(dir).publish(heldout), "invalid_index"));
+  openStore(dir).publish(old); // no policy recorded
+  const lines = [], run = (...a) => cli([...a, "--store", dir], { out: (x) => lines.push(JSON.parse(x)) });
+  check("policy: symbols of an index made under another policy are not served", throws(() => run("symbol", "a"), "index_policy_outdated"));
+  {
+    // As an older version stored it: the object verifies against its digest, but holds a file that is held out now.
+    const at = path.join(tmp, "oldheldout"), d = digest(heldout);
+    openStore(at).publish(old); fs.writeFileSync(path.join(at, "objects", d + ".json"), canonical({ ...heldout, delta: undefined, parent: undefined }));
+    fs.writeFileSync(path.join(at, "revisions", heldout.commit), d + "\n"); fs.writeFileSync(path.join(at, "CURRENT"), JSON.stringify({ commit: heldout.commit, digest: d }) + "\n");
+    check("policy: a stored index with a file held out since is called outdated, not damaged", throws(() => cli(["symbol", "a", "--store", at], { out: () => {} }), "index_policy_outdated"));
+  }
+  const src = path.join(tmp, "policyrepo"); fs.mkdirSync(src); const g = (...a) => execFileSync("git", ["-C", src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { stdio: ["ignore", "pipe", "ignore"] });
+  g("init", "-q"); fs.writeFileSync(path.join(src, "b.js"), "export const b = 1;\n"); g("add", "-A"); g("commit", "-qm", "x");
+  run("index", "--repo", src);
+  check("policy: indexing again starts from scratch and serves the new index", lines.at(-1).mode === "build" && run("symbol", "b") === 0 && lines.at(-1).length === 1, lines);
 }
 
 // ---------------- documentation ----------------

@@ -5,7 +5,7 @@
   "schema": "intel.research-gaps/1",
   "inputs": {
     "registry": "intel.skill-registry/1 (tools/intel/eval/skills.mjs)",
-    "reports": "intel.longitudinal-report/1 (INT-067); digest re-checked; latest per subject by UTC instant, then digest",
+    "reports": "intel.longitudinal-report/1 (INT-067); digest re-checked; measured runs and a method no weaker than the default only; latest improvement report and latest re-run per subject by UTC instant, then digest",
     "knowledge": "items { id, skills, admitted, verified_at, source{kind, system, uri}|null, revision }; only admitted items count",
     "resolveSource": "optional adapter (source) -> { status: resolved | pending | unknown, revision? }, shaped like INT-022 crosswalk resolve()",
     "now": "caller-supplied ISO time"
@@ -58,6 +58,9 @@
   ],
   "warning_codes": [
     "report_rejected",
+    "report_outdated",
+    "report_not_qualifying",
+    "report_method_weaker",
     "knowledge_rejected",
     "unregistered_skill"
   ]

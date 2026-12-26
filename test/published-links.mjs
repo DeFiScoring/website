@@ -30,11 +30,32 @@ function walk(dir, out = []) {
 // String literals that are site-relative page URLs: '/methodology/…', '/docs/…'.
 const URL_RE = /['"`](\/(?:methodology|docs|research|privacy|terms|disclaimer|pricing)\/[A-Za-z0-9/_.-]*(?:#[A-Za-z0-9_-]*)?)['"`]/g;
 const found = new Map();
+
+// Worker modules that worker/index.js reaches through its imports. A link in a
+// module no route reaches is not handed out to anyone; it is listed below and
+// is checked as soon as a route imports the module.
+const served = new Set(), todo = ["worker/index.js"];
+while (todo.length) {
+  const f = todo.pop();
+  if (served.has(f) || !fs.existsSync(path.join(root, f))) continue;
+  served.add(f);
+  if (!/\.m?js$/.test(f)) continue;
+  for (const m of fs.readFileSync(path.join(root, f), "utf8").matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    todo.push(path.posix.join(path.posix.dirname(f), m[1]));
+  }
+}
+const notServed = new Map();
 for (const f of [...walk("worker"), ...walk("assets/js")]) {
   const src = fs.readFileSync(path.join(root, f), "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/(["'])\s*\+\s*\1/g, ""); // joined literals
-  for (const m of src.matchAll(URL_RE)) if (!found.has(m[1])) found.set(m[1], f);
+  const into = f.startsWith("worker/") && !served.has(f) ? notServed : found;
+  for (const m of src.matchAll(URL_RE)) if (!into.has(m[1])) into.set(m[1], f);
 }
 check(`found site URLs in worker/ and assets/js (${found.size})`, found.size >= 5, [...found.keys()]);
+
+check(`the import walk reaches the Worker's modules (${served.size})`, served.size >= 150 && served.has("worker/lib/lookthrough-read.js") && served.has("worker/lib/inclusion.js"), served.size);
+for (const [url, file] of notServed) {
+  if (!found.has(url) && !resolvePublished(root, url.replace(/#$/, ""))?.anchorOk) console.log(`note: ${url} (${file}) has no published page; no route reaches that module yet`);
+}
 
 const dead = [];
 for (const [url, file] of found) {

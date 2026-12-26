@@ -36,9 +36,9 @@
 import { requireSession, newId as authNewId } from "../lib/auth.js";
 import { getSubscription, tierLimit, TIERS } from "../lib/tiers.js";
 import { D1AssetWatchlistStore, QUOTA_KEY as AWL_QUOTA_KEY } from "../lib/asset-watchlist-store-d1.js";
+import { withRatings } from "../lib/asset-watchlist-read.js";
 import { prefetchAssetResolver } from "../lib/asset-registry-resolver.js";
 import { alertRulesService, availabilityFrom } from "../lib/alert-rules-v1.js";
-import { ratingsInForce, ratingOf } from "../lib/ratings-in-force.js";
 import { handleV1Rankings } from "./v1/rankings.js";
 import { D1RuleRepo } from "../lib/alert-rules-store-d1.js";
 import { syncAlertLanes } from "../lib/plan-membership-sync.js";
@@ -145,40 +145,41 @@ function watchlistLimit(tier) {
 /* ---------- #226 asset watchlists ---------- */
 
 /**
- * What an item shows beside its name: the rating the public reads give, and its
- * row in the published ranking that holds it. A field that could not be read is
- * left out; null, or `not-in-a-published-snapshot`, means there is none.
+ * What an item shows beside its name: its published ratings (withRatings) and
+ * its row in the published ranking that holds it. Rank and cap are left out
+ * when the rankings could not be read; `not-in-a-published-snapshot` means that
+ * no ranking holds the asset.
  */
-async function withPublishedData(lists, env, request, opts) {
+async function withPublishedData(lists, lastVisitAt, env, request, opts) {
   if (!lists.some((l) => l.items.length)) return lists;
-  const failed = (what) => (e) => { console.error(`[watchlists] ${what} not read:`, e?.message || e); return null; };
-  const [ratings, rows] = await Promise.all([
-    ratingsInForce(env.HEALTH_DB).catch(failed("ratings")),
-    (async () => {
-      const { results } = await env.HEALTH_DB.prepare("SELECT DISTINCT cohort_id FROM rank_snapshots WHERE cohort_id <> 'nft' ORDER BY cohort_id").all();
-      const by = new Map();
-      for (const { cohort_id } of results) {
-        // A list longer than one page is walked: a row left out would read as "not ranked".
-        for (let next = `/api/v1/rankings/${cohort_id}?include=all&limit=500`; next;) {
-          const res = await handleV1Rankings(new Request(new URL(next, request.url)), env, opts), body = await res.json();
-          if (res.status === 404) break;
-          if (res.status !== 200) throw new Error(`rankings answered ${res.status}`);
-          for (const r of body.data) if (!by.has(r.subject.subject_id)) by.set(r.subject.subject_id, { ...r, as_of: body.meta.as_of });
-          next = body.links.next;
-        }
-      }
-      return by;
-    })().catch(failed("rankings")),
+  const [rated, rows] = await Promise.all([
+    withRatings(env.HEALTH_DB, lists, { now: (opts.now || Date.now)(), lastVisitAt }),
+    rankedRows(env, request, opts).catch((e) => { console.error("[watchlists] rankings not read:", e?.message || e); return null; }),
   ]);
-  const extra = (id) => {
-    const g = ratings?.get(id), r = rows?.get(id), cap = r?.circulating_market_cap;
-    return {
-      ...(ratings ? { rating: g ? { ...ratingOf(g), ...(g.model_withdrawn ? { model_withdrawn: true } : {}) } : null, critical_condition: g?.critical_condition ?? null } : {}),
-      ...(rows ? { rank: r?.rank ?? null, rank_status: r?.rank_status ?? "unranked", rank_reason: r ? r.reason ?? null : "not-in-a-published-snapshot",
-        cap_usd: cap?.value ?? null, cap_status: cap?.value == null ? "unavailable" : "observed", cap_as_of: cap?.value == null ? null : r.as_of } : {}),
-    };
+  if (!rows) return rated;
+  const place = (id) => {
+    const r = rows.get(id), cap = r?.circulating_market_cap;
+    return { rank: r?.rank ?? null, rank_status: r?.rank_status ?? "unranked", rank_reason: r ? r.reason ?? null : "not-in-a-published-snapshot",
+      cap_usd: cap?.value ?? null, cap_status: cap?.value == null ? "unavailable" : "observed", cap_as_of: cap?.value == null ? null : r.as_of };
   };
-  return lists.map((l) => ({ ...l, items: l.items.map((it) => ({ ...it, ...extra(it.asset_id) })) }));
+  return rated.map((l) => ({ ...l, items: l.items.map((it) => ({ ...it, ...place(it.asset_id) })) }));
+}
+
+/** The published row of every ranked asset, by asset id. */
+async function rankedRows(env, request, opts) {
+  const { results } = await env.HEALTH_DB.prepare("SELECT DISTINCT cohort_id FROM rank_snapshots WHERE cohort_id <> 'nft' ORDER BY cohort_id").all();
+  const by = new Map();
+  for (const { cohort_id } of results) {
+    // A list longer than one page is walked: a row left out would read as "not ranked".
+    for (let next = `/api/v1/rankings/${cohort_id}?include=all&limit=500`; next;) {
+      const res = await handleV1Rankings(new Request(new URL(next, request.url)), env, opts), body = await res.json();
+      if (res.status === 404) break;
+      if (res.status !== 200) throw new Error(`rankings answered ${res.status}`);
+      for (const r of body.data) if (!by.has(r.subject.subject_id)) by.set(r.subject.subject_id, { ...r, as_of: body.meta.as_of });
+      next = body.links.next;
+    }
+  }
+  return by;
 }
 
 async function assetWatchlists(request, env, auth, match, opts) {
@@ -219,8 +220,10 @@ async function assetWatchlists(request, env, auth, match, opts) {
   switch (match.route) {
     case "awl":
       if (method === "GET") {
-        const [lists, quota, visit] = await Promise.all([store.listLists(user.id), store.quota(user.id, limit), store.recordVisit(user.id)]);
-        return json({ ok: true, lists: await withPublishedData(lists, env, request, opts), quota, last_visit_at: visit.last_visit_at });
+        const [lists, quota, visit] = await Promise.all([store.listLists(user.id), store.quota(user.id, limit),
+          // A page that only asks which lists exist (the Watch control) is not a visit to the lists.
+          new URL(request.url).searchParams.get("visit") === "0" ? store.lastVisit(user.id) : store.recordVisit(user.id)]);
+        return json({ ok: true, lists: await withPublishedData(lists, visit.last_visit_at, env, request, opts), quota, last_visit_at: visit.last_visit_at });
       }
       if (method === "POST") return out(await store.createList(user.id, { name: body.name }), 201);
       return methodNotAllowed(["GET", "POST"]);

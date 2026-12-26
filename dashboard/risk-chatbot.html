@@ -7,6 +7,9 @@ dashboard_title: AI Risk Advisor
 dashboard_subtitle: Answer a few questions and get a short risk-profile report that you can download as a PDF.
 sitemap: false
 ---
+{% if site.research_assistant %}
+<p class="defi-card" style="margin-bottom:18px">The <a href="{{ '/dashboard/research-assistant/' | relative_url }}">research assistant</a> answers questions about a price fall with cited figures, and without AI.</p>
+{% endif %}
 
 <link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/advisors.css' | relative_url }}?v={{ site.time | date: '%s' }}">

@@ -120,6 +120,13 @@ check("complete version: gateMissing is empty", (await gateMissing(db, vid)).len
   const { hierarchyProblems } = await import("../worker/lib/class-gate.js");
   const age = (x) => hierarchyProblems({ features: GOOD.source_hierarchy.features.map((f, i) => (i ? f : { ...f, max_age_days: x }))}).filter((p) => /max_age/.test(p)).length;
   check("max_age_days is a positive number, or null while not set", [0, -5, "never", "30", NaN, Infinity, true, undefined].every((x) => age(x) === 1) && [null, 1, 0.5, 365].every((x) => age(x) === 0));
+  const { confidenceProblems, fixturesProblems } = await import("../worker/lib/class-gate.js");
+  const first = (o) => hierarchyProblems({ features: GOOD.source_hierarchy.features.map((f, i) => (i ? f : { ...f, ...o })) }).length;
+  const [src] = GOOD.source_hierarchy.features[0].sources;
+  check("a source named twice, an unknown source, and a corroboration count that is not a whole number from 1 are refused", [{ sources: [src, src] }, { sources: ["no-such-class"] }, { corroboration_min: 0 }, { corroboration_min: 1.5 }, { corroboration_min: "2" }].every((o) => first(o) === 1) && first({ corroboration_min: 1 }) === 0);
+  const conf = (o) => confidenceProblems({ ...GOOD.confidence_rules, ...o }).length;
+  check("confidence rules: an empty factor list and a derivation that is not text are refused", conf({ factors: [] }) === 1 && conf({ derivation: Array(30).fill("x") }) === 1 && conf({ derivation: "x".repeat(19) }) === 1 && conf({ derivation: "x".repeat(20) }) === 0);
+  check("fixtures or confidence rules that are only text are refused", fixturesProblems("all pass").join() === "fixtures_missing" && confidenceProblems("high").join() === "confidence_rules_missing");
   check("the restored set passes again", (await gateMissing(d2, v)).length === 0);
 }
 check("complete version: promotion to canary succeeds", (await promoteRefusal(db, vid)) === null);
@@ -183,6 +190,16 @@ check("gate events and artifacts are append-only", evUpd && artDel);
     { id: "descriptive_only", description: "Described for readers; no machine match yet.", reason_code: "subject_excluded" },
   ] };
   check("#186: an exclusions artifact with well-formed matches passes its check", exclusionsProblems(EXCL).length === 0, exclusionsProblems(EXCL));
+  // An unread fact is never "does not match": the subject would slip past its exclusion.
+  check("#186: a null, undefined or absent fact leaves the exclusion undetermined and names the fact", [{ backing: null }, { backing: undefined }, {}, null, undefined].every((o) => {
+    const r = matchExclusion(o && { form: "native", reserve_claim: false, ...o }, EXCL);
+    return r?.undetermined === true && r.excluded_by === "algorithmic_unbacked" && r.missing_facts.includes("backing");
+  }) && matchExclusion({ form: "native", reserve_claim: false, backing: "fiat" }, EXCL) === null);
+  const item = (o) => exclusionsProblems({ items: [{ ...EXCL.items[0], ...o }] });
+  const field = { field: "backing", equals: "x" };
+  check("#186: a match that states two rules at once is refused; one rule is accepted", [{ all: [field], any: [field] }, { ...field, all: [field] }, { ...field, any: [field] }].every((match) => item({ match }).length === 1) && [field, { all: [field] }, { any: [field] }].every((match) => !item({ match }).length));
+  check("#186: a match that is a list, or whose field is not a name, is refused", [[field], { field: 5, equals: 1 }, { field: "", equals: 1 }, "x", null].every((match) => item({ match }).length === 1));
+  check("#186: an exclusion without an id is refused", item({ id: "" }).length > 0 && item({ id: undefined }).length > 0);
   check("#186: a malformed match fails the exclusions check, naming the item",
     exclusionsProblems({ items: [{ ...EXCL.items[0], match: { field: "backing" } }] }).includes("exclusion_match_invalid:algorithmic_unbacked"));
   const m1 = matchExclusion({ backing: "algorithmic", reserve_claim: false, form: "native" }, EXCL);
