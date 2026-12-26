@@ -597,7 +597,6 @@
       degraded: ["#facc15", "DEGRADED"],
       failing: ["#ff5d6c", "FAILING"],
       not_configured: ["#ff5d6c", "NOT CONFIGURED"],
-      unknown: ["#facc15", "UNKNOWN"],
     };
     const [color, label] = map[status] || ["#9ca3af", String(status).toUpperCase()];
     return '<span class="ds-admin__pill" style="color:' + color +
