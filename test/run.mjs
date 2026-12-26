@@ -195,6 +195,7 @@ const SUITES = [
   ["finality-checkpoint", "finality policy and hash-anchored checkpointing on the fixture chain: reorgs, disconnects, fallback (#208)"],
   ["checkpoint-store-d1", "durable D1 checkpoint store (0039): round-trip, restart mid-round resumes from the last commit (#381)"],
   ["endpoint-health", "node and provider health telemetry over the simulator: lag, stall, errors, divergence, failover (#209)"],
+  ["endpoint-health-admin", "stored endpoint health: migration 0089, snapshot writer, admin node routes and page, staleness, routing gate; shim and local workerd D1 (#209)"],
   ["endpoint-hosting", "migration 0038 provider_endpoints.hosting: rows unchanged, NULL is not recorded, set only through updateEndpoint (S08-083)"],
   ["input-trace", "score-input trace: routing revision, endpoint, block and checkpoint, reconstructed and re-traced (#258, #208, #209)"],
   ["non-evm-readiness", "runtime modules on a UTXO-profile chain with no finalized tag; nothing branches on chain family (#211)"],
@@ -204,6 +205,7 @@ const SUITES = [
   ["node-ha", "offline HA replay timelines for external node connectors against the reference oracle (#259)"],
   ["failover-rehearsal", "offline failover rehearsal on simulated nodes: disconnect mid-run, managed fallback with lineage, console stale marker, audited failback; #359 steps reported not run (#244)"],
   ["ha-controller", "live HA controller through the HA timelines, step by step against the executable specification (#259)"],
+  ["node-controller-guards", "node controller: drains, notices, manifests, dispatch gate; own D1, and local workerd (#259, #214, #257)"],
   ["node-manifest", "node control-plane manifest preflight and drift on sanitized fixtures (#257)"],
   ["control-plane-observe", "effective control-plane configuration observed from a Worker env and fed to the #337 validator (#257)"],
   ["node-restore-credentials", "credential revocation survives a non-production restore (#257, #210)"],
@@ -237,6 +239,7 @@ const SUITES = [
   // Stores on D1, R2 and workerd.
   ["evidence-store", "immutable evidence store: content addressing, create-only, redaction, verify-on-read, no evidence no publication (#196)"],
   ["evidence-runtime", "evidence store through the production D1 manifest and create-only R2 adapters (#196)"],
+  ["workerd-node-controller", "replica controller, dispatch gate and operator notices in a real Worker, with parallel requests, revocations, crashes and restarts (#259, #214, #257)"],
   ["workerd-evidence", "evidence store on workerd's own D1 and R2: conditional put, 0032 triggers, persistence (#196)"],
   ["workerd-runtime", "platform regressions in workerd: the dry-run bundle on populated D1 migrations and runtime behaviour the shim cannot see"],
   ["observation-store-d1", "D1 observation store equals the in-memory reference; one transaction per batch, facts immutable (#175, #197)"],

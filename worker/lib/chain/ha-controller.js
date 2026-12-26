@@ -43,18 +43,21 @@ export function createMemoryStore(seed = {}) {
  *   expected         { networkId, genesisHash } from the registry
  *   checkpoint       () => { number, hash }   verified finalized checkpoint (#208)
  *   credentialState  (credRef) => "active" | "revoked" | ...   (#210)
- *   readValue        async (adapter, key, block) => envelope   the scored read (e.g. callAt balanceOf)
+ *   readValue        async (adapter, key, block, { instance, session, epoch }) => envelope
+ *                    the scored read (e.g. callAt balanceOf), through that instance's session
  *   clock            () => seconds
  *   minVersion, leaseSeconds, maxStandbyLag
  *   drainRequires    "process" | "machine" | "site" (default): how independent a
  *                    spare must be for a drain to keep coverage (#423 topology data)
  *   store            createMemoryStore()
+ *   isHealthy        optional (instanceId) => boolean (#209). Without it health plays no part. With it an
+ *                    unhealthy instance keeps its session but is not promoted, and tick moves the route off it.
  */
 export const INDEPENDENCE = Object.freeze(["process", "machine", "site"]);
 
 export function createHaController({
   nodes, instances, expected, checkpoint, credentialState, readValue, clock,
-  minVersion = 2, leaseSeconds = 30, maxStandbyLag = 2, store = createMemoryStore(), drainRequires = "site",
+  minVersion = 2, leaseSeconds = 30, maxStandbyLag = 2, store = createMemoryStore(), drainRequires = "site", isHealthy = null,
 }) {
   if (!INDEPENDENCE.includes(drainRequires)) throw new Error("drainRequires must be one of " + INDEPENDENCE.join("/"));
   const N = new Map(nodes.map((n) => [n.id, n]));
@@ -109,7 +112,7 @@ export function createHaController({
   const leased = (i) => i.leaseUntil >= clock();
   function eligible(id) {
     const i = I.get(id);
-    return !!i && i.state === "online" && leased(i) && !isRevoked(i.cred) && !draining(id);
+    return !!i && i.state === "online" && leased(i) && !isRevoked(i.cred) && !draining(id) && (!isHealthy || isHealthy(id));
   }
   async function standbyFresh(id) {
     const f = await finalizedOf(I.get(id).node);
@@ -160,6 +163,36 @@ export function createHaController({
     return true;
   }
 
+  /** Check, read and check again: the outcome of one dispatched request. */
+  async function answer(req, i) {
+    const okKey = `${req.key}@${req.checkpoint}`;
+    const refusal = () => {
+      // A draining instance may finish the reads it already holds in its own session.
+      const drainingOwnSession = draining(req.instance) && i.session && i.session.id === req.session;
+      if (req.epoch !== route.epoch && !drainingOwnSession) return { reason: "fenced_epoch", epoch: req.epoch, current: route.epoch };
+      if (!i.session || i.session.id !== req.session || i.state !== "online") return { reason: "session_closed" };
+      if (!leased(i)) return { reason: "lease_expired" };
+      if (isRevoked(i.cred)) return { reason: "credential_revoked" };
+      if (observations.has(okKey)) return { reason: "duplicate" };
+      return null;
+    };
+    const rejected = (d) => { log("reply_rejected", { request: req.id, ...d }); return { ok: false, reason: d.reason }; };
+    const before = refusal();
+    if (before) return rejected(before);
+    const r = await readValue(N.get(req.node).adapter, req.key, req.checkpoint, { instance: req.instance, session: req.session, epoch: req.epoch });
+    if (!r.ok) return { ok: false, reason: r.error.code };
+    // Everything above can change while the node answers, so it is checked again.
+    const after = refusal();
+    if (after) return rejected(after);
+    // The reply must be pinned to the canonical block the read was sent for, not
+    // merely to its number, and also when the checkpoint has moved on since.
+    const cp = checkpoint();
+    if (r.block.hash !== req.checkpoint_hash || (cp.number === req.checkpoint && r.block.hash !== cp.hash)) return rejected({ reason: "checkpoint_hash_mismatch" });
+    const obs = { key: req.key, checkpoint: req.checkpoint, checkpoint_hash: r.block.hash, value: r.value, node: req.node, instance: req.instance, session: req.session, epoch: req.epoch };
+    observations.set(okKey, obs); acceptCount.set(okKey, (acceptCount.get(okKey) || 0) + 1);
+    return { ok: true, ...obs };
+  }
+
   const api = {
     events, observations, acceptCount, route, instances: I,
     /** credential refs seen revoked (the store is the source of truth) */
@@ -168,11 +201,14 @@ export function createHaController({
 
     async connect(id, { version } = {}) {
       const i = I.get(id);
+      if (!i) return { ok: false, reason: "unknown_instance" };
       const v = version ?? i.version;
       if (isRevoked(i.cred)) { log("connect_refused", { instance: id, reason: "credential_revoked" }); return { ok: false, reason: "credential_revoked" }; }
       if (!(v >= minVersion)) { log("connect_refused", { instance: id, reason: "incompatible_version" }); return { ok: false, reason: "incompatible_version" }; }
       const idr = await identityOk(i.node);
       if (!idr.ok) { log("connect_refused", { instance: id, reason: idr.reason }); return { ok: false, reason: idr.reason }; }
+      // The identity read took time: the credential may be gone by now.
+      if (isRevoked(i.cred)) { log("connect_refused", { instance: id, reason: "credential_revoked" }); return { ok: false, reason: "credential_revoked" }; }
       i.version = v; i.state = "online"; i.session = { id: `${id}/s${++seq}`, epoch: null }; i.leaseUntil = clock() + leaseSeconds;
       persist();
       log("connected", { instance: id, session: i.session.id });
@@ -181,14 +217,23 @@ export function createHaController({
       return { ok: true, session: i.session.id };
     },
     heartbeat(id) { const i = I.get(id); if (i.state === "online" && leased(i)) i.leaseUntil = clock() + leaseSeconds; },
-    /** Evaluate leases at the current clock (the caller's clock has already moved). */
+    /** Evaluate leases and credentials at the current clock (the caller's clock has already moved). */
     async tick() {
       for (const [id, i] of I) {
         if (i.state === "online" && i.leaseUntil < clock()) {
           i.state = "lost"; log("lease_expired", { instance: id, session: i.session.id });
           if (route.serving === id) await promote("lease_expired");
         }
+        // Revoked elsewhere: without this its heartbeats would keep the route on
+        // it while every reply is refused.
+        if (i.state === "online" && isRevoked(i.cred)) {
+          offline(id, "credential_revoked");
+          if (route.serving === id) await promote("credential_revoked");
+        }
       }
+      if (!isHealthy || route.routing !== "enabled") return;
+      if (route.serving && !isHealthy(route.serving)) await promote("unhealthy");
+      else if (!route.serving && [...I.keys()].some(eligible)) await promote("healthy_again");
     },
     async disconnect(id) {
       if (!offline(id)) return;
@@ -227,33 +272,8 @@ export function createHaController({
       if (!req) return { ok: false, reason: "unknown_request" };
       requests.delete(reqId);
       const i = I.get(req.instance);
-      i.inFlight.delete(reqId);
-      const okKey = `${req.key}@${req.checkpoint}`;
-      const refusal = () => {
-        // A draining instance may finish the reads it already holds in its own session.
-        const drainingOwnSession = draining(req.instance) && i.session && i.session.id === req.session;
-        if (req.epoch !== route.epoch && !drainingOwnSession) return { reason: "fenced_epoch", epoch: req.epoch, current: route.epoch };
-        if (!i.session || i.session.id !== req.session || i.state !== "online") return { reason: "session_closed" };
-        if (!leased(i)) return { reason: "lease_expired" };
-        if (isRevoked(i.cred)) return { reason: "credential_revoked" };
-        if (observations.has(okKey)) return { reason: "duplicate" };
-        return null;
-      };
-      const rejected = (d) => { log("reply_rejected", { request: reqId, ...d }); return { ok: false, reason: d.reason }; };
-      const before = refusal();
-      if (before) return rejected(before);
-      const r = await readValue(N.get(req.node).adapter, req.key, req.checkpoint);
-      if (!r.ok) return { ok: false, reason: r.error.code };
-      // Everything above can change while the node answers, so it is checked again.
-      const after = refusal();
-      if (after) return rejected(after);
-      // The reply must be pinned to the canonical block the read was sent for, not
-      // merely to its number, and also when the checkpoint has moved on since.
-      const cp = checkpoint();
-      if (r.block.hash !== req.checkpoint_hash || (cp.number === req.checkpoint && r.block.hash !== cp.hash)) return rejected({ reason: "checkpoint_hash_mismatch" });
-      const obs = { key: req.key, checkpoint: req.checkpoint, checkpoint_hash: r.block.hash, value: r.value, node: req.node, instance: req.instance, session: req.session, epoch: req.epoch };
-      observations.set(okKey, obs); acceptCount.set(okKey, (acceptCount.get(okKey) || 0) + 1);
-      return { ok: true, ...obs };
+      // In flight until the node has answered: a drain must not complete before.
+      try { return await answer(req, i); } finally { i.inFlight.delete(reqId); }
     },
     async read(key) {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -265,10 +285,17 @@ export function createHaController({
     },
 
     async startDrain(id, { reason = "maintenance", force = false } = {}) {
+      if (!I.has(id)) return { ok: false, reason: "unknown_instance" };
+      // Refused before anything changes: a drain without a reason cannot be
+      // stored, and would then block every later commit of this controller.
+      // SQLite ends a text at a NUL, so one in the reason can make it empty.
+      if (typeof reason !== "string" || !reason.trim() || reason.includes("\0")) return { ok: false, reason: "drain_reason_required" };
       const sp = [...I.keys()].filter((x) => x !== id && eligible(x))
         .map((x) => { const level = independence(x, id); return { id: x, independence: level, independent: atLeast(level, drainRequires) }; });
       const fresh = [];
       for (const s of sp) if (s.independent && (await standbyFresh(s.id))) fresh.push(s.id);
+      // The reads took time: a spare may have started draining, or gone, meanwhile.
+      for (const x of [...fresh]) if (!eligible(x)) fresh.splice(fresh.indexOf(x), 1);
       const preview = { instance: id, requires: drainRequires, spares: sp, fresh_independent_spares: fresh, coverage_loss: fresh.length === 0 };
       if (preview.coverage_loss && !force) { log("drain_blocked", { instance: id, reason: "no_independent_spare" }); return { ok: false, reason: "no_independent_spare", preview }; }
       drains[id] = { state: "draining", reason, requested: clock(), forced: !!force };
@@ -285,7 +312,9 @@ export function createHaController({
     },
     completeDrain(id) {
       if (!draining(id)) return { ok: false, reason: "not_draining" };
-      const n = I.get(id).inFlight.size;
+      // The handover to the next instance is not over yet.
+      if (route.serving === id) return { ok: false, reason: "still_serving" };
+      const n = I.get(id)?.inFlight.size;
       if (n) return { ok: false, reason: "in_flight", count: n };
       drains[id] = { ...drains[id], state: "complete" }; persist();
       log("drain_complete", { instance: id });
@@ -293,6 +322,7 @@ export function createHaController({
     },
     async failback(id) {
       const i = I.get(id);
+      if (!i) return { ok: false, reason: "unknown_instance" };
       if (route.routing !== "enabled") { log("failback_refused", { instance: id, reason: "routing_disabled" }); return { ok: false, reason: "routing_disabled" }; }
       if (!eligible(id)) return { ok: false, reason: isRevoked(i.cred) ? "credential_revoked" : "not_eligible" };
       const idr = await identityOk(i.node);

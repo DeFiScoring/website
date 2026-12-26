@@ -1,12 +1,20 @@
 # Node and provider health telemetry (#209)
 
-Owner: #209. Version: 1.2.0 (see History)
+Owner: #209. Version: 1.4.0 (see History)
 
 | Part | Location |
 |---|---|
 | Health engine | `worker/lib/chain/health.js` |
-| D1 store | `worker/lib/chain/health-store-d1.js`, on the **proposed** schema `test/fixtures/endpoint-health/proposed-endpoint-health.sql` (no migration slot yet) |
+| D1 store | `worker/lib/chain/health-store-d1.js`, table `endpoint_health_daily` (`migrations/0089_endpoint_health.sql`) |
+| Stored health as served | `worker/lib/chain/health-view.js`, on `GET /api/admin/nodes` and `GET /api/admin/nodes/{id}` |
+| Page | `/admin/nodes/`: see [`admin-nodes-view.md`](admin-nodes-view.md) |
+| Store, route and page tests | `test/endpoint-health-admin.mjs` (node:sqlite and local workerd D1), `test/endpoint-health-browser.cjs` (Chromium, 1280px and 390px) |
 | Tests | `test/endpoint-health.mjs` (offline). They drive the #206 simulator through the #205 adapter and the #208 checkpointer. For each of the seven probed fixtures, the admin row is compared field by field with expected values for all seven groups. The expected values come from the fixture's own facts (endpoint head, finalized pointer, reads beyond the head, divergence rounds and the failover), not from the recorder. |
+
+**Nothing writes stored health in production.** Only the scheduled probe (below)
+calls the writer, nothing binds the Durable Object that runs it, and production does not have the table until migration 0089 is
+applied. Until both change, the console reads "Unknown" for every endpoint.
+Starting the probe is an owner decision.
 
 ## Metrics per endpoint (registry id only)
 
@@ -87,31 +95,111 @@ status is the worst of them: `unavailable` over `stale` over `current`. It also
 returns `stale_fields`, `unavailable_fields` and `oldest_block_time`, so one
 stale field is never hidden behind a current one.
 
-## Storage (D1, proposed)
+## Storage (D1)
 
-`createD1HealthStore(db)` persists the admin-view rows. The table is
-`endpoint_health_daily`, proposed in
-`test/fixtures/endpoint-health/proposed-endpoint-health.sql`. The suite applies
-it on top of the real migrations on the D1 shim. Production has no such table
-until S03 grants a migration slot.
+`createD1HealthStore(db)` persists the admin-view rows in
+`endpoint_health_daily` (migration 0089, additive).
 
 - **Bounded:** one row per endpoint per UTC day. `recordSnapshot(rows, now)`
   folds a snapshot into it in one batch of upserts, and `snapshots` counts the
   folds. Rows grow with endpoints × days, never with requests or probes.
+  Latency classes and error codes are closed sets and every text column has a
+  size limit, so a row is bounded too (under 2 KB of text when full).
 - **Latest values** (health, reasons and the seven metric groups) are
   overwritten only by a snapshot at least as new as the stored one. A late or
-  replayed snapshot cannot move them back.
+  replayed snapshot cannot move them back. Writing the newest snapshot again
+  does not count twice.
 - **Day maxima** accumulate in any order: head lag, finalized lag, reorg depth,
   p95 per class, and the worst health of the day.
 - **Retention:** `prune({ retentionDays, now })` keeps the last
   `retentionDays` days. There is no default, because the duration is an open
   owner decision (#193 `retention-durations`).
-- **Redaction:** ids that look like a URL, path or host are refused by the store
-  (`location_shaped_id`) and again by the schema.
+- **Redaction:** the store refuses a URL, path, IP address, `localhost` or
+  credential reference in any field (`location_shaped_id`,
+  `location_shaped_reason`, `value_invalid`), and the schema refuses a URL in
+  every column. An endpoint id may contain dots, so a host name used as an id is
+  not caught here: ids are chosen in the registry.
 
 `latest(endpointId)` and `history(endpointId, { fromDay, toDay })` return rows
 in the recorder's metrics shape. The probe error text is not stored; its code
 is in `reasons`.
+
+### Recording a snapshot
+
+`recordHealthSnapshot({ recorder, endpoints, thresholdsFor, store, now })` takes
+one snapshot of the recorder and stores it. It never throws, so it cannot stop
+the caller's own work. It returns `{ ok, written, attempts, refused, error }`.
+
+| `error` | Meaning | Retried |
+|---|---|---|
+| `null` | Written. `ok` is still false when a row was refused | |
+| `write_failed` | The database failed on every try | Up to 3 tries (at most 5), waiting 100 ms, then 200 ms |
+| `write_refused` | The schema refused a value | No |
+| `table_missing` | Migration 0089 is not applied | No |
+| `snapshot_failed` | The snapshot could not be built | No |
+
+One refused row is listed by its index and does not stop the others. The
+database's message is never returned or logged.
+
+## Stored health on the admin node routes
+
+Both node routes carry `health` next to what they already returned, behind the
+same `registry.read` permission:
+
+```
+"health": {
+  "status": "ok" | "not_recorded" | "unavailable",
+  "probe_interval_ms": 150000,
+  "rows": [{ "endpoint_id", "health", "reasons", "age_ms", "metrics" }]
+}
+```
+
+| Case | Answer |
+|---|---|
+| Table missing, or the read failed | 200, `unavailable`, no rows. The rest of the answer is unchanged |
+| Nothing stored for an endpoint | `unknown`, reason `not_recorded` |
+| Last probe older than the probe interval, never made, or dated ahead of the clock by more than the interval | `unknown`, reason `stale_or_never_probed`. Only the last verified block and the probe time are served, both dated |
+| Stored row malformed, or healthy without a good probe | `unknown`, reason `record_unreadable`. Other rows are unaffected |
+
+Values are copied by name through closed sets and shape checks, so a location
+written to the table by hand is dropped, not served.
+
+**The interval** is 150 seconds (`DEFAULTS.probeIntervalMs`). The probe runs once a minute, so one late or missed
+round does not read as unknown, and two do.
+
+## The scheduled probe
+
+`worker/lib/chain/node-probe.js` measures the nodes of one chain. `NodeControllerDO` (see
+[`ha-controller.md`](ha-controller.md)) runs it on its one-minute alarm, before the controller's own tick. **Nothing
+binds that class.**
+
+- **Each round** reads identity, latest and finalized head from every registered endpoint in the topology that is not
+  retired, then the block at the chain's finalized checkpoint, and records one snapshot.
+- **The window is durable.** `recorder.dump()` and the recorder's `saved` option carry it over. The object keeps one
+  entry per endpoint in its own storage, so p95 and the error rate cover the whole window also after an eviction. A
+  damaged entry is dropped, and its endpoint reads unknown.
+- **Another network, or another block at the checkpoint:** the automatic guard quarantines the endpoint, which gives the
+  operator a notice. If no node has the checkpoint's block, the checkpoint may be what is wrong. Then every node reads
+  unhealthy, but none is quarantined, because only a person can undo that.
+- **Thresholds:** only `max_head_lag_blocks` from the registry is applied. The others wait for a measured baseline.
+
+## Routing on health (off)
+
+`healthGate(rows, { enabled, unknown })` returns `isHealthy(endpointId)`. Without `enabled: true` every endpoint stays
+eligible. Switched on, it refuses unhealthy endpoints and keeps degraded ones, and the caller must say what to do with
+`unknown`.
+
+The node controller uses it when `NODE_HEALTH_ROUTING` is set. **It is not set**; choosing a value is an owner decision:
+
+| Value | Unhealthy node | Unmeasured node |
+|---|---|---|
+| not set | used | used |
+| `allow_unknown` | not used | used, so a stopped probe stops nothing |
+| `refuse_unknown` | not used | not used |
+| anything else | the host refuses to start | |
+
+An unhealthy node keeps its session. The route moves at the next tick, and comes back without a new session if nothing
+else serves. If every node is unhealthy, nothing is read. The other router (`createRouter`) does not use the gate.
 
 ## Drill-down
 
@@ -126,19 +214,24 @@ is in `reasons`.
 
 ## Not yet covered
 
-- **Migration slot** for `endpoint_health_daily` (requested from S03 via #200),
-  and a scheduled probe that calls `recordSnapshot` (S07 scan loop).
+- **Applying migration 0089** to production, and binding and starting the probe.
+  Both are owner decisions.
+- **Delivering operator notices** (#209 §6): the recorder raises each once per
+  incident in memory; nothing sends them.
 - **Retention duration** for the daily rows: an owner decision (#193).
-- **The admin "Nodes and providers" section:** `admin/index.html`, a shared layout (#244 UI).
 - **Public responses:** calling `staleEnvelope` / `responseFreshness` from the
   public and signed-in handlers (S07 read API, S03 routes) and showing the
   markers on the page (S05). No chain-derived public response exists yet.
-- **Rendered-page checks** at desktop width and at 390px, which arrive with the UI.
+- **Rendered-page checks of the public `stale` marker**, which arrive with those responses.
 - **Real thresholds and budgets**, after baseline measurement.
-- **Health-aware routing:** a shared-router edit, deferred.
+- **Health-aware routing:** it exists for the node controller and is off (above).
 
 ## History
 
+- 1.4.0 (#209): scheduled probe, durable window, routing on health for the node controller, off; the probe interval is
+  150 seconds.
+- 1.3.0 (#209): migration 0089; stored health on the admin node routes and page;
+  `recordHealthSnapshot`; `healthGate`, off; stricter shape checks in the store.
 - 1.2.0 (S09, #209): D1 store on a proposed schema, one row per endpoint per
   UTC day; latest values only move forward, day maxima fold in any order;
   retention passed by the caller (no default).

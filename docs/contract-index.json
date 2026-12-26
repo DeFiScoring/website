@@ -613,6 +613,38 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0083",
+   "file": "0083_ha_controller_state.sql",
+   "status": "main",
+   "owner_issue": 259,
+   "note": "claimed by DFS-20261223-S08N on #200 (issuecomment-8067262920); ha_routes, ha_drains, ha_drain_events: durable state of the replica controller; additive, nothing in the Worker writes it yet",
+   "sha256": "9a818b6118ebb928b0962ca98449c836d108da75950d799e716fb8f097950a3f"
+   },
+   {
+   "slot": "0084",
+   "file": "0084_endpoint_notices.sql",
+   "status": "main",
+   "owner_issue": 214,
+   "note": "claimed by DFS-20261224-S08V on #200 (issuecomment-8067647961); endpoint_notices: delivery state of operator notices for the automatic guard; additive, nothing in the Worker writes it yet",
+   "sha256": "292ddf68b7db7b7ce824f14ec2f5065b7bb0aaf5c0973a679ccad460714d0f41"
+  },
+  {
+   "slot": "0086",
+   "file": "0086_ha_controller_guards.sql",
+   "status": "main",
+   "owner_issue": 259,
+   "note": "claimed by DFS-20261225-S03 on #200; triggers only, needs 0083: a route keeps its chain id, and a drain cannot be removed, renamed or given another ending",
+   "sha256": "12f83fecdf07d227a6830ec33c4f59fbd85ad2ed1e7a83666552474104ad6698"
+  },
+  {
+   "slot": "0089",
+   "file": "0089_endpoint_health.sql",
+   "status": "main",
+   "owner_issue": 209,
+   "note": "endpoint_health_daily: stored endpoint health, one bounded row per endpoint per UTC day; additive, read by the admin node routes, nothing in the Worker writes it yet",
+   "sha256": "2aae69de325d53c1e497d90feec89247ac4d9087760ce3de4c970a0427c54ec6"
   }
  ],
  "tables": [
@@ -1147,6 +1179,18 @@
    "status": "implemented"
   },
   {
+   "name": "endpoint_notices",
+   "owner_issue": 214,
+   "migration": "0084",
+   "status": "implemented"
+  },
+  {
+   "name": "endpoint_health_daily",
+   "owner_issue": 209,
+   "migration": "0089",
+   "status": "implemented"
+  },
+  {
    "name": "batch_guards",
    "owner_issue": 214,
    "migration": "0035",
@@ -1575,6 +1619,24 @@
    "name": "report_record_events",
    "owner_issue": 234,
    "migration": "0072",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_routes",
+   "owner_issue": 259,
+   "migration": "0083",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_drains",
+   "owner_issue": 259,
+   "migration": "0083",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_drain_events",
+   "owner_issue": 259,
+   "migration": "0083",
    "status": "implemented"
   },
   {
