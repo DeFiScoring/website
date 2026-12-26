@@ -299,7 +299,8 @@ async function changes(browser, base, vp) {
   ok(`${vp.name} changelog: lists the recorded model changes, newest first, with the change note`, (await page.$$("[data-entry]")).length === 3 && /withdrawn/.test(await page.innerText("[data-entry]")) && /Redemption becomes required/.test(await text(page)) && /No change note was recorded/.test(await text(page)));
   await page.focus("#rl-type");
   await page.selectOption("#rl-type", "policy");
-  await page.waitForSelector('#rl-body a[href="/research/changelog/"]', { timeout: 8000 }).catch(() => {}); // not "no entries": that is true while it loads
+  // The list empties while the answer loads, so wait for the message itself.
+  await page.waitForFunction(() => !document.querySelector("[data-entry]") && /No policy change has been recorded/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => {});
   ok(`${vp.name} changelog: a type with no record says so and offers all changes`, /No policy change has been recorded/.test(await text(page)) && /type=policy/.test(page.url()) && Boolean(await page.$('#rl-body a[href="/research/changelog/"]')));
   await o.ctx.close();
   o = await open(browser, base, vp, `/research/rating/?id=${past.ids.model}&snapshot=${past.snapshots[7]}`, { over: over() });

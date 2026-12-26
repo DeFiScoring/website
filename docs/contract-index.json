@@ -2381,6 +2381,90 @@
    "owner_issue": 241,
    "status": "planned",
    "note": "staff, universe.read; dispatched by worker/handlers/admin/console-read.js only when ADMIN_CONSOLE_READS_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles",
+   "method": "GET",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "staff, roles.read; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/me",
+   "method": "GET",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "signed in; the caller's own permissions; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/assignments",
+   "method": "POST",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "staff, roles.grant, step-up; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/assignments/{id}",
+   "method": "PATCH",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "staff, roles.grant, step-up; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/assignments/{id}/revoke",
+   "method": "POST",
+   "owner_issue": 239,
+   "status": "planned",
+   "note": "staff, roles.revoke, step-up; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/roles/principals/{id}/revoke-all",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, roles.revoke, step-up; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/status",
+   "method": "GET",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, roles.read; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/bootstrap",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "the nominee, once, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "the beneficiary; 503 until the waiting period is set; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery/{id}/verify",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, recovery.execute; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery/{id}/cancel",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, recovery.execute; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery/{id}/complete",
+   "method": "POST",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "staff, recovery.execute, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
   }
  ],
  "contracts": [
@@ -5396,7 +5480,7 @@
    "file": "test/run.mjs",
    "entry": "intel-infra",
    "test": "test/intel-infra.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "Intel infrastructure checks, deploy gate and offline dry-run (#1073)",
    "pr": 1153
   },
@@ -5428,7 +5512,7 @@
    "file": "test/run.mjs",
    "entry": "intel-numref",
    "test": "test/intel-numref.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-finmath",
    "pr": 1192
   },
@@ -6069,7 +6153,7 @@
    "entry": "pro-storage",
    "test": "test/pro-storage.mjs",
    "pr": 1467,
-   "status": "requested",
+   "status": "main",
    "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
   },
   {
@@ -6077,8 +6161,24 @@
    "entry": "pro-e2e",
    "test": "test/pro-e2e.mjs",
    "pr": 1472,
-   "status": "requested",
+   "status": "main",
    "note": "needs node:sqlite and workerd; the whole Pro path with synthetic accounts, prices and model answers (#743)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "issue-queue",
+   "test": "test/issue-queue.mjs",
+   "pr": 1478,
+   "status": "main",
+   "note": "DFS-20261223-S07N: requested on #200; anchor after client-books"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "client-books",
+   "test": "test/client-books.mjs",
+   "pr": 1478,
+   "status": "main",
+   "note": "needs node:sqlite; the client report workflow through the real router (#779)"
   },
   {
    "file": "test/run.mjs",
@@ -6093,7 +6193,7 @@
    "entry": "report-records-route",
    "test": "test/report-records-route.mjs",
    "pr": 1482,
-   "status": "requested",
+   "status": "main",
    "note": "needs node:sqlite; stored reports through the /api/v1 dispatcher (#234)"
   },
   {
@@ -6109,7 +6209,7 @@
    "entry": "report-entitlement",
    "test": "test/report-entitlement.mjs",
    "pr": 1342,
-   "status": "requested",
+   "status": "main",
    "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
   }
  ]

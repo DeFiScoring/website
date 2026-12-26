@@ -190,6 +190,31 @@ const runOf = (st) => String(st?.run || "");
     suite >= 0 && w > suite && ver > w && ver < dist && /--sha "\$REVISION"/.test(runOf(b.steps[ver])) && b.steps[ver].env?.REVISION === "${{ steps.rev.outputs.revision }}" &&
     /--suites-from runner/.test(runOf(b.steps[ver])) && b.outputs?.validation_evidence, { w, ver, dist, suite });
 }
+// A pull request that uploads nothing leaves the suites to tests.yml (#571).
+// Whatever can be uploaded still needs them here: a push to main, and a PR
+// with the preview label, without which job `intent` never says `requested`.
+{
+  const WHEN = "${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'pages-preview') }}";
+  const covered = (p) => {
+    const steps = p.jobs.build.steps, gated = [(st) => st.id === "suite", (st) => /validation-evidence\.mjs write/.test(runOf(st)), (st) => /validation-evidence\.mjs verify/.test(runOf(st)),
+      (st) => /upload-artifact/.test(st.uses || "") && /validation-evidence/.test(st.with?.name || "")].map((f) => steps.filter(f));
+    const decide = p.jobs.intent.steps.find((st) => st.id === "decide");
+    return gated.every((x) => x.length === 1 && x[0].if === WHEN && !x[0]["continue-on-error"]) &&
+      steps.filter((st) => st.if !== undefined).length === 4 &&   // nothing else in the build is conditional
+      decide.env.LABELLED === "${{ contains(github.event.pull_request.labels.*.name, 'pages-preview') }}" && /elif \[ "\$LABELLED" != "true" \]; then mode=disabled/.test(decide.run) &&
+      p.jobs.preview.if === "needs.intent.outputs.mode == 'requested'" && [].concat(p.jobs.preview.needs).includes("build") &&
+      ["rc", "production"].every((j) => /github\.event_name == 'push'/.test(JSON.stringify([p.jobs[j].if, p.jobs.current?.if])));
+  };
+  check("pages build: the suites and their evidence run for every build that can be uploaded, and only a PR without the preview label leaves them to tests.yml", covered(PAGES), PAGES.jobs.build.steps.map((st) => [st.id ?? st.name, st.if]));
+  const edit = (f) => { const p = structuredClone(PAGES); f(p, p.jobs.build.steps); return covered(p); };
+  check("pages build: skipping the suites for main, dropping one gate, or a preview without the label is noticed", [
+    (p, st) => { st.find((x) => x.id === "suite").if = "github.event_name == 'pull_request'"; }, (p, st) => { st.find((x) => x.id === "suite").if = "false"; },
+    (p, st) => { st.find((x) => /mjs verify/.test(x.run || "")).if = "false"; }, (p, st) => { st.find((x) => x.id === "suite")["continue-on-error"] = true; },
+    (p) => { p.jobs.intent.steps.find((x) => x.id === "decide").env.LABELLED = "true"; }, (p) => { p.jobs.preview.if = "always()"; },
+  ].every((f) => !edit(f)));
+  check("pull requests: the suites a Pages build leaves out are in the required run, whenever its install succeeded",
+    TESTS.jobs["worker-tests"].steps.some((st) => /^npm test$/m.test(runOf(st)) && st.if === "${{ !cancelled() && steps.install.outcome == 'success' }}" && !st["continue-on-error"]) && wf("ci.yml").jobs.tests.if === undefined);
+}
 for (const job of ["worker-tests", "site-build"]) {
   const j = TESTS.jobs[job];
   const w = stepIndex(j, (st) => /validation-evidence\.mjs write/.test(runOf(st)));

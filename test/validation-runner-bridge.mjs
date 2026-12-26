@@ -28,7 +28,7 @@ const pinned = JSON.parse(fs.readFileSync(path.join(root, "validation/baselines/
   const b = rankingBaseline(archive, "market_cap", { universe: UNIVERSE });
   const r = b.rank(fakeView);
   check("bridge: baseline id persists as descriptor id@version, version = pinned descriptor hash",
-    b.id === "baseline.market_cap@1" && b.version === pinned["baseline.market_cap@1"]);
+    b.id === "baseline.market_cap@2" && b.version === pinned["baseline.market_cap@2"]);
   check("bridge: every archive read goes through view.entry (none ingested after decision time)",
     touched.length > 0 && touched.every((e) => e.ingested_at <= day(36)));
   check("bridge: abstentions carry the baseline's reason (missing supply = no_record)",
@@ -99,12 +99,12 @@ if (!fs.existsSync(wfPath) || !fs.existsSync(cmpPath)) {
   const cell = comparison.cells[0];
   check("comparison: one complete cell with events and per-model abstention counts",
     comparison.cells.length === 1 && cell.status === "complete" && cell.counts.events > 0
-    && Object.keys(cell.counts.abstentions).join() === "fixture.composite,baseline.liquidity@1,baseline.volatility@1,baseline.market_cap@1", cell && cell.counts);
+    && Object.keys(cell.counts.abstentions).join() === "fixture.composite,baseline.liquidity@2,baseline.volatility@2,baseline.market_cap@2", cell && cell.counts);
   check("comparison: baseline ids and versions persist (id@version, pinned descriptor hash)",
     cell.comparisons.every((c) => pinned[c.baseline] === c.baseline_version) && cell.comparisons.length === 3);
   check("comparison: paired decisions exclude baseline abstentions (missing supply, stale depth) and never exceed the panel",
     cell.comparisons.every((c) => c.paired_decisions > 0 && c.paired_decisions <= cell.counts.subject_decisions)
-    && cell.comparisons.find((c) => c.baseline === "baseline.market_cap@1").paired_decisions < cell.counts.subject_decisions);
+    && cell.comparisons.find((c) => c.baseline === "baseline.market_cap@2").paired_decisions < cell.counts.subject_decisions);
   check("comparison: each result states its interval method and seed; reproducible on rerun",
     cell.comparisons.every((c) => /bootstrap/.test(c.interval.method) && c.interval.seed === 7)
     && JSON.stringify(cmp.compareToBaselines(entries, s, fixtureModel, baselines, { min_events: 3, min_subjects: 10, resamples: 200, seed: 7 })) === JSON.stringify(comparison));
