@@ -26,11 +26,14 @@ adapter's `batch_size`:
    through the injected transport, with one timeout. It returns either the
    body with its SHA-256, or a typed failure. Adapters never call `fetch()`
    themselves, so the #194 call-site inventory is unchanged.
-2. **Evidence.** The raw body is stored at `market/<source_id>/<sha256>.json`
-   before any row is written. Each row then carries
-   `evidence_locator = evidence://market/...` and `evidence_hash`. Without an
-   evidence store (#114/#196) the run fails as `evidence_unavailable`: nothing
-   is requested and no row is written.
+2. **Evidence.** The raw body goes through the evidence store of #196 before
+   any row is written: `opts.evidence` is what `evidenceStoreFromEnv(env)`
+   returns. The store checks the body for credentials and records a manifest
+   row. Each row then carries `evidence_locator = evidence://<object key>` and
+   `evidence_hash`. Without a store the run fails as `evidence_unavailable`:
+   nothing is requested and no row is written. A body the store refuses, for
+   example `evidence_credential_in_body`, backs off like a failed source.
+   Recorded fixtures may pass a plain `{ put }`, which has no manifest.
 3. **Parse.** The adapter turns the body into one record or outcome per
    subject. Numbers are read as their exact source text (`parseExactJson`),
    never through a float.
@@ -81,6 +84,9 @@ requested.
   - An existing row with that key is `unchanged`.
   - The same key with a different value is appended with `supersedes`
     pointing at the row it restates. No row is ever updated.
+  - Runs may overlap. The check and the append are one statement: a row is
+    written only while the newest row with its key is the one the run read.
+    A run that loses reads again.
   - A record without a source time is stored at its receipt time with
     `reason = source-time-missing`. It is deduplicated by the response's
     content hash, so replaying that response writes nothing.
@@ -103,6 +109,9 @@ requested.
   - in `job_runs`: `subrequests_used`;
   - in `job_runs.detail` (JSON): `rows_read`, `rows_written`, `wall_ms`
     and `raw_stored`.
+
+  The shared scheduler (`runScheduledIngest`) writes the same record. A sink
+  that does not count its reads leaves `rows_read` as `null`.
 - **Separate failure domain.** `scheduledMarketIngest()` never throws. A
   programming error inside the run is recorded as a `failed` run and logged,
   and the caller continues with re-scoring and alert scanning.
@@ -142,14 +151,23 @@ with more digits than a double holds. Regenerate it with
 `node test/fixtures/ingest-market/generate.mjs` only if the reference shape
 changes.
 
+## Which subjects are asked for
+
+`registrySubjects()` (`worker/lib/ingest-subjects.js`) reads the inclusion
+decision in force (#153) and each provider's own id for the subject (#154):
+
+- `included` and `unranked` subjects are asked for. An unranked subject may
+  only lack data. `excluded`, `pending` and undecided subjects are not.
+- A disputed mapping, or two current ids for one subject, is left out and
+  returned under `skipped` with the reason. No id is ever guessed.
+- A failed read throws, so it cannot look like an empty, finished cycle.
+
 ## Not here yet
 
-- **Wiring.** A branch in `scheduled()` and a cron trigger, both via #200,
-  plus the acceptance test that the existing scheduled suites pass with a
-  forced ingestion failure. Until the wiring exists, the test covers
-  isolation at the `scheduledMarketIngest` boundary.
-- **Subjects.** Reading the eligible list from the registry (#153 inclusion
-  decisions, #154 provider mappings) is injected as `listSubjects`.
+- **Registration.** The scheduler and its cron exist and are off
+  (`INGEST_ENABLED`), and no market source is registered. When ingestion
+  throws, alert scanning and re-scoring still run
+  (`test/cron-completion.mjs`).
 - **FX ingestion and queue consumption.** These come once #114 introduces
   Queues.
 - **A read-only live-source monitor.** It will not be a merge check (#83).
