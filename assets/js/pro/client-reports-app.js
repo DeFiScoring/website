@@ -137,6 +137,13 @@ function reviewsPart(b, r) {
 }
 function wireReviews(b, path) {
   for (const x of $("#cr-book").querySelectorAll("[data-rv]")) x.addEventListener("click", () => openReview(x.dataset.rv));
+  // A report made from an earlier one names it, so that one is chosen. The person can still say no.
+  const earlier = $("#cr-replaces"), draft = $("#cr-draft");
+  const suggest = () => {
+    const parent = lib.get(draft.value)?.parent_revision;
+    earlier.value = [...earlier.options].some((o) => o.value === parent) ? parent : "";
+  };
+  if (earlier && draft) { suggest(); draft.addEventListener("change", suggest); }
   $("#cr-start")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const built = revisionFromDraft(lib.get($("#cr-draft").value));
@@ -327,7 +334,9 @@ async function issue(e) {
   const key = `${work.review.review_id}.${formats.join("-")}`.replace(/[^A-Za-z0-9_.:-]/g, "").slice(0, 128);
   const r = await act(e.currentTarget, "POST", "", { idempotency_key: key, book_id: work.book.book_id, review_id: work.review.review_id, formats, archive: true });
   if (r.stale) return;
-  const text = { queued: "Requested. The copies appear above when they are ready.", rendering: "Being made now.", signing: "Being signed now.", finalized: "Issued. See the copies above.", unavailable: "Issuing copies is not available right now. Press the button again later.", failed: "This attempt failed. Press the button again to retry." };
+  const refused = { denied: "This was refused because a permission, a role, the plan or the approval had ended. Check them, then press the button again.", withdrawn: "The approval was withdrawn, so no copy is made.", failed: "This attempt failed. Press the button again to retry." };
+  if (r.ok && refused[r.body.state]) { out.innerHTML = warn(refused[r.body.state]); return; }
+  const text = { queued: "Requested. The copies appear above when they are ready.", rendering: "Being made now.", signing: "Being signed now.", finalized: "Issued. See the copies above.", unavailable: "Issuing copies is not available right now. Press the button again later.", };
   out.innerHTML = r.ok ? `<p class="pr-ok">${esc(text[r.body.state] || r.body.state)}</p>` : warn(r.message);
 }
 

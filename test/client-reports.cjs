@@ -74,10 +74,10 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const saved = (uid, list = [["December review", input()], ["January review", input(change)]], sections) => {
     const st = memoryStorage(), keys = new Map();
     const lib = createLibrary({ storage: { getItem: (k) => st.getItem(k), setItem: (k, v) => { st.setItem(k, v); keys.set(k, v); }, removeItem: (k) => st.removeItem(k) }, accountId: uid });
-    const out = list.map(([name, x], i) => {
-      const r = buildRevision(sections ? { ...x, sections } : x);
+    const out = list.map(([name, x, parent_revision = null], i) => {
+      const r = buildRevision({ ...x, ...(sections && { sections }), parent_revision });
       if (!r.ok) throw new Error(r.error);
-      lib.save({ id: `dr_fix${i}`, name, input: x, layout: { sections: sections || x.sections || r.revision.sections }, scenarios: [], scope: { cutoff: x.cutoff, subjects: [] }, status: "previewed", revision_digest: r.revision.digest });
+      lib.save({ id: `dr_fix${i}`, name, input: x, layout: { sections: sections || x.sections || r.revision.sections }, scenarios: [], scope: { cutoff: x.cutoff, subjects: [] }, status: "previewed", revision_digest: r.revision.digest, ...(parent_revision && { parent_revision }) });
       return r.revision;
     });
     return { rows: [...keys], revisions: out };
@@ -180,6 +180,14 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await ap.reload();
   await seen(ap, "Your role: Analyst");
   await ap.selectOption("#cr-draft", "dr_fix1");
+  ok("a report that names no earlier one is not said to replace any", await ap.locator("#cr-replaces").inputValue() === "");
+  {
+    const x = input((y) => { change(y); y.cutoff = y.observed_at = "2027-02-01T00:00:00Z"; });
+    const only = await person("u-analyst", `/dashboard/client-reports/?book=${BOOK}`, { storage: saved("u-analyst", [["February review", x, A.revisions[0].digest]]).rows });
+    await only.page.waitForSelector("#cr-replaces");
+    ok("a report made from an earlier one proposes to replace that one, by its digest", await only.page.locator("#cr-replaces").inputValue() === A.revisions[0].digest, await only.page.locator("#cr-replaces").innerHTML());
+    await only.ctx.close();
+  }
   await ap.selectOption("#cr-replaces", A.revisions[0].digest);
   await press(ap, "Start review");
   await seen(ap, "This file is the report under review", "#cr-review");

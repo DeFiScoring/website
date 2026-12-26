@@ -235,7 +235,13 @@ export async function handleReportsV2(request, env, deps) {
 
   if (request.method === "POST" && parts.length === 2 && parts[1] === "approve") {
     if (!flags.client_books) return json({ error: "feature_disabled" }, 404);
-    let body = {}; try { body = await request.json(); } catch { /* empty body allowed */ }
+    let body; try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+    // As on /reviews/{id}/state: the decision names the version and the exact revision the reviewer had on screen.
+    if (!Number.isSafeInteger(body?.expected_version)) return json({ error: "expected_version_required" }, 400);
+    const rv = await env.HEALTH_DB.prepare("SELECT book_id, revision_digest FROM pro_reviews WHERE review_id = ?").bind(parts[0]).first();
+    const a = rv ? await authorizeBook(env.HEALTH_DB, { user_id: s.user.id, book_id: rv.book_id, action: "read", now }) : null;
+    if (!a?.ok) return json({ error: "not_found" }, 404);
+    if (body.revision_digest !== rv.revision_digest) return json({ error: "different_revision" }, 409);
     const r = await transition(env.HEALTH_DB, { review_id: parts[0], to: "approved", actor: s.user.id, expected_version: body.expected_version, now });
     if (!r.ok) return json({ error: r.reason }, r.status);
     return json(r);
