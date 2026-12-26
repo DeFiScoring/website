@@ -110,6 +110,8 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     // The other half of a double click whose first half did something already.
     x.halfClick = async (button) => { await button.hover(); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await page.waitForTimeout(300); };
     // An Enter key that is held down: after the first one, each is a repeat.
+    // Two presses with nothing in between, faster than a person.
+    x.enterTwice = async (sel) => { await page.focus(sel); await page.keyboard.press("Enter"); await page.keyboard.press("Enter"); await page.waitForTimeout(250); };
     x.holdEnter = async () => { for (let i = 0; i < 6; i++) { await page.keyboard.down("Enter"); await page.waitForTimeout(80); } await page.keyboard.up("Enter"); await page.waitForTimeout(150); };
     x.add = async (kind, to) => { await page.click("#channel-new-btn"); await page.selectOption("#channel-kind", kind); await page.fill("#channel-destination", to); await page.keyboard.press("Enter"); await x.idle(); };
     // The session is checked again, as when the tab comes back, and every list with it.
@@ -122,6 +124,8 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.goto(base + (tour || "/dashboard/alerts/"));
     if (tour) await page.waitForSelector(".defi-ob-backdrop.is-open #ob-create-rule");
     if (!page.url().endsWith("/alerts/")) return x;
+    // The loading lines are hidden too while it is not known who is signed in.
+    await page.waitForFunction(() => ["alerts-app", "alerts-paywall"].some((id) => document.getElementById(id).style.display !== "none"));
     await page.waitForSelector("#channels-loading", { state: "hidden" });
     await page.waitForSelector("#deliveries-loading", { state: "hidden" });
     return x;
@@ -371,7 +375,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.reload();
     const cell = () => page.locator('#rules-tbody td[data-label="Channels"]').innerText(), left = async () => (/You have (\d) tr/.exec(await page.innerText(".defi-code [role=alert]")) || [])[1];
     await x.add("email", MAIL);
-    const right = w.code();
+    let right = w.code();
     await page.fill(".defi-code input", right === "12345678" ? "12345679" : "12345678");
     await confirm.click();
     await x.says("alert", /You have 4 tries left/);
@@ -380,6 +384,16 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.locator(".defi-code input").focus();
     await x.holdEnter();
     ok("press: so does an Enter key that is held down, and it asks for no new code", await left() === "3" && w.sent.length === 1, [await left(), w.sent.length]);
+    await x.enterTwice(".defi-code input");
+    await x.idle();
+    ok("press: and two quick presses of Enter", await left() === "2", await left());
+    await x.enterTwice(".defi-code [data-channel-resend]");
+    await x.idle();
+    ok("press: on Send a new code they send one", w.sent.length === 2, w.sent.length);
+    await x.enterTwice("[data-channel-del]");
+    ok("press: on Remove they ask, and remove nothing", await page.locator("[data-remove-yes]").count() === 1 && w.all("SELECT id FROM alert_channels").length === 1);
+    await page.keyboard.press("Escape");
+    await page.fill(".defi-code input", "");
 
     ok("a rule that is off does not say what it waits for, and names a kind of channel once", await cell() === "Email", await cell());
     const knob = page.locator("[data-rule-toggle]");
@@ -389,7 +403,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await until(cell, (t) => !/\n/.test(t));
     await page.getByRole("button", { name: "Remove " + MAIL, exact: true }).click();
     await page.locator(".defi-code input").focus();
-    await x.type(right);
+    await x.type(right = w.code());
     ok("confirmed while its row asks whether to remove it: the question goes, and the row says Confirmed", await x.at("generic", "Confirmed") && await page.locator("#channels-tbody [role=group], .defi-code").count() === 0 && await page.getByRole("button", { name: "Remove " + MAIL, exact: true }).isVisible(), x.now);
     ok("confirmed while every rule for it is off: the page says to turn one on", await x.says("status", "Email channel confirmed. Turn a rule on to get alerts there."), x.heard);
     const question = async () => { await page.getByRole("button", { name: "Remove " + MAIL, exact: true }).click(); const text = (await page.getByRole("group", { name: `Remove ${MAIL}?`, exact: true }).innerText()).split("\n")[0]; await page.keyboard.press("Escape"); return text; };
@@ -537,6 +551,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
       await page.waitForTimeout(600);
       await page.keyboard.press("Enter");
       const gone = await until(() => ids(table), (l) => !l.includes(id));
+      await page.waitForSelector("[data-remove-yes]", { state: "detached" }); // the page has the answer too
       if (title) ok(`a plan that ended: so can the last one, and the focus goes to the title "${title}"`, gone === "" && await until(() => page.evaluate(() => document.activeElement.textContent), (t) => t === title) === title && await x.clear(), [gone, await page.evaluate(() => document.activeElement.outerHTML)]);
     }
     await x.reread();
@@ -706,6 +721,22 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.keyboard.press("Enter");
     ok("tour: a rule that is there already is not made a second time", await x.says("status", /^\u2713 Rule active\./) && stored(w) === one, [x.heard, stored(w)]);
     ok("tour: no page errors when answers get lost", x.errors.length === 0, x.errors);
+    await x.ctx.close();
+  }
+
+  {
+    // Rules that are there already but do not do what the suggested one does.
+    const w = await world();
+    w.channel("c1", "email", MAIL, 1);
+    const HF = { threshold: 1.3, direction: "below" };
+    w.rule("off", "health_factor", HF, ["email"], { off: true });
+    w.rule("wallet", "health_factor", HF, ["email"]);
+    w.run("UPDATE alert_rules SET wallet_address = ? WHERE id = 'wallet'", "0x" + "22".repeat(20));
+    w.rule("telegram", "health_factor", HF, ["telegram"]);
+    w.rule("limit", "health_factor", { ...HF, threshold: 1.05 }, ["email"]);
+    const x = await open(w, { tour: "/dashboard/" }), count = () => w.all("SELECT id FROM alert_rules").length;
+    await x.enterTwice("#ob-create-rule");
+    ok("tour: one that is off, for another wallet, for Telegram or with another limit is not taken for it, and two quick presses make one", await x.says("status", /^\u2713 Rule active\./) && count() === 5, [x.heard, count()]);
     await x.ctx.close();
   }
 

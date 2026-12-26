@@ -211,10 +211,11 @@ function contrastOf(sel) {
   const until = async (read, right) => { let v; for (let i = 0; i < 40; i++) { v = await read(); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
 
   // #1043 Alerts: a failed load is not an empty list
+  let held = null; // an answer waits for this
   const alertsWith = async (status, label) => {
     const { ctx, page } = await open("/dashboard/alerts/", {
       me: ME.member, width: 390, height: 844,
-      api: (u, r) => u.pathname.startsWith("/api/alerts/") ? json(r, status, { success: false, error: label }) : json(r, 404, { success: false }),
+      api: async (u, r) => (await held, u.pathname.startsWith("/api/alerts/")) ? json(r, status, { success: false, error: label }) : json(r, 404, { success: false }),
     });
     await page.waitForTimeout(800);
     return { ctx, page };
@@ -233,9 +234,12 @@ function contrastOf(sel) {
     ok("#1043 alerts 503: says nothing changed and offers retry", /could not be loaded just now/.test(t) && (await page.locator("#channels-error [data-alerts-retry]").count()) === 1, t);
     // The button is replaced each time, so focus is moved: never back to the top.
     const gap = await page.evaluate(() => { const box = document.querySelector("#rules-error"), b = box.querySelector("button"), text = document.createRange(); text.setStart(box, 0); text.setEndBefore(b); return b.getBoundingClientRect().top - text.getBoundingClientRect().bottom; });
+    let answer;
+    held = new Promise((r) => { answer = r; });
     await page.focus("#rules-error [data-alerts-retry]");
     await page.keyboard.press("Enter");
     const trying = await page.locator("#rules-error [data-alerts-retry]").innerText();
+    answer();
     const again = await until(() => page.evaluate(() => ({ focus: document.activeElement.textContent, inside: document.activeElement.parentNode.id, alert: document.querySelector(".defi-toast [role=alert]").textContent })), (v) => v.alert);
     ok("alerts 503: a second failure is said, and focus is on the new Try again, clear of the text above it",
       again.alert === "Your alert rules still could not be loaded. Try again in a few minutes." && again.focus === "Try again" && again.inside === "rules-error" && gap >= 8, { again, gap });
