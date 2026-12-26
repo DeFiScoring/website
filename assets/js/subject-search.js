@@ -6,9 +6,10 @@
  *
  *   a canonical id     ast_… or col_…  GET /api/v1/assets/{id}
  *                      ent_…           GET /api/v1/entities/{id}
- *   a contract         0x… (tried on CHAINS) or eip155:1/erc20:0x…   GET /api/v1/resolve
+ *   a contract         0x… (every EVM chain) or eip155:1/erc20:0x…   GET /api/v1/resolve
  *   a provider id      coingecko:aave                                GET /api/v1/resolve
- *   a ticker or name   GET /api/v1/resolve?ticker= and /api/v1/assets?q=
+ *   a ticker or name   GET /api/v1/resolve?ticker=, /api/v1/resolve?name= (exact; also
+ *                      issuers and protocols) and /api/v1/assets?q= (part of a name)
  *
  * Rules:
  *   - It never opens a result for the reader, even when there is only one.
@@ -28,12 +29,11 @@
   var CONTRACT = /^(eip155:\d{1,12})\/(erc20|erc721|erc1155):(0x[0-9a-f]{40})$/i;
   var PROVIDER = /^([a-z][a-z0-9_-]{1,31}):([A-Za-z0-9._-]{1,80})$/;
   var TICKER = /^[^\s]{1,16}$/;
-  // Chains a bare address is tried on. The API needs a chain, so the message
-  // names these instead of claiming a search of every chain.
-  var CHAINS = [["eip155:1", "Ethereum"], ["eip155:42161", "Arbitrum One"], ["eip155:8453", "Base"], ["eip155:10", "OP Mainnet"], ["eip155:137", "Polygon"], ["eip155:56", "BNB Smart Chain"]];
-  var DEMO_CHAINS = [["eip155:990001", "Demo chain 990001"]];
+  // A bare address is looked up once per token standard, on every chain at once.
+  var STANDARDS = ["erc20", "erc721", "erc1155"];
+  var CHAIN_NAME = { "eip155:1": "Ethereum", "eip155:42161": "Arbitrum One", "eip155:8453": "Base", "eip155:10": "OP Mainnet", "eip155:137": "Polygon", "eip155:56": "BNB Smart Chain" };
   var LIST = 10, MAX_CANDIDATES = 10;
-  var TYPE = { asset: "Asset", nft_collection: "NFT collection", entity: "Issuer or custodian", wallet: "Wallet reference" };
+  var TYPE = { asset: "Asset", nft_collection: "NFT collection", entity: "Issuer or custodian", protocol: "Protocol", wallet: "Wallet reference" };
   var DAY = /^\d{4}-\d{2}-\d{2}$/;
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -48,7 +48,7 @@
       t = t.toLowerCase();
       if (!BODY.test(t)) return { kind: "invalid", message: "That looks like an identifier, but part of it is missing or mistyped." };
       var p = t.slice(0, 3);
-      if (p === "prt" || p === "dep") return { kind: "unserved", message: (p === "prt" ? "Protocol" : "Deployment") + " records cannot be looked up yet." };
+      if (p === "prt" || p === "dep") return { kind: "unserved", message: p === "prt" ? "A protocol cannot be looked up by its identifier yet. Try its name." : "Deployment records cannot be looked up yet." };
       return { kind: p === "ent" ? "entity" : "id", id: t };
     }
     if (ADDRESS.test(t)) return { kind: "address", address: t.toLowerCase() };
@@ -75,7 +75,7 @@
   // state: empty | invalid | unserved | found | none | unavailable
   async function lookup(api, text, opts) {
     opts = opts || {};
-    var q = parse(text), signal = { signal: opts.signal }, chains = opts.chains || CHAINS, demo = api.mode === "fixture";
+    var q = parse(text), signal = { signal: opts.signal }, demo = api.mode === "fixture";
     var out = function (state, items, message) { return { state: state, items: items || [], message: message || "", demo: demo }; };
     if (q.kind === "empty") return out("empty", [], "Type a name, ticker, identifier or address first.");
     if (q.kind === "invalid" || q.kind === "unserved") return out(q.kind, [], q.message);
@@ -91,50 +91,71 @@
       var rs = await Promise.all(ids.slice(0, MAX_CANDIDATES).filter(function (id) { return !seen[id]; }).map(function (id) { return api.asset(id, {}, signal); }));
       rs.forEach(function (r) { if (!bad(r)) add(fromRecord(r.data, opts.asOf)); });
     }
+    // An issuer or custodian, then the assets linked to it.
+    async function byEntity(id) {
+      var e = await api.entity(id, {}, signal);
+      if (bad(e)) return;
+      var linked = e.data.assets || [];
+      add({ type: "entity", id: e.data.id, name: e.data.display_name || e.data.legal_name || null, ticker: null, href: null, retired: null,
+        note: plural(linked.length, "linked asset", "linked assets") });
+      await byIds(linked.map(function (x) { return x.id; }));
+    }
     var oldContract = {}; // asset id → day its searched contract was retired ("" when unknown)
+    var usedOn = {}; // asset id → chains its searched address is in use on
     function candidates(r) {
       if (bad(r) || !r.data || !Array.isArray(r.data.candidates)) return [];
       var got = r.data.candidates.map(function (c) { return c.id; });
       if (r.data.by === "contract" && r.data.resolution === "tombstoned") got.forEach(function (id) { oldContract[id] = String((r.data.tombstone || {}).effective_at || "").slice(0, 10); });
+      if (r.data.by === "address") r.data.candidates.forEach(function (c) {
+        var inUse = (c.matches || []).filter(function (m) { return m.resolution !== "tombstoned"; });
+        if (inUse.length) usedOn[c.id] = (usedOn[c.id] || []).concat(inUse.map(function (m) { return CHAIN_NAME[m.chain] || m.chain; }));
+        else oldContract[c.id] = String((r.data.tombstone || {}).effective_at || "").slice(0, 10);
+      });
       return got;
     }
 
     if (q.kind === "id") await byIds([q.id]);
-    else if (q.kind === "entity") {
-      var e = await api.entity(q.id, {}, signal);
-      if (!bad(e)) {
-        add({ type: "entity", id: e.data.id, name: e.data.display_name || e.data.legal_name || null, ticker: null, href: null, retired: null,
-          note: plural((e.data.assets || []).length, "linked asset", "linked assets") });
-        await byIds((e.data.assets || []).map(function (x) { return x.id; }));
-      }
-    } else if (q.kind === "contract") await byIds(candidates(await api.resolve({ chain: q.chain, address: q.address, standard: q.standard }, signal)));
+    else if (q.kind === "entity") await byEntity(q.id);
+    else if (q.kind === "contract") await byIds(candidates(await api.resolve({ chain: q.chain, address: q.address, standard: q.standard }, signal)));
     else if (q.kind === "provider") await byIds(candidates(await api.resolve({ provider: q.provider, provider_id: q.id }, signal)));
     else if (q.kind === "address") {
-      var rs = await Promise.all(chains.map(function (c) { return api.resolve({ chain: c[0], address: q.address }, signal); }));
+      var rs = await Promise.all(STANDARDS.map(function (std) { return api.resolve({ address: q.address, standard: std }, signal); }));
       var ids = [];
       rs.forEach(function (r) { candidates(r).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); }); });
       await byIds(ids);
     } else {
-      var two = await Promise.all([q.ticker ? api.resolve({ ticker: q.ticker }, signal) : null, api.assets({ q: q.text, limit: LIST }, signal)]);
+      var two = await Promise.all([q.ticker ? api.resolve({ ticker: q.ticker }, signal) : null, api.assets({ q: q.text, limit: LIST }, signal), api.resolve({ name: q.text }, signal)]);
       if (two[0]) tickerIds = candidates(two[0]);
       var list = bad(two[1]) ? [] : two[1].data, cov = two[1].ok && two[1].meta.coverage;
       total = cov && typeof cov.matched === "number" ? cov.matched : null;
       // Holders of the exact ticker first, then the other matches.
       list.filter(function (d) { return tickerIds.indexOf(d.id) >= 0; }).forEach(function (d) { add(fromRecord(d, opts.asOf)); });
       await byIds(tickerIds);
+      // Then whoever carries exactly this name. Issuers and protocols are found only here.
+      var named = candidates(two[2]).slice(0, MAX_CANDIDATES), before = items.length;
+      await byIds(named.filter(function (id) { return /^(ast|col)_/.test(id); }));
+      for (var i = 0; i < named.length; i++) {
+        if (/^ent_/.test(named[i])) await byEntity(named[i]);
+        // No route reads a protocol by id, so only what the search itself proved is shown.
+        else if (/^prt_/.test(named[i])) add({ type: "protocol", id: named[i], name: q.text, ticker: null, href: null, retired: null });
+      }
+      // The total counts assets by ticker or display name; these are matches it does not hold.
+      var text = q.text.toLowerCase();
+      if (total != null) total += items.slice(before).filter(function (it) { return ((it.ticker || "") + " " + (it.name || "")).toLowerCase().indexOf(text) < 0 || !/^(ast|col)_/.test(it.id); }).length;
       list.forEach(function (d) { add(fromRecord(d, opts.asOf)); });
     }
     if (opts.signal && opts.signal.aborted) return out("aborted");
 
     items.forEach(function (it) {
-      if (oldContract[it.id] != null) it.note = "The contract you searched for was retired" + (oldContract[it.id] ? " on " + oldContract[it.id] : "") + ". This is the asset it belonged to.";
+      if (usedOn[it.id]) it.note = "Uses this address on " + usedOn[it.id].filter(function (c, i, all) { return all.indexOf(c) === i; }).join(", ") + ".";
+      else if (oldContract[it.id] != null) it.note = "The contract you searched for was retired" + (oldContract[it.id] ? " on " + oldContract[it.id] : "") + ". This is the asset it belonged to.";
     });
     var found = items.length;
     var gap = failed ? " Part of the search did not answer, so this list may be incomplete." : "";
     if (q.kind === "address") {
       add({ type: "wallet", id: q.address, name: null, ticker: null, href: "/dashboard/score/?wallet=" + q.address, retired: null, note: "Any address can be read as a wallet. This does not say it is one." });
       return out("found", items, (found ? plural(found, "asset uses", "assets use") + " this contract address." : failed ? "The contract lookup did not answer, so an asset may still use this address."
-        : "No asset uses this contract address on " + chains.map(function (c) { return c[1]; }).join(", ") + ".") + (found ? gap : "") + " You can also open it as a wallet.");
+        : "No asset in the directory uses this contract address, on any EVM chain.") + (found ? gap : "") + " You can also open it as a wallet.");
     }
     if (!found) {
       if (failed) {
@@ -163,11 +184,11 @@
         (s ? "Replaced by " + (assetHref(s) ? '<a href="' + esc(assetHref(s, asOf)) + '">' + esc(s) + "</a>" : esc(s)) + "." : "No replacement is recorded.") + "</span>";
     }
     if (it.note) h += '<span class="ss-note">' + esc(it.note) + "</span>";
-    if (!it.href && it.type === "nft_collection") h += '<span class="ss-note">Collections have no page of their own yet.</span>';
+    if (!it.href && (it.type === "nft_collection" || it.type === "protocol")) h += '<span class="ss-note">' + (it.type === "protocol" ? "Protocols" : "Collections") + " have no page of their own yet.</span>";
     return h + "</li>";
   }
 
-  root.DefiSubjectSearch = { parse: parse, lookup: lookup, itemHtml: itemHtml, CHAINS: CHAINS, DEMO_CHAINS: DEMO_CHAINS };
+  root.DefiSubjectSearch = { parse: parse, lookup: lookup, itemHtml: itemHtml };
 
   // ---- The field --------------------------------------------------------------
   var doc = root.document, form = doc && doc.querySelector("[data-subject-search]");
@@ -217,7 +238,7 @@
     var asOf = root.location.pathname.indexOf("/research/") === 0 ? new URLSearchParams(root.location.search).get("as_of") : null;
     if (text.trim()) { form.setAttribute("aria-busy", "true"); show("loading", "Searching…"); }
     var r;
-    try { r = await lookup(await getClient(), text, { signal: ctl.signal, asOf: asOf, chains: live ? CHAINS : DEMO_CHAINS }); }
+    try { r = await lookup(await getClient(), text, { signal: ctl.signal, asOf: asOf }); }
     catch (err) { r = { state: "unavailable", items: [], message: "The search could not start. Check your connection and try again." }; }
     if (ctl.signal.aborted || running !== ctl) return; // a newer search owns the field
     form.removeAttribute("aria-busy");

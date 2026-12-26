@@ -33,9 +33,9 @@ Not a probability of depeg or loss. Not advice to hold, buy, sell or list a toke
 - `yield_bearing_wrapper`: yield-bearing or rebasing wrappers, assessed as positions under #191 (`subject_excluded`).
 - `identity_not_verified`: contract identity not verified in the registry, including symbol lookalikes (`subject_excluded`).
 - `bridged_representation`: bridged copies on another chain (`subject_excluded`).
-- `hybrid_without_rule`: hybrid designs with no published group rule (`class_model_not_ready`).
+- `hybrid_without_rule`: hybrid designs with no published group rule (`subject_excluded`).
 - `tokenized_fund_share`: tokenized fund shares, covered by RWA #190 (`subject_model_mismatch`).
-- `collateral_unreadable`: the ratio cannot be read on-chain (`required_dimension_insufficient`).
+- `collateral_unreadable`: the ratio cannot be read on-chain (`subject_excluded`).
 
 ## Known limitations and failure modes
 The collateral ratio is aggregate. It does not describe collateral quality, concentration or liquidation depth. Oracle dependence is a count, not an assessment of each oracle. Venue coverage decides peg confidence: with fewer venues than the high-confidence count, confidence is Medium; below the minimum, peg stress is insufficient and the rating is withheld. Market data during an outage may be thin and is withheld rather than interpolated. Severity mappings are fixture values until baseline measurement (#118/#247).

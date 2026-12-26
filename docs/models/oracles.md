@@ -149,6 +149,17 @@ The library differs from this definition of `outageHours` on main. That divergen
 | `retentionBuffer` | Remaining margin + reconciled rebates − retention × notional. Unreconciled rebates are excluded. | exact |
 | `stressMatched` | Long spot, short perpetual. Net = (long − short) × price. Funding = short × price × rate × days. Funding owed comes out of margin, floored at 0. Funding receivable is contingent and never added. | exact |
 
+### Live scores (#177, #180)
+
+`scripts/oracle/live_scores_oracle.py` is the reference for the two scores served today: the wallet score (`worker/lib/score.js`, 2026.11) and the protocol safety score (`worker/lib/protocol-score.js`). It is written from [`methodology.md`](../../methodology.md) sections 1.3 to 1.7 and 3.1 to 3.5. `test/live-scores-oracle.mjs` compares the score, band, coverage, adjustments and every pillar or component, and both reasons for leaving a wallet unscored.
+
+They agree except in two places. Both scales are frozen (#180), so the suite records the differences and changes nothing.
+
+| Where | Published rule | Served |
+|---|---|---|
+| Wallet, largest holding just above 80% (for example 80.04%) | 50 points off | No penalty: the adjustment compares a rounded share. The model card lists this; candidate 2026.12 corrects it. |
+| Protocol, six combinations of pillar values that end in exactly one half | Rounds up | One point lower, in the same band. 0.4 and 0.3 have no exact binary form. |
+
 ## Registered divergences
 
 S07 removed the stale outage overlap register entry after reproducing #704 on main; fixed duplicate and overlap cases remain in the oracle. The table below is historical; the machine-readable register is authoritative for active expected divergences.
