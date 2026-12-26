@@ -127,6 +127,56 @@ const empty = await collectRecords({ ...fakeGitHub({ runs: [], artifacts: {}, do
 check("collect: a refused run listing is permission-denied, not an empty list", denied.report.listing === "permission-denied" && denied.report.listing_detail === "HTTP 403");
 check("collect: a listing with no runs is ok with zero runs", empty.report.listing === "ok" && empty.report.runs.length === 0);
 
+// ---- a window full of cancelled runs does not hide the release behind it (#585)
+{
+  const named = (id, runId, sha, extra = {}) => ({ ...art(id), workflow_run: { id: runId, head_branch: "main", head_sha: sha }, ...extra });
+  const cancelled = [run(92, "2026-12-09T12:00:00Z", { head_sha: B, conclusion: "cancelled" }), run(91, "2026-12-09T11:00:00Z", { head_sha: B, conclusion: "cancelled" })];
+  const older = { 50: { ...run(50, "2026-12-08T10:00:00Z"), path: ".github/workflows/deploy.yml" }, 49: { ...run(49, "2026-12-07T10:00:00Z"), path: ".github/workflows/other.yml" }, 40: { ...run(40, "2026-12-01T10:00:00Z", { head_sha: B }), path: ".github/workflows/deploy.yml" } };
+  const world = ({ pages = [[named(150, 50, A), named(149, 49, A), named(148, 48, A, { workflow_run: { id: 48, head_branch: "feature", head_sha: A } }), named(140, 40, B)]], byName = null, oneRun = null } = {}) => {
+    const g = fakeGitHub({ runs: cancelled, artifacts: {}, downloads: { 150: ok(rec(A, "published-verified", 50, "2026-12-08T10:05:00Z")), 140: ok(rec(B, "published-verified", 40, "2026-12-01T10:05:00Z")) } });
+    return { ...g, api: async (p) => {
+      const n = /\/actions\/artifacts\?name=release-record&per_page=100&page=(\d+)$/.exec(p), one = /\/actions\/runs\/(\d+)$/.exec(p);
+      if (!n && !one) return g.api(p);
+      g.calls.push(p);
+      return n ? byName ?? { status: 200, headers: {}, json: { artifacts: pages[n[1] - 1] ?? [] } } : oneRun ?? { status: 200, headers: {}, json: older[one[1]] };
+    } };
+  };
+  const collect = (g, extra = {}) => collectRecords({ ...g, repo: "o/n", at: NOW, limit: 2, ...extra });
+  const serving = (sha) => ({ state: "current", worker: { sha }, site: { sha } });
+  const states = (r) => r.report.runs.map((x) => `${x.run_id}:${x.state}`).join();
+  const full = await collect(world()), L = buildLedger(full.records), who = identifyPublisher(L, serving(A), full.report);
+  check("#585 window: a release behind a window of cancelled runs is found by its record, in time order; another workflow's or branch's artifact is not",
+    states(full) === "92:absent,91:absent,50:present,40:present" && full.report.older.state === "ok" && full.report.older.unread.length === 0, full.report);
+  check("#585 window: that release is the publisher and the rollback target again", who.publisher === "github-actions" && String(who.run_id) === "50" && L.rollback_target?.commit === A, { who, target: L.rollback_target });
+  const short = world(); const few = await collect(short, { limit: 50 });
+  check("#585 window: a window that is not full has nothing behind it and asks nothing more", few.report.older.state === "not-needed" && !short.calls.some((c) => /artifacts\?name=/.test(c)), short.calls);
+  const capped = await collect(world(), { olderLimit: 1 }), cl = buildLedger(capped.records);
+  const past = identifyPublisher(cl, serving(B), capped.report), foreign = identifyPublisher(cl, serving("c".repeat(40)), capped.report);
+  check("#585 window: a commit whose older record was listed but not read is unknown, and names the run", capped.report.older.unread.some((x) => x.run_id === 40) && past.publisher === "unknown" && /run 40/.test(past.reason), { past, older: capped.report.older });
+  check("#585 window: a commit in no record at all is still never published by the workflow", foreign.publisher === "unidentified" && /never published/.test(foreign.reason), foreign);
+  for (const [name, w] of [["the list of records is refused", { byName: { status: 403, headers: { "x-ratelimit-remaining": "0" } } }], ["one older run cannot be read", { oneRun: { error: "socket hang up" } }]]) {
+    const g = await collect(world(w)), id = identifyPublisher(buildLedger(g.records), serving("c".repeat(40)), g.report);
+    const E = buildEvidence({ attestation: null, ledger: buildLedger(g.records), fetchReport: g.report, records: g.records, now: NOW });
+    check(`#585 window: when ${name}, the publisher is unknown, never "never published", and the report says why`,
+      id.publisher === "unknown" && /could not be listed/.test(id.reason) && E.findings.some((f) => f.code.startsWith("records-older-") && f.severity === "unknown") && E.records.complete === false, { id, f: E.findings });
+  }
+  // A hold: refused deploys leave records too, more than `olderLimit` of them.
+  {
+    const held = [60, 59, 58], g = world({ pages: [[...held.map((id) => named(100 + id, id, B)), named(150, 50, A), named(140, 40, B)]] });
+    const api = g.api, download = g.download, no = (id) => rec(B, "not-published", id, "2026-12-08T12:05:00Z");
+    const w = { ...g, api: async (q) => { const m = /\/actions\/runs\/(\d+)$/.exec(q); return m && held.includes(+m[1]) ? { status: 200, headers: {}, json: { ...run(+m[1], "2026-12-08T12:00:00Z", { head_sha: B }), path: ".github/workflows/deploy.yml" } } : api(q); },
+      download: async (a) => (held.includes(a.id - 100) ? ok(no(a.id - 100)) : download(a)) };
+    const far = await collect(w, { olderLimit: 1 }), fl = buildLedger(far.records), stop = await collect(w, { olderLimit: 1, olderMax: 2 });
+    check("#585 window: past the usual number, the search goes on until it reaches a verified release, and no further",
+      states(far).endsWith("60:present,59:present,58:present,50:present") && far.report.older.unread.map((x) => x.run_id).join() === "40" && fl.rollback_target?.commit === A && identifyPublisher(fl, serving(A), far.report).publisher === "github-actions", { s: states(far), o: far.report.older, t: fl.rollback_target });
+    const sp = identifyPublisher(buildLedger(stop.records), serving(A), stop.report);
+    check("#585 window: the search has an end; the release behind it is unknown and names its run, not never published",
+      states(stop).endsWith("60:present,59:present") && stop.report.older.unread.length === 3 && sp.publisher === "unknown" && /run 50/.test(sp.reason), { s: states(stop), sp });
+  }
+  const many = Array.from({ length: 100 }, (_, i) => named(1000 + i, 1000 + i, A, { workflow_run: { id: 1000 + i, head_branch: "feature", head_sha: A } }));
+  check("#585 window: the record list is read past its first page", states(await collect(world({ pages: [many, [named(150, 50, A)]] }))) === "92:absent,91:absent,50:present");
+}
+
 // ---------------------------------------------------------------- evidence from the real attest + ledger
 function site({ health = { status: 200, type: "application/json", body: JSON.stringify({ ok: true, release: M }) },
                 stamp = { status: 200, type: "application/json", body: JSON.stringify({ sha: M }) },

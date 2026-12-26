@@ -733,14 +733,7 @@
        "ref": "test/claims.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The source-tree suite passes but is not in npm test yet.",
-       "owner": "Session 03",
-       "next": "Add the runner line requested on #200."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,

@@ -4,13 +4,13 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**124 of 235 criteria are met across 49 issues.** Ready to close: #740, #855. Closed: #720, #738, #853, #862, #863, #864, #1023.
+**125 of 235 criteria are met across 49 issues.** Ready to close: #740, #855. Closed: #720, #738, #853, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
 | Kind | Criteria waiting |
 |---|---|
-| Unbuilt work | 33 |
+| Unbuilt work | 32 |
 | Owner decision | 30 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
@@ -28,7 +28,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#195](https://github.com/DeFiScoring/website/issues/195) Decision: licensed price and supply feeds | 3 of 6 | none listed | Open |
 | [#528](https://github.com/DeFiScoring/website/issues/528) Decision: compute and storage outside Cloudflare | 6 of 7 | none listed | Open |
 | [#539](https://github.com/DeFiScoring/website/issues/539) Decision: public positioning and naming | 3 of 6 | none listed | Open |
-| [#540](https://github.com/DeFiScoring/website/issues/540) Claims policy and site-wide lint | 3 of 7 | none listed | Open |
+| [#540](https://github.com/DeFiScoring/website/issues/540) Claims policy and site-wide lint | 4 of 7 | none listed | Open |
 | [#541](https://github.com/DeFiScoring/website/issues/541) Security and trust page | 2 of 6 | none listed | Open |
 | [#542](https://github.com/DeFiScoring/website/issues/542) Decision: customer discovery and packaging hypotheses | 4 of 7 | none listed | Open |
 | [#543](https://github.com/DeFiScoring/website/issues/543) Decision: live configuration and external security review | 2 of 7 | none listed | Open |
@@ -128,11 +128,11 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | Policy and register are merged and approved by the owner | Repository record: `docs/claims-policy.md`<br>Repository record: `docs/claims-register.json` | **Owner decision:** The policy is still marked proposed. Two policies and two registers exist. *Owner: designated owner.* Next: Approve the policy and say which register is kept. |
-| 2 | The lint covers pages, JSON-LD, data files and non-admin scripts from a derived list | Fixture test: `test/claims-register.mjs` (not in `npm test` yet)<br>Fixture test: `test/claims.mjs` | **Unbuilt work:** The source-tree suite passes but is not in npm test yet. *Owner: Session 03.* Next: Add the runner line requested on #200. |
-| 3 | Each cited hit is removed, reworded or registered; every exemption has a reason and expiry | Fixture test: `test/claims-register.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 2 | The lint covers pages, JSON-LD, data files and non-admin scripts from a derived list | Fixture test: `test/claims-register.mjs`<br>Fixture test: `test/claims.mjs` | Nothing. Met. |
+| 3 | Each cited hit is removed, reworded or registered; every exemption has a reason and expiry | Fixture test: `test/claims-register.mjs` | Nothing. Met. |
 | 4 | No published text calls a score a probability, credit rating, guarantee or compliance finding | Fixture test: `test/claims.mjs` | **Owner decision:** Credit-rating wording is still published under dated exceptions. *Owner: designated owner.* Next: Decide #545, then reword. |
-| 5 | Real-time wording appears only next to a measured latency and cadence | Fixture test: `test/claims-register.mjs` (not in `npm test` yet) | **Live provider or production:** No latency or cadence has been measured. The phrases are dated exceptions. *Owner: designated owner.* Next: Measure under #254, or approve the proposed rewording. |
-| 6 | The negative fixture fails once per class and the expired row fails | Fixture test: `test/claims-register.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 5 | Real-time wording appears only next to a measured latency and cadence | Fixture test: `test/claims-register.mjs` | **Live provider or production:** No latency or cadence has been measured. The phrases are dated exceptions. *Owner: designated owner.* Next: Measure under #254, or approve the proposed rewording. |
+| 6 | The negative fixture fails once per class and the expired row fails | Fixture test: `test/claims-register.mjs` | Nothing. Met. |
 | 7 | The experiment rule is in the policy; no tooling is added | Repository record: `docs/claims-policy.md` | Nothing. Met. |
 
 ### #541 Security and trust page
@@ -282,9 +282,9 @@ Queue growth was missing from the usage board and is added with this register.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs` (not in `npm test` yet) | **Unbuilt work:** Rechecking rights and the environment on stored rows is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs` (not in `npm test` yet) | Nothing. Met. |
-| 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs` (not in `npm test` yet)<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | **Unbuilt work:** Withdrawing a live card after a pending event, or when its source goes quiet is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
+| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs` | **Unbuilt work:** Rechecking rights and the environment on stored rows is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs` | Nothing. Met. |
+| 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | **Unbuilt work:** Withdrawing a live card after a pending event, or when its source goes quiet is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
 ### #800 Distribution I4: read-only assistant connections
@@ -413,7 +413,7 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 | 1 | Two lending accounts: the breached loan is found though the pooled factor exceeds one; a transfer and swap survive a replaced block | Fixture test: `test/loan-health.mjs`<br>Fixture test: `test/launch-matrix.mjs` | **Another issue:** The parent waits for #849 and #850 acceptance. *Owner: portfolio sessions.* Next: Verify both children on main. |
 | 2 | A dated Pro report without any agent or external model; gaps stay visible | Fixture test: `test/pro-reports.mjs` | Nothing. Met. |
 | 3 | Every paid inference traces to an authorization, an accepted result and a receipt | Fixture test: `test/usage-settlement.mjs`<br>Fixture test: `test/usage-statement.mjs`<br>Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
-| 4 | The same facts in a local file, a mock remote client and a hosted explanation; a revoked grant gets nothing | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` (not in `npm test` yet) | **Unbuilt work:** The recovered work for #867 to #870 and #872 is in DeFiScoring/website#1438 and not on main. mcp-portfolio fails one check on main until then. *Owner: Session 15.* Next: Merge DeFiScoring/website#1438, then recheck. |
+| 4 | The same facts in a local file, a mock remote client and a hosted explanation; a revoked grant gets nothing | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | **Unbuilt work:** The recovered work for #867 to #870 and #872 is in DeFiScoring/website#1438 and not on main. mcp-portfolio fails one check on main until then. *Owner: Session 15.* Next: Merge DeFiScoring/website#1438, then recheck. |
 | 5 | Separate release decisions for portfolio, pricing, agents, news and each client | Repository record: `docs/decisions/launch-matrix.json` | **Owner decision:** All 15 rows are pending. *Owner: designated owner.* Next: Decide each row on its own. |
 
 ### #853 Evidence N1: admit news sources by permitted use
@@ -454,7 +454,7 @@ Criterion 1 failed on `main`: a loan reachable only through a held vault share w
 |---|---|---|---|
 | 1 | A -15% question runs with no model call; an explanation never adds an analyst or editor silently | Fixture test: `test/agent-plan.mjs` | Nothing. Met. |
 | 2 | One book and revision for every task; any change needs a new plan and quote | Fixture test: `test/agent-plan.mjs`<br>Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
-| 3 | Missing news rights or trace are stated before authorization and left out of the bill | Fixture test: `test/agent-plan.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 3 | Missing news rights or trace are stated before authorization and left out of the bill | Fixture test: `test/agent-plan.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` | Nothing. Met. |
 | 4 | A manifest with limits, tools, model revision and prompt hash; invalid tasks and outside destinations refused | Fixture test: `test/agent-plan.mjs` | Nothing. Met. |
 
 ### #863 Agents A2: three specialists and one optional editor
@@ -465,8 +465,8 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 |---|---|---|---|
 | 1 | Fixed models, no outside tools, fixed call count and token limits, on a mock binding | Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
 | 2 | A resumed run never pays twice; an unknown outcome is settled first; a replaced epoch stops later tasks | Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
-| 3 | Each output keeps its run, sources, versions, receipt and digest; no model approves, transfers or sets a budget | Fixture test: `test/agent-orchestrator.mjs`<br>Fixture test: `test/agent-security.mjs` (not in `npm test` yet) | Nothing. Met. |
-| 4 | Seven failure cases keep the fixed report and close the hold | Fixture test: `test/agent-orchestrator.mjs`<br>Fixture test: `test/agent-security.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 3 | Each output keeps its run, sources, versions, receipt and digest; no model approves, transfers or sets a budget | Fixture test: `test/agent-orchestrator.mjs`<br>Fixture test: `test/agent-security.mjs` | Nothing. Met. |
+| 4 | Seven failure cases keep the fixed report and close the hold | Fixture test: `test/agent-orchestrator.mjs`<br>Fixture test: `test/agent-security.mjs` | Nothing. Met. |
 
 ### #864 Agents A3: agent claims checked against the risk ledger
 
@@ -481,10 +481,10 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Included scenario at 390x844 with no payment or AI setup; every control reachable at 320 px | Fixture test: `test/analysis-studio.mjs` (not in `npm test` yet)<br>Emulated browser: `docs/design/analysis-studio/README.md` | **Unbuilt work:** The studio is a tested prototype. No page of the product has an Analyze action. *Owner: product engineering.* Next: Build it behind an off-by-default flag, after the price book and settlement terms of #860 are settled. |
-| 2 | Status, evidence, disagreement, gaps and cost per specialist; a viewer cannot pay; hidden reasoning never shown | Fixture test: `test/analysis-studio.mjs` (not in `npm test` yet)<br>Emulated browser: `docs/design/analysis-studio/README.md` | Nothing. Met. |
-| 3 | Cancel, leave, resume, expired quote, denied source, interruption and stale revision; no silent spending | Fixture test: `test/analysis-studio.mjs` (not in `npm test` yet)<br>Emulated browser: `docs/design/analysis-studio/README.md` | Nothing. Met. |
-| 4 | A supported claim is pinned with its evidence; a rejected text cannot enter the summary | Fixture test: `test/analysis-studio.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 1 | Included scenario at 390x844 with no payment or AI setup; every control reachable at 320 px | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md` | **Unbuilt work:** The studio is a tested prototype. No page of the product has an Analyze action. *Owner: product engineering.* Next: Build it behind an off-by-default flag, after the price book and settlement terms of #860 are settled. |
+| 2 | Status, evidence, disagreement, gaps and cost per specialist; a viewer cannot pay; hidden reasoning never shown | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md` | Nothing. Met. |
+| 3 | Cancel, leave, resume, expired quote, denied source, interruption and stale revision; no silent spending | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md` | Nothing. Met. |
+| 4 | A supported claim is pinned with its evidence; a rejected text cannot enter the summary | Fixture test: `test/analysis-studio.mjs` | Nothing. Met. |
 | 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833; untested states marked | Emulated browser: `docs/design/analysis-studio/README.md`<br>Repository record: `docs/design/analysis-studio/README.md` | Nothing. Met. |
 
 ### #866 Agents A5: templates, one model and a panel on 120 held-out cases
@@ -563,17 +563,17 @@ Session 08 repeated the checks on `main` at `89ee1cf5` with its own probes, then
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Availability comes from the model-use decision at the cutoff, never from the caller | Fixture test: `test/agent-plan.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 1 | Availability comes from the model-use decision at the cutoff, never from the caller | Fixture test: `test/agent-plan.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` | Nothing. Met. |
 | 2 | The plan records admitted and refused sources before a quote | Fixture test: `test/agent-plan.mjs`<br>Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
 | 3 | An item without a decision is left out | Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
 | 4 | A licensed source without a licence check never reaches a model | Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
-| 5 | Check 5.2 passes | Fixture test: `test/integration-pi-s36.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 5 | Check 5.2 passes | Fixture test: `test/integration-pi-s36.mjs` | Nothing. Met. |
 
 ### #1025 Integration: overlapping usage, assistant and ratings code
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | The landing order and one owner per shared file are recorded on #200 | Nothing | **Owner decision:** Everything except DeFiScoring/website#1438 has landed. The owner of each shared file is proposed in docs/contract-index.json, and no owner has confirmed it. *Owner: designated owner.* Next: Merge that pull request and confirm the file owners. |
-| 2 | The agent work is rebuilt on main without undoing its ledger and price fixes | Fixture test: `test/usage-billing.mjs`<br>Fixture test: `test/usage-ledger.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 2 | The agent work is rebuilt on main without undoing its ledger and price fixes | Fixture test: `test/usage-billing.mjs`<br>Fixture test: `test/usage-ledger.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` | Nothing. Met. |
 | 3 | One OpenAPI document, checked against the assistant tool schema | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md` | **Unbuilt work:** The single document and its drift check is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 | 4 | Merging everything into main gives no conflict and the full runner passes | Nothing | **Unbuilt work:** Only DeFiScoring/website#1438 is left. It merges into main at bab31889 without a conflict. The full runner has not been run on that combination. *Owner: the integrator.* Next: Merge it, then run the full runner on main. |

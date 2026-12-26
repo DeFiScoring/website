@@ -38,9 +38,8 @@ export function configExcludes(root) {
 }
 
 // Not customer-facing, or not text: the admin console, vendored and
-// minified code, and binary-ish asset data (icon font maps, images).
-// Release-note sources are not on the site: Jekyll skips the folder, and
-// scripts/verify-pages.mjs requires it to answer 404.
+// minified code, and binary-ish asset data (icon font maps, images). Changelog
+// notes are the parts of CHANGELOG.md, which the site build leaves out.
 const NOT_COPY = [/^_changelog\//, /^admin\//, /^assets\/js\/admin[^/]*\.js$/, /^assets\/vendor\//, /\.min\.js$/, /^assets\/type\//];
 const TEXT = /\.(md|html|yml|yaml|js|json|xml|txt)$/;
 

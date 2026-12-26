@@ -6,7 +6,7 @@ Session `DFS-20261225-S08`, 2026-12-25, against `main` at `bab31889`. It continu
 
 | Question | Where |
 |---|---|
-| What does each of the 49 issues still need? | [Closure register](../../decisions/closure-register.md): 124 of 235 criteria met, up from 108 |
+| What does each of the 49 issues still need? | [Closure register](../../decisions/closure-register.md): 125 of 235 criteria met, up from 108 |
 | What must the owner decide? | [Owner packets](../../decisions/owner-packets.md), with a recommendation for each |
 | Can a product be released? | [Launch matrix](../../decisions/launch-matrix.md): 15 rows, all pending. No product is ready |
 | Which screens were tested, and how? | [Release map](../../validation/ui-release-gate.json) and [route sweep](../../validation/route-coverage/matrix.md). Emulated browsers only |
@@ -21,7 +21,7 @@ Session `DFS-20261225-S08`, 2026-12-25, against `main` at `bab31889`. It continu
 
 | Pull request | What it unlocks |
 |---|---|
-| DeFiScoring/website#1407 | Closing #740 and #855; makes `claims-register` pass on `main`. It contains the one commit of #1340, which can then be closed |
+| DeFiScoring/website#1407 | Closing #740 and #855. It contains the one commit of #1340, which can then be closed |
 | DeFiScoring/website#1438 | 24 blocked criteria across the API and assistant issues, and the last landing step of #1025 |
 | DeFiScoring/website#1607, then DeFiScoring/website#1603 | The assistant page, off by default |
 
