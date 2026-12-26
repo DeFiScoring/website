@@ -1,4 +1,4 @@
-### Which rating reads what from a chain (#1714, #1715)
+## Unreleased — Which rating reads what from a chain (#1714, #1715)
 
 - Added: `docs/architecture/node-rating-matrix.md` lists each chain read of each rating
   family: whether a plain node can answer it or an index is needed, who reads it today, and
