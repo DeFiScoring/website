@@ -22,12 +22,12 @@
 // ----------------------------------------------------------------------------
 
 import { parseId, PARSE_STATUS, canonicalPath } from '../../lib/ids.js';
+import { POLICY_URL as INCLUSION_POLICY_URL } from '../../lib/inclusion.js';
 import { parseDecimal } from '../../lib/cap-math.js';
 import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES } from '../../lib/read-envelope.js';
 import { classify, CLASSES } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
-import { POLICY_URL as INCLUSION_POLICY_URL } from '../../lib/inclusion.js';
 
 // #164: how wrapped, bridged and receipt tokens are kept from counting twice.
 const COUNTING_RULES_URL = '/methodology/#counting-once';
