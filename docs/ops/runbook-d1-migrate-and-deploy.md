@@ -101,11 +101,13 @@ files.
       file count as `ls migrations | wc -l` (69 on `bab31889`).
 - [ ] The live site has a provider key for whole wallet scans (owner). Open
       `https://defiscoring.com/api/portfolio/_diag?address=<any public address>`
-      and look at `keys_present`. If `ALCHEMY_KEY` is `false`, and the four
-      nodes named in `SECRETS.md` ("What a complete wallet scan needs") are not
-      set either, the version you are about to deploy stores no wallet score:
-      history, badges and score alerts get nothing new. Set the key first, as in
-      part C of `docs/smoke-checklist.md`; step 7 below is then its deploy.
+      and look at `ALCHEMY_KEY` and `MORALIS_KEY` under `keys_present`. The
+      version you are about to deploy stores no wallet score without
+      `ALCHEMY_KEY`, or without `MORALIS_KEY` and the four nodes together
+      (`SECRETS.md`, "What a complete wallet scan needs"): history, badges and
+      score alerts get nothing new. If neither is set, have the value ready now
+      and set it in step 7, **after** the upload. The version that is live
+      today can store a too young account age once it has the key.
 - [ ] No deploy is running: Actions → "Deploy to Cloudflare" has no run in
       progress, so nothing activates a new Worker version mid-migration.
 - [ ] A quiet window. If you have to roll back with Time Travel, every write
@@ -286,12 +288,24 @@ upload because a later merge superseded it, the later run takes over. If no run
 starts, use Actions → "Deploy to Cloudflare" → Run workflow → branch
 `main`, `verify_only` unchecked.
 
+If the preconditions asked for a provider key, set it as soon as
+the `upload` job has finished: part C of `docs/smoke-checklist.md`. Such a
+change serves at once, without a further deploy.
+
 Checks after the run:
 
 - the run's jobs `test`, `build`, `candidate`, `upload`, `verify` and
   `release-record` all succeed, and the release record's end state is
   `published-verified`;
 - the `candidate` log shows the schema state `ready`;
+- with the key set, `https://defiscoring.com/api/wallet-score?wallet=<any public
+  address with transactions>` answers without `chainsUnread` under
+  `account_age`. This is the first live check of `ALCHEMY_KEY` as the second
+  source for the account age. If Optimism and Base stay listed, its plan or
+  settings do not include them: scores are still stored, and those ages are
+  lower bounds;
+- a watcher may get one score alert about a wallet whose last stored age was too
+  young. That is a correction of our number, not an event in the wallet;
 - next day, after 03:17 UTC, read-only:
 
 ```bash

@@ -54,7 +54,7 @@ Five pillars, each 0 to 100, weighted into `Hs` with the weights in `worker/lib/
 
 ## Required and optional inputs
 **Required:** a scored result needs at least one data source to answer.
-- If no source answers, the result is `scored: false` with `reason: "data_unavailable"`.
+- If no source answers, or no footprint is found but the balances could not be read on any chain, the result is `scored: false` with `reason: "data_unavailable"`.
 - If sources answer and the wallet has no footprint, the result is `scored: false` with `reason: "no_onchain_history"`.
 
 **Optional, pillar by pillar:** a pillar whose source did not answer is `real: false` and contributes a neutral 50. Its weight is excluded from `coverage`, the share of weight backed by observed data, returned with every score.
@@ -77,7 +77,7 @@ Reading which on-chain behaviours of one address the index observed: lending hea
 ## Exclusions
 - **Malformed address:** an address that is not a well-formed EVM address is refused with HTTP 400 and no score.
 - **No footprint (`no_onchain_history`):** a wallet with no footprint on the covered chains is unscored. It is not scored low.
-- **Total outage (`data_unavailable`):** a wallet whose every source failed is unscored, and no row is written.
+- **Total outage (`data_unavailable`):** a wallet whose every source failed, or whose balances could not be read at all while nothing else was found, is unscored, and no row is written.
 - **Uncovered activity:** activity only on protocols or chains outside the fixed list earns a neutral 50 on that pillar, with `real: false`. It is not credited. `methodology.md` §2 lists the protocols and chains.
 
 ## Known limitations and failure modes

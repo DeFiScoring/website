@@ -45,7 +45,7 @@ description: "How DeFi Scoring's wallet-credit@2026.11 model works: question, qu
   <section aria-labelledby="required-and-optional-inputs">
     <h2 id="required-and-optional-inputs">Required and optional inputs</h2>
     <p><strong>Required:</strong> a scored result needs at least one data source to answer.</p>
-<ul><li>If no source answers, the result is <code>scored: false</code> with <code>reason: &quot;data_unavailable&quot;</code>.</li><li>If sources answer and the wallet has no footprint, the result is <code>scored: false</code> with <code>reason: &quot;no_onchain_history&quot;</code>.</li></ul>
+<ul><li>If no source answers, or no footprint is found but the balances could not be read on any chain, the result is <code>scored: false</code> with <code>reason: &quot;data_unavailable&quot;</code>.</li><li>If sources answer and the wallet has no footprint, the result is <code>scored: false</code> with <code>reason: &quot;no_onchain_history&quot;</code>.</li></ul>
 <p><strong>Optional, pillar by pillar:</strong> a pillar whose source did not answer is <code>real: false</code> and contributes a neutral 50. Its weight is excluded from <code>coverage</code>, the share of weight backed by observed data, returned with every score.</p>
 <p><strong>Not stored:</strong> a score computed while any input failed (<code>inputs_failed</code>) is returned labelled <code>partial</code>, but it is not stored (#124). For the account age, a Tier 1 chain that gave no answer is such an input unless the pillar is already at 100, which no older date could raise. A chain that the explorer's plan leaves out counts only while no date is known.</p>
   </section>
@@ -60,7 +60,7 @@ description: "How DeFi Scoring's wallet-credit@2026.11 model works: question, qu
   </section>
   <section aria-labelledby="exclusions">
     <h2 id="exclusions">Exclusions</h2>
-    <ul><li><strong>Malformed address:</strong> an address that is not a well-formed EVM address is refused with HTTP 400 and no score.</li><li>**No footprint (<code>no_onchain_history</code>):** a wallet with no footprint on the covered chains is unscored. It is not scored low.</li><li>**Total outage (<code>data_unavailable</code>):** a wallet whose every source failed is unscored, and no row is written.</li><li><strong>Uncovered activity:</strong> activity only on protocols or chains outside the fixed list earns a neutral 50 on that pillar, with <code>real: false</code>. It is not credited. <code>methodology.md</code> §2 lists the protocols and chains.</li></ul>
+    <ul><li><strong>Malformed address:</strong> an address that is not a well-formed EVM address is refused with HTTP 400 and no score.</li><li>**No footprint (<code>no_onchain_history</code>):** a wallet with no footprint on the covered chains is unscored. It is not scored low.</li><li>**Total outage (<code>data_unavailable</code>):** a wallet whose every source failed, or whose balances could not be read at all while nothing else was found, is unscored, and no row is written.</li><li><strong>Uncovered activity:</strong> activity only on protocols or chains outside the fixed list earns a neutral 50 on that pillar, with <code>real: false</code>. It is not credited. <code>methodology.md</code> §2 lists the protocols and chains.</li></ul>
   </section>
   <section aria-labelledby="known-limitations-and-failure-modes">
     <h2 id="known-limitations-and-failure-modes">Known limitations and failure modes</h2>

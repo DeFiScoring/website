@@ -46,9 +46,9 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `INTEL_SALT` | `/api/intel/event` wallet hashing + DSAR | 32+ random hex chars | |
 | `ADMIN_TOKEN` | `/api/intel/{summary,export}` (the shared-secret retention route is retired; use `POST /api/admin/retention/run`) | 32+ random chars | Bearer auth |
 | `GITHUB_TOKEN` | `/api/report-issue` (runtime, not CI) | `ghp_…`, `repo` scope | Distinct from `CLOUDFLARE_API_TOKEN` in GHA |
-| `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | A complete wallet scan needs it, or the four nodes [below](#what-a-complete-wallet-scan-needs). Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |
+| `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | A complete wallet scan needs it, or `MORALIS_KEY` and the four nodes together: see [below](#what-a-complete-wallet-scan-needs). Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |
 | `ETHERSCAN_API_KEY` | `lib/providers.js` v2 multichain | 34 chars | A free key is not enough for a wallet scan on its own: see [below](#what-a-complete-wallet-scan-needs) |
-| `MORALIS_KEY` *(optional)* | Tier 2 token-balance fallback | JWT-ish | |
+| `MORALIS_KEY` *(optional)* | Tier 2 token-balance fallback | JWT-ish | Needed when `ALCHEMY_KEY` is not set: see [below](#what-a-complete-wallet-scan-needs) |
 | `RESERVOIR_KEY` *(optional)* | NFT enrichment | UUID | |
 | `COINGECKO_KEY` *(optional)* | Pro pricing tier | `CG-…` | Free tier works without |
 | `GOOGLE_SA_EMAIL` | Gmail SA for outbound alerts | `*@*.iam.gserviceaccount.com` | |
@@ -85,9 +85,13 @@ live services:
   of these chains, and it refuses that many at once.
 - **`ETHERSCAN_API_KEY` stays necessary** beside `ALCHEMY_KEY`: without it the
   account age is not read and counts as neutral.
+- **A scan sends many requests:** about 45 for a usual wallet and up to about 80
+  for one with many tokens and loans, in the same check. Cloudflare's free plan
+  allows 50 per call of the Worker, so it is not enough. The scheduled rescore
+  keeps its own limit (`RESCORE_SUBREQUEST_BUDGET`, 80 unless set).
 - **To see which provider keys the live site has**, open
-  `/api/portfolio/_diag?address=<any public address>` and look at
-  `keys_present`. The nodes are not listed there: `wrangler secret list` shows
+  `/api/portfolio/_diag?address=<any public address>` and look at both
+  `ALCHEMY_KEY` and `MORALIS_KEY` under `keys_present`. The nodes are not listed there: `wrangler secret list` shows
   their names.
 
 ### 1c. Chain-source credentials for enrolled endpoints (#210)

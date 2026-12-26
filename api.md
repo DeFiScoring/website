@@ -349,10 +349,11 @@ wallet's score can move without its on-chain position changing.
 
 **Failed inputs.** A scored response carries `status`. It is `observed`
 when every portfolio, DeFi, governance and account-age read answered. It is
-`partial` when any of those reads failed; the response then lists
+`partial` when any of those reads failed, with the exceptions for the account
+age described below; the response then lists
 `inputs_failed`, each entry an `{ input, chain, source }` failure class with
 no provider message. A failed read is scored like an empty one (a neutral
-pillar), so a `partial` number can differ from the wallet's real score. It
+pillar; the account age is neutral only when no date is known), so a `partial` number can differ from the wallet's real score. It
 is therefore **not stored**: score history, the badge and `score_change`
 alerts only ever compare complete observations.
 
@@ -375,11 +376,12 @@ chain could be read at all, there is one entry with `"chain": null` and no
 `chainsUnread`.
 
 `chainsQueried` and `chainsAnswered` count the chains asked in this scan. Once a
-date is known, a chain that has answered is not asked again for 30 days, so both
-can be 0.
+date is known, a chain that has answered is not asked again for 30 days, and a
+chain that the plan leaves out is asked about once a day, so both can be 0.
 
 **Unscored wallets.** A wallet with no on-chain footprint, or one for which
-every data source failed, is not given a number. The response is still `200`,
+too little could be read to tell, is not given a number. `explanation` says what
+was not read. The response is still `200`,
 with `scored: false`, `score: null`, `score_band: "unscored"`, no `coverage`,
 and a machine-readable `reason` (`no_onchain_history` or `data_unavailable`).
 `pillars` still carries all five pillar objects, so you can see what was
