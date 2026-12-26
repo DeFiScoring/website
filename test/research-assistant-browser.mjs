@@ -22,8 +22,10 @@ const SHOTS = process.argv.includes("--shots") ? process.argv[process.argv.index
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
 const c = H.counter();
-// Playwright turns the back/forward cache off; the Back check needs it, as people have it.
-const browser = await chromium.launch({ ...H.chromiumLaunchOptions(), ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+// The Back check needs the back/forward cache, as people have it. Playwright turns it off, and
+// its default headless shell does not have one, so this suite runs in full Chromium.
+const launch = H.chromiumLaunchOptions();
+const browser = await chromium.launch({ ...(launch.executablePath ? launch : { channel: "chromium" }), ignoreDefaultArgs: ["--disable-back-forward-cache"] });
 const server = await H.serve();
 const base = `http://127.0.0.1:${server.address().port}`;
 

@@ -101,6 +101,11 @@ export async function removeMember(db, { book_id, user_id, now }) {
 export const getReview = (db, review_id) => db.prepare(
   `SELECT review_id, book_id, revision_digest, manifest_digest, state, version, author_user_id, updated_at FROM pro_reviews WHERE review_id = ?`).bind(review_id).first();
 
+/** One book's reviews, newest first. The caller has already checked the person's role on it. */
+export async function listReviews(db, { book_id }) {
+  return (await db.prepare(`SELECT review_id, revision_digest, state, version, author_user_id, updated_at FROM pro_reviews WHERE book_id = ? ORDER BY updated_at DESC, review_id LIMIT 200`).bind(book_id).all()).results;
+}
+
 /** Whether the book's owner has an open consent of this scope for this book. */
 export async function ownerConsents(db, { book_id, scope }) {
   const b = await db.prepare(`SELECT owner_user_id FROM pro_books WHERE book_id = ?`).bind(book_id).first();

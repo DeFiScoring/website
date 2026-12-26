@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   REFERENCE_BANDS, BAND_KEYS, BAND_LABELS, REASON_CODES, ABSENT_LABEL, STATES, DIMENSION_STATES, HARD_REASONS,
   ABSTENTION_CONTRACT, ABSTENTION_CONTRACT_BODY, ABSTENTION_CONTRACT_VERSION,
-  bandFor, bandRanges, bandWithHysteresis, bandTableProblems, unsetThresholds, decide, aggregationProblems,
+  bandFor, bandRanges, bandWithHysteresis, bandTableProblems, unsetThresholds, onboardingProblems, decide, aggregationProblems,
 } from "../worker/lib/asset-bands.js";
 import { applyOverrides } from "../worker/lib/overrides.js";
 import { QUANTITIES } from "../worker/lib/quantity.js";
@@ -247,10 +247,32 @@ for (const [code, input, p] of cases) {
 }
 check("100% of withheld fixtures carry a primary reason from the published list", withOnePrimary === withheldCount);
 // #178: an assessed required dimension must be dated; undated or unparseable reads as stale, never fresh.
-for (const [label, d] of [["no as_of", { state: "assessed", severity: 20 }], ["as_of null", { state: "assessed", severity: 20, as_of: null }], ["unparseable as_of", { state: "assessed", severity: 20, as_of: "yesterday" }]]) {
+for (const [label, d] of [["an as_of after the decision", { state: "assessed", severity: 20, as_of: new Date(Date.parse(base.now) + 1).toISOString() }], ["no as_of", { state: "assessed", severity: 20 }], ["as_of null", { state: "assessed", severity: 20, as_of: null }], ["unparseable as_of", { state: "assessed", severity: 20, as_of: "yesterday" }]]) {
   const r = decide({ ...base, dimensions: replaceDim("governance", d) }, params);
   check(`input_stale: an assessed required dimension with ${label} is stale and withholds the overall`, r.overall === null && r.reasons[0] === "input_stale" &&
     r.dimensions.find((x) => x.key === "governance")?.state === "stale", r);
+}
+check("an input dated at the very moment of the decision is not from the future", decide({ ...base, dimensions: replaceDim("governance", { state: "assessed", severity: 20, as_of: base.now }) }, params).state === "rated");
+check("a decision time that cannot be read rates nothing", decide({ ...base, now: "soon" }, params).overall === null);
+// #178: a threshold of the wrong type compares false and would never withhold.
+for (const [key, values] of Object.entries({ effective_from: ["TBD", "", 0, 20260101, "2026-13-45"], max_input_age_days: ["7", 0, -1, NaN, Infinity], min_coverage: ["0.75", 1.01, -0.1, NaN], min_sources: ["2", 1.5, -1],
+  min_required_assessed: ["3", 2.5, -1], min_history_days: ["30", -1, NaN] })) {
+  const r = values.map((v) => { const doc = { ...params, onboarding: { ...params.onboarding, [key]: v } }; return [decide(base, doc), onboardingProblems(doc.onboarding)]; });
+  check(`a set ${key} that cannot be applied (${values.map(String).join(", ")}) is named, and the class is not ready`,
+    r.every(([d, p]) => d.overall === null && d.reasons[0] === "class_model_not_ready" && eq(p, ["onboarding_value_invalid:" + key])), r);
+}
+check("usable and unset thresholds are no problem", onboardingProblems(params.onboarding).length === 0 && onboardingProblems(Object.fromEntries(Object.keys(params.onboarding).map((k) => [k, null]))).length === 0 &&
+  onboardingProblems({ ...params.onboarding, min_coverage: 0, min_sources: 0, min_history_days: 0, min_required_assessed: 0 }).length === 0);
+// Inputs that cannot be applied withhold: none of them may pass a comparison by being converted or by being unreadable.
+for (const expires_at of ["soon", undefined, null]) check(`a withholding override whose expiry is ${JSON.stringify(expires_at) ?? "left out"} still withholds`,
+  decide({ ...base, override: { withhold: true, reason: "x", expires_at } }, params).reasons[0] === "override_withholding");
+check("an override ends at its expiry, not before", decide({ ...base, override: { withhold: true, reason: "x", expires_at: base.now } }, params).state === "rated" &&
+  decide({ ...base, override: { withhold: true, reason: "x", expires_at: new Date(Date.parse(base.now) + 1).toISOString() } }, params).state === "withheld");
+for (const [key, values] of Object.entries({ coverage: [1.01, "1", true, NaN, Infinity, null, undefined], sources: ["5", 2.5, true, Infinity, null, undefined], history_days: ["400", true, Infinity, null, undefined] }))
+  check(`a ${key} of ${values.map(String).join(", ")} meets no threshold`, values.every((v) => { const r = decide({ ...base, [key]: v }, params); return r.overall === null && r.reasons[0] === "below_onboarding_threshold"; }));
+{
+  const twice = (a, b) => decide({ ...base, dimensions: [...base.dimensions.filter((d) => d.key !== "governance"), ...[a, b].map((severity) => ({ key: "governance", state: "assessed", severity, as_of: base.now }))] }, params);
+  check("a dimension given twice is a conflict, in either order", eq(twice(5, 95), twice(95, 5)) && twice(5, 95).overall === null && twice(5, 95).reasons[0] === "sources_in_conflict", twice(5, 95));
 }
 check("the dated base input is still rated (the date rule adds no other refusal)", decide(base, params).state === "rated");
 

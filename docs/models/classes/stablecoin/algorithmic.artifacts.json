@@ -6,32 +6,38 @@
       {
         "id": "yield_bearing_wrapper",
         "description": "Yield-bearing or rebasing wrappers of a stablecoin; assessed as positions under #191.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "yield_bearing_wrapper" }
       },
       {
         "id": "identity_not_verified",
         "description": "A token whose contract identity is not verified in the registry (#110), including symbol lookalikes.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "identity_not_verified" }
       },
       {
         "id": "bridged_representation",
         "description": "Bridged representations of a stablecoin on another chain; routed to #191 look-through.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "bridged_representation" }
       },
       {
         "id": "hybrid_without_rule",
         "description": "Hybrid designs with no published rule assigning them to a peer group are withheld, not guessed.",
-        "reason_code": "class_model_not_ready"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "hybrid_without_rule" }
       },
       {
         "id": "tokenized_fund_share",
         "description": "Tokenized money-market or treasury fund shares; covered by the RWA class (#190).",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "tokenized_fund_share" }
       },
       {
         "id": "no_redemption_path",
         "description": "Algorithmic designs with no documented redemption or stabilization path.",
-        "reason_code": "required_dimension_insufficient"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "no_redemption_path" }
       }
     ]
   },

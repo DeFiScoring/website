@@ -279,7 +279,7 @@ The dates each version was in use, and the coverage and corrections of published
 ## 2. Wallet Score Limitations
 
 - **A fixed protocol list.** Two of the five pillars read specific protocols: loan reliability covers Aave V3, Spark, Compound V3 and Morpho Blue, and liquidity provision covers Uniswap V3. A wallet that borrows exclusively on a protocol outside that list scores `real: false` on loan reliability and receives a neutral 50 — not a penalty, but not credit for that activity either.
-- **Morpho positions are discovered from borrow history, on Ethereum only.** Morpho Blue publishes no on-chain index of a user's markets, so we find them by scanning `Borrow` logs for the wallet — one request per chain, which cannot be avoided. A Tier-1 scan already sits at 49 of the platform's 50-subrequest ceiling, so that request is spent on Ethereum, where the great majority of Morpho's TVL sits. Positions on other chains are reported as **not checked**, never as absent. A wallet that supplies collateral without ever borrowing is not detected, and a wallet in more than eight markets has only its most recent eight read — the reported health factor is then the riskiest of those, not necessarily of all.
+- **Morpho positions are discovered from borrow history, on Ethereum only.** Morpho Blue publishes no on-chain index of a user's markets, so we find them by scanning `Borrow` logs for the wallet — one request per chain, which cannot be avoided. A Tier-1 scan already sits at 49 of the platform's 50-subrequest ceiling, so that request is spent on Ethereum, where the great majority of Morpho's TVL sits. Positions on other chains are reported as **not checked**, never as absent. A wallet that supplies collateral without ever borrowing is not detected, and a wallet in more than eight markets has only its most recent eight read — the reported health factor is then the riskiest of those, not necessarily of all. If the first log source does not answer, a second one is asked. If neither answers, the scan is a failed input, never "no debt".
 - **Compound collateral without a borrow is invisible.** Comet's position check keys off the base-asset balance, which is zero for an account that has deposited collateral but not borrowed against it. Such a wallet reads as having no Compound position. It is also the case where nothing is at risk.
 - **Account age stops at Tier 1.** All five Tier 1 chains are queried, but a wallet whose entire history predates its Tier 1 activity — living only on Gnosis, Linea, zkSync Era or another Tier 2 chain — is still under-rated.
 - **LP valuation needs a batch RPC endpoint.** Valuing positions costs six batched reads per chain; without an Alchemy key the worker cannot batch them affordably and the pillar falls back to counting positions. The rationale says which basis was used, so a count-based score is never mistaken for a statement about capital.
@@ -311,7 +311,7 @@ Half from contract age, half from audit count.
 ### 3.2 Liveness — 30%
 
 - **TVL-to-market-cap ratio** — up to 50 points, capped at a ratio of 2.0. When market cap is unavailable, a non-zero TVL earns partial credit of 25.
-- **7-day TVL stability** — 50 points for flat or growing TVL, scaling down to 0 at a 20% or worse seven-day decline. When the seven-day change cannot be computed (no history, a single point, or a zero starting value) the component earns **no points** and is reported as `unavailable` or `insufficient`; it is not treated as stable.
+- **7-day TVL stability** — 50 points for flat or growing TVL, scaling down to 0 at a 20% or worse seven-day decline. When the seven-day change cannot be computed (no history, a single point, points that are not about seven days apart, a history that ended more than seven days ago, or a zero starting value) the component earns **no points** and is reported as `unavailable` or `insufficient`; it is not treated as stable.
 
 ### 3.3 Security — 30%
 
@@ -328,7 +328,7 @@ Every component (contract age, audit count, TVL ratio, TVL stability, source ver
 
 **Coverage** is the share of the composite weight backed by an observed component (contract age and audit count 20% each, TVL ratio and stability 15% each, source verification 18%, proxy status 12%). Below **50% coverage the score is withheld**: `score` and `band` are `null` and `status` is `insufficient`. At or above it, the score is the points actually earned and `status` is `partial` whenever coverage is below 100%. A missing component lowers the score rather than being guessed, so a partial score should be read together with its coverage.
 
-An upstream that cannot be read at all — timeout, HTTP error, a body that is not a protocol object — is `unavailable`, answers HTTP 502 and is never cached. A withheld score is not cached either; a computed score is cached for six hours. The 50% threshold is provisional and under review.
+An upstream that cannot be read at all — timeout, HTTP error, a body that is not a protocol object — is `unavailable`, answers HTTP 502. That answer and a withheld score are kept for five minutes, with no number in them, so an outage does not send every request upstream. A complete score is cached for six hours, and a partial score for two minutes. The 50% threshold is provisional and under review.
 
 ### 3.5 Protocol bands
 
