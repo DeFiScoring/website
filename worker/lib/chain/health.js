@@ -35,6 +35,10 @@ export const OP_CLASSES = Object.freeze({
   callAt: "state", getBalanceAt: "state", getNonceAt: "state",
   getLogs: "logs", indexTokenHoldings: "index", indexTransfers: "index", indexFirstTransaction: "index",
 });
+/** The closed set of latency classes ("other" is an operation with no class). */
+export const LATENCY_CLASSES = Object.freeze([...new Set(Object.values(OP_CLASSES)), "other"]);
+/** The closed set of evaluation reasons, before any ":detail". */
+export const REASON_CODES = Object.freeze(["stale_or_never_probed", "quarantined", "probe_failed", "divergence", "head_lag", "error_rate", "p95"]);
 export const DEFAULTS = Object.freeze({ windowMs: 15 * 60 * 1000, ringSize: 256, probeIntervalMs: 60 * 1000 });
 
 /** Nearest-rank p95 of a list of numbers (null for none). */
@@ -262,6 +266,31 @@ export function adminHealthView(recorder, registryRows, thresholdsFor = () => ({
     const ev = recorder.evaluate(r.id, thresholdsFor(r) || {}, now);
     return { endpoint_id: r.id, provider_id: r.provider_id, chain_id: r.chain_id, enrollment_state: r.enrollment_state, health: ev.state, reasons: ev.reasons, metrics: ev.metrics };
   });
+}
+
+/**
+ * Health-aware routing eligibility, in the shape of the router's `isHealthy`
+ * option (router.js). Off by default: then every endpoint is eligible and the
+ * registry order alone decides, as today. NOT wired to a live router.
+ *
+ *   healthGate(rows, { enabled, unknown })   rows: admin-view rows, already aged
+ *   → { isHealthy(endpointId), refused: [ids], unmeasured: [ids] }
+ *
+ * On, an unhealthy endpoint is refused and a degraded one is kept. An endpoint
+ * that is unknown or has no row is kept with `unknown: "allow"` (a stopped probe
+ * must not stop every source) or refused with "refuse". The caller must choose:
+ * there is no default, because it is an owner decision.
+ */
+export function healthGate(rows, { enabled = false, unknown } = {}) {
+  if (enabled !== true) return { isHealthy: () => true, refused: [], unmeasured: [] };
+  if (unknown !== "allow" && unknown !== "refuse") throw new TypeError("healthGate: unknown must be \"allow\" or \"refuse\"");
+  const state = new Map((rows || []).map((r) => [r.endpoint_id, r.health]));
+  const isHealthy = (id) => {
+    const s = state.get(id);
+    return s === "healthy" || s === "degraded" || (s !== "unhealthy" && unknown === "allow");
+  };
+  const ids = [...state.keys()];
+  return { isHealthy, refused: ids.filter((id) => !isHealthy(id)), unmeasured: ids.filter((id) => !["healthy", "degraded", "unhealthy"].includes(state.get(id))) };
 }
 
 /**

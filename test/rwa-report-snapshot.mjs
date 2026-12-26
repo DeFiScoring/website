@@ -390,7 +390,7 @@ async function runToolkit({ wallet, publish, proseInContainers, format = "json" 
   vm.runInNewContext(TOOLKIT_SRC, window);
   // Force "settled" without waiting six seconds: publish every module.
   const snapOut = await window.DefiAuditToolkit.generate(format);
-  return { snap: snapOut, downloads, pdfText, logged: window.logged, status: el("audit-toolkit-status").innerHTML };
+  return { snap: snapOut, downloads, pdfText, logged: window.logged, status: el("audit-toolkit-status").innerHTML + el("audit-toolkit-summary").innerHTML };
 }
 const publishAll = (mods, holdings) => (reg) => {
   reg.MODULE_KEYS.forEach((k) => reg.publishModule(k, mods[k] || { status: "unavailable", reason: "fixture_unreported" }));
@@ -404,7 +404,12 @@ const publishAll = (mods, holdings) => (reg) => {
     Object.values(j.modules).every((m) => m.value === null) && j.composite.value === null, j.modules);
   check("toolkit: connected wallet with empty scan exports zero holdings and total 0",
     j.holdings.rows.length === 0 && j.holdings.total_usd === 0 && j.subject.wallet === WALLET);
-  check("toolkit: status line repeats no invented figures", !/346|\b5 holdings/.test(r.status), r.status);
+  // The generation time is left out: its milliseconds are 346 about once in a thousand runs.
+  const invented = (html) => /346|\b5 holdings/.test(html.replace(/(data-field="generated_at">)[^<]*/, "$1"));
+  check("toolkit: status line and summary repeat no invented figures", !invented(r.status), r.status);
+  const at346 = r.status.replace(/(data-field="generated_at">)[^<]*/, "$12026-12-23T20:26:05.346Z");
+  check("control: a generation time ending .346Z is not an invented figure, and $346,000 still is",
+    at346.includes("05.346Z") && !invented(at346) && invented(at346.replace(">$0<", ">$346,000<")));
 }
 {
   const r = await runToolkit({ wallet: null, publish: publishAll({}), format: "all" });

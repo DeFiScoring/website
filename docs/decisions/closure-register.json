@@ -1,0 +1,5222 @@
+{
+ "version": "closure-register/1",
+ "as_of": "2026-12-25",
+ "main": "bab31889",
+ "assigned": [
+  105,
+  195,
+  528,
+  539,
+  540,
+  541,
+  542,
+  543,
+  544,
+  545,
+  546,
+  713,
+  715,
+  720,
+  738,
+  740,
+  742,
+  797,
+  798,
+  799,
+  800,
+  801,
+  802,
+  804,
+  805,
+  806,
+  807,
+  821,
+  830,
+  831,
+  833,
+  834,
+  843,
+  853,
+  854,
+  855,
+  862,
+  863,
+  864,
+  865,
+  866,
+  867,
+  868,
+  869,
+  870,
+  872,
+  873,
+  1023,
+  1025
+ ],
+ "issues": [
+  {
+   "issue": 105,
+   "title": "Roadmap parent",
+   "github_state": "open",
+   "children": [
+    119,
+    120,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127,
+    128,
+    129,
+    130,
+    131,
+    132,
+    133,
+    134,
+    135,
+    136,
+    137,
+    138,
+    139,
+    140,
+    141,
+    142,
+    143,
+    144,
+    145,
+    146,
+    147,
+    148,
+    149,
+    150,
+    151,
+    152,
+    153,
+    154,
+    155,
+    156,
+    157,
+    158,
+    159,
+    160,
+    161,
+    162,
+    163,
+    164,
+    165,
+    166,
+    167,
+    168,
+    169,
+    170,
+    171,
+    172,
+    173,
+    174,
+    175,
+    176,
+    177,
+    178,
+    179,
+    180,
+    181,
+    182,
+    183,
+    184,
+    185,
+    186,
+    187,
+    188,
+    189,
+    190,
+    191,
+    192,
+    193,
+    194,
+    195,
+    196,
+    197,
+    198,
+    199,
+    200,
+    201,
+    202,
+    203,
+    204,
+    205,
+    206,
+    207,
+    208,
+    209,
+    210,
+    211,
+    212,
+    213,
+    214,
+    215,
+    216,
+    217,
+    218,
+    219,
+    220,
+    221,
+    222,
+    223,
+    224,
+    225,
+    226,
+    227,
+    228,
+    229,
+    230,
+    231,
+    232,
+    233,
+    234,
+    235,
+    236,
+    237,
+    238,
+    239,
+    240,
+    241,
+    242,
+    243,
+    244,
+    245,
+    246,
+    247,
+    248,
+    249,
+    250,
+    251,
+    252,
+    253,
+    254
+   ],
+   "closed_children": [
+    120,
+    121,
+    122,
+    123,
+    125,
+    128,
+    129,
+    130,
+    131,
+    135,
+    137,
+    138,
+    141,
+    142,
+    143,
+    145,
+    147,
+    150,
+    151,
+    152,
+    155,
+    159,
+    160,
+    163,
+    168,
+    173,
+    181,
+    199,
+    204,
+    205,
+    206,
+    210,
+    221,
+    229,
+    241,
+    247
+   ],
+   "note": "The parent closes last, after every child and all four gates.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "M0: integrity corrections, production revision and deploy prerequisites established",
+     "needs": [
+      "record",
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "dependency",
+       "missing": "#106 and #107 are open.",
+       "owner": "Session 01 and the owners of #106 and #107",
+       "next": "Close their children on evidence, then record the M0 gate."
+      },
+      {
+       "kind": "live_provider",
+       "missing": "The production revision and prerequisites have not been observed under this register.",
+       "owner": "designated owner",
+       "next": "Complete the #126 inventory and post outcomes only."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "M1: a reviewer reconstructs a dated score and cap for the first 25 fungibles, signed out",
+     "needs": [
+      "fixture_test",
+      "emulated_browser",
+      "live_provider",
+      "independent_human"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "dependency",
+       "missing": "#169, #183, #222 and #246 are open.",
+       "owner": "Sessions that hold them",
+       "next": "Publish the first snapshot on fixtures, then qualify it."
+      },
+      {
+       "kind": "live_provider",
+       "missing": "No first snapshot is published.",
+       "owner": "designated owner",
+       "next": "Decide source rights (#195) and approve publication."
+      },
+      {
+       "kind": "independent_human",
+       "missing": "No independent reviewer has reconstructed a score.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Name a reviewer once the snapshot exists."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "M2: 100 eligible fungibles and other cohorts, portfolios, alerts, review and validation",
+     "needs": [
+      "fixture_test",
+      "emulated_browser",
+      "live_provider"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "dependency",
+       "missing": "M1 is not met. #170, #116, #113 and #252 are open.",
+       "owner": "Sessions that hold them",
+       "next": "Start the M2 gate after M1."
+      },
+      {
+       "kind": "live_provider",
+       "missing": "No live cohort has been published.",
+       "owner": "designated owner",
+       "next": "Follow the M1 publication decision."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "M3: node enrolment, failover and promotion rehearsed; objectives set from measured cost",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "dependency",
+       "missing": "#215, #117 and #254 are open.",
+       "owner": "Sessions that hold them",
+       "next": "Rehearse on simulated nodes and record the result."
+      },
+      {
+       "kind": "live_provider",
+       "missing": "No production cost baseline exists.",
+       "owner": "designated owner",
+       "next": "Measure it under #254."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 195,
+   "title": "Decision: licensed price and supply feeds",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Requirements sheet and comparison; each candidate has a terms link and date read",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/data-contracts/source-licences.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "No provider's terms have been read. All seven rows say so.",
+       "owner": "a person on a network that reaches the providers",
+       "next": "Read each terms page, quote it and enter the date."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Every existing upstream has a current-use row with an outcome",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/data-contracts/source-licences.json"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Ten rows exist, all under review, with no terms outcome.",
+       "owner": "the same reader",
+       "next": "Record the outcome for each current source."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "The owner records a dated decision",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "owner_decision",
+       "ref": "docs/decisions/source-activation-packet.json",
+       "date": "2026-12-15",
+       "quote": "defer (owner decision 2026-12-15)"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "The register exists and every public numeric field in the M1 slice maps to a licence id",
+     "needs": [
+      "record",
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/data-contracts/source-licences.json"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/licence-register.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Circulating supply maps to no licence because no supply source is fetched. It is withheld.",
+       "owner": "data engineering, after the licence choice",
+       "next": "Map it when a source is chosen, or record the withheld field as the accepted outcome."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "The publish-time check passes the four fixture cases in npm test",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/licence-register.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 6,
+     "text": "No contract, price quotation or account identifier in the repository",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/data-contracts/source-licences.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 528,
+   "title": "Decision: compute and storage outside Cloudflare",
+   "github_state": "open",
+   "note": "One owner sentence completes this issue. See [owner packets](owner-packets.md).",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "The three rows exist with a without-it text and consumers; the prerequisites suite passes",
+     "needs": [
+      "record",
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/architecture/outside-compute.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/prerequisites.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Every question has an answer with its source, or the placeholder and the measuring issue",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/architecture/outside-compute.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Data residency and the spend ceiling have neither an answer nor a measuring issue.",
+       "owner": "designated owner",
+       "next": "Confirm that neither applies while option (a) stands."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "No option is chosen without its evidence",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/architecture/outside-compute.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Each candidate row has a terms link and date read; no price or quota is asserted",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/architecture/outside-compute.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "The owner records a dated decision, or stays on (a)",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "owner_decision",
+       "ref": "docs/architecture/outside-compute.md",
+       "date": "2026-12-19",
+       "quote": "decided 2026-12-19 by the designated owner"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 6,
+     "text": "No M0 to M2 issue is blocked by an undecided row",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/prerequisites.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 7,
+     "text": "No contract, quotation or account identifier appears in the repository",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/architecture/outside-compute.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 539,
+   "title": "Decision: public positioning and naming",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "A dated decision names the option, alternatives and evidence",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "The card is ready and undecided.",
+       "owner": "designated owner",
+       "next": "Decide #545 first, then choose A, B or C."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "The evidence considered is listed, including what was not run or measured",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/public-positioning.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Every product line maps to an issue and has one status",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/public-positioning.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "The list is a proposal the owner has not confirmed.",
+       "owner": "designated owner",
+       "next": "Confirm or edit the product-line table."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "The wallet index stays on its own scale and never labels asset or portfolio risk",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/public-positioning.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "No accuracy, compliance or suitability wording, and no audience claim without a basis",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/public-positioning.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 6,
+     "text": "Follow-up copy work is listed as issues under #108",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/public-positioning.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "The follow-ups are listed on the card. Issues depend on the option.",
+       "owner": "designated owner",
+       "next": "Open them after the decision."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 540,
+   "title": "Claims policy and site-wide lint",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Policy and register are merged and approved by the owner",
+     "needs": [
+      "record",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/claims-policy.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/claims-register.json"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "The policy is still marked proposed. Two policies and two registers exist.",
+       "owner": "designated owner",
+       "next": "Approve the policy and say which register is kept."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "The lint covers pages, JSON-LD, data files and non-admin scripts from a derived list",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/claims-register.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/claims.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Each cited hit is removed, reworded or registered; every exemption has a reason and expiry",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/claims-register.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "No published text calls a score a probability, credit rating, guarantee or compliance finding",
+     "needs": [
+      "fixture_test",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/claims.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Credit-rating wording is still published under dated exceptions.",
+       "owner": "designated owner",
+       "next": "Decide #545, then reword."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Real-time wording appears only next to a measured latency and cadence",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/claims-register.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "No latency or cadence has been measured. The phrases are dated exceptions.",
+       "owner": "designated owner",
+       "next": "Measure under #254, or approve the proposed rewording."
+      }
+     ]
+    },
+    {
+     "n": 6,
+     "text": "The negative fixture fails once per class and the expired row fails",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/claims-register.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 7,
+     "text": "The experiment rule is in the policy; no tooling is added",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/claims-policy.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 541,
+   "title": "Security and trust page",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "The page is public, in the sitemap and footer, and passes width and zoom checks",
+     "needs": [
+      "emulated_browser",
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "The page may not be published before approval.",
+       "owner": "designated owner",
+       "next": "Approve the statements, then link the page."
+      },
+      {
+       "kind": "emulated_browser",
+       "missing": "The statements page is not built, so nothing could be checked.",
+       "owner": "frontend",
+       "next": "Build it from the approved register and run the #139 checks."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Every statement has a confirmation row; the test fails on the fixtures",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/trust-register.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "The processor list and the privacy policy render from the same file",
+     "needs": [
+      "fixture_test",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/trust-register.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "The privacy policy omits twelve processors that are called and lists one that is not.",
+       "owner": "designated owner",
+       "next": "Approve the privacy wording (#544), then render both from one file."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "No certification, uptime or attacker-useful detail; a security review of the text is recorded",
+     "needs": [
+      "fixture_test",
+      "independent_human"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/trust-register.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "independent_human",
+       "missing": "No security review of the text is recorded.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Name a reviewer. See E2 in external-review.md."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "The owner approves the attested statements and the date is shown",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Not approved. No processor row is attested.",
+       "owner": "designated owner",
+       "next": "Attest each row and give the date."
+      }
+     ]
+    },
+    {
+     "n": 6,
+     "text": "Footer and api.md agree about a status page",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "api.md"
+      },
+      {
+       "class": "record",
+       "ref": "_data/footer.yml"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 542,
+   "title": "Decision: customer discovery and packaging hypotheses",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "A dated decision names the option, segments and who conducts outreach",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Undecided. This is also D14.",
+       "owner": "designated owner",
+       "next": "Choose A, B or C and name the segments."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "If B or C: guide, task list and consent note exist before the first session, with owner-set counts",
+     "needs": [
+      "record",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/discovery/interview-guide.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/discovery/task-list.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/discovery/consent-and-data-handling.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Session counts are not set.",
+       "owner": "designated owner",
+       "next": "Set the number per segment."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Each packaging hypothesis has a status and its evidence; untested is allowed",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/customer-discovery.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "No participant name, employer or contact detail in public",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/customer-discovery.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "Tier or price changes are raised as their own decision",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/commercial-packaging.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 6,
+     "text": "Findings are linked from the journeys they affect",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No session has been held, so there is no finding.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Hold the approved sessions, then link the results."
+      }
+     ]
+    },
+    {
+     "n": 7,
+     "text": "Competitor prices carry a source and date, or are removed",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/pricing-strategy.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 543,
+   "title": "Decision: live configuration and external security review",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "The checklist is committed, reviewed and asks for outcomes only",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/live-config-verification.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "A dated outcome table is posted; each difference links an issue",
+     "needs": [
+      "live_provider"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "None of the eleven checks has been run.",
+       "owner": "designated owner",
+       "next": "Run the checklist in the live consoles and record outcomes, never values."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Published prices are confirmed against live billing before new pricing copy",
+     "needs": [
+      "live_provider"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "B1 has not been checked.",
+       "owner": "designated owner",
+       "next": "Compare the live price of each paid plan."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "No sign-in method is advertised that is not configured",
+     "needs": [
+      "live_provider"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "I1 and I2 have not been checked.",
+       "owner": "designated owner",
+       "next": "Check each sign-in method."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "The external review decision records option, reason and trigger",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Undecided.",
+       "owner": "designated owner",
+       "next": "Choose (a), (b) or (c) in external-review.md."
+      }
+     ]
+    },
+    {
+     "n": 6,
+     "text": "No secret, private identifier, hostname or vulnerability detail in public",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/live-config-verification.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 7,
+     "text": "The checklist is re-run at each milestone and after billing or identity changes",
+     "needs": [
+      "live_provider"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "There is no first run yet.",
+       "owner": "designated owner",
+       "next": "Run it once, then repeat at each gate."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 544,
+   "title": "Decision: regulatory perimeter",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "A dated decision names the option, customer types, jurisdictions and trigger",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Undecided.",
+       "owner": "designated owner",
+       "next": "Choose A, B or C."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Candidate regimes are listed without saying any applies",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/regulatory-perimeter.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Any legal spend is an owner decision; no adviser, price or date is public",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/regulatory-perimeter.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "No compliance, approval or certification wording is published under any option",
+     "needs": [
+      "record",
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/regulatory-perimeter.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/claims.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "No page presents a control facet as a compliance determination",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/claims.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/class-gate.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 6,
+     "text": "If C is chosen, a follow-up defines the mapping first",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Applies only if C is chosen.",
+       "owner": "designated owner",
+       "next": "Record the option. Under A or B this needs nothing."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 545,
+   "title": "Decision: wallet credit score name and use claims",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "The record names the option, reason, date and deciding role",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Undecided. It comes before #539.",
+       "owner": "designated owner",
+       "next": "Choose keep, qualify or rename."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Every surface with the name or a use claim is listed",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/wallet-score-naming.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Allowed use claims and the evidence for stronger ones are stated",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Depends on the option.",
+       "owner": "designated owner",
+       "next": "Fill in the two rows on the card."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Legal review is recorded as obtained, or as an accepted risk",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Not obtained and not yet accepted as a risk.",
+       "owner": "designated owner",
+       "next": "Obtain it, or record the accepted risk."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "A follow-up issue is opened, or none is needed",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Depends on the option.",
+       "owner": "designated owner",
+       "next": "Open the follow-up after the decision."
+      }
+     ]
+    },
+    {
+     "n": 6,
+     "text": "Until decided, the claims suite rejects new lending or consumer-score copy",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/claims.mjs"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 546,
+   "title": "Roadmap addendum, December research",
+   "github_state": "open",
+   "children": [
+    505,
+    506,
+    507,
+    508,
+    509,
+    510,
+    511,
+    512,
+    513,
+    514,
+    515,
+    516,
+    517,
+    518,
+    519,
+    520,
+    521,
+    522,
+    523,
+    524,
+    525,
+    526,
+    527,
+    545,
+    528,
+    529,
+    530,
+    531,
+    532,
+    533,
+    534,
+    535,
+    536,
+    537,
+    538,
+    539,
+    540,
+    541,
+    542,
+    543,
+    544
+   ],
+   "closed_children": [
+    510,
+    517,
+    518,
+    524,
+    530,
+    532,
+    533,
+    534,
+    537,
+    538
+   ],
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Every issue the addendum adds is completed or has a recorded decision",
+     "needs": [
+      "record"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "dependency",
+       "missing": "33 of 41 children are open.",
+       "owner": "Sessions that hold them",
+       "next": "Recheck after each merge with the --states option."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "The five early owner decisions are taken: #539, #545, #543, #528 and #530",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "owner_decision",
+       "ref": "docs/architecture/outside-compute.md",
+       "date": "2026-12-19",
+       "quote": "decided 2026-12-19 by the designated owner"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "#539, #543 and #545 are undecided. #528 and #530 are decided.",
+       "owner": "designated owner",
+       "next": "Answer the cards in owner-packets.md.",
+       "partial": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 713,
+   "title": "Design R&D: 203 coverage checks",
+   "github_state": "open",
+   "children": [
+    716,
+    717,
+    718,
+    719,
+    720,
+    721,
+    722,
+    723,
+    724,
+    725,
+    726,
+    727,
+    728,
+    729,
+    730,
+    731,
+    732,
+    733,
+    734,
+    735,
+    736,
+    737,
+    738,
+    739,
+    740,
+    741,
+    742
+   ],
+   "closed_children": [
+    720,
+    723,
+    726,
+    727,
+    729,
+    730,
+    731,
+    732,
+    733,
+    734,
+    737,
+    738
+   ],
+   "criteria": [
+    {
+     "n": 1,
+     "text": "An editable shared design system and a clickable mobile-first prototype with desktop variants",
+     "needs": [
+      "record",
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/README.md"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-pass5.cjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-p20-p25.cjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Existing navigation and role boundaries kept; proposed and available capabilities labelled",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/coverage-map.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Every U001 to U203 entry maps to phone and desktop frames, recovery cases and a result",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/coverage.json"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "199 of 203 rows are design-complete in the release map, and no row has a test result there.",
+       "owner": "design, with #833",
+       "next": "Reconcile the coverage list with the release map row by row."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Borrower, advisor, reviewer and integration tasks are run and defects filed",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No participant task has been run. Scripted journeys do not count.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Decide #542, then run the protocol."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "The handoff, gaps and release recommendation are returned",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/README.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/decisions/s15-programme-review-2026-12-21.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "dependency",
+       "missing": "15 of 27 design tasks are open.",
+       "owner": "design sessions",
+       "next": "Issue the final recommendation after #742."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 715,
+   "title": "Delivery plan: risk management and Pro reporting",
+   "github_state": "open",
+   "children": [
+    843,
+    712,
+    713,
+    743,
+    785,
+    786,
+    787,
+    788,
+    789,
+    790,
+    791,
+    792,
+    793,
+    794,
+    795,
+    796,
+    744,
+    745,
+    746,
+    747,
+    748,
+    749,
+    750,
+    751,
+    752,
+    753,
+    754,
+    755,
+    756,
+    757,
+    758,
+    759,
+    760,
+    761,
+    762,
+    763,
+    764,
+    765,
+    766,
+    767,
+    768,
+    769,
+    770,
+    771,
+    772,
+    773,
+    783,
+    784,
+    774,
+    775,
+    776,
+    777,
+    778,
+    779,
+    780,
+    781,
+    782,
+    797,
+    798,
+    799,
+    800,
+    806,
+    807,
+    809,
+    810,
+    811,
+    812,
+    813,
+    814,
+    815,
+    816,
+    817,
+    818,
+    819,
+    820,
+    821,
+    822,
+    823,
+    824,
+    825,
+    826,
+    827,
+    828,
+    829,
+    801,
+    802,
+    803,
+    804,
+    805,
+    808,
+    830,
+    831,
+    832,
+    833,
+    834
+   ],
+   "closed_children": [
+    746,
+    752,
+    756,
+    761,
+    762,
+    763,
+    764,
+    765,
+    766,
+    767,
+    768,
+    769,
+    770,
+    775,
+    808
+   ],
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Every #712 item and all 203 UI checks reconcile to owners, dependencies and evidence",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/validation/ui-release-gate.json"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "A repeatable Pro report with correction and proof of lawful reuse for each channel",
+     "needs": [
+      "fixture_test",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-reports.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "No source licence permits any channel yet.",
+       "owner": "designated owner",
+       "next": "Decide #195 and the launch rows."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "A release recommendation per milestone with tests, exclusions, reviewer and rollback",
+     "needs": [
+      "record",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/launch-matrix.json"
+      },
+      {
+       "class": "record",
+       "ref": "docs/decisions/release-matrix.json"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "All 15 launch rows are pending and every product is untested.",
+       "owner": "designated owner",
+       "next": "Decide each row on its own."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Only redacted results are attached",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/closure-register.json"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 720,
+   "title": "Design P04: health factor and scenario comparison",
+   "github_state": "closed",
+   "note": "Rechecked by Session 16 with its own browser script at 390, 320 and 1440: the pin stayed the same after edits to debt, threshold, price and data, and after reset. This is design evidence in a desktop browser engine, which is what the criteria ask for.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "0, -15, -20 and -25% fixtures, the $500 buffer, the exact threshold and a value that rounds to 1 while below it",
+     "needs": [
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-pass5.cjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Zero debt, missing price and several collateral legs; no single crossing price when ambiguous",
+     "needs": [
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-pass5.cjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Values and assumptions are pinned into a mock report and reset cannot rewrite them",
+     "needs": [
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-pass5.cjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Clickable phone and desktop, entry and back paths, keyboard order, state table, exclusions",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-pass5.cjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/pass5/README.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 738,
+   "title": "Design P23: research questions to evidence or a person",
+   "github_state": "closed",
+   "note": "A design issue, closed on design evidence. The boards are untested with people and devices, which belongs to #742.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Skip, consent, edit and withdrawal shown; internal inference apart from a host the customer chose",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/s15-journeys/README.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Each claim links to dated evidence; contradiction and missing inference return the fixed text",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/s15-journeys/README.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Personal questions go to a person; draft text never becomes an approved rating",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/s15-journeys/README.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Phone and desktop variants, keyboard order and a state table, with untested items listed",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/s15-journeys/README.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 740,
+   "title": "Design P25: model governance, support and cost",
+   "github_state": "open",
+   "note": "Queue growth was missing from the usage board and is added with this register.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Each role sees only its actions: masked support case, denied grant, time-limited decision",
+     "needs": [
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-p20-p25.cjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/handoffs/2026-12-17/design-p20-p25-phone.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Candidate against approved model, exclusions, refused self-promotion and rollback comparison",
+     "needs": [
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-p20-p25.cjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Queue growth, scan budgets, expiry and unquoted fees; a missing cost is never free",
+     "needs": [
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-p20-p25.cjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Clickable phone and desktop, entry and back paths, keyboard order, state table, exclusions",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-p20-p25.cjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/handoffs/2026-12-17/design-p20-p25-phone.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 742,
+   "title": "Design P12: device audit and handoff",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Physical iOS Safari and Android Chrome results apart from emulation, with keyboard, zoom, focus, motion and assistive technology per flow",
+     "needs": [
+      "physical_device",
+      "assistive_technology"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "physical_device",
+       "missing": "No physical phone has been used.",
+       "owner": "designated owner (names a tester)",
+       "next": "Run the #742 device script on a physical iPhone and Android phone and file the results by flow."
+      },
+      {
+       "kind": "assistive_technology",
+       "missing": "No screen reader or other assistive technology has been used.",
+       "owner": "designated owner (names a tester)",
+       "next": "Run the #742 flows with a screen reader and keyboard, with a named role and date."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "An oracle outage during export: badges, API, report and MCP agree; pricing reflows at 320 and 360",
+     "needs": [
+      "fixture_test",
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/validation/route-coverage/matrix.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The outage-during-export test across all four channels is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "The counterbalanced study with 6 borrowers, 6 advisors and 4 engineers, when authorized",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "Not authorized and not run.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Decide #542 and approve the protocol."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Before and after frames, ranked defects, field mapping and independent retest decisions",
+     "needs": [
+      "record",
+      "independent_human"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/validation/route-coverage/matrix.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "independent_human",
+       "missing": "No independent person has retested.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Name a tester after the device run."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Clickable phone and desktop, paths, keyboard order, state table and exclusions",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-pass5.cjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/README.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 797,
+   "title": "Distribution I1: ratings, evidence and stress API",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "All four kinds, unavailable part, denied book, 422, 429, 503, supersession and history; null never becomes a score",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/ratings-v2.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "EX-104 at -15% gives 1.0625 and matches the report; cross-book and unfinal evidence refused",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/ratings-v2.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Withholding evidence and stress results that would reveal a licensed value is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Older paths keep their meaning; no private caching, raw upstream data or unbounded work; versions explained",
+     "needs": [
+      "fixture_test",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/ratings-v2.mjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/api/v2/README.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "One rounding rule is on main since DeFiScoring/website#1693 (ties to even). The API page that still describes two rules is corrected in DeFiScoring/website#1438.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 798,
+   "title": "Distribution I2: developer sandbox and keys",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "A new developer reaches a fixture call and an evidence lookup; missing and stale states handled",
+     "needs": [
+      "fixture_test",
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/dev-keys.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Revocation and quota hold on every endpoint; a lost counter refuses",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/dev-keys.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/ratings-v2.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Keeping the quota across a key rotation, and a revocation across a restore is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      },
+      {
+       "kind": "owner_decision",
+       "missing": "Quota is counted per key and per grant, so a second key gets a second allowance.",
+       "owner": "designated owner",
+       "next": "Decide whether the limit applies to the customer."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Narrow and wide layouts, cancellation, rotation overlap and permission loss; production needs approval",
+     "needs": [
+      "fixture_test",
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/dev-keys.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Frames, working and denied paths, keyboard and reflow recorded",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 799,
+   "title": "Distribution I3: batch reads, events and rating cards",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "An interrupted batch with mixed rows never bills twice or returns a forbidden row",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-batch-events.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Rechecking rights and the environment on stored rows is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Repeated, late and out-of-order events are recorded; strict tenants send nothing",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-batch-events.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "At 280 and 390 px a card moves from live to withheld without the old value",
+     "needs": [
+      "fixture_test",
+      "emulated_browser",
+      "assistive_technology"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-batch-events.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Withdrawing a live card after a pending event, or when its source goes quiet is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      },
+      {
+       "kind": "assistive_technology",
+       "missing": "No screen reader or other assistive technology has been used.",
+       "owner": "designated owner (names a tester)",
+       "next": "Run the #742 flows with a screen reader and keyboard, with a named role and date."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Frames, working and denied paths, keyboard and reflow recorded",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 800,
+   "title": "Distribution I4: read-only assistant connections",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "One data-rights rule for REST and assistants is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "No identity, address, note or file shared by default; the exact fields shown first",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Compatibility table by host, protocol and device, with untested cases marked; no key asked for in chat",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The host suite crashes on main. Its fix is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "A mock connect, ask, inspect, revoke and retry; a host never changes publication or permissions",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "Frames, working and denied paths, keyboard and reflow recorded",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 801,
+   "title": "Validation S1: will advisors and risk teams pay",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Target, questions and exclusions are frozen; contact and spending are authorized apart, or deferred",
+     "needs": [
+      "record",
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/validation/risk/S1-801-willingness-to-pay.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-wtp-study.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Twelve participants across six organizations, with declined and negative interviews kept",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No one has been contacted.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Authorize contact under #542, with a date."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "At least four of the first six eligible organizations meet all four conditions",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No sample exists. The result is inconclusive by rule.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Run the approved interviews."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Individual report, team workflow and machine feed compared on the same decision",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "The comparison tool is tested on invented answers only.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Ask it in the approved interviews."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "A proceed, narrow or stop decision and anonymized summary; live pricing unchanged",
+     "needs": [
+      "participants",
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "Nothing to summarize.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Summarize after the gate."
+      },
+      {
+       "kind": "owner_decision",
+       "missing": "No decision is possible yet.",
+       "owner": "designated owner",
+       "next": "Decide after the summary."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 802,
+   "title": "Validation S2: measure completed reviews without logging holdings",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "One synthetic review traced from scope to retrieval, with the kind of proof at each step",
+     "needs": [
+      "record",
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/validation/risk/S2-S3-802-803-usage-reconstruction.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-review-telemetry.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "A valid disposition with retrievable evidence counts once; retries and visits do not",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-review-telemetry.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Out-of-order events rebuild to identical counts; a withdrawn item stays historical",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-review-telemetry.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-review-telemetry-d1.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Completed and retrievable reviews are measured by eligible workspace-week",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-review-telemetry.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "The store is not connected to any route or queue, so nothing real is measured.",
+       "owner": "designated owner, then the platform session",
+       "next": "Set the retention period, then connect the store."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Second tenant and retention expiry tested; no customer data in telemetry",
+     "needs": [
+      "fixture_test",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-review-telemetry-d1.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "The retention period is not set, and the code has no default on purpose.",
+       "owner": "designated owner",
+       "next": "Choose a number of days."
+      }
+     ]
+    },
+    {
+     "n": 6,
+     "text": "The experiment register starts with no assumed passes",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-review-telemetry.mjs"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 804,
+   "title": "Validation S4: written explanations against templates and people",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "All twelve case families, with held-out variants frozen before tuning",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-explanation-eval.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Each statement checked on passage, figure, sign, unit, date and caveat; a critical error blocks the draft",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-explanation-eval.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Precision, coverage, bad answers and needless refusals by case; disagreements judged independently",
+     "needs": [
+      "fixture_test",
+      "independent_human"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-explanation-eval.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "independent_human",
+       "missing": "No person has rated a draft.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Name two raters and an adjudicator."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Time and cost per accepted draft; a run with none accepted has no unit cost; stop rule set in advance",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-explanation-eval.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "Costs are fixture values. No model has been run.",
+       "owner": "designated owner",
+       "next": "Approve a bounded model run, or record the arm as unrun."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Harness and decision record shipped; a model that cannot be reached is unrun, never a win",
+     "needs": [
+      "fixture_test",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-explanation-eval.mjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/validation/risk/S4-S5-I5-I6-S8-804-808.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 805,
+   "title": "Validation S5: mobile report comprehension and handoff",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Eight users from four organizations; at least six correct unaided and no critical error",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "Not run. Materials are ready.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Answer D14 and approve the #805 task wording."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Mixed assessments without colour cues, including stale, zero, changed-method and partial cases",
+     "needs": [
+      "emulated_browser",
+      "participants"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-s805.cjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "The boards show the cases. No one has been observed.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Run with the approved sample."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Four analyst and reviewer pairs reconstruct the decision from the saved report",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "Not run.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Recruit pairs after approval."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Six people explain private data and redaction; four complete the tasks with assistive technology",
+     "needs": [
+      "participants",
+      "assistive_technology"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "Not run.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Recruit after approval."
+      },
+      {
+       "kind": "assistive_technology",
+       "missing": "No screen reader or other assistive technology has been used.",
+       "owner": "designated owner (names a tester)",
+       "next": "Include two accessibility reviewers and two users."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Each failure maps to a screen, severity, owner and retest",
+     "needs": [
+      "fixture_test",
+      "participants"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-mobile-study.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "There is no observed failure to map.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Fill in the map during the study."
+      }
+     ]
+    },
+    {
+     "n": 6,
+     "text": "Frames linked; the working path and a denied case tested; keyboard, reflow and recovery recorded",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "test/prototype-713-s805.cjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/study-805-moderator.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 806,
+   "title": "Distribution I5: cited research assistant",
+   "github_state": "open",
+   "note": "The checks pass on fixtures. Turning the assistant on for any tenant is a separate owner decision under #873.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Seven cases compared; a draft that cannot be checked falls back to the approved text",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-research-assistant.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Every statement resolves to permitted evidence; no model changes a score or advises a trade",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-research-assistant.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "An internal-only tenant calls no outside provider; corrections name their model and evidence; reports work without AI",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-research-assistant.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-reports.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Frames, working and denied paths, keyboard and reflow recorded",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The page is in DeFiScoring/website#1603, and not on main. Challenge and human review are built in DeFiScoring/website#1669, which waits for the migration hold and the owner.",
+       "owner": "Session 08 and the author of the page",
+       "next": "Merge the page. Merge the review after the hold is lifted and the owner answers question 8 of the answer sheet."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 807,
+   "title": "Distribution I6: one revision explained the same everywhere",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Baseline and -15% results and every missing reason match on each permitted surface",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-surface-parity.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The Worker run that compares all surfaces is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "A stalled source hides live values; a replaced branch retires old answers; a revoked client stays denied after a restore",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-surface-parity.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Restoring grants and keys with their revocations is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Uptime, fresh results, recovery, data loss and mismatches measured apart; a reviewer signs or refuses",
+     "needs": [
+      "fixture_test",
+      "live_provider",
+      "independent_human"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-surface-parity.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "Nothing is deployed to measure.",
+       "owner": "designated owner",
+       "next": "Measure after an approved isolated deployment."
+      },
+      {
+       "kind": "independent_human",
+       "missing": "No reviewer has signed.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Name a reviewer for the parity record."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Frames, working and denied paths, keyboard and reflow recorded",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 821,
+   "title": "Assurance X1: evidence register",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Each study maps to an implementation, an overlap or a reasoned deferral; issue closure passes nothing",
+     "needs": [
+      "record",
+      "fixture_test",
+      "independent_human"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "validation/evidence-register/register.json"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-evidence-register.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "independent_human",
+       "missing": "67 studies list several issues, 40 have none, and no person owns a row.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Name an owner to confirm the mapping. See E5 in external-review.md."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "A measured claim without fixture, version, population, uncertainty, reviewer and result is rejected",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-evidence-register.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/s18-assurance-probes.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "A gap list by owner and gate; superseded measure, conflicted reviewer and reopening tested",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-evidence-register.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/s18-assurance-probes.mjs"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 830,
+   "title": "Validation S6: three-team pilot",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Every promised input and output is checked against rights and a reviewed boundary first, or the study stays synthetic",
+     "needs": [
+      "record",
+      "fixture_test",
+      "independent_human",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/pilot-and-renewal.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-pilot-economics.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "independent_human",
+       "missing": "The service boundary has not been reviewed.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Write the scope, then name a reviewer."
+      },
+      {
+       "kind": "owner_decision",
+       "missing": "No study is authorized.",
+       "owner": "designated owner",
+       "next": "Approve or refuse Stage 0 in pilot-and-renewal.md."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Two independent buyers accept dated, priced scopes",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No offer has been made.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Make offers only after Stage 0 passes."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Three teams tracked through four eligible weeks each",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No team is enrolled.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Start after the start gate passes."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Two teams complete three of four weeks, each with a self-initiated review",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "Nothing observed. The result is incomplete by rule.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Record all weeks, including failures."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Problems are reconciled before an anonymized continue, narrow or stop outcome",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No outcome exists.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Reconcile, then report."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 831,
+   "title": "Validation S7: renewal economics and expansion",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Setup apart from recurring costs, three scenarios, cost per review; missing cost blocks margin claims",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-pilot-economics.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-renewal-economics.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "No real cost line has been measured.",
+       "owner": "designated owner",
+       "next": "Record actual costs during the pilot."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Two paid continuations on a sustainable scope, or a narrower offer or stop",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "dependency",
+       "missing": "#830 has not run.",
+       "owner": "designated owner",
+       "next": "Finish #830 first."
+      },
+      {
+       "kind": "participants",
+       "missing": "No renewal exists.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Ask at the end of the pilot."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Embedded API: four qualified interviews and two teams with the same job",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No integration interview has been held.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Include it in the #542 decision."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Expansion only with two teams' repeated need and all readiness gates",
+     "needs": [
+      "fixture_test",
+      "participants"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-pilot-economics.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No repeated need has been observed.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Review after renewal."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Four frozen questions on this product and two permitted alternatives before any comparison",
+     "needs": [
+      "record"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The comparison has not been run and the two alternatives are not chosen.",
+       "owner": "product, after the owner confirms permitted access",
+       "next": "Freeze the questions and name the alternatives."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 833,
+   "title": "Decision V2: mobile and desktop coverage gate",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Fail on missing IDs, unowned routes, hidden actions, uncovered states and unreviewed exclusions",
+     "needs": [
+      "fixture_test",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-release-gates.mjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/validation/ui-release-gate.json"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Seven widths plus real phones, keyboard, text zoom, motion, interruption and screen reader",
+     "needs": [
+      "emulated_browser",
+      "physical_device",
+      "assistive_technology"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/validation/route-coverage/matrix.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "physical_device",
+       "missing": "No physical phone has been used.",
+       "owner": "designated owner (names a tester)",
+       "next": "Run the #742 device script on a physical iPhone and Android phone and file the results by flow."
+      },
+      {
+       "kind": "assistive_technology",
+       "missing": "No screen reader or other assistive technology has been used.",
+       "owner": "designated owner (names a tester)",
+       "next": "Run the #742 flows with a screen reader and keyboard, with a named role and date."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Mobile report preview, pricing, client and cutoff, stress, cancelled export, stale source and correction",
+     "needs": [
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/portfolio-events/README.md"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/launch-review/README.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The eight report checks are still marked unrun in the release map.",
+       "owner": "#871 and #833 owners",
+       "next": "Run them on the built Reports route and record each one."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Failures are published with fixture, route, screenshot, severity, owner and retest",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/validation/route-coverage/matrix.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "Frames linked; working and denied paths tested; unrun tests labelled",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/launch-review/README.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/validation/ui-release-gate.json"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 834,
+   "title": "Decision V3: each paid release and later expansion",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "One exercise allows a personal report and stops a client issue and partner reuse; another blocks on missing evidence",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-release-gates.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "No external rating without class gates, model review and validation; no launch from a planning ticket",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-release-gates.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "A separate sign-off per product and cohort, with rejections and reopening evidence",
+     "needs": [
+      "fixture_test",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/risk-release-gates.mjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/decisions/release-matrix.json"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Every product is untested and no sign-off exists.",
+       "owner": "designated owner",
+       "next": "Sign or refuse each product after its gates run."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Before expansion: repeat use, willingness to continue, cost, transferability and open concerns",
+     "needs": [
+      "participants"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "participants",
+       "missing": "No pilot evidence exists.",
+       "owner": "designated owner, then the study moderator",
+       "next": "Follows #830 and #831."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 843,
+   "title": "Portfolio intelligence parent",
+   "github_state": "open",
+   "children": [
+    844,
+    845,
+    846,
+    847,
+    848,
+    849,
+    850,
+    851,
+    852,
+    853,
+    854,
+    855,
+    856,
+    857,
+    858,
+    859,
+    860,
+    861,
+    862,
+    863,
+    864,
+    865,
+    866,
+    867,
+    868,
+    869,
+    870,
+    871,
+    872,
+    873
+   ],
+   "closed_children": [
+    846,
+    853,
+    858,
+    859,
+    862,
+    863,
+    864
+   ],
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Two lending accounts: the breached loan is found though the pooled factor exceeds one; a transfer and swap survive a replaced block",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/loan-health.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/launch-matrix.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "dependency",
+       "missing": "The parent waits for #849 and #850 acceptance.",
+       "owner": "portfolio sessions",
+       "next": "Verify both children on main."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "A dated Pro report without any agent or external model; gaps stay visible",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-reports.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Every paid inference traces to an authorization, an accepted result and a receipt",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/usage-settlement.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/usage-statement.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "The same facts in a local file, a mock remote client and a hosted explanation; a revoked grant gets nothing",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-portfolio.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The recovered work for #867 to #870 and #872 is in DeFiScoring/website#1438 and not on main. mcp-portfolio fails one check on main until then.",
+       "owner": "Session 15",
+       "next": "Merge DeFiScoring/website#1438, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Separate release decisions for portfolio, pricing, agents, news and each client",
+     "needs": [
+      "record",
+      "owner_decision"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/launch-matrix.json"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "All 15 rows are pending.",
+       "owner": "designated owner",
+       "next": "Decide each row on its own."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 853,
+   "title": "Evidence N1: admit news sources by permitted use",
+   "github_state": "closed",
+   "note": "Verified twice: by its author, and by Session 16 with separate fixtures written from the issue text. Real sources stay off. Their rights belong to #195 and the five news rows of #873.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Display allowed, model input denied, summary permitted, redistribution blocked; a new audience, expired right or missing permission denies",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Six times are kept apart; unknown stays unknown",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Without an external source the comparison is unavailable and on-chain evidence stays",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Removal clears affected caches and the item never returns in an export, recap or model context",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 854,
+   "title": "Evidence N2: group reports by origin",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Five copies are one root; repeated data adds no observation; unknown lineage stays uncertain",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "An instantaneous low and an hourly open cannot be averaged; issuer, settlement and oracle stay apart",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Proposed, voted, executed and finalized are distinct; no look-ahead",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "A holdout is scored against a human answer key",
+     "needs": [
+      "fixture_test",
+      "independent_human"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "independent_human",
+       "missing": "The 15-case key was written by the session that built the replay.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "One person answers the cases without seeing the key. See E4 in external-review.md."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 855,
+   "title": "Evidence N3: map disputed news to holdings",
+   "github_state": "open",
+   "note": "Criterion 1 failed on `main`: a loan reachable only through a held vault share was left out, and coverage still read complete. The fix ships with this register, so close the issue only after that reaches `main`.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "One issuer change traced through a stablecoin, vault and loan without doubling value; a rumour cannot move the health factor",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Issuer and independent figures side by side, with gaps labelled",
+     "needs": [
+      "fixture_test",
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/portfolio-events/README.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "A correction reaches drafts, approved versions and assistant results; restricted replay is revoked",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "No news leaves monitoring and reports usable; an article change starts no inference",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/news-evidence-probes.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/pro-news.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "Phone and desktop frames, role, paths, keyboard and reflow attached to #833; untested states marked",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/portfolio-events/README.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/portfolio-events/README.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 862,
+   "title": "Agents A1: an analysis plan from one frozen portfolio",
+   "github_state": "closed",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "A -15% question runs with no model call; an explanation never adds an analyst or editor silently",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-plan.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "One book and revision for every task; any change needs a new plan and quote",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-plan.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Missing news rights or trace are stated before authorization and left out of the bill",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-plan.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/integration-pi-s36.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "A manifest with limits, tools, model revision and prompt hash; invalid tasks and outside destinations refused",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-plan.mjs"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 863,
+   "title": "Agents A2: three specialists and one optional editor",
+   "github_state": "closed",
+   "note": "CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Fixed models, no outside tools, fixed call count and token limits, on a mock binding",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "A resumed run never pays twice; an unknown outcome is settled first; a replaced epoch stops later tasks",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Each output keeps its run, sources, versions, receipt and digest; no model approves, transfers or sets a budget",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-security.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Seven failure cases keep the fixed report and close the hold",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-security.mjs"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 864,
+   "title": "Agents A3: agent claims checked against the risk ledger",
+   "github_state": "closed",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Pooled loans, a transfer as profit, a copied source as agreement and a proposal as effective are rejected",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "A changed sign, invented price, missing liability, old citation or other book blocks the text; coverage statements added",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Disagreement stays visible with its rule and sources; nothing averaged; a withheld statement can be explained",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "On failure the included text is served, nothing is billed and a review path opens; no private reasoning kept",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 865,
+   "title": "Agents A4: the mobile analysis studio",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Included scenario at 390x844 with no payment or AI setup; every control reachable at 320 px",
+     "needs": [
+      "fixture_test",
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/analysis-studio.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/analysis-studio/README.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The studio is a tested prototype. No page of the product has an Analyze action.",
+       "owner": "product engineering",
+       "next": "Build it behind an off-by-default flag, after the price book and settlement terms of #860 are settled."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Status, evidence, disagreement, gaps and cost per specialist; a viewer cannot pay; hidden reasoning never shown",
+     "needs": [
+      "fixture_test",
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/analysis-studio.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/analysis-studio/README.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Cancel, leave, resume, expired quote, denied source, interruption and stale revision; no silent spending",
+     "needs": [
+      "fixture_test",
+      "emulated_browser"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/analysis-studio.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/analysis-studio/README.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "A supported claim is pinned with its evidence; a rejected text cannot enter the summary",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/analysis-studio.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "Frames, role, paths, keyboard, reflow and denied path attached to #833; untested states marked",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/analysis-studio/README.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/analysis-studio/README.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 866,
+   "title": "Agents A5: templates, one model and a panel on 120 held-out cases",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Independent adjudicators, separated incidents and a hidden key; unrun arms reported apart",
+     "needs": [
+      "fixture_test",
+      "independent_human"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/heldout-eval.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/heldout-evidence-eval.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "independent_human",
+       "missing": "No adjudicator has judged a case.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Name two adjudicators who have not seen the key."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Correct tasks, critical errors, missed breaches, abstentions, delay and cost per accepted review",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/heldout-eval.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "Only stub outputs have been scored.",
+       "owner": "designated owner",
+       "next": "Approve a bounded model run, or record the arms as unrun."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Five-point gain over the best single model with an interval above zero; otherwise keep the simpler one",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/heldout-eval.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "No live comparison exists, so the panel has no result.",
+       "owner": "designated owner",
+       "next": "As above."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Equal budgets and ordinary settings; model versions, tokens, reviewer time and stop rules recorded",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/heldout-eval.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "No live run is authorized by this issue.",
+       "owner": "designated owner",
+       "next": "As above."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 867,
+   "title": "Connectors H1: portfolio, model, flow and claim reads",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Each tool states schema, scope, budget, status, coverage, cutoff, revision and origin; no raw notes",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "mcp-portfolio fails one check on main. Its fix is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Comparing finished scenarios needs no AI binding or budget and moves no money",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "An expired, withdrawn, other-book or restricted grant cannot recover earlier data",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Checking policy again after every access change is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Stale evidence or a spent quota gives a typed result and never starts a paid run",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The current source policy and quota result is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 868,
+   "title": "Connectors H2: ChatGPT and Claude connections",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Mock connect, inspect, ask, disconnect, deny and reconnect per host; untested accounts marked",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The working host suite is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      },
+      {
+       "kind": "live_provider",
+       "missing": "No real host account has been connected.",
+       "owner": "designated owner",
+       "next": "Approve a test account per host, or keep both marked unverified."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Exact fields and book shown first; strict tenants see no enable path; one host's withdrawal leaves others alone",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The working host suite is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Data quota, zero hosted tokens and possible host fees shown; no key pasted into chat",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-server.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "One stress question and one disagreement match the web view; no endorsement or universal access claimed",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "Frames, role, paths, keyboard, reflow and denied path attached to #833",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 869,
+   "title": "Connectors H3: a user's own desktop agent",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Client, model location, transport and sign-in profile recorded; mock and verified clients told apart",
+     "needs": [
+      "fixture_test",
+      "live_provider"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-desktop-client.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "live_provider",
+       "missing": "No real desktop client has been connected.",
+       "owner": "designated owner",
+       "next": "Approve one client and version to test."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "List, read, compare, revoke, then the next read fails; limits of the app stated",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-desktop-client.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "No AI request or charge; strict mode refuses; a permitted file path exists",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-desktop-client.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/offline-packet.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "Missing capability, failed renewal, network loss, denied book and old protocol; no keys requested",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-desktop-client.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The renewal and network-loss cases is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Frames, role, paths, keyboard, reflow and denied path attached to #833",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/qa/emulation.md"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 870,
+   "title": "Connectors H4: an offline snapshot that can be checked",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "A reader without a network gets the same subtotal, breached loan, return and unsupported holding; checksum first",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/offline-packet.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "Restricted text, notes, addresses and credentials left out; no extra seat or hosted signing for personal export",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/offline-packet.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The export that checks each field's rights is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 3,
+     "text": "Unknown issuer, bad digest, unknown version and old data look different; an old file never claims to be current",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/offline-packet.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The unconfirmed status for a file exported during an outage is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "No inference used; a warning that copies cannot be recalled; a denied policy wins",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/offline-packet.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Applying the denied policy in the export itself is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 5,
+     "text": "Frames, role, paths, keyboard, reflow and denied path attached to #833",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The export frames is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 872,
+   "title": "Acceptance Q2: one decision across app, API, assistants and files",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Values, signs, denominators, times, references, exclusions and revision match; omissions explained by policy",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The Worker run over every channel is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "Only the confirmed hosted run can post a debit",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "A grant withdrawn mid-session and a replaced block; other grants and offline files behave as stated",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/cross-channel.mjs"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The Worker run over every channel is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Case results, a billing trace without content, open gaps and one reviewer per enabled channel",
+     "needs": [
+      "record",
+      "independent_human"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/launch-matrix.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "independent_human",
+       "missing": "No reviewer has signed for any channel.",
+       "owner": "designated owner (names a reviewer)",
+       "next": "Name one reviewer for each channel to be enabled."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 873,
+   "title": "Acceptance Q3: independent launch decisions",
+   "github_state": "open",
+   "note": "Criterion 6 is the issue's title, added here because its checklist does not repeat it.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "A synthetic core demonstration without outside calls; phones checked apart; no live claim without a source",
+     "needs": [
+      "fixture_test",
+      "emulated_browser",
+      "physical_device"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/launch-matrix.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/launch-review/README.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "physical_device",
+       "missing": "No physical phone has been used.",
+       "owner": "designated owner (names a tester)",
+       "next": "Open the launch-review fixture on a physical iPhone and Android phone."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "The three task studies are measured or recorded as unrun; no recruiting without approval",
+     "needs": [
+      "record"
+     ],
+     "have": [
+      {
+       "class": "record",
+       "ref": "docs/decisions/launch-matrix.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "Paid analysis stays disabled until all six conditions hold; the panel is judged on both thresholds",
+     "needs": [
+      "fixture_test",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/launch-matrix.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/s18-launch-matrix.mjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/decisions/launch-matrix.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "A critical misreading blocks the release; unsupported channels stay off",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/launch-matrix.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "Frames, role, paths, keyboard, reflow and denied path attached to #833",
+     "needs": [
+      "emulated_browser",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/launch-review/README.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/launch-review/README.md"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 6,
+     "text": "Each of the 15 rows gets its own release decision",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "All 15 rows are pending. Four cite work that is not on main: ChatGPT, Claude, local MCP and the offline file.",
+       "owner": "designated owner",
+       "next": "Decide the rows whose evidence is on main first: core portfolio and the personal report."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "issue": 1023,
+   "title": "Integration: news permission in paid analysis",
+   "github_state": "closed",
+   "note": "Session 08 repeated the checks on `main` at `89ee1cf5` with its own probes, then closed the issue.",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "Availability comes from the model-use decision at the cutoff, never from the caller",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-plan.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/integration-pi-s36.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 2,
+     "text": "The plan records admitted and refused sources before a quote",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-plan.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "An item without a decision is left out",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 4,
+     "text": "A licensed source without a licence check never reaches a model",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/agent-orchestrator.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 5,
+     "text": "Check 5.2 passes",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/integration-pi-s36.mjs"
+      }
+     ],
+     "blockers": []
+    }
+   ]
+  },
+  {
+   "issue": 1025,
+   "title": "Integration: overlapping usage, assistant and ratings code",
+   "github_state": "open",
+   "criteria": [
+    {
+     "n": 1,
+     "text": "The landing order and one owner per shared file are recorded on #200",
+     "needs": [
+      "owner_decision"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "owner_decision",
+       "missing": "Everything except DeFiScoring/website#1438 has landed. The owner of each shared file is proposed in docs/contract-index.json, and no owner has confirmed it.",
+       "owner": "designated owner",
+       "next": "Merge that pull request and confirm the file owners."
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "text": "The agent work is rebuilt on main without undoing its ledger and price fixes",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/usage-billing.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/usage-ledger.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/integration-pi-s36.mjs"
+      }
+     ],
+     "blockers": []
+    },
+    {
+     "n": 3,
+     "text": "One OpenAPI document, checked against the assistant tool schema",
+     "needs": [
+      "fixture_test",
+      "record"
+     ],
+     "have": [
+      {
+       "class": "fixture_test",
+       "ref": "test/ratings-v2.mjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/api/v2/README.md"
+      }
+     ],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "The single document and its drift check is in DeFiScoring/website#1438 and not on main.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
+      }
+     ]
+    },
+    {
+     "n": 4,
+     "text": "Merging everything into main gives no conflict and the full runner passes",
+     "needs": [
+      "fixture_test"
+     ],
+     "have": [],
+     "blockers": [
+      {
+       "kind": "engineering",
+       "missing": "Only DeFiScoring/website#1438 is left. It merges into main at bab31889 without a conflict. The full runner has not been run on that combination.",
+       "owner": "the integrator",
+       "next": "Merge it, then run the full runner on main."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

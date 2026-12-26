@@ -133,7 +133,8 @@ import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleAdminGovernance } from "./handlers/admin/governance.js";
 import { handleAdminConsoleRead } from "./handlers/admin/console-read.js";
 import { handleV1 } from "./handlers/v1/index.js";
-import { handleReportsV2 } from "./handlers/reports-v2.js";
+import { handleReportsV2, runSchedules } from "./handlers/reports-v2.js";
+import { purgeReportRecords } from "./lib/report-records-d1.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 import { isInternalPath } from "./lib/internal-paths.js";
 
@@ -388,6 +389,9 @@ export default {
           return r;
         })
       );
+      // Recurring report drafts (#782) and removal of saved reports past their date (#234). Each is skipped while its switch is off.
+      track("report-drafts", () => runSchedules(env).then((r) => ({ ...r, ok: !r.failed })));
+      track("report-retention", () => purgeReportRecords(env));
       return;
     }
     if (event.cron === "*/5 * * * *") {

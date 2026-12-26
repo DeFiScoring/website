@@ -65,7 +65,8 @@ state, one stream each (`tools/intel/lib/event-log.mjs`). Each event is chained 
 the one before it, only the next position can be written, and a save on a stale
 view is refused so the decision is made again. A cut-off end is found only by
 comparing with a head recorded elsewhere, such as a signed release or a backup
-manifest. Nothing writes to it yet: no reviewer tool exists.
+manifest. `tools/intel/lib/knowledge.mjs` writes to it: a decision that adds to
+several streams is saved in all of them or in none.
 
 The role names follow INT-004 (#1072, `tools/intel/contracts/identities.v1.json`
 in PR #1142). The schema records roles and ids only. It holds no credentials.

@@ -69,6 +69,8 @@ Every cron writes one `job_runs` row per job it starts, closed when the job retu
 |---|---|---|---|---|
 | `17 3 * * *` | `retention-prune` | `ok` | `ok` | Needs only D1. |
 | `17 3 * * *` | `sanctions-refresh` | `skipped` | `skipped` | No feed URL is configured without secrets. |
+| `17 3 * * *` | `report-drafts` | `skipped` | `skipped` | The `report_sync` switch is off. |
+| `17 3 * * *` | `report-retention` | `skipped` | `skipped` | `REPORT_RECORDS_ENABLED` is not set. |
 | `*/5 * * * *` | `alert-scan` | `ok` | `ok` | The scan completes; no rule fires from missing data. |
 | `*/15 * * * *` | `rescore` | `failed` | `skipped` | The first tick claims the one due watched wallet. Its score is withheld (`data_unavailable`), which the queue counts as a failed attempt and backs off, so the replay finds nothing due. |
 | `*/30 * * * *` | `ingest` | `skipped` | `skipped` | `INGEST_ENABLED` is not set. |
