@@ -74,7 +74,11 @@
   var WALLET = { health_factor: "Health factor", price: "Token price", score_change: "Score change", approval_change: "Approval change", liquidation_risk: "Liquidation risk", protocol_event: "Protocol event" };
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function day(iso) { return iso ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : "not yet"; }
+  // The evaluator keeps its times as milliseconds, other answers give a date in text.
+  function day(t) {
+    if (typeof t === "number") t = Math.abs(t) <= 8.64e15 ? new Date(t).toISOString() : "";
+    return t ? String(t).slice(0, 16).replace("T", " ") + " UTC" : "not yet";
+  }
   function fmt(v, m) { return v == null || v === "" ? "—" : v + (m && m.unit ? (m.unit === "%" ? "%" : " " + m.unit) : ""); }
 
   // Validation against the metric's direction and the #221 hysteresis rule.

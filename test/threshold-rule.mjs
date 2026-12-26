@@ -77,6 +77,11 @@ check("chip: armed", chip("rule_armed").text === "Armed", chip("rule_armed"));
 check("chip: breached", chip("rule_breached").text === "Breached", chip("rule_breached"));
 check("chip: coverage lost reads No data with since, never a condition; the reason is a sentence of its own", chip("rule_nodata").text === "No data since 2026-12-01 00:00 UTC" &&
   chip("rule_nodata").why === "Withheld by a reviewer" && chip("rule_nodata").state === "unavailable", chip("rule_nodata"));
+if (fs.existsSync(mod)) {
+  const none = (d, h = 0) => ({ at: Date.UTC(2026, 5, d, h), status: "unavailable", reason: "price_feed_stale" });
+  const { memory } = (await import(pathToFileURL(mod).href)).replay(rulesLib.toEvaluatorRule({ id: "r", comparator: "above", trigger: 60, clear: 55 }), [none(1, 12), none(2)]);
+  check("chip: the evaluator keeps its times as milliseconds; they read as a date", typeof memory.gap_since === "number" && R.chip({ status: "active", ...memory }).text === "No data since 2026-06-01 12:00 UTC", [memory, R.chip({ status: "active", ...memory })]);
+}
 check("chip: paused wins over state", chip("rule_paused").text === "Paused", chip("rule_paused"));
 check("chip: never evaluated", chip("rule_new").text === "Not evaluated yet", chip("rule_new"));
 check("chip: only a rule without data gives a reason; the others explain the rule's own state", ["rule_armed", "rule_breached", "rule_paused", "rule_new"].every((id) => chip(id).why === undefined && /rule/.test(chip(id).title)),
