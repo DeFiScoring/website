@@ -33,9 +33,11 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+# No concurrency group here on purpose (#571). A newer push would cancel this
+# run, but "CI verdict" runs always() and still waits for a runner, and until it
+# had one the newer run could not start. Each job that does the work has its own
+# group instead (tests.yml, security-quality.yml): a newer push stops that work
+# at once, and the old commit's verdict ends as a failure without blocking.
 
 jobs:
   tests:
