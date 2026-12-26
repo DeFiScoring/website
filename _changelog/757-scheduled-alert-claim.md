@@ -44,3 +44,6 @@
 - Staff can record whether an unconfirmed alert arrived, with a reason, on the
   admin page. It can no longer be sent again blindly, and "Recent triggers"
   says that delivery was not confirmed.
+- Quiet hours now hold wallet alerts too, as the alerts page says. They go out
+  together when the quiet hours end, each with its own time. Nothing changes
+  for an account that has set none.

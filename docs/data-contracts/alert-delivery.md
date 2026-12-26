@@ -56,13 +56,12 @@ event. Refusals: `outcome_already_known`, `still_sending`, `version_conflict`
 **Alerts on assets, watchlists and portfolios** use the same two routes.
 `GET /api/admin/alerts/deliveries?source=subject` lists them, with
 `can_reconcile` and `can_replay: false`; the reconcile route takes their ids.
-They differ from wallet alerts in two ways:
+An uncertain send of theirs is `sending` until the next scan after the lease,
+then `failed` with reason `outcome_unknown`. Both can be reconciled.
 
-- An uncertain send is `sending` until the next scan after the lease, then
-  `failed` with reason `outcome_unknown`. Both can be reconciled.
-- A digest or group is one message for several alerts. It arrived for all of
-  them or none, so all are settled together, with one audit row that says how
-  many (`alerts`).
+A digest or group is one message for several alerts. It arrived for all of
+them or none, so all are settled together, with one audit row that says how
+many (`alerts`). This holds for wallet alerts too.
 
 Without migration 0071 the list answers 503 `subject_alerts_not_installed`.
 
@@ -173,6 +172,19 @@ rule (no send without a claim) using its own claim row:
   either, so an account suspended in the middle of a tick receives nothing.
   `waiting` does not count them. They are checked again when the suspension
   ends.
+- **Quiet hours** (`worker/lib/held-alerts.js`, #228). An alert that fires in
+  the user's quiet hours on a channel is recorded as `deferred` with reason
+  `quiet_period` and `until_at`, and the cooldown starts. The first scan after
+  `until_at` sends one message for each channel (`event: "alert.digest"` for
+  webhooks), listing each alert with its own time.
+  - The user's `bypass_severity` and the settings of a channel apply. A wallet
+    rule is `critical` for `liquidation_risk` and `warning` for the others,
+    unless its `severity` setting is one of those.
+  - Held alerts go out at the end recorded when they were held. Turning quiet
+    hours off does not release them earlier.
+  - Before sending, the account, the channel and the rule's channels are read
+    again: `recipient_removed`. After 24 more hours: `expired`.
+  - A failed read of the preferences sends the alert.
 - **D1 call budget.** `scanAlertRules(env, ctx, { d1Budget })`, or the
   optional `ALERT_SCAN_D1_BUDGET` variable (unset = unbounded, as before),
   meters every D1 call in the tick. Each page is sized to the allowance left
@@ -184,9 +196,7 @@ rule (no send without a claim) using its own claim row:
   Under a budget of 600 calls, a 1,099-rule burst stays within budget on every
   tick. Every rule fires exactly once within the bound, and the cursor carries
   the rest from tick to tick.
-- Not built yet: the reconciliation action (actor, reason, original event
-  link), a large single digest on this path (the cron path sends no digests;
-  the pipeline's digest limits are #228's), the reconciliation with #706, and
+- Not built yet: the reconciliation with #706, and
   the UI states. `test/alert-claim-cron.mjs` covers the rest through the real
   entry point.
 
