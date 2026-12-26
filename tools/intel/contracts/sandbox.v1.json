@@ -164,6 +164,7 @@
     "backend-untested",
     "image-not-pinned",
     "setup-failed",
+    "command-not-started",
     "timed-out",
     "aborted",
     "spawn-failed"

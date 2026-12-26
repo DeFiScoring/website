@@ -34,13 +34,15 @@ The patch is the INT-065 request shape `{repository, base, base_sha, head, files
 
 Runs use the normal INT-061 Linux namespace backend with each workspace mounted read-only, no network, an explicit output limit and a five-second deadline per case. The evaluator compares exact stdout, exit code and absence of stderr or truncation outside the sandbox. It supplies only the case command to the execution environment. The case expectations and raw sandbox output are outside the receipt. A real successful baseline establishes the expected starting behavior before any candidate case runs.
 
+A program outside `/usr` and `/bin`, such as Node in `/opt/node22`, needs `toolchain: ['/opt/node22']` in the options. The host lends at most four folders, read-only. The sandbox refuses folders that may hold credentials or host state, the receipt names the folders, and a patch cannot ask for one.
+
 ## Receipts and refusal behavior
 
-An `intel.patch-verification.v1` receipt includes the verifier and submitter IDs, the pinned commit and digests, an ordered list of observations with verdicts, and the execution engine. The seal is compatible with INT-065. A host should accept receipts only from its trusted verifier. Human approval to submit a PR is a separate step.
+An `intel.patch-verification.v1` receipt includes the verifier and submitter IDs, the pinned commit and digests, an ordered list of observations with verdicts, and the execution engine. `engine` is `none` when the request was refused before anything was launched. The seal is compatible with INT-065. A host should accept receipts only from its trusted verifier. Human approval to submit a PR is a separate step.
 
 - `passed` means every paired observation matched. `verified: true` requires a successful run through the real Linux namespace backend. Injected runners produce `engine: 'test-double'` and `verified: false`.
 - `rejected` means a candidate case differed from its verifier-owned expectation.
-- `refused` includes self-review, unauthorized requests, a mismatched suite or patch digest, disallowed paths, missing pinned sources, a no-op patch, a bad baseline or an unavailable sandbox. Sandbox setup, timeout and protocol failures end the verification at that case.
+- `refused` includes self-review, unauthorized requests, a mismatched suite or patch digest, disallowed paths, missing pinned sources, a no-op patch, a bad baseline or an unavailable sandbox. Sandbox setup, timeout and protocol failures end the verification at that case. A program the sandbox cannot start gives `command_not_started`, not `sandbox_unavailable`.
 
 Coverage is bounded by the approved source scope and suite. The caller owns repository attribution, identity mapping, suite independence and held-out fixture storage. INT-058 and INT-062 integration and independent admission are pending. The selected Cloud host can validate the checkout, policy and reporting path with a synthetic test double. Its namespace setup refusal prevents a live verification receipt.
 

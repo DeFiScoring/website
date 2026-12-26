@@ -23,6 +23,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateFixture, verdictFor, VERDICTS, sha256Hex } from "./fixture.mjs";
+import { GIT_ENV } from "../code/snapshot.mjs";
+import { tokenize } from "../code/js-parse.mjs";
+import { isProsePath, isTestPath } from "../lib/repair-patterns.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, "../../..");
@@ -32,12 +35,43 @@ const NET_GUARD = path.join(REPO_ROOT, "test/lib/net-guard.mjs");
 const OK_VERDICTS = new Set([VERDICTS.REPRODUCED, VERDICTS.OPEN, VERDICTS.PENDING]);
 
 function git(args, opts = {}) {
-  return spawnSync("git", ["-C", opts.repo || REPO_ROOT, ...args], { encoding: opts.encoding ?? "utf8", maxBuffer: 256 << 20, input: opts.input });
+  return spawnSync("git", ["-C", opts.repo || REPO_ROOT, ...args], { encoding: opts.encoding ?? "utf8", maxBuffer: 256 << 20, input: opts.input, env: { ...process.env, ...GIT_ENV } });
 }
 
 export function resolveCommit(rev, repo = REPO_ROOT) {
   const r = git(["rev-parse", "--verify", "--quiet", rev + "^{commit}"], { repo });
   return r.status === 0 ? r.stdout.trim() : null;
+}
+
+/** "after" when `failing` is an ancestor of `fixing`, "not_after" when it is not, null when a shallow history cannot tell. */
+export function revisionOrder(failing, fixing, repo = REPO_ROOT) {
+  const r = git(["merge-base", "--is-ancestor", failing, fixing], { repo });
+  if (r.status === 0) return "after";
+  return r.status === 1 && git(["rev-parse", "--is-shallow-repository"], { repo }).stdout.trim() === "false" ? "not_after" : null;
+}
+
+// A line break after these words, or before ++ and --, changes what the program does.
+const LINE_ENDS_IT = new Set(["return", "throw", "break", "continue", "yield", "async"]);
+/** True when two versions of a JavaScript file differ in nothing but comments and layout. Unreadable text counts as different. */
+export function sameProgram(before, after) {
+  const read = (text) => {
+    const { tokens, errors } = tokenize(text);
+    return errors.length ? null : JSON.stringify(tokens.map((t, i) => [t.t, text.slice(t.s, t.e), (LINE_ENDS_IT.has(tokens[i - 1]?.v) || t.v === "++" || t.v === "--") && !!t.nl]));
+  };
+  const a = read(before);
+  return a !== null && a === read(after);
+}
+
+/** True when the fixing revision itself changes what a file the probe loads does, tests aside; null when git cannot tell. */
+export function changesSubject(fixture, repo = REPO_ROOT) {
+  const { fixing } = fixture.revisions;
+  const commentsOnly = (p) => {
+    if (!/\.[cm]?js$/.test(p)) return false;
+    const [a, b] = [fixing + "^1", fixing].map((rev) => git(["show", `${rev}:${p}`], { repo }));
+    return a.status === 0 && b.status === 0 && sameProgram(a.stdout, b.stdout);
+  };
+  const r = git(["diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", fixing + "^1", fixing, "--", ...fixture.subject.paths, ...fixture.subject.tree_paths], { repo });
+  return r.status === 0 ? r.stdout.split("\0").some((p) => p && !isTestPath(p) && !isProsePath(p) && !commentsOnly(p)) : null;
 }
 
 /** Materialise a revision's tree paths into a fresh directory. */
@@ -63,7 +97,7 @@ export function materialise(rev, treePaths, { repo = REPO_ROOT, scratch = os.tmp
  * or by subject code cannot forge an observation. */
 export function runProbe(probeAbs, dir, input, { timeoutMs = 30000, repo = REPO_ROOT } = {}) {
   const nonce = randomBytes(16).toString("hex");
-  const reads = [dir, probeAbs, PROBE_HOST, NET_GUARD, path.join(repo, "worker/lib/evidence.js")]; // net-guard imports evidence.js
+  const reads = [dir, probeAbs, PROBE_HOST, NET_GUARD, path.join(REPO_ROOT, "worker/lib/evidence.js")]; // net-guard imports evidence.js
   const nm = path.join(repo, "node_modules");
   if (fs.existsSync(nm)) reads.push(nm, fs.realpathSync(nm));
   const r = spawnSync(process.execPath, ["--no-warnings", "--permission", ...reads.map((x) => "--allow-fs-read=" + x),
@@ -112,6 +146,11 @@ export function replayFixture(fixture, { head = "HEAD", repo = REPO_ROOT, scratc
       else {
         obs.failing = observe(fixture, fixture.revisions.failing, opts);
         obs.fixing = observe(fixture, fixture.revisions.fixing, opts);
+        if (fixture.revisions.fixing) {
+          obs.order = revisionOrder(fixture.revisions.failing, fixture.revisions.fixing, repo);
+          obs.fix_changes_subject = changesSubject(fixture, opts.repo);
+          obs.parent = observe(fixture, fixture.revisions.fixing + "^1", opts);
+        }
         obs.head = head ? observe(fixture, head, opts) : null;
       }
     }

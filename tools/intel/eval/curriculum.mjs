@@ -93,7 +93,8 @@ export function masteryFrom(report, learner, options = {}) {
   const o = { ...DEFAULTS, ...options };
   if (!learnerOk(learner)) return { ok: false, code: "learner_malformed" };
   if (!masteryOptionsOk(o)) return { ok: false, code: "malformed" };
-  if (!reportDigestOk(report) || !isObj(report.subject) || !isObj(report.by_skill?.skills)) return { ok: false, code: "report_rejected" };
+  if (!reportDigestOk(report) || !isObj(report.subject)) return { ok: false, code: "report_rejected" };
+  if (!isObj(report.heldout_totals?.candidate)) return { ok: false, code: "report_outdated" };
   if (report.subject.kind !== learner.kind || report.subject.id !== learner.id) return { ok: false, code: "subject_mismatch" };
   const runs = [report.baseline, report.candidate];
   if (!runs.every((r) => matches(ACTOR, r?.evaluator))) return { ok: false, code: "report_rejected" };
@@ -102,9 +103,12 @@ export function masteryFrom(report, learner, options = {}) {
     return { ok: false, code: "evaluator_not_independent" };
   }
   const mastery = {};
-  for (const [skill, c] of Object.entries(report.by_skill.skills).sort()) {
-    const { k, n } = c?.candidate ?? {};
-    if (!matches(SLUG, skill) || !countsOk(k, n)) return { ok: false, code: "report_rejected" };
+  // Every held-out task the learner was given counts, also those the baseline did
+  // not have, or 20 old passes would hide 80 new failures. A task that errored or
+  // was skipped was not shown to be mastered.
+  for (const [skill, t] of Object.entries(report.heldout_totals.candidate).sort()) {
+    const { passed: k, scored, total: n } = t ?? {};
+    if (!matches(SLUG, skill) || !countsOk(k, scored) || !countsOk(scored, n)) return { ok: false, code: "report_rejected" };
     mastery[skill] = { ...classifyMastery(k, n, o), k, n, report: report.digest };
   }
   return { ok: true, mastery };

@@ -35,7 +35,7 @@ export const LOOKTHROUGH_READ_VERSION = "1.0.0";
 export const MAX_DEPTH_LIMIT = 8;
 /** Relationship edges older than this, relative to the as-of, are stale. */
 export const DEFAULT_RELATIONSHIP_MAX_AGE_MS = 90 * 24 * 3600_000;
-export const HHI_FORMULA_URL = "/docs/data-contracts/lookthrough/#concentration";
+export const HHI_FORMULA_URL = "/api/#concentration-index";
 const SHARE_SCALE = 12;
 
 /** #227 metric ids. Keys are canonical ids or the words opaque, unknown, not_bridged. */
@@ -227,6 +227,8 @@ export function lookthroughData(result, { portfolio_id, graph = {}, depth = DEFA
       position_id: l.position_id, source_id: l.source_id, chain: l.chain ?? null, path: [...l.path],
       underlying_id: l.underlying_id, direct: l.direct, value: l.value, status: l.status,
       bridges: [...(l.bridges || [])], reason: l.reason ?? null,
+      // A loan is one leg, kept whole. A reader has to know that, and what a price move acts on.
+      ...(l.lending ? { lending: { collateral_value: l.lending.collateral_value ?? null, debt_value: l.lending.debt_value ?? null } } : {}),
     })),
     guards: { max_depth_hit: !!r.guards?.max_depth_hit, cycles: (r.guards?.cycles || []).map((c) => [...c]) },
     duplicates: (r.duplicates || []).map((d) => ({ ...d })),

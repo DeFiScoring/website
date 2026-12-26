@@ -13,15 +13,19 @@ import { runScenario } from "../worker/lib/scenarios.js";
 const OUT = new URL("../assets/js/pro/stress-lab-sample.js", import.meta.url);
 const id = (c) => `ast_${c.repeat(26)}`;
 const [STABLE, WRAPPED, GOVERNANCE, UNPRICED] = ["1", "2", "3", "4"].map(id);
-const AT = "2026-06-01T00:00:00Z";
+export const AT = "2026-06-01T00:00:00Z";
 
-export function build() {
+export function sampleLookThrough() {
   const labels = { [STABLE]: "Sample Stablecoin", [WRAPPED]: "Wrapped Sample Stablecoin", [GOVERNANCE]: "Sample Governance Token", [UNPRICED]: "Sample Unpriced Token" };
   const graph = { ...Object.fromEntries(Object.entries(labels).map(([k, label]) => [k, { label }])),
     [WRAPPED]: { label: labels[WRAPPED], relation: "wraps", to: [{ asset_id: STABLE, share: "1", as_of: AT, source: "sample", status: "observed" }] } };
   const rows = [["s1", STABLE, "6000"], ["s2", WRAPPED, "2500"], ["s3", GOVERNANCE, "1500"], ["s4", UNPRICED, null]]
     .map(([position_id, asset_id, value]) => ({ position_id, source_id: "sample", holder_ref: "sample", chain: "sample", asset_id, quantity: "1", value, status: value ? "observed" : "unpriced" }));
-  const legs = lookThrough(rows, graph).legs;
+  return { labels, legs: lookThrough(rows, graph).legs };
+}
+
+export function build() {
+  const { labels, legs } = sampleLookThrough();
   const out = runScenario({ template_id: "peg_loss", template_version: 1, subject: { type: "portfolio", id: "prt_sample" }, as_of: AT, parameters: { asset_id: STABLE } },
     { legs, snapshot_ids: ["sample"], registry_version: "sample" });
   if (!out.ok) throw new Error(JSON.stringify(out));

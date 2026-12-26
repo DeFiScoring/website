@@ -10,5 +10,12 @@
   evidence, and the signature has a real date that is not in the future.
 - One failing effect no longer loses the rest of its queue batch, and blocks can
   be marked final by hash as well as height.
-- New: whether a replayed Aave V3.0 position could be liquidated, and how much.
+- New: whether a replayed Aave position could be liquidated, and how much.
+- The Aave replay now follows the rules of the contract version the manifest
+  names, 3.0 to 3.7: eMode, isolation mode, stable debt, the newer rounding and
+  the liquidation limits. An unnamed or unknown version gives no number.
+- Those rules were checked against the published Aave contracts, compiled and run
+  on made-up markets.
+- An account that touched a withheld reserve is withheld too, also when nothing
+  seems to be left there.
 - Offline and synthetic. No network, source or deployment is enabled.

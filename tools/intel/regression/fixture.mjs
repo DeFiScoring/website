@@ -151,7 +151,8 @@ export function validateFixture(f) {
   else {
     onlyKeys(pv, ["recorded_by", "recorded_at", "audited_commit", "source_refs"], "provenance", p);
     if (!str(pv.recorded_by, 80)) p.push("provenance.recorded_by: malformed");
-    if (typeof pv.recorded_at !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(pv.recorded_at)) p.push("provenance.recorded_at: must be an ISO UTC second");
+    const t = typeof pv.recorded_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(pv.recorded_at) ? Date.parse(pv.recorded_at) : NaN;
+    if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 19) + "Z" !== pv.recorded_at) p.push("provenance.recorded_at: must be an ISO UTC second");
     if (typeof pv.audited_commit !== "string" || !SHA40.test(pv.audited_commit)) p.push("provenance.audited_commit: must be a full commit");
     if (!Array.isArray(pv.source_refs) || !pv.source_refs.every((x) => str(x, 300))) p.push("provenance.source_refs: malformed");
   }
@@ -196,6 +197,14 @@ export function verdictFor(f, obs) {
   }
   if (!obs.fixing || obs.fixing.error_kind === "revision_unavailable") return { verdict: VERDICTS.INVALID, reason: "fixing_revision_unavailable" };
   if (!same(obs.fixing)) return { verdict: VERDICTS.FIX_NOT_VERIFIED, reason: obs.fixing.ok === true ? "fixing_revision_differs_from_expected" : `fixing_observation_${obs.fixing.error_kind || "failed"}` };
+  // The fix is the change made by the fixing revision: its first parent, a
+  // descendant of the failing revision, must still be wrong. Without this, any
+  // later commit, or an earlier one, could be recorded as the fix.
+  if (obs.order !== "after") return { verdict: VERDICTS.INVALID, reason: obs.order === "not_after" ? "fixing_not_after_failing" : "revision_order_unknown" };
+  if (!obs.parent || obs.parent.error_kind === "revision_unavailable") return { verdict: VERDICTS.INVALID, reason: "fixing_parent_unavailable" };
+  if (same(obs.parent)) return { verdict: VERDICTS.FIX_NOT_VERIFIED, reason: "already_fixed_before_fixing_revision" };
+  // A fixing revision that only changes tests moved the expectation, not the defect.
+  if (obs.fix_changes_subject !== true) return { verdict: VERDICTS.INVALID, reason: "fix_changes_no_subject_code" };
   if (obs.head && !same(obs.head)) return { verdict: VERDICTS.REGRESSED_AT_HEAD, reason: "head_differs_from_expected" };
   return { verdict: VERDICTS.REPRODUCED, reason: "fails_before_fix_passes_after" };
 }
