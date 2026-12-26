@@ -24,6 +24,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
 import { makeValidator } from "./lib/schema-lite.mjs";
+import { licenceForTest } from "./lib/test-licences.mjs";
+
+licenceForTest(["src:venue", "src:agg", "src:chain", "market-a", "market-b", "chain", "issuer-a"]);
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NEED = {
@@ -256,7 +259,7 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
   const spam = await mintRegistryId(db, "collection");
   // A collection priced by its floor, published in the 'nft' cohort the router accepts.
   const flAt = T1 - 10 * DAY;
-  const m = { ...S(col, "nft_collection"), decision: "eligible", price: { amount: "3", currency: "USD", observed_at: iso(flAt) }, supply: { base: "5000", decimals: 0, observed_at: iso(T1 - H) }, inputs: null };
+  const m = { ...S(col, "nft_collection"), decision: "eligible", price: { amount: "3", currency: "USD", observed_at: iso(flAt) }, supply: { base: "5000", decimals: 0, observed_at: iso(T1 - H) }, inputs: { nft: { floor_source_id: "market-a", eligible_supply_source_id: "chain" } } };
   const fresh = { ...m, price: { ...m.price, observed_at: iso(T1 - H) } };
   await publish(db, "nft", T1, [m, { ...S(spam, "nft_collection"), decision: "excluded", reason: "excluded-spam", inputs: null }], { maxAge: 3 * DAY });
   const r = await api(db, "/api/v1/rankings/nft?include=all");
@@ -306,7 +309,7 @@ console.log("\n── 4-stale-floor and 5-spam-collection");
     zero.executed_sales.status === "observed-zero" && zero.executed_sales.count === "0" && zero.bid_depth.status === "observed-zero" && zero.bid_depth.absorbable_floor_sales === "0", zero);
   const old = nftEvidence(nftRow(seen, obs({ count: "4" }, {}).map((o) => (["sales", "bids"].includes(o.kind) ? { ...o, observed_at: T2 - 9 * DAY } : o)), { asOf: T2, floorBudgetMs: 3 * DAY }));
   check("integrated", "evidence (#172): an old part is stale with its date and no figure", PARTS.every((f) => old[f].status === "stale" && old[f].observed_at && !("count" in old[f]) && !("levels" in old[f])), old);
-  for (const [k, x] of Object.entries({ rankingRow: [nr, e3, read, { ...e3, ...zero }, { ...e3, ...old }], capitalizationDetail: [d3] })) {
+  for (const [k, x] of Object.entries({ rankingRow: [nr, e3, read, ...[zero, old].map((x) => ({ ...e3, executed_sales: x.executed_sales, bid_depth: x.bid_depth }))], capitalizationDetail: [d3] })) {
     const errs = x.flatMap((v) => validate(k, v));
     check("integrated", `schema (#172): every form of the two parts is valid in ${k}`, errs.length === 0, errs);
   }
