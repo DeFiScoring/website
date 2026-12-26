@@ -1097,6 +1097,112 @@ function contrastOf(sel) {
       await ctx.close();
     });
 
+    // Public pages: the header is one row or a menu, never wrapped, and the
+    // menu can be used, left and closed with the keyboard and the pointer.
+    jobs.push(async () => {
+      const { ctx, page, errors } = await open("/pricing/", { width: 390, height: 844 });
+      const bar = [];
+      for (let width = 320; width <= 1440; width += width < 1000 ? 20 : 110) {
+        await page.setViewportSize({ width, height: 800 });
+        const m = await page.evaluate(() => {
+          const seen = [...document.querySelectorAll(".ds-nav a, .ds-nav button")].filter((e) => e.getClientRects().length);
+          return { h: document.querySelector(".ds-nav").offsetHeight, wide: document.documentElement.scrollWidth - innerWidth, out: seen.some((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }) };
+        });
+        if (m.h > 80 || m.wide > 0 || m.out) bar.push([width, m]);
+      }
+      ok("public header: one row, inside the window, at every width from 320 to 1440", bar.length === 0, bar);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const at = () => page.evaluate(() => ({ focus: (document.activeElement.textContent || "").trim() || document.activeElement.getAttribute("aria-label"), name: document.querySelector("[data-ds-menu-toggle]").getAttribute("aria-label"),
+        expanded: document.querySelector("[data-ds-menu-toggle]").getAttribute("aria-expanded"), shown: document.getElementById("ds-menu").getClientRects().length > 0 }));
+      const button = page.locator("[data-ds-menu-toggle]");
+      const opened = (s) => s.shown && s.expanded === "true" && s.name === "Close menu", shut = (s) => !s.shown && s.expanded === "false" && s.name === "Open menu";
+      await button.focus(); await page.keyboard.press("Enter");
+      let s = await at();
+      ok("public menu: opening it puts focus on the first link, and the button says Close menu", opened(s) && s.focus === "Features", s);
+      await page.keyboard.press("Escape"); s = await at();
+      ok("public menu: Escape closes it and returns focus to the button", shut(s) && s.focus === "Open menu", s);
+      await page.keyboard.press("Enter");
+      for (let i = await page.locator("#ds-menu a").count(); i > 1; i--) await page.keyboard.press("Tab");
+      s = await at();
+      ok("public menu: Tab reaches the last link", opened(s) && s.focus === "Open dashboard", s);
+      await page.keyboard.press("Tab"); s = await at();
+      ok("public menu: Tab past the last link closes it and returns focus to the button", shut(s) && s.focus === "Open menu", s);
+      await page.keyboard.press("Enter"); await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Shift+Tab"); s = await at();
+      ok("public menu: Shift+Tab out of it does the same", shut(s) && s.focus === "Open menu", s);
+      await button.click(); await page.mouse.click(195, 800); s = await at();
+      ok("public menu: a click outside closes it and returns focus to the button", shut(s) && s.focus === "Open menu", s);
+      await button.click(); await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(100); s = await at();
+      ok("public menu: a wider window does not keep it open", s.shown && s.expanded === "false" && s.name === "Open menu", s);
+      for (const [width, height] of [[640, 360], [320, 256]]) {
+        await page.setViewportSize({ width, height }); await page.waitForTimeout(100);
+        await button.click(); await page.locator("#ds-menu a").last().focus();
+        const last = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { text: document.activeElement.textContent, top: r.top, bottom: r.bottom, h: innerHeight }; });
+        ok(`public menu: the last link can be scrolled into view at ${width}x${height}`, last.text === "Open dashboard" && last.top >= 0 && last.bottom <= last.h, last);
+        await page.keyboard.press("Escape");
+      }
+      ok("public menu: no script error", errors.length === 0, errors);
+      await ctx.close();
+    });
+
+    // The sample score is the same number and word from the first paint on.
+    for (const [name, opts] of [["phone", { viewport: { width: 390, height: 844 } }], ["desktop", { viewport: { width: 1440, height: 900 } }], ["reduced motion", { viewport: { width: 390, height: 844 }, reducedMotion: "reduce" }], ["no script", { viewport: { width: 390, height: 844 }, javaScriptEnabled: false }]]) jobs.push(async () => {
+      const ctx = await browser.newContext(opts), page = await ctx.newPage();
+      await page.route((u) => u.origin !== base, (r) => r.abort());
+      await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+      const read = async () => (await page.locator(".ds-gauge__center").innerText()).replace(/\s+/g, " ");
+      const seen = [await read()];
+      await page.waitForTimeout(500); seen.push(await read());
+      await page.locator(".ds-gauge__value").scrollIntoViewIfNeeded(); seen.push(await read());
+      await page.waitForTimeout(700); seen.push(await read());
+      ok(`home sample score, ${name}: 712 and Good at every moment`, seen.every((x) => /score 712 Good$/i.test(x)), seen);
+      if (name === "no script") ok("public header without scripts: the links are shown, the button is not", (await page.locator("#ds-menu a:visible").count()) >= 6 && !(await page.locator("[data-ds-menu-toggle]").isVisible()));
+      await ctx.close();
+    });
+
+    for (const [route, width] of [["/pricing/", 320], ["/pricing/", 390], ["/pricing/", 960], ["/dashboard/report-issue/", 390], ["/dashboard/report-issue/", 1100], ["/audits/", 600]]) jobs.push(async () => {
+      const { ctx, page } = await open(route, { width, height: 844 });
+      const m = await page.evaluate(() => {
+        const foot = document.querySelector(".df-footer"), links = [...foot.querySelectorAll("a")];
+        const lines = (e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].map((r) => Math.round(r.top))).size; };
+        return { heads: [...foot.querySelectorAll("h1,h2,h3,h4")].map((h) => h.tagName + parseFloat(getComputedStyle(h).fontSize)).join(), low: Math.min(...links.filter((a) => innerWidth <= 720 || !a.closest(".df-footer__disclaimer")).map((a) => a.getBoundingClientRect().height)),
+          broken: [...foot.querySelectorAll(".df-footer__col a")].filter((a) => lines(a) > 1).map((a) => a.textContent), wide: foot.scrollWidth - foot.clientWidth, page: document.documentElement.scrollWidth - innerWidth };
+      });
+      ok(`footer ${route}@${width}: titles are h2 of 12px, links are ${width <= 720 ? 44 : 24}px high, nothing is cut`,
+        m.heads === "H212,H212,H212,H212" && m.low >= (width <= 720 ? 44 : 24) && m.broken.length === 0 && m.wide <= 0 && m.page <= 0, m);
+      await ctx.close();
+    });
+
+    for (const width of [1440, 390]) jobs.push(async () => {
+      const { ctx, page, errors } = await open("/badge/", { width, height: 844 });
+      const field = page.locator("#badge-addr");
+      const st = () => page.evaluate(() => ({ error: document.getElementById("badge-error").textContent, invalid: document.getElementById("badge-addr").getAttribute("aria-invalid"),
+        off: [...document.querySelectorAll("[data-copy]")].map((b) => b.disabled), hints: [...document.querySelectorAll("[data-badge-wait]")].filter((p) => p.getClientRects().length).length, md: document.getElementById("snip-md").textContent }));
+      let s = await st();
+      ok(`badge@${width}: the steps are there from the start, disabled, with a hint`, s.off.length === 4 && s.off.every(Boolean) && s.hints === 2 && !s.error && !s.invalid && /0x…\.svg/.test(s.md), s);
+      await field.pressSequentially("0x12"); s = await st();
+      ok(`badge@${width}: an address that is still being typed is no error`, !s.error && !s.invalid, s);
+      await field.press("Tab"); s = await st();
+      const short = s;
+      await field.fill("name.eth"); s = await st();
+      ok(`badge@${width}: a short address and a name are refused in words`, [short, s].every((x) => /0x followed by 40 characters\. ENS names are not supported\./.test(x.error) && x.invalid === "true" && x.off.every(Boolean)), [short, s]);
+      const good = "0x" + "11".repeat(20);
+      await field.fill(good); s = await st();
+      ok(`badge@${width}: a full address enables the snippets`, !s.error && !s.invalid && s.hints === 0 && !s.off.some(Boolean) && s.md.includes(`/badge/${good}.svg`), s);
+      const over = await page.evaluate(() => [...document.querySelectorAll(".snippet-row")].filter((row) => { const a = row.querySelector("button").getBoundingClientRect(), b = row.querySelector(".snippet").getBoundingClientRect(); return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }).length);
+      const code = await page.evaluate(() => document.querySelector(".snippet").getBoundingClientRect().width / document.querySelector(".snippet-row").getBoundingClientRect().width);
+      ok(`badge@${width}: no Copy button covers its code, and a phone gives the code the full width`, over === 0 && (width > 640 || code > 0.99), { over, code });
+      await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } }));
+      await page.getByRole("button", { name: "Copy HTML", exact: true }).click(); await page.waitForTimeout(100);
+      const said = await page.evaluate(() => ({ text: document.querySelector(".badge-said").textContent, picked: String(getSelection()), code: document.getElementById("snip-html").textContent }));
+      ok(`badge@${width}: a copy that fails says so and selects the text`, /^Could not copy\./.test(said.text) && said.picked.trim() === said.code, said);
+      await page.evaluate(() => { navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; });
+      await page.getByRole("button", { name: "Copy Share link", exact: true }).click(); await page.waitForTimeout(100);
+      ok(`badge@${width}: a copy that works says so`, (await page.evaluate(() => window.__copied)) === (await page.textContent("#snip-share")) && (await page.locator(".badge-said:visible").last().textContent()) === "Share link copied.");
+      ok(`badge@${width}: no script error`, errors.length === 0, errors);
+      await ctx.close();
+    });
+
     await Promise.all([0, 1].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
   }
 

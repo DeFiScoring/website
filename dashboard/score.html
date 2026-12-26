@@ -14,7 +14,7 @@ sitemap: false
   out). With one it is the public score of that address, read-only, for anybody
   (assets/js/score-lookup.js hides the first two blocks and fills the last one).
   GET /api/wallet-score takes any address with no session and no key, which is
-  what "0 accounts to scan" on the home page rests on.
+  what "0 sign-ups needed" on the home page rests on.
 {%- endcomment -%}
 <link rel="stylesheet" href="{{ '/assets/css/score-lookup.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <div id="score-empty" class="defi-empty defi-own-score">
