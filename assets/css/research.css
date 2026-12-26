@@ -46,6 +46,8 @@
   background: var(--ds-cyan); color: var(--tok-bg); border: 1px solid transparent; font-weight: 600;
 }
 a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-decoration: none; }
+/* aria-disabled, not disabled: a button that is working keeps the focus. */
+.rs-btn[aria-disabled="true"] { opacity: .65; cursor: progress; }
 .rs-btn--ghost { background: none; color: var(--ds-text); border-color: var(--ds-border-hi); font-weight: 500; }
 
 .rs-table { width: 100%; border-collapse: collapse; font-size: 13px; }
