@@ -628,6 +628,15 @@ jobs:
       - name: "Client reports, recipient page and recurring reviews (browser, #779)"
         run: node test/client-reports.cjs
 
+      - name: "Reports on phone widths (browser, #833)"
+        run: node test/pro-mobile-report.cjs
+
+      - name: "Endpoint health on the admin nodes page (browser, #209)"
+        run: node test/endpoint-health-browser.cjs
+
+      - name: "Wallet-link messages and the audit list by protocol (browser, #713)"
+        run: node test/account-audit-gaps.mjs
+
       - name: "Research export of tokenized assets (browser, #814)"
         run: node test/rwa-export-browser.cjs
 
@@ -648,6 +657,9 @@ jobs:
 
       - name: "Stress lab, flag on (browser, #200)"
         run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/stress-lab-browser.mjs
+
+      - name: "Member consents, flag on (browser, #816)"
+        run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/consent-live-a11y.cjs
 
       # A copy of its own: this flag is not one of the Pro pages' flags.
       - name: "Research assistant, flag on (browser, #806)"

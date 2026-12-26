@@ -6363,6 +6363,214 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "portfolio-d1",
+   "test": "test/portfolio-d1.mjs",
+   "pr": 1605,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "portfolio-snapshot-d1",
+   "test": "test/portfolio-snapshot-d1.mjs",
+   "pr": 1609,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "portfolio-qualification",
+   "test": "test/portfolio-qualification.mjs",
+   "pr": 1609,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "build-snapshot",
+   "test": "test/build-snapshot.mjs",
+   "pr": 1601,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "source-eligibility",
+   "test": "test/source-eligibility.mjs",
+   "pr": 1657,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "public-storage-faults",
+   "test": "test/public-storage-faults.mjs",
+   "pr": 1688,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "staff-storage-faults",
+   "test": "test/staff-storage-faults.mjs",
+   "pr": 1687,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "evidence-stores-workerd",
+   "test": "test/evidence-stores-workerd.mjs",
+   "pr": 1406,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "attribution",
+   "test": "test/attribution.mjs",
+   "pr": 1429,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "news-evidence-probes",
+   "test": "test/news-evidence-probes.mjs",
+   "pr": 1407,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-knowledge",
+   "test": "test/intel-knowledge.mjs",
+   "pr": 1613,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-release-worker",
+   "test": "test/intel-release-worker.mjs",
+   "pr": 1613,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "account-storage-faults",
+   "test": "test/account-storage-faults.mjs",
+   "pr": 1683,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "member-route-matrix",
+   "test": "test/member-route-matrix.mjs",
+   "pr": 1664,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "security-config",
+   "test": "test/security-config.mjs",
+   "pr": 1654,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "telemetry-consent",
+   "test": "test/telemetry-consent.mjs",
+   "pr": 1671,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "approvals-checker",
+   "test": "test/approvals-checker.mjs",
+   "pr": 1671,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-failure-dossier",
+   "test": "test/intel-failure-dossier.mjs",
+   "pr": 1418,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-improvement-cycle",
+   "test": "test/intel-improvement-cycle.mjs",
+   "pr": 1418,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-http-provider",
+   "test": "test/intel-http-provider.mjs",
+   "pr": 1418,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "corrections-d1",
+   "test": "test/corrections-d1.mjs",
+   "pr": 1702,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "corrections-admin",
+   "test": "test/corrections-admin.mjs",
+   "pr": 1556,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "pilot-rehearsal",
+   "test": "test/pilot-rehearsal.mjs",
+   "pr": 1531,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "published-links",
+   "test": "test/published-links.mjs",
+   "pr": 928,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-testing-verification-specialist",
+   "test": "test/intel-testing-verification-specialist.mjs",
+   "pr": 1414,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-secure-coding-specialist",
+   "test": "test/intel-secure-coding-specialist.mjs",
+   "pr": 1414,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "report-records-route",
    "test": "test/report-records-route.mjs",
    "pr": 1482,
@@ -6405,7 +6613,7 @@
    "file": "test/run.mjs",
    "entry": "channel-policy",
    "test": "test/channel-policy.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
    "pr": 1438
   },
@@ -6413,7 +6621,7 @@
    "file": "test/run.mjs",
    "entry": "api-v2-canonical",
    "test": "test/api-v2-canonical.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
    "pr": 1438
   },
@@ -6421,7 +6629,7 @@
    "file": "test/run.mjs",
    "entry": "workerd-distribution",
    "test": "test/workerd-distribution.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
    "pr": 1438
   },
