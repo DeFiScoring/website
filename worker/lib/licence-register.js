@@ -11,7 +11,7 @@
 // the same reason everywhere its licence says so.
 //
 // Fail-closed: an unknown licence id, a licence that is not active (proposed,
-// under review, expired, terminated) or a channel its redistribution class
+// under review, expired, terminated, rejected) or a channel its redistribution class
 // does not cover is withheld. Nothing in this module grants a right; a row
 // becomes `active` only when the register records an owner decision for it
 // (`decision_ref`), which registerProblems() enforces.
@@ -29,7 +29,7 @@
 import { CHANNELS, REDISTRIBUTION, licenceDate, fieldDecision } from '../../assets/js/pro/source-licence.js';
 export { CHANNELS, REDISTRIBUTION, EXPIRING_WINDOW_MS, effectiveState, fieldDecision } from '../../assets/js/pro/source-licence.js';
 
-export const LICENCE_STATES = Object.freeze(['proposed', 'under_review', 'active', 'expiring', 'expired', 'terminated']);
+export const LICENCE_STATES = Object.freeze(['proposed', 'under_review', 'active', 'expiring', 'expired', 'terminated', 'rejected']);
 
 /** Problems with the register document itself (strings; [] when valid). */
 export function registerProblems(reg) {
@@ -46,6 +46,8 @@ export function registerProblems(reg) {
     if (!Array.isArray(l.upstreams) || !l.upstreams.length) p.push(`${w}: no upstream lineage`);
     if ((l.state === 'active' || l.state === 'expiring') && !l.decision_ref) p.push(`${w}: ${l.state} without an owner decision_ref (no grant is assumed)`);
     if ((l.state === 'active' || l.state === 'expiring') && licenceDate(l.effective) === null) p.push(`${w}: ${l.state} without an effective date`);
+    if (l.state === 'rejected' && !l.decision_ref) p.push(`${w}: rejected without an owner decision_ref (a rejection is a decision too)`);
+    if (l.state === 'rejected' && l.redistribution !== 'none') p.push(`${w}: rejected with redistribution ${l.redistribution}`);
     if (l.expires != null && licenceDate(l.expires) === null) p.push(`${w}: expires is not YYYY-MM-DD`);
     for (const k of ['contract', 'quote', 'account_id', 'api_key', 'price']) if (k in l) p.push(`${w}: private field ${k} must not be in the public register`);
   }
