@@ -193,6 +193,7 @@ async function pageStates(browser, base, vp) {
   ok(`${vp.name} retry: the same DELETE succeeds and the row is gone`, writes(st).filter((c) => c.method === "DELETE" && c.path.endsWith("/items/" + F.ids.TWC)).length === 2);
 
   // A name that is taken: said about the name, with the focus on it, for a new list and a rename.
+  await page.waitForSelector(".aw-list h2"); // the lists load again after a saved change
   const taken = await page.evaluate(() => document.querySelector(".aw-list h2").firstChild.textContent.trim());
   for (const [what, field, msg, open] of [["create", "#aw-new", "[data-create-msg]"], ["rename", "#rn-awl_demo_watch", '[data-list-id="awl_demo_watch"] [data-list-msg]', '[data-list-id="awl_demo_watch"] .aw-list__tools summary']]) {
     if (open) await page.click(open);
