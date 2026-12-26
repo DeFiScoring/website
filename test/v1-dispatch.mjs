@@ -15,11 +15,15 @@ import { handleV1Models } from "../worker/handlers/v1/models.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
 import { handleV1Compare } from "../worker/handlers/v1/compare.js";
+import { handleV1Ratings } from "../worker/handlers/v1/ratings.js";
 import { handleV1Timeline } from "../worker/handlers/v1/timeline.js";
 import { handleV1MethodologyChanges } from "../worker/handlers/v1/methodology-changes.js";
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from "../worker/handlers/account-risk-v1.js";
+import { handleReportSections, REPORT_SECTION_ROUTES } from "../worker/handlers/report-sections.js";
 import { handleSavedViews, SAVED_VIEW_ROUTES } from "../worker/handlers/saved-views.js";
 import { handlePortfolioRiskV1, PORTFOLIO_RISK_ROUTES } from "../worker/handlers/portfolio-risk-v1.js";
+import { handlePortfolioV1, PORTFOLIO_ROUTES } from "../worker/handlers/portfolio-v1.js";
+import { handleReportRecords, REPORT_RECORD_ROUTES } from "../worker/handlers/report-records.js";
 import { mintId } from "../worker/lib/ids.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -37,12 +41,15 @@ const fill = (p) => p.startsWith("/api/v1/snapshots/")
   : p.startsWith("/api/v1/models/") ? p.replace("{id}", "wallet-credit@2026.11")
   : p.replace("{list_id}", "awl_" + "0".repeat(26)).replace("{asset_id}", "ast_" + "0".repeat(26))
     .replace("/views/{id}", "/views/vw_" + "0".repeat(26)).replace("/alerts/rules/{id}", "/alerts/rules/sar_1").replace("{id}", A).replace("{cohort}", "fungible").replace("/entities/" + A, "/entities/" + E);
-const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleV1Compare, handleV1Timeline, handleV1MethodologyChanges, handleV1History, handleV1Models, handleSnapshots, handleAccountRiskV1, handleSavedViews, handlePortfolioRiskV1 };
-const ALL_ROUTES = [...V1_ROUTES, ...ACCOUNT_RISK_ROUTES.map((r) => ({ ...r, handler: "handleAccountRiskV1" })), ...SAVED_VIEW_ROUTES.map((r) => ({ ...r, handler: "handleSavedViews" })), ...PORTFOLIO_RISK_ROUTES.map((r) => ({ ...r, handler: "handlePortfolioRiskV1" }))];
-const SIGNED_IN = [...ACCOUNT_RISK_ROUTES, ...SAVED_VIEW_ROUTES, ...PORTFOLIO_RISK_ROUTES];
+const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleV1Compare, handleV1Ratings, handleV1Timeline, handleV1MethodologyChanges, handleV1History, handleV1Models, handleSnapshots, handleAccountRiskV1, handleSavedViews, handlePortfolioRiskV1, handlePortfolioV1, handleReportRecords, handleReportSections };
+const ALL_ROUTES = [...V1_ROUTES, ...ACCOUNT_RISK_ROUTES.map((r) => ({ ...r, handler: "handleAccountRiskV1" })), ...SAVED_VIEW_ROUTES.map((r) => ({ ...r, handler: "handleSavedViews" })), ...PORTFOLIO_RISK_ROUTES.map((r) => ({ ...r, handler: "handlePortfolioRiskV1" })),
+  ...PORTFOLIO_ROUTES.map((r) => ({ ...r, handler: "handlePortfolioV1" })),
+  ...REPORT_RECORD_ROUTES.map((r) => ({ ...r, handler: "handleReportRecords" })),
+  ...REPORT_SECTION_ROUTES.map((r) => ({ ...r, handler: "handleReportSections" }))];
+const SIGNED_IN = [...ACCOUNT_RISK_ROUTES, ...SAVED_VIEW_ROUTES, ...PORTFOLIO_RISK_ROUTES, ...PORTFOLIO_ROUTES, ...REPORT_RECORD_ROUTES, ...REPORT_SECTION_ROUTES];
 // The signed-in routes (#226–#228) answer only with this variable set; the
 // probes below are signed out, so they get the session check's 401.
-const ON = { ACCOUNT_RISK_API_ENABLED: "true", SAVED_VIEWS_API_ENABLED: "true", PORTFOLIO_RISK_API_ENABLED: "true" };
+const ON = { ACCOUNT_RISK_API_ENABLED: "true", SAVED_VIEWS_API_ENABLED: "true", PORTFOLIO_RISK_API_ENABLED: "true", PORTFOLIO_API_ENABLED: "true", REPORT_RECORDS_ENABLED: "true", REPORT_SECTIONS_ENABLED: "true" };
 const KV = { get: async () => null, put: async () => {} };
 
 // Write guard: a read must not issue any INSERT/UPDATE/DELETE.
@@ -69,7 +76,7 @@ for (const r of ALL_ROUTES) {
   // every signed-in path is the dispatcher's typed 404 and reaches no handler,
   // exactly as before the routes existed.
   const off = [];
-  for (const r of SIGNED_IN) for (const env of [{}, { ACCOUNT_RISK_API_ENABLED: "1", SAVED_VIEWS_API_ENABLED: "1", PORTFOLIO_RISK_API_ENABLED: "1" }]) {
+  for (const r of SIGNED_IN) for (const env of [{}, { ACCOUNT_RISK_API_ENABLED: "1", SAVED_VIEWS_API_ENABLED: "1", PORTFOLIO_RISK_API_ENABLED: "1", PORTFOLIO_API_ENABLED: "1", REPORT_RECORDS_ENABLED: "1", REPORT_SECTIONS_ENABLED: "1" }]) {
     let routed = null;
     const res = await handleV1(new Request("https://x.test" + fill(r.path), { method: r.method, body: r.method === "GET" ? undefined : "{}" }), { HEALTH_DB: db, ...env }, { onRoute: (n) => { routed = n; } });
     const body = await res.json();

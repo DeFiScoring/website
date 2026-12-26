@@ -5,6 +5,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { migrationsWithout } from "./lib/migrations-without.mjs";
 import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels, LEGACY_MODELS } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
@@ -17,6 +18,11 @@ import { handleV1 } from "../worker/handlers/v1/index.js";
 import { recordVersionReview, PENDING } from "../worker/lib/model-monitoring.js";
 import { SCORE_MODEL_VERSION } from "../worker/lib/score.js";
 import fs from "node:fs";
+import vm from "node:vm";
+import { CLASS_TRACKS } from "../worker/lib/class-gate.js";
+import { VALIDATION_REPORTS, validationReportProblems, publishedReportFor } from "../worker/lib/validation-reports.js";
+import { walletDocumentedHistory } from "../worker/lib/wallet-model-history.js";
+import { renderDashboard, PAGE } from "../scripts/validation-dashboard.mjs";
 import { checkTiling, checkCoverage, checkRevisions, renderHistory, parseTables, PERIOD_STATUS_LABEL, REVISION_REASONS, walletHistoryFromMethodology, lintHistoryCopy } from "../validation/lib/history.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
@@ -86,7 +92,7 @@ const failed = await publishCohort(db, { cohort_id: COHORT, as_of: T(2, 12), pub
   await recordFeature(db, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
 }
 const REASON_TEXT = "feed_b restated its 1 Dec price for stable-06";
-const rev = await job(asOf0, { revision_of: s0.snapshot_id, revision_reason: REASON_TEXT, published_at: T(2, 18) });
+const rev = await job(asOf0, { revision_of: s0.snapshot_id, revision_reason: REASON_TEXT, published_at: T(2, 18), revision: { revision_kind: "data_correction", actor_role: "data_steward" } });
 
 // v2: band floor change, reviewed, shadowed, canaried, promoted on day 4, rolled back on day 5
 const P2 = { ...PARAMS, bands: PARAMS.bands.map((b) => (b.key === "high" ? { ...b, floor: 55 } : { ...b })) };
@@ -113,7 +119,9 @@ const tables = ["model_versions", "model_transitions", "model_promotions", "risk
 const before = tables.map(count);
 const periods = await modelPeriods(db, { family_id: FAM, class_label: CLASS });
 const coverage = await coverageRows(db, { cohort_id: COHORT, chain: CHAIN });
-const revisions = await revisionRecords(db, { cohort_id: COHORT });
+// The records as they read where 0050 is not applied, so no reason code is stored.
+const without0050 = { prepare: (q) => { if (/risk_snapshot_revision_kinds/.test(q)) throw new Error("no such table: risk_snapshot_revision_kinds"); return db.prepare(q); } };
+const revisions = await revisionRecords(without0050, { cohort_id: COHORT });
 check("the adapter writes nothing", JSON.stringify(tables.map(count)) === JSON.stringify(before));
 
 const shape = periods.map((p) => [p.version, p.status, p.effective_from, p.effective_to]);
@@ -168,19 +176,32 @@ check("the rendering is deterministic", renderHistory({ periods, coverage, revis
 
 // ── #252 residual gaps: revision kinds, report links, canonical payload ─────
 check("REVISION_KINDS are S10's REVISION_REASONS", JSON.stringify(REVISION_KINDS) === JSON.stringify(REVISION_REASONS));
-db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/model-history/proposed-revision-kinds.sql"), "utf8"));
 const hashesBefore = JSON.stringify(db.db.prepare("SELECT snapshot_id, content_hash FROM risk_snapshots ORDER BY snapshot_id").all());
+check("publishing the revision stored its kind and role with it", JSON.stringify(db.db.prepare("SELECT revision_kind, actor_role, recorded_at FROM risk_snapshot_revision_kinds WHERE snapshot_id = ?").get(rev.snapshot_id)) ===
+  JSON.stringify({ revision_kind: "data_correction", actor_role: "data_steward", recorded_at: T(2, 18) }));
+{
+  // Refused before anything is written: no kind, an unknown kind, no role, a rollback naming an active version.
+  const n = count("risk_snapshots"), codes = [];
+  for (const revision of [undefined, { revision_kind: "typo", actor_role: "data_steward" }, { revision_kind: "data_correction" }, { revision_kind: "model_rollback", actor_role: "model_owner", rolled_back_version_id: v1 }]) {
+    try { await job(asOf1, { revision_of: s1.snapshot_id, revision_reason: "x", published_at: T(6), revision }); codes.push(null); } catch (x) { codes.push(x.code); }
+  }
+  check("a revision without a valid reason code is not published", JSON.stringify(codes) === JSON.stringify(["revision_kind_required", "unknown_revision_kind", "actor_role_required", "rollback_needs_a_rolled_back_version"]) && count("risk_snapshots") === n, codes);
+}
+// A revision from before 0050 has no kind: taken away here, behind the append-only guard, then recorded afterwards.
+db.db.exec("DROP TRIGGER risk_snapshot_revision_kinds_no_delete; DELETE FROM risk_snapshot_revision_kinds");
 check("with the table present but no kind recorded, the gap is unchanged (no code guessed)", (await revisionRecords(db, { cohort_id: COHORT })).every((r) => r.reason === null && r.reason_status === "not_recorded"));
 await recordRevisionKind(db, { snapshot_id: rev.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(2, 19) });
 // The rollback, as a revision: the day-4 snapshot (served by v2) republished under the restored v1.
 const ROLLBACK_TEXT = "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0";
-const rb = await job(asOf4, { revision_of: s4.snapshot_id, revision_reason: ROLLBACK_TEXT, published_at: T(5, 18) });
-await recordRevisionKind(db, { snapshot_id: rb.snapshot_id, revision_kind: "model_rollback", rolled_back_version_id: v2, actor_role: "model_owner", at: T(5, 19) });
+const rb = await job(asOf4, { revision_of: s4.snapshot_id, revision_reason: ROLLBACK_TEXT, published_at: T(5, 18),
+  revision: { revision_kind: "model_rollback", rolled_back_version_id: v2, actor_role: "model_owner" } });
 {
-  let e1 = null, e2 = null, e3 = null;
+  let e1 = null, e2 = null, e3 = null, e3b = null;
   try { await recordRevisionKind(db, { snapshot_id: s1.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(6) }); } catch (x) { e1 = x.code; }
   try { db.db.prepare("INSERT INTO risk_snapshot_revision_kinds VALUES (?, 'data_correction', NULL, 'data_steward', ?)").run(s1.snapshot_id, T(6)); } catch (x) { e2 = x.message; }
   try { db.db.exec("UPDATE risk_snapshot_revision_kinds SET revision_kind = 'source_restatement'"); } catch (x) { e3 = x.message; }
+  try { db.db.exec("INSERT OR REPLACE INTO risk_snapshot_revision_kinds SELECT snapshot_id, 'source_restatement', NULL, actor_role, recorded_at FROM risk_snapshot_revision_kinds"); } catch (x) { e3b = x.message; }
+  check("INSERT OR REPLACE cannot change the recorded kind of a revision", /append-only/.test(String(e3b)), e3b);
   check("a kind is refused on a snapshot that is not a revision (library and schema), and kinds are append-only",
     e1 === "not_a_published_revision" && /only a published revision/.test(String(e2)) && /append-only/.test(String(e3)), [e1, e2, e3]);
   let e4 = null;
@@ -305,7 +326,8 @@ check("the payload is deterministic", JSON.stringify(await historyPayload(db, AR
     legacy.some((l) => l.target === "active") && legacy.some((l) => l.target === "retired") &&
     legacy.every((l) => JSON.stringify(l.periods) === JSON.stringify(l.target === "active" ? [["active", "2026-12-01", null]] : [])), legacy);
   // A gap with no active version is reported, not filled.
-  const gdb = new D1(path.join(root, "migrations"));
+  // Rows from before 0046, which lets only the first legacy version skip change control.
+  const gdb = new D1(migrationsWithout(root, "0046_model_transition_guards.sql"));
   const LP = LEGACY_MODELS[0];
   await registerFamily(gdb, { ...LP.family, family_id: "gap-fam" }, T(0));
   const reg = async (version) => (await registerVersion(gdb, { family_id: "gap-fam", version, class_label: "gap", subject_types: LP.subject_types, params: LP.params, author_role: "maintainer" }, T(0))).version_id;
@@ -325,6 +347,101 @@ check("the payload is deterministic", JSON.stringify(await historyPayload(db, AR
   const st = checkTiling(await modelPeriods(gdb, { family_id: "gap-fam", class_label: "gap" }));
   check("a same-day period is kept with its exact times and reported as empty", sp && sp.effective_from === sp.effective_to && sp.from_at === T(6, 2) && sp.to_at === T(6, 3) &&
     st.failures.some((f) => f.kind === "empty_or_negative_period" && f.version === "3"), st);
+}
+
+// ── the public pages (#252) ───────────────────────────────────────────────────
+{
+  const env = { HEALTH_DB: db }, get = async (u) => (await handleV1(new Request("https://defiscoring.test" + u), env, { now: () => Date.parse(T(6)) })).json();
+  // A version that ran as a canary and was withdrawn: it rated published items but was never the active one.
+  const v3 = await newVersion("1.2.0", { ...P2, bands: P2.bands.map((b) => (b.key === "high" ? { ...b, floor: 57 } : { ...b })) }, T(3));
+  // A complete snapshot takes no more items (0047), so the canary's item gets a one-subject snapshot of its own.
+  const canarySnap = "c".repeat(64), snapCols = db.db.prepare("PRAGMA table_info(risk_snapshots)").all().map((c) => c.name);
+  db.db.prepare(`INSERT INTO risk_snapshots (${snapCols.join(",")}) SELECT ${snapCols.map((c) => ({ snapshot_id: "?", cohort_id: "'canary-cohort'", coverage_json: "json_set(coverage_json, '$.subjects', 1)", predecessor_id: "NULL" }[c] ?? c)).join(",")} FROM risk_snapshots WHERE snapshot_id = ?`).run(canarySnap, s1.snapshot_id);
+  db.db.prepare("INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash) SELECT ?, subject_type, 'canary-only', NULL, ?, as_of, 'withheld', item_json, evidence_json, item_hash FROM risk_snapshot_items WHERE snapshot_id = ? LIMIT 1").run(canarySnap, v3, s1.snapshot_id);
+  const withV3 = (await get(`/api/v1/models/history?family=${FAM}`)).data;
+  check("the route names a version that rated published items without a period, with its dates",
+    JSON.stringify(withV3.versions_without_period) === JSON.stringify([{ version_id: v3, version: "1.2.0", class: CLASS, state: "draft", snapshots: 1, first_snapshot_date: "2026-12-02", last_snapshot_date: "2026-12-02" }]), withV3.versions_without_period);
+  check("a family without documented history says so with an empty list", withV3.documented_history.length === 0);
+
+  const cur = LEGACY_MODELS.find((m) => m.family.family_id === "wallet-credit").version;
+  check("the wallet history the worker serves equals methodology.md, word for word",
+    cur === SCORE_MODEL_VERSION && JSON.stringify(walletDocumentedHistory(cur)) === JSON.stringify(wallet.periods));
+  const wd = (await get("/api/v1/models/history?family=wallet-credit")).data;
+  check("GET /api/v1/models/history?family=wallet-credit serves those versions, undated", JSON.stringify(wd.documented_history) === JSON.stringify(wallet.periods) && wd.documented_history.length === 4);
+
+  // The page's own script, against the rows S10's renderer makes from the same records.
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  for (const f of ["data-table.js", "model-history.js"]) vm.runInContext(fs.readFileSync(path.join(root, "assets/js", f), "utf8"), sandbox);
+  const Page = sandbox.window.DefiModelHistory;
+  const same = (a, b) => a.length === b.length && a.every((r, i) => Object.keys(b[i]).every((k) => r[k] === String(b[i][k])));
+  for (const k of ["model_history", "coverage_history", "revisions"]) {
+    check(`page rows equal the shared renderer's, field by field: ${k}`, payload[k].length > 0 && same(Page.rows(k, payload[k]), rh.json[k]), [Page.rows(k, payload[k])[0], rh.json[k][0]]);
+  }
+  const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+  const cells = (html) => [...html.matchAll(/<tr>(<t[hd][^>]* data-field=[\s\S]*?)<\/tr>/g)].map(([, tr]) => Object.fromEntries([...tr.matchAll(/data-field="([^"]+)">([\s\S]*?)<\/t[hd]>/g)].map(([, a, b]) => [a, unesc(b)])));
+  const cov = (await get(`/api/v1/coverage/history?cohort=${COHORT}`)).data, revs = (await get(`/api/v1/revisions?cohort=${COHORT}`)).data;
+  const blank = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === "" ? "—" : /_value$/.test(k) ? Page.readable(v) : v]));
+  for (const [k, html, d] of [["model_history", Page.models(withV3), withV3], ["coverage_history", Page.coverage(cov), cov], ["revisions", Page.revisions(revs), revs]]) {
+    const shown = cells(html).slice(0, d[k].length);
+    check(`the HTML shows every record the route served: ${k}`, same(shown, Page.rows(k, d[k]).map(blank)), shown[0]);
+  }
+  check("a revised overall rating reads as its label and severity; an unreadable value is shown as stored",
+    Page.readable('{"label":"High risk","severity":58,"band":"high"}') === "High risk (severity 58)" && ['{"label":"High risk"}', "{x", "30"].every((v) => Page.readable(v) === v) && !/\{/.test(cells(Page.revisions(revs)).map((r) => r.superseded_value + r.new_value).join("")));
+  check("a failed date shows Unknown, never 0", Page.rows("coverage_history", payload.coverage_history).some((r) => r.eligible === "Unknown" && r.rated === "Unknown" && r.withheld === "Unknown"));
+  check("the insufficient report shows its data range and event count", Page.rows("model_history", payload.model_history).some((r) => /^Insufficient.*2026-06-01\.\.2026-11-30; 3 events$/.test(r.validation)));
+  check("a withdrawn trial version is in its own table", Page.models(withV3).includes("mh-trial") && Page.models(withV3).includes("1.2.0"));
+  const none = [Page.coverage({ coverage_history: [] }), Page.revisions({ revisions: [] }), Page.models({ model_history: [], versions_without_period: [], documented_history: [] })];
+  check("empty lists say so and draw no table", none.every((h) => /data-empty/.test(h) && !/<table/.test(h)));
+  check("record text is escaped", !Page.models({ ...withV3, model_history: [{ ...withV3.model_history[0], summary: "<img src=x>" }] }).includes("<img"));
+
+  // Validation reports: the list the route and the dashboard share.
+  const part = (o = {}) => ({ status: "complete", data_range: "2026-01-01..2026-06-30", event_count: 40, model_version: "1.0.0", report_hash: "a".repeat(64), metric: { name: "missed-event share", value: "0.220", horizon: "30 days" }, ...o });
+  const few = { status: "insufficient", event_count: 3, metric: null };
+  const report = (o = {}) => ({ version_id: v1, class_label: CLASS, published_on: "2026-12-02", walk_forward: part(), outcomes: part(few), stability: [{ test: "reordered inputs", ...part() }],
+    baselines: { ...part(), comparisons: [{ baseline: "market cap rank", result: "worse" }, { baseline: "constant rating", result: "better" }] }, ...o });
+  const classes = CLASS_TRACKS.map((t) => t.class_label), bad = (o) => validationReportProblems([report(o)], classes);
+  check("a complete report passes, and the published list is valid", validationReportProblems([report()], classes).length === 0 && validationReportProblems(VALIDATION_REPORTS, classes).length === 0);
+  for (const [name, o, want] of [
+    ["a metric on too few events", { outcomes: part({ ...few, metric: part().metric }) }, "outcomes:metric_on_insufficient"],
+    ["a complete part without a metric", { walk_forward: part({ metric: null }) }, "walk_forward:metric"],
+    ["no data range", { walk_forward: part({ data_range: null }) }, "walk_forward:data_range"],
+    ["no event count", { outcomes: part({ event_count: null }) }, "outcomes:event_count"],
+    ["another version's result", { walk_forward: part({ model_version: "9" }) }, "walk_forward:model_version"],
+    ["no report hash", { baselines: { ...report().baselines, report_hash: "" } }, "baselines:report_hash"],
+    ["no baseline comparisons", { baselines: part() }, "baselines:comparisons"],
+    ["no stability tests", { stability: [] }, "stability:missing"],
+    ["an unknown class", { class_label: "wallet" }, ":class_label"],
+  ]) check(`report refused: ${name}`, bad(o).length === 1 && bad(o)[0].endsWith(want), bad(o));
+
+  const dash = renderDashboard();
+  check("the committed validation page is the generated one", fs.readFileSync(path.join(root, PAGE), "utf8") === dash);
+  check("every class without a report reads 'No validation report yet'", (dash.match(/No validation report yet/g) || []).length === classes.length - new Set(VALIDATION_REPORTS.map((r) => r.class_label)).size);
+  const filled = renderDashboard([report(), report({ version_id: `${FAM}@1.1.0`, published_on: "2026-12-09", ...Object.fromEntries(["walk_forward", "outcomes"].map((k) => [k, part({ model_version: "1.1.0" })])),
+    stability: [{ test: "reordered inputs", ...part({ model_version: "1.1.0" }) }], baselines: { ...part({ model_version: "1.1.0" }), comparisons: report().baselines.comparisons } })]);
+  check("the dashboard shows the class's newest report", filled.includes(`${FAM}@1.1.0`) && !filled.includes(`${FAM}@1.0.0`));
+  const one = renderDashboard([report()]);
+  check("a report shows all four parts, the unfavourable baseline, and no metric for the insufficient one",
+    ["Walk-forward", "Baseline comparison", "Stability: reordered inputs", "Outcomes"].every((s) => one.includes(`<th scope="row">${s}</th>`)) && one.includes("worse than market cap rank") &&
+    /data-status="insufficient"><th scope="row">Outcomes<\/th><td data-label="Result">Insufficient: too few events for a metric<\/td>/.test(one) && (one.match(/2026-01-01 to 2026-06-30/g) || []).length === 4);
+  let threw = null; try { renderDashboard([report({ stability: [] })]); } catch (e) { threw = e.message; }
+  check("an unpublishable report stops the page from being generated", /stability:missing/.test(threw || ""), threw);
+  check("the route links the same report", JSON.stringify(publishedReportFor(v1, [report()])) === JSON.stringify(part()) && publishedReportFor(v2, [report()]) === null);
+  const histPage = fs.readFileSync(path.join(root, "methodology/history/index.html"), "utf8");
+  const plain = (h) => h.replace(/\{%-? comment[\s\S]*?endcomment -?%\}/g, " ").replace(/<[^>]+>/g, " ");
+  const copy = [histPage, dash, one, Page.models(withV3), Page.models(wd), Page.coverage(cov), Page.revisions(revs), ...none].map(plain).join(" ");
+  check("copy lint: no guarantee or forecast wording on either page", lintHistoryCopy(copy).length === 0, lintHistoryCopy(copy));
+  const offered = [...histPage.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+  const gated = ["native", "protocol-token", "stablecoin", "rwa", "derivative", "nft"].map((d) => JSON.parse(fs.readFileSync(path.join(root, `docs/models/classes/${d}/params.draft.json`), "utf8")).family_id);
+  check("the history page offers every registered model", [...LEGACY_MODELS.map((m) => m.family.family_id), ...gated].every((f) => offered.includes(f)), offered);
+
+  // test/model-history-a11y.cjs serves these answers from a stubbed API.
+  const GOLD = path.join(root, "test/fixtures/model-history/page-answers.json");
+  const answers = { model: await get(`/api/v1/models/history?family=${FAM}`), wallet: await get("/api/v1/models/history?family=wallet-credit"),
+    coverage: await get(`/api/v1/coverage/history?cohort=${COHORT}`), coverage_new: await get(`/api/v1/coverage/history?cohort=${COHORT}&limit=2`), revisions: await get(`/api/v1/revisions?cohort=${COHORT}`), none: await get("/api/v1/revisions?cohort=nft") };
+  const txt = JSON.stringify(answers, null, 1) + "\n";
+  if (process.env.UPDATE_FIXTURES === "1") fs.writeFileSync(GOLD, txt);
+  check("the browser suite's answers equal what the routes serve", fs.readFileSync(GOLD, "utf8") === txt);
 }
 
 const failedN = results.filter((x) => !x.ok).length;

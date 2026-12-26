@@ -3,7 +3,7 @@
   "kind": "treasury_schedule",
   "as_of": "2026-12-10T12:00:00Z",
   "currency": "USD",
-  "allocator_version": "cash-allocator/1",
+  "allocator_version": "cash-allocator/3",
   "policy_version": "prio_sample_1",
   "scenario_label": "baseline",
   "is_scenario": false,
@@ -40,5 +40,5 @@
     }
   ],
   "revises": null,
-  "section_hash": "sha256:9489e205bc8b1294450f6f685945c5cb7b796a81e91f2344441457402ed4a849"
+  "section_hash": "sha256:911b98840b4f74bcd5245d343a1d5263720a9f2c9d5496449659fffeed9b9ed3"
 }

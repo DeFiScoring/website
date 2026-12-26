@@ -44,6 +44,8 @@ export const ACTIONS = Object.freeze({
   "sub.refund":        { criticality: "critical", resource: "subscription",   fields: ["charge_id", "amount_cents", "refund_id", "refund_status", "error"], external: true },
   "sub.tier_override": { criticality: "critical", resource: "subscription",   fields: ["tier", "manual_override"] },
   "alert.replay":      { criticality: "routine",  resource: "alert_delivery", fields: ["new_delivery_id", "status", "error"], external: true },
+  // What became of a send with no known outcome (#757). Sends nothing.
+  "alert.reconcile":   { criticality: "critical", resource: "alert_delivery", fields: ["status", "event_id"] },
   "lead.opt_out":      { criticality: "routine",  resource: "lead",           fields: ["marketing_opt_out"] },
   "lead.delete":       { criticality: "critical", resource: "lead",           fields: ["existed", "deleted"] },
   "retention.run":     { criticality: "critical", resource: "retention",      fields: ["ok", "deleted", "cutoff_ms"] },
@@ -84,6 +86,9 @@ export const ACTIONS = Object.freeze({
   "universe.subject.set":    { criticality: "critical", resource: "universe", fields: ["decision", "reason_code", "override_expires_at", "version"] },
   "universe.source.enable":  { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
   "universe.source.disable": { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
+  // Steward decisions on correction requests (#158, worker/handlers/admin/corrections.js).
+  // The published category, never the reporter's text or contact details.
+  "correction.decide":  { criticality: "critical", resource: "correction_request", fields: ["state", "category", "disputed", "op", "lifecycle_event_key", "restatement_ref"] },
   // Offline computation results (#529, worker/handlers/admin/compute-import.js):
   // outputs go to the evidence bucket, so an intent row precedes the import.
   "compute.run.import": { criticality: "critical", resource: "compute_run", fields: ["state", "model_family", "model_version", "envelope_hash", "result", "objects", "error"], external: true },

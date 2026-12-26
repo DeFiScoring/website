@@ -12,7 +12,7 @@
       "workflow": "tests.yml",
       "required_on": ["pull_request", "merge_group"],
       "skip_allowed_on": {},
-      "note": "Worker integration suite; site build, deploy dry-run and browser checks."
+      "note": "Worker integration suite; site build, deploy dry-run, Pages build and its comparison with the Worker build, and browser checks."
     },
     {
       "id": "security",
@@ -30,7 +30,7 @@
   "uncovered": [
     {
       "workflow": "pages.yml",
-      "reason": "Build site and Parity run here together with the credentialed preview jobs. Covering them needs build and parity split into a reusable workflow that both pages.yml and ci.yml call.",
+      "reason": "Its credential-free checks (the Pages build, the publish list and the comparison with the Worker build; npm test only for a preview or main) also run in tests.yml, inside the verdict. What stays uncovered is the preview upload and its verification: they need the pages-preview environment, and most pull requests have no preview.",
       "issue": "#572"
     },
     {
@@ -40,7 +40,7 @@
     },
     {
       "workflow": "intel-coverage.yml",
-      "reason": "CI intelligence coverage records (INT-009). Not required by owner decision: coverage adds about 16 % to npm test and must not gate merges or change the gating job's timings.",
+      "reason": "CI intelligence coverage records (INT-009). Not required by owner decision: coverage adds about 16 % to npm test and must not gate merges or change the gating job's timings. Runs on push to main only (owner decision, 2026-12-24).",
       "issue": "#1077"
     },
     {

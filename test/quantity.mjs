@@ -105,6 +105,18 @@ for (const { quantity, label } of owners) {
   seen.set(k, quantity);
 }
 check("no label string is shared between two quantities, pillar tiers, the absent-score label, protocol bands or RWA grades/tiers (beyond the recorded RWA tier clash)", clashes.length === 0, clashes);
+// #178: one label for an absent score, in every script that shows one. The
+// legacy API value "unscored" is a key, not a label, and stays.
+{
+  const SYNONYM = /(["'`>])(not rated|no score|unrated|no rating|Unscored)(["'`<])/g;
+  const synonyms = (src) => [...src.matchAll(SYNONYM)].map((m) => m[2]).concat([...src.matchAll(/(["'`>])(not rated|no score|unrated|no rating)(["'`<])/gi)].map((m) => m[2]));
+  const uncommented = (src) => src.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "");
+  const files = ["assets/js", "worker"].flatMap((d) => fs.readdirSync(path.join(root, d), { recursive: true }).filter((f) => f.endsWith(".js")).map((f) => `${d}/${f}`));
+  const found = files.flatMap((f) => synonyms(uncommented(read(f))).map((w) => `${f}: ${w}`));
+  check(`#178 no script (${files.length}) shows an absent score under another label than "${UNKNOWN_BAND.label}"`, files.length > 100 && found.length === 0, found);
+  check("#178 the scan finds each synonym, as a string or as text in a tag, and leaves the API key alone",
+    synonyms('a("Not rated")').length > 0 && synonyms("<b>no score</b>").length > 0 && synonyms("x = `Unscored`").length > 0 && synonyms('band === "unscored"').length === 0 && synonyms('"No score yet, nothing was read"').length === 0);
+}
 check("wallet_creditworthiness labels are the wallet band labels, by reference",
   JSON.stringify(QUANTITIES.wallet_creditworthiness.labels) === JSON.stringify(BANDS.map((b) => b.label)));
 check("#174 must_not_compare_with is symmetric: if A must not be compared with B, B must not be compared with A",
@@ -121,7 +133,7 @@ check("every quantity's subject types are known subject types",
 
 // ── 2. horizon grammar ──────────────────────────────────────────────────────
 const goodH = ["point_in_time", "P30D", "P1Y", "PT6H", "P1M2D", "P1W", "P1DT12H"];
-const badH = ["", "P", "PT", "30d", "1 month", null, undefined, 30, "P1.5D", "pointintime"];
+const badH = ["", "P", "PT", "30d", "1 month", null, undefined, 30, "P1.5D", "pointintime", "P0D", "PT0S", "P0Y0M"];
 check("valid horizons accepted", goodH.every(isHorizon), goodH.filter((h) => !isHorizon(h)));
 check("invalid horizons rejected", badH.every((h) => !isHorizon(h)), badH.filter(isHorizon));
 
@@ -179,6 +191,7 @@ rejects("wallet creditworthiness attached to an asset subject", { ...wal, subjec
 rejects("severity attached to a wallet subject", { ...sev, subject_type: "wallet" }, "quantity_not_defined_for_subject");
 rejects("wallet index outside 300–850", { ...wal, value: 900 }, "wallet_index_out_of_range");
 rejects("market size without as-of", { ...mkt, as_of: undefined }, "market_size_without_as_of");
+for (const as_of of ["2026-99-99", "2026-02-30", "2026-12-01T25:00:00Z"]) rejects(`market size dated ${as_of}`, { ...mkt, as_of }, "market_size_without_as_of", { validatorOnly: true });
 rejects("market size with a severity level", { ...mkt, level: "Low risk" }, "market_size_carries_level");
 rejects("negative market size", { ...mkt, amount: -1 }, "market_size_amount_invalid");
 rejects("unknown quantity", { ...sev, quantity: "score" }, "unknown_quantity");
@@ -199,6 +212,11 @@ rejects("model confidence with the severity direction", { ...conf, direction: "h
 rejects("model confidence carrying a horizon", { ...conf, horizon: "P30D" }, "horizon_not_used");
 rejects("coverage without direction", { ...cov, direction: undefined }, "direction_missing_or_wrong");
 rejects("coverage carrying a horizon", { ...cov, horizon: "point_in_time" }, "horizon_not_used");
+rejects("coverage that repeats a missing input", { ...cov, value: 0.5, observed: 2, required: 4, missing: ["x", "x"] }, "coverage_missing_entry_repeated", { validatorOnly: true });
+for (const [value, observed, required, missing] of [[1, 0, 2, ["x", "y"]], [1, 1, 2, ["x"]], [0, 1, 2, ["x"]], [0, 2, 2, []], [0.9, 2, 2, []], [0.5, 0, 2, ["x", "y"]]]) {
+  rejects(`coverage ${value} with ${observed} of ${required} observed`, { ...cov, value, observed, required, missing }, "coverage_value_contradicts_counts", { validatorOnly: true });
+}
+check("a weighted coverage between the ends may differ from observed ÷ required", validateQuantity({ ...cov, value: 0.9, observed: 1, required: 2, missing: ["x"] }).ok);
 rejects("coverage whose missing list holds a non-name", { ...cov, missing: ["reserve_attestation", 7] }, "coverage_missing_entry_not_a_name");
 rejects("wallet index without direction", { ...wal, direction: undefined }, "direction_missing_or_wrong");
 rejects("wallet index with the legacy protocol direction", { ...wal, direction: "higher_is_safer" }, "direction_missing_or_wrong");

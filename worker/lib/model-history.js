@@ -16,9 +16,8 @@
 //   - A snapshot revision with no recorded kind has `reason` null with
 //     reason_status "not_recorded", and checkRevisions reports bad_reason.
 //     The code is never guessed from the prose (S05-098, #252). A kind is
-//     recorded with recordRevisionKind() in the proposed table
-//     risk_snapshot_revision_kinds (test/fixtures/model-history/
-//     proposed-revision-kinds.sql); risk_snapshots stays immutable and its
+//     recorded with recordRevisionKind() in risk_snapshot_revision_kinds
+//     (migration 0050); risk_snapshots stays immutable and its
 //     hashes do not change.
 //
 // historyPayload() is the canonical payload for the S11 page and the planned
@@ -27,7 +26,9 @@
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { canonicalJson } from './model-registry.js';
+import { canonicalJson, LEGACY_MODELS } from './model-registry.js';
+import { publishedReportFor } from './validation-reports.js';
+import { WALLET_FAMILY, walletDocumentedHistory } from './wallet-model-history.js';
 import { governanceFor } from './model-monitoring.js';
 
 export const HISTORY_PAYLOAD_VERSION = '1';
@@ -244,24 +245,34 @@ export async function revisionRecords(db, { cohort_id, snapshot_ids = null }) {
   return out;
 }
 
-// ── revision kinds (proposed table) ───────────────────────────────────────────
+// ── revision kinds (migration 0050) ───────────────────────────────────────────
 
 /**
  * Record why a published revision was made: one row per revision snapshot,
  * append-only. A model_rollback names the withdrawn version, which must be in
  * the rolled_back state; the other kinds name none.
  */
-export async function recordRevisionKind(db, { snapshot_id, revision_kind, rolled_back_version_id = null, actor_role, at }) {
-  if (!REVISION_KINDS.includes(revision_kind)) throw new HistoryError('unknown_revision_kind', revision_kind);
-  if (!/^[a-z][a-z0-9_]*$/.test(String(actor_role || ''))) throw new HistoryError('actor_role_required');
+export async function recordRevisionKind(db, { snapshot_id, at, ...kind }) {
+  await assertRevisionKind(db, kind);
   const s = await db.prepare('SELECT state, revision_of FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
   if (!s || s.state !== 'published' || !s.revision_of) throw new HistoryError('not_a_published_revision', snapshot_id);
+  await revisionKindStatement(db, { snapshot_id, at, ...kind }).run();
+}
+
+/** Refuses an unknown kind, a missing role, or a version named wrongly. */
+export async function assertRevisionKind(db, { revision_kind, rolled_back_version_id = null, actor_role }) {
+  if (!REVISION_KINDS.includes(revision_kind)) throw new HistoryError('unknown_revision_kind', revision_kind);
+  if (!/^[a-z][a-z0-9_]*$/.test(String(actor_role || ''))) throw new HistoryError('actor_role_required');
   if (revision_kind === 'model_rollback') {
     const v = rolled_back_version_id && await db.prepare('SELECT state FROM model_versions WHERE version_id = ?').bind(rolled_back_version_id).first();
     if (!v || v.state !== 'rolled_back') throw new HistoryError('rollback_needs_a_rolled_back_version', rolled_back_version_id);
   } else if (rolled_back_version_id) throw new HistoryError('only_a_rollback_names_a_version');
-  await db.prepare('INSERT INTO risk_snapshot_revision_kinds (snapshot_id, revision_kind, rolled_back_version_id, actor_role, recorded_at) VALUES (?,?,?,?,?)')
-    .bind(snapshot_id, revision_kind, rolled_back_version_id, actor_role, at).run();
+}
+
+/** The insert alone, so publishRevision commits it in the revision's own batch. */
+export function revisionKindStatement(db, { snapshot_id, revision_kind, rolled_back_version_id = null, actor_role, at }) {
+  return db.prepare('INSERT INTO risk_snapshot_revision_kinds (snapshot_id, revision_kind, rolled_back_version_id, actor_role, recorded_at) VALUES (?,?,?,?,?)')
+    .bind(snapshot_id, revision_kind, rolled_back_version_id, actor_role, at);
 }
 
 // ── coverage of the model history ─────────────────────────────────────────────
@@ -280,6 +291,25 @@ export async function versionsWithoutPeriod(db, { family_id, class_label, cohort
   ).bind(cohort_id, family_id, class_label).all();
   const withPeriod = new Set(periods.map((p) => p.version_id));
   return results.filter((r) => !withPeriod.has(r.version_id)).map((r) => ({ version_id: r.version_id, state: r.state, snapshots: r.snapshots }));
+}
+
+/**
+ * The same, for a whole family over every cohort, with the first and last
+ * published dates each version served. This is how a version that only ever ran
+ * as a canary is shown: it has no period, because it never replaced the active one.
+ */
+export async function familyVersionsWithoutPeriod(db, { family_id, periods }) {
+  const { results } = await db.prepare(
+    `SELECT i.version_id, v.version, v.class_label, v.state, COUNT(DISTINCT i.snapshot_id) AS snapshots, MIN(s.as_of) AS first_at, MAX(s.as_of) AS last_at
+       FROM model_versions v JOIN risk_snapshot_items i ON i.version_id = v.version_id JOIN risk_snapshots s ON s.snapshot_id = i.snapshot_id
+      WHERE v.family_id = ? AND s.state = 'published'
+      GROUP BY i.version_id, v.version, v.class_label, v.state ORDER BY i.version_id`,
+  ).bind(family_id).all();
+  const withPeriod = new Set(periods.map((p) => p.version_id));
+  return results.filter((r) => !withPeriod.has(r.version_id)).map((r) => ({
+    version_id: r.version_id, version: r.version, class: r.class_label, state: r.state, snapshots: r.snapshots,
+    first_snapshot_date: day(r.first_at), last_snapshot_date: day(r.last_at),
+  }));
 }
 
 // ── canonical payload (S11 page, planned /api/v1 routes) ──────────────────────
@@ -355,16 +385,20 @@ export const HISTORY_PAGE = Object.freeze({ '/api/v1/coverage/history': 31, '/ap
  * page. The records equal the same section of historyPayload; records_hash
  * covers recording_started and the records on this page.
  *   family: every class of the family; cohort: that cohort, on all chains ("*").
+ * A family's body also names what its periods cannot show: versions that served
+ * without a period, and the versions documented before the registry existed.
  */
-export async function historyPage(db, { path, family = null, cohort = null, limit = HISTORY_PAGE[path], before = null, as_of }) {
+export async function historyPage(db, { path, family = null, cohort = null, limit = HISTORY_PAGE[path], before = null, as_of, reportFor = publishedReportFor }) {
   const section = HISTORY_ROUTES[path];
   if (!section) throw new HistoryError('unknown_history_route', path);
-  let records, recording_started, next = null;
+  let records, recording_started, next = null, extra = {};
   if (section === 'model_history') {
     const { results } = await db.prepare('SELECT DISTINCT class_label FROM model_versions WHERE family_id = ? ORDER BY class_label').bind(family).all();
     records = [];
-    for (const { class_label } of results) records.push(...await modelPeriods(db, { family_id: family, class_label, governanceAt: as_of }));
+    for (const { class_label } of results) records.push(...await modelPeriods(db, { family_id: family, class_label, reportFor, governanceAt: as_of }));
     recording_started = records.map((p) => p.effective_from).filter(Boolean).sort()[0] ?? null;
+    extra = { versions_without_period: await familyVersionsWithoutPeriod(db, { family_id: family, periods: records }),
+      documented_history: family === WALLET_FAMILY ? walletDocumentedHistory(LEGACY_MODELS.find((m) => m.family.family_id === family).version) : [] };
   } else {
     const first = await db.prepare('SELECT MIN(as_of) AS at FROM risk_snapshots WHERE cohort_id = ?').bind(cohort).first();
     recording_started = day(first?.at);
@@ -384,7 +418,7 @@ export async function historyPage(db, { path, family = null, cohort = null, limi
     }
   }
   return { next, body: { history_payload_version: HISTORY_PAYLOAD_VERSION, as_of, recording_started,
-    records_hash: hashOf({ recording_started, [section]: records }), [section]: records } };
+    records_hash: hashOf({ recording_started, [section]: records, ...extra }), [section]: records, ...extra } };
 }
 
 // Field → allowed types ('null' allowed where listed). Used by the shape test

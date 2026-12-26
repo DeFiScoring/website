@@ -23,7 +23,6 @@ export function dec(x) {
   return neg ? -v : v;
 }
 const mul = (a, b) => (a * b) / S;
-const div = (a, b) => (a * S) / b;
 /** Fixed-point to a decimal string, rounded half-up to `dp` places. */
 export function str(v, dp = 4) {
   const neg = v < 0n; let a = neg ? -v : v;
@@ -34,22 +33,95 @@ export function str(v, dp = 4) {
   return (neg && a !== 0n ? '-' : '') + out;
 }
 
+/**
+ * A health factor for people: four places, half-even like the Pro report, so
+ * both show the same figure (S18-F05). A breached loan never shows 1.0000.
+ */
+function healthText(weighted, debt) {
+  const unit = 10n ** 4n, n = weighted * unit;
+  let q = n / debt; const twice = 2n * (n % debt);
+  if (twice > debt || (twice === debt && q % 2n)) q++;
+  if (weighted < debt && q >= unit) q = unit - 1n;
+  return `${q / unit}.${String(q % unit).padStart(4, '0')}`;
+}
+
+/** Every digit, with at least `min` decimals: a small amount is never shown as zero. */
+export function strExact(v, min = 2) {
+  const [i, f] = str(v, 18).split('.');
+  return i + '.' + f.replace(/0+$/, '').padEnd(min, '0');
+}
+
 export const scopeKey = (p) => [p.protocol, p.account_id, p.scope === 'market' ? `market:${p.market}` : 'account'].join('|');
+
+/** Why a row cannot be placed in one scope and on one side, or null. */
+function rowProblem(p) {
+  if (typeof p.claim_id !== 'string' || !p.claim_id) return 'no_claim_id';
+  if (p.side !== 'collateral' && p.side !== 'debt') return 'unknown_side';
+  if (p.scope !== 'account' && p.scope !== 'market') return 'unknown_scope';
+  if (p.scope === 'market' && (typeof p.market !== 'string' || !p.market)) return 'no_market';
+  return null;
+}
+
+/**
+ * The rows that count, in input order (#850).
+ * A wrapper and its underlying claim are one exposure: rows that agree on
+ * scope, side, value and threshold count once, under every asset they name.
+ * Rows that share a claim id but disagree are all kept, each without a value,
+ * so every scope they name becomes unknown. The same goes for a row that has
+ * no claim id, side, scope or market. No row is dropped because another came
+ * first: that could hide a breached loan.
+ */
+export function uniqueClaims(positions) {
+  const groups = new Map();
+  const kept = [], unidentified = [];
+  for (const p of positions) {
+    const problem = rowProblem(p);
+    if (problem) {
+      kept.push({ ...p, value_usd: null });
+      unidentified.push({ scope: scopeKey(p), reason: problem });
+      if (problem === 'no_claim_id') continue;
+    }
+    const num = (x) => dec(x)?.toString() ?? null;
+    const digest = problem ? null : JSON.stringify([scopeKey(p), p.side, num(p.value_usd), p.side === 'debt' ? null : num(p.threshold)]);
+    const g = groups.get(p.claim_id);
+    if (!g) {
+      const row = problem ? null : { ...p, assets: [p.asset_id] };
+      if (row) kept.push(row);
+      groups.set(p.claim_id, { digest, rows: row ? [row] : [], repeats: 0, conflict: false });
+    } else if (digest !== null && digest === g.digest) {
+      g.repeats++;
+      if (!g.rows[0].assets.includes(p.asset_id)) g.rows[0].assets.push(p.asset_id);
+    } else {
+      g.conflict = true;
+      if (!problem) { const row = { ...p, assets: [p.asset_id] }; g.rows.push(row); kept.push(row); }
+    }
+  }
+  const duplicate_claims = [], conflicting_claims = [];
+  for (const [id, g] of groups) {
+    if (g.conflict) { conflicting_claims.push(id); for (const r of g.rows) r.value_usd = null; }
+    else for (let i = 0; i < g.repeats; i++) duplicate_claims.push(id);
+  }
+  return { positions: kept, duplicate_claims, conflicting_claims, unidentified };
+}
+
+// The shock for a row, or null when one is not a number. A claim known under
+// several assets takes the worst one named, whichever row came first.
+function shockOf(p, shock) {
+  const named = (p.assets ?? [p.asset_id]).filter((a) => shock[a] != null).map((a) => dec(shock[a]));
+  if (named.includes(null)) return null;
+  return named.length ? named.reduce((a, b) => ((p.side === 'debt' ? b > a : b < a) ? b : a)) : 0n;
+}
 
 /**
  * Health per scope. opts.shock: { [asset_id]: "-0.15" } applied to collateral
  * value (and to debt of the same asset) in the scope where it is held.
  */
 function scopeHealthExact(positions, { shock = {} } = {}) {
-  const seen = new Set();
-  const dupes = [];
+  const claims = uniqueClaims(positions);
   const scopes = new Map();
-  for (const p of positions) {
-    // A wrapper and its underlying claim are one exposure: count a claim once.
-    if (seen.has(p.claim_id)) { dupes.push(p.claim_id); continue; }
-    seen.add(p.claim_id);
+  for (const p of claims.positions) {
     const k = scopeKey(p);
-    if (!scopes.has(k)) scopes.set(k, { key: k, protocol: p.protocol, account_id: p.account_id, market: p.scope === 'market' ? p.market : null, collateral: [], debt: [] });
+    if (!scopes.has(k)) scopes.set(k, { key: k, protocol: p.protocol, account_id: p.account_id, market: p.scope === 'market' ? p.market ?? null : null, collateral: [], debt: [] });
     scopes.get(k)[p.side === 'debt' ? 'debt' : 'collateral'].push(p);
   }
   const out = [];
@@ -58,14 +130,14 @@ function scopeHealthExact(positions, { shock = {} } = {}) {
     let weighted = 0n, debt = 0n, gross = 0n, missingCol = 0, missingDebt = 0;
     for (const c of sc.collateral) {
       const v = dec(c.value_usd), t = dec(c.threshold ?? '');
-      const sh = dec(shock[c.asset_id] ?? '0');
+      const sh = shockOf(c, shock);
       if (v === null || v < 0n || t === null || t < 0n || t > S || sh === null || sh < -S) { missingCol++; continue; }
       const shocked = mul(v, S + sh);
       gross += shocked; weighted += mul(shocked, t);
     }
     for (const d of sc.debt) {
       const v = dec(d.value_usd);
-      const sh = dec(shock[d.asset_id] ?? '0');
+      const sh = shockOf(d, shock);
       if (v === null || v < 0n || sh === null || sh < -S) { missingDebt++; continue; }
       debt += mul(v, S + sh);
     }
@@ -73,10 +145,10 @@ function scopeHealthExact(positions, { shock = {} } = {}) {
     if (missingCol || missingDebt) state = 'unknown';
     else if (debt === 0n) state = 'no_debt';
     else {
-      const h = div(weighted, debt);
-      hf = str(h, 4);
+      hf = healthText(weighted, debt);
       state = weighted < debt ? 'breached' : weighted === debt ? 'at_threshold' : 'healthy';
       if (weighted < debt) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);
+      if (deficit === '0.00') deficit = '0.01'; // under half a cent short is still short
     }
     exact.set(sc.key, { debt, weighted });
     out.push({
@@ -85,12 +157,12 @@ function scopeHealthExact(positions, { shock = {} } = {}) {
       deficit_usd: deficit, buffer_usd: buffer, missing_prices: missingCol + missingDebt,
     });
   }
-  return { scopes: out, duplicate_claims: dupes, exact };
+  return { scopes: out, duplicate_claims: claims.duplicate_claims, conflicting_claims: claims.conflicting_claims, unidentified: claims.unidentified, exact };
 }
 
 export function scopeHealth(positions, opts) {
-  const { scopes, duplicate_claims } = scopeHealthExact(positions, opts);
-  return { scopes, duplicate_claims };
+  const { exact: _exact, ...view } = scopeHealthExact(positions, opts);
+  return view;
 }
 
 /**
@@ -98,7 +170,7 @@ export function scopeHealth(positions, opts) {
  * There is deliberately no portfolio health factor in the result.
  */
 export function portfolioLoans(positions, opts) {
-  const { scopes, duplicate_claims, exact } = scopeHealthExact(positions, opts);
+  const { scopes, duplicate_claims, conflicting_claims, unidentified, exact } = scopeHealthExact(positions, opts);
   const rank = { breached: 0, unknown: 1, at_threshold: 2, healthy: 3, no_debt: 4 };
   // Worst first by exact ratio; rounded strings are presentation only.
   const byHf = (a, b) => {
@@ -119,16 +191,17 @@ export function portfolioLoans(positions, opts) {
     coverage: scopes.some((s) => s.state === 'unknown') ? 'incomplete' : 'complete',
     cross_scope_health_factor: 'suppressed',
     duplicate_claims,
+    conflicting_claims,
+    unidentified,
     exposure: exposureBy(positions),
   };
 }
 
 /** Gross exposure by asset, protocol, issuer and oracle; each claim once per category. */
 export function exposureBy(positions) {
-  const seen = new Set(); const cats = { asset: new Map(), protocol: new Map(), issuer: new Map(), oracle: new Map() }; const unknown = { asset: new Map(), protocol: new Map(), issuer: new Map(), oracle: new Map() };
-  for (const p of positions) {
-    if (seen.has(p.claim_id) || p.side === 'debt') continue;
-    seen.add(p.claim_id);
+  const cats = { asset: new Map(), protocol: new Map(), issuer: new Map(), oracle: new Map() }; const unknown = { asset: new Map(), protocol: new Map(), issuer: new Map(), oracle: new Map() };
+  for (const p of uniqueClaims(positions).positions) {
+    if (p.side === 'debt') continue;
     const v = dec(p.value_usd);
     for (const [c, k] of [['asset', p.asset_id], ['protocol', p.protocol], ['issuer', p.issuer ?? 'unknown'], ['oracle', p.oracle ?? 'unknown']]) {
       if (v === null || v < 0n) unknown[c].set(k, (unknown[c].get(k) ?? 0) + 1);

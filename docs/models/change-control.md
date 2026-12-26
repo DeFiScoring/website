@@ -1,6 +1,6 @@
 # Model change control (#185)
 
-History: `CHANGE_CONTROL_VERSION` 0.3.0 (2026-12-23): after the governance cutover, promotion also needs a current independent validation (#527, migration 0065). 0.2.0 (2026-12-14): role-only actors and public-text checks, no self-promotion, guarded canary and post-promotion publication cycles, live legacy families under change control, rollback rehearsal record. 2026-12-14: canary publications must match the recorded plan; published-only lineage reads. 2026-12-15: promotion checks the #526 activation rule once a governance cutover is recorded. 0.1.0: first version.
+History: `CHANGE_CONTROL_VERSION` 0.4.0 (2026-12-25): a suspension survives promotion and rollback, shadow runs need a real set of past cycles against the version being replaced, and a declared `canary_cycles` is checked. 0.3.0 (2026-12-23): after the governance cutover, promotion also needs a current independent validation (#527, migration 0065). 0.2.0 (2026-12-14): role-only actors and public-text checks, no self-promotion, guarded canary and post-promotion publication cycles, live legacy families under change control, rollback rehearsal record. 2026-12-14: canary publications must match the recorded plan; published-only lineage reads. 2026-12-15: promotion checks the #526 activation rule once a governance cutover is recorded. 0.1.0: first version.
 
 Code: `worker/lib/model-change.js`. Schema: `migrations/0025_model_change_control.sql`. Test: `test/model-change.mjs`.
 
@@ -31,6 +31,8 @@ For a change, the database (not just the code) refuses each transition below unt
    - A rejected change is retired.
 2. **Shadow** (`runShadow`). Evaluates the candidate beside the active version on the same stored features for each listed cycle.
    - Candidate evaluations are recorded in lineage (#175) but never enter a snapshot or any public endpoint. `lineageChain(db, id, { published_only: true })` refuses an evaluation id that no published snapshot item names (`evaluation_not_published`); reconstruct and the reviewer export read chains this way.
+   - A run over no subjects or no cycles is refused (`shadow_set_empty`), as is a repeated cycle (`shadow_cycle_repeated`) or one that is unreadable or later than the run (`shadow_cycle_not_past`).
+   - The run may be repeated while the version is in canary, because promotion needs a run against the version that is active then (`shadow_base_changed`).
    - The impact report (`model-impact/1`) lists band changes per subject, abstention changes, coverage changes (assessed-dimension counts), the largest dimension moves and the shares.
    - The report is stored with its SHA-256 and a replay reference. The reference reads `pending` until the archived replay set (#245/#118) exists.
 3. **Canary** (`startCanary`). The subset is `sha256(version_id|subject_id) < fraction`, so it is deterministic. Before the canary starts, the subset, entry criteria, exit criteria and three guardrail limits are written down:
@@ -42,8 +44,12 @@ For a change, the database (not just the code) refuses each transition below unt
 
    The publication job takes `canary: { version_id, subject_ids }`. It serves those subjects on the candidate, marked `model_role: "canary"`, and everyone else on the active version.
 4. **Guarded canary cycle** (`publishCanaryCycle`). Publishes one canary snapshot from the **recorded** plan: the version must be in `canary` (`not_in_canary`), and a caller-supplied subset is refused (`canary_subset_from_plan_only`). It then calls `checkGuardrails` on the canary's excess over the eligible control (basis `excess_over_control`, negative excess read as 0); only when no control is comparable does it use the canary's own shares (basis `canary_only`). The basis is returned and written into any halt reason. `runPublicationJob` itself refuses a `canary` argument that does not match the recorded plan (step 3).
+   The first cycle of a cohort has no earlier labels, so its band-change share is `null` and listed in `unmeasured`: it is not judged, not read as 0, and not counted as a canary cycle.
 5. **Guardrails** (`checkGuardrails`). Read the canary against an eligible control (`canaryVsControl`, S05-083): the active-served items of the same snapshot that had a previous label. A market move shifts both groups; only the canary's excess over the control (`excess_band_change_share`, `excess_abstention_rate`) is attributable to the candidate. With no eligible control the comparison is `null`, never 0. `checkGuardrails` compares the observed values it is given with the declared limits; `publishCanaryCycle` passes the excess (step 4), while a direct caller may still pass raw shares. Any breach records a guardrail event and halts the canary (`canary → rolled_back`); a halted version cannot be promoted.
-6. **Promotion** (`promote`). The approval must still cover what ships (S05-081): the latest approved review must name the version that is active now as the one replaced (`review_base_changed` otherwise), and no model card may have been recorded for the candidate after that review (`card_changed_after_review`). Either case needs a fresh review. Once the owner has recorded a governance cutover (migration 0045, #526), a version created after it also needs a review record and a 'Monitoring and review' card section (`gate_not_passed` otherwise; see tiers-and-review.md), and a current independent validation of exactly its parameters by a person who did not author it (#527, migration 0065; see [validation.md](validation.md)). Then one batch does all of the following:
+6. **Promotion** (`promote`). The approval must still cover what ships (S05-081): the latest approved review must name the version that is active now as the one replaced (`review_base_changed` otherwise), and no model card may have been recorded for the candidate after that review (`card_changed_after_review`). Either case needs a fresh review. Once the owner has recorded a governance cutover (migration 0045, #526), a version created after it also needs a review record and a 'Monitoring and review' card section (`gate_not_passed` otherwise; see tiers-and-review.md), and a current independent validation of exactly its parameters by a person who did not author it (#527, migration 0065; see [validation.md](validation.md)).
+   - If the plan's exit criteria declare `canary_cycles`, that many judged canary snapshots must be published (`exit_criteria_not_met`). Other exit criteria are recorded for the reviewer and not computed.
+
+   Then one batch:
    - writes the promotion row with its changelog (`what`, `why`, `expected_effect`);
    - retires the previous active version;
    - activates the candidate;
@@ -54,9 +60,12 @@ For a change, the database (not just the code) refuses each transition below unt
    - Items whose label is the same under both versions, including items withheld by both, carry no attribution.
 7. **Post-promotion cycle** (`publishAfterPromotion`). The first publications under a promoted version run the promotion-stage guardrail with the limits declared in its canary plan, on model-caused shares only (`promotionObservations`: items carrying `model_change` attribution, so a market move does not count). A breach records a `promotion` guardrail event and calls `rollback` in the same step, as role `guardrail`. The published snapshot stays readable and is marked withdrawn; the next publication uses the restored version.
 8. **Rollback** (`rollback`). One recorded rollback withdraws the active version (`active → rolled_back`) and restores the version it replaced (`retired → active`). It needs no deploy, and the next publication uses the restored version.
-   - The schema allows `retired → active` only for the version the latest rollback row restores. On main's schema that row can be reused later (a stale rollback): after the restored version is retired again by a newer promotion, a raw insert can reactivate it. The library refuses the edge. `test/fixtures/models/proposed-transition-guards.sql` (proposed migration, slot requested from S03) also requires that no version of the family and class is active and that the restored version has not transitioned since the rollback; the rehearsal below shows the raw insert accepted on main and refused with it.
+   - The schema allows `retired → active` only for the version the latest rollback row restores. Without migration 0046 that row can be reused later (a stale rollback): after the restored version is retired again by a newer promotion, a raw insert can reactivate it. The library refuses the edge. Migration 0046 also requires that no version of the family and class is active and that the restored version has not transitioned since the rollback; the rehearsal below shows the raw insert accepted without it and refused with it.
    - The next publication attributes items exactly as after a promotion, with `cause: "rollback"` and `previous_version_id` naming the **withdrawn** version, so a band reverting after a rollback is not read as a market move.
    - Snapshots produced by the withdrawn version stay readable, and their items show `model_withdrawn: true`. Because that marker can appear after publication, reads by id are cached for five minutes rather than as immutable.
+
+## Suspended classes
+While a class's latest gate event is `suspended`, `promote`, `publishCanaryCycle` and `publishAfterPromotion` are refused with `class_suspended`. A suspended class withholds every item, and the guardrails would read that as a failure of the version. `rollback` still works, because withdrawing a version must always be possible, but it carries the suspension to the restored version instead of recording `passed`. Only a gate decision recorded with `recordGateEvent` ends a suspension.
 
 ## Operating constraints seen in shadow and canary evaluation (S05-095)
 
@@ -122,7 +131,7 @@ Steps 2–4 are owner actions on live records. The wallet score has no shadow ev
 Shadow evaluations are written to lineage (`model_evaluations`) and the impact report to `model_shadow_runs`; no public read returns either. `test/model-change.mjs` runs a shadow cycle and then reads every `/api/v1/models` path, every GET path in `V1_ROUTES` (through `handleV1`) and the snapshot reads (latest, by id, items, and the shadow evaluation ids used as snapshot ids). None contains a shadow evaluation id, the impact hash or impact fields, and outside the registry listing none names the shadow version. The registry listing shows the shadow version's state and parameter hash only. Whether draft and shadow versions should be listed at all is an owner decision. The lineage reader `lineageChain(evaluation_id)` would return a shadow evaluation if a future route accepted an evaluation id; such a route must check that the id is referenced by a published snapshot item (request to the lineage/snapshot owner).
 
 ## Rollback rehearsal record (2026-12-14)
-Fixture versions only, in-memory D1 (node:sqlite shim), no deployment, no network. It is part of `test/model-change.mjs` (`rehearse()`), run once on main's schema and once with the proposed transition-guard migration applied.
+Fixture versions only, in-memory D1 (node:sqlite shim), no deployment, no network. It is part of `test/model-change.mjs` (`rehearse()`), run once on the schema without migration 0046 and once on the full set.
 
 Command:
 
@@ -149,7 +158,7 @@ Result: 89/89 checks passed. The suite prints the full record as one `REHEARSAL 
 | `publishAfterPromotion` on v3 | breach `band_change_share 0.4 > 0.3`; `promotion` event; rolled back by role `guardrail` in the same step; v3 reads `halted_by_guardrail`; its snapshot marked withdrawn |
 | Next publication | all items on v1, attributed `rollback` of `stablecoin-risk@1.2.0` |
 | Draft v4 as canary | refused `not_in_canary` |
-| v4 promoted (v1 retired), raw `retired → active` for v1 reusing the last rollback row | main schema: **accepted** (gap); proposed migration: **refused**, also after v4 is retired by hand |
+| v4 promoted (v1 retired), raw `retired → active` for v1 reusing the last rollback row | without 0046: **accepted** (gap); with 0046: **refused**, also after v4 is retired by hand |
 | Transition actors | every row names a role |
 
 The limits and fractions are fixture values chosen to exercise the paths; real limits are unset until baseline measurement (#247/#118).

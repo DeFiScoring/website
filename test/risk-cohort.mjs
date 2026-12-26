@@ -63,7 +63,7 @@ async function store(fresh) {
   }
 }
 const classOf = Object.fromEntries(MEMBERS.map((m) => [m.subject_id, m.class]));
-const contextFor = async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 });
+const contextFor = async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60, facts: { exclusion: "none" } });
 const EVAL = { "protocol-token-risk": protocolTokenFeatureEvaluator };
 for (const f of Object.values(FAMILY)) if (!EVAL[f]) EVAL[f] = () => { throw new Error(`evaluator for ${f} must not run`); };
 const subjectsOf = (sel) => sel.members.filter((m) => sel.selected.includes(m.subject_id)).map(({ subject_type, subject_id }) => ({ subject_type, subject_id }));
@@ -185,11 +185,11 @@ check("the dropped member still reconstructs from the first snapshot", (await re
 {
   // The issuer map first placed tok_full under a protocol-token issuer; research corrects it to a stablecoin issuer.
   const subjects = [{ subject_type: "asset", subject_id: "tok_full" }];
-  const ctx = (cls) => async () => ({ class: cls, coverage: 1, sources: 3, history_days: 60 });
+  const ctx = (cls) => async () => ({ class: cls, coverage: 1, sources: 3, history_days: 60, facts: { exclusion: "none" } });
   const orig = await runPublicationJob(db, { cohort_id: "issuer-correction", familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF_2, published_at: AS_OF_2, evaluators: EVAL, contextFor: ctx("protocol_token") });
   const fixedAt = new Date(Date.parse(AS_OF_2) + 3600000).toISOString();
   const rev = await runPublicationJob(db, { cohort_id: "issuer-correction", familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF_2, published_at: fixedAt, evaluators: EVAL,
-    contextFor: ctx("stablecoin"), revision_of: orig.snapshot_id, revision_reason: "issuer_mapping_corrected" });
+    contextFor: ctx("stablecoin"), revision_of: orig.snapshot_id, revision_reason: "issuer_mapping_corrected", revision: { revision_kind: "data_correction", actor_role: "data_steward" } });
   const o = await getSnapshot(db, orig.snapshot_id), r = await getSnapshot(db, rev.snapshot_id);
   const oi = o.items[0], ri = r.items[0];
   check("S05-067: the correction is a revision of the original snapshot, with its reason, at the same as-of",
@@ -209,7 +209,7 @@ check("the dropped member still reconstructs from the first snapshot", (await re
   const subjects = notReady.map((c) => ({ subject_type: "asset", subject_id: `gate_${c}` }));
   const cls = Object.fromEntries(notReady.map((c) => [`gate_${c}`, c]));
   const p = await runPublicationJob(db, { cohort_id: "gate-refusal", familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF_2, published_at: AS_OF_2, evaluators: EVAL,
-    contextFor: async (s) => ({ class: cls[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
+    contextFor: async (s) => ({ class: cls[s.subject_id], coverage: 1, sources: 3, history_days: 60, facts: { exclusion: "none" } }) });
   const snap = await getSnapshot(db, p.snapshot_id);
   const text = Object.fromEntries(REASONS.map((r) => [r.code, r.text]));
   const report = [];

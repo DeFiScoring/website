@@ -239,9 +239,10 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 /* Threshold rules (#227). */
 .tr-field { margin: 12px 0; border: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-width: 40ch; }
 .tr-field label { display: flex; gap: 6px; align-items: center; min-height: 24px; }
-.tr-field select, .tr-num input, #tr-dwell { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); max-width: 100%; }
+.tr-field select, .tr-field input[id^="rv-"], .tr-num input, #tr-dwell, button.pf-act { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); max-width: 100%; }
 .tr-num { display: inline-flex; gap: 6px; align-items: center; }
 .tr-num input { width: 8em; }
+.tr-field input[id^="rv-"], button.pf-act { min-height: 32px; }
 .tr-err { color: var(--ds-red, #ff6b6b); margin: 0; }
 [aria-invalid="true"] { border-color: var(--ds-red, #ff6b6b) !important; }
 #tr-errsum { border-left: 3px solid var(--ds-red, #ff6b6b); padding: 6px 10px; margin: 10px 0; }
@@ -288,6 +289,9 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .pf-paths summary { font-weight: 400; font-size: .8125rem; cursor: pointer; }
 .pf-paths ul { margin: .25rem 0 0; padding-left: 1rem; font-weight: 400; font-size: .8125rem; }
 .pf-disclaimer { border-left: 4px solid var(--defi-border-strong, #64748b); padding: .5rem .75rem; background: var(--defi-surface-2, #f4f6f9); font-weight: 600; }
+.pf-runs { margin: 14px 0; }
+.pf-runs > summary { cursor: pointer; min-height: 24px; line-height: 24px; }
+.pf-runs li a { display: inline-block; min-height: 24px; line-height: 24px; }
 .pf-unc li { margin: .2rem 0; overflow-wrap: anywhere; }
 .pf-rules { list-style: none; padding: 0; }
 .pf-rules li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0; }

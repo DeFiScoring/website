@@ -1,15 +1,15 @@
 # Cohort assembly and the publication gate
 
-Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.0.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
+Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.1.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
 
-Nothing calls these modules in production. There is no route, no cron entry and no migration. The scheduled job belongs to #109.
+The scheduled job that calls them is `worker/handlers/build-snapshot.js`: see [snapshot-builder.md](snapshot-builder.md). It is off by default and has no cron entry yet. There is no route and no migration.
 
 ## Path from stored rows to a public rank
 
 1. `readUniverse(db, { at, knownAt })` reads the registry, inclusion decisions, observations and open disputes. It decides nothing and runs a fixed number of statements.
 2. `assembleCohort(universe, options)` is pure. It applies the source policy, the netting rules and the selection, and returns the declared input of `buildSnapshot`.
 3. `buildSnapshot` ranks and hashes.
-4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`.
+4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`. Pass `archive` to write the immutable copy first; without an `ok` answer nothing is published. The job always passes it, and a restatement must too. It then stores the snapshot's coverage rows (#167). `records.coverage.references` holds the reference totals; without one, the capitalization share stays `not-available`. If the coverage write fails, the call throws. Run the same publication again: the snapshot is a no-op and only the missing rows are written.
 
 No other Worker module may import `persistSnapshot` or `restateSnapshot`. The test enforces this.
 
@@ -38,7 +38,7 @@ The publication time must be kept as `published_at` of the snapshot; it is the `
 | A correction request that a steward marked `disputed` is open | `withheld`, `under-correction` |
 | A chosen source without a publishable licence class | `withheld`, `licence-restricted` |
 | Sources disagree beyond tolerance, or one contradicts itself | `withheld`, `conflicting-sources` |
-| Backing, escrow or legs do not reconcile | `withheld`, `unreconciled-representation`; `inputs.netting_reason` says which |
+| Backing, escrow or legs do not reconcile | `withheld`, `unreconciled-representation`; `inputs.netting_reason` says which. `inputs.netted` still lists the excluded legs, without amounts, because nothing was subtracted |
 | An input is older than its freshness budget or `max_observation_age_s` | `withheld`, `stale-input` |
 | No price, or no attributable circulating supply | `withheld`, `no-price` or `no-attributable-supply` |
 
@@ -54,7 +54,7 @@ An open correction request that no steward has marked disputed does not withhold
 
 **The rule stays strict** (owner decision, 2026-12-23): a source's whole-asset figure never replaces a missing leg or escrow balance.
 
-**Known gap.** No table stores escrow balances, so `escrows` is an argument. Until they are stored, every asset with a bridged deployment is withheld. The proposed table and reader are in [escrow-observations.md](escrow-observations.md).
+**Escrow balances** are read from `escrow_observations` ([contract](escrow-observations.md)). The table is empty: no account is approved and no collector exists. Until both change, every asset with a bridged deployment is withheld.
 
 ## The gate
 
@@ -63,7 +63,7 @@ An open correction request that no steward has marked disputed does not withhold
 | Gate | Needs |
 |---|---|
 | `integrity`, `completeness` | Rows and header match the content hash; the crawl is complete; at least one ranked row. |
-| `reconciliation` | Every ranked row recomputes from the stored rows it cites. |
+| `reconciliation` | Every ranked row recomputes from the stored rows it cites, and every bridged leg equals the escrow rows it cites. |
 | `source-rights` | Each cited source is cleared by the licence register for both `page` and `api` at the time of publication. |
 | `coverage` | Every ranked cap is attributed to a chain and the chains add up to the cohort. |
 | `numeric` | A recorded threshold with a `decision_ref` for `entity_coverage` (min), `withheld_rate` (max) and `unexplained_rank_changes` (max), and a measured value that meets it. **All three are unset.** |

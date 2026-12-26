@@ -56,6 +56,12 @@ function newId(prefix, random) {
 const fail = (error, http, extra = {}) => ({ ok: false, error, http, ...extra });
 const NOT_FOUND = Object.freeze({ ok: false, error: "not_found", http: 404 });
 
+// For a run made from a sealed snapshot (its hash is the price snapshot id):
+// stored only while that version is the newest of its job and has no run yet.
+// Binds: hash, portfolio id, hash.
+const NEWEST_VIEW = ` WHERE EXISTS (SELECT 1 FROM portfolio_views v WHERE v.view_hash = ? AND v.seq = (SELECT MAX(x.seq) FROM portfolio_views x WHERE x.job_id = v.job_id))
+          AND NOT EXISTS (SELECT 1 FROM portfolio_lookthrough_runs r WHERE r.portfolio_id = ? AND r.price_snapshot_id = ?)`;
+
 export class D1PortfolioStore {
   constructor(db, { clock = Date.now, random = defaultRandom, hooks = {} } = {}) {
     if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") throw new TypeError("D1 binding required");
@@ -64,12 +70,15 @@ export class D1PortfolioStore {
 
   /* ---------- portfolios and sources ---------- */
 
-  async createPortfolio(userId, { name, base_currency = "USD" } = {}) {
+  /** `max`: the most portfolios the account may hold; no ceiling when absent. */
+  async createPortfolio(userId, { name, base_currency = "USD" } = {}, { max = null } = {}) {
     if (typeof name !== "string" || !name.trim() || name.length > 100) return fail("invalid_request", 400, { field: "name" });
     if (!/^[A-Z]{3}$/.test(base_currency)) return fail("invalid_request", 400, { field: "base_currency" });
     const id = newId("prt", this.random), now = this.clock();
-    await this.db.prepare(`INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(id, userId, name.trim(), base_currency, now, now).run();
+    const r = await this.db.prepare(`INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at)
+      SELECT ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR (SELECT COUNT(*) FROM portfolios WHERE user_id = ?) < ?`)
+      .bind(id, userId, name.trim(), base_currency, now, now, max, userId, max).run();
+    if (r.meta.changes !== 1) return fail("too_many_portfolios", 409, { max });
     return { ok: true, portfolio: await this.getPortfolio(userId, id) };
   }
 
@@ -242,6 +251,32 @@ export class D1PortfolioStore {
     return { ok: true, already_confirmed: false, run_id: runId, ...result, replaced: res[1].meta.changes };
   }
 
+  /** One import run of a portfolio, for review before or after it is confirmed. */
+  async getImportRun(userId, portfolioId, runId) {
+    const r = await this.db.prepare(`SELECT r.id, r.source_id, r.status, r.preview_json, r.result_json, r.created_at, r.confirmed_at
+      FROM portfolio_import_runs r JOIN portfolios p ON p.id = r.portfolio_id JOIN portfolio_sources s ON s.id = r.source_id
+      WHERE r.id = ? AND r.portfolio_id = ? AND p.user_id = ? AND s.type = 'file'`).bind(runId, portfolioId, userId).first();
+    if (!r) return NOT_FOUND;
+    return { ok: true, run: { run_id: r.id, source_id: r.source_id, status: r.status, preview: JSON.parse(r.preview_json),
+      result: r.result_json ? publicResult(JSON.parse(r.result_json)) : null, created_at: r.created_at, confirmed_at: r.confirmed_at } };
+  }
+
+  /** The portfolio's file sources, and how many previews await a decision. */
+  async fileSources(userId, portfolioId) {
+    const { results } = await this.db.prepare(`SELECT s.id AS source_id, s.label,
+        (SELECT COUNT(*) FROM portfolio_import_runs r WHERE r.source_id = s.id AND r.status = 'preview') AS open_previews
+      FROM portfolio_sources s JOIN portfolios p ON p.id = s.portfolio_id
+      WHERE s.portfolio_id = ? AND p.user_id = ? AND s.type = 'file' ORDER BY s.created_at, s.id`).bind(portfolioId, userId).all();
+    return results;
+  }
+
+  /** Remove a file source that never held a run, after a refused first preview. */
+  async dropUnusedSource(userId, sourceId) {
+    await this.db.prepare(`DELETE FROM portfolio_sources WHERE id = ? AND type = 'file'
+      AND portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)
+      AND NOT EXISTS (SELECT 1 FROM portfolio_import_runs r WHERE r.source_id = portfolio_sources.id)`).bind(sourceId, userId).run();
+  }
+
   async discardPreview(userId, runId) {
     const r = await this.db.prepare(`UPDATE portfolio_import_runs SET status = 'discarded'
       WHERE id = ? AND status = 'preview' AND portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)`).bind(runId, userId).run();
@@ -282,7 +317,7 @@ export class D1PortfolioStore {
    * stores the run and its legs. Idempotent per (portfolio, lookthrough_id, as_of).
    * Returns { ok, run_id, lookthrough_id, already_stored, result }.
    */
-  async saveLookthroughRun(userId, portfolioId, { rows, graph, price_snapshot_id = null, currency = "USD", as_of, max_depth = DEFAULT_MAX_DEPTH } = {}) {
+  async saveLookthroughRun(userId, portfolioId, { rows, graph, price_snapshot_id = null, currency = "USD", as_of, max_depth = DEFAULT_MAX_DEPTH, only_newest_view = false } = {}) {
     if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
     if (!Array.isArray(rows)) return fail("invalid_request", 400, { field: "rows" });
     if (!graph || typeof graph.graph !== "object") return fail("insufficient_inputs", 422, { missing: [{ input: "registry" }] });
@@ -306,18 +341,19 @@ export class D1PortfolioStore {
     const stmts = [
       this.db.prepare(`INSERT INTO portfolio_lookthrough_runs (id, portfolio_id, lookthrough_id, contract_version, as_of, registry_version,
           price_snapshot_id, currency, max_depth, positions_sha256, input_positions_json, graph_json, edges_json, guards_json, duplicates_json, totals_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${only_newest_view ? NEWEST_VIEW : " WHERE 1"} ON CONFLICT(id) DO NOTHING`)
         .bind(runId, portfolioId, result.lookthrough_id, LOOKTHROUGH_CONTRACT_VERSION, as_of, inputs.registry_version, price_snapshot_id, currency,
           max_depth, hexOf(storedJson), storedJson, canonicalJson(known), JSON.stringify(result.edges), JSON.stringify(result.guards),
-          JSON.stringify(result.duplicates), JSON.stringify(result.totals), now),
+          JSON.stringify(result.duplicates), JSON.stringify(result.totals), now, ...(only_newest_view ? [price_snapshot_id, portfolioId, price_snapshot_id] : [])),
       ...result.legs.map((l, i) => this.db.prepare(`INSERT INTO portfolio_exposures (run_id, leg_index, position_id, source_id, chain, path,
           underlying_id, direct, value, status, reason, bridges_json, lineage_json, extra_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(run_id, leg_index) DO NOTHING`)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM portfolio_lookthrough_runs WHERE id = ?) ON CONFLICT(run_id, leg_index) DO NOTHING`)
         .bind(runId, i, l.position_id, l.source_id, l.chain ?? null, l.path.join(">"), l.underlying_id ?? null, l.direct ? 1 : 0,
           l.value ?? null, l.status, l.reason ?? null, JSON.stringify(l.bridges), JSON.stringify(l.lineage),
-          l.lending || l.oracle_feeds ? JSON.stringify({ lending: l.lending, oracle_feeds: l.oracle_feeds }) : null)),
+          l.lending || l.oracle_feeds ? JSON.stringify({ lending: l.lending, oracle_feeds: l.oracle_feeds }) : null, runId)),
     ];
     const res = await this.db.batch(stmts);
+    if (only_newest_view && res[0].meta.changes === 0 && !(await this.db.prepare("SELECT 1 AS x FROM portfolio_lookthrough_runs WHERE id = ?").bind(runId).first())) return fail("not_newest_view", 409);
     return { ok: true, run_id: runId, lookthrough_id: result.lookthrough_id, already_stored: res[0].meta.changes === 0, result };
   }
 
@@ -360,6 +396,44 @@ export class D1PortfolioStore {
     as_of = as_of == null ? null : new Date(as_of).toISOString();
     const row = await this.db.prepare(`SELECT id FROM portfolio_lookthrough_runs WHERE portfolio_id = ? AND (? IS NULL OR as_of <= ?)
       ORDER BY as_of DESC, created_at DESC, id DESC LIMIT 1`).bind(portfolioId, as_of, as_of).first();
+    return row ? this.loadLookthroughRun(userId, row.id) : { ok: true, run: null, result: null };
+  }
+
+  /**
+   * The stored runs of a portfolio, newest as_of first (latestLookthroughRun's
+   * order), without their figures. `after` is the run_id the previous page
+   * ended on. opened_by_id: this is the run pinnedLookthroughRun() reads for
+   * its lookthrough_id; a later run with the same figures is listed as false.
+   * Owner-scoped. Returns { ok, runs, more }.
+   */
+  async listLookthroughRuns(userId, portfolioId, { limit = 50, after = null } = {}) {
+    if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
+    let from = null;
+    if (after != null) {
+      from = await this.db.prepare("SELECT id, as_of, created_at FROM portfolio_lookthrough_runs WHERE id = ? AND portfolio_id = ?").bind(after, portfolioId).first();
+      if (!from) return fail("invalid_request", 400, { field: "after" });
+    }
+    const { results } = await this.db.prepare(`SELECT r.id, r.lookthrough_id, r.as_of, r.currency, r.max_depth, r.created_at,
+        NOT EXISTS (SELECT 1 FROM portfolio_lookthrough_runs e WHERE e.portfolio_id = r.portfolio_id AND e.lookthrough_id = r.lookthrough_id
+          AND (e.created_at, e.rowid) < (r.created_at, r.rowid)) AS opened_by_id
+      FROM portfolio_lookthrough_runs r WHERE r.portfolio_id = ?${from ? " AND (r.as_of, r.created_at, r.id) < (?, ?, ?)" : ""}
+      ORDER BY r.as_of DESC, r.created_at DESC, r.id DESC LIMIT ?`)
+      .bind(portfolioId, ...(from ? [from.as_of, from.created_at, from.id] : []), limit + 1).all();
+    return { ok: true, more: results.length > limit, runs: results.slice(0, limit).map((r) => ({
+      run_id: r.id, lookthrough_id: r.lookthrough_id, as_of: r.as_of, currency: r.currency, depth: r.max_depth,
+      stored_at: new Date(r.created_at).toISOString(), opened_by_id: r.opened_by_id === 1,
+    })) };
+  }
+
+  /**
+   * The stored run with this look-through id (lkt_…), or null. Owner-scoped.
+   * The id covers the figures, not the date, so two runs can share it. The
+   * first one stored is used: a run stored later never changes what a pin opens.
+   */
+  async pinnedLookthroughRun(userId, portfolioId, lookthroughId) {
+    if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
+    const row = await this.db.prepare(`SELECT id FROM portfolio_lookthrough_runs WHERE portfolio_id = ? AND lookthrough_id = ?
+      ORDER BY created_at, rowid LIMIT 1`).bind(portfolioId, lookthroughId).first();
     return row ? this.loadLookthroughRun(userId, row.id) : { ok: true, run: null, result: null };
   }
 

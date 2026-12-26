@@ -27,6 +27,8 @@ export function installStubs() { globalThis.fetch = async (input, init) => {
   const isHost = (h) => host === h || host.endsWith("." + h);
   const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   if (u.startsWith("https://api.llama.fi/protocol/")) {
+    if (u.endsWith("/upstream-down")) return J({ message: "synthetic outage" }, 503);
+    if (u.endsWith("/name-only")) return J({ name: "Name Only" });
     return u.endsWith("/aave-v3") ? J(llamaProtocol) : J({ message: "Protocol not found" }, 404);
   }
   if (u.startsWith("https://api.etherscan.io/v2/api")) {
@@ -71,6 +73,8 @@ export function installStubs() { globalThis.fetch = async (input, init) => {
       { id: "v2", created: nowSec() - 90 * DAY, space: { id: "uniswap" } },
     ] } });
   }
+  // The public RPC nodes the wallet read falls back to: an empty answer, as an unreachable node gives.
+  if (["ethereum-rpc", "arbitrum-one-rpc", "polygon-bor-rpc"].some((h) => host === `${h}.publicnode.com`)) return J({}, 503);
   unexpected.push(u);
   return J({});
 };

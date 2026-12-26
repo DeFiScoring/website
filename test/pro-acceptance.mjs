@@ -15,9 +15,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
+import { reportFixture } from "./fixtures/pro-acceptance/report.mjs";
 import { hashOf } from "../worker/lib/pi-hash.js";
 import * as M from "../worker/lib/portfolio-membership.js";
-import { sealView, jobIdFor, clientProjection } from "../worker/lib/portfolio-cutoff.js";
+import { jobIdFor, clientProjection } from "../worker/lib/portfolio-cutoff.js";
 import { reconcile } from "../worker/lib/flow-reconcile.js";
 import { scopeHealth, portfolioLoans } from "../worker/lib/loan-health.js";
 import { incompatibilities } from "../worker/lib/model-compare.js";
@@ -27,6 +29,7 @@ import { createLibrary, memoryStorage, draftFromView, switchBook } from "../asse
 import { defaultLayout, moveSection, setNotes, previewModel, computedFacts } from "../assets/js/pro/composer.js";
 import { toJSON, toCSV, parseCSV, toPrintHTML, deliver, filenameFor, verifyExport } from "../assets/js/pro/export.js";
 import { resolveCapabilities, can, PERSONAL_ACTIONS, RESTRICTED_ACTIONS } from "../assets/js/pro/capabilities.js";
+import { decide as planRight } from "../worker/lib/plan-rights.js";
 import { comparePeriods } from "../assets/js/pro/compare.js";
 import { availability } from "../assets/js/pro/exposure.js";
 import { dec } from "../assets/js/pro/canon.js";
@@ -54,10 +57,7 @@ section("fixture");
   const { fixture_digest, ...body } = FX;
   check("fixture is frozen: its digest matches every other field", hashOf(body) === fixture_digest, { fixture_digest, now: hashOf(body) });
 }
-const acct = (L) => `eip155:1:${FX.accounts[L].toLowerCase()}`;
-const CUT = FX.times.cutoff, OBS = FX.times.observed;
-
-/* ---------------- one membership revision, one sealed view ---------------- */
+const { acct, CUT, OBS, book, snapshot, seal, view, basis, holdings, wrapped, loanRows, members, flowResult, aliases, bridge, refOf, scenarios, lookthrough, duplicates, input } = reportFixture(FX);
 function bookFrom(changes) {
   let book = M.emptyBook(FX.book_id, FX.tenant_id);
   for (const c of changes) {
@@ -67,28 +67,6 @@ function bookFrom(changes) {
   }
   return book;
 }
-const book = bookFrom(FX.membership);
-const snapshot = M.snapshotAt(book, CUT);
-const seal = (b, snap, reads = FX.reads, cutoff = CUT) => sealView({ tenant_id: FX.tenant_id, snapshot: snap, membership_version: b.version, cutoff, policy: FX.policy, reads });
-const view = seal(book, snapshot);
-const basis = { view_hash: view.view_hash };
-const holdings = FX.holdings.map((h) => ({ claim_id: h.claim_id, account_id: acct(h.account), asset: h.asset, quantity: h.quantity, value: h.value, observed_at: OBS, basis }));
-const wrapped = { basis, holdings: FX.wrapped.holdings.map((h) => ({ ...h, account_id: acct(h.account), observed_at: OBS })), wrappers: FX.wrapped.wrappers, assets: FX.wrapped.assets };
-const loanRows = FX.loans.map((p) => ({ ...p, account_id: acct(p.account), observed_at: OBS }));
-const members = new Set([FX.accounts.A, FX.accounts.B].map((a) => a.toLowerCase()));
-const flowResult = reconcile({ members, movements: FX.movements, branch: { id: "main", head_hash: "0xh1" } });
-const aliases = FX.aliases;
-function bridge(over = {}) {
-  return reportInputFromPortfolio({
-    book, snapshot, view, aliases, holdings, wrapped, loans: { basis, positions: loanRows }, flows: { basis, result: flowResult },
-    excluded_assets: FX.excluded_assets, notes: FX.notes, ...over,
-  });
-}
-const br = bridge();
-if (!br.ok) { console.log("bridge refused the fixture:", br); process.exit(1); }
-const refOf = (L) => br.accounts.find((a) => a.label === FX.aliases[acct(L)]).ref;
-const scenarios = FX.scenarios.map((s) => ({ id: s.id, shock: s.shock, label: s.label, ...(s.account ? { accounts: [refOf(s.account)] } : {}) }));
-const input = { ...br.input, scenarios };
 const built = buildRevision(input);
 if (!built.ok) { console.log("revision refused:", built); process.exit(1); }
 const REV = built.revision;
@@ -145,6 +123,17 @@ const brU = bridge({ view: viewUnread, holdings: holdings.filter((h) => h.accoun
 const REVU = buildRevision(brU.input).revision;
 check("an unread wallet is a visible gap (missing, unread_missing) and the view is partial, never complete",
   viewUnread.status === "partial" && REVU.positions.some((p) => p.reason === "unread_missing") && REVU.sources.view_status === "partial" && REVU.state !== "complete");
+check("an unread wallet stays in scope without being counted as either assessed or deliberately excluded", REVU.wallet_scope.counts.included === 1
+  && REVU.wallet_scope.counts.unread === 1 && REVU.wallet_scope.counts.excluded === 0);
+const excludedBook = bridge({
+  holdings: holdings.map((p) => p.account_id === acct("B") ? { ...p, asset: "asset_excluded_B" } : p),
+  loans: { basis, positions: loanRows.filter((p) => p.account_id === acct("A")) }, wrapped: undefined, flows: undefined,
+  excluded_assets: [...FX.excluded_assets, "asset_excluded_B"],
+});
+const excludedScope = buildRevision(excludedBook.input).revision;
+check("a wallet with only intentionally excluded rows is counted as excluded, with no subtotal contribution",
+  excludedScope.wallet_scope.counts.excluded === 1 && excludedScope.wallet_scope.accounts.some((a) => a.label === "Cold storage" && a.state === "excluded")
+  && excludedScope.account_subtotals.every((a) => a.account_label !== "Cold storage" || dec.cmp(a.holdings_value_assessed, "0") === 0));
 // #850, #849, #851 on the same basis.
 const indep = scopeHealth(loanRows);
 const baseline = REV.lending.baseline;
@@ -170,6 +159,20 @@ const runA = { metric: "leverage", snapshot_hash: REV.sources.snapshot_hash, mem
 check("#851 two model runs on this revision's basis are comparable; a run on the new membership is not, with the reason",
   incompatibilities(runA, { ...runA, metric: "exposure" }).length === 0 &&
   incompatibilities(runA, { ...runA, snapshot_hash: REV3.sources.snapshot_hash, membership_version: REV3.sources.membership_version }).includes("membership_version differs"));
+{
+  // #871: a swap paid from two wallets together names neither of them for the whole amount.
+  const second = { ...FX.movements[0], event_index: 4, from: FX.accounts.B, amount: "50" };
+  const run = (movements) => reconcile({ members, movements, branch: { id: "main", head_hash: "0xh1" }, include_account_attribution: true });
+  const shared = run([...FX.movements, second]);
+  const rv = buildRevision(bridge({ flows: { basis, result: shared } }).input).revision;
+  const m = previewModel(rv, defaultLayout(rv.sections), { audience: "owner" });
+  check("#871 a swap paid by two wallets adds both up and credits neither, in every format",
+    rv.flows.economic[0].gave.amount === "250" && rv.flows.economic[0].accounts.gave === null && verifyRevision(rv).ok
+    && JSON.parse(toJSON(m)).flows.economic[0].accounts.gave === "More than one wallet" && JSON.parse(toJSON(m)).flows.economic[0].accounts.received === "Main wallet"
+    && toCSV(m).includes("gave_from=More than one wallet;received_by=Main wallet") && toPrintHTML(m).includes("More than one wallet"), rv.flows.economic[0]);
+  const again = run([...FX.movements, { ...second, from: FX.accounts.A }]);
+  check("#871 a swap split over two transfers from one wallet still names that wallet", again.economic[0].gave.amount === "250.00" && again.economic[0].accounts.gave !== null && again.economic[0].accounts.gave === again.economic[0].accounts.received);
+}
 {
   // Check 24 (#852): links from a transaction to its source receipts, and fees, survive into the revision and a local export.
   const feeMv = { chain: "eip155:1", tx_hash: "0xswap", event_index: 9, kind: "fee", from: FX.accounts.A, to: "0x00000000000000000000000000000000000000f1", asset_id: "ast_eth", amount: "0.002" };
@@ -227,7 +230,7 @@ check("an incomplete source basis is refused", buildRevision({ ...input, sources
 
 /* ================= §7 #813–#815 ================= */
 section("§7 #813–#815: multi-asset, vault, staking, LP and synthetic exposure counted once");
-const lt = br.lookthrough;
+const lt = lookthrough;
 check("look-through NAV equals the fixture's independent derivation (30085)", dec.cmp(lt.nav, FX.wrapped.expected.nav) === 0, lt.nav);
 check("each leaf claim appears once per owning path, never twice", (() => { const keys = lt.rows.map((r) => r.holding + "|" + r.path.join(">") + "|" + r.kind); return new Set(keys).size === keys.length; })());
 check("a vault both accounts hold shares one exit capacity, listed once and marked not additive",
@@ -236,7 +239,7 @@ const av = availability(lt.rows);
 check("pending withdrawal, fee receivable and margin are not cash available now",
   dec.cmp(av.pending, "3000") === 0 && dec.cmp(av.receivable, "45") === 0 && dec.cmp(av.restricted, "20") === 0 && dec.cmp(av.available_now, dec.sub(lt.nav, "3065")) === 0, av);
 check("a claim posted as loan collateral is counted once, in the loan, not again as a holding",
-  br.duplicates.length === 1 && REV.positions.filter((p) => p.asset === "ast_eth" && p.value === "12500").length === 1 && REV.positions.find((p) => p.value === "12500").kind === "collateral");
+  duplicates.length === 1 && REV.positions.filter((p) => p.asset === "ast_eth" && p.value === "12500").length === 1 && REV.positions.find((p) => p.value === "12500").kind === "collateral");
 check("the report's assessed holdings equal look-through NAV + direct holdings, once",
   dec.cmp(dec.sum(REV.positions.filter((p) => p.status === "assessed" && p.kind !== "debt" && p.kind !== "collateral").map((p) => p.value)), dec.add(lt.nav, "1300")) === 0);
 check("staking, LP fees, pending exits and synthetic margin keep their own kinds in the report",
@@ -343,8 +346,9 @@ fs.rmSync(tmp, { recursive: true, force: true });
 section("§5 #779–#782: consent, recipient expiry, correction history, period comparison");
 const NOW = "2026-12-02T10:00:00Z", LATER = "2026-12-03T10:00:00Z";
 const db = new D1(path.join(here, "..", "migrations"));
-db.db.exec(fs.readFileSync(path.join(here, "fixtures/pro-reports/proposed-pro-reports.sql"), "utf8"));
+paidPlan(db, "u_solo");
 await B.createBook(db, { book_id: "bk_acc", org_id: "org_a", owner_user_id: "u_solo", kind: "client", client_alias: "Client A", purpose: "client_review", now: NOW });
+await B.recordConsent(db, { receipt_id: "rc_acc_archive", user_id: "u_solo", book_id: "bk_acc", scope: "archive", now: NOW });
 check("#779 no consent receipt → no active consent to share", !(await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" })));
 const rc = await B.recordConsent(db, { receipt_id: "cr_acc", user_id: "u_solo", book_id: "bk_acc", scope: "client_share", now: NOW });
 check("#779 consent receipt records the exact wording digest and is active", rc.ok && /^sha256:/.test(rc.receipt.text_digest) && await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" }));
@@ -368,7 +372,7 @@ async function issue(rev, key) {
   const { review_id } = await B.openReview(db, { book_id: "bk_acc", revision_digest: rev.digest, manifest_digest: rev.digest, author: "u_solo", now: NOW });
   await B.transition(db, { review_id, to: "submitted", actor: "u_solo", now: NOW });
   const ap = await B.transition(db, { review_id, to: "approved", actor: "u_rev", now: NOW });
-  const job = await createIssueJob(db, { org_id: "org_a", idempotency_key: key, book_id: "bk_acc", review_id, revision_digest: rev.digest, formats: ["json"], archive: true, now: NOW });
+  const job = await createIssueJob(db, { org_id: "u_solo", idempotency_key: key, book_id: "bk_acc", review_id, revision_digest: rev.digest, formats: ["json"], archive: true, now: NOW });
   const deps = { now: NOW, r2, signer, charge: async () => { charges++; },
     recheck: async () => ({ ok: true }), render: async () => new TextEncoder().encode(toJSON(model)) };
   const done = await processIssueJob(db, job.job.id, deps);
@@ -408,6 +412,11 @@ section("§10 #871: personal Pro report acceptance");
 check("AC1 two-wallet fixture with one excluded asset: created, saved, reopened, previewed, exported", saved.ok && reopened && owner.status === "ready" && REV.positions.some((p) => p.reason === "excluded_by_owner") && REV.account_subtotals.length === 2);
 check("AC1 zero AI budget and no external host: no token, connection, archive or second seat is required",
   networkCalls === 0 && can({ account: { id: "u_solo", plan: "pro", plan_status: "active", ai_balance: "0" }, flags: { pro_reports: true } }, "export_pdf").ok && !caps.allowed.includes("archive") && !caps.allowed.includes("client_review"));
+check("AC1 #856 treats all three personal Pro report formats as zero-inference rights",
+  ["pdf", "csv", "json"].every((format) => {
+    const right = planRight("pro", `report_export_${format}`, { flags: { pro_reports: true }, ai_balance_nano: 0 });
+    return right.allowed && right.consumes === "none" && right.inference_tokens === 0;
+  }));
 const all = [OUT.json, OUT.csv, OUT.pdf];
 check("AC2 the report flags account B below threshold in every format",
   J.scenarios.find((s) => s.id === "baseline").markets.find((m) => m.account === "Cold storage").breach && C.some((r) => r.record_type === "scenario" && r.id.startsWith("Cold storage") && /breach=true/.test(r.detail)) && /Cold storage<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>0\.8000<\/td><td class="num">[^<]*<\/td><td>Breach/.test(OUT.pdf));
@@ -417,6 +426,15 @@ check("AC2 399.50 is never published as trade volume: only as labelled venue det
 check("AC2 all formats agree on revision, coverage, units, assumptions and missing observations",
   J.unit === owner.unit && C.every((r) => r.unit === owner.unit) && OUT.pdf.includes(owner.coverage.label) && J.exclusions.length === C.filter((r) => r.record_type === "exclusion").length &&
   J.exclusions.every((x) => OUT.pdf.includes(x.position_id)) && OUT.pdf.includes("Scenarios (assumption"));
+check("AC2 scope counts and consolidation survive all three export formats", J.wallet_scope.counts.included === 2 && J.wallet_scope.counts.excluded === 0
+  && J.wallet_scope.accounts.some((a) => a.alias === "Cold storage") && C.some((r) => r.record_type === "wallet_scope" && r.id === "included" && r.value === "2")
+  && C.some((r) => r.record_type === "consolidated_exposure" && r.kind === "holdings" && r.value === J.consolidated_exposure.holdings.value)
+  && OUT.pdf.includes("2 included · 0 excluded · 0 unread") && OUT.pdf.includes("Consolidated assessed holdings"));
+check("AC2 input and output wallets and scenario assumptions are visible in all formats", J.flows.economic[0].accounts.gave === "Main wallet"
+  && C.some((r) => r.record_type === "flow" && r.detail.includes("gave_from=Main wallet")) && OUT.pdf.includes("200 ast_usdc<br>Main wallet")
+  && J.scenarios.find((s) => s.id === "shock_15_a").accounts.join() === "Main wallet"
+  && C.some((r) => r.record_type === "scenario_assumption" && r.detail.includes("held fixed"))
+  && OUT.pdf.includes("Debt and liquidation thresholds are held fixed"));
 {
   // Check 42 (#870): a portable copy detects modification and truncation offline.
   const vj = verifyExport(OUT.json), vc = verifyExport(OUT.csv);
@@ -436,6 +454,10 @@ check("AC3 an accepted, authorized explanation appears with its evidence and met
 const off = previewModel(REV, layout, { audience: "owner", commentary: commentary(REV), include_commentary: false });
 check("AC3 removing it changes no number and no digest", computedFacts(off) === computedFacts(owner) && off.revision_digest === owner.revision_digest && off.commentary === null && off.commentary_omitted === "turned_off");
 check("AC3 an explanation accepted for another revision is not shown", previewModel(REV3, defaultLayout(REV3.sections), { commentary: commentary(REV) }).commentary_omitted === "different_revision");
+check("AC3 a missing acceptance receipt or a citation outside the frozen revision blocks commentary",
+  previewModel(REV, layout, { commentary: commentary(REV, { accepted_receipt: "" }) }).commentary_omitted === "incomplete"
+  && previewModel(REV, layout, { commentary: commentary(REV, { evidence_ids: ["ev_outside"] }) }).commentary_omitted === "evidence_unavailable"
+  && !previewModel(REV, layout, { audience: "recipient", commentary: commentary(REV) }).commentary);
 check("AC3 opening and printing call no charge hook (preview and export have no billing path)", (() => { let charged = 0; const m = previewModel(REV, layout, { commentary: commentary(REV), charge: () => charged++ }); toPrintHTML(m); toJSON(m); return charged === 0; })());
 check("AC4 new membership → visibly distinct revision (printed digest and membership version differ)",
   (() => { const p3 = toPrintHTML(previewModel(REV3, defaultLayout(REV3.sections), {})); return p3.includes(REV3.digest) && !p3.includes(REV.digest) && p3.includes(`Membership version</th><td>${book.version + 1}`); })());
@@ -452,7 +474,8 @@ check("AC4 printed recipient output leaks no private note, AI spend, grant detai
   !Object.values(FX.accounts).some((a) => printed.toLowerCase().includes(a.toLowerCase())) && !printed.includes(FX.tenant_id) && !printed.includes(FX.other_tenant_id));
 check("AC4 owner output also carries no wallet address or tenant id (opaque refs and aliases only)",
   all.every((t) => !Object.values(FX.accounts).some((a) => t.toLowerCase().includes(a.toLowerCase())) && !t.includes(FX.tenant_id)));
-console.log("NOT RUN  AC5 phone/desktop frames, role and entitlement screenshots and #833 evidence: owner and design items (see docs/handoffs/2026-12-16/pro-acceptance.md)");
+check("AC4 personal print never includes an owner-only note", !OUT.pdf.includes(FX.notes[0].text));
+console.log("AC5 Chromium and PDF evidence is exercised separately by scripts/validation/multi-wallet-reports-browser.mjs.");
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\npro-acceptance: ${results.length - failed}/${results.length} passed`);

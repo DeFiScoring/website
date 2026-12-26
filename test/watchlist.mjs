@@ -137,6 +137,10 @@ function makeCall(env, jar) {
     over.status === 402 && over.json.error === "watchlist_limit_reached" &&
     over.json.limit === 5 && over.json.upgrade_url === "/pricing/", over.json);
 
+  const again = await callA("POST", "/api/watched-wallets", { wallet: "0x" + "60".padStart(40, "0") });
+  check("a wallet already watched is named as such, also at the cap",
+    again.status === 409 && again.json.error === "already_watching", again.json);
+
   // ---- quota endpoint reflects live cardinality
   const quota = await callA("GET", "/api/quota");
   const wl = quota.json?.limits?.["watchlist.size"] ?? quota.json?.quota?.["watchlist.size"];
@@ -161,6 +165,7 @@ function makeCall(env, jar) {
       if (action === "tokentx") return J({ status: "0", message: "No token transfers found", result: [] });
       if (action === "txlist") return J({ status: "1", message: "OK", result: [{ timeStamp: String(Math.floor(Date.now() / 1000) - 86400 * 400) }] });
       if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
+      if (action === "getLogs") return J({ status: "0", message: "No records found", result: [] });   // Morpho discovery answers: no borrow
       return J({ status: "0", message: "NOTOK", result: "unsupported" });
     }
     if (new Set(["api.llama.fi", "coins.llama.fi"]).has(new URL(u).hostname)) {
@@ -194,6 +199,31 @@ function makeCall(env, jar) {
   const legacy = await callA("GET", "/api/watchlist/" + TARGET);
   check("legacy /api/watchlist/{wallet} still answers",
     legacy.status === 200 && legacy.json.success !== false, legacy.json);
+
+  // ---- requests sent together cannot pass the cap (#1024)
+  {
+    const list = await callA("GET", "/api/watched-wallets");
+    for (const e of list.json.entries.slice(-2)) await callA("DELETE", "/api/watched-wallets/" + e.id);
+    const together = await Promise.all([1, 2, 3, 4, 5, 6].map((i) =>
+      callA("POST", "/api/watched-wallets", { wallet: "0x00000000000000000000000000000000000000d" + i })));
+    const after = await callA("GET", "/api/watched-wallets");
+    check("six adds sent together with two slots free: two succeed, four are refused, five are held",
+      together.filter((r) => r.status === 200).length === 2 &&
+      together.filter((r) => r.status === 402 && r.json.current === 5).length === 4 && after.json.count === 5,
+      { statuses: together.map((r) => r.status), count: after.json.count });
+  }
+
+  // ---- two scores written in one millisecond list the wallet once, with the later one
+  {
+    const [first] = (await callA("GET", "/api/watched-wallets")).json.entries;
+    const at = Date.now() + 1000;
+    for (const score of [500, 640]) await env.HEALTH_DB.prepare(
+      "INSERT INTO health_scores (wallet, score, source_json, computed_at) SELECT wallet, ?, source_json, ? FROM health_scores WHERE wallet = ? ORDER BY id DESC LIMIT 1"
+    ).bind(score, at, first.wallet).run();
+    const rows = (await callA("GET", "/api/watched-wallets")).json.entries.filter((e) => e.wallet === first.wallet);
+    check("two scores with one timestamp: the wallet is listed once, with the score written last",
+      rows.length === 1 && rows[0].score === 640, rows);
+  }
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);

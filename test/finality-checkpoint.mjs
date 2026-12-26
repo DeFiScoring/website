@@ -16,6 +16,7 @@ import { createSimulator205Adapter } from "./sim/adapter-205.mjs";
 import { validatePolicy, publishable, coverage, targetPointer, FinalityError } from "../worker/lib/chain/finality.js";
 import { createCheckpointer, createMemoryStore, logDataset, headerDataset, lineage, canonicalRows, rebuildFrom } from "../worker/lib/chain/checkpoint.js";
 
+import { HASHED, tinyAdapter, tinyPolicy } from "./lib/tiny-chain.mjs";
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -396,6 +397,82 @@ check("worker library imports nothing from test/sim", !(await import("node:fs"))
   const sa = await runUntil(a, (s) => s.status !== "advancing"), sb = await runUntil(b, (s) => s.status !== "advancing");
   check("per-chain: on one head, each chain's checkpoint follows its own depth (6 vs 2)",
     sa.checkpoint.number === w.chain.head.number - 6 && sb.checkpoint.number === w.chain.head.number - 2, { a: sa.checkpoint, b: sb.checkpoint, head: w.chain.head.number });
+}
+
+// ---- hand-written chain: return to a branch, replay, missing policy, start anchor ----
+{
+  const mk = (ref, o = {}) => createCheckpointer({ chainId: "fx", policy: tinyPolicy, sources: [{ id: "s", adapter: tinyAdapter(ref) }], readClass: "interactive", ...o });
+  const ref = { c: HASHED(8) }, cp = mk(ref);
+  const go = async () => { for (let i = 0; i < 4; i++) await cp.round(); };
+  await go(); ref.c = HASHED(9, "b", 6); await go();
+  const onB = cp.store.observations.get("6:0")?.blockHash;
+  ref.c = HASHED(10); await go();
+  const rows = [6, 7, 8, 9].map((n) => cp.store.observations.get(n + ":0")?.blockHash);
+  check("reorg A→B→A: blocks the chain returns to get their observations back", onB === "b6" && rows.join() === "a6,a7,a8,a9", { onB, rows });
+  await go();
+  check("reorg A→B→A: each block still has exactly one live row", cp.store.observations.size === 9, cp.store.observations.size);
+
+  const before = { cp: { ...cp.store.checkpoint }, blocks: JSON.stringify([...cp.store.blocks]) };
+  await cp.reapply(1);
+  check("reapply from an old block leaves the checkpoint and the block lineage unchanged",
+    cp.store.checkpoint.number === before.cp.number && cp.store.checkpoint.hash === before.cp.hash && JSON.stringify([...cp.store.blocks]) === before.blocks && cp.store.observations.size === 9, cp.store.checkpoint);
+  cp.store.observations.delete("3:0");
+  await cp.reapply(1);
+  check("reapply restores a missing row", cp.store.observations.get("3:0")?.blockHash === "a3");
+
+  const r2 = { c: HASHED(8) }, np = mk(r2, { policy: null });
+  await np.round(); r2.c = HASHED(9, "b", 6);
+  const st = await np.round().catch((e) => ({ threw: String(e) }));
+  check("a reorg with no finality policy halts instead of throwing", st.status === "halted" && st.halt_reason === "reorg_too_deep", st);
+
+  const anchored = (q) => createCheckpointer({ chainId: "fx", policy: tinyPolicy, start: { number: 5, hash: "a5" },
+    sources: [{ id: "p", adapter: tinyAdapter({ c: HASHED(8, "b", 4), f: 7 }, "p") }, { id: "q", adapter: tinyAdapter({ c: q, f: 7 }, "q") }] });
+  const good = await anchored(HASHED(8)).round(), none = await anchored(HASHED(8, "b", 4)).round();
+  check("start anchor: a divergent first source is replaced by the source that agrees with the anchor", good.serving === "q" && good.status !== "halted", good);
+  check("start anchor: when no source agrees with the anchor, it halts", none.status === "halted", none);
+}
+
+// ---- interactive follower: a reorg that lands while a source is down ----
+{
+  const net = { networkId: "eip155:9", genesisHash: "h0.0" };
+  const mkChain = () => { const c = [{ number: 0, hash: "h0.0", parentHash: "0x0", timestamp: 0 }]; c.fin = 0; c.grow = (to, v) => { while (c.length <= to) c.push({ number: c.length, hash: `h${c.length}.${v}`, parentHash: c.at(-1).hash, timestamp: c.length }); }; return c; };
+  const source = (id, chain) => {
+    const s = { id, chain, up: true };
+    const no = { ok: false, error: { code: "unavailable" } }, ok = (value) => ({ ok: true, value, attemptId: "a", endpointId: id });
+    s.adapter = { id, identifyNetwork: async () => (s.up ? ok(net) : no), getHead: async ({ tag }) => (s.up ? ok(s.chain[tag === "finalized" ? s.chain.fin : s.chain.length - 1]) : no), getBlock: async ({ block }) => (s.up && s.chain[block] ? ok(s.chain[block]) : no) };
+    return s;
+  };
+  const follow = (sources, max_reorg_depth = 4) => createCheckpointer({ chainId: "fx-i", policy: validatePolicy({ chain_id: "fx-i", ...APPROVED, max_reorg_depth }), sources: sources.map(({ id, adapter }) => ({ id, adapter })), expected: net, readClass: "interactive" });
+  const settle = async (c, n = 4) => { let r; for (let i = 0; i < n; i++) r = await c.round(); return r; };
+
+  // Blocks 9 and 10 are replaced, and the new ones are final before the next round.
+  const chain = mkChain(); chain.grow(10, 0); chain.fin = 6;
+  const one = follow([source("A", chain)]); await settle(one);
+  chain.length = 9; chain.grow(14, 1); chain.fin = 12;
+  const r1 = await settle(one);
+  check("interactive: a shallow reorg whose new blocks are already final rewinds, it does not halt", r1.status !== "halted" && r1.checkpoint.hash === "h14.1" && events(one.store, "reorg")[0]?.depth === 2, r1);
+
+  // The same reorg while the serving source is down: the backup is honest.
+  const c2 = mkChain(); c2.grow(10, 0); c2.fin = 6;
+  const A = source("A", c2), B = source("B", c2), two = follow([A, B]); await settle(two);
+  A.up = false; c2.length = 9; c2.grow(12, 1);
+  const r2 = await settle(two);
+  check("interactive: a reorg during an outage does not refuse the honest backup", r2.serving === "B" && r2.checkpoint.hash === "h12.1" && !Object.keys(r2.refused).length && events(two.store, "reorg").length === 1, r2);
+
+  // A backup that rewrites a block already final is still refused, and nothing is rewound.
+  const c3 = mkChain(); c3.grow(10, 0); c3.fin = 6;
+  const forged = mkChain(); forged.grow(4, 0); forged.grow(12, 9); forged.fin = 10;
+  const P = source("P", c3), three = follow([P, source("X", forged)], 50); await settle(three);
+  P.up = false;
+  const r3 = await settle(three);
+  check("interactive: a backup that disagrees below the final block is refused and nothing is rewound", r3.status === "halted" && r3.refused.X === "checkpoint_hash_mismatch" && r3.checkpoint.hash === "h10.0" && !events(three.store, "reorg").length, r3);
+
+  // Two backups, one on the follower's branch: that one serves.
+  const c4 = mkChain(); c4.grow(10, 0); c4.fin = 6;
+  const other = mkChain(); other.grow(8, 0); other.grow(12, 5); other.fin = 6;
+  const S = source("S", c4), four = follow([S, source("O", other), source("T", c4)]); await settle(four);
+  S.up = false;
+  check("interactive: a backup that agrees with the checkpoint is preferred to one that does not", (await settle(four)).serving === "T" && !events(four.store, "reorg").length, four.status());
 }
 
 const failed = results.filter((x) => !x.ok);

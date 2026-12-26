@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { sourceFiles } from "./lib/source-files.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fromRanking, scorePanel, concordance, compareToBaselines, outperformanceClaimAllowed, COMPARISON_VERSION } from "../scripts/validation/baseline-comparison.mjs";
+import { fromRanking, scorePanel, concordance, compareToBaselines, outperformanceClaimAllowed, outperformanceClaim, COMPARISON_VERSION } from "../scripts/validation/baseline-comparison.mjs";
 import { createView } from "../scripts/validation/as-of-view.mjs";
 import { buildCohort, spec, day, BAD, NO_SUPPLY, SUBJECTS, reserveModel, standInBaselines } from "./fixtures/baseline-cohorts.mjs";
 
@@ -88,14 +88,31 @@ check("multiple outcomes on the same subject count separately using event identi
   return c.counts.events === 2 && c.counts.paired[thinBaseline.id].events === 2 && c.status === "complete";
 })());
 
+{
+  // A fitted model is scored with the parameters of its own fold, as the walk-forward run scores it.
+  const seen = new Set();
+  const fitted = { ...reserveModel, id: "fitted", fit: (view) => ({ cut: view.decision_time }), score(view, x, params) { seen.add(params?.cut); return reserveModel.score(view, x); } };
+  scorePanel(size, s, fitted);
+  check("a fitted model is compared with its fold's fitted parameters, not without them", seen.size === s.folds.length && s.folds.every((f) => seen.has(f.train.end)), [...seen]);
+  const thin = cmp("composite", { min_events: null });
+  check("an insufficient result still states the method, settings, minimums and baselines", /bootstrap over subjects/.test(thin.uncertainty.method) && thin.uncertainty.level === 0.95 && thin.minimums.min_events === null && thin.horizon_seconds === s.horizon_seconds && thin.data_range.end === s.data_range.end &&
+    thin.baselines.map((b) => b.kind).join() === "liquidity,volatility,market_cap", thin);
+}
+
 // ── claims gate ────────────────────────────────────────────────────────────
 check("outperformance may be claimed only where the comparison shows it",
   outperformanceClaimAllowed(cComp, cap.id) === true && outperformanceClaimAllowed(cSize, cap.id) === false && outperformanceClaimAllowed(cmp("composite", { min_events: null }), cap.id) === false);
 
-const pages = sourceFiles(root, [".md", ".html"], ["docs", "test", "scripts", "worker", "migrations", "validation"])
+// Copy also lives in scripts, data files and Worker-rendered text, so those are read too.
+const pages = sourceFiles(root, [".md", ".html", ".js", ".json", ".yml"], ["docs", "test", "scripts", "migrations", "validation", "tools"])
   .map((f) => path.join(root, f));
-const claimRe = /\b(outperform\w*|beats?|better than)\b[^.]{0,80}\b(baseline|market[- ]cap|volatility|liquidity)\b/i;
-const offenders = pages.filter((p) => claimRe.test(fs.readFileSync(p, "utf8")));
+const offenders = pages.map((p) => [p, outperformanceClaim(fs.readFileSync(p, "utf8"))]).filter(([, c]) => c);
+for (const copy of ["Our model outperforms a market-cap baseline.", "It is more accurate than market capitalisation alone.", "Superior to simple volatility.", "Ratings that improve on every baseline.",
+  "Beating the liquidity benchmark.", "A simple <b>baseline</b> was outperformed in every class.", "The model **beats** the\nmarket cap ranking.",
+  "Our rating ranks risk better than size alone.", "It has a higher hit rate than market cap.", "Fewer misses than a volatility ranking."])
+  check(`the copy scan catches: ${copy.replace(/\n/g, " ")}`, outperformanceClaim(copy) !== null);
+for (const copy of ["Assets are ranked by market cap.", "The baseline is shown beside the model.", "Coverage is better than last month. Liquidity is listed below.", "More than ten assets are listed; market cap is shown for each."])
+  check(`the copy scan ignores: ${copy}`, outperformanceClaim(copy) === null, outperformanceClaim(copy));
 check(`no public page claims the model outperforms a baseline (${pages.length} pages scanned; no comparison report on real data exists)`, pages.length > 10 && offenders.length === 0, offenders);
 
 const fails = results.filter((r) => !r.ok).length;

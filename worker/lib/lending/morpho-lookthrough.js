@@ -47,6 +47,8 @@ export function marketId(params) {
 export function openMarket(config) {
   const id = marketId(config.params);
   if (id !== config.id) return { withheld: true, reason: "unknown_market_configuration", claimed: config.id, computed: id };
+  // A protocol fee mints shares to the fee recipient on every accrual; it is not modelled.
+  if (config.fee_wad != null && BigInt(config.fee_wad) !== 0n) return { withheld: true, reason: "unsupported_market_fee", market: id };
   return {
     id, params: { ...config.params, lltv: BigInt(config.params.lltv) },
     supplyAssets: 0n, supplyShares: 0n, borrowAssets: 0n, borrowShares: 0n, lastUpdate: config.created_at,
@@ -56,6 +58,8 @@ export function openMarket(config) {
 const posOf = (m, who) => (m.positions[who] ??= { supplyShares: 0n, borrowShares: 0n, collateral: 0n });
 
 export function accrue(m, t) {
+  // Going back would charge the same interval twice on the next accrual.
+  if (!Number.isSafeInteger(t) || t < m.lastUpdate) throw new RangeError("accrual_out_of_order");
   const elapsed = BigInt(t - m.lastUpdate);
   if (elapsed > 0n && m.borrowAssets > 0n) {
     const interest = mulDivDown(m.borrowAssets, wTaylorCompounded(m.rate_per_second_wad, elapsed), WAD);
@@ -64,8 +68,17 @@ export function accrue(m, t) {
   m.lastUpdate = t;
 }
 
-/** Apply one action; returns the shares or assets moved. */
+/** Apply one action; returns the shares or assets moved. A refused action changes nothing, as a reverted call would. */
 export function act(m, a) {
+  if (BigInt(a.assets ?? 0) < 0n) throw new RangeError("negative_amount");
+  const { positions, ...totals } = m, held = positions[a.who] && { ...positions[a.who] };
+  try { return apply(m, a); } catch (e) {
+    Object.assign(m, totals);
+    if (held) positions[a.who] = held; else delete positions[a.who];
+    throw e;
+  }
+}
+function apply(m, a) {
   accrue(m, a.t);
   const p = posOf(m, a.who);
   const amt = BigInt(a.assets ?? 0);
@@ -111,6 +124,12 @@ export function positionState(m, who, quote) {
     return out;
   }
   const price = BigInt(quote.price);
+  // Zero or below is a failed feed, not worthless collateral.
+  if (price <= 0n) {
+    out.collateral_value = { withheld: true, reason: "invalid_quote" };
+    out.health = { withheld: true, reason: "invalid_quote" };
+    return out;
+  }
   const value = mulDivDown(p.collateral, price, ORACLE_PRICE_SCALE);
   const maxBorrow = mulDivDown(value, m.params.lltv, WAD);
   const debt = BigInt(out.debt_assets);
@@ -126,6 +145,14 @@ export function positionState(m, who, quote) {
  * counted once, and the caps beside the actual allocations.
  */
 export function lookThrough({ markets, vault, holder }) {
+  const unknown = Object.entries(markets).find(([, m]) => m.withheld);
+  if (unknown) return { withheld: true, reason: unknown[1].reason, market: unknown[0] };
+  // One market under two names would be counted twice.
+  const misnamed = Object.entries(markets).find(([k, m]) => m.id !== k);
+  if (misnamed) return { withheld: true, reason: "market_id_mismatch", market: misnamed[0] };
+  const hs = BigInt(vault.holders[holder] ?? 0), ts = BigInt(vault.total_shares);
+  const issued = Object.values(vault.holders).reduce((a, v) => a + BigInt(v), 0n);
+  if (hs < 0n || hs > ts || issued > ts) return { withheld: true, reason: "vault_shares_inconsistent", holder_shares: hs.toString(), total_shares: ts.toString() };
   const times = new Set(Object.values(markets).map((m) => m.lastUpdate));
   if (times.size > 1) return { withheld: true, reason: "markets_not_accrued_to_one_time", times: [...times].sort() };
   const exposures = {};
@@ -142,10 +169,11 @@ export function lookThrough({ markets, vault, holder }) {
   for (const [mid, shares] of Object.entries(vault.allocations)) {
     const m = markets[mid];
     if (!m) return { withheld: true, reason: "unknown_market_configuration", market: mid };
+    // A vault cannot hold more of a market than the market has issued.
+    if (BigInt(shares) < 0n || BigInt(shares) > m.supplyShares) return { withheld: true, reason: "allocation_exceeds_market_supply", market: mid };
     const v = toAssetsDown(BigInt(shares), m.supplyAssets, m.supplyShares);
     alloc[mid] = v; vaultAssets += v;
   }
-  const hs = BigInt(vault.holders[holder] ?? 0), ts = BigInt(vault.total_shares);
   let viaVault = 0n;
   for (const [mid, v] of Object.entries(alloc)) { const part = ts === 0n ? 0n : mulDivDown(v, hs, ts); add(mid, "via_vault", part); viaVault += part; }
   const holderVaultValue = ts === 0n ? 0n : mulDivDown(vaultAssets, hs, ts);
@@ -160,8 +188,13 @@ export function lookThrough({ markets, vault, holder }) {
   };
 }
 
-/** Production use needs this market's own admission record. */
+/**
+ * Production use needs this market's own admission record, and only one: the
+ * records carry no order, so two of them do not say which one stands.
+ */
 export function productionUse(mid, admissions = []) {
-  const rec = admissions.find((a) => a.market === mid && a.verdict === "admitted");
+  const own = admissions.filter((a) => a?.market === mid);
+  if (own.length > 1) return { allowed: false, reason: "ambiguous_admission_records", market: mid, records: own.map((a) => a.id ?? null) };
+  const rec = own.find((a) => a.verdict === "admitted");
   return rec ? { allowed: true, record: rec.id } : { allowed: false, reason: "no_admission_record_for_market", market: mid };
 }

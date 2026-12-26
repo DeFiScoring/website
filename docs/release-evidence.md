@@ -91,6 +91,7 @@ Follow-up to #133 (#291 attestation, #297 ledger). Owner of this slice: Session 
     - `release-displaced` (`attention`): each observation on hand with a usable time (this attestation, and the earlier runs' attestations read above) is set against the ledger entry published last before it. When that entry ended verified, the observation is at most 30 minutes after its upload finished, and it found an unidentified release (`unknown-release`) or another commit on either marker, the release was displaced. The finding names the verified run, version and upload time, and the first such observation with its time, offset in minutes and settle-check label. `displacements` in `evidence.json` lists every one. An observation that got no answer displaces nothing, and a release that never verified is `served-run-unverified` instead.
     - Limit: the hourly report reads only the previous scheduled run's attestation when this one got an answer, and the schedule rarely lands within 30 minutes of a release. The finding is reliable when the report is given the settle checks (below), as its own attestation or as history.
     - `--second-publisher` (needs `--repo` and `checks: read`): reads `GET /repos/{repo}/commits/{sha}/check-runs` for the commits the attestation read and `main`'s head. A check run named `Workers Builds: <project>` (or from the app `cloudflare-workers-and-pages`) whose output does not name a `Preview URL`/`Preview Alias` and that succeeded or is still running is a production build: `second-publisher-build` (`attention`), with its version id (from `Version ID:` in the summary), its completion time and `displaced: true|false` (whether it finished after the Actions upload of that commit, as the ledger has it; `null` when either time is unknown). A failed, cancelled or skipped build published nothing. A read that failed (refused, rate-limited, no answer, not a list), a commit with more check runs than the one page of 100 read (`incomplete`), or a served commit that is not a full 40-character SHA (`not-a-full-sha`) is `second-publisher-unread` (`unknown`), never a clean result. Without `--second-publisher` the summary row says `not read` and nothing is reported.
+  - **Branch policy (#549).** `--branch-policy` (needs `--repo`) reads `GET /repos/{repo}/branches/main` and `GET /repos/{repo}/rules/branches/main` and compares them with `docs/branch-policy.json`, using `compare` from `scripts/branch-policy.mjs`. A difference is `branch-policy-differs` (`attention`) and names what differs, for example `main-unprotected`. A read that failed is `branch-policy-unread` (`unknown`), never a match. The summary has a "Branch policy" row and `evidence.json` has `branch_policy`. It is not one of the `--fail-on` codes. These reads do not show who may bypass the rules: only an administrator can read that list.
   - **Legacy GitHub Pages:** `pages-build-deployment` activity over 30 days, and the retirement evidence below.
   - **Verdict:**
     - `verified` requires all of: valid limits; a fresh `match`; both stamps found again unchanged on the report's own read; a `github-actions` publisher; **the serving run itself verified**, meaning the run that published what production serves ended `published-verified` or `verify-rerun-passed`, on a smoke record about its own upload and against the attested host, and the latest check of that upload did not fail and is not dated in the future; every record read and matching its run; no unrecorded run for the served commit after the serving upload; no unverified version of the served commit on record beside the serving one; the rollback target `confirmed`; the schedule observed, its run list read, no gap above `info` and no overdue run; fewer than three unreachable attestations in a row; the previous scheduled run's evidence found; no displaced release; with `--second-publisher`, every commit's check runs read and no second publisher's production build; and Pages quiet with no findings. `info` findings (`served-version-identity-unverified`, a small `schedule-gap`, a `served-version-unverified` whose versions are all verified, `records-expired`) do not block it.
@@ -146,7 +147,7 @@ The reading side is implemented:
   - **`worker-version-changed`** (`attention`): `/health` named one version to the attestation and another to the report's own read.
   - **No version id**: everything in "Serving version" above applies unchanged, with the reason "not deployed yet".
 
-**Still to do, for S03 and the owner:** the binding in `wrangler.jsonc` (`"version_metadata": { "binding": "CF_VERSION_METADATA" }`) and the field on `/health` in `worker/index.js` (`version: env.CF_VERSION_METADATA?.id ?? null`). Both are shared files. The change takes effect with the next deploy. Until then every report reads as "no version id".
+**In the code since 2026-12-23:** the binding in `wrangler.jsonc` (`version_metadata`, `CF_VERSION_METADATA`) and the `version` field on `/health`. They take effect with the next deploy that carries them. Until then, and after a rollback to an older version, every report reads as "no version id".
 
 Also left as it is: a mismatched record of the serving run leaves the ledger without that commit, as any unread record of the serving run does. The ledger step is given the fetch report (`--fetch-report`), so it does not call that commit "never published by the deploy workflow": the publisher is `unknown` and names the runs whose record could not be read, the report adds `publisher-unknown` (`unknown`) in place of `publisher-unidentified`, and the ledger step prints no error line for it. This happens while a re-run of the serving run is in progress, and until its record job has written a record. A deploy-run list that could not be read at all, and a run for the served commit that left no record (`absent`, `expired`), still read as `publisher-unidentified`.
 
@@ -193,12 +194,19 @@ credential: store it only as that secret, never in issue comments or logs.
 The helper sends one bounded GET, refuses redirects and prints no URL or
 remote error text. With no secret, it prints a setup-pending warning.
 
+**Who starts the hourly run (owner decision, 2026-12-24).** GitHub starts only a
+few of the hourly runs, so an outside scheduler starts one every hour with the
+input `hourly: true`. Such a run has the title "Hourly attestation (outside
+scheduler)". The report counts it as an hourly run and the run pings. GitHub's
+own schedule stays on as a second source. Setup:
+`docs/ops/runbook-hourly-attestation.md`.
+
 Configure the monitor to alert after three hours without an hourly ping, with
 a notification recipient outside GitHub. The scheduled job pings after it writes and uploads
 both `attestation.json` and `evidence.json`. A definite production mismatch
 still pings: this monitor tracks completed observations, while the attestation
 and evidence steps report mismatches, repeated outages and gaps separately.
-Manual dispatches and PR fixtures do not ping or conceal a missed schedule.
+Manual dispatches without `hourly`, and PR fixtures, do not ping or conceal a missed schedule.
 Failed uploads or missing evidence suppress the ping. The CI baseline remains
 best effort; it does not substitute for either required evidence file.
 
@@ -307,7 +315,7 @@ All six are reported in `evidence.json` and the job summary. The last two rows n
 2. **No build while main moves.** `legacy_pages.retirement_evidence` is `met`: no `pages-build-deployment` run for 14 days, with at least one push to `main` in that window. Quiet without pushes is `quiet-without-pushes`, which is not evidence.
 3. **No GitHub Pages answer.** No hourly evidence for 7 days (168 runs) has `static_identity.served_by: github-pages`.
 4. **DNS (owner):** apex and `www` have no CNAME to `*.github.io`. The repository already has no `CNAME` file (docs/DEPLOYMENT.md).
-5. **Repository:** removing `github.toml` (Pages/Netlify-style config) is an owner decision. It is inert for Cloudflare.
+5. **Repository:** `github.toml` (Pages/Netlify-style config) was removed with Jekyll (#79, owner decision: Jekyll is not kept).
 
 ## Schema contract (Session 04, #468)
 

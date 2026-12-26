@@ -102,6 +102,12 @@ const POOL = { x: "100", y: "9000", fee: "0" };
   const rep = report(r.journal, { requested: [{ id: "evt_liq_1", repay: "400" }] });
   check("report after execution: executed 400, unsettled 0, live debt 400", is(rep.executed_repay.value, "400") && is(rep.unsettled_repay.value, "0") && is(rep.live_debt.value, "400"));
   check("recognized deficit 0 (collateral 460 covers debt 400); verified coverage 23/20", is(rep.recognized_deficit.value, "0") && is(rep.verified_coverage.value, "23/20"));
+  // Collateral worth 500 against debt 1,000, plus a bonus: a repayment of 500 would seize more than there is.
+  const thin = openJournal({ collateral: "5", debt: "1000", price: "100" }, RULE), most = report(thin).eligible_repay.value;
+  check("report: eligible repayment is what eligibility accepts, to the last unit, when collateral is short",
+    most.cmp(Q.of("1000").mul(RULE.close_factor)) < 0 && eligibility(thin.position, RULE, most).eligible === true && eligibility(thin.position, RULE, most.add("1/1000000000")).reason === "insufficient_collateral", String(most));
+  const asked = report(openJournal(POS, RULE), { requested: [{ id: "a", repay: "400" }, { id: "a", repay: "400" }, { id: "over", repay: "401" }] });
+  check("report: a request sent twice counts once, and one above the close factor is not eligible", is(asked.unsettled_repay.value, "400"), String(asked.unsettled_repay.value));
   const noVer = report({ ...r.journal, rule: { ...RULE, version: undefined } });
   check("missing rule version withholds eligible, unsettled and HF — not executed or live debt",
     noVer.eligible_repay.withheld === "rule_version_missing" && noVer.unsettled_repay.withheld === "rule_version_missing" && noVer.health_factor.withheld === "rule_version_missing" &&
@@ -127,6 +133,82 @@ const POOL = { x: "100", y: "9000", fee: "0" };
   check("4/45 in raw units rounds down by less than one unit, and the remainder is visible", t.d !== 1n && Q.of(String(tFloor)).cmp(t) < 0 && t.sub(String(tFloor)).cmp(1) < 0);
 }
 
+// Terms and inputs that cannot be right (#762): refused by name, never used.
+{
+  const refused = (fn, name) => { try { fn(); return false; } catch (e) { return e.message.includes(name); } };
+  check("a rule whose terms no market can have is refused, and names the term", [["close_factor", "2"], ["close_factor", "0"], ["liquidation_threshold", "1.1"], ["bonus", "-0.1"], ["treasury_share_of_bonus", "3"], ["treasury_share_of_bonus", "-1"]].every(([k, v]) => refused(() => openJournal(POS, { ...RULE, [k]: v }), k)));
+  check("so is a negative position; the ends of each range are allowed", ["collateral", "debt", "price"].every((k) => refused(() => openJournal({ ...POS, [k]: "-1" }, RULE), k)) && !!openJournal(POS, { ...RULE, close_factor: "1", liquidation_threshold: "1", bonus: "0", treasury_share_of_bonus: "1" }));
+  const j = applyLiquidation(openJournal(POS, RULE), { id: "e1", repay: "100" }).journal;
+  const same = applyLiquidation(j, { id: "e1", repay: "100.0" }), other = applyLiquidation(j, { id: "e1", repay: "200" });
+  check("an applied id with another amount is a conflict, not a harmless repeat; neither changes the journal", same.outcome === "duplicate" && other.outcome === "conflicting_event" && same.journal === j && other.journal === j, [same.outcome, other.outcome]);
+  check("an event without an id is refused, so two of them cannot pass as one", [undefined, "", 7].every((id) => refused(() => applyLiquidation(j, { id, repay: "10" }), "own id")));
+  const ask = (...rows) => report(openJournal(POS, RULE), { requested: rows.map(([id, repay]) => ({ id, repay })) }).unsettled_repay;
+  const both = [ask(["a", "100"], ["a", "300"], ["b", "50"]), ask(["a", "300"], ["a", "100"], ["b", "50"])];
+  check("one id asked for with two amounts is listed and in no total, in either order", both.every((x) => is(x.value, "50") && x.conflicting_ids.join() === "a") && !("conflicting_ids" in ask(["a", "100"], ["a", "100"])), both.map((x) => String(x.value)));
+  check("a gas cost below zero cannot make a sale pay", refused(() => evaluateSale({ pool: POOL, amount: "1", repay: "95", gas: "-20" }), "gas"));
+  const zero = applyLiquidation(openJournal({ ...POS, price: "0" }, RULE), { id: "z", repay: "10" });
+  check("at a price of zero nothing can be seized, and the whole debt is the deficit", zero.outcome === "ineligible" && zero.reason === "price_zero" && is(report(zero.journal).recognized_deficit.value, "800"), zero.reason);
+}
+// Random histories against the plain fractions above.
+{
+  let seed = 762, bad = null; const seen = {};
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const less = (a, b) => a[0] * b[1] < b[0] * a[1], one = F(1), str = (x) => R.s(x);
+  for (let run = 0; run < 800 && !bad; run++) {
+    const t = { close: F(1 + rnd(10), 10), lt: F(50 + rnd(51), 100), bonus: F(rnd(30), 100), share: F(rnd(11), 10) };
+    let C = F(1 + rnd(50)), Dt = F(1 + rnd(3000)); const P = F(1 + rnd(100)), start = C; let taken = F(0);
+    let j = openJournal({ collateral: str(C), debt: str(Dt), price: str(P) }, { version: "v", close_factor: str(t.close), liquidation_threshold: str(t.lt), bonus: str(t.bonus), treasury_share_of_bonus: str(t.share) });
+    const done = new Map();
+    for (let k = 0; k < 8 && !bad; k++) {
+      const id = "e" + rnd(6), again = done.has(id) && rnd(2), rep = again ? done.get(id) : F(1 + rnd(900), 1 + rnd(3)), seized = R.div(R.mul(rep, R.add(one, t.bonus)), P);
+      let want;
+      if (done.has(id)) want = str(done.get(id)) === str(rep) ? "duplicate" : "conflicting_event";
+      else {
+        const healthy = Dt[0] === 0n || !less(R.mul(R.mul(C, P), t.lt), Dt);
+        want = healthy || less(R.mul(Dt, t.close), rep) || less(C, seized) ? "ineligible" : "executed";
+      }
+      const got = applyLiquidation(j, { id, repay: str(rep) }); seen[want] = (seen[want] ?? 0) + 1; j = got.journal;
+      if (want === "executed") { C = R.sub(C, seized); Dt = R.sub(Dt, rep); taken = R.add(taken, seized); done.set(id, rep); }
+      const owed = R.sub(Dt, R.mul(C, P)), rp = report(j);
+      if (got.outcome !== want || !is(j.position.collateral, str(C)) || !is(j.position.debt, str(Dt)) || Dt[0] < 0n || str(R.add(C, taken)) !== str(start) || !is(rp.recognized_deficit.value, owed[0] > 0n ? str(owed) : "0")) bad = { run, k, want, got: got.outcome, debt: str(Dt) };
+    }
+  }
+  check(`800 random histories give the reference's outcome, balances and deficit (${Object.entries(seen).map(([k, n]) => `${n} ${k}`).join(", ")})`, !bad && ["executed", "ineligible", "duplicate", "conflicting_event"].every((k) => seen[k] > 50), bad ?? seen);
+}
+
+{
+  // Overlapping requests on one debt.
+  const bad = (fn, name) => { try { fn(); return false; } catch (e) { return e instanceof RangeError && e.message.includes(name); } };
+  const rule = { version: "v", close_factor: "0.5", liquidation_threshold: "0.8", bonus: "0.05", treasury_share_of_bonus: "0" };
+  const ask = (C, ...xs) => report(openJournal({ collateral: C, debt: "100", price: "1" }, rule), { requested: xs.map((repay, i) => ({ id: "r" + i, repay })) }).unsettled_repay;
+  const three = ask("110", "50", "50", "50"), fits = ask("110", "20", "30"), over = ask("110", "20", "31"), thin = ask("63", "50", "20");
+  check("three requests of 50 on a debt of 100 are never 150: the figure is withheld, with bounds", three.value === null && three.withheld === "competing_requests" && is(three.requested, "150") && is(three.at_least, "50") && is(three.at_most, "100"), three);
+  check("requests that fit in one repayment still add up; one unit more and they compete", is(fits.value, "50") && !("at_most" in fits) && over.value === null && is(over.at_least, "31") && is(over.at_most, "51"), [fits, over]);
+  check("too little collateral lowers the upper bound: 63 / 1.05 = 60", is(thin.at_most, "60") && is(thin.at_least, "50"), thin);
+  const pool = (p, o = {}) => () => evaluateSale({ pool: { x: "100", y: "100", ...p }, amount: "10", repay: "1", ...o });
+  check("a pool that cannot exist is refused, and the ends of the fee range hold", [{ x: "0" }, { x: "-5" }, { y: "-1" }, { y: "0" }].every((p) => bad(pool(p), "reserve")) && [{ fee: "2" }, { fee: "1" }, { fee: "-1" }].every((p) => bad(pool(p), "fee")) && pool({ fee: "0" })().executed === true);
+  check("so is a sale of a negative amount or repayment", bad(pool({}, { amount: "-10" }), "amount") && bad(pool({}, { repay: "-50" }), "repay"));
+  const j = openJournal({ collateral: "110", debt: "100", price: "1" }, rule), sale = { executed: true, amount: "52.5", proceeds: Q.of("60") };
+  check("a journaled sale cannot carry a negative cost or proceeds", bad(() => applyLiquidation(j, { id: "a", repay: "50" }, { sale: { ...sale, gas: "-5" } }), "gas") && bad(() => applyLiquidation(j, { id: "a", repay: "50" }, { sale: { ...sale, swap_fee: "-1" } }), "swap_fee") && bad(() => applyLiquidation(j, { id: "a", repay: "50" }, { sale: { ...sale, proceeds: Q.of("-60") } }), "proceeds"));
+
+  // Every order of the requests, executed for real, stays inside the bounds.
+  let seed = 226, wrong = null, competing = 0, reached = 0; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const orders = (xs) => (xs.length < 2 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
+  for (let run = 0; run < 600 && !wrong; run++) {
+    const r = { version: "v", close_factor: `${1 + rnd(10)}/10`, liquidation_threshold: `${50 + rnd(50)}/100`, bonus: `${rnd(20)}/100`, treasury_share_of_bonus: "0" };
+    const start = openJournal({ collateral: String(20 + rnd(100)), debt: String(20 + rnd(100)), price: "1" }, r);
+    const events = Array.from({ length: 2 + rnd(3) }, (_, i) => ({ id: "e" + i, repay: String(1 + rnd(60)) }));
+    const u = report(start, { requested: events }).unsettled_repay;
+    // An order counts the events that could have run first; the figure is about those.
+    const can = events.filter((e) => applyLiquidation(start, e).outcome === "executed");
+    if (!can.length) { if (!is(u.value, "0")) wrong = { run, u }; continue; }
+    const done = orders(can).map((o) => o.reduce((s, e) => { const x = applyLiquidation(s.j, e); return x.outcome === "executed" ? { j: x.journal, sum: s.sum.add(e.repay) } : s; }, { j: start, sum: Q.of(0) }).sum);
+    const best = done.reduce((a, x) => a.max(x));
+    if (u.value === null) { competing++; if (best.cmp(u.at_most) === 0) reached++; if (best.cmp(u.at_least) < 0 || best.cmp(u.at_most) > 0 || u.at_most.cmp(start.position.debt) > 0) wrong = { run, best: String(best), u }; }
+    else if (best.cmp(u.value) > 0) wrong = { run, best: String(best), u };
+  }
+  check(`over random books, what the best order repays lies inside the bounds (${competing} competing, ${reached} reach the top)`, !wrong && competing > 100 && reached > 0, wrong);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -11,13 +11,16 @@
  * Times are ISO strings or epoch milliseconds; durations are seconds.
  */
 
-export const OUTCOMES_VERSION = '0.1.1-draft';
+import { createHash } from 'node:crypto';
+
+export const OUTCOMES_VERSION = '0.1.3-draft';
 
 export const OUTCOME_DEFINITIONS = Object.freeze({
   peg_loss: {
     question: 'Did a pegged asset trade away from its reference beyond a threshold for at least a stated duration?',
     source: 'Reference price series named per subject in the class card (market_feed); the reference is the peg target.',
     threshold: { deviation: null, min_duration_seconds: null },
+    duration: 'Continuous for at least min_duration_seconds.',
     horizon: 'P30D',
     classes: ['stablecoin', 'derivative_position'],
     exclusions: ['assets without a stated peg target', 'intentional re-pegs announced in advance with dated evidence'],
@@ -26,6 +29,7 @@ export const OUTCOME_DEFINITIONS = Object.freeze({
     question: 'Did the price fall from its running peak by more than a threshold within a stated window?',
     source: 'Reference price series (market_feed).',
     threshold: { decline: null, window_seconds: null },
+    duration: 'No minimum: the first sample at or beyond the threshold starts the event, and it ends at the last such sample.',
     horizon: 'P30D',
     classes: ['native_crypto', 'protocol_token', 'rwa', 'nft_collection', 'derivative_position'],
     exclusions: ['pegged assets (use peg_loss)', 'redenominations and splits with dated evidence'],
@@ -35,6 +39,7 @@ export const OUTCOME_DEFINITIONS = Object.freeze({
     question: 'Was redemption or withdrawal gated, paused or suspended?',
     source: 'Dated, sourced evidence (issuer notice, contract event, filing), reviewed; never derived from price.',
     threshold: { min_duration_seconds: 0 },
+    duration: 'No minimum: any confirmed suspension counts, from its dated start.',
     horizon: 'P30D',
     classes: ['stablecoin', 'rwa', 'derivative_position'],
     exclusions: ['scheduled maintenance windows announced in advance with dated evidence'],
@@ -43,11 +48,19 @@ export const OUTCOME_DEFINITIONS = Object.freeze({
     question: 'Did executable depth at a stated trade size fall by more than a threshold within a window?',
     source: 'Depth at the stated trade size from venue order books or pool state (indexer / node_rpc).',
     threshold: { drop: null, window_seconds: null, trade_size_usd: null },
+    duration: 'No minimum: the first sample at or beyond the threshold starts the event, and it ends at the last such sample.',
     horizon: 'P30D',
     classes: ['native_crypto', 'protocol_token', 'stablecoin', 'rwa', 'derivative_position', 'nft_collection'],
     exclusions: ['venue outages recorded as unavailable observations (not a fall to zero)'],
   },
 });
+
+const ordered = (v) => (Array.isArray(v) ? v.map(ordered) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordered(v[k])])) : v);
+/**
+ * Hash of the definitions as written. The version is typed by hand, so a test
+ * pins the pair: a changed definition under an old version fails.
+ */
+export const definitionsHash = (defs = OUTCOME_DEFINITIONS) => 'sha256:' + createHash('sha256').update(JSON.stringify(ordered(defs))).digest('hex');
 
 export const EVENT_STATES = Object.freeze(['confirmed', 'candidate', 'disputed', 'not_applicable', 'censored']);
 
@@ -66,26 +79,52 @@ export function pendingThresholds(defs = OUTCOME_DEFINITIONS) {
 
 // ── labelling ───────────────────────────────────────────────────────────────
 
+const refuse = (code, message) => { throw Object.assign(new Error(`${code}: ${message}`), { code }); };
+/** A pending threshold is null, and null compares like 0, so it would turn every sample into an event. */
+function needThresholds(values, zeroAllowed = []) {
+  for (const [k, v] of Object.entries(values)) {
+    if (typeof v !== 'number' || Number.isNaN(v) || !(v > 0 || (v === 0 && zeroAllowed.includes(k)))) refuse('threshold_not_set', `${k} is ${v}`);
+  }
+}
+/** Ratios are compared at 12 decimals: 1 - 0.995 is a little more than 0.005 in binary, and is still not above it. */
+const ratio = (x) => Number(x.toFixed(12));
+/** The series in time order, each reading once. Two readings for one time that differ have no order between them. */
+function timeline(series, field) {
+  const usable = (p) => p.status !== 'unavailable' && Number.isFinite(p[field]) && p[field] >= 0;
+  const out = [];
+  for (const p of series.map((x) => ({ ...x, usable: usable(x) })).sort((a, b) => ms(a.t) - ms(b.t))) {
+    if (!Number.isFinite(ms(p.t))) refuse('unreadable_time', String(p.t));
+    const last = out[out.length - 1];
+    if (last && ms(last.t) === ms(p.t)) {
+      if (last.usable !== p.usable || (p.usable && last[field] !== p[field])) refuse('conflicting_readings', iso(p.t));
+      continue;
+    }
+    out.push(p);
+  }
+  return out;
+}
+
 /**
  * Peg loss: |price - reference| / reference > deviation continuously for at
  * least min_duration_seconds. A breach is held between consecutive samples
  * (step interpolation); a gap in the series ends the breach.
  */
 export function labelPegLoss(series, { deviation, min_duration_seconds, reference = 1, max_gap_seconds = Infinity }) {
+  needThresholds({ deviation, min_duration_seconds, reference, max_gap_seconds }, ['deviation', 'min_duration_seconds']);
   const events = [];
   let start = null, last = null;
   const close = (endT) => {
     if (start != null && (ms(endT) - ms(start)) / 1000 >= min_duration_seconds) events.push({ type: 'peg_loss', start: iso(start), end: iso(endT) });
     start = null;
   };
-  for (const p of series) {
-    if (p.status === 'unavailable' || !Number.isFinite(p.price)) {
+  for (const p of timeline(series, 'price')) {
+    if (!p.usable) {
       if (last) close(last.t);
       last = null;
       continue;
     }
     if (last && (ms(p.t) - ms(last.t)) / 1000 > max_gap_seconds) close(last.t);
-    const breach = Math.abs(p.price - reference) / reference > deviation;
+    const breach = ratio(Math.abs(p.price - reference) / reference) > ratio(deviation);
     if (breach && start == null) start = p.t;
     if (!breach && start != null) close(p.t);
     last = p;
@@ -96,15 +135,16 @@ export function labelPegLoss(series, { deviation, min_duration_seconds, referenc
 
 /** Severe drawdown: decline from the running peak in the trailing window ≥ `decline`. One event per breach run. */
 export function labelDrawdown(series, { decline, window_seconds }) {
-  series = series.filter((p) => p.status !== 'unavailable' && Number.isFinite(p.price));
+  needThresholds({ decline, window_seconds });
+  series = timeline(series, 'price').filter((p) => p.usable);
   const events = [];
   let inEvent = null;
   for (let i = 0; i < series.length; i++) {
     const p = series[i];
     let peak = -Infinity;
     for (let j = i; j >= 0 && (ms(p.t) - ms(series[j].t)) / 1000 <= window_seconds; j--) peak = Math.max(peak, series[j].price);
-    const dd = peak > 0 ? (peak - p.price) / peak : 0;
-    if (dd >= decline) {
+    const dd = peak > 0 ? ratio((peak - p.price) / peak) : 0;
+    if (dd >= ratio(decline)) {
       if (!inEvent) inEvent = { type: 'severe_drawdown', start: iso(p.t), end: iso(p.t), max_decline: dd };
       inEvent.end = iso(p.t); inEvent.max_decline = Math.max(inEvent.max_decline, dd);
     } else if (inEvent) { events.push(inEvent); inEvent = null; }
@@ -128,15 +168,16 @@ export function labelRedemptionSuspension(evidence) {
 
 /** Liquidity shock: depth falls ≥ `drop` relative to its trailing-window maximum. Unavailable points are skipped, not zero. */
 export function labelLiquidityShock(series, { drop, window_seconds }) {
-  const pts = series.filter((p) => p.status !== 'unavailable' && Number.isFinite(p.depth));
+  needThresholds({ drop, window_seconds });
+  const pts = timeline(series, 'depth').filter((p) => p.usable);
   const events = [];
   let inEvent = null;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i];
     let max = -Infinity;
     for (let j = i; j >= 0 && (ms(p.t) - ms(pts[j].t)) / 1000 <= window_seconds; j--) max = Math.max(max, pts[j].depth);
-    const fall = max > 0 ? (max - p.depth) / max : 0;
-    if (fall >= drop) {
+    const fall = max > 0 ? ratio((max - p.depth) / max) : 0;
+    if (fall >= ratio(drop)) {
       if (!inEvent) inEvent = { type: 'liquidity_shock', start: iso(p.t), end: iso(p.t) };
       inEvent.end = iso(p.t);
     } else if (inEvent) { events.push(inEvent); inEvent = null; }
@@ -228,14 +269,20 @@ export function warningMetrics({ warnings, events, abstentions = [], horizon_sec
 
 /**
  * Calibration rule: a probability for a cell may be shown only with at least
- * `min_events` events, and always with its horizon. Otherwise: counts only.
+ * `min_events` events, and always with its horizon and data range. Otherwise:
+ * counts only. `events` counts subjects with an event, so it can never exceed
+ * the subjects at risk; a cell where it does was counted wrongly and is refused.
  */
-export function calibrationCell({ events, subjects_at_risk, horizon, min_events }) {
+export function calibrationCell({ events, subjects_at_risk, horizon, data_range, min_events }) {
   if (!horizon) throw new Error('horizon_required');
-  if (!Number.isInteger(min_events) || events < min_events) {
-    return { status: 'insufficient_events', horizon, counts: { events, subjects_at_risk }, probability: null };
+  if (!data_range || !(ms(data_range.start) <= ms(data_range.end))) throw new Error('data_range_required');
+  const count = (n) => Number.isInteger(n) && n >= 0;
+  if (!count(events) || !count(subjects_at_risk) || events > subjects_at_risk) throw new Error('invalid_counts');
+  const range = { start: iso(data_range.start), end: iso(data_range.end) };
+  if (!Number.isInteger(min_events) || events === 0 || events < min_events) {
+    return { status: 'insufficient_events', horizon, data_range: range, counts: { events, subjects_at_risk }, probability: null };
   }
-  return { status: 'estimated', horizon, counts: { events, subjects_at_risk }, probability: events / subjects_at_risk, note: 'Historical frequency over the stated horizon; not a forecast.' };
+  return { status: 'estimated', horizon, data_range: range, counts: { events, subjects_at_risk }, probability: events / subjects_at_risk, note: 'Historical frequency over the stated horizon; not a forecast.' };
 }
 
 /** Agreement between two labellers on the same evidence set (share of identical labels), with disagreements kept. */

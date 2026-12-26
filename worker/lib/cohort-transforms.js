@@ -277,6 +277,25 @@ export function rwaRow(asset, observations, { asOf, navBudgetMs } = {}) {
   return { ...base, supply, nav, navAgeMs, value: v.value, status: so.curated || no.curated ? ROW_STATUS.curated : ROW_STATUS.computed };
 }
 
+/**
+ * What a snapshot row stores of an asset's NAV evidence (#171), for the
+ * member's `inputs.rwa`: the tokenization type and who reviewed it, the NAV's
+ * valuation date, series and age at the snapshot, and the steward evidence of
+ * a curated supply or NAV. Roles and document references, never a name.
+ */
+export function navEvidence(row) {
+  const at = (ms) => (ms == null ? null : new Date(ms).toISOString());
+  const review = (e) => (e ? { steward_role: e.stewardRole, document_ref: e.documentRef, reviewed_at: at(e.reviewDate) } : null);
+  const n = row?.nav, s = row?.supply;
+  const valued = n?.valuationDate ?? row?.valuationDate ?? null;
+  return {
+    tokenization_type: row?.tokenizationType ?? null, type_review: review(row?.typeEvidence),
+    nav_valuation_date: at(valued), nav_age_s: row?.navAgeMs == null ? null : (row.navAgeMs - (row.navAgeMs % 1000)) / 1000,
+    nav_series: n?.series ?? null, nav_source_id: n?.source ?? null, nav_review: review(n?.curated),
+    supply_source_id: s?.source ?? null, supply_observed_at: at(s?.observedAt), supply_review: review(s?.curated),
+  };
+}
+
 /** Comparison measures for one asset: market value and reported fund NAV. Never ranked. */
 function rwaComparisons(asset, row, observations, asOf) {
   const out = { id: asset.id };
@@ -472,6 +491,30 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
     sales, bids,
     status: parts.length ? ROW_STATUS.partial : ROW_STATUS.computed,
     ...(parts.length ? { missing: parts } : {}),
+  };
+}
+
+/**
+ * What a snapshot row stores of a collection's sales and bids (#172), for the
+ * member's `inputs.nft`. Evidence beside the indicative value, never part of
+ * it. A part that was not usable keeps its status and reason and no figure.
+ */
+export function nftEvidence(row) {
+  const at = (ms) => (ms == null ? null : new Date(ms).toISOString());
+  const s = row?.sales, b = row?.bids;
+  const none = (x) => ({ status: x?.status ?? 'unavailable', reason: x?.reason ?? 'not-observed', observed_at: at(x?.observedAt), source_id: null });
+  const seen = (x) => x && (x.status === 'observed' || x.status === 'observed-zero');
+  return {
+    executed_sales: seen(s) ? {
+      status: s.status, reason: null, observed_at: at(s.observedAt), source_id: s.source, window: s.window ?? null, count: s.count,
+      volume: s.volume ? { value: String(s.volume.amount), unit: s.volume.currency ?? s.volume.quoteAssetId ?? null } : null,
+      average_to_floor: s.averageToFloor ?? null, wash_trading_flag: null,
+    } : none(s),
+    bid_depth: seen(b) ? {
+      status: b.status, reason: null, observed_at: at(b.observedAt), source_id: b.source, unit: b.currency,
+      levels: b.depth.map((d) => ({ level: d.level, min_price: d.minPrice, quantity: d.quantity, value: d.value })),
+      absorbable_floor_sales: b.absorbableFloorSales, exceeds_eligible_supply: b.exceedsEligibleSupply,
+    } : none(b),
   };
 }
 

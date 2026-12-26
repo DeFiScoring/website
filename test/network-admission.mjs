@@ -43,7 +43,8 @@ check("the other 24 are blocked with no source and no methods",
   doc.production.filter((r) => r.slug !== "ethereum").every((r) => r.decision === "blocked" && r.effective_source === "none" && r.method_set.length === 0 && r.reason === "no_cloudflare_native_source"));
 check("every decision carries requested source, effective source and a reason from the closed set",
   doc.production.every((r) => r.requested_source && r.effective_source && REASONS.includes(r.reason)));
-check("no decision is admitted and no reviewer has signed (owner action)", doc.production.every((r) => r.decision !== "admitted" && r.reviewer === null));
+check("the owner signed all 25 decisions as recorded on 2026-12-23, and none is admitted", doc.production.every((r) => r.decision !== "admitted" && r.reviewer === "role:owner" && r.reviewed_on === "2026-12-23"));
+check("a finality rule is approved for Ethereum only", doc.production.filter((r) => r.finality.approved_by).map((r) => r.slug).join() === "ethereum");
 check("Sepolia and the fixture chain are in test namespaces, not production",
   doc.test_namespaces.map((t) => `${t.slug}:${t.namespace}`).join() === "sepolia:test,fixture-chain:fixture"
     && !doc.production.some((r) => /sepolia|fixture/.test(r.slug)));
@@ -51,12 +52,16 @@ check("the policy excludes node hosting, external RPC, tunnels and public fallba
 check("the default mode (#258) is recorded as unchanged", doc.policy.default_mode.owner_issue === 258 && doc.policy.default_mode.changed === false);
 check("every production family has a node-family row marked unsupported on Cloudflare",
   doc.production.every((r) => doc.node_families.some((f) => f.family === r.family && f.cloudflare_hosting === "unsupported")));
-check("node-family figures are null and unverified until a reviewer dates a vendor link (no figure from memory)",
-  doc.node_families.every((f) => ["ram", "persistent_disk", "peer_transport", "resync", "operator"].every((k) => f[k].value === null && f[k].status === "unverified")));
+check("node-family figures are recorded as not applicable (D04), dated and with no figure",
+  doc.node_families.every((f) => ["ram", "persistent_disk", "peer_transport", "resync", "operator"].every((k) => f[k].value === null && f[k].status === "not_applicable" && f[k].decided_on === "2026-12-23")));
 check("vendor links are https and undated (checked_on null)", doc.node_families.every((f) => f.vendor_links.every((l) => l.url.startsWith("https://") && l.checked_on === null)));
 check("the record holds no credential, account id or endpoint URL with a key", !/(api[_-]?key|token=|secret|account_id|\/v[0-9]+\/[0-9a-f]{24,})/i.test(JSON.stringify(doc)));
 
 // ---- validation negatives ----
+for (const [name, patch] of [["with a figure", { value: "16 GB" }], ["without a date", { decided_on: null }]]) {
+  const d = clone(); Object.assign(d.node_families[0].ram, patch);
+  check(`"not applicable" ${name} → not_applicable_unfounded`, codes(d).includes("not_applicable_unfounded"), codes(d));
+}
 {
   const d = clone(); d.production.pop();
   check("24 decisions → production_count", codes(d).includes("production_count"));
@@ -149,6 +154,29 @@ const strict = (input) => decideSource(doc, { mode: "strict", ...input });
     ISSUE_LIST.every((n) => view.includes(`| ${n} |`)) && view.includes("| test | Sepolia |") && view.includes("| fixture | Fixture chain |"));
   const run = spawnSync(process.execPath, [path.join(root, "scripts/network-admission-view.mjs"), "--check"], { encoding: "utf8" });
   check("scripts/network-admission-view.mjs --check passes on the committed files", run.status === 0, run.stderr);
+}
+
+// ---- an admitted network still needs a signed, current revision ----
+{
+  const d = clone(); d.production[0].decision = "admitted";
+  const ask = (extra) => decideSource(d, { mode: "strict", network: "ethereum", ...extra });
+  const none = ask({});
+  check("admitted with no routing revision → routing_revision_missing, not live", none.reason === "routing_revision_missing" && none.effective_source === "none" && !none.live_ingestion && !none.establishes_coverage, none);
+  check("a revision object is not enough: unsigned and obsolete still refuse",
+    ask({ revision: { id: "r1" }, activeRevisionId: "r1" }).reason === "routing_revision_unsigned" && ask({ revision: { id: "r0", signed: true }, activeRevisionId: "r1" }).reason === "routing_revision_obsolete");
+  check("only a signed, current revision selects the source", ask({ revision: { id: "r1", signed: true }, activeRevisionId: "r1" }).live_ingestion === true);
+}
+
+// ---- anything but the word "admitted" refuses, even with a signed, current revision ----
+{
+  const at = (i, over) => { const d = clone(); Object.assign(d.production[i], over); return decideSource(d, { mode: "strict", network: d.production[i].slug, revision: { id: "r1", signed: true }, activeRevisionId: "r1" }); };
+  const eth = clone().production.findIndex((r) => r.slug === "ethereum"), base = clone().production.findIndex((r) => r.slug === "base");
+  const odd = ["refused", "pending", "Admitted", "", null, undefined].map((decision) => at(eth, { decision }));
+  check("a refused, pending, misspelt or absent decision never selects a source", odd.every((r) => r.reason === "decision_not_admitted" && r.effective_source === "none" && !r.live_ingestion && !r.establishes_coverage), odd);
+  const bare = at(base, { decision: "admitted", source_mode: "cloudflare_native_x" });
+  check("a non-Ethereum network marked admitted without an approved native source is refused", bare.reason === "native_source_not_approved" && !bare.live_ingestion, bare);
+  const half = at(base, { decision: "admitted", source_mode: "cloudflare_native_x", native_source_approval: { cloudflare_native: true, approved_by: "role:owner", c2_gates: "unresolved", c3_qualification: "pass" } });
+  check("an approval with open gates is not an approval", half.reason === "native_source_not_approved", half);
 }
 
 const failed = results.filter((x) => !x).length;

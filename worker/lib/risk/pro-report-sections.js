@@ -26,13 +26,18 @@ const hash = (v) => "sha256:" + hex(sha256(new TextEncoder().encode(canonicalJso
  * Access to add or export a section. A free preview never grants export.
  * session: { user_id, tenant_id, tier, entitlement_expires_at }
  * report:  { id, tenant_id, owner }
+ * A clock, expiry or evidence date that cannot be read never grants access.
  */
 export function sectionAccess({ session, report, now, evidence = [], max_evidence_age_hours = 24 }) {
   if (!session?.user_id) return { allowed: false, status: 401, reason: "not_authenticated", preview: false };
-  if (report && report.tenant_id !== session.tenant_id) return { allowed: false, status: 404, reason: "not_found", preview: false }; // cross-tenant looks missing
+  if (report && (!report.tenant_id || report.tenant_id !== session.tenant_id)) return { allowed: false, status: 404, reason: "not_found", preview: false }; // cross-tenant looks missing
   if ((TIER_RANK[session.tier] ?? 0) < TIER_RANK.pro) return { allowed: false, status: 402, reason: "upgrade_required", preview: true };
-  if (session.entitlement_expires_at && Date.parse(session.entitlement_expires_at) <= Date.parse(now)) return { allowed: false, status: 402, reason: "entitlement_expired", preview: true };
-  const stale = evidence.filter((e) => (Date.parse(now) - Date.parse(e.as_of)) / 3.6e6 > max_evidence_age_hours).map((e) => e.id);
+  const at = Date.parse(now);
+  if (!Number.isFinite(at)) return { allowed: false, status: 503, reason: "clock_unavailable", preview: false };
+  if (session.entitlement_expires_at != null && !(Date.parse(session.entitlement_expires_at) > at)) return { allowed: false, status: 402, reason: "entitlement_expired", preview: true };
+  // Evidence with no readable date, or dated after now, is not fresh.
+  const age = (e) => (at - Date.parse(e.as_of)) / 3.6e6;
+  const stale = evidence.filter((e) => !(age(e) >= 0 && age(e) <= max_evidence_age_hours)).map((e) => e.id);
   if (stale.length) return { allowed: false, status: 409, reason: "stale_evidence", stale, preview: true };
   return { allowed: true, status: 200, reason: null, preview: false };
 }
@@ -79,7 +84,7 @@ export function treasurySection(alloc, ctx, { revises = null } = {}) {
 
 /**
  * Freeze a performance attribution section from performance-ledger results.
- * parts: { window, reporting_ccy, benchmark_version, returns, lp?: { owed, collected }, fx_version, rankings_suspended: [] }
+ * parts: { window, reporting_ccy, benchmark_version, returns, lp?: { owed, collected }, fx_version, rankings_suspended: [], as_of?, evidence_ids? }
  */
 const EXTERNAL_FLOW_KINDS = new Set(["contribution", "deposit", "withdrawal", "transfer_in", "transfer_out", "external_flow"]);
 
@@ -112,6 +117,7 @@ export function performanceSection(parts, { revises = null } = {}) {
   ];
   if (parts.lp) rows.push({ line: "lp_outstanding", amount: Q.of(parts.lp.owed).sub(parts.lp.collected).toString(), owed: parts.lp.owed, collected: parts.lp.collected });
   return freeze("performance_attribution", {
+    ...(parts.as_of && { as_of: parts.as_of }), ...(parts.evidence_ids && { evidence_ids: [...parts.evidence_ids].sort() }),
     window: parts.window, reporting_ccy: parts.reporting_ccy, benchmark_version: parts.benchmark_version, fx_version: parts.fx_version,
     withheld: [...(r.withheld ?? []), ...reasons], reconciles, rankings_suspended: parts.rankings_suspended ?? [], exclusions: parts.exclusions ?? [],
     disclaimer: "Past results; no return is guaranteed and no investment action is taken.", rows,

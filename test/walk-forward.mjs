@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { runWalkForward, reportVersion, lintReportText, LIMITATIONS, TAIL_LIMITATIONS, TAIL_FORMAT, canonical } from "../scripts/validation/walk-forward.mjs";
 import { simulate, toEntries, REFERENCE_PARAMS } from "../scripts/validation/tail-risk.mjs";
 import { createView } from "../scripts/validation/as-of-view.mjs";
+import { buildCohort, spec as cohortSpec, standInBaselines, reserveModel } from "./fixtures/baseline-cohorts.mjs";
 import { buildEntries, baseSpec, day, DAY, BAD, peggedModel, REGIMES, UNIVERSE } from "./fixtures/walk-forward-data.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,6 +49,49 @@ const altRegimes = { ...REGIMES, classify(view, members) { return REGIMES.classi
 check("changing the regime definition creates a new report version", reportVersion(baseSpec({ regimes: altRegimes })) !== r1.report_version);
 check("changing the model params hash creates a new report version", reportVersion(baseSpec({ model: { ...peggedModel, params_hash: "sha256:other" } })) !== r1.report_version);
 
+// A threshold the classifier closes over is invisible in its source text, so it is a stated parameter.
+const refusal = (over, es = entries) => { try { runWalkForward(es, baseSpec(over)); return null; } catch (e) { return e; } };
+check("regimes that state no parameters refuse to run", refusal({ regimes: { ...REGIMES, params: undefined } })?.code === "invalid_spec" && /regimes\.params/.test(refusal({ regimes: { ...REGIMES, params: undefined } }).message));
+const tighter = { ...REGIMES, params: { ...REGIMES.params, share: 0.9 } };
+check("changing only a regime threshold creates a new report version and reaches the classifier", reportVersion(baseSpec({ regimes: tighter })) !== r1.report_version &&
+  runWalkForward(entries, baseSpec({ regimes: tighter })).folds[0].cells.filter((c) => c.regime === "stress").every((c) => c.counts.decisions === 0));
+
+// ── every cell is listed ────────────────────────────────────────────────────
+{
+  const empties = (r) => r.folds.flatMap((f) => f.cells).filter((c) => c.counts.decisions === 0);
+  const rt = runWalkForward(entries, baseSpec({ regimes: tighter })), zero = runWalkForward(entries, baseSpec({ regimes: tighter, min_events: 0, min_subjects: 0 }));
+  check("each fold lists every class and regime, and an empty cell is insufficient with zero counts and no metric", rt.folds.every((f) => f.cells.length === 4) && empties(rt).length === 4 &&
+    empties(rt).every((c) => c.regime === "stress" && c.status === "insufficient" && c.metrics === null && c.counts.subjects === 0 && c.counts.events === 0), rt.folds.map((f) => f.cells.map((c) => [c.class, c.regime, c.counts.decisions])));
+  check("an empty cell stays insufficient when the minimums are zero", empties(zero).length === 4 && empties(zero).every((c) => c.status === "insufficient"));
+}
+
+// ── first archive date (#245) ───────────────────────────────────────────────
+{
+  const before = new Date(Date.parse(day(0)) - 1).toISOString();
+  const e1 = refusal({ data_range: { start: before, end: day(119) } });
+  check("a data range one millisecond before the first archive date is refused, naming both dates", e1?.code === "before_first_archive" && e1.message.includes(before) && e1.message.includes(day(0)), e1?.message);
+  check("…as is a fold whose training starts before it; the first archive date itself is accepted", refusal({ folds: [{ ...baseSpec().folds[0], train: { start: day(-10), end: day(29) } }] })?.code === "before_first_archive" && refusal({}) === null);
+  check("an empty archive is refused, not reported as a quiet period", refusal({}, [])?.code === "invalid_spec");
+  check("the report states the rule", r1.limitations.some((t) => /before the first archive date/.test(t)));
+}
+
+// ── baselines in the report (#251) ──────────────────────────────────────────
+{
+  const cohort = buildCohort("composite"), three = standInBaselines(), opts = { resamples: 100, seed: 3 };
+  const run = (over) => runWalkForward(cohort, cohortSpec({ comparison: opts, ...over }));
+  const r = run({ baselines: three });
+  check("a report carries the three baselines per class and regime, each with an interval, and the method and minimums", r.baselines.status === "compared" && r.publishable === true && r.baselines.cells.length === 1 &&
+    r.baselines.cells[0].comparisons.length === 3 && r.baselines.cells[0].comparisons.every((c) => Number.isFinite(c.interval.low) && Number.isFinite(c.interval.high)) && r.baselines.uncertainty.resamples === 100 && r.baselines.minimums.min_events === 2);
+  check("…and reproduces byte for byte", run({ baselines: standInBaselines() }).content_hash === r.content_hash);
+  const none = run({});
+  check("a report without them says so and is not publishable", none.baselines.status === "missing" && none.baselines.reason === "no_baseline_supplied" && none.publishable === false);
+  check("a survivors-only report is never publishable", run({ baselines: three, survivorship: "survivors_only" }).publishable === false);
+  const bad = (baselines) => { try { run({ baselines }); return null; } catch (e) { return e.code; } };
+  check("two baselines, a repeated one, one without a version and one that shares the model's id are refused", [three.slice(0, 2), [...three, three[0]], [three[0], three[1], { ...three[2], version: "" }], [three[0], three[1], { ...three[2], id: reserveModel.id }]].every((b) => bad(b) === "invalid_spec"));
+  const version = (baselines, comparison = opts) => reportVersion(cohortSpec({ baselines, comparison }));
+  check("a new baseline version or a new resampling setting creates a new report version", version([three[0], three[1], { ...three[2], version: "standin-1" }]) !== r.report_version && version(three, { ...opts, seed: 4 }) !== r.report_version && version(three) === r.report_version);
+}
+
 // ── look-ahead guards ───────────────────────────────────────────────────────
 const leakIdx = entries.findIndex((e) => e.dataset === "future_outcome");
 const leakyModel = { ...peggedModel, id: "leaky", score(view, s) { view.entry(leakIdx); return peggedModel.score(view, s); } };
@@ -73,6 +117,16 @@ const restated = [...entries, { ...entries.find((e) => e.subject_id === "ast_s01
 check("a later restatement does not change what a decision before it saw",
   createView(restated, day(51)).series("ast_s01", "price_usd", { since: day(50) })[0].value !== 0.5 &&
   createView(restated, day(101)).series("ast_s01", "price_usd", { since: day(50) })[0].value === 0.5);
+{
+  const one = { kind: "observation", subject_id: "ast_x", source: "s", dataset: "price_usd", observed_at: day(1), ingested_at: day(1), value: 1, status: "observed" };
+  const codeOf = (f) => { try { return f(); } catch (e) { return e.code; } };
+  check("an entry whose recorded time cannot be read is refused by the look-ahead guard",
+    codeOf(() => createView([{ ...one, ingested_at: "unknown" }], day(9)).entry(0)) === "look_ahead" && codeOf(() => createView([{ ...one, observed_at: "unknown" }], day(9)).entry(0)) === "look_ahead");
+  const two = [one, { ...one, value: 2 }];
+  check("two values recorded for one point at the same moment are refused, whichever is listed first; a redelivery is not",
+    [two, [...two].reverse()].every((l) => codeOf(() => createView(l, day(9)).series("ast_x", "price_usd")) === "ambiguous_restatement")
+      && createView([one, { ...one }], day(9)).series("ast_x", "price_usd").length === 1);
+}
 
 // ── survivorship ────────────────────────────────────────────────────────────
 check("fold 1 includes the subjects that were later delisted, and counts them", r1.folds[0].counts.subjects_later_ended === BAD.length);
@@ -107,9 +161,10 @@ check("the harness makes no network calls", !/\bfetch\(|https?:\/\//.test(src));
 
 // ── tail-risk / exceedance block (#511), all data SYNTHETIC ─────────────────
 // Pinned before the tail block existed: with the option off the report bytes are unchanged.
-check("option off: corrected harness v0.1.1 has pinned hashes and no tail block",
-  r1.content_hash === "sha256:387e5dc67e3735d723a9fe52dd0f73c8210b0658174cd2b8b3d4ef3d050303bd" &&
-  r1.report_version === "sha256:f40aea314e2c6e4f609a02ea1ec803a85fdf7dd83bab3d5d5f495b635e3c46a0" && !Object.keys(r1).includes("tail_risk") && r1.folds.every((f) => !Object.keys(f).includes("tail_risk")),
+// Pinned again for outcomes 0.1.3-draft; with the version string put back, the earlier hashes return.
+check("option off: harness v0.2.0 has pinned hashes and no tail block",
+  r1.content_hash === "sha256:ccdec3dae8b703c5a71922698fffe0d1e3121f5af09f58eb1bff46b4f24b7b08" &&
+  r1.report_version === "sha256:2c1778707dbe5204e98ebdefd0e71efe9bbc7b6ed913f6ea8f5207a7d1a0fab0" && !Object.keys(r1).includes("tail_risk") && r1.folds.every((f) => !Object.keys(f).includes("tail_risk")),
   { content_hash: r1.content_hash, report_version: r1.report_version });
 // Synthetic GARCH series (seeded) ending on the last fixture day, long enough for the historical method's 250-return minimum.
 // Observed at 12:00 so each decision (00:00) has a distinct realized next-day loss to score.
@@ -146,7 +201,7 @@ check("option on: a rerun, and a reversed delivery order, reproduce the report b
 {
   const last = synthTail().find((e) => e.observed_at === day(60, 12));
   const late = [...tailEntries, { ...last, value: last.value * 0.2, ingested_at: day(80) }];                       // restated after fold 1's as-of
-  const after = [...tailEntries, { ...last, observed_at: day(76, 12), ingested_at: day(76, 13), value: last.value * 0.2 }]; // observed after fold 1's as-of
+  const after = [...tailEntries.filter((e) => !(e.subject_id === "syn_tail_1" && e.observed_at === day(76, 12))), { ...last, observed_at: day(76, 12), ingested_at: day(76, 13), value: last.value * 0.2 }]; // observed after fold 1's as-of
   const f1 = (r) => canonical(r.folds[0].tail_risk);
   check("point in time: data ingested or observed after a fold's as-of (its test end) does not change that fold's tail block",
     f1(runWalkForward(late, tailSpec())) === f1(rt) && f1(runWalkForward(after, tailSpec())) === f1(rt));

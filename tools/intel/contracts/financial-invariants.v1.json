@@ -93,11 +93,6 @@
     }
   },
   "divergences": {
-    "DIV-001": {
-      "sut": "position-math",
-      "kind": "display",
-      "summary": "HF, LTV and threshold displays are double rounded (half even to 8 places, then to 2), so an exact value within 5e-9 of a 2-place midpoint can display one step off (0.994999999996 shows 1.00, not 0.99). The relation is still decided from the exact value."
-    },
     "DIV-002": {
       "sut": "loan-health",
       "kind": "resolution-conservative",
@@ -107,21 +102,6 @@
       "sut": "loan-health",
       "kind": "resolution-non-conservative",
       "summary": "A shocked debt value is truncated (rounded down) to 18 places, so a scope breached by less than 1e-18 USD per shocked debt position can be reported at_threshold or healthy, and a shocked dust debt below 1e-18 USD becomes no_debt."
-    },
-    "DIV-004": {
-      "sut": "position-math",
-      "kind": "crash",
-      "summary": "positionMeasures throws RangeError (division by zero) when debt is positive but every debt leg, after any debt shock, is below one base unit (1e-8): each leg is truncated to 8 places separately, so the base debt is 0 and wadDiv divides by it. The total can exceed 1e-8 (two legs of 9e-9 throw), and a debt_pct shock can bring a leg below 1e-8."
-    },
-    "DIV-006": {
-      "sut": "position-math",
-      "kind": "labelling",
-      "summary": "A threshold override of 0 (shocks.lt_bps = 0) is falsy, so an observed-basis request with it is not refused as hypothetical: it is computed with every threshold set to 0 and labelled observed."
-    },
-    "DIV-007": {
-      "sut": "position-math",
-      "kind": "validation",
-      "summary": "The shocks.lt_bps override is not validated: values outside [0, 10000] are computed (a 200% weighted threshold, a negative HF), and a non-integer throws RangeError from BigInt() in the protocol rounding."
     },
     "DIV-005": {
       "sut": "position-math",
@@ -145,9 +125,7 @@
       "units": "shock in percent; HF dimensionless",
       "rounding": "exact fractions compared",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-02",
@@ -163,9 +141,7 @@
       "units": "amounts in asset units; HF dimensionless",
       "rounding": "exact fractions compared",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-03",
@@ -179,9 +155,7 @@
       "units": "base currency; ratios dimensionless",
       "rounding": "exact",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-04",
@@ -197,9 +171,7 @@
       "units": "base currency",
       "rounding": "exact; displays are not consulted",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-05",
@@ -215,9 +187,7 @@
       "units": "base currency and asset units",
       "rounding": "exact",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-06",
@@ -233,7 +203,6 @@
       "rounding": "exact",
       "fixture": null,
       "known_divergences": [
-        "DIV-004",
         "DIV-005"
       ]
     },
@@ -241,7 +210,7 @@
       "id": "PM-07",
       "area": "Conservation",
       "sut": "position-math",
-      "statement": "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral contributes nothing.",
+      "statement": "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral and collateral with a zero threshold contribute nothing.",
       "applicability": [
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
         "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
@@ -249,27 +218,21 @@
       "units": "base currency",
       "rounding": "exact",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-08",
       "area": "Display rounding",
       "sut": "position-math",
-      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), except the double-rounding cases of DIV-001; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
+      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
       "applicability": [
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
-        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
-        "DIV-001: a display equal to the double-rounded value (8 places, then 2) is a known divergence, counted and reported"
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
       ],
       "units": "HF dimensionless; LTV and threshold in percent",
       "rounding": "half even, 2 places",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-001",
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-09",
@@ -285,9 +248,7 @@
       "units": "WAD (1e18) and basis points",
       "rounding": "trunc 8 places; half up (percentMul, wadDiv)",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-10",
@@ -316,9 +277,7 @@
       "units": "percent shocks; base currency; HF dimensionless; WAD",
       "rounding": "exact; protocol HF as PM-09",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-12",
@@ -334,9 +293,7 @@
       "units": "percent and basis points; HF dimensionless",
       "rounding": "exact fractions compared",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-13",
@@ -345,17 +302,12 @@
       "statement": "The outcome is the one the documented input rules give (expectedOutcome): a valid input is computed; a duplicate id, an empty position, a shock on an observed basis, an unknown basis, a threshold outside [0, 10000], a negative amount, a shock below -100% and an out-of-range threshold override are each refused with their own outcome, reason or leg.",
       "applicability": [
         "every leg observed (stale and unknown prices are PM-10)",
-        "exactly one rule is broken per generated case, chosen from a fixed list of kinds",
-        "DIV-006 (threshold override 0 on an observed basis) and DIV-007 (threshold override not validated) are known divergences"
+        "exactly one rule is broken per generated case, chosen from a fixed list of kinds"
       ],
       "units": "-",
       "rounding": "-",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004",
-        "DIV-006",
-        "DIV-007"
-      ]
+      "known_divergences": []
     },
     {
       "id": "LH-01",
@@ -428,13 +380,13 @@
       "id": "LH-05",
       "area": "Display rounding",
       "sut": "loan-health",
-      "statement": "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values; the display is consistent with the state (breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
+      "statement": "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values, except that a breached scope never displays an HF of 1.0000 or a deficit of 0.00: it displays 0.9999 and 0.01; the display is consistent with the state (breached ⇒ HF < 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
       "applicability": [
         "the scope has no missing price and positive debt",
         "tolerance adds (2·collateral + debt positions) × 1e-18 / debt for 18-place truncation"
       ],
       "units": "HF dimensionless; USD",
-      "rounding": "half up (away from zero), 4 places HF, 2 places USD",
+      "rounding": "half even, 4 places HF; half up (away from zero), 2 places USD",
       "fixture": "positions",
       "known_divergences": []
     },
@@ -444,7 +396,7 @@
       "sut": "loan-health",
       "statement": "scopeHealth is invariant to the order of positions.",
       "applicability": [
-        "claim ids are unique (with a duplicate claim id the first position in input order is counted: order dependent by design)"
+        "claim ids are unique (LH-08 covers repeated ids, also in any order)"
       ],
       "units": "-",
       "rounding": "-",
@@ -468,9 +420,9 @@
       "id": "LH-08",
       "area": "Scope netting",
       "sut": "loan-health",
-      "statement": "A claim is counted once: with repeated claim ids the first position in input order wins, later copies (in any scope, with any value) change nothing, and every later copy's claim id is listed in duplicate_claims in input order.",
+      "statement": "A claim is counted once, whatever the order: rows that agree on scope, side, value and threshold count once and the repeats are listed in duplicate_claims; when rows with one claim id disagree, every scope any of them names is unknown with no health factor and the id is listed in conflicting_claims. Scopes the repeated claim does not touch are unchanged.",
       "applicability": [
-        "copies are appended after the original, sometimes in another scope or with another value",
+        "copies are inserted among the originals in a random order, sometimes in another scope or with another value",
         "portfolioLoans (portfolio ranking and the suppressed cross-scope HF) is outside the injected interface and not covered"
       ],
       "units": "USD",

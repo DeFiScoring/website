@@ -272,12 +272,14 @@ Where a wallet's history spans a model change, the trend chart marks the boundar
 
 **Version history.** `2026.11` — Morpho Blue joined the loan-reliability pillar. Morpho has no account-level health factor because it has no account-level position: its markets are isolated, so one is derived per market from collateral, oracle price and LLTV on the same definition Aave publishes, and the riskiest sets the band. A wallet borrowing only on Morpho was previously unscorable on this pillar. `2026.10` — liquidity provision moved from counting live Uniswap V3 positions to valuing them in USD. A wallet holding twenty dust positions previously outscored one holding a single seven-figure position; that is now reversed. `2026.09` — account age became multichain (the oldest first-transaction across all Tier 1 chains, where it previously read Ethereum alone), and liquidity provision began counting only live Uniswap V3 positions rather than position NFTs held. Both changes can move a wallet's score without any on-chain action by the wallet, which is precisely what a version boundary exists to mark. `2026.08` — the first versioned model: five pillars as documented on this page.
 
+The dates each version was in use, and the coverage and corrections of published ratings, are on the [model and coverage history](/methodology/history/) page. Validation results are on the [model validation](/methodology/validation/) page.
+
 ---
 
 ## 2. Wallet Score Limitations
 
 - **A fixed protocol list.** Two of the five pillars read specific protocols: loan reliability covers Aave V3, Spark, Compound V3 and Morpho Blue, and liquidity provision covers Uniswap V3. A wallet that borrows exclusively on a protocol outside that list scores `real: false` on loan reliability and receives a neutral 50 — not a penalty, but not credit for that activity either.
-- **Morpho positions are discovered from borrow history, on Ethereum only.** Morpho Blue publishes no on-chain index of a user's markets, so we find them by scanning `Borrow` logs for the wallet — one request per chain, which cannot be avoided. A Tier-1 scan already sits at 49 of the platform's 50-subrequest ceiling, so that request is spent on Ethereum, where the great majority of Morpho's TVL sits. Positions on other chains are reported as **not checked**, never as absent. A wallet that supplies collateral without ever borrowing is not detected, and a wallet in more than eight markets has only its most recent eight read — the reported health factor is then the riskiest of those, not necessarily of all.
+- **Morpho positions are discovered from borrow history, on Ethereum only.** Morpho Blue publishes no on-chain index of a user's markets, so we find them by scanning `Borrow` logs for the wallet — one request per chain, which cannot be avoided. A Tier-1 scan already sits at 49 of the platform's 50-subrequest ceiling, so that request is spent on Ethereum, where the great majority of Morpho's TVL sits. Positions on other chains are reported as **not checked**, never as absent. A wallet that supplies collateral without ever borrowing is not detected, and a wallet in more than eight markets has only its most recent eight read — the reported health factor is then the riskiest of those, not necessarily of all. If the first log source does not answer, a second one is asked. If neither answers, the scan is a failed input, never "no debt".
 - **Compound collateral without a borrow is invisible.** Comet's position check keys off the base-asset balance, which is zero for an account that has deposited collateral but not borrowed against it. Such a wallet reads as having no Compound position. It is also the case where nothing is at risk.
 - **Account age stops at Tier 1.** All five Tier 1 chains are queried, but a wallet whose entire history predates its Tier 1 activity — living only on Gnosis, Linea, zkSync Era or another Tier 2 chain — is still under-rated.
 - **LP valuation needs a batch RPC endpoint.** Valuing positions costs six batched reads per chain; without an Alchemy key the worker cannot batch them affordably and the pillar falls back to counting positions. The rationale says which basis was used, so a count-based score is never mistaken for a statement about capital.
@@ -309,7 +311,7 @@ Half from contract age, half from audit count.
 ### 3.2 Liveness — 30%
 
 - **TVL-to-market-cap ratio** — up to 50 points, capped at a ratio of 2.0. When market cap is unavailable, a non-zero TVL earns partial credit of 25.
-- **7-day TVL stability** — 50 points for flat or growing TVL, scaling down to 0 at a 20% or worse seven-day decline. When the seven-day change cannot be computed (no history, a single point, or a zero starting value) the component earns **no points** and is reported as `unavailable` or `insufficient`; it is not treated as stable.
+- **7-day TVL stability** — 50 points for flat or growing TVL, scaling down to 0 at a 20% or worse seven-day decline. When the seven-day change cannot be computed (no history, a single point, points that are not about seven days apart, a history that ended more than seven days ago, or a zero starting value) the component earns **no points** and is reported as `unavailable` or `insufficient`; it is not treated as stable.
 
 ### 3.3 Security — 30%
 
@@ -326,7 +328,7 @@ Every component (contract age, audit count, TVL ratio, TVL stability, source ver
 
 **Coverage** is the share of the composite weight backed by an observed component (contract age and audit count 20% each, TVL ratio and stability 15% each, source verification 18%, proxy status 12%). Below **50% coverage the score is withheld**: `score` and `band` are `null` and `status` is `insufficient`. At or above it, the score is the points actually earned and `status` is `partial` whenever coverage is below 100%. A missing component lowers the score rather than being guessed, so a partial score should be read together with its coverage.
 
-An upstream that cannot be read at all — timeout, HTTP error, a body that is not a protocol object — is `unavailable`, answers HTTP 502 and is never cached. A withheld score is not cached either; a computed score is cached for six hours. The 50% threshold is provisional and under review.
+An upstream that cannot be read at all — timeout, HTTP error, a body that is not a protocol object — is `unavailable`, answers HTTP 502. That answer and a withheld score are kept for five minutes, with no number in them, so an outage does not send every request upstream. A complete score is cached for six hours, and a partial score for two minutes. The 50% threshold is provisional and under review.
 
 ### 3.5 Protocol bands
 
@@ -419,7 +421,7 @@ Each rating also states its own **model confidence** (low, medium or high) and i
 
 ### 7.1 Ranking and ties {#ranking}
 
-Assets are ranked by circulating capitalization within one cohort, such as fungible tokens or NFT collections. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
+Assets are ranked within one cohort. Fungible tokens are ranked by circulating capitalization. Real-world assets have their own list, ordered by value at the issuer's net asset value, and NFT collections have theirs, ordered by an indicative value (floor price × eligible supply). Neither of those is a market capitalization. A stablecoin that also represents a real-world asset is ranked once, with the fungible tokens. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
 
 Every ranked asset has its own rank. Assets with equal capitalization are ordered by asset ID, ascending, so four assets of which two are equal are ranked 1, 2, 3, 4. The order between equal assets says nothing about size. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
 
@@ -451,6 +453,8 @@ Anyone can report an error in the asset directory or in capitalization data unde
 ### 7.7 Capitalization arithmetic {#cap-arithmetic}
 
 Capitalization is circulating supply × observed market price (× an FX rate when the price is not in US dollars), computed exactly in decimal fixed point, with no floating-point step. The result is rounded once, at the end, to 6 decimal places of a US dollar, using half-even rounding. A value below one millionth of a dollar is shown as 0.000000 but keeps its exact value, so it is never treated as a zero. A missing input, a zero price or a missing FX rate produces a stated reason, never a number; there is no assumed 1:1 exchange rate and no assumed peg.
+
+[How capitalization is ranked](/methodology/capitalization/) says which prices and supplies are used, when no figure is shown, and which assets are ranked first.
 
 ### 7.8 Counting each asset once {#counting-once}
 

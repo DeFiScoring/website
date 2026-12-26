@@ -2,11 +2,16 @@
  *
  *   GET   /api/admin/alerts/deliveries?status=&limit=&offset=
  *   POST  /api/admin/alerts/deliveries/{id}/replay
+ *   POST  /api/admin/alerts/deliveries/{id}/reconcile  { outcome, reason }
  *
  * "Replay" re-sends the original payload through email or telegram via
  * the existing libs. We never mutate the original delivery row — we
  * append a NEW row with status='sent'|'failed' and a payload that
  * references the source delivery in `payload_json.replayed_from`.
+ *
+ * A row still in 'sending' has no known outcome: the message may have
+ * arrived. It cannot be replayed. Someone finds out what happened and
+ * records it with "reconcile" (#757), which sends nothing.
  */
 
 import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
@@ -15,6 +20,7 @@ import { newId } from "../../lib/auth.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../../lib/email.js";
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { send as sendWebhook } from "../../lib/webhook.js";
+import { DEFAULT_POLICY } from "../../lib/alert-delivery.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -77,8 +83,43 @@ export async function handleAdminAlertDeliveries(request, env, url) {
     ...r,
     destination: maskDestination(r.channel_kind, r.destination),
     error_message: scrubErrorText(r.error_message),
+    can_reconcile: uncertain(r),
   }));
   return json({ success: true, deliveries, limit, offset });
+}
+
+// Still 'sending' after the lease of a live send: nobody knows the outcome.
+const uncertain = (row, now = Date.now()) => row.status === "sending" && now - row.fired_at >= DEFAULT_POLICY.sending_lease_ms;
+const OUTCOMES = Object.freeze({ delivered: "sent", not_delivered: "failed" });
+
+/** Records what became of a send with no known outcome. Never sends. */
+export async function handleAdminAlertReconcile(request, env, deliveryId) {
+  const auth = await requirePermission(request, env, "alerts.replay");
+  if (auth instanceof Response) return auth;
+  let body; try { body = await request.json(); } catch { body = null; }
+  const outcome = body && typeof body.outcome === "string" && Object.hasOwn(OUTCOMES, body.outcome) ? body.outcome : null;
+  if (!outcome) return json({ success: false, error: "outcome_invalid", allowed: Object.keys(OUTCOMES) }, 400);
+
+  const db = env.HEALTH_DB;
+  const row = await db.prepare("SELECT id, event_id, status, fired_at FROM alert_deliveries WHERE id = ?").bind(deliveryId).first();
+  if (!row) return json({ success: false, error: "delivery_not_found" }, 404);
+  if (row.status !== "sending") return json({ success: false, error: "outcome_already_known", status: row.status }, 409);
+  if (!uncertain(row)) return json({ success: false, error: "still_sending" }, 409);
+
+  const status = OUTCOMES[outcome];
+  try {
+    await recordAudited(env, request, auth, {
+      action: "alert.reconcile", targetId: row.id, before: { status: row.status }, after: { status, event_id: row.event_id }, reason: readReason(request, body),
+    }, [
+      // delivered_at stays empty: when it arrived is not known.
+      db.prepare("UPDATE alert_deliveries SET status = ?, reason = ?, error_message = NULL WHERE id = ? AND status = 'sending'").bind(status, `confirmed_${outcome}`, row.id),
+      db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = 1"),
+    ]);
+  } catch (e) {
+    if (e instanceof AuditError) return auditErrorResponse(e);
+    throw e;
+  }
+  return json({ success: true, delivery_id: row.id, status });
 }
 
 export async function handleAdminAlertReplay(request, env, deliveryId) {
@@ -86,13 +127,15 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
   if (auth instanceof Response) return auth;
 
   const orig = await env.HEALTH_DB.prepare(
-    `SELECT d.id, d.rule_id, d.channel_id, d.user_id, d.payload_json,
+    `SELECT d.id, d.rule_id, d.channel_id, d.user_id, d.payload_json, d.status,
             c.kind AS channel_kind, c.destination, c.is_verified, c.secret
      FROM alert_deliveries d
      LEFT JOIN alert_channels c ON c.id = d.channel_id
      WHERE d.id = ?`
   ).bind(deliveryId).first();
   if (!orig) return json({ success: false, error: "delivery_not_found" }, 404);
+  // It may have arrived: sending again could deliver it twice (#757).
+  if (orig.status === "sending") return json({ success: false, error: "outcome_unknown" }, 409);
   if (!orig.channel_kind) return json({ success: false, error: "channel_no_longer_exists" }, 400);
 
   let payload;
@@ -181,5 +224,5 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
   // already records the attempt).
   if (!completed) await insertDelivery.run().catch(() => {});
 
-  return json({ success: status === "sent", delivery_id: newRow.id, status, error: errorMsg });
+  return json({ success: status === "sent", delivery_id: newRow.id, status, error: errorMsg, ...(completed ? {} : { audit: "intent_only" }) });
 }

@@ -106,7 +106,7 @@ export async function handleAccountDelete(request, env) {
   let wallets;
   try { wallets = await accountWallets(env.HEALTH_DB, auth.user); }
   catch { return json({ success: false, error: "wallets_unavailable" }, 503); }
-  const risk = await eraseAccountRiskData(env.HEALTH_DB, userId).catch(() => null);
+  const risk = await eraseAccountRiskData(env.HEALTH_DB, userId, { r2: env.PRO_REPORTS_R2 }).catch(() => null);
   if (!risk) return json(accountRiskDeleteFailure(), 207);
 
   // One list of tables, shared with its tests (#255).

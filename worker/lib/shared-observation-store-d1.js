@@ -34,6 +34,9 @@ import { hashOf } from "./pi-hash.js";
 
 export const SHARED_OBSERVATION_STORE_VERSION = "1.0.0";
 export const DEFAULT_INTERVAL_MS = 15 * 60e3;
+const SYNC_ATTEMPTS = 5;
+// Binds: user id, portfolio id.
+const HAS_RULE = `EXISTS (SELECT 1 FROM subject_alert_rules r WHERE r.user_id = ? AND r.target_type = 'portfolio' AND r.target_id = ? AND r.status = 'active')`;
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 
 function defaultRandom() { const b = new Uint8Array(16); crypto.getRandomValues(b); return b; }
@@ -69,43 +72,78 @@ export class D1SharedObservationStore {
 
   /**
    * Rebuild one book's subscriptions from its current membership.
-   * `alerting`: whether the book has a current risk-alert rule; it puts the
-   * book's jobs in the reserved risk_alert lane.
+   * `alerting`: whether the book is in the reserved risk_alert lane. Left out,
+   * it is read from the owner's active alert rules on this portfolio (0060), so
+   * a book whose reads all stopped for a while finds its lane again.
+   * `hold`: a member source whose accounts are left out for now, used while an
+   * account over its plan has not chosen which linked wallets to keep.
+   * `add: false`: only stop reads that no longer belong, and start none.
+   *
+   * Every write is conditional on the membership version it was worked out
+   * from. A rebuild that a newer change overtook writes nothing and starts
+   * again, so it cannot bring back a wallet that was removed meanwhile.
    */
-  async syncBook(userId, portfolioId, { alerting = false } = {}) {
+  async syncBook(userId, portfolioId, opts = {}) {
+    for (let i = 0; i < SYNC_ATTEMPTS; i++) {
+      const r = await this.#syncOnce(userId, portfolioId, opts);
+      if (r.ok || r.error !== "stale_version") return r;
+    }
+    return fail("stale_version", 409);
+  }
+
+  async #syncOnce(userId, portfolioId, { alerting = null, hold = null, add = true }) {
     const m = await this.membership.members(userId, portfolioId);
     if (!m.ok) return m;
     const now = this.clock();
+    const { results: existing } = await this.db.prepare(
+      `SELECT job_id FROM shared_observation_subscriptions WHERE portfolio_id = ?`).bind(portfolioId).all();
+    const had = new Set(existing.map((r) => r.job_id));
     const wanted = new Map();
     for (const e of m.members) {
-      if (e.flags?.monitor === false) continue;
+      // An imported account comes from a file and is outside the plan's wallet
+      // count (#1024), so it is never read from a chain.
+      if (e.flags?.monitor === false || e.source === "imported" || e.source === hold) continue;
       const acct = splitAccount(e.account_id);
       if (!acct) continue;
       const job = jobFor({ source: this.source, chain: acct.network, address: acct.address, filter: this.filter });
-      wanted.set(job.job_id, { job, account_id: e.account_id });
+      if (add || had.has(job.job_id)) wanted.set(job.job_id, { job, account_id: e.account_id });
     }
-    const { results: existing } = await this.db.prepare(
-      `SELECT job_id FROM shared_observation_subscriptions WHERE portfolio_id = ?`).bind(portfolioId).all();
+    const CURRENT = `(SELECT COUNT(*) FROM portfolio_membership_events WHERE portfolio_id = ?) = ?`;
+    const current = [portfolioId, m.version];
     const stmts = [];
     for (const { job, account_id } of wanted.values()) {
       stmts.push(this.db.prepare(
         `INSERT INTO shared_observation_jobs (job_id, source, network, address, filter, lane, active, interval_ms, next_due_at, created_at)
-         VALUES (?, ?, ?, ?, ?, 'background', 1, ?, ?, ?)
+         SELECT ?, ?, ?, ?, ?, 'background', 1, ?, ?, ? WHERE ${CURRENT}
          ON CONFLICT(job_id) DO UPDATE SET active = 1`)
-        .bind(job.job_id, job.source, job.chain, job.address, job.filter, this.interval_ms, now, now));
+        .bind(job.job_id, job.source, job.chain, job.address, job.filter, this.interval_ms, now, now, ...current));
       stmts.push(this.db.prepare(
         `INSERT INTO shared_observation_subscriptions (job_id, portfolio_id, user_id, account_id, membership_version, alerting, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+         SELECT ?, ?, ?, ?, ?, ${alerting === null ? HAS_RULE : "?"}, ? WHERE ${CURRENT}
          ON CONFLICT(job_id, portfolio_id) DO UPDATE SET membership_version = excluded.membership_version, alerting = excluded.alerting`)
-        .bind(job.job_id, portfolioId, userId, account_id, m.version, alerting ? 1 : 0, now));
+        .bind(job.job_id, portfolioId, userId, account_id, m.version, ...(alerting === null ? [userId, portfolioId] : [alerting ? 1 : 0]), now, ...current));
     }
-    const gone = existing.map((r) => r.job_id).filter((id) => !wanted.has(id));
+    const gone = [...had].filter((id) => !wanted.has(id));
     for (const id of gone) {
-      stmts.push(this.db.prepare(`DELETE FROM shared_observation_subscriptions WHERE job_id = ? AND portfolio_id = ?`).bind(id, portfolioId));
+      stmts.push(this.db.prepare(`DELETE FROM shared_observation_subscriptions WHERE job_id = ? AND portfolio_id = ? AND ${CURRENT}`).bind(id, portfolioId, ...current));
     }
     for (const id of new Set([...wanted.keys(), ...gone])) stmts.push(this.#laneAndActive(id));
     if (stmts.length) await this.db.batch(stmts);
+    const after = await this.db.prepare(`SELECT ${CURRENT} AS same`).bind(...current).first();
+    if (after.same !== 1) return fail("stale_version", 409);
     return { ok: true, version: m.version, subscribed: wanted.size, unsubscribed: gone.length };
+  }
+
+  /** After one of the owner's alert rules was created, changed or deleted: put their portfolios' reads in the lane they now need. */
+  async refreshAlertLanes(userId) {
+    const mine = "SELECT job_id FROM shared_observation_subscriptions WHERE user_id = ?";
+    await this.db.batch([
+      this.db.prepare(`UPDATE shared_observation_subscriptions SET alerting = EXISTS (SELECT 1 FROM subject_alert_rules r
+          WHERE r.user_id = shared_observation_subscriptions.user_id AND r.target_type = 'portfolio'
+            AND r.target_id = shared_observation_subscriptions.portfolio_id AND r.status = 'active') WHERE user_id = ?`).bind(userId),
+      this.db.prepare(`UPDATE shared_observation_jobs SET lane = CASE WHEN EXISTS (SELECT 1 FROM shared_observation_subscriptions s
+          WHERE s.job_id = shared_observation_jobs.job_id AND s.alerting = 1) THEN 'risk_alert' ELSE 'background' END WHERE job_id IN (${mine})`).bind(userId),
+    ]);
   }
 
   // A job is active while it has a subscriber, and in the alert lane while
@@ -208,7 +246,7 @@ export class D1SharedObservationStore {
     const job = await this.job(o.job_id);
     const { results: subs } = await this.db.prepare(
       `SELECT portfolio_id, user_id FROM shared_observation_subscriptions WHERE job_id = ? ORDER BY portfolio_id`).bind(o.job_id).all();
-    const observation = { job_id: o.job_id, kind: o.kind, value: JSON.parse(o.value_json), at: o.observed_at, height: o.height };
+    const observation = { job_id: o.job_id, kind: o.kind, value: JSON.parse(o.value_json), at: o.observed_at, height: o.height, partial: o.partial === 1 };
     const now = this.clock();
     const stmts = [];
     const outcomes = [];
@@ -240,10 +278,10 @@ export class D1SharedObservationStore {
   /** One book's projections, newest first; another user's book returns nothing. */
   async projectionsFor(userId, portfolioId) {
     const { results } = await this.db.prepare(
-      `SELECT p.obs_id, o.kind, o.observed_at, p.membership_version, p.outcome, p.dropped_reason, p.alerts_json, p.ai_run_json, p.ai_skipped, p.projected_at
+      `SELECT p.obs_id, o.kind, o.observed_at, o.partial, p.membership_version, p.outcome, p.dropped_reason, p.alerts_json, p.ai_run_json, p.ai_skipped, p.projected_at
          FROM shared_observation_projections p JOIN shared_observations o ON o.obs_id = p.obs_id
         WHERE p.user_id = ? AND p.portfolio_id = ? ORDER BY p.projected_at DESC, p.obs_id`).bind(userId, portfolioId).all();
-    return results.map(({ alerts_json, ai_run_json, ...r }) => ({ ...r, alerts: JSON.parse(alerts_json), ai_run: ai_run_json ? JSON.parse(ai_run_json) : null }));
+    return results.map(({ alerts_json, ai_run_json, partial, ...r }) => ({ ...r, partial: partial === 1, alerts: JSON.parse(alerts_json), ai_run: ai_run_json ? JSON.parse(ai_run_json) : null }));
   }
 
   /* ---------- watchdog ---------- */
