@@ -637,6 +637,14 @@
    "owner_issue": 259,
    "note": "claimed by DFS-20261225-S03 on #200; triggers only, needs 0083: a route keeps its chain id, and a drain cannot be removed, renamed or given another ending",
    "sha256": "12f83fecdf07d227a6830ec33c4f59fbd85ad2ed1e7a83666552474104ad6698"
+  },
+  {
+   "slot": "0089",
+   "file": "0089_endpoint_health.sql",
+   "status": "main",
+   "owner_issue": 209,
+   "note": "endpoint_health_daily: stored endpoint health, one bounded row per endpoint per UTC day; additive, read by the admin node routes, nothing in the Worker writes it yet",
+   "sha256": "2aae69de325d53c1e497d90feec89247ac4d9087760ce3de4c970a0427c54ec6"
   }
  ],
  "tables": [
@@ -1174,6 +1182,12 @@
    "name": "endpoint_notices",
    "owner_issue": 214,
    "migration": "0084",
+   "status": "implemented"
+  },
+  {
+   "name": "endpoint_health_daily",
+   "owner_issue": 209,
+   "migration": "0089",
    "status": "implemented"
   },
   {
