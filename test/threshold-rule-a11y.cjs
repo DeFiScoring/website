@@ -3,11 +3,11 @@
 // zoom, against a stubbed /api/v1/alerts contract (synthetic fixtures in
 // test/fixtures/threshold-rules/build.cjs). States: no subject, signed-out,
 // plan without alerts, unavailable, loaded with armed / breached / no data /
-// paused / not-evaluated rules, no rules, no verified channel, metric
+// paused / not-evaluated rules, no rules, no confirmed channel, metric
 // unavailable for the subject, subject not scored, quota reached, validation
 // errors (summary focused, fields marked), replay (labelled past data) and
 // replay unavailable, save, save failed (entries kept), save with a lost
-// answer, duplicate, pause, delete in two presses, and delivery: every verified
+// answer, duplicate, pause, delete in two presses, and delivery: every confirmed
 // channel starts chosen, and a rule that reaches nobody takes a second press.
 // Also a plan without alert rules, a list that filled up or a session that
 // ended before saving, a pause or delete that was refused, came too late or got
@@ -172,7 +172,7 @@ async function states(browser, base, vp) {
   const none = clone(F.rulesAnswer); none.rules = []; none.channels = [F.channels[1]]; none.quota.used = 0;
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: none })));
   ok(`${vp.name} no rules: empty state`, !!(await page.$('[data-section="rules"] [data-state="empty"]')));
-  ok(`${vp.name} no verified channel: banner, unverified channel shown but not selectable`, !!(await page.$('[data-banner="no-channel"]')) && (await page.$eval('input[name="channels"][value="ch_tg"]', (i) => i.disabled)));
+  ok(`${vp.name} no confirmed channel: banner, and the channel is shown as not confirmed and is not selectable`, /^No confirmed channel\. /.test(await page.innerText('[data-banner="no-channel"]')) && (await page.$eval('input[name="channels"][value="ch_tg"]', (i) => i.disabled && i.parentNode.textContent.trim().endsWith(" (not confirmed)"))));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.FLX), stub()));
@@ -197,7 +197,7 @@ async function formFlow(browser, base, vp) {
   ok(`${vp.name} form: defaults from the catalogue, units shown, preview sentence`, (await page.inputValue("#tr-trigger")) === "60" && (await page.inputValue("#tr-clear")) === "55" &&
     /\(\/100\)/.test(await page.textContent('label[for="tr-trigger"]')) && /goes above 60 \/100/.test(await page.textContent("[data-preview]")));
   ok(`${vp.name} form: coverage-loss notice on by default`, await page.isChecked("#tr-coverage"));
-  ok(`${vp.name} form: the verified channel starts chosen and is named in the sentence, the other cannot be; no delivery warning`, (await page.isChecked('[name="channels"][value="ch_email"]')) && !(await page.isChecked('[name="channels"][value="ch_tg"]')) &&
+  ok(`${vp.name} form: the confirmed channel starts chosen and is named in the sentence, the other cannot be; no delivery warning`, (await page.isChecked('[name="channels"][value="ch_email"]')) && !(await page.isChecked('[name="channels"][value="ch_tg"]')) &&
     / Send to Email \(verified\)\.$/.test(await page.textContent("[data-preview]")) && !(await page.isVisible("#tr-delivery")) && !(await page.$("[data-silent]")));
   ok(`${vp.name} breadcrumb: names the asset, same link`, (await page.textContent('[data-crumb="parent"]')) === "Aurelia" && (await page.getAttribute('[data-crumb="parent"]', "href")) === "/research/asset/?id=" + F.ids.AUR);
   const filled = await page.$$eval("#tr-body button", (l) => l.filter((b) => getComputedStyle(b).backgroundColor !== "rgba(0, 0, 0, 0)").map((b) => b.textContent.trim()));
@@ -320,7 +320,7 @@ async function delivery(browser, base, vp) {
   ok(`${vp.name} no channel: the second press saves it without one, and the list and the announcement say that nothing is sent`, posts(st).length === 1 && JSON.stringify(posts(st)[0].body.channels) === "[]" &&
     (await page.textContent('[data-rule-id="rule_5"] [data-silent]')) === "No channel chosen, so no alert is sent." && (await page.$$("[data-silent]")).length === 1 &&
     (await announced(page, /^Rule saved\. No alert will be sent, because it has no channel\.$/)), posts(st));
-  ok(`${vp.name} no channel: the next rule starts with the verified channel again`, (await page.isChecked('[name="channels"][value="ch_email"]')) && !(await box(page)));
+  ok(`${vp.name} no channel: the next rule starts with the confirmed channel again`, (await page.isChecked('[name="channels"][value="ch_email"]')) && !(await box(page)));
   ok(`${vp.name} delivery: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   await ctx.close();
 
@@ -335,18 +335,18 @@ async function delivery(browser, base, vp) {
   const none = clone(F.rulesAnswer); none.channels = [];
   const s2 = stub({ rules: none });
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), s2));
-  ok(`${vp.name} no verified channel: says to verify one first, and that this rule gets none later`, /verify an email or Telegram channel in alert settings before you save it\. A channel you verify later is not added/.test(await page.textContent('[data-banner="no-channel"]')));
+  ok(`${vp.name} no confirmed channel: says to confirm one first, and that this rule gets none later`, /confirm an email or Telegram channel in alert settings before you save it\. A channel you confirm later is not added/.test(await page.textContent('[data-banner="no-channel"]')));
   await page.click(saveBtn);
-  ok(`${vp.name} no verified channel: the first press asks, without telling to choose one`, !posts(s2).length && /^Not saved yet: no channel chosen\. No alert will be sent to you\. Press “Save without delivery”/.test(await box(page)), await box(page));
+  ok(`${vp.name} no confirmed channel: the first press asks, without telling to choose one`, !posts(s2).length && /^Not saved yet: no channel chosen\. No alert will be sent to you\. Press “Save without delivery”/.test(await box(page)), await box(page));
   await ctx.close();
 
-  // Four verified channels, some without a label: the service takes three.
+  // Four confirmed channels, some without a label: the service takes three.
   const four = clone(F.rulesAnswer);
   four.channels = [{ id: "c0", kind: "email", label: null, verified: false }, { id: "c1", kind: "email", label: "Desk", verified: true }, { id: "c2", kind: "telegram", label: null, verified: true }, { id: "c3", kind: "webhook", label: null, verified: true }, { id: "c4", kind: "email", label: "Night", verified: true }];
   const s4 = stub({ rules: four });
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), s4));
   const boxes = await page.$$eval('[name="channels"]', (l) => l.map((i) => [i.parentNode.innerText.trim(), i.checked, i.disabled]));
-  ok(`${vp.name} four channels: the first three verified ones start chosen, each has a name`, JSON.stringify(boxes) === JSON.stringify([["Email (not verified)", false, true], ["Desk", true, false], ["Telegram", true, false], ["Webhook", true, false], ["Night", false, false]]) &&
+  ok(`${vp.name} four channels: the first three confirmed ones start chosen, each has a name`, JSON.stringify(boxes) === JSON.stringify([["Email (not confirmed)", false, true], ["Desk", true, false], ["Telegram", true, false], ["Webhook", true, false], ["Night", false, false]]) &&
     / Send to Desk, Telegram and Webhook\.$/.test(await page.textContent("[data-preview]")), boxes);
   await page.check('[name="channels"][value="c4"]');
   await page.click(saveBtn);

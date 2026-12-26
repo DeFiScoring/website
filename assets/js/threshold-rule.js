@@ -264,7 +264,7 @@
     var m = ctx.metrics.find(function (x) { return x.key === values.metric; }) || null;
     var verified = ctx.channels.filter(function (c) { return c.verified; });
     var h = '<section aria-labelledby="tr-form-h" data-section="form"><h2 id="tr-form-h">New rule on ' + esc(SUBJECT[subject.type]) + ": " + esc(ctx.subjectName) + "</h2>";
-    if (!verified.length) h += '<div class="rs-historical" data-banner="no-channel"><strong>No verified channel.</strong> To be told when this rule fires, verify an email or Telegram channel in <a href="/dashboard/alerts/">alert settings</a> before you save it. A channel you verify later is not added to the rule.</div>';
+    if (!verified.length) h += '<div class="rs-historical" data-banner="no-channel"><strong>No confirmed channel.</strong> To be told when this rule fires, confirm an email or Telegram channel in <a href="/dashboard/alerts/">alert settings</a> before you save it. A channel you confirm later is not added to the rule.</div>';
     if (ctx.subjectRating && ctx.subjectRating.value == null) h += '<div class="rs-historical" data-banner="withheld"><strong>This asset is not scored in the latest snapshot.</strong> A rule can be saved; it shows “No data” until a rating is published.</div>';
     var errCount = Object.keys(errors).length;
     h += '<div id="tr-errsum" role="alert"' + (errCount ? "" : " hidden") + ">" + (errCount ? "<p><strong>" + errCount + " field" + (errCount === 1 ? " needs" : "s need") + " attention:</strong></p><ul>" +
@@ -283,7 +283,7 @@
       h += field("clear", "Clear level" + (m.unit ? " (" + esc(m.unit) + ")" : ""), num("clear", values.clear), errors.clear, "The value must come back past this before the rule can fire again.");
       h += field("dwell", "Consecutive checks before it fires (optional)", '<input id="tr-dwell" name="dwell" inputmode="numeric" value="' + esc(values.dwell || "") + '"' + (errors.dwell ? ' aria-invalid="true" aria-describedby="tr-dwell-err"' : "") + ">", errors.dwell, "0 or empty fires on the first check past the trigger.");
       h += '<fieldset class="tr-field" data-field="channels"><legend>Deliver to</legend>' + (verified.length > MAX_CHANNELS ? '<span class="rs-sub">Up to ' + MAX_CHANNELS + " channels.</span>" : "") + (ctx.channels.length ? ctx.channels.map(function (c) {
-        return '<label><input type="checkbox" name="channels" value="' + esc(c.id) + '"' + (c === verified[0] ? ' id="tr-channels"' : "") + ((values.channels || []).indexOf(c.id) >= 0 ? " checked" : "") + (c.verified ? "" : " disabled") + "> " + esc(channelName(c)) + (c.verified ? "" : " (not verified)") + "</label>";
+        return '<label><input type="checkbox" name="channels" value="' + esc(c.id) + '"' + (c === verified[0] ? ' id="tr-channels"' : "") + ((values.channels || []).indexOf(c.id) >= 0 ? " checked" : "") + (c.verified ? "" : " disabled") + "> " + esc(channelName(c)) + (c.verified ? "" : " (not confirmed)") + "</label>";
       }).join("") : "<p>No channels set up.</p>") + '<p class="tr-err" id="tr-channels-err"' + (errors.channels ? "" : " hidden") + ">" + esc(errors.channels || "") + "</p></fieldset>";
       h += '<div class="tr-field"><label><input type="checkbox" name="notify_coverage_loss" id="tr-coverage"' + (values.notify_coverage_loss !== false ? " checked" : "") + "> Tell me if data for this stops arriving</label></div>";
       var pv = preview(Object.assign({ notify_coverage_loss: values.notify_coverage_loss !== false }, values), m, ctx.subjectName, ctx.channels);
@@ -373,7 +373,7 @@
       say(A.quota(ctx.quota).state === "exhausted" ? "Rule limit reached." : "Threshold alerts are not included on your plan.");
       return;
     }
-    // An alert is for being told: every verified channel starts chosen, up to the most one rule takes.
+    // An alert is for being told: every confirmed channel starts chosen, up to the most one rule takes.
     picked = { channels: ctx.channels.filter(function (c) { return c.verified; }).slice(0, MAX_CHANNELS).map(function (c) { return c.id; }), notify_coverage_loss: true };
     var first = ctx.metrics[0];
     draw(Object.assign({ metric: first.key, comparator: first.comparators[0], trigger: first.default_trigger, clear: first.default_clear }, picked));
