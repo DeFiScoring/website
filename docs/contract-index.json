@@ -620,7 +620,7 @@
    "status": "main",
    "owner_issue": 185,
    "note": "announced by DFS-20261225-S02B on #200 (0087 is claimed there); one table and its triggers: the author of a model change may not review or promote it, by person",
-   "sha256": "6b16912418bebfeeb68e63631e638843f8122a4bd5d72767f8b4e176cde02714"
+   "sha256": "c06eb279082d7e70c0746d44d84584c4443b21a7bc4b1a10ec55a2ad6eabcd73"
   }
  ],
  "tables": [
