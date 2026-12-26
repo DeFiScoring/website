@@ -32,7 +32,7 @@ For these kinds, `canonical()` validates parameters, so a server can check saved
 
 `portfolio` is a second kind on `/research/portfolio/`. It pins `run` to a stored look-through id (`lkt_` plus 32 hex), not a date. `portfolio_exposure` stays non-pinnable and is what the current page reads.
 
-`review_queue` (`/research/review/queue/`) stores the parameters `parseItemQuery` accepts. It has no pin. `incident_queue` stays in `PROPOSED_SCHEMAS` until that screen exists; its filters are sets, so the same values in any order save as one view.
+`review_queue` stores the parameters `parseItemQuery` accepts. It has no pin. `review_queue` and `incident_queue` stay in `PROPOSED_SCHEMAS` until those screens exist (#235, #232), so a view of either is saved without a link. Their filters are sets, so the same values in any order save as one view.
 
 ## Server (migration 0064)
 

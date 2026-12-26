@@ -65,7 +65,9 @@
     if (from.value == null) return "not scored → " + to.value + "/100" + when;
     var d = to.value - from.value;
     return from.value + " → " + to.value + " (" + (d > 0 ? "+" : d < 0 ? "−" : "±") + Math.abs(d) + ")" + when +
-      (from.band !== to.band ? "; band " + (BAND[from.band] || from.band) + " → " + (BAND[to.band] || to.band) : "");
+      (from.band !== to.band ? "; band " + (BAND[from.band] || from.band) + " → " + (BAND[to.band] || to.band) : "") +
+      (from.model_version && to.model_version && from.model_version !== to.model_version ? "; the model changed too" + (d ? ", so part of this may be the method" : "") : "") +
+      (from.corrected ? "; the earlier figure was corrected later" : "");
   }
 
   // The same day, figure and band: two sentences would say one thing twice.
@@ -76,25 +78,26 @@
     var g = it.rating || null, flags = [];
     var tomb = it.lifecycle && it.lifecycle.status === "tombstoned";
     if (tomb) flags.push({ state: "withheld", text: "Identifier retired" });
-    if (g && g.model_withdrawn) flags.push({ state: "withheld", text: "Model version withdrawn" });
+    if (g && g.withheld_reason === "model_withdrawn") flags.push({ state: "withheld", text: "Model version withdrawn" });
     else if (g && g.value == null) flags.push({ state: g.withheld_reason === "override_withholding" || g.status === "withheld" ? "withheld" : g.status === "partially_assessed" ? "partial" : "insufficient",
       text: g.status === "partially_assessed" ? "Partially assessed" : "Not scored" });
     if (it.cap_status === "stale") flags.push({ state: "stale", text: "Cap stale" });
     if (it.coverage_state === "lost") flags.push({ state: "unavailable", text: "Coverage lost since " + day(it.coverage_since) });
     // A field the service left out could not be read; null means there is none.
-    var unread = [it.rating === undefined && "rating", it.rank_status === undefined && "rank"].filter(Boolean);
+    var noRating = it.rating_unavailable || it.rating === undefined;
+    var unread = [noRating && "rating", it.rank_status === undefined && "rank"].filter(Boolean);
     if (unread.length && !tomb) flags.push({ state: "unavailable", text: (unread.length === 2 ? "Rating and rank" : unread[0] === "rank" ? "Rank" : "Rating") + " not loaded" });
     if (it.rank_status !== undefined && it.rank_status !== "ranked" && it.rank_status !== "tied" && !tomb) flags.push({ state: "insufficient", text: "Unranked" });
     return {
       tombstoned: tomb,
       successor: tomb && it.lifecycle.successor_id ? { id: it.lifecycle.successor_id, name: it.lifecycle.successor_name || it.lifecycle.successor_id } : null,
-      name: it.name || it.symbol || it.asset_id, symbol: it.name ? it.symbol || "" : "",
+      name: it.name || it.symbol || it.asset_id, symbol: it.name && it.symbol !== it.name ? it.symbol || "" : "",
       rank: it.rank_status === undefined ? "Rank not loaded" : it.rank_status === "ranked" || it.rank_status === "tied" ? "#" + it.rank + (it.rank_status === "tied" ? " (tied)" : "") : "Unranked" + (it.rank_reason ? ": " + (RANK_REASON[it.rank_reason] || String(it.rank_reason).replace(/[-_]/g, " ")) : ""),
       // One formatter per quantity (#535): the shared module keeps every digit
       // of the API's decimal string, as the index and comparison do.
       cap: it.cap_usd != null && it.cap_status !== "unavailable" ? usd(it.cap_usd) : it.rank_status === undefined ? "Cap not loaded" : "No cap published",
       capAsOf: it.cap_as_of,
-      sinceAdded: it.rating_at_added !== undefined && (g || it.rating_at_added) ? sinceText(it.rating_at_added, g, "added") : null,
+      sinceAdded: !noRating && it.rating_at_added !== undefined && (g || it.rating_at_added) ? sinceText(it.rating_at_added, g, "added") : null,
       sinceVisit: it.rating_at_last_visit ? sinceText(it.rating_at_last_visit, g, "last visit") : null,
       sinceBoth: sameRating(it.rating_at_added, it.rating_at_last_visit) ? sinceText(it.rating_at_added, g, "added and last visit") : null,
       flags: flags,

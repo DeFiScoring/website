@@ -661,6 +661,13 @@ jobs:
       - name: "Stress lab, flag on (browser, #200)"
         run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/stress-lab-browser.mjs
 
+      # A copy of its own: this flag is not one of the Pro pages' flags.
+      - name: "Research assistant, flag on (browser, #806)"
+        run: |
+          printf 'research_assistant: true\n' > "$RUNNER_TEMP/assistant-flag.yml"
+          SITE_OUT="$RUNNER_TEMP/site-assistant" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/assistant-flag.yml" node scripts/build-site.mjs --target worker
+          SITE_DIR="$RUNNER_TEMP/site-assistant" node test/research-assistant-browser.mjs
+
       # Here and not in the worker suite, which uses 10 of its 15 minutes.
       - name: "Intel repair retrieval at a past cutoff (#200)"
         run: node test/intel-repair-replay.mjs

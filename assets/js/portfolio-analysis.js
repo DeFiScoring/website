@@ -437,6 +437,8 @@
   // Offered once the service has answered for this portfolio: an import without
   // an account, or into a portfolio that is not there, can only fail.
   function offerImport() { if (imp) imp.hidden = false; }
+  var assistant = doc.getElementById("pf-assistant"); // only in a build with research_assistant on (#806)
+  if (assistant && id) { assistant.querySelector("a").href = "/dashboard/research-assistant/?portfolio=" + encodeURIComponent(id); assistant.hidden = false; }
   function base() { return (root.DEFI_API_BASE || "").replace(/\/$/, ""); }
 
   async function get(path) {

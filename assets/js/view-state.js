@@ -108,22 +108,6 @@
       transient: ["view"],
       migrations: {},
     },
-    // Review queue (#235). The page path is proposed; the keys match
-    // parseItemQuery. A work queue is not a snapshot.
-    review_queue: {
-      path: "/research/review/queue/", version: 1, pin: null,
-      keys: {
-        type: { set: true, values: ["evidence_review_due", "override_expiring", "correction_request",
-          "reconciliation_finding", "withheld_missing_fact", "model_card_review_due", "model_monitoring_breach"] },
-        state: { set: true, values: ["open", "claimed", "resolved", "dismissed"], default: ["claimed", "open"] },
-        subject_id: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
-        holder: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
-        overdue: { values: ["true", "false"] },
-        sort: { values: ["age", "due"], default: "age" },
-      },
-      transient: ["view", "cursor", "limit"],
-      migrations: {},
-    },
   };
 
   // Screens not built yet. The keys follow the API each screen would call,
@@ -153,6 +137,22 @@
         assignee: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
         min_age_ms: { pattern: /^\d{1,15}$/ },
         sort: { values: ["-opened_at", "opened_at", "-last_event_at", "-severity"], default: "-opened_at" },
+      },
+      transient: ["view", "cursor", "limit"],
+      migrations: {},
+    },
+    // Review queue (#235): the keys match parseItemQuery. A work queue is not
+    // a snapshot. Its page is not built, so a saved view has no link yet.
+    review_queue: {
+      path: null, version: 1, pin: null, pinnable: false, screen: "not built yet",
+      keys: {
+        type: { set: true, values: ["evidence_review_due", "override_expiring", "correction_request",
+          "reconciliation_finding", "withheld_missing_fact", "model_card_review_due", "model_monitoring_breach"] },
+        state: { set: true, values: ["open", "claimed", "resolved", "dismissed"], default: ["claimed", "open"] },
+        subject_id: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
+        holder: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
+        overdue: { values: ["true", "false"] },
+        sort: { values: ["age", "due"], default: "age" },
       },
       transient: ["view", "cursor", "limit"],
       migrations: {},

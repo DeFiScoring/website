@@ -26,8 +26,11 @@ import { INVARIANTS, DIVERGENCES, defaultReference, propertyFor, examplesFor, va
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PROPS_ONLY = process.argv.includes("--properties-only");
 const NO_MUTANTS = process.argv.includes("--no-mutants");
+/** Set by the mutant runner: only this area counts for the mutant, so only it runs. */
+const ONLY_AREA = PROPS_ONLY ? process.env.INTEL_ONLY_AREA || null : null;
 const results = [];
 function check(name, cond, detail) {
+  if (ONLY_AREA && !name.startsWith(`${ONLY_AREA}: `)) return;
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 900)));
 }
@@ -118,11 +121,29 @@ const MUTANTS = [
   { id: "R29", area: "Rounding direction", file: LH_FILE, before: "debt += mul(v, S + sh);", after: "debt += v + mul(v, sh);" },
   { id: "R30", area: "Shock", file: PM_FILE, before: 'const shock = l.side === "collateral" ? cShock : dShock;', after: 'const shock = "1";' },
   { id: "R31", area: "Shock", file: LH_FILE, before: "const shocked = mul(v, S + sh);", after: "const shocked = v;" },
+  // Second independent check (2026-12-22): each survived the 23-invariant version. All accept input the modules must refuse.
+  { id: "V01", area: "Applicability", file: PM_FILE, before: 'cmp(l.price, "0") <= 0', after: 'cmp(l.price, "0") < 0' },
+  { id: "V02", area: "Applicability", file: LH_FILE, before: "t > S ||", after: "t > 2n * S ||" },
+  { id: "V03", area: "Applicability", file: LH_FILE, before: "t > S || sh === null || sh < -S", after: "t > S || sh === null" },
+  { id: "V04", area: "Applicability", file: LH_FILE, before: "v === null || v < 0n || sh === null", after: "v === null || sh === null" },
+  { id: "V05", area: "Applicability", file: LH_FILE, before: "v === null || v < 0n || t === null", after: "v === null || t === null" },
+  { id: "V06", area: "Decimal rounding", file: DEC_FILE, before: 'if (y.n === 0n) throw new RangeError("division by zero");', after: 'if (y.n === 0n) return "0";' },
+  { id: "W01", area: "Applicability", file: LH_FILE, before: "t > S ||", after: "t >= S ||" },
+  { id: "W02", area: "Applicability", file: LH_FILE, before: "t > S || sh === null || sh < -S", after: "t > S || sh === null || sh <= -S" },
+  { id: "W03", area: "Applicability", file: LH_FILE, before: "{ missingCol++; continue; }", after: "{ missingCol++; if (t > S) gross += v ?? 0n; continue; }" },
+  { id: "W04", area: "Applicability", file: LH_FILE, before: "{ missingCol++; continue; }", after: "{ missingCol += t > S ? 2 : 1; continue; }" },
+  // Third review (2026-12-25): these survived the 27-invariant version.
+  { id: "X01", area: "Bounds", file: PM_FILE, before: 'const debt = sum(per_leg.filter((l) => l.side === "debt")', after: 'const debt = sum(per_leg.filter((l) => l.side === "debt" && legs.find((x) => x.id === l.id).collateral_enabled !== false)' },
+  { id: "X02", area: "Shock", file: LH_FILE, before: "? b > a : b < a) ? b : a", after: "? false : false) ? b : a" },
+  { id: "X03", area: "Shock", file: LH_FILE, before: "p.side === 'debt' ? b > a : b < a", after: "b < a" },
+  { id: "X04", area: "Shock", file: LH_FILE, before: "p.side === 'debt' ? null : num(p.threshold)", after: "null" },
+  { id: "X05", area: "Applicability", file: PM_FILE, before: 'if (l.price_status !== "observed") return', after: 'if (l.price_status === "zzz") return' },
 ];
 
 // ================================================================ properties
 const reports = [];
 for (const spec of INVARIANTS) {
+  if (ONLY_AREA && spec.area !== ONLY_AREA) continue;
   const args = propertyFor(spec, { sut, reference: defaultReference, seed, runs: RUNS, examples: examplesFor(spec, syntheticFixtures) });
   const r = checkProperty(args);
   reports.push({ spec, r });
@@ -169,6 +190,26 @@ async function fullSuite() {
     const s = prng.seeded("intel-financial-invariants", 5, { TEST_SEED: "9" });
     check("harness: seeded() honours TEST_SEED and names the replay command", s.seed === 9 && s.overridden && s.reproduce() === "TEST_SEED=9 node test/intel-financial-invariants.mjs");
     check("harness: case seeds differ by index and are stable", prng.caseSeed(1, 0) !== prng.caseSeed(1, 1) && prng.caseSeed(1114, 7) === prng.caseSeed(1114, 7));
+  }
+  // ---- the provisional reference against INT-044's rationals (landed since; written separately) ----
+  {
+    const N = await import("../tools/intel/lib/numref.js");
+    const gen = I.positionGen(defaultReference, { shocks: I.shocksGen() });
+    const factor = (p) => (p == null ? N.R1 : N.radd(N.R1, N.rdiv(N.ratOfDecimalText(p), N.rint(100))));
+    let bad = null, debts = 0;
+    for (let i = 0; i < 500 && !bad; i++) {
+      const x = gen(prng.mulberry32(prng.caseSeed(seed, i)));
+      const c = factor(x.shocks.collateral_pct), d = factor(x.shocks.debt_pct);
+      const value = (l) => N.rmul(N.rmul(N.ratOfDecimalText(l.amount), N.ratOfDecimalText(l.price)), l.side === "debt" ? d : c);
+      const add = (legs, f) => legs.reduce((t, l) => N.radd(t, f(l)), N.R0);
+      // A zero threshold leaves the leg out of every collateral total, as Aave V3 does.
+      const col = x.legs.filter((l) => l.side === "collateral" && l.collateral_enabled !== false && (x.shocks.lt_bps ?? l.lt_bps) !== 0), debt = x.legs.filter((l) => l.side === "debt");
+      const want = { eligible: add(col, value), weighted: add(col, (l) => N.rmul(value(l), N.rat(BigInt(x.shocks.lt_bps ?? l.lt_bps), 10_000n))), debt: add(debt, value) };
+      const got = defaultReference.positionTotals(x);
+      if (debt.length) debts++;
+      for (const k of Object.keys(want)) if (N.rcmp(want[k], got[k]) !== 0) bad = { i, k, want: `${want[k].n}/${want[k].d}`, got: `${got[k].n}/${got[k].d}` };
+    }
+    check("reference: 500 generated positions give the same exact totals through INT-044's numref rationals", !bad && debts > 100, bad ?? debts);
   }
   // ---- generators: determinism and boundary over-sampling ----
   {
@@ -279,6 +320,8 @@ async function fullSuite() {
     const has = (re) => probs.some((x) => re.test(x));
     check("harness: register validation refuses unknown property and divergence, a fixed entry with a divergence, a bogus source, a non-numeric seed, a negative case index and an undeclared divergence",
       has(/X1|entries\[0\]\.property NO-SUCH/) && has(/DIV-999/) && has(/entries\[1\]\.divergence_id only/) && has(/source/) && has(/seed/) && has(/case_index/) && has(/DIV-002 is not declared by PM-04/), probs);
+    const refuses = (f) => { try { f(); return false; } catch (e) { return e instanceof TypeError; } };
+    check("harness: a run that would test nothing is refused (runs 0, -1, NaN, null; unknown or empty only)", [0, -1, NaN, null, 1.5].every((runs) => refuses(() => P.checkProperty({ name: "t", gen, prop: () => false, seed: 1, runs }))) && [["PM-4"], [], ["PM-04", "x"]].every((only) => refuses(() => I.runInvariants({ sut, seed: 1, runs: 1, only }))));
     check("contract: SOURCES are the ones the harness produces", JSON.stringify(P.SOURCES) === JSON.stringify(["random", "example"]));
   }
   {
@@ -292,11 +335,22 @@ async function fullSuite() {
         'console.log((f(1) === 2 ? "PASS  " : "FAIL  ") + "A: f"); console.log((g(3) === 6 ? "PASS  " : "FAIL  ") + "B: g");',
         'if (process.env.WRITE_OUTSIDE) fs.writeFileSync(process.env.WRITE_OUTSIDE, "x");',
         'process.exit(f(1) === 2 && g(3) === 6 ? 0 : 1);'].join("\n"));
-      const run = (mutants, env = {}) => M.runMutants({ root: fake, copy: ["src", "suite.mjs"], mutants, command: { args: ["suite.mjs"], env } });
-      const del = run([{ id: "d", area: "A", file: "src/m.js", before: " + 1", after: "" }]);
+      const run = (mutants, env = {}, more = {}) => M.runMutants({ ...more, root: fake, copy: ["src", "suite.mjs"], mutants, command: { args: ["suite.mjs"], env } });
+      const del = await run([{ id: "d", area: "A", file: "src/m.js", before: " + 1", after: "" }]);
       check("runner: a deletion mutant (empty after) is accepted and detected", del.results[0].outcome === "detected", del.results[0]);
+      const pair = ["f1", "g1", "f2", "g2"].map((id) => ({ id, area: id[0] === "f" ? "A" : "B", file: "src/m.js", before: id[0] === "f" ? "x + 1" : "x * 2", after: id[1] === "1" ? "x + 5" : "x" }));
+      const both = await run(pair, {}, { jobs: 3 }), one = await run(pair, {}, { jobs: 1 });
+      const view = (r) => JSON.stringify(r.results.map(({ ms, ...x }) => x));
+      check("runner: mutants run together give the same results, in order, as one at a time", view(both) === view(one) && both.results.every((r) => r.outcome === "detected" && r.elsewhere.length === 0), both);
+      // areaEnv: the child is told the mutant's area; the unchanged copy is not, so it always runs in full.
+      fs.writeFileSync(path.join(fake, "area.mjs"), 'import { f } from "./src/m.js"; const a = process.env.ONLY ?? "all"; if (f(1) !== 2) console.log(`FAIL  A: f in ${a}`); else if (a !== "all") console.log("FAIL  A: the unchanged copy was limited"); process.exit(f(1) !== 2 || a !== "all" ? 1 : 0);');
+      const scoped = await M.runMutants({ root: fake, copy: ["src", "area.mjs"], mutants: [{ id: "S", area: "A", file: "src/m.js", before: "x + 1", after: "x + 2" }], command: { args: ["area.mjs"], areaEnv: "ONLY" } });
+      check("runner: areaEnv gives a mutant's child its area, and the unchanged copy none", scoped.setup_error === null && scoped.results[0].witnesses.join() === "A: f in A", scoped);
+      const slow = await M.runMutants({ root: fake, copy: ["src", "suite.mjs"], mutants: pair.slice(0, 1), command: { args: ["-e", "setInterval(() => {}, 1000)"], timeoutMs: 300 } });
+      check("runner: a suite that never ends is stopped and is a setup error", /does not pass on the unchanged copy/.test(slow.setup_error ?? ""), slow);
+      check("runner: jobs must be a positive integer", [0, 1.5, "2"].every((jobs) => { try { run(pair, {}, { jobs }); return false; } catch { return true; } }));
       let threw = null;
-      try { run([{ id: "w", area: "A", file: "src/m.js", before: "x + 1", after: "x + 2" }], { WRITE_OUTSIDE: path.join(fake, "src", "victim.txt") }); } catch (e) { threw = e.message; }
+      try { await run([{ id: "w", area: "A", file: "src/m.js", before: "x + 1", after: "x + 2" }], { WRITE_OUTSIDE: path.join(fake, "src", "victim.txt") }); } catch (e) { threw = e.message; }
       check("runner: a suite that writes into the real checkout (any file under the copied paths) fails the run", /checkout changed.*victim\.txt/.test(threw ?? ""), threw);
       check("runner: snapshot() hashes every file under the copied paths", Object.keys(M.snapshot(fake, ["src", "suite.mjs"])).length === 3);
     } finally { fs.rmSync(fake, { recursive: true, force: true }); }
@@ -311,6 +365,7 @@ async function fullSuite() {
     check("reach: LH-01 reaches breached, at_threshold and healthy exactly", ["breached", "at_threshold", "healthy"].every((k) => tagsOf("LH-01")[`state:${k}`] > 0), tagsOf("LH-01"));
     // LH-02's values are below the 18-place step by construction, so an exact at_threshold is rare there (LH-01 covers it).
     check("reach: LH-02 reaches breached and healthy exactly", ["breached", "healthy"].every((k) => tagsOf("LH-02")[`state:${k}`] > 0), tagsOf("LH-02"));
+    check("reach: LH-10 repeats collateral, debt and disputed claims", ["collateral", "debt", "dispute"].every((k) => tagsOf("LH-10")[`repeat:${k}`] > 0), tagsOf("LH-10"));
     check("reach: LH-04 sees strictly lower weighted collateral under a deeper shock", tagsOf("LH-04").strictly_lower > 0);
   }
   // ---- catalogue, interfaces and contract ----
@@ -387,10 +442,10 @@ async function fullSuite() {
     const t0 = Date.now();
     let report;
     try {
-      report = M.runMutants({
+      report = await M.runMutants({
         root, mutants: MUTANTS,
         copy: ["package.json", "worker/lib", "test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "tools/intel/finance", "tools/intel/contracts/financial-invariants.v1.json"],
-        command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "--properties-only"], env: { DEFI_NET_GUARD: "enforce" }, timeoutMs: 60_000 },
+        command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "--properties-only"], env: { DEFI_NET_GUARD: "enforce" }, areaEnv: "INTEL_ONLY_AREA", timeoutMs: 60_000 },
       });
     } catch (e) { report = { setup_error: e.message, results: [] }; }
     for (const line of M.formatResults(report).split("\n")) info(`mutants: ${line}`);

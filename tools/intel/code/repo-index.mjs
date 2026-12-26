@@ -26,10 +26,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { canonical, sha256 } from "./index.mjs";
-import { resolveCommit } from "./snapshot.mjs";
+import { git, readBlobs, resolveCommit } from "./snapshot.mjs";
 import { DETECTORS } from "../lib/redaction.js";
 
 export const SCHEMA = "intel.repo-index.v1";
@@ -50,9 +49,10 @@ export function compilePolicy(doc = DEFAULT_POLICY) {
   const detectors = (doc.content?.detectors ?? []).map((id) => {
     const d = byId.get(id);
     if (!d) throw new Error(`unknown_detector:${id}`);
-    return { id, re: new RegExp(d.re.source, d.re.flags.replace("g", "")), allow: d.allow };
+    // Without the leading word boundary, as in context.js: NAME_ghp_... is a token too.
+    return { id, re: new RegExp(d.re.source.replace(/^\\b/, ""), d.re.flags.replace("g", "")), allow: d.allow };
   });
-  const pathRules = (doc.paths ?? []).map((r) => ({ rule: r.rule, cls: r.class, res: r.patterns.map((p) => new RegExp(p)) }));
+  const pathRules = (doc.paths ?? []).map((r) => ({ rule: r.rule, cls: r.class, res: r.patterns.map((p) => new RegExp(p, r.ignore_case ? "i" : "")) }));
   const waivers = new Set((doc.content?.waivers ?? []).map((w) => {
     if (!isSafePath(w.path) || !byId.has(w.detector) || !/^[0-9a-f]{40}$/.test(w.blob ?? "") || !w.reason || !w.reviewed_by) throw new Error("bad_waiver");
     return `${w.path}\0${w.detector}\0${w.blob}`;
@@ -64,7 +64,6 @@ export function compilePolicy(doc = DEFAULT_POLICY) {
   };
 }
 
-const git = (repo, args, input) => execFileSync("git", ["-C", repo, ...args], { input, maxBuffer: 1 << 30, encoding: "buffer", stdio: ["pipe", "pipe", "pipe"] });
 
 /** Every tracked entry of a commit: {path, mode, type, oid, size}. */
 export function listCommit(repo, commit) {
@@ -79,29 +78,11 @@ export function listCommit(repo, commit) {
   return entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-/** Reads blobs by id in one `git cat-file --batch`; returns Map oid -> Buffer. */
-export function readBlobs(repo, oids) {
-  const uniq = [...new Set(oids)];
-  const out = new Map();
-  if (!uniq.length) return out;
-  const r = spawnSync("git", ["-C", repo, "cat-file", "--batch"], { input: uniq.join("\n") + "\n", maxBuffer: 1 << 30 });
-  if (r.status !== 0) throw new Error("cat_file_failed");
-  const buf = r.stdout;
-  let i = 0;
-  for (const oid of uniq) {
-    const nl = buf.indexOf(10, i);
-    const header = buf.subarray(i, nl).toString("utf8").split(" ");
-    if (header[0] !== oid || header[1] !== "blob") throw new Error("cat_file_mismatch");
-    const n = Number(header[2]);
-    out.set(oid, buf.subarray(nl + 1, nl + 1 + n));
-    i = nl + 1 + n + 1;
-  }
-  return out;
-}
-
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const decode = (b) => { try { return utf8.decode(b); } catch { return null; } };
 
+const HELDOUT_RULE = "restricted-heldout";
+const COMMON_FILE = /(?:^|\/)(?:package(?:-lock)?\.json|licen[cs]e(?:\.(?:md|txt))?|\.git(?:ignore|keep|attributes))$/i;
 function pathRule(p, policy) {
   for (const r of policy.pathRules) if (r.res.some((re) => re.test(p))) return r.rule;
   return null;
@@ -137,6 +118,10 @@ export function indexCommit(repo, rev, { policy: policyDoc = DEFAULT_POLICY } = 
     if (rule) excluded.push({ path: isSafePath(e.path) ? e.path : JSON.stringify(e.path), rule });
     else candidates.push(e);
   }
+  // An exact copy of a held-out file is held out too, wherever it is kept. Files
+  // that many folders have in the same form give nothing away.
+  const reserved = new Set(entries.filter((e) => e.size > 0 && isSafePath(e.path) && !COMMON_FILE.test(e.path) && pathRule(e.path, policy) === HELDOUT_RULE).map((e) => e.oid));
+  for (let i = candidates.length - 1; i >= 0; i--) if (reserved.has(candidates[i].oid)) excluded.push({ path: candidates.splice(i, 1)[0].path, rule: HELDOUT_RULE });
   const blobs = readBlobs(repo, candidates.map((e) => e.oid));
   const files = new Map();
   for (const e of candidates) {
@@ -184,6 +169,7 @@ export function pinnedSnapshot(repo, rev, { policy = DEFAULT_POLICY, include = [
   return {
     commit: ix.commit,
     tree: ix.tree,
+    policy_sha256: ix.policy.ref.sha256,
     paths: () => paths,
     blob: (p) => (visible.has(p) ? ix.files.get(p).blob : undefined),
     // An excluded or out-of-scope path is refused, never read.

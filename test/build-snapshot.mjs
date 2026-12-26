@@ -17,6 +17,7 @@ import { runSnapshotBuild, declarationProblems, crawlState, MAX_TIMES_PER_TICK }
 import { archiveSnapshot, verifySnapshotArchive, findSnapshotArchive, archiveText } from "../worker/lib/snapshot-archive.js";
 import { evidenceStoreFromEnv } from "../worker/lib/evidence-runtime.js";
 import { expire, readObject } from "../worker/lib/evidence-store.js";
+import { createControlRecord } from "../worker/lib/recovery-fence.js";
 import { advanceCheckpoint, readCheckpoint, withJobRun } from "../worker/lib/jobs.js";
 import { buildSnapshot, loadSnapshot } from "../worker/lib/rank-snapshot.js";
 import { submitRequest, stewardAction } from "../worker/lib/corrections.js";
@@ -41,7 +42,7 @@ const recordsOf = (r, o = {}) => ({ cohort_id: "fungible", snapshot_at: r.snapsh
   approval: { content_hash: r.content_hash, decision: "go", approver_role: "designated_owner", decided_at: iso(Date.parse(r.snapshot_at) + 16 * MIN), decision_ref: "test-decision" }, ...o });
 
 async function setup() {
-  const w = await cohortWorld(), r2 = createFakeR2();
+  const w = await cohortWorld(), r2 = createFakeR2(), control = createControlRecord();
   const env = { HEALTH_DB: w.db, EVIDENCE_BUCKET: r2, ENVIRONMENT: "production", RANK_SNAPSHOT_JOB_ENABLED: "1",
     INGEST_SOURCES: JSON.stringify(SOURCES.map((s) => ({ source_id: s.source_id, adapter: "synthetic", partitions: ["a", "b"] }))) };
   const crawled = async (asOf, { source = null, partition = null, state = "fresh" } = {}) => {
@@ -52,8 +53,8 @@ async function setup() {
     }
   };
   const count = async (t) => (await w.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n;
-  const tick = (o = {}, e = env) => runSnapshotBuild(e, { now: T + 10 * MIN, declaration: declare(), register: REG, sourcePolicy: FIXTURE_POLICY, ...o });
-  return { ...w, w, r2, env, crawled, count, tick };
+  const tick = (o = {}, e = env) => runSnapshotBuild(e, { now: T + 10 * MIN, declaration: declare(), register: REG, sourcePolicy: FIXTURE_POLICY, control, ...o });
+  return { ...w, w, r2, control, env, crawled, count, tick };
 }
 /** An open correction request that a steward marked disputed at `now`. */
 async function dispute(y, key, now) {
@@ -143,6 +144,11 @@ const APPROVED = declare({ publications: [recordsOf(c)] }), PUB1 = T + 20 * MIN;
   x.r2.failPuts(1);
   const broken = only(await x.tick({ declaration: APPROVED, now: PUB1 }));
   check("approved, but the bucket write fails: not published", broken.reason === "not-archived:bucket_write_failed" && await x.count("rank_snapshots") === 0 && await x.count("evidence_objects") === 0, broken);
+  const nothing = async () => await x.count("rank_snapshots") === 0 && x.r2.keys().length === 0;
+  const unbound = only(await x.tick({ declaration: APPROVED, now: PUB1, control: undefined }));
+  check("approved, but no recovery record is bound (#755): it waits, and not even the copy is written", unbound.state === "awaiting-records" && same(unbound.gates, ["restoration-fence"]) && await nothing(), unbound);
+  const restoring = only(await x.tick({ declaration: APPROVED, now: PUB1, control: createControlRecord({ state: "reconciling", generation: 2 }) }));
+  check("approved, but a restore is being checked (#755): it waits", same(restoring.gates, ["restoration-fence"]) && await nothing(), restoring);
   const other = only(await x.tick({ declaration: declare({ publications: [recordsOf({ ...c, content_hash: "0".repeat(64) })] }), now: PUB1 }));
   check("records made for other content do not publish this one, and no copy is written", other.state === "awaiting-records" && other.failing.some((f) => f.reason === "other-snapshot") && x.r2.keys().length === 0, other);
 }
@@ -203,7 +209,7 @@ check("approved and copied: published", p.state === "published" && pub.published
   const e = only(await z.tick()), zd = declare({ publications: [recordsOf(e)] });
   const { publishSnapshot } = await import("../worker/lib/publication-gate.js"), { readUniverse, assembleCohort } = await import("../worker/lib/cohort-assembly.js");
   const asm = assembleCohort(await readUniverse(z.db, { at: T, knownAt: PUB1 }), z.options), built = await buildSnapshot(asm.input), rec = zd.publications[0];
-  const direct = await publishSnapshot(z.db, built, { coverage: asm.coverage, register: REG, gates: GATES, reconstruction: rec.reconstruction, approval: rec.approval }, { now: iso(PUB1) });
+  const direct = await publishSnapshot(z.db, built, { coverage: asm.coverage, register: REG, gates: GATES, reconstruction: rec.reconstruction, approval: rec.approval }, { now: iso(PUB1), control: createControlRecord() });
   check("publishSnapshot without the option still publishes, and says nothing about a copy", direct.result === "applied" && !("archive" in direct) && await z.count("evidence_objects") === 0);
   const back = only(await z.tick({ declaration: zd, now: PUB1 + 5 * MIN }));
   check("a published snapshot without a copy gets one", back.state === "repaired" && same(back.missing, ["archive"]) && (await verifySnapshotArchive(evidenceStoreFromEnv(z.env), back.archive_ref)).content_hash === e.content_hash, back);
