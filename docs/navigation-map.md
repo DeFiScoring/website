@@ -136,9 +136,14 @@ link to and stops at its routes. No target is set yet: that follows the baseline
 
 One field in both layouts, `_includes/subject-search.html` and
 `assets/js/subject-search.js`. It reads `GET /api/v1/resolve`,
-`/api/v1/assets`, `/api/v1/assets/{id}` and `/api/v1/entities/{id}` through
-`api-client.js`. While the screens are on demo data it answers from
-`assets/js/subject-search-demo-data.js` (generated), and says so.
+`/api/v1/assets`, `/api/v1/assets/{id}`, `/api/v1/entities/{id}` and
+`/api/v1/ratings` through `api-client.js`. While the screens are on demo data it
+answers from `assets/js/subject-search-demo-data.js` (generated), and says so.
+
+`/research/` leaves the bar out (`subject_search: false` in its front matter): it
+has a search field of its own, and two on one page are hard to tell apart. Up to
+600px the bar is one row, with the label shown inside the field; the label and
+the hint are still read out by a screen reader.
 
 | State | What the reader sees |
 |---|---|
@@ -150,8 +155,21 @@ One field in both layouts, `_includes/subject-search.html` and
 | Not found | "Nothing in the directory matches …", and that the directory is not every asset |
 | Unavailable | "The directory could not be searched. This does not mean the subject is missing." |
 
-Every result shows its type and identifier. The status line is announced. Enter
-searches, the arrow keys move through results, and Escape clears them.
+Every result shows its type and identifier. An asset also shows its rating, on
+the date of the page or the newest one:
+
+| Rating line | When |
+|---|---|
+| "18/100 risk severity · Low risk · as of 2026-12-01" | a rating is published |
+| "Not scored · as of 2026-12-01" | withheld or partly assessed; never a number |
+| "No rating published" | the whole list was read and has no row for this asset |
+| "The rating could not be read" | the read failed, or the list has more pages |
+
+The status line is announced. Enter searches, the arrow keys move through
+results, and Escape clears them. The last search is kept in the address as
+`?find=`, so a reload and Back from a result show it again; Escape takes it out.
+It is written in place, without a new history entry, and the pages' own links do
+not carry it.
 
 ### What the API cannot do yet (#157)
 

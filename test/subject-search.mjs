@@ -1,14 +1,15 @@
 // Subject search and breadcrumb trail (#536), without a browser.
 //
-// The search runs against the real /api/v1 handler (worker/handlers/v1/
-// assets.js) over the #152 registry fixtures, and against the demo directory,
-// so a renamed field breaks this suite and not the page. Failures are fed in
+// The search runs against the real /api/v1 handlers (worker/handlers/v1/
+// assets.js and ratings.js) over the #152 registry fixtures, and against the demo
+// directory, so a renamed field breaks this suite and not the page. Failures are fed in
 // through a stub fetch: a failed read must never read as "not found".
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { handleV1Directory } from "../worker/handlers/v1/assets.js";
+import { handleV1Ratings } from "../worker/handlers/v1/ratings.js";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
 import { createEntity, addRelationship, addName } from "../worker/lib/registry.js";
 import "../assets/js/subject-search-demo-data.js";
@@ -57,7 +58,10 @@ const ENT = await mintRegistryId(db, "entity");
 await createEntity(db, { id: ENT, kind: "issuer", validFrom: T0 }, prov("e1"), { reason: "issuer", eventKey: "ss:e1" });
 await addName(db, { subjectId: ENT, nameKind: "display_name", value: "Fixture Issuer", validFrom: T0 }, prov("e2"), { reason: "name", eventKey: "ss:e2" });
 await addRelationship(db, { kind: "issued_by", fromId: A, toId: ENT, validFrom: T0 }, prov("e3"), { reason: "link", eventKey: "ss:e3" });
-const fetchReal = async (url) => handleV1Directory(new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => NOW });
+const fetchReal = async (url) => {
+  const ask = [new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => NOW }];
+  return (await handleV1Ratings(...ask)) || handleV1Directory(...ask);
+};
 const live = DefiApi.create({ mode: "live", fetch: fetchReal });
 // Both assets hold ABC only between day 1 and day 3 of the fixture.
 const shared = DefiApi.create({ mode: "live", fetch: async (url) => handleV1Directory(new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => T0 + 1.5 * 86400000 }) });
@@ -108,8 +112,41 @@ const down = [503, envl({ error: { code: "registry_unavailable", message: "x" } 
   check("half the search down: results shown and called incomplete", h.items.length === 1 && /may be incomplete/.test(h.message), h);
   const rl = await S.lookup(stub(() => [429, envl({ error: { code: "rate_limited", message: "x" } }, "error"), { "retry-after": "7" }]), "KEL");
   check("rate limited: says when to try again", rl.state === "unavailable" && /7 seconds/.test(rl.message), rl);
-  const evil = S.itemHtml({ type: "asset", id: AST, name: '<img src=x onerror="1">', ticker: "<b>", href: null });
-  check("names are escaped", !/<img|<b>/.test(evil), evil);
+  const evil = S.itemHtml({ type: "asset", id: AST, name: '<img src=x onerror="1">', ticker: "<b>", href: null, rating: { value: "<img>", band: "low", as_of: "<img>" } });
+  check("names, tickers and rating fields are escaped", !/<img|<b>/.test(evil), evil);
+}
+
+/* ---------- the rating beside each asset ---------- */
+const line = (it) => (/<span class="ss-rating">((<span>[^<]*<\/span>( · )?)+)<\/span>/.exec(S.itemHtml(it)) || ["", ""])[1].replace(/<[^>]+>/g, "");
+{
+  const HLF = { subject: { subject_type: "asset", subject_id: AST }, id: AST, display_name: "Half", ticker: "HLF", status: "active" };
+  const asked = [];
+  // The directory finds HLF; `ratings` is what GET /api/v1/ratings answers.
+  const withRatings = (ratings) => stub((u) => { if (!u.includes("/ratings")) return u.includes("/resolve") ? [404, envl({ error: { code: "not_found", message: "x" } }, "error")] : [200, envl([HLF], "populated")]; asked.push(u); return ratings; });
+  const row = (x) => ({ subject: { subject_type: "asset", subject_id: AST }, status: "rated", value: 29, band: "moderate", withheld_reason: null, as_of: "2026-12-01T00:00:00Z", ...x });
+  const one = async (ratings, opts) => { const r = await S.lookup(withRatings(ratings), "HLF", opts); return { state: r.state, n: r.items.length, line: line(r.items[0]) }; };
+  const list = (rows, next) => [200, { ...envl(rows, "populated"), links: { self: "/", ...(next ? { next } : {}) } }];
+  let r = await one(list([row()]));
+  check("a rated asset shows its severity, its unit, its band and its date", r.line === "29/100 risk severity · Moderate risk · as of 2026-12-01", r);
+  r = await one(list([row({ status: "withheld", value: null, band: null, withheld_reason: "override_withholding" })]));
+  check("a held rating is not scored, without a number or a code", r.line === "Not scored · as of 2026-12-01", r);
+  r = await one(list([row({ band: "unheard_of" })]));
+  check("a band this page has no word for is left out, not printed", r.line === "29/100 risk severity · as of 2026-12-01", r);
+  r = await one(list([]));
+  check("no row in a complete list: no rating published", r.line === "No rating published", r);
+  r = await one(list([], "/api/v1/ratings?cursor=x"));
+  check("no row in a list that goes on: not known, never \"no rating\"", r.line === "The rating could not be read", r);
+  r = await one(down);
+  check("ratings down: the asset is still found, and its rating is \"could not be read\"", r.state === "found" && r.n === 1 && r.line === "The rating could not be read", r);
+  r = await one([200, envl({ rows: [] }, "populated")]);
+  check("an answer that is no list: not known either", r.state === "found" && r.line === "The rating could not be read", r);
+  check("one read of the ratings for each search", asked.length === 7 && asked.every((u) => /[?&]limit=500/.test(u) && !/as_of/.test(u)), asked);
+  await one(list([row()]), { asOf: "2026-11-24" });
+  check("on a dated page the rating is the one at that date", /as_of=2026-11-24T23(:|%3A)59(:|%3A)59\.999Z/.test(asked.at(-1)), asked.at(-1));
+  const real = await S.lookup(live, RED.S);
+  check("the real route answers: this asset was never rated", real.items.length === 1 && line(real.items[0]) === "No rating published", real.items);
+  const e = await S.lookup(live, ENT), w = await S.lookup(live, ADDR), gone = await S.lookup(live, RED.A);
+  check("an issuer, a wallet and a retired asset carry no rating line", !line(e.items[0]) && !!line(e.items[1]) && !line(w.items[0]) && !line(gone.items[0]), [e.items, w.items, gone.items]);
 }
 
 /* ---------- demo directory ---------- */
@@ -129,6 +166,10 @@ const down = [503, envl({ error: { code: "registry_unavailable", message: "x" } 
   const live2 = dir.subjects.find((s) => s.contracts.length), key = live2.contracts[0];
   check("demo: contract lookup", ids(await S.lookup(demo, key, o))[0] === live2.id && ids(await S.lookup(demo, key.split(":").pop(), o))[0] === live2.id);
   check("demo: an unresolvable identifier is none", (await S.lookup(demo, AST, o)).state === "none");
+  const at = async (text, asOf) => line((await S.lookup(demo, text, { ...o, asOf })).items[0]);
+  check("demo: the rating beside an asset is the snapshot's, and an earlier page shows the earlier one", (await at("Aurelia")) === "18/100 risk severity · Low risk · as of 2026-12-01" &&
+    (await at("Aurelia", "2026-11-24")) === "21/100 risk severity · Moderate risk · as of 2026-11-24" && (await at("Aurelia", "2026-11-30")).endsWith("2026-11-24") && (await at("Aurelia", "2026-11-01")) === "No rating published");
+  check("demo: a withheld asset is not scored", (await at("Fluxion")) === "Not scored · as of 2026-12-01", await at("Fluxion"));
   const many = await S.lookup(demo, "a", o);
   check("a long list says it is cut", /^Showing \d+ of \d+ matches/.test(many.message), many.message);
   const broken = DefiApi.create({ mode: "fixture", fixtures: Demo.fixtures(async () => { throw new Error("HTTP 503"); }) });

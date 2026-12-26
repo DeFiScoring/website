@@ -10,12 +10,17 @@
  *   a provider id      coingecko:aave                                GET /api/v1/resolve
  *   a ticker or name   GET /api/v1/resolve?ticker= and /api/v1/assets?q=
  *
+ * and puts the rating of each asset it found beside it, from GET /api/v1/ratings.
+ *
  * Rules:
  *   - It never opens a result for the reader, even when there is only one.
  *   - Several holders of one ticker are all listed, and the message says so.
- *   - Every result shows its type and its identifier.
+ *   - Every result shows its type and its identifier, and an asset its risk
+ *     severity, band and date. Without a figure it says which: not scored, no
+ *     rating published, or the ratings could not be read.
  *   - A failed read is "could not search", never "not found".
  *   - A bare address may be a wallet, so it is also offered as one.
+ *   - The search is in the address as ?find=, so a reload and Back show it again.
  *
  * Nothing is requested until the first search: api-client.js (and the demo
  * directory, while the screens are on demo data) load then. Without this
@@ -32,7 +37,8 @@
   // names these instead of claiming a search of every chain.
   var CHAINS = [["eip155:1", "Ethereum"], ["eip155:42161", "Arbitrum One"], ["eip155:8453", "Base"], ["eip155:10", "OP Mainnet"], ["eip155:137", "Polygon"], ["eip155:56", "BNB Smart Chain"]];
   var DEMO_CHAINS = [["eip155:990001", "Demo chain 990001"]];
-  var LIST = 10, MAX_CANDIDATES = 10;
+  var LIST = 10, MAX_CANDIDATES = 10, RATINGS = 500;
+  var BAND = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   var TYPE = { asset: "Asset", nft_collection: "NFT collection", entity: "Issuer or custodian", wallet: "Wallet reference" };
   var DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -71,6 +77,22 @@
     return it;
   }
 
+  // item.rating: the row of the ratings list; null when the list is whole and
+  // has none for this asset; false when that is not known.
+  async function rate(items, read) {
+    var found = items.filter(function (it) { return !it.retired && (it.type === "asset" || it.type === "nft_collection"); });
+    if (!found.length) return;
+    var r = await read, by = {}, listed = r.ok && Array.isArray(r.data);
+    if (listed) r.data.forEach(function (x) { if (x && x.subject) by[x.subject.subject_id] = x; });
+    var whole = listed && !(r.links && r.links.next);
+    found.forEach(function (it) { it.rating = by[it.id] || (whole ? null : false); });
+  }
+  function ratingHtml(r) {
+    var parts = r === false ? ["The rating could not be read"] : !r ? ["No rating published"]
+      : [r.value == null ? "Not scored" : r.value + "/100 risk severity", r.value == null ? null : BAND[r.band], r.as_of ? "as of " + String(r.as_of).slice(0, 10) : null];
+    return '<span class="ss-rating">' + parts.filter(Boolean).map(function (p) { return "<span>" + esc(p) + "</span>"; }).join(" · ") + "</span>";
+  }
+
   // One search. Resolves to { state, items, message, demo } and never throws.
   // state: empty | invalid | unserved | found | none | unavailable
   async function lookup(api, text, opts) {
@@ -80,6 +102,8 @@
     if (q.kind === "empty") return out("empty", [], "Type a name, ticker, identifier or address first.");
     if (q.kind === "invalid" || q.kind === "unserved") return out(q.kind, [], q.message);
 
+    // Asked for together with the first lookup, so that nobody waits for one after the other.
+    var ratings = api.ratings({ limit: RATINGS, as_of: DAY.test(opts.asOf || "") ? opts.asOf + "T23:59:59.999Z" : null }, signal);
     var failed = null, items = [], seen = {}, tickerIds = [], total = null;
     var bad = function (r) {
       // not_found and a value the API calls invalid are answers; the rest are failures.
@@ -124,6 +148,7 @@
       await byIds(tickerIds);
       list.forEach(function (d) { add(fromRecord(d, opts.asOf)); });
     }
+    await rate(items, ratings);
     if (opts.signal && opts.signal.aborted) return out("aborted");
 
     items.forEach(function (it) {
@@ -157,6 +182,7 @@
     var h = '<li class="ss-item" data-type="' + esc(it.type) + '" data-id="' + esc(it.id) + '"><span class="ss-type">' + esc(TYPE[it.type]) + "</span> " +
       (it.href ? '<a href="' + esc(it.href) + '">' + esc(label) + "</a>" : "<strong>" + esc(label) + "</strong>") +
       (it.ticker ? " " + esc(it.ticker) : "") + ' <span class="ss-id">' + esc(it.id) + "</span>";
+    if (it.rating !== undefined) h += ratingHtml(it.rating);
     if (it.retired) {
       var s = it.retired.successor;
       h += '<span class="ss-note" data-retired>Retired' + (it.retired.date ? " " + esc(it.retired.date) : "") + (it.retired.reason ? ": " + esc(it.retired.reason) : "") + ". " +
@@ -202,17 +228,24 @@
     list.innerHTML = (items || []).map(function (it) { return itemHtml(it, asOf); }).join("");
     list.hidden = !(items && items.length);
   }
+  // The entry is replaced, not added: a search is no step to go back through.
+  function remember(text) {
+    var u = new URL(root.location.href), was = u.href;
+    if (text) u.searchParams.set("find", text); else u.searchParams.delete("find");
+    if (u.href !== was) root.history.replaceState(root.history.state, "", u.href);
+  }
   function clear() {
     if (running) running.abort();
     running = null;
     form.removeAttribute("aria-busy");
+    remember("");
     show("idle", "");
   }
 
-  form.addEventListener("submit", async function (e) {
-    e.preventDefault();
+  async function search() {
     if (running) running.abort();
     var ctl = running = new AbortController(), text = input.value;
+    remember(text.trim());
     // On a dated research page a result opens at that date.
     var asOf = root.location.pathname.indexOf("/research/") === 0 ? new URLSearchParams(root.location.search).get("as_of") : null;
     if (text.trim()) { form.setAttribute("aria-busy", "true"); show("loading", "Searching…"); }
@@ -221,8 +254,9 @@
     catch (err) { r = { state: "unavailable", items: [], message: "The search could not start. Check your connection and try again." }; }
     if (ctl.signal.aborted || running !== ctl) return; // a newer search owns the field
     form.removeAttribute("aria-busy");
-    show(r.state, (r.demo && r.state === "found" ? "Demo data. " : "") + r.message, r.items, asOf);
-  });
+    show(r.state, (r.demo && r.state === "found" ? "Demo data: invented assets and figures. " : "") + r.message, r.items, asOf);
+  }
+  form.addEventListener("submit", function (e) { e.preventDefault(); search(); });
   // Escape clears the results; the arrows move between the field and the links.
   form.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && form.getAttribute("data-state") !== "idle") { e.preventDefault(); clear(); input.focus(); return; }
@@ -231,4 +265,7 @@
     var next = i < 0 ? null : stops[i + (e.key === "ArrowDown" ? 1 : -1)];
     if (next) { e.preventDefault(); next.focus(); }
   });
+
+  var asked = new URLSearchParams(root.location.search).get("find");
+  if (asked && asked.trim()) { input.value = asked; search(); }
 })(typeof window !== "undefined" ? window : globalThis);

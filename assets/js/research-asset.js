@@ -94,7 +94,7 @@
   function selfHref(changes) {
     var p = qs();
     Object.keys(changes).forEach(function (k) { if (changes[k] == null) p.delete(k); else p.set(k, changes[k]); });
-    p.delete("symbol");
+    p.delete("symbol"); p.delete("find"); // a search of the bar above the page stays where it was made
     return location.pathname + "?" + p.toString();
   }
   // Plain text, for callers that compose a sentence and escape it once.

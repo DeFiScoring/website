@@ -169,14 +169,29 @@ async function search(browser, base, vp) {
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => { const f = document.querySelector("[data-subject-search]"); return !["idle", "loading"].includes(f.dataset.state) && !f.hasAttribute("aria-busy"); });
       return page.evaluate(() => ({ state: document.querySelector("[data-subject-search]").dataset.state, path: location.pathname, focus: document.activeElement.id,
-        items: [...document.querySelectorAll("[data-ss-results] > li")].map((l) => ({ id: l.dataset.id, type: l.querySelector(".ss-type").textContent, shown: l.querySelector(".ss-id").textContent, href: (l.querySelector("a") || { getAttribute() { return null; } }).getAttribute("href") })) }));
+        items: [...document.querySelectorAll("[data-ss-results] > li")].map((l) => ({ id: l.dataset.id, type: l.querySelector(".ss-type").textContent, shown: l.querySelector(".ss-id").textContent, href: (l.querySelector("a") || { getAttribute() { return null; } }).getAttribute("href"), rating: (l.querySelector(".ss-rating") || { innerText: null }).innerText })) }));
     };
+    const look = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect(), seen = (s) => box(s).width > 2;
+      return { height: box(".ss").height, row: box("#ss-q").top === box(".ss button").top, field: box("#ss-q").height, button: box(".ss button").height, label: seen(".ss label"), hint: seen("#ss-hint"),
+        placeholder: getComputedStyle(document.querySelector("#ss-q"), "::placeholder").color !== "rgba(0, 0, 0, 0)", names: [document.querySelector("#ss-q").labels[0].textContent, document.querySelector("#ss-hint").textContent] };
+    });
+    ok(`${at}: ${vp.width <= 600 ? "the bar is one row, its label in the field, 44px targets" : "the label and the hint are in view"}`, look.row && (vp.width <= 600 ? look.height <= 64 && look.field >= 44 && look.button >= 44 && !look.label && !look.hint && look.placeholder : look.label && look.hint && !look.placeholder), look);
+    ok(`${at}: the field keeps its name and its hint for a screen reader`, look.names[0] === "Find an asset, issuer or address" && /contract or wallet address/.test(look.names[1]) && (await page.getAttribute("#ss-q", "aria-describedby")) === "ss-hint");
     let r = await go("");
     ok(`${at}: empty query asks for text and stays put`, r.state === "empty" && /Type a name/.test(await status()) && r.path === url, r);
     r = await go("KEL");
     ok(`${at}: a shared ticker lists both holders, says so, and opens neither`, r.path === url && r.focus === "ss-q" && /2 assets use the ticker KEL\. Choose/.test(await status()) && r.items.length >= 2, { r, s: await status() });
     ok(`${at}: every result shows its type and identifier`, r.items.every((i) => i.type && i.shown === i.id));
-    ok(`${at}: demo data is named as demo data`, /^Demo data\./.test(await status()));
+    ok(`${at}: each asset shows its severity and band, or that it has none`, r.items.length >= 2 && r.items.every((i) => /^\d+\/100 risk severity · (Low|Moderate|Elevated|High|Severe) risk · as of 2026-\d\d-\d\d$/.test(i.rating)), r.items);
+    ok(`${at}: demo data is named as demo data`, /^Demo data: invented assets and figures\. /.test(await status()));
+    const before = r.items.map((i) => i.id).join(), entries = await page.evaluate(() => history.length);
+    ok(`${at}: the search is in the address`, (await params(page)).find === "KEL", await query(page));
+    await page.reload();
+    await page.waitForSelector("[data-ss-results] a");
+    ok(`${at}: a reload shows the same results, without moving focus`, (await page.$$eval("[data-ss-results] > li", (l) => l.map((x) => x.dataset.id).join())) === before && (await page.inputValue("#ss-q")) === "KEL" &&
+      (await page.evaluate(() => document.activeElement === document.body && history.length)) === entries, await query(page));
+    await page.focus("#ss-q");
     ok(`${at}: results fit the screen`, (await H.horizontalOverflow(page)) <= 0);
     await page.keyboard.press("ArrowDown");
     const f1 = await page.evaluate(() => document.activeElement.getAttribute("href"));
@@ -184,6 +199,9 @@ async function search(browser, base, vp) {
     ok(`${at}: arrow keys reach the results and come back`, f1 === r.items[0].href && (await page.evaluate(() => document.activeElement.getAttribute("href"))) === f1, f1);
     await page.keyboard.press("Escape");
     ok(`${at}: Escape clears the results and returns to the field`, (await page.evaluate(() => document.activeElement.id)) === "ss-q" && !(await page.isVisible("[data-ss-results]")) && (await status()) === "");
+    ok(`${at}: …and takes the search out of the address`, !("find" in (await params(page))), await query(page));
+    r = await go("Fluxion");
+    ok(`${at}: a withheld asset is not scored, with no number`, r.items.length === 1 && r.items[0].rating === "Not scored · as of 2026-12-01", r);
     r = await go("Aurelia");
     ok(`${at}: one match is announced, not opened`, r.path === url && r.items.length === 1 && /1 match\./.test(await status()), r);
     r = await go(OLD.id);
@@ -197,6 +215,9 @@ async function search(browser, base, vp) {
     await page.keyboard.press("Enter");
     await page.waitForURL(/\/research\/asset\//);
     ok(`${at}: Tab and Enter open the chosen result`, (await query(page)) === `/research/asset/?id=${AUR.id}`, await query(page));
+    await page.goBack();
+    await page.waitForSelector("[data-ss-results] a");
+    ok(`${at}: Back from a result shows the results again`, new URL(page.url()).pathname === url && (await page.$$eval("[data-ss-results] > li", (l) => l.map((x) => x.dataset.id).join())) === AUR.id, await query(page));
     ok(`${at}: no script error`, !errors.length, errors);
     await ctx.close();
   }
@@ -210,11 +231,17 @@ async function search(browser, base, vp) {
     release();
     await page.waitForSelector('[data-subject-search][data-state="unavailable"]');
     ok(`${vp.name}: a failed search is not "not found"`, /could not be searched\. This does not mean the subject is missing/.test(await page.textContent("[data-ss-status]")));
-    await page.goto(`${base}/research/?as_of=2026-11-24`);
+    await page.goto(`${base}/research/asset/?id=${AUR.id}&as_of=2026-11-24`);
     await ctx.unroute("**/subject-search-demo-data.js");
     await page.fill("#ss-q", "Aurelia"); await page.press("#ss-q", "Enter");
     await page.waitForSelector("[data-ss-results] a");
     ok(`${vp.name}: from a dated page, a result opens at that date`, (await page.getAttribute("[data-ss-results] a", "href")).endsWith("as_of=2026-11-24"));
+    ok(`${vp.name}: …and shows the rating of that date`, (await page.innerText(".ss-rating")) === "21/100 risk severity · Moderate risk · as of 2026-11-24", await page.innerText(".ss-rating"));
+    await page.waitForSelector('#ra-body:not([aria-busy]) [data-type] a');
+    ok(`${vp.name}: the page's own links do not carry the search along`, (await params(page)).find === "Aurelia" && (await page.$$eval("#ra-body a[href]", (as) => as.length > 10 && as.every((a) => !/[?&]find=/.test(a.getAttribute("href"))))));
+    await page.goto(`${base}/research/`);
+    await page.waitForSelector("#rs-table");
+    ok(`${vp.name}: the index has one search field, its own`, (await page.$$eval('input[type="search"]', (i) => i.map((x) => x.id).join())) === "rs-q" && !(await page.$("[data-subject-search]")));
     await ctx.close();
   }
   {

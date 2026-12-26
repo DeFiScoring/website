@@ -256,6 +256,10 @@ const UNLINKED = {
   const layouts = ["_layouts/default.html", "_layouts/dashboard.html"].filter((f) => (fs.readFileSync(path.join(root, f), "utf8").match(/include subject-search\.html/g) || []).length !== 1);
   check("both layouts include the subject search once, and it renders only behind research_entry",
     layouts.length === 0 && /\{%-? if site\.research_entry %\}[\s\S]*<form[\s\S]*\{%-? endif %\}\s*$/.test(fs.readFileSync(path.join(root, "_includes/subject-search.html"), "utf8")), layouts);
+  // One search on a page: only the index leaves the bar out, because it has a field of its own.
+  const withoutBar = [...pageByPermalink].filter(([, t]) => /^subject_search: false$/m.test(t)), index = pageByPermalink.get("/research/");
+  check("only the asset index leaves the subject search out, and it has its own search field", withoutBar.map(([p]) => p).join() === "/research/" && (index.match(/<input[^>]*type="search"/g) || []).length === 1 &&
+    /unless page\.subject_search == false/.test(fs.readFileSync(path.join(root, "_includes/subject-search.html"), "utf8")), withoutBar.map(([p]) => p));
   const unflagged = items.filter((it) => it.path.startsWith("/research/") && it.flag !== "research_entry");
   check("research sidebar entries are hidden while their screens are on demo data", unflagged.length === 0, unflagged);
   const directOnly = Object.entries(UNLINKED).filter(([, e]) => !e.from.length).map(([p]) => p);
