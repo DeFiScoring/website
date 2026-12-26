@@ -63,7 +63,7 @@ const register = {
 const ACTIVATION = {
   admission: { decision: "admitted", slug: "fixture" },
   gates: [...new Set(Object.values(USE_GATES).flat())].map((id) => ({ id, status: "pass", reviewer: "role:owner", reviewed_on: "2026-12-01", expires_on: "2027-12-01" })),
-  packet: { decisions: REQUIRED_DECISIONS.map((id) => ({ id, required_for: ["live_activation"], decided_on: "2026-12-02", effect: "permits" })) },
+  packet: { decisions: REQUIRED_DECISIONS.map((id) => ({ id, required_for: ["live_activation"], decided_on: "2026-12-02", effect: "permits", ...(id.startsWith("D07") ? { networks: ["fixture"] } : {}) })) },
 };
 const source = (licence_id, enabled = {}) => ({ version: 4, source: { source_id: "src-a", licence_id, enabled } });
 const enable = (use = "public_rating") => ({ kind: "source.enable", base_version: 4, source_id: "src-a", use });

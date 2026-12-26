@@ -45,7 +45,7 @@ export function buildPacket({ book, rev, positions, valuation, returnPeriods, la
     // Without a recent check of the latest revision (a source outage during the export), the file must not call itself current.
     correction_at_export: rev.revision !== latest_revision ? { status: 'superseded_at_export', superseded_by: latest_revision }
       : { status: checkCounts(latest_checked_at, now) ? 'current_at_export' : 'unconfirmed_at_export' },
-    units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-up', threshold: 'ratio',
+    units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-even; below 1 never shows as 1', threshold: 'ratio',
       linked_return_pct: 'percent, 4 dp, half-up' },
     scope_aliases: [...new Set(positions.map((p) => p.account_id))],
     holdings: rev.holdings.map((h) => ({ id: h.id, alias: h.alias, asset: h.asset, value_usd: h.value_usd, supported: h.supported, ...(h.reason ? { reason: h.reason } : {}) })),

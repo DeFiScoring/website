@@ -104,7 +104,7 @@ const sign = (decision) => ({ signer: 'Reviewer R', role: 'independent reviewer'
   const n = clone(seed); n.signature = sign('narrow');
   check('V1: a signed narrow decision is recorded', V1.decide(n).status === 'narrow');
   const ok = clone(seed); ok.signature = sign('go');
-  ok.lines = ok.lines.map((l) => ({ ...l, status: 'measured', stage: 'licensed_shadow', revision: 'r1', blocker: null }));
+  ok.lines = ok.lines.map((l) => ({ ...l, status: 'measured', stage: 'licensed_shadow', revision: 'r1', blocker: null, reviewer: 'Line reviewer' }));
   ok.verification = Object.fromEntries(V1.VERIFICATION_ITEMS.map((k) => [k, { author: 'A', verified_by: 'B', result: 'pass' }]));
   const go = V1.decide(ok);
   check('V1: a go with measured lines and independent verification is recorded, and still authorizes no spending or launch',

@@ -72,7 +72,7 @@ EX-104 (from the #713 design fixture): collateral 12,500, debt 8,000, liquidatio
 | −20% | 1 |
 | −25% | 0.9375 |
 
-**Open decision: rounding.** Health factors have 4 decimal places, but two rounding rules are in use. This API, reports and scenarios round exact ties to even. `worker/lib/loan-health.js` and the offline packet round ties up. The last digit differs only on an exact tie. For example, collateral 2,394.75, debt 9,000, threshold 0.8 and −25% give 0.1596 here and 0.1597 there. In a sampled sweep, 404 of 20,001 inputs differed. The methodology owner needs to choose one rule. Until then, the EX-104 figures above, which have no ties, match everywhere.
+**Rounding.** Health factors have 4 decimal places. An exact tie goes to the even digit, here and in reports, scenarios, loan health and the offline packet: collateral 2,394.75, debt 9,000, threshold 0.8 and −25% give 0.1596. A health factor below 1 never shows as 1.
 
 A report published from the same revision must show the same number. If it doesn't, the API returns 503 `parity_failed` and serves no number.
 

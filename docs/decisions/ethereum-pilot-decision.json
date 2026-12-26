@@ -351,6 +351,7 @@
       "stage": "synthetic_research",
       "evidence": [
         "test/lending-pilot.mjs C6",
+        "test/lending-fail-closed.mjs",
         "scripts/oracle/lending_position_oracle.py"
       ],
       "blocker": "No approved deployment-era snapshot or independently reconciled live position (#790)",

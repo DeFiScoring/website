@@ -35,7 +35,7 @@ import { authenticateApiKey, createApiKey } from "../worker/lib/api-keys.js";
 import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { compilePlan, planStillValid } from "../worker/lib/agent-plan.js";
 import * as PA from "../worker/lib/reliability/publication-authority.js";
-import * as RF from "../worker/lib/reliability/restore-fencing.js";
+import * as RF from "../worker/lib/recovery-fence.js";
 import { suiteResult } from "./lib/suite-result.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -327,10 +327,10 @@ section("main · [27] [28] [29] publication authority, restore fencing, key repl
   check(27, "publication-authority: a private package is never put in a shared cache", PA.cacheable(pkg, true).ok === false && PA.cacheable(pkg, false).ok === true, null);
   gap(27, "main has no recipient link or recipient cache to revoke; publication-authority.js is a verdict function only (wiring in open PR #924 for #754; recipient links are #781 on claude/inspiring-carson-zplqv9)");
 
-  const fence = RF.makeFence(5);
-  check(28, "restore-fencing: a pre-restore writer (older generation) is refused", RF.admitWrite(fence, { generation: 4 }).admitted === false, null);
-  check(28, "restore-fencing: publication stays closed without new generation, reconciliation and approval", RF.reopen({ authority_lost: true, new_generation: 6 }).publication === RF.PUBLICATION.CLOSED, null);
-  gap(28, "main has no revocation record for links/consent and nothing re-applies revocations after a D1 restore; restore-fencing.js fences writers and evidence only (#751, recorded blocked by S14)");
+  const fence = RF.createControlRecord({ generation: 5, leases: { w: { generation: 5, at: "t" } } });
+  check(28, "recovery-fence: a pre-restore writer (older generation) is refused", (await fence.begin({ lease: { writer: "w", generation: 4 }, ref: "r", kind: "write" })).error === "stale_generation", null);
+  check(28, "recovery-fence: publication stays closed without new generation, reconciliation and approval", (await RF.reopen(fence, { generation: 5 })).ok === false && !(await RF.publicationOpen(null)), null);
+  gap(28, "main has no revocation record for links/consent and nothing re-applies revocations after a D1 restore; recovery-fence.js fences writers and evidence only (#751, recorded blocked by S14)");
 
   const h = harness();
   h.run("INSERT INTO users (id, created_at, last_login_at) VALUES ('usr-secauthz-k', ?, ?)", NOW_MS, NOW_MS);
