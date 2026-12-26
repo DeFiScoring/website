@@ -498,12 +498,64 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     ok("Pro: the rule form cannot choose the webhook, and says to add another channel", c.name === `Webhook: ${HOOK} (part of the Plus plan)` && c.disabled === true && /Add a delivery channel above first\.$/.test(await page.innerText("#rule-channels")), [c, await page.innerText("#rule-channels")]);
     w.run("UPDATE subscriptions SET status = 'canceled'");
     await page.evaluate(() => window.DefiAuth.refresh());
-    const paywall = page.locator("#alerts-paywall"), ENDED = "Your paid plan has ended. Alerts you set up are paused: your rules and channels are kept, and start again when you have a paid plan.";
-    ok("a plan that ended: the page says what happens to the alerts", (await paywall.innerText()).includes(ENDED) && await page.isHidden("#alerts-app"), await paywall.innerText());
+    const paywall = page.locator("#alerts-paywall");
+    ok("the plan ends while the rule form is open: the form closes, and what is kept is still there", await until(() => page.isVisible("#alerts-plan-ended"), (v) => v) && await page.isHidden("#rule-form") && await page.isVisible("#rules-table") && await page.isVisible("#channels-table"));
     w.run("UPDATE subscriptions SET status = 'active', tier = 'free'");
     await page.evaluate(() => window.DefiAuth.refresh());
-    ok("someone who never had one is not told that", await paywall.isVisible() && !(await paywall.innerText()).includes("has ended"), await paywall.innerText());
+    ok("someone who never had one is not told that, and sees no lists", await paywall.isVisible() && !(await paywall.innerText()).includes("has ended") && await page.isHidden("#alerts-app"), await paywall.innerText());
     ok("plans: no page errors", x.errors.length === 0, x.errors);
+    await x.ctx.close();
+  }
+
+  /* ---------- after a paid plan has ended ---------- */
+  {
+    const w = await world(), more = 'button:visible:is(#channel-new-btn, #rule-new-btn, [type=submit], [data-channel-resend])';
+    w.channel("c1", "webhook", HOOK, 1);
+    w.channel("c2", "email", MAIL, 0);
+    w.rule("r1", "health_factor", { threshold: 1.3, direction: "below" }, ["webhook", "email"]);
+    w.rule("r2", "approval_change", {}, ["telegram"], { off: true });
+    w.run("UPDATE subscriptions SET status = 'canceled'");
+    const x = await open(w, { width: 390, height: 844 }), { page } = x, app = page.locator("#alerts-app"), ids = (table) => w.all(`SELECT id FROM ${table} ORDER BY id`).map((r) => r.id).join();
+    await page.waitForSelector("#alerts-plan-ended");
+    ok("a plan that ended: the page says what happens to the alerts", (await page.innerText("#alerts-paywall")).includes("Your paid plan has ended, so your alerts are paused. Your rules and channels are kept below. They start again when you have a paid plan, and you can remove them at any time."), await page.innerText("#alerts-paywall"));
+    const text = await until(() => app.innerText(), (t) => /No alert deliveries yet/.test(t));
+    ok("a plan that ended: both lists are there, without a way to add or confirm something that would be refused", await page.locator("#channels-tbody tr").count() === 2 && await page.locator("#rules-tbody tr").count() === 2 && await app.locator(more).count() === 0 && !/Nothing is sent|\bAdd a|5-minute|you'll see/.test(text), text);
+    const fits = await x.fits();
+    ok("a plan that ended: it fits a phone", fits.side <= 0 && !fits.out.length, fits);
+    await page.locator("[data-rule-toggle=r2]").focus();
+    await page.keyboard.press("Space");
+    ok("a plan that ended: a rule that is turned on says when it starts", await x.says("status", "Rule turned on: any new risky approval for 0x1111\u20261111. It starts when you have a paid plan again."), x.heard);
+    await page.focus("[data-channel-del=c1]");
+    await page.keyboard.press("Enter");
+    ok("a plan that ended: the question before a channel is removed says nothing about alerts, as none are sent", await page.innerText("[role=group]:has(> div > [data-remove-yes])") === "Remove this channel?\nRemoveKeep", await page.innerText("#channels-tbody"));
+    await page.waitForTimeout(600); // an answer in the first half second counts as a double press
+    await page.keyboard.press("Enter");
+    ok("a plan that ended: a channel can be removed", await x.says("status", "Webhook channel removed.") && ids("alert_channels") === "c2" && await x.at("button", "Remove " + MAIL), [ids("alert_channels"), x.now]);
+    for (const [id, table, title] of [["c2", "alert_channels", "Delivery channels"], ["r1", "alert_rules"], ["r2", "alert_rules", "Alert rules"]]) {
+      await page.focus(`[data-${table === "alert_rules" ? "rule" : "channel"}-del=${id}]`);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(600);
+      await page.keyboard.press("Enter");
+      const gone = await until(() => ids(table), (l) => !l.includes(id));
+      if (title) ok(`a plan that ended: so can the last one, and the focus goes to the title "${title}"`, gone === "" && await until(() => page.evaluate(() => document.activeElement.textContent), (t) => t === title) === title && await x.clear(), [gone, await page.evaluate(() => document.activeElement.outerHTML)]);
+    }
+    await x.reread();
+    ok("a plan that ended: the empty lists do not say to add anything", /No delivery channels yet\.\n[^]*No rules configured yet\.\n[^]*No alert deliveries yet\.$/.test((await app.innerText()).trim()), await app.innerText());
+    const read = page.waitForResponse((r) => r.url().includes("/api/alerts/deliveries"));
+    await page.reload();
+    await read;
+    await page.waitForSelector("#alerts-paywall");
+    ok("a plan that ended, and nothing stored: only the plans are offered", await page.isHidden("#alerts-app") && await page.isHidden("#alerts-plan-ended"), await page.innerText("#alerts-paywall"));
+
+    w.channel("c3", "email", MAIL, 0);
+    w.answer = (u) => (u.pathname === "/api/alerts/rules" ? [503, { success: false, error: "down" }] : null);
+    await x.reread();
+    ok("a plan that ended, and a list that cannot be read: it says so", await page.isVisible("#alerts-plan-ended") && /Your alert rules could not be loaded just now\./.test(await page.innerText("#rules-error")), await page.innerText("#alerts-app"));
+    w.answer = null;
+    w.run("UPDATE subscriptions SET status = 'active'");
+    await x.reread();
+    ok("a paid plan again: channels and rules can be added and confirmed", await page.isHidden("#alerts-paywall") && await app.locator(more).count() === 4 && await page.isVisible("#channel-new-btn") && await page.isVisible("#rule-new-btn"), await app.locator(more).allInnerTexts());
+    ok("a plan that ended: no page errors", x.errors.filter((e) => !/503/.test(String(e))).length === 0, x.errors);
     await x.ctx.close();
   }
 

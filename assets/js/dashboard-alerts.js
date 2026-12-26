@@ -349,14 +349,22 @@
   // readable, which is not the same as none. signInEmail is the address this
   // account signs in with, if that is known.
   var channels = null, rules = null, signInEmail = null;
+  // A paid plan that is over. What was set up is kept, and can be seen and
+  // removed. Nothing is sent, and nothing can be added or confirmed.
+  var ended = false;
   function byId(list, id) { return (list || []).find(function (x) { return String(x.id) === id; }); }
   function without(list, id) { return (list || []).filter(function (x) { return String(x.id) !== id; }); }
   function rowOf(kind, id) { return $$("#" + kind + "s-tbody tr").find(function (tr) { return tr.dataset.id === id; }); }
+  // The button that adds a new one, or the title beside it when there is none.
+  function adder(kind) {
+    var add = $("#" + kind + "-new-btn");
+    return ended ? add.parentNode.querySelector("[tabindex]") : add;
+  }
   // After a row is gone: the button of the row now in its place, or of the
   // one before it, or the button that adds a new one.
   function focusAfterRemoval(kind, index) {
     var left = $$("[data-" + kind + "-del]");
-    (left[Math.min(index, left.length - 1)] || $("#" + kind + "-new-btn")).focus();
+    (left[Math.min(index, left.length - 1)] || adder(kind)).focus();
   }
 
   // While a request runs, its button says so and the form takes no second one.
@@ -412,7 +420,7 @@
   function showChannels() {
     if (channels) {
       showRows("channel", channels, channelRow);
-      channels.forEach(function (c) { if (!c.is_verified) showCodeNote(c); });
+      channels.forEach(function (c) { if (!c.is_verified && !ended) showCodeNote(c); });
       if ($("#rule-form").style.display !== "none") showRuleChannels(channels);
     }
     updateChannelForm();
@@ -428,7 +436,7 @@
         (c.label ? ' <span style="color:var(--defi-text-dim);font-size:12px">· ' + escapeHtml(c.label) + "</span>" : "") + "</td>" +
         '<td role="cell" data-label="Status">' + (c.is_verified
           ? '<span data-channel-status tabindex="-1" style="color:var(--defi-good);white-space:nowrap"><span aria-hidden="true">✓</span> Confirmed</span>'
-          : '<span data-channel-status tabindex="-1" style="color:var(--defi-warn)">Not confirmed</span>' + codeFormHtml(c)) + off + "</td>" +
+          : '<span data-channel-status tabindex="-1" style="color:var(--defi-warn)">Not confirmed</span>' + (ended ? "" : codeFormHtml(c))) + off + "</td>" +
         '<td role="cell" data-label="Added" style="color:var(--defi-text-dim);font-size:12px">' + fmtDate(c.created_at) + "</td>" +
         '<td role="cell">' + removeCell("channel", c) + "</td>" +
       "</tr>"
@@ -911,14 +919,14 @@
   // names kinds of channel, and while it is on it goes to every such channel of
   // them (dispatchRule() in worker/handlers/cron.js).
   function inPlan(kind) { return kind !== "webhook" || window.DefiAuth.snapshot().tier !== "pro"; }
-  function reachable(c) { return !!c.is_verified && inPlan(c.kind); }
+  function reachable(c) { return !ended && !!c.is_verified && inPlan(c.kind); }
   function sentTo(rl, list) {
     return rl.is_active && list.some(function (c) { return reachable(c) && rl.channels.indexOf(c.kind) >= 0; });
   }
   // What is missing before a rule that is on can send anything, or "". Nothing
-  // is said when the channels could not be read.
+  // is said when the channels could not be read, or when no rule sends anything.
   function whySilent(rl) {
-    if (!channels || !rl.is_active || sentTo(rl, channels)) return "";
+    if (ended || !channels || !rl.is_active || sentTo(rl, channels)) return "";
     var kinds = rl.channels, name = function (k) { return k === "telegram" ? "Telegram" : k; };
     var mine = kinds.filter(function (k) { return channels.some(function (c) { return c.kind === k; }); });
     var waiting = mine.filter(inPlan);
@@ -981,7 +989,7 @@
     if (r.success) {
       rl.is_active = on;
       showRules(); // what is missing before it can send anything
-      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + ".", "ok");
+      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + "." + (on && ended ? " It starts when you have a paid plan again." : ""), "ok");
       return;
     }
     input.checked = !on;
@@ -1043,22 +1051,29 @@
       signinReq.style.display = "";
       paywall.style.display = "none";
       app.style.display = "none";
+      ended = false;
       return;
     }
     signinReq.style.display = "none";
     $$("[data-channel-code]").forEach(function (form) { if (form.waitsForSignIn) sayRefused(form, {}); });
-    if (s.tier === "free") {
-      // Someone who had a paid plan can still have rules and channels.
-      var sub = s.subscription || {};
-      $("#alerts-plan-ended").style.display = sub.status === "canceled" || sub.status === "past_due" || sub.cancel_at_period_end ? "" : "none";
-      paywall.style.display = "";
-      app.style.display = "none";
-      return;
+    var free = s.tier === "free", sub = s.subscription || {}, before = ended;
+    ended = free && (sub.status === "canceled" || sub.status === "past_due" || !!sub.cancel_at_period_end);
+    paywall.style.display = free ? "" : "none";
+    if (!ended || !before) {
+      $("#alerts-plan-ended").style.display = "none";
+      app.style.display = free ? "none" : "";
+      $$("[data-needs-plan]").forEach(function (el) { el.style.display = ended ? "none" : ""; });
+      if (ended) { showChannelForm(false); showRuleForm(false); }
     }
-    paywall.style.display = "none";
-    app.style.display = "";
+    if (free && !ended) return;
     // Hydrate everything
-    renderChannels().then(renderRules).then(renderDeliveries);
+    renderChannels().then(renderRules).then(function () {
+      // After a plan has ended, the lists are for someone who has set something
+      // up, or when that is not known.
+      var none = channels && !channels.length && rules && !rules.length;
+      if (ended && !none) $("#alerts-plan-ended").style.display = app.style.display = "";
+      return renderDeliveries();
+    });
   }
 
   /* ---------- wire up ---------- */
@@ -1109,7 +1124,7 @@
         var id = button.closest("[data-secret-of]").dataset.secretOf, form = codeForm(id);
         hideWebhookSecret(id);
         if (form) focusCode(form, byId(channels, id).code_expires_at);
-        else $("#channel-new-btn").focus();
+        else adder("channel").focus();
         return;
       }
       // One change of a switch at a time.

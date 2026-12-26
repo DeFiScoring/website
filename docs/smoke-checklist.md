@@ -131,8 +131,8 @@ regressed.
   nothing is stored.
 - Remove asks first, in the row, for a channel and for a rule.
 - After a paid plan has ended, the page says that the alerts are paused. The
-  rules and channels are kept, and nothing is sent until there is a paid plan
-  again.
+  rules and channels are still listed and can be removed, but none can be added
+  or confirmed, and nothing is sent until there is a paid plan again.
 
 **With real receivers (owner).** The tests stand in for mail, Telegram and the
 endpoint, so only this shows that messages arrive. Use a Plus account, a

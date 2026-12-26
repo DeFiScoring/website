@@ -591,10 +591,13 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
 
   const free = await person(env, { tier: "free" }), pro = await person(env, { tier: "pro" });
   check("a Free account cannot add a channel", (await free.add("email", "free@example.test")).status === 402);
-  const hook = (await pro.add("email", "pro@example.test")).json.id;
+  const hook = (await pro.add("email", "pro@example.test")).json.id, rule = (await pro.call("POST", "/api/alerts/rules", { wallet_address: pro.wallet, kind: "approval_change", params: {}, channels: ["email"] })).json.id;
   await env.HEALTH_DB.prepare("UPDATE subscriptions SET tier = 'free' WHERE user_id = ?").bind(pro.id).run();
   const n = outbox.length, lapsed = await pro.again(hook);
   check("without the plan no further code is sent", lapsed.status === 402 && lapsed.json.error === "upgrade_required" && outbox.length === n, lapsed.json);
+  const stored = async () => [(await pro.list()).channels.length, (await pro.call("GET", "/api/alerts/rules")).json.rules.length].join(), kept = await stored();
+  const off = await pro.call("PUT", "/api/alerts/rules/" + rule, { is_active: false }), gone = [await pro.call("DELETE", "/api/alerts/rules/" + rule), await pro.call("DELETE", "/api/alerts/channels/" + hook)];
+  check("but what is stored can still be seen, turned off and removed", kept === "1,1" && off.status === 200 && gone.every((r) => r.status === 200) && (await stored()) === "0,0", [kept, off.status, gone.map((r) => r.status), await stored()]);
   const plus = await person(env), w = (await plus.add("webhook", HOOK)).json.id;
   await env.HEALTH_DB.prepare("UPDATE subscriptions SET tier = 'pro' WHERE user_id = ?").bind(plus.id).run();
   check("nor to a webhook below its plan", (await plus.again(w)).json.required_tier === "plus");
