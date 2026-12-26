@@ -532,7 +532,7 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   // it here once that lands.
   const ALERT_SURFACES = [
     "index.html", "_config.yml", "_data/footer.yml", "pricing/index.html",
-    "dashboard/alerts.html", "assets/js/onboarding.js",
+    "dashboard/alerts.html", "assets/js/onboarding.js", "assets/js/onboarding-rule.js",
   ];
   const sentences = (s) => s
     .replace(/<\/(p|li|td|th|tr|h\d|div|ul)>/gi, " . ").replace(/<[^>]+>/g, " ")

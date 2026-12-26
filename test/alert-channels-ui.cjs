@@ -75,9 +75,12 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
   // `tour`: a page to open with the third step of the first-run tour over it.
-  const open = async (w, { width = 1440, height = 900, tour = null } = {}) => {
+  // What its button does is in a file of its own: x.files counts the requests
+  // for that one, and `file` can answer them in another way.
+  const open = async (w, { width = 1440, height = 900, tour = null, file = (route) => route.continue() } = {}) => {
     const { ctx, page, errors } = await H.newPage(browser, base, { width, height, api: w.api });
-    const x = { ctx, page, errors, windows: [] };
+    const x = { ctx, page, errors, windows: [], files: 0 };
+    await page.route(/\/assets\/js\/onboarding-rule\.js\?v=\d+$/, (route) => { x.files++; return file(route); });
     page.on("dialog", (d) => { x.windows.push(d.message()); d.dismiss(); });
     // Only while nothing is stored: what the page writes itself has to last.
     await ctx.addInitScript((st) => { try { if (!localStorage.getItem("defi_onboarding_state")) localStorage.setItem("defi_onboarding_state", st); } catch (_) {} }, tour ? '{"status":"in_progress","step":3}' : '{"status":"skipped"}');
@@ -167,6 +170,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.reload();
     ok(n("and the page lists it in plain words"), await until(() => page.locator("#deliveries-list").innerText(), (t) => /Sent/.test(t)).then((t) => /^Score fell 60 points, from 700 to 640\n.* · Sent$/.test(t.trim())), await page.locator("#deliveries-list").innerText());
     ok(n("no page errors, and the browser never opened a window of its own"), x.errors.length === 0 && x.windows.length === 0, [x.errors, x.windows]);
+    ok(n("a page view without the tour does not load what only the tour needs"), x.files === 0, x.files);
     await x.ctx.close();
   }
 
@@ -354,7 +358,27 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.run("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, 640, '{\"model\":\"2026.12\",\"coverage\":1,\"health_factor\":1.25}', ?)", WALLET, Date.now() - MIN);
     await w.scan();
     ok(n("the scheduled run sends the alert of that rule to that address"), w.sent.length === 1 && w.sent[0].to === OWN && /health factor/i.test(w.sent[0].text), w.sent.map((m) => [m.kind, m.to]));
-    ok(n("no page errors"), x.errors.length === 0, x.errors);
+    ok(n("no page errors, and what the button does was loaded once"), x.errors.length === 0 && x.files === 1, [x.errors, x.files]);
+    await x.ctx.close();
+  }
+  {
+    // What the button does is lost on the way, twice, and then slow.
+    let go, asked = 0, file = (route) => route.abort();
+    const held = new Promise((r) => { go = r; }), w = await world({ proven: "me@example.test" });
+    w.answer = (u) => { if (u.pathname === "/api/alerts/channels") asked++; return null; };
+    const x = await open(w, { width: 390, height: 844, tour: "/dashboard/", file: (route) => file(route) }), { page } = x;
+    await page.focus("#ob-create-rule");
+    for (const time of ["", " again"]) {
+      await page.keyboard.press("Enter");
+      ok("tour: when a part of the page does not load it says so" + time + ", and the button keeps the focus", await x.says("status", "Part of this page did not load, so no rule was made. Check your connection and try again.") && await x.at("button", CREATE) && !x.now.busy && asked === 0, [x.heard, x.now, asked]);
+    }
+    file = async (route) => { await held; return route.continue(); };
+    await page.keyboard.press("Enter");
+    const waits = await x.at("button", "Creating\u2026") && x.now.busy;
+    await page.keyboard.press("Enter");
+    go();
+    ok("tour: a press before that part is there waits for it, and counts once", waits && await x.says("status", NO_ADDRESS + "We can use the one you sign in with, or you can add another on the Alerts page.") && await x.at("button", "Send alerts to me@example.test") && asked === 1, [waits, x.heard, x.now, asked]);
+    ok("tour: no page errors when a part of the page is lost or slow", x.errors.length === 0, x.errors);
     await x.ctx.close();
   }
   {
