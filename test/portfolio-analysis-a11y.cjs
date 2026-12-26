@@ -248,6 +248,8 @@ async function loaded(browser, base, vp) {
   const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => ({ id: li.dataset.ruleId, state: li.querySelector("[data-state]").dataset.state, text: li.querySelector("[data-state]").textContent.trim(), why: [...li.querySelectorAll("[data-why]")].map((w) => w.innerText).join() })));
   ok(`${vp.name} rules: only this portfolio's rules`, chips.map((c) => c.id).join() === "rule_pf_nodata,rule_pf_armed", chips);
   ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC$/.test(chips[0].text) && chips[0].why === "The price feed is stale" && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
+  const levels = await page.$$eval("[data-rule-id] > span:first-child", (l) => l.map((s) => s.textContent));
+  ok(`${vp.name} rules: each level has its unit; an armed rule says so without a 0 in front`, levels.join(" | ") === "Largest underlying share above 60% | Scenario value change below -100 USD" && chips[1].text === "Armed", { levels, chips });
   ok(`${vp.name} rules: create link carries the portfolio`, !!(await page.$(`#pf-rules a[href="/research/alerts/rule/?subject_type=portfolio&subject_id=${ID}"]`)));
 
   ok(`${vp.name} announcement: subtotal and left-out count`, await H.heard(page, "portfolio-analysis", /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./), await live(page));

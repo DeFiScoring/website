@@ -87,6 +87,10 @@ check("chip: never evaluated", chip("rule_new").text === "Not evaluated yet", ch
 check("chip: only a rule without data gives a reason; the others explain the rule's own state", ["rule_armed", "rule_breached", "rule_paused", "rule_new"].every((id) => chip(id).why === undefined && /rule/.test(chip(id).title)),
   ["rule_armed", "rule_breached", "rule_paused", "rule_new"].map(chip));
 
+const own = ["rule_armed", "rule_breached"].map((id) => R.chipHtml(F.rules.find((r) => r.id === id)));
+check("chip: a rule's own condition is its word alone; the symbols of the shared labels stand for the state of a figure", /^<span class="defi-state-badge defi-state-badge--neutral" data-state="armed" title="[^"<>]*rule[^"<>]*">Armed<\/span>$/.test(own[0]) &&
+  /^<span class="defi-state-badge defi-state-badge--warn" data-state="breached" title="[^"<>]*rule[^"<>]*">Breached<\/span>$/.test(own[1]), own);
+
 // ── Reasons in words ─────────────────────────────────────────────────────
 // Everything last_reason can hold: the abstention codes, a published item's or
 // dimension's state, the codes the observation builders write, the data-status

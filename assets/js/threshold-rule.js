@@ -22,7 +22,9 @@
   "use strict";
   var SUBJECT = { asset: "Asset", asset_watchlist: "Asset watchlist", portfolio: "Portfolio", wallet: "Wallet" };
   var STATE = { armed: "Armed", breached: "Breached", cleared: "Cleared" };
-  var STATE_TONE = { armed: "observed_zero", breached: "conflicting", cleared: "observed_zero" };
+  // A rule's own condition takes the colour of the shared labels, not their
+  // symbols: those stand for the state of a figure ("0" is an observed zero).
+  var STATE_TONE = { armed: "neutral", breached: "warn", cleared: "neutral" };
   // Why the last check had no usable value, in words: the abstention codes of
   // worker/lib/asset-bands.js, the item states and codes of
   // worker/lib/alert-rules-v1.js and the data-status words of
@@ -130,11 +132,12 @@
     if (rule.status === "paused") return { state: "withheld", text: "Paused", title: MEANS.paused };
     if (rule.coverage && rule.coverage !== "ok") return { state: rule.coverage === "lost" ? "unavailable" : "stale", text: "No data" + (rule.gap_since ? " since " + day(rule.gap_since) : ""), why: why(rule.last_reason) };
     if (!rule.last_tick_at) return { state: "insufficient", text: "Not evaluated yet", title: MEANS.unchecked };
-    return { state: STATE_TONE[rule.state] || "insufficient", text: STATE[rule.state] || rule.state, title: MEANS[rule.state] };
+    return { state: STATE_TONE[rule.state] ? rule.state : "insufficient", tone: STATE_TONE[rule.state], text: STATE[rule.state] || rule.state, title: MEANS[rule.state] };
   }
   // The chip and its reason, for every page that lists rules.
   function chipHtml(rule) {
     var c = chip(rule);
+    if (c.tone) return '<span class="defi-state-badge defi-state-badge--' + c.tone + '" data-state="' + esc(c.state) + '" title="' + esc(c.title) + '">' + esc(c.text) + "</span>";
     return root.DefiStatus.badge(c.state, { text: c.text, title: c.title || c.why }) + (c.why ? ' <span class="rs-reason" data-why>' + esc(c.why) + "</span>" : "");
   }
 
@@ -190,7 +193,7 @@
     return null;
   }
 
-  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, MAX_CHECKS: MAX_CHECKS, chip: chip, chipHtml: chipHtml, walletRow: walletRow, replay: replay, api: api, SUBJECT: SUBJECT };
+  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, MAX_CHECKS: MAX_CHECKS, chip: chip, chipHtml: chipHtml, fmt: fmt, walletRow: walletRow, replay: replay, api: api, SUBJECT: SUBJECT };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -231,6 +234,7 @@
     return box.innerHTML;
   }
 
+  function when(t) { return '<span class="num">' + esc(day(t)) + "</span>"; }
   function ruleList() {
     var h = '<section aria-labelledby="tr-list-h" data-section="rules"><h2 id="tr-list-h">Your threshold rules</h2>';
     h += A.quotaLine(ctx.quota, "rules on your plan");
@@ -239,7 +243,7 @@
       if (r.legacy) return walletRow(r);
       return '<li data-rule-id="' + esc(r.id) + '"><strong>' + esc(r.subject_name || r.subject_id) + "</strong> · " + esc(r.metric_label || r.metric) + " " + esc(r.comparator) + " " + esc(fmt(r.trigger, { unit: r.unit })) +
         ", clears at " + esc(fmt(r.clear, { unit: r.unit })) + " " + chipHtml(r) +
-        '<span class="rs-sub">' + (r.last_value == null ? "No value yet" : "Last value " + esc(fmt(r.last_value, { unit: r.unit })) + " at " + esc(day(r.last_observed_at))) + (r.state_since ? "; " + esc(STATE[r.state] || r.state).toLowerCase() + " since " + esc(day(r.state_since)) : "") + "</span>" +
+        '<span class="rs-sub">' + (r.last_value == null ? "No value yet" : "Last value " + esc(fmt(r.last_value, { unit: r.unit })) + " at " + when(r.last_observed_at)) + (r.state_since ? "; " + esc(STATE[r.state] || r.state).toLowerCase() + " since " + when(r.state_since) : "") + "</span>" +
         (Array.isArray(r.channels) && !r.channels.length ? '<span class="rs-sub" data-silent>No channel chosen, so no alert is sent.</span>' : "") +
         ' <button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-pause="' + esc(r.id) + '" data-paused="' + (r.status === "paused" ? "1" : "0") + '">' + (r.status === "paused" ? "Resume" : "Pause") +
         '<span class="defi-sr-only"> rule on ' + esc(r.subject_name || r.subject_id) + "</span></button>" +

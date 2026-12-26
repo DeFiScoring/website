@@ -10,6 +10,8 @@
 /* Threshold rules (#227). */
 .tr-field { margin: 12px 0; border: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-width: 40ch; }
 .tr-field label { display: flex; gap: 6px; align-items: center; min-height: 24px; }
+.tr-field legend { padding: 0; }
+.tr-field input[type="radio"], .tr-field input[type="checkbox"] { margin: 0; flex: none; }
 .tr-field select, .tr-field input[id^="rv-"], .tr-num input, #tr-dwell, button.pf-act { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); max-width: 100%; }
 .tr-num { display: inline-flex; gap: 6px; align-items: center; }
 .tr-num input { width: 8em; }
@@ -21,6 +23,7 @@
 .tr-delivery { margin: 12px 0; max-width: 70ch; }
 .tr-rules { list-style: none; padding: 0; }
 .tr-rules > li { border-top: 1px solid var(--ds-border); padding: 10px 0; overflow-wrap: anywhere; }
+.tr-rules .rs-btn { margin-top: 6px; }
 
 /* ---- portfolio exposure (#224) ---- */
 .pf-summary .pf-subtotal { margin: .25rem 0; }

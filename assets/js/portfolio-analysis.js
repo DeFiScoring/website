@@ -456,7 +456,7 @@
     var mine = (r.body.rules || []).filter(function (x) { return x.subject_type === "portfolio" && x.subject_id === id; });
     if (!mine.length) { rulesEl.innerHTML = h + '<p data-rules="none">No threshold alerts on this portfolio yet.</p><p>' + create + "</p>"; return; }
     rulesEl.innerHTML = h + '<ul class="pf-rules">' + mine.map(function (x) {
-      return '<li data-rule-id="' + esc(x.id) + '"><span>' + esc(x.metric_label || x.metric) + " " + esc(x.comparator) + " " + esc(x.trigger) + "</span> " + TR.chipHtml(x) + "</li>";
+      return '<li data-rule-id="' + esc(x.id) + '"><span>' + esc(x.metric_label || x.metric) + " " + esc(x.comparator) + " " + esc(TR.fmt(x.trigger, x)) + "</span> " + TR.chipHtml(x) + "</li>";
     }).join("") + "</ul><p>" + create + ' <a href="/research/alerts/rule/">All your threshold alerts</a></p>';
   }
 
