@@ -585,10 +585,13 @@ const publishAll = (mods, holdings) => (reg) => {
   check("toolkit: connected wallet with empty scan exports zero holdings and total 0",
     j.holdings.rows.length === 0 && j.holdings.total_usd === 0 && j.subject.wallet === WALLET);
   check("toolkit: status line repeats no invented figures, and says that the file holds no results", r.status === "Downloaded JSON. It holds no results.", r.status);
-  // The summary shows no generation time, whose milliseconds could be 346 by chance.
-  const invented = (html) => /346|\b5 holdings/.test(html);
-  check("toolkit: status line and summary repeat no invented figures", !invented(r.html) && !/generated_at/.test(r.html), r.html);
-  check("control: $346,000 in the summary is an invented figure", invented(r.html.replace(">$0<", ">$346,000<")));
+  // The generation time is left out: its milliseconds are 346 about once in a thousand runs.
+  const time = /(data-field="generated_at" datetime=")[^"]*/;
+  const invented = (html) => /346|\b5 holdings/.test(html.replace(time, "$1"));
+  check("toolkit: status line and summary repeat no invented figures", !invented(r.html), r.html);
+  const at346 = r.html.replace(time, "$12026-12-23T20:26:05.346Z");
+  check("control: a generation time ending .346Z is not an invented figure, and $346,000 still is",
+    at346.includes("05.346Z") && !invented(at346) && invented(at346.replace(">$0<", ">$346,000<")));
 }
 {
   const r = await runToolkit({ wallet: null, publish: publishAll({}), format: "all" });
