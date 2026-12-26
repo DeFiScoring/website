@@ -47,7 +47,7 @@ export function buildPortfolioStore({ now = T0 } = {}) {
   });
   const flows = Array.from({ length: 7 }, (_, i) => ({ id: `F-${i + 1}`, alias: i % 2 ? "W2" : "W1", class: i === 6 ? "contribution" : i === 5 ? "internal" : "economic", asset: "USDX", amount: String(100 + i * 10) + ".00", tx_ref: `tx_ref_${i + 1}` }));
   const marketCutoff = new Date(now - 2 * H).toISOString();
-  const observations = [["src_price_fixture", "oracle", "2500.00"], ["src_price_alt", "market", "2440.00"]];
+  const observations = [["src_price_fixture", "market", "2500.00"], ["src_price_alt", "market", "2440.00"]];
   const reports = observations.map(([report_id, family, value], i) => ({ report_id: `rp-${i}`, origin_ref: report_id, lineage: "independent", first_observed_at: marketCutoff,
     claim: { subject: "ETHX", measure: "price_usd", family, value, unit: "USD", window: "point_in_time", at: marketCutoff } }));
   const [priceFinding] = conflictTable(reports, marketCutoff).rows;

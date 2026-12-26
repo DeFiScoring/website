@@ -628,6 +628,13 @@ Two related routes follow the same rule:
   only USD amounts (`totalCollateralUsd`, `totalDebtUsd`, `totalNetUsd`), so its
   `fiat` is always `USD`. A non-USD `?fiat=` is echoed as `requested_fiat`, with
   `fx` `unavailable` and reason `usd_only`.
+  `healthSummary.complete` is `false` when a lending read failed, or a wallet has
+  more Morpho markets than one scan reads: a position or a lower health factor
+  may then be missing. `healthSummary.band` is `no-debt`
+  only when every lending read answered and none found a debt. It is `unknown`
+  when a read failed, or a debt has no readable health factor. Protocol rows
+  whose read failed carry `readFailed: true`. A row with reason
+  `chain_not_scanned` was not checked, which is not a failure.
 - <span class="endpoint">/api/onchain/snapshot</span> (native balances) keeps
   `price_usd` and `value_usd` in dollars. `price` and `value` are in `fiat`: the
   requested currency when its rate was read, otherwise USD with `requested_fiat`
