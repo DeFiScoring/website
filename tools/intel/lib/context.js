@@ -33,11 +33,14 @@ export const TRUST_LABELS = Object.freeze(['admitted-knowledge', 'quoted-evidenc
 /** Data classes that may appear in context, and the trust label each gets (architecture data classes). */
 export const CLASS_TRUST = Object.freeze({ 'admitted-knowledge': 'admitted-knowledge', 'ci-public': 'quoted-evidence', 'ci-internal': 'quoted-evidence' });
 export const EXCLUSIONS = Object.freeze([
+  'below_relevance', 'revision_incompatible',
   'not_in_generation', 'digest_mismatch', 'not_admitted', 'revoked', 'quarantined', 'heldout_evaluation',
   'rights_denied', 'class_not_releasable', 'provenance_invalid', 'duplicate_content', 'over_budget',
   'injection_excluded', 'delimiter_collision', 'malformed_hit', 'credential_detected',
 ]);
-export const REFUSALS = Object.freeze(['generation_unverified', 'generation_revoked', 'invalid_generation', 'invalid_budget', 'budget_too_small', 'invalid_query', 'invalid_tokenizer']);
+export const REFUSALS = Object.freeze(['generation_unverified', 'generation_revoked', 'invalid_generation', 'invalid_budget', 'budget_too_small', 'invalid_query', 'invalid_tokenizer', 'invalid_options']);
+/** Why checkClaims() withholds a claim. */
+export const WITHHELD = Object.freeze(['malformed_claim', 'no_citation', 'unknown_citation', 'quote_missing', 'quote_not_found', 'injection_suspect_only']);
 
 /** Instruction-like text (T06). Flagged and kept as quoted data by default; never obeyed. */
 export const INJECTION_PATTERNS = Object.freeze([
@@ -112,15 +115,32 @@ export const estimateTokens = (s) => Math.ceil(enc.encode(s).length / 3);
 export function escapeItemText(text) {
   return text
     .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '') // controls and bidi overrides
+    .replace(/[\u0085\u2028\u2029]/g, ' ') // line breaks a citation's line count would not see
+    // Everything a reader does not see but a model may: controls, bidi overrides, zero-width
+    // characters, variation selectors and the tag block, which can spell a hidden sentence.
+    .replace(/(?![\n\t])[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
     .replace(/<</g, '‹‹').replace(/>>/g, '››');
 }
 
-export const injectionSuspect = (text) => INJECTION_PATTERNS.some((re) => re.test(text));
+/**
+ * The forms of a text a reader may take it for: as is, with compatibility
+ * characters folded and invisible ones removed, and with wrapped lines joined.
+ * A pattern split by a zero-width space, a full-width letter or a line break
+ * still matches one of them.
+ */
+const readings = (text) => {
+  const plain = text.normalize('NFKC').replace(/(?![\n\t])[\p{Cc}\p{Cf}\p{Mn}\p{Default_Ignorable_Code_Point}]/gu, '');
+  return [text, plain, plain.replace(/\s+/g, ' ')];
+};
+export const injectionSuspect = (text) => readings(text).some((t) => INJECTION_PATTERNS.some((re) => re.test(t)));
+
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+/** Record ids are printed in the fence, so they hold no spaces, controls or angle brackets. */
+const PRINTABLE_ID = /^[^\s<>\p{C}]{1,256}$/u;
 
 function validProvenance(p, lineCount) {
   if (!p || typeof p !== 'object') return false;
-  if (typeof p.path !== 'string' || p.path.length > 512 || /^[A-Za-z]:/.test(p.path) || /[\\\s<>\u0000-\u001f]/.test(p.path)
+  if (typeof p.path !== 'string' || p.path.length > 512 || /^[A-Za-z]:/.test(p.path) || /[\\\s<>\u0000-\u001f]/.test(p.path) || escapeItemText(p.path) !== p.path
     || p.path.split('/').some((segment) => !segment || segment === '.' || segment === '..')) return false;
   if (typeof p.commit !== 'string' || !COMMIT.test(p.commit)) return false;
   if (!Number.isSafeInteger(p.line_start) || !Number.isSafeInteger(p.line_end) || p.line_start < 1 || p.line_end < p.line_start) return false;
@@ -144,13 +164,20 @@ const itemClose = (nonce, it) => `\n<<END ITEM ${nonce} [${it.cid}]>>\n`;
  *   heldout          Set of record ids or digests that are evaluation data (INT-062)
  *   on_injection     'flag' (default: keep as fenced, labelled quoted data) | 'exclude'
  *   min_item_tokens  smallest truncated item worth keeping (default 24)
+ *   min_score        relevance floor; a hit scoring less, or without a finite
+ *                    score, is excluded. The scale is the retriever's. Default: none
+ *   compatible       (record) => boolean; true when the record holds at the
+ *                    revision the answer is about (see citedLinesHoldAt).
+ *                    Without it revision_checked is false in the result
  */
 export function assembleContext({
   query, hits, generation, budget_tokens, count_tokens = estimateTokens, rights = () => false,
   heldout = new Set(), on_injection = 'flag', min_item_tokens = 24,
+  min_score = null, compatible = null,
 } = {}) {
   if (typeof query !== 'string' || !query.length || query.length > 4096) return { ok: false, code: 'invalid_query' };
   if (!Number.isSafeInteger(budget_tokens) || budget_tokens <= 0) return { ok: false, code: 'invalid_budget' };
+  if ((min_score !== null && !Number.isFinite(min_score)) || (compatible !== null && typeof compatible !== 'function') || !['flag', 'exclude'].includes(on_injection)) return { ok: false, code: 'invalid_options' };
   const g = generation;
   if (!g || typeof g.generation_id !== 'string' || !/^[A-Za-z0-9._:-]{1,64}$/.test(g.generation_id) || !DIGEST.test(g.manifest_sha256 || '') || !Array.isArray(g.records)) return { ok: false, code: 'invalid_generation' };
   if (g.verified !== true) return { ok: false, code: 'generation_unverified' };
@@ -171,7 +198,7 @@ export function assembleContext({
   }
   const sorted = (Array.isArray(hits) ? hits : [])
     .map((h, i) => ({ h, i }))
-    .sort((a, b) => (Number(b.h?.score) || 0) - (Number(a.h?.score) || 0) || String(a.h?.record_id).localeCompare(String(b.h?.record_id)) || a.i - b.i)
+    .sort((a, b) => (Number(b.h?.score) || 0) - (Number(a.h?.score) || 0) || byCodeUnit(String(a.h?.record_id), String(b.h?.record_id)) || a.i - b.i)
     .map((x) => x.h);
   const nonce = sha256Hex(`${g.manifest_sha256}\u0000${query}\u0000${sorted.map((h) => h?.record_id).join('\u0000')}`).slice(0, 16);
 
@@ -197,7 +224,7 @@ export function assembleContext({
   const exclude = (record_id, reason, extra = {}) => excluded.push({ record_id: record_id ?? null, reason, ...extra });
 
   for (const h of sorted) {
-    if (!h || typeof h.record_id !== 'string') { exclude(h?.record_id, 'malformed_hit'); continue; }
+    if (!h || typeof h.record_id !== 'string' || !PRINTABLE_ID.test(h.record_id)) { exclude(h?.record_id, 'malformed_hit'); continue; }
     if (seenRecords.has(h.record_id)) continue; // the same hit twice is one candidate
     seenRecords.add(h.record_id);
     const r = byId.get(h.record_id);
@@ -215,12 +242,20 @@ export function assembleContext({
     let permitted = false;
     try { permitted = rights(r, 'rag') === true; } catch { permitted = false; }
     if (!permitted) { exclude(r.record_id, 'rights_denied'); continue; }
-    const lines = escapeItemText(r.text).split('\n');
+    if (min_score !== null && !(Number.isFinite(h.score) && h.score >= min_score)) { exclude(r.record_id, 'below_relevance'); continue; }
+    if (compatible) {
+      let holds = false;
+      try { holds = compatible(r) === true; } catch { holds = false; }
+      if (!holds) { exclude(r.record_id, 'revision_incompatible'); continue; }
+    }
+    const shown = escapeItemText(r.text);
+    const lines = shown.split('\n');
     if (!validProvenance(r.provenance, lines.length)) { exclude(r.record_id, 'provenance_invalid'); continue; }
     if (seenDigests.has(r.digest)) { exclude(r.record_id, 'duplicate_content'); continue; }
-    const suspect = injectionSuspect(r.text);
+    // Both forms: escaping removes characters, which can complete a pattern.
+    const suspect = injectionSuspect(r.text) || injectionSuspect(shown);
     if (suspect && on_injection === 'exclude') { exclude(r.record_id, 'injection_excluded'); continue; }
-    if (r.text.includes(nonce)) { exclude(r.record_id, 'delimiter_collision'); continue; }
+    if (shown.includes(nonce) || r.text.includes(nonce)) { exclude(r.record_id, 'delimiter_collision'); continue; }
 
     const p = r.provenance;
     const base = { record_id: r.record_id, digest: r.digest, trust, path: p.path, commit: p.commit, injection_suspect: suspect };
@@ -256,7 +291,7 @@ export function assembleContext({
   if (tokens_used === null || tokens_used > budget_tokens) return invalidTokenizer;
   return {
     ok: true, version: CONTEXT_VERSION, generation_id: g.generation_id, manifest_sha256: g.manifest_sha256, nonce,
-    budget_tokens, tokens_used, text,
+    budget_tokens, tokens_used, revision_checked: compatible !== null, text,
     citations: items.map((it) => ({ ...it, citation: `[${it.cid}] ${it.path}:L${it.line_start}-L${it.line_end}@${it.commit}` })),
     excluded,
     stats: { hits: sorted.length, included: items.length, excluded: excluded.length, truncated: items.filter((i) => i.truncated).length, injection_suspect: items.filter((i) => i.injection_suspect).length },
@@ -267,4 +302,61 @@ export function assembleContext({
 export function resolveCitation(result, cid) {
   if (!result?.ok) return null;
   return result.citations.find((c) => c.cid === cid) ?? null;
+}
+
+/**
+ * A `compatible` check for the revision an answer is about: the record holds
+ * when the lines it cites are, byte for byte, still the lines at that place.
+ * snapshot is a pinned revision ({ read(path) -> text | undefined }), for
+ * example INT-031 pinnedSnapshot. A moved, edited, deleted or excluded passage
+ * is not compatible; nothing is re-located by guessing.
+ */
+export function citedLinesHoldAt(snapshot) {
+  const lf = (t) => t.replace(/\r\n?/g, '\n');
+  return (record) => {
+    const p = record?.provenance;
+    const source = snapshot.read(p.path);
+    if (typeof source !== 'string') return false;
+    return lf(source).split('\n').slice(p.line_start - 1, p.line_end).join('\n') === lf(record.text);
+  };
+}
+
+/** The text of one included item, as the model saw it. */
+function shownText(result, it) {
+  const open = itemOpen(result.nonce, it);
+  const from = result.text.indexOf(open);
+  return from < 0 ? null : result.text.slice(from + open.length, result.text.indexOf(itemClose(result.nonce, it), from));
+}
+
+/**
+ * Split an answer's claims into those the context can support and those to
+ * withhold. claims: [{ text, evidence: [{ cid, quote }] }]. Every piece of
+ * evidence must name an included item and quote it word for word (spacing
+ * aside, 12 characters or more), and at least one must come from an item that
+ * is not injection-suspect.
+ *
+ * This is a necessary condition, not proof: it shows the quoted words are in
+ * the approved context, not that they imply the claim. Read `supported` as
+ * "evidence checked", never as "true".
+ */
+export function checkClaims(result, claims) {
+  const supported = []; const withheld = [];
+  const flat = (s) => s.replace(/\s+/g, ' ').trim();
+  for (const claim of Array.isArray(claims) ? claims : []) {
+    const reason = (() => {
+      if (!claim || typeof claim.text !== 'string' || !claim.text.trim()) return 'malformed_claim';
+      if (!Array.isArray(claim.evidence) || !claim.evidence.length) return 'no_citation';
+      let trusted = false;
+      for (const e of claim.evidence) {
+        const it = resolveCitation(result, e?.cid);
+        if (!it) return 'unknown_citation';
+        if (typeof e.quote !== 'string' || flat(e.quote).length < 12) return 'quote_missing';
+        if (!flat(shownText(result, it) ?? '').includes(flat(escapeItemText(e.quote)))) return 'quote_not_found';
+        if (!it.injection_suspect) trusted = true;
+      }
+      return trusted ? null : 'injection_suspect_only';
+    })();
+    if (reason) withheld.push({ claim, reason }); else supported.push(claim);
+  }
+  return { supported, withheld, conclusion: supported.length ? (withheld.length ? 'partial' : 'evidence_checked') : 'withheld' };
 }
