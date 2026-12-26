@@ -78,14 +78,17 @@ const templates = [];
 check("the template scan covers the home page, both layouts and the dashboard landing",
   ["index.html", "_layouts/default.html", "_layouts/dashboard.html", "dashboard/index.html"].every((f) => templates.includes(f)),
   templates.length);
-// The research pages' own breadcrumb (#536) links to the index like the pages
-// it is on. That holds only while nothing outside research/** includes it.
-const CRUMBS = "_includes/research-crumbs.html";
+// The research pages' own breadcrumb and section nav (#536) link to the index
+// like the pages they are on. That holds only while nothing outside research/**
+// includes them.
+const CRUMBS = "_includes/research-crumbs.html", SECTION = "_includes/research-nav.html";
 check("the research breadcrumb is included by research pages only",
   templates.includes(CRUMBS) && templates.filter((f) => /include\s+research-crumbs\.html/.test(read(f))).length === 0, null);
+check("the research section nav is included by research pages only",
+  templates.includes(SECTION) && templates.filter((f) => /include\s+research-nav\.html/.test(read(f))).length === 0, null);
 const unguarded = {};
 for (const f of templates) {
-  if (f === CRUMBS) continue;
+  if (f === CRUMBS || f === SECTION) continue;
   const bad = unguardedResearchLinks(read(f));
   if (bad.length) unguarded[f] = bad;
 }

@@ -108,7 +108,8 @@ async function states(browser, base, vp) {
     await t.ctx.close();
   }
   let { ctx, page } = await open(browser, base, vp, stub(), "");
-  ok(`${vp.name} no id: empty state`, !!(await page.$('#ri-body [data-state="empty"]')));
+  ok(`${vp.name} no id: empty state, says how the page is opened, points to nothing that does not exist`, !!(await page.$('#ri-body [data-state="empty"]')) && /No incident chosen\. This page opens from a link to one incident\./.test(await page.textContent("#ri-body")) &&
+    !/queue/i.test(await page.textContent("#ri-body")) && JSON.stringify(await page.$$eval("#ri-body a", (l) => l.map((a) => a.getAttribute("href")))) === '["/research/"]', await page.textContent("#ri-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
   ok(`${vp.name} signed-out: sign-in refusal, no incident content`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$('[data-section="attribution"]')));

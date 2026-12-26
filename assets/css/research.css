@@ -25,6 +25,9 @@
 }
 .rs-head h1 { font-size: 28px; margin: 4px 0 8px; }
 .rs-crumbs { margin: 0; font-size: 12px; color: var(--ds-text-dim); }
+.rs-nav { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 8px 0 16px; font-size: 13px; border-bottom: 1px solid var(--ds-border); }
+.rs-nav > * { padding: 5px 0; margin-bottom: -1px; border-bottom: 2px solid transparent; }
+.rs-nav [aria-current] { font-weight: 600; border-color: var(--ds-cyan); }
 .rs-lede { margin: 0 0 16px; color: var(--ds-text-dim); max-width: 70ch; }
 .rs-lede strong { color: var(--ds-text); }
 #rs-banners { display: grid; gap: 10px; margin-bottom: 14px; }
@@ -277,6 +280,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
   .rs-page input[type="checkbox"] { width: 24px; height: 24px; }
   .rs-page .defi-state__action a, .rs-page .defi-access__action a, #research-rating p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .rs-crumbs a { display: inline-block; padding: 5px 0; }
+  .rs-nav > * { padding: 12px 0; }
   .rl-list > li > a:first-child { display: block; margin: -12px 0; padding: 14px 0; }
 }
 

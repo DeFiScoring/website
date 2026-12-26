@@ -212,7 +212,7 @@
     var id = new URLSearchParams(root.location.search).get("id") || "";
     var say = function (m) { S.announce(rv, m); };
     (async function () {
-      if (!RID.test(id)) { body.removeAttribute("aria-busy"); body.innerHTML = S.block("empty", { title: "Report", detail: "No report chosen. Open one from your reports or your review queue." }); say("No report chosen."); return; }
+      if (!RID.test(id)) { body.removeAttribute("aria-busy"); body.innerHTML = S.block("empty", { title: "Report", detail: "No report chosen. This page opens from a link to one report.", action: { label: "Back to the asset index", href: "/research/" } }); say("No report chosen."); return; }
       S.render(body, "loading", { title: "Report", view: rv });
       var r = await call("GET", "/api/v1/reports/" + encodeURIComponent(id));
       var done = function () { body.removeAttribute("aria-busy"); };

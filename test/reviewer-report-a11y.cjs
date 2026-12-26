@@ -68,7 +68,8 @@ async function report(browser, base, vp) {
     await t.ctx.close(); await v.ctx.close();
   }
   let { ctx, page } = await open(browser, base, vp, stub(), rurl(""), "rr-body");
-  ok(`${vp.name} no id: empty state`, !!(await page.$('#rr-body [data-state="empty"]')));
+  ok(`${vp.name} no id: empty state, says how the page is opened, points to nothing that does not exist`, !!(await page.$('#rr-body [data-state="empty"]')) && /No report chosen\. This page opens from a link to one report\./.test(await page.textContent("#rr-body")) &&
+    !/queue|your reports/i.test(await page.textContent("#rr-body")) && JSON.stringify(await page.$$eval("#rr-body a", (l) => l.map((a) => a.getAttribute("href")))) === '["/research/"]', await page.textContent("#rr-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ read: { status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } } }), rurl(RID), "rr-body"));
   ok(`${vp.name} signed-out: sign-in refusal, no content`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$("table")));

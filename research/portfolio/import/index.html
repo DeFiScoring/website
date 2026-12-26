@@ -16,8 +16,9 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/research-account.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
-<div class="rs-page" data-defi-view id="portfolio-import">
+<div class="rs-page" data-defi-view id="portfolio-import"{% if site.portfolios_page %} data-portfolios="/dashboard/portfolios/"{% endif %}>
   {% include research-crumbs.html current="Import" parent="Portfolio exposure" parent_href="/research/portfolio/" parent_id="pi-back" %}
+  {% include research-nav.html %}
   <h1>Import positions</h1>
   <p class="rs-lede">Read-only. We read asset and quantity columns, show you exactly what we understood, and keep nothing until you confirm. Nothing moves, and no wallet is connected.</p>
   <form id="pi-form" novalidate>

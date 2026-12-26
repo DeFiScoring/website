@@ -5,8 +5,9 @@
     parent, parent_href, parent_id   one level between Research and this page
     top            true on /research/ itself: no Research link, no script
   The script puts the date and the reader's index filters back on the Research
-  link (docs/navigation-map.md). Without it the link opens the default view. It
-  is inline because it is under 1 KB: a file would cost every page a request.
+  link (docs/navigation-map.md), and gives research-nav.html the same address.
+  Without it the link opens the default view. It is inline because it is under
+  1 KB: a file would cost every page a request.
 {%- endcomment -%}
 <nav class="rs-crumbs" aria-label="Breadcrumb" data-rs-crumbs><a href="/">Home</a> <span aria-hidden="true">›</span>
 {%- unless include.top %} <a href="/research/" data-crumb="index">Research</a> <span aria-hidden="true">›</span>{% endunless -%}
@@ -26,11 +27,12 @@
   w.DefiTrail = { indexHref: indexHref };
   var nav = w.document && document.querySelector("[data-rs-crumbs]");
   if (!nav) return;
-  function update() {
+  w.DefiTrail.here = function () {
     var s = "";
     try { s = sessionStorage.getItem("defi.research.index"); } catch (e) { /* blocked: date only */ }
-    nav.querySelector("[data-crumb]").href = indexHref(s, nav.dataset.asOf || new URLSearchParams(location.search).get("as_of"));
-  }
+    return indexHref(s, nav.dataset.asOf || new URLSearchParams(location.search).get("as_of"));
+  };
+  function update() { nav.querySelector("[data-crumb]").href = w.DefiTrail.here(); }
   update();
   ["pointerover", "pointerdown", "focusin"].forEach(function (t) { nav.addEventListener(t, update); });
 })(globalThis);

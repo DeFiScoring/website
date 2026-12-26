@@ -16,8 +16,9 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/research-account.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
-<div class="rs-page" data-defi-view id="portfolio-analysis">
+<div class="rs-page" data-defi-view id="portfolio-analysis"{% if site.portfolios_page %} data-portfolios="/dashboard/portfolios/"{% endif %}>
   {% include research-crumbs.html current="Portfolio exposure" %}
+  {% include research-nav.html %}
   <h1>Portfolio exposure</h1>
   <p class="rs-lede">Read-only. What your holdings are made of underneath, where they concentrate, and a scenario under stated assumptions. Nothing here moves funds or is advice.</p>
   <div id="vw-slot" class="vw-slot"></div>

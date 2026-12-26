@@ -63,4 +63,16 @@ const smallTargets = (page, selector, min = 44) => page.evaluate(([sel, least]) 
     .filter(([h]) => h < least).map(([h, e]) => `${(e.textContent.trim() || e.name || e.id).slice(0, 40)} ${h.toFixed(1)}`);
 }, [selector, min]);
 
-module.exports = { lowContrast, tableCells, touch, smallTargets };
+// A browser that shows a research page as built with portfolios_page on or off,
+// whatever this build has: that flag puts the address of the list of portfolios
+// on the page. It is set before the page's own deferred scripts read it.
+const withPortfolios = (browser, on) => ({ newContext: async (o) => {
+  const ctx = await browser.newContext(o);
+  await ctx.addInitScript((yes) => document.addEventListener("readystatechange", () => {
+    const d = document.querySelector("[data-defi-view]").dataset;
+    if (yes) d.portfolios = "/dashboard/portfolios/"; else delete d.portfolios;
+  }, { once: true }), on);
+  return ctx;
+} });
+
+module.exports = { lowContrast, tableCells, touch, smallTargets, withPortfolios };

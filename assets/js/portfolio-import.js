@@ -213,8 +213,11 @@
     } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
   }
   if (!id) {
+    var list = view.dataset.portfolios; // set by the page only when the list of portfolios exists
     form.hidden = true;
-    out.innerHTML = S.block("empty", { title: "Import", detail: "No portfolio chosen. Open one of your portfolios and choose Import." });
+    out.innerHTML = list ? S.block("empty", { title: "Import", detail: "No portfolio chosen. Open one of your portfolios and choose “Import holdings from a CSV or JSON file”.", action: { label: "Your portfolios", href: list } })
+      : S.block("unavailable", { title: "Import", detail: "Portfolios are not available yet, so there is nothing to import into.", action: { label: "Back to the asset index", href: "/research/" } });
+    say(list ? "No portfolio chosen." : "Portfolios are not available yet.");
     return;
   }
   doc.getElementById("pi-back").href = "/research/portfolio/?id=" + encodeURIComponent(id);

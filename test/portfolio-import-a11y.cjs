@@ -20,7 +20,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast, tableCells, touch, smallTargets } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells, touch, smallTargets, withPortfolios } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/portfolio/import/index.html");
 const T = H.counter();
@@ -76,9 +76,16 @@ async function run(browser, base, vp) {
     ok(`${vp.name} touch screen: file, check and import are at least 44px high, every choice 24px`, !small.length, small);
     await t.ctx.close();
   }
-  let { ctx, page } = await open(browser, base, vp, stub(), "");
-  ok(`${vp.name} no portfolio: empty state, no form`, !!(await page.$('#pi-out [data-state="empty"]')) && (await page.$eval("#pi-form", (f) => f.hidden)));
-  await ctx.close();
+  let ctx, page;
+  // Without a portfolio: a way on that exists. The list of portfolios is there only with portfolios_page on.
+  for (const [on, state, says, way] of [[false, "unavailable", "Portfolios are not available yet", ["Back to the asset index", "/research/"]], [true, "empty", "No portfolio chosen", ["Your portfolios", "/dashboard/portfolios/"]]]) {
+    ({ ctx, page } = await open(withPortfolios(browser, on), base, vp, stub(), ""));
+    const text = await page.textContent("#pi-out"), links = await page.$$eval("#pi-out a", (l) => l.map((a) => [a.textContent, a.getAttribute("href")]));
+    ok(`${vp.name} no portfolio, list of portfolios ${on ? "on" : "off"}: says "${says}", one link that leads on, no form`, !!(await page.$(`#pi-out [data-state="${state}"]`)) && text.includes(says) &&
+      text.includes("not available") === !on && JSON.stringify(links) === JSON.stringify([way]) && !(await page.isVisible("#pi-form")), { text, links });
+    ok(`${vp.name} no portfolio, list of portfolios ${on ? "on" : "off"}: announced`, await heard(page, new RegExp("^" + says + "\\.$")));
+    await ctx.close();
+  }
 
   const st = stub();
   const r = await open(browser, base, vp, st);

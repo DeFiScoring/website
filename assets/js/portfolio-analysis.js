@@ -497,9 +497,11 @@
 
   async function load() {
     if (!id) {
+      var list = view.dataset.portfolios; // set by the page only when the list of portfolios exists
       body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("empty", { title: "Portfolio analysis", detail: "No portfolio chosen. Open one of your portfolios to see its exposure; no sample figures are shown here." });
-      say("No portfolio chosen.");
+      body.innerHTML = list ? S.block("empty", { title: "Portfolio analysis", detail: "No portfolio chosen. This page shows one portfolio at a time.", action: { label: "Your portfolios", href: list } })
+        : S.block("unavailable", { title: "Portfolio analysis", detail: "Portfolios are not available yet, so there is no exposure to show.", action: { label: "Back to the asset index", href: "/research/" } });
+      say(list ? "No portfolio chosen." : "Portfolios are not available yet.");
       return;
     }
     if (q.has("run")) return pinnedRun();

@@ -421,7 +421,7 @@
   async function load() {
     if (!id) {
       body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("empty", { title: "Incident", detail: "No incident chosen. Open one from your review queue." });
+      body.innerHTML = S.block("empty", { title: "Incident", detail: "No incident chosen. This page opens from a link to one incident.", action: { label: "Back to the asset index", href: "/research/" } });
       say("No incident chosen.");
       return;
     }
