@@ -1,4 +1,4 @@
-## Unreleased — An approval follows the exact report and the person who gave it (#779, #780, #781)
+## Unreleased — An approval follows the exact report and the person who gave it (#1770, #779, #780, #781)
 
 - A new version of a client report ends the approval of the one it replaces, also when that approval is given at the same moment. If the report named as replaced is not in the client's list, nothing starts and the page says so.
 - Whoever wrote a report or sent it for approval cannot approve it, whatever role they hold later. Copies are not made from such an approval, and the report is not in their inbox.
