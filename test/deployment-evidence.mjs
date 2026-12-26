@@ -283,8 +283,9 @@ function keysDeep(v, out = []) {
   check("no audit page sets correspondence: matches (none has a recorded basis)",
     readdirSync("_audits").filter((f) => f.endsWith(".md")).every((f) => !/^correspondence:\s*["']?matches/m.test(readFileSync(path.join("_audits", f), "utf8"))));
   const dash = readFileSync("dashboard/audits.html", "utf8");
-  const card = dash.slice(dash.indexOf("Audits for tracked protocols"), dash.indexOf("<table class=\"recent-audits\">"));
-  check("the audits dashboard table carries the limitation statement above the table", card.includes(LIMITATION_STATEMENT));
+  const table = dash.indexOf("<table class=\"recent-audits defi-cards\"");
+  const card = dash.slice(dash.indexOf("Audits for tracked protocols"), table);
+  check("the audits dashboard table carries the limitation statement above the table", table > 0 && card.includes(LIMITATION_STATEMENT));
 }
 
 // ── audit copy: nothing implies an audited or scanned protocol is safe ─────

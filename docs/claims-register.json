@@ -465,22 +465,6 @@
       "review_by": "2027-06-15"
     },
     {
-      "id": "CR-030",
-      "class": "coverage",
-      "file": "audits/index.html",
-      "match": "Every protocol",
-      "count": 1,
-      "lines_at_registration": [
-        7
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#540",
-      "reason": "'Every protocol score linked to its real-world security audits' claims full coverage; not every scored protocol has an audit record.",
-      "proposed": "Protocol scores linked to their published security audits, where one exists.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
       "id": "CR-031",
       "class": "credit_rating",
       "file": "audits/index.html",
