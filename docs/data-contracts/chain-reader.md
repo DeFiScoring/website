@@ -102,6 +102,14 @@ hands it down as `ctx.reader` to every contract read of `lib/defi.js` and
 and the token prices stay on the present path. No other caller of these modules
 passes a reader, so wallet scores, alerts and sign-in are unchanged.
 
+`lib/defi.js` keeps two settings of a Compound market in the shared KV cache
+`DEFI_CACHE`: the collateral asset list (7 days) and the base price feed address
+(30 days). On a chain that is `on` it neither reads nor writes them: they are
+read again in each request. So a routed value never reaches a caller without a
+reader, switching the flag off restores the present numbers at once, and
+`source` covers every contract input. Token prices do not come from a node and
+stay in the shared cache.
+
 With the reader off or in shadow, the response has the same bytes as before it
 existed (`test/fixtures/chain-reader/defi-golden.json`). A chain that is `on`
 gains:

@@ -123,6 +123,14 @@ async function readAaveStylePool(chain, env, wallet, pool, slug, ctx) {
 // markets can be added to defi-protocols.js without touching this file.
 // =============================================================================
 
+/**
+ * The KV cache for a Comet market's settings, or null on a chain the chain
+ * reader (lib/chain/reader.js) serves. The cache is shared with callers that
+ * have no reader and outlives the flag, so a routed value is never put there,
+ * and a cached one, whose source is not recorded, is not used in its place.
+ */
+const settingsCache = (chain, env, ctx) => (ctx?.reader?.modeOf(chain.id) === 'on' ? null : env.DEFI_CACHE);
+
 // Comet's collateral asset list (addresses, price feeds, scales, liquidation
 // factors) is static until the market is reconfigured, so it is cached in KV.
 // Without the cache a borrowing wallet would re-read getAssetInfo() for every
@@ -130,8 +138,9 @@ async function readAaveStylePool(chain, env, wallet, pool, slug, ctx) {
 async function cometAssetMeta(chain, env, marketAddr, ctx) {
   // v2: a v1 entry could hold a list that was read only in part.
   const key = `comet:assets:v2:${chain.id}:${marketAddr.toLowerCase()}`;
-  if (env.DEFI_CACHE) {
-    const hit = await env.DEFI_CACHE.get(key, 'json').catch(() => null);
+  const cache = settingsCache(chain, env, ctx);
+  if (cache) {
+    const hit = await cache.get(key, 'json').catch(() => null);
     if (hit && Array.isArray(hit)) return hit;
   }
   const nHex = await ethCall(chain, env, marketAddr, SEL_COMET_NUM_ASSETS, ctx);
@@ -158,8 +167,8 @@ async function cometAssetMeta(chain, env, marketAddr, ctx) {
     if (!(liquidateCf > 0) || liquidateCf > 1) continue;
     assets.push({ asset, priceFeed, scale, liquidateCf });
   }
-  if (assets.length && env.DEFI_CACHE) {
-    await env.DEFI_CACHE.put(key, JSON.stringify(assets), { expirationTtl: 604800 }).catch(() => {});
+  if (assets.length && cache) {
+    await cache.put(key, JSON.stringify(assets), { expirationTtl: 604800 }).catch(() => {});
   }
   return assets;
 }
@@ -174,12 +183,13 @@ async function cometBasePrice(chain, env, marketAddr, ctx) {
   // The feed address is immutable per Comet deployment, so it is cached; the
   // price itself is read on every scan.
   const key = `comet:basefeed:v1:${chain.id}:${marketAddr.toLowerCase()}`;
-  let feed = env.DEFI_CACHE ? await env.DEFI_CACHE.get(key).catch(() => null) : null;
+  const cache = settingsCache(chain, env, ctx);
+  let feed = cache ? await cache.get(key).catch(() => null) : null;
   if (!feed) {
     const feedHex = await ethCall(chain, env, marketAddr, SEL_COMET_BASE_PRICE_FEED, ctx).catch(() => null);
     feed = feedHex && feedHex !== '0x' ? wordToAddress(feedHex, 0) : null;
     if (!feed) return null;
-    if (env.DEFI_CACHE) await env.DEFI_CACHE.put(key, feed, { expirationTtl: 2592000 }).catch(() => {});
+    if (cache) await cache.put(key, feed, { expirationTtl: 2592000 }).catch(() => {});
   }
   const priceHex = await ethCall(chain, env, marketAddr, abiEncodeSingleAddr(SEL_COMET_GET_PRICE, feed), ctx).catch(() => null);
   const price = priceHex && priceHex !== '0x' ? Number(abiHexWord(priceHex, 0)) / COMET_PRICE_SCALE : NaN;

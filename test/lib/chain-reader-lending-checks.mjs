@@ -4,10 +4,11 @@
 // HTTPS adapter and the routing revision, against simulated nodes.
 import fs from "node:fs";
 import { handleDeFi } from "../../worker/handlers/defi.js";
+import { getAllDeFiPositions } from "../../worker/lib/defi.js";
 import { COMPOUND_V3_MARKETS } from "../../worker/lib/defi-protocols.js";
 import { D1 } from "../d1.mjs";
 import { approvedRecord, bindingOf, seedRegistry } from "./chain-reader-registry.mjs";
-import { createWorld, fixtureChains, GOLDEN_CASES, LEGACY_ENV, PUBLIC_ONLY_ENV, stableBody, TIER1, WALLET } from "./chain-reader-world.mjs";
+import { contractAnswer, createWorld, fixtureChains, GOLDEN_CASES, LEGACY_ENV, PUBLIC_ONLY_ENV, stableBody, TIER1, WALLET } from "./chain-reader-world.mjs";
 
 const read = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
 // The market addresses are public contracts; the fixture names them by chain.
@@ -105,6 +106,36 @@ export async function lendingChecks(check) {
 
     const pub = await ask({ mode: "on", env: PUBLIC_ONLY_ENV, nodes: () => ({ down: true }) });
     check("/api/defi on: values from the public RPC are named legacy_public and marked unverified_source", numbers(pub) === GOLDEN.public_rpc_only.body && pub.json.chains.every((c) => c.source.effective === "legacy_public" && c.unverified_source === true), sources(pub));
+  }
+
+  /* ---------- the shared cache of Comet's market settings (DEFI_CACHE) ---------- */
+  {
+    const kvStub = () => { const m = new Map(); return { m, get: async (k, type) => (m.has(k) ? (type === "json" ? JSON.parse(m.get(k)) : m.get(k)) : null), put: async (k, v) => { m.set(k, v); } }; };
+    const withKv = (kv, env = LEGACY_ENV) => ({ ...env, DEFI_CACHE: kv });
+    // Token prices come from the price source on every path, keyed by token, so they are shared as before.
+    const isPrice = (k) => k.startsWith("px:");
+    const noReader = async (kv) => { globalThis.fetch = createWorld({ chains }).fetch; try { return JSON.stringify(await getAllDeFiPositions(withKv(kv), WALLET, TIER1)); } finally { globalThis.fetch = realFetch; } };
+    // A node that is on the right network and reports a tenth of the liquidation factor.
+    const lowFactor = (_p, id) => ({ callAnswer: ({ params: [{ to, data }] }) => {
+      const v = contractAnswer({ id, tier1Index: IDS.indexOf(id) }, to, data);
+      return data.startsWith("0xc8c7fe6b") ? v.slice(0, 2 + 5 * 64) + (85n * 10n ** 15n).toString(16).padStart(64, "0") + v.slice(2 + 6 * 64) : v;
+    } });
+
+    const kv = kvStub(), wrong = await ask({ mode: "on", env: withKv(kv), nodes: lowFactor });
+    const after = await ask({ env: withKv(kv) });
+    check("/api/defi on, then the flag absent on the same DEFI_CACHE: the golden bytes are back, although the nodes gave another factor", numbers(wrong) !== GOLDEN.managed.body && same(after, "managed"), after.body.slice(0, 300));
+    const kv2 = kvStub(); await ask({ mode: "on", env: withKv(kv2), nodes: lowFactor });
+    const keys = [...kv2.m.keys()], scan = await noReader(kv2);
+    check("a scan without a reader (wallet score, alerts) is the same after a request in `on`, which stores nothing it read from a contract", keys.every(isPrice) && scan === await noReader(kvStub()), [keys, scan.slice(0, 300)]);
+
+    const old = kvStub(), first = await ask({ env: withKv(old) }), again = await ask({ env: withKv(old) });
+    check("with the flag absent the cache works as before: filled by the first scan, used by the second", same(first, "managed") && same(again, "managed") && old.m.size > 0 && again.hits.length < first.hits.length, [old.m.size, first.hits.length, again.hits.length]);
+    for (const [k, v] of old.m) if (k.startsWith("comet:assets:")) old.m.set(k, JSON.stringify(JSON.parse(v).map((a) => ({ ...a, liquidateCf: 0.01 }))));
+    const kept = JSON.stringify([...old.m]), routed = await ask({ mode: "on", env: withKv(old) });
+    check("/api/defi on: an entry cached by the present path is neither used nor changed, so the named source gave every input", numbers(routed) === GOLDEN.managed.body && sources(routed).every((s, i) => s.effective === `fx-a:${IDS[i]}` && !s.mixed) && JSON.stringify([...old.m]) === kept, sources(routed));
+    const pubKv = kvStub(); await ask({ mode: "on", env: withKv(pubKv, PUBLIC_ONLY_ENV), nodes: () => ({ down: true }) });
+    const pub2 = await ask({ mode: "on", env: withKv(pubKv, PUBLIC_ONLY_ENV), nodes: (p) => (p === "fx-a" ? {} : { down: true }) });
+    check("/api/defi on: a value from the public RPC is not carried unmarked into the next request", [...pubKv.m.keys()].every(isPrice) && pub2.json.chains.every((c) => c.source.effective.startsWith("fx-a:") && !c.unverified_source) && !pub2.hits.some((h) => h.host.includes(".public.")), sources(pub2));
   }
 
   /* ---------- a failed read is never no debt ---------- */
