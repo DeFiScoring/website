@@ -22,7 +22,11 @@ export async function scoringFetch(url, init) {
       throw new Error("subrequest_budget_exhausted");
     }
     budget.used++;
-    if (budget.timeoutMs) return fetch(url, { signal: AbortSignal.timeout(budget.timeoutMs), ...init });
+    if (budget.timeoutMs) {
+      // A caller that passes `signal: undefined` keeps the limit; one with its own signal gets both.
+      const limit = AbortSignal.timeout(budget.timeoutMs);
+      return fetch(url, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, limit]) : limit });
+    }
   }
   return fetch(url, init);
 }

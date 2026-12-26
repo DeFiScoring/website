@@ -167,7 +167,9 @@
       const failed = !real && (!pl || held || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
       // The engine words an unread pillar like an empty one, so its sentence is
       // only passed on as a finding. Its "neutral score" ending repeats our note.
-      let detail = (failed && !held) || !pl ? "" : String(pl.rationale || pl.finding || "");
+      // An account age without a date names the chains that were not read, so that one is kept.
+      const names = !!pl && (pl.chainsUnread || []).length > 0;
+      let detail = (failed && !held && !names) || !pl ? "" : String(pl.rationale || pl.finding || "");
       if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
       return {
         name,
@@ -204,6 +206,13 @@
       : factors.reduce(function (sum, f) { return sum + (f.real ? f.weight : 0); }, 0) / 100;
     const inactive = factors.filter(function (f) { return !f.real && !f.failed; });
     const unreadable = factors.filter(function (f) { return f.failed; });
+    // An age counted without all of its chains is a lower bound. "retry": a later scan may read them.
+    // At the top of the scale an older transaction would change nothing.
+    const age = factors[4];
+    const unreadChains = (p.account_age && p.account_age.chainsUnread) || [];
+    if (age.real && age.value < 100 && unreadChains.length) {
+      age.bound = unreadChains.some(function (u) { return u.reason === "read_failed"; }) ? "retry" : "fixed";
+    }
     // Keep the adjustments as structured {name, delta, reason} rows. They used
     // to be flattened into the notice string here, which meant the ledger — the
     // step from the weighted pillar score to the final number, including the
