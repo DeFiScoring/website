@@ -6,9 +6,10 @@ There is one instance per registry endpoint (#204).
 
 The module holds the adapter, its offline tests and the `ETH_RPC_URL`
 compatibility profile (below). The registry seed for that profile is proposed
-SQL awaiting a migration slot from session 03. Route wiring, moving
-`lib/providers.js` onto the profile, and the `SECRETS.md`/`DEPLOYMENT.md` notes
-come later (#200).
+SQL awaiting a migration slot from session 03. The [chain reader](chain-reader.md)
+builds these adapters for `GET /api/defi` when it is switched on; it is off by
+default. Moving the other callers of `lib/providers.js`, and the
+`SECRETS.md`/`DEPLOYMENT.md` notes, come later (#200).
 
 ## Construction
 
@@ -144,8 +145,9 @@ adapter:
 
 It also checks that the binding choice agrees with the legacy fallback, observed
 by which host it called, across five environment combinations. `test/flow2.mjs`
-itself passes unchanged (22/22). Moving `lib/auth.js` / `lib/providers.js` onto
-the profile is shared worker code and comes later.
+itself passes unchanged (22/22). Moving `lib/auth.js` onto the profile is shared
+worker code and comes later. `ethCall` in `lib/providers.js` can use such an
+endpoint through the chain reader.
 
 ## History
 

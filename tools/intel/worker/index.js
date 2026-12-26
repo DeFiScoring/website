@@ -6,7 +6,7 @@
 //
 //   queue()        the processor (tools/intel/lib/pipeline.mjs), and
 //                  {"kind":"smoke"} messages, marked in quarantine as smoke/<id>
-//   POST /review/  a reviewer's replay and reconcile (tools/intel/lib/review.mjs)
+//   POST /review/  a reviewer's paths (tools/intel/lib/review.mjs)
 //
 // It holds the database and the evidence, so it takes no submissions: those go
 // to the ingest Worker, which holds neither (./ingest.js, T17). It ships
@@ -29,7 +29,7 @@ export const BINDINGS = Object.freeze({
   INTEL_PROCESSING: "queue-producer",
 });
 /** Everything this Worker may hold. INTEL_INGEST_ENABLED is the ingest Worker's switch; both configs carry it, off. */
-export const PROCESSOR_ENV = Object.freeze([...Object.keys(BINDINGS), "INTEL_ENVIRONMENT", "INTEL_INGEST_ENABLED", "INTEL_INGEST_STATE", "INTEL_COLLECTOR_VERIFY_KEYS", "INTEL_REVIEWER_TOKEN_HASHES"]);
+export const PROCESSOR_ENV = Object.freeze([...Object.keys(BINDINGS), "INTEL_ENVIRONMENT", "INTEL_INGEST_ENABLED", "INTEL_INGEST_STATE", "INTEL_COLLECTOR_VERIFY_KEYS", "INTEL_REVIEWER_TOKEN_HASHES", "INTEL_REVIEWER_GRANTS"]);
 
 const log = createLogger((l) => console.log(l));
 

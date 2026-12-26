@@ -75,7 +75,8 @@ eligibility.
 
 ## Not in this slice
 
-- No HTTP routes or `worker/index.js` wiring (coordinated on #200); the admin console is #244.
+- No HTTP routes that change a policy (coordinated on #200); the admin console is #244. Reads go through
+  the policy router only in the [chain reader](chain-reader.md), which is off by default.
 - ~~Step-up for approve/apply is #242; permissions come from #239.~~ Done 2026-12-18 (S24), see below.
 - Durable audit (#236) consumes `routing_events` as an outbox; the relay is not built here.
 - Health-driven drain and failback are #259; enrollment transitions are #214.

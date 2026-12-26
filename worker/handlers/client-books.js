@@ -13,12 +13,12 @@ import { can, DENIAL_REASONS } from "../../assets/js/pro/capabilities.js";
 import * as B from "../lib/pro/books.js";
 import { correct, createGrant, readRefusal, revokeGrant } from "../lib/pro/distribution.js";
 import * as schedules from "../lib/pro/schedules.js";
-import { TEMPLATES } from "../../assets/js/pro/library.js";
+import { layoutId, PERSONAL, templateOf } from "../../assets/js/pro/scheduled-draft.js";
 import { stillValid } from "../lib/pro/instant.js";
 import { hashOf } from "../lib/pi-hash.js";
 
 export const LIMITS = Object.freeze({ books: 50, members: 20, schedules: 20, link_days: 90, text: 500, alias: 80 });
-export const CLIENT_ROUTES = Object.freeze({ books: "client_books", reviews: "client_books", issued: "report_issuance", links: "report_sharing", schedules: "report_sync" });
+export const CLIENT_ROUTES = Object.freeze({ books: "client_books", reviews: "client_books", issued: "report_issuance", links: "report_sharing", schedules: "report_sync", drafts: "report_sync" });
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const ROLES = ["analyst", "reviewer", "client_viewer"];
 const DAY = 86_400_000;
@@ -48,8 +48,10 @@ export async function handleClientBooks(request, parts, c) {
 
 const member = (c, book_id, action) => B.authorizeBook(c.db, { user_id: c.user.id, book_id, action, now: c.now });
 const denied = (a) => refuse(a.reason, a.status);
+/** A plan or grant that could not be read is unknown, not refused. Thrown, so a route answers 503 and a run tries again. */
+const readable = (x) => { if (x.unreadable) throw new Error("permission_unreadable"); return x; };
 async function permitted(c, action, book_id) {
-  const r = can({ account: c.account, flags: c.flags, grants: await c.grantsFor(book_id), quota: c.quota }, action);
+  const r = can({ account: readable(c.account), flags: c.flags, grants: readable(await c.grantsFor(book_id)), quota: c.quota }, action);
   return r.ok ? null : refuse(r.reason, 403, { action, message: DENIAL_REASONS[r.reason] });
 }
 const count = async (c, sql, ...args) => Number((await c.db.prepare(sql).bind(...args).first()).n);
@@ -218,11 +220,16 @@ const ROUTES = {
   },
 
   "POST schedules": async (c) => {
-    const { book_id = PERSONAL, cadence, tz, template_id } = c.body;
-    if (!TEMPLATES.some((t) => t.id === template_id)) return refuse("unknown_template", 400);
+    const { book_id = PERSONAL, cadence, tz, layout } = c.body;
+    // A built-in template, or the member's own section order. The order is all that is stored: no name, title or figure.
+    if (layout !== undefined && (c.body.template_id !== undefined || !layoutId(layout))) return refuse("invalid_layout", 400);
+    const template_id = layout === undefined ? c.body.template_id : layoutId(layout);
+    if (!templateOf(template_id)) return refuse("unknown_template", 400);
     if (typeof book_id !== "string" || typeof tz !== "string") return refuse("invalid_schedule", 400);
     const p = await schedulePermission(c, { book_id, owner_user_id: c.user.id });
     if (!p.ok) return refuse(p.reason, 403);
+    // The same request again, for example after a lost answer, must not give two drafts per period.
+    if (await count(c, "SELECT COUNT(*) AS n FROM pro_schedules WHERE owner_user_id = ? AND book_id = ? AND cadence = ? AND tz = ? AND template_id = ? AND state <> 'cancelled'", c.user.id, book_id, cadence, tz, template_id)) return refuse("already_scheduled", 409);
     if (await count(c, "SELECT COUNT(*) AS n FROM pro_schedules WHERE owner_user_id = ? AND state <> 'cancelled'", c.user.id) >= LIMITS.schedules) return refuse("limit_reached", 409);
     const schedule_id = id("sc");
     const r = await schedules.createSchedule(c.db, { schedule_id, book_id, owner_user_id: c.user.id, cadence, tz, template_id, now: c.now });
@@ -240,6 +247,16 @@ const ROUTES = {
     const r = await schedules.setState(c.db, { schedule_id: c.ref, owner_user_id: c.user.id, action: c.body.action, period_key: c.body.period_key, now: c.now });
     return r.ok ? ok({ schedule: await schedules.status(c.db, { schedule_id: c.ref, owner_user_id: c.user.id, now: c.now }) }) : denied(r);
   },
+
+  // What the member's device needs to build a prepared draft. The permission is asked again each time it is opened.
+  "GET drafts/:id": async (c) => {
+    const d = await schedules.findDraft(c.db, { draft_id: c.ref, owner_user_id: c.user.id });
+    if (!d) return refuse("not_found", 404);
+    const p = await schedulePermission(c, d);
+    if (!p.ok) return refuse(p.reason, 403);
+    const { owner_user_id: _o, ...draft } = d;
+    return ok({ draft });
+  },
 };
 
 async function artifactFor(c, action) {
@@ -250,13 +267,13 @@ async function artifactFor(c, action) {
 }
 
 // ── the recurring run ───────────────────────────────────────────────────────
-export const PERSONAL = "personal";
+export { PERSONAL };
 
 /** The same question when a schedule is made, resumed and run: plan, saved-draft consent and book access. */
 async function schedulePermission(c, s) {
-  const personal = can({ account: c.account, flags: c.flags, grants: {}, quota: {} }, "create");
+  const personal = can({ account: readable(c.account), flags: c.flags, grants: {}, quota: {} }, "create");
   if (!personal.ok) return personal;
-  if (!(await c.grantsFor(null)).sync) return { ok: false, reason: "sync_consent_required" };
+  if (!readable(await c.grantsFor(null)).sync) return { ok: false, reason: "sync_consent_required" };
   if (s.book_id === PERSONAL) return { ok: true };
   if (!c.flags.client_books) return { ok: false, reason: "feature_disabled" };
   return B.authorizeBook(c.db, { user_id: s.owner_user_id, book_id: s.book_id, action: "edit", now: c.now });
