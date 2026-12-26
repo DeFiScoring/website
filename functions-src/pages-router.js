@@ -33,6 +33,7 @@ const API_EXACT = new Set(["/health", "/api"]);
 //   /api/    the API documentation page
 //   /badge/  the "Embed your DeFi Score" page — see DEVIATIONS
 //   /api/migration/  the legacy-scale migration notes linked from /api/ (#1035)
+// The API Worker lets the two /api/ pages through as well (worker/index.js).
 // test/pages-router.mjs fails if a built page under an API prefix is missing here.
 const STATIC_EXACT = new Set(["/api/", "/api/migration/", "/badge/"]);
 // Read-only dynamic resources where HEAD is answered as a body-less GET.
@@ -42,10 +43,6 @@ export const DEVIATIONS = {
   "GET /badge/":
     "Production returns a 400 SVG here: the badge handler claims every path under /badge/, " +
     "so the static embed page has been unreachable at its own URL. Pages serves the page.",
-  "GET /api/migration/":
-    "Production forwards every /api/* path but /api/ to the API Worker, which has no route here and " +
-    "answers a typed 404 JSON, so the migration notes linked from /api/ were unreachable (#1035). " +
-    "Pages serves the built page.",
   "GET <unknown path>":
     "Production serves the home page with 200 for any unknown path (single-page-application " +
     "not_found_handling). Pages serves 404.html with a real 404 status.",

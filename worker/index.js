@@ -1062,8 +1062,11 @@ async function dispatch(request, env, peekedAddr) {
       return handleAccountDelete(request, env);
     }
 
-    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") &&
-        (url.pathname !== "/api/" || !["GET", "HEAD"].includes(request.method)))) {
+    // Two built pages live under /api/: the API reference and the migration
+    // notes it links to. Every other path here without an owner is a typed 404.
+    const apiPage = ["GET", "HEAD"].includes(request.method) &&
+      (url.pathname === "/api/" || url.pathname === "/api/migration/");
+    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") && !apiPage)) {
       return json({ success: false, error: "not_found" }, 404);
     }
 
