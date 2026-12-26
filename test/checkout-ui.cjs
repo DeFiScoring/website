@@ -280,6 +280,19 @@ const read = (page) => page.evaluate(() => {
     ok(`${what}: that link counts as the person's own choice`, (await page.evaluate(() => sessionStorage.getItem("defi.pricing.checkout"))) === "pro");
     await ctx.close();
   }
+  {
+    // Another plan chosen while the account is still being read.
+    let answer; const account = new Promise((r) => { answer = r; });
+    const { ctx, page, card, sent } = await visit("/pricing/?checkout=plus", { "/api/auth/me": () => account, [CHECKOUT]: failed(502, "stripe_checkout_failed") }, { chosen: "plus" });
+    await page.getByText("Checking your account before Plus checkout opens").waitFor();
+    await card("pro").getByRole("button").first().click();
+    await page.locator("#pr-toast-alert p").waitFor();
+    answer(signedIn("free"));
+    await page.locator("#pr-current-plan").waitFor();
+    await page.waitForTimeout(300);
+    same("another plan chosen while the account is read: only that one is asked for", sent.filter((s) => s.path === CHECKOUT).map((s) => s.body.tier), ["pro"]);
+    await ctx.close();
+  }
   for (const [what, account, tier, says, action] of [
     ["another plan", signedIn("pro"), "plus", "You already have the Pro plan, so no new checkout was started. You can change your plan in the billing portal.", "Change plan"],
     ["the same plan", signedIn("pro"), "pro", "You already have the Pro plan, so no new checkout was started.", "Manage subscription"],
@@ -301,6 +314,18 @@ const read = (page) => page.evaluate(() => {
     await page.locator("#pr-current-plan").waitFor();
     const c = await read(page);
     ok("cancelled at Stripe: says nothing was charged and does not start again", c.status.includes("Checkout cancelled. You have not been charged.") && c.path === "/pricing/" && count(CHECKOUT) === 0, c);
+    await ctx.close();
+  }
+  for (const [where, stays] of [["elsewhere", false], ["in it", true]]) {
+    // A message that needs no answer leaves by itself, but not from under the keyboard.
+    const { ctx, page } = await visit("/terms/", { "/api/auth/me": OUT });
+    await page.clock.install();
+    await page.goto(base + "/pricing/?billing=cancelled");
+    const close = page.getByRole("button", { name: "Close this message" });
+    await close.waitFor();
+    if (stays) await close.focus();
+    await page.clock.runFor(9000);
+    ok(`a message with the keyboard ${where} ${stays ? "stays, and keeps it" : "goes after 8 seconds"}`, (await close.count()) === (stays ? 1 : 0) && (await close.evaluateAll((b) => b.every((x) => x === document.activeElement))));
     await ctx.close();
   }
   {
