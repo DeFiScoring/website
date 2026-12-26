@@ -161,6 +161,7 @@ function snapshotMeta(h, prev) {
     },
     policy_versions: {
       inclusion: h.inclusion_policy_version, source: h.source_policy_version, netting: h.netting_policy_version,
+      selection: h.selection_version ?? null, // null: not recorded
       arithmetic: h.arithmetic_version, builder: h.builder_version,
     },
     coverage: h.coverage == null ? null : JSON.parse(h.coverage),

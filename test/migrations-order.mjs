@@ -93,6 +93,9 @@ export const SEED_STAGES = [
   // Observation and derived-row tables (0027), so 0042's guards are created
   // over existing cap/fdv rows (#82).
   { after: 27, file: "populated-0027.sql" },
+  // A corrected ranking and an incomplete build (0023), so 0077 adds its column
+  // to a table that holds rows (#169).
+  { after: 27, file: "populated-0027-ranks.sql" },
   // Staff role assignments (0029), so 0031's last-owner guards are created
   // over existing rows (#239, #243).
   { after: 30, file: "populated-0030.sql" },

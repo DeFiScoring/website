@@ -76,10 +76,15 @@ async function sha256Hex(s) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** The fields that define a snapshot's content (not its id, status or links). */
+/**
+ * The fields that define a snapshot's content (not its id, status or links).
+ * An optional field enters the hash only when it is set, so a snapshot built
+ * before the field existed keeps its hash.
+ */
 export function hashedContent(header, rows) {
   const h = {};
   for (const k of HASHED_HEADER_FIELDS) h[k] = header[k];
+  for (const k of OPTIONAL_HEADER_FIELDS) if (header[k] != null) h[k] = header[k];
   return { header: h, rows: rows.map((r) => {
     const o = {};
     for (const k of ROW_FIELDS) o[k] = r[k];
@@ -98,6 +103,8 @@ const HASHED_HEADER_FIELDS = [
   'n_catalogued', 'n_eligible', 'n_ranked', 'n_withheld', 'n_excluded', 'n_pending',
   'coverage', 'complete', 'incomplete_reason',
 ];
+// Migration 0077: the selection procedure's version (#169), when one was used.
+const OPTIONAL_HEADER_FIELDS = ['selection_version'];
 const ROW_FIELDS = [
   'subject_type', 'subject_id', 'row_status', 'rank', 'reason',
   'cap_status', 'cap_value', 'cap_exact', 'inputs',
@@ -152,7 +159,7 @@ function evaluate(m, snapshotMs, maxAgeMs) {
  *
  * input = {
  *   cohort_id, snapshot_at (ISO), max_observation_age_s,
- *   policies: { inclusion, source, netting },          // versions
+ *   policies: { inclusion, source, netting, selection? }, // versions; selection when a procedure chose the members
  *   crawl: { complete: boolean, reason? },             // publication guard
  *   members: [{ subject_type, subject_id, decision: eligible|excluded|pending|tombstoned,
  *               reason?, supply?, price?, fx?, flags?, inputs? }],
@@ -167,6 +174,9 @@ export async function buildSnapshot(input) {
   }
   for (const p of REQUIRED_POLICIES) {
     if (typeof policies?.[p] !== 'string' || !policies[p]) throw new TypeError(`policies.${p} version is required`);
+  }
+  if (policies.selection != null && (typeof policies.selection !== 'string' || !policies.selection)) {
+    throw new TypeError('policies.selection version must be a non-empty string when given');
   }
   if (!crawl || typeof crawl.complete !== 'boolean') throw new TypeError('crawl.complete is required');
   if (!Array.isArray(members)) throw new TypeError('members must be an array');
@@ -205,6 +215,7 @@ export async function buildSnapshot(input) {
     inclusion_policy_version: policies.inclusion,
     source_policy_version: policies.source,
     netting_policy_version: policies.netting,
+    selection_version: policies.selection ?? null,
     arithmetic_version: CAP_MATH_VERSION,
     builder_version: SNAPSHOT_BUILDER_VERSION,
     n_catalogued: rows.length,
@@ -250,7 +261,7 @@ export function diffSnapshots(a, b) {
     const fields = ROW_FIELDS.filter((f) => canonicalJson(x[f] ?? null) !== canonicalJson(y[f] ?? null));
     if (fields.length) out.push({ subject: k, change: 'changed', fields });
   }
-  const header = HASHED_HEADER_FIELDS.filter((f) => canonicalJson(a.header[f] ?? null) !== canonicalJson(b.header[f] ?? null));
+  const header = [...HASHED_HEADER_FIELDS, ...OPTIONAL_HEADER_FIELDS].filter((f) => canonicalJson(a.header[f] ?? null) !== canonicalJson(b.header[f] ?? null));
   return { same: a.header.content_hash === b.header.content_hash, header, rows: out };
 }
 
@@ -267,7 +278,7 @@ export function diffSnapshots(a, b) {
  * A rank or cap change that none of these explains is listed in
  * `unattributed`, so a silent change cannot pass as traced.
  */
-const POLICY_FIELDS = ['inclusion_policy_version', 'source_policy_version', 'netting_policy_version', 'arithmetic_version', 'builder_version', 'tie_policy', 'max_observation_age_s'];
+const POLICY_FIELDS = ['inclusion_policy_version', 'source_policy_version', 'netting_policy_version', 'selection_version', 'arithmetic_version', 'builder_version', 'tie_policy', 'max_observation_age_s'];
 const CITED_INPUTS = [['price', 'price_obs_id'], ['supply', 'supply_obs_id'], ['fx', 'fx_obs_id']];
 export function explainRankChanges(a, b) {
   const key = (r) => r.subject_type + ':' + r.subject_id;
@@ -325,9 +336,11 @@ function insertStatements(db, built, { revision, supersedes, note, now }) {
     incomplete_reason: null, // set together with the final status
     supersedes: supersedes ?? null, restatement_note: note ?? null, created_at: now,
   };
+  // Named only when set, so a build without one still stores before 0077.
+  const cols = h.selection_version == null ? HEADER_COLS : [...HEADER_COLS, 'selection_version'];
   const stmts = [db.prepare(
-    `INSERT INTO rank_snapshots (${HEADER_COLS.join(', ')}) VALUES (${HEADER_COLS.map(() => '?').join(', ')})`,
-  ).bind(...HEADER_COLS.map((c) => h[c]))];
+    `INSERT INTO rank_snapshots (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
+  ).bind(...cols.map((c) => h[c]))];
   for (const r of built.rows) {
     stmts.push(db.prepare(
       `INSERT INTO rank_snapshot_rows (snapshot_id, subject_type, subject_id, row_status, rank, reason,
@@ -412,6 +425,17 @@ async function reconcileBreach(db, built) {
   };
 }
 
+/**
+ * A build that cites its selection version needs somewhere to keep it: stored
+ * without it, the snapshot would never verify against its own hash.
+ */
+async function storageBreach(db, built) {
+  if (built.header.selection_version == null) return null;
+  const { results } = await db.prepare("SELECT name FROM pragma_table_info('rank_snapshots')").all();
+  if (results.some((r) => r.name === 'selection_version')) return null;
+  return { result: 'rejected-storage', reason: 'rank_snapshots has no selection_version column yet (migration 0077 not applied)' };
+}
+
 async function latestRevision(db, cohort_id, snapshot_at) {
   return db.prepare(
     `SELECT snapshot_id, revision, status, content_hash FROM rank_snapshots
@@ -433,7 +457,7 @@ async function latestRevision(db, cohort_id, snapshot_at) {
  * publishing job.
  */
 export async function persistSnapshot(db, built, { now = new Date().toISOString(), reconcile = true } = {}) {
-  const breach = await sealBreach(built) || (reconcile !== false ? await reconcileBreach(db, built) : null);
+  const breach = await sealBreach(built) || await storageBreach(db, built) || (reconcile !== false ? await reconcileBreach(db, built) : null);
   if (breach) return breach;
   const { cohort_id, snapshot_at } = built.header;
   const prev = await latestRevision(db, cohort_id, snapshot_at);
@@ -463,7 +487,7 @@ export async function persistSnapshot(db, built, { now = new Date().toISOString(
  */
 export async function restateSnapshot(db, originalId, built, { note, now = new Date().toISOString(), reconcile = true } = {}) {
   if (typeof note !== 'string' || !note.trim()) return { result: 'rejected-missing-evidence', reason: 'restatement note required' };
-  const breach = await sealBreach(built) || (reconcile !== false ? await reconcileBreach(db, built) : null);
+  const breach = await sealBreach(built) || await storageBreach(db, built) || (reconcile !== false ? await reconcileBreach(db, built) : null);
   if (breach) return breach;
   const orig = await db.prepare('SELECT * FROM rank_snapshots WHERE snapshot_id = ?').bind(originalId).first();
   if (!orig) return { result: 'rejected-missing-evidence', reason: 'no such snapshot' };
@@ -557,7 +581,8 @@ export async function replaySnapshot(archive) {
   const expected = archive.header?.content_hash;
   const rebuild_match = rebuilt.header.content_hash === expected;
   const archived = archive.rows ? { header: { ...rebuilt.header, ...archive.header }, rows: archive.rows.map(builderRow) } : null;
-  const header_missing = archived ? HASHED_HEADER_FIELDS.filter((f) => archive.header?.[f] === undefined) : [];
+  const header_missing = archived ? [...HASHED_HEADER_FIELDS, ...OPTIONAL_HEADER_FIELDS.filter((f) => rebuilt.header[f] !== null)]
+    .filter((f) => archive.header?.[f] === undefined) : [];
   const checkable = archived && (rebuild_match || !header_missing.length);
   const stored_hash = checkable ? await contentHash(archived.header, archived.rows) : null;
   const rows_consistent = checkable ? stored_hash === expected : null;

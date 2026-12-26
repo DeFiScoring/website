@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"ece840ba1e00e83d69c143584dd887a1\""
+    "etag": "\"6b3a09d81fde339ff08690c304cd2696\""
   },
   "body": {
     "data": [
@@ -207,6 +207,7 @@
             "inclusion": "1.0.0",
             "source": "1.0.0",
             "netting": "1.0.0",
+            "selection": null,
             "arithmetic": "1.0.0",
             "builder": "1.0.0"
           },
@@ -345,6 +346,7 @@
             "builder": "string",
             "inclusion": "string",
             "netting": "string",
+            "selection": "null",
             "source": "string"
           },
           "previous_snapshot_id": "null",

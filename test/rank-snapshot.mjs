@@ -9,10 +9,13 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import {
   TIE_POLICY, WITHHELD_REASONS, buildSnapshot, persistSnapshot as persistChecked, restateSnapshot as restateChecked, loadSnapshot,
-  currentSnapshot, replaySnapshot, diffSnapshots, assertInvariants, canonicalJson, loadCitedObservations,
+  currentSnapshot, replaySnapshot, diffSnapshots, assertInvariants, canonicalJson, loadCitedObservations, hashedContent, explainRankChanges,
 } from "../worker/lib/rank-snapshot.js";
 import { appendPrice, appendSupply } from "../worker/lib/observations.js";
-import { buildWorksheet } from "../worker/lib/cohort-selection.js";
+import { buildWorksheet, SELECTION_VERSION } from "../worker/lib/cohort-selection.js";
+import { readUniverse, assembleCohort } from "../worker/lib/cohort-assembly.js";
+import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
+import { cohortWorld, T as T_COHORT, PUB } from "./lib/cohort-world.mjs";
 // These fixtures publish snapshots built from declared inputs that are not
 // stored as observations, so the publication precondition (#589: ranked rows
 // reconcile with the stored observations they cite) is switched off here,
@@ -347,6 +350,57 @@ let N;
   let verified = 0;
   for (const x of every) if ((await loadSnapshot(db2, x.snapshot_id)).hash_verified) verified++;
   check("stored: every snapshot written in this block verifies its hash on load", verified === every.length && every.length === 2, { verified, n: every.length });
+}
+
+// ---- 4b. selection version (#169, migration 0077) ----------------------------------
+{
+  const d = new D1(path.join(root, "migrations"));
+  const input = (selection) => ({ ...clone(archive.input), policies: { ...archive.input.policies, ...(selection === undefined ? {} : { selection }) } });
+  const plain = await buildSnapshot(input()), one = await buildSnapshot(input("1.0.0")), two = await buildSnapshot(input("2.0.0"));
+  // The bytes hashed before the field existed, written out here.
+  const old = clone(hashedContent(plain.header, plain.rows));
+  check("selection: a build without one keeps the hash it had before the field existed",
+    !("selection_version" in old.header) && plain.header.content_hash === archive.header.content_hash && plain.header.selection_version === null, old.header);
+  check("selection: the version is part of the content hash", new Set([plain, one, two].map((x) => x.header.content_hash)).size === 3);
+  for (const bad of ["", 1, {}]) {
+    let threw = null; try { await buildSnapshot(input(bad)); } catch (e) { threw = e.message; }
+    check(`selection: ${JSON.stringify(bad)} is refused as a version`, /policies\.selection/.test(threw || ""), threw);
+  }
+  const p = await persistSnapshot(d, one, { now: "2026-12-03T00:00:00.000Z", reconcile: false });
+  const l = await loadSnapshot(d, p.snapshot_id);
+  check("selection: stored, read back, and the hash verifies", p.result === "applied" && l.header.selection_version === "1.0.0" && l.hash_verified, { p, v: l?.header.selection_version });
+  check("selection: a frozen snapshot's version cannot be changed or removed", [["2.0.0"], [null]].every(([v]) => sqlRejects(d, "UPDATE rank_snapshots SET selection_version = ? WHERE snapshot_id = ?", v, p.snapshot_id)));
+  check("selection: the older frozen fields are still protected", ["netting_policy_version", "content_hash", "snapshot_at", "restatement_note", "published_at"].every((c) => sqlRejects(d, `UPDATE rank_snapshots SET ${c} = 'x' WHERE snapshot_id = ?`, p.snapshot_id)));
+  const swapped = clone(one); swapped.header.selection_version = null;
+  const dropped = await persistSnapshot(new D1(path.join(root, "migrations")), swapped, { reconcile: false });
+  check("selection: dropping the version after the build is refused", dropped.result === "rejected-integrity" && dropped.check === "content-hash", dropped);
+  const r = await restateSnapshot(d, p.snapshot_id, two, { note: "new selection rules", now: "2026-12-04T00:00:00.000Z", reconcile: false });
+  const why = explainRankChanges(l, await loadSnapshot(d, r.snapshot_id));
+  check("selection: a new version is a new revision, and the change names it", r.result === "applied" && JSON.stringify(why).includes("selection_version"), { r, why });
+  const replay = await replaySnapshot({ input: input("1.0.0"), header: l.header, rows: l.rows });
+  const lost = { ...l.header }; delete lost.selection_version;
+  const partial = await replaySnapshot({ input: input("2.0.0"), header: lost, rows: l.rows });
+  check("selection: an archive replays, and one that lost its version is reported as missing it", replay.match && !partial.match && partial.header_missing.includes("selection_version"), partial.header_missing);
+  // Before migration 0077: old builds still store, a build that cites a version is refused with the reason.
+  const before = new D1(path.join(root, "migrations"));
+  before.db.exec("DROP TRIGGER trg_rank_snapshots_frozen; ALTER TABLE rank_snapshots DROP COLUMN selection_version;");
+  const refused = await persistSnapshot(before, one, { now: "2026-12-03T00:00:00.000Z", reconcile: false });
+  const n0 = before.db.prepare("SELECT count(*) n FROM rank_snapshots").get().n;
+  const plainStored = await persistSnapshot(before, plain, { now: "2026-12-03T00:00:00.000Z", reconcile: false });
+  check("selection: without the column a citing build is refused and writes nothing; a plain one still stores and verifies",
+    refused.result === "rejected-storage" && n0 === 0 && plainStored.result === "applied" && (await loadSnapshot(before, plainStored.snapshot_id)).hash_verified, { refused, plainStored });
+}
+
+// The assembler passes the version of the procedure it ran, through to the public read.
+{
+  const w = await cohortWorld();
+  const asm = assembleCohort(await readUniverse(w.db, { at: T_COHORT, knownAt: PUB }), w.options);
+  const built = await buildSnapshot(asm.input);
+  const p = await persistChecked(w.db, built, { now: new Date(PUB).toISOString() });
+  const res = await handleV1Rankings(new Request(`https://x.test/api/v1/rankings/fungible?snapshot=${encodeURIComponent(p.snapshot_id)}`), { HEALTH_DB: w.db }, { now: () => PUB + 60000 });
+  const served = (await res.json()).meta.coverage.snapshot;
+  check("selection: an assembled snapshot cites its procedure, and the public ranking shows it",
+    p.result === "applied" && asm.selection.version === SELECTION_VERSION && served.policy_versions.selection === SELECTION_VERSION && served.content_hash === built.header.content_hash, { p, served });
 }
 
 // ---- 5. schema constraints ---------------------------------------------------------
