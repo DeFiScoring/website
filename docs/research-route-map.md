@@ -14,7 +14,7 @@ issue bodies.
 | `/research/asset/` detail (#218) | S11 | public | research-asset → research-source | fixture (demo) | tombstone, withheld, history; 1280/390/200% (`research-asset-a11y` 141/141) |
 | `/research/compare/` (#219) | S11 | public | research-compare → research-source | fixture (demo); comparability computed by the fixture stand-in | class, model-version and date warnings; 1280/390/200% (`research-compare-a11y` 138/138) |
 | `/research/dependencies/` (#518) | S13 | public, signed-out | dependency-explorer → api-client (`dependencies`, `sharedDependencies`) | none: both routes PENDING (S03), page says "not available yet" and keeps its form hidden | 17 states; 1280/390 (`dependency-explorer-a11y` against the library's answers) |
-| `/research/rating/` (#220) | S11 | public | research-rating → research-source | fixture (demo) | superseded, corrected, choose (newest first, with each outcome), link and citation copied with full addresses; 1280/390/200% (`research-rating-a11y` 180/180) |
+| `/research/rating/` (#220) | S11 | public | research-rating → research-source | fixture (demo) | superseded, corrected, choose (newest first, with each outcome), link and citation copied with full addresses; 1280/390/200% (`research-rating-a11y` 181/181) |
 | `/research/changelog/` (#220) | S11 | public | research-changelog → research-source | fixture (demo) | covered by `research-rating-a11y` |
 | export on asset/compare | S14 (signed-out export) | public | research-export | fixture licence register | `research-export-a11y` 45/45 |
 | `/research/watchlists/` | S12/S13 | account | asset-watchlist | account API | not S11 |

@@ -107,7 +107,8 @@ async function ratingPages(browser, base, vp) {
   ok(`${vp.name} withheld: no severity number on the page or in the title`, !/\d+\s*\/\s*100/.test(txt) && !/\/100/.test(await page.title()), txt.slice(0, 300));
   ok(`${vp.name} withheld: status in words, no internal reason code`, !/override_withholding|_/.test(await page.$eval("#rr-body", (b) => b.innerText.replace(/ast_\w+|ds-demo-[\d-]+|asset-[\w.-]+/g, ""))));
   ok(`${vp.name} withheld: a correction naming another asset is not listed behind this rating`, !/Kelvin/.test(await page.$eval('[data-section="changelog"]', (s) => s.innerText)));
-  ok(`${vp.name} withheld: outcome block says withheld and why`, !!(await page.$('[data-outcome="no-rating"] [data-state="withheld"]')) && /withheld by a reviewer/.test(txt));
+  ok(`${vp.name} withheld: outcome block says withheld and why`, !!(await page.$('[data-outcome="no-rating"] [data-state="withheld"]')) &&
+    /Missing: The overall rating \(withheld by a reviewer\)/.test(await page.innerText('[data-outcome="no-rating"]')), await page.innerText('[data-outcome="no-rating"]'));
   await ctx.close();
 
   // No snapshot chosen: not "not found" and no "(none)"; offers the published ratings.

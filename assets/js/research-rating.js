@@ -84,12 +84,12 @@
   }
 
   function record(ans) {
-    var g = ans.snapshot.rating || {}, cite = citationOf(ans);
+    var g = ans.snapshot.rating || {}, cite = citationOf(ans), why = outcomeText(cite).split("not scored: ")[1];
     var outcome = g.value != null
       ? '<p class="rr-score"><span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub" style="display:inline">/100 severity, higher means more risk</span> · ' + esc(BAND[g.band] || g.band) + "</p>"
       : '<div data-outcome="no-rating">' + S.block(g.withheld_reason === "override_withholding" ? "withheld" : "insufficient", {
           title: "Rating", detail: g.status === "partially_assessed" ? "Partially assessed: no overall rating was published in this snapshot." : "No rating was published in this snapshot.",
-          missing: outcomeText(cite), rely: "The dated record and its model version below." }) + "</div>";
+          missing: "The overall rating" + (why ? " (" + why + ")" : ""), rely: "The dated record and its model version below." }) + "</div>";
     var dl = [
       ["Subject", "Asset · " + esc(ans.asset.name) + (ans.asset.symbol && ans.asset.symbol !== ans.asset.name ? " (" + esc(ans.asset.symbol) + ")" : "")],
       ["Published in", esc(ans.snapshot.snapshot_id) + " · " + t(ans.snapshot.as_of)],
