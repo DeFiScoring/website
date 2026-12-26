@@ -70,6 +70,9 @@
   var CHANNEL = { email: "Email", telegram: "Telegram", webhook: "Webhook" };
   var MAX_CHANNELS = 3, MAX_CHECKS = 96;
 
+  // The older alerts on a wallet, by the kind the service lists them under.
+  var WALLET = { health_factor: "Health factor", price: "Token price", score_change: "Score change", approval_change: "Approval change", liquidation_risk: "Liquidation risk", protocol_event: "Protocol event" };
+
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function day(iso) { return iso ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : "not yet"; }
   function fmt(v, m) { return v == null || v === "" ? "—" : v + (m && m.unit ? (m.unit === "%" ? "%" : " " + m.unit) : ""); }
@@ -131,6 +134,20 @@
     return root.DefiStatus.badge(c.state, { text: c.text, title: c.title || c.why }) + (c.why ? ' <span class="rs-reason" data-why>' + esc(c.why) + "</span>" : "");
   }
 
+  // A wallet alert counts toward the plan's number of rules, so it is listed.
+  // Only the wallet alerts page can pause or delete it, and its last check does
+  // not come with the list, so the row offers no buttons and claims no state.
+  function walletRow(rule) {
+    var at = String(rule.subject_id || ""), kind = Object.prototype.hasOwnProperty.call(WALLET, rule.metric_label) ? WALLET[rule.metric_label] : "Alert";
+    // Without a direction, a score alert fires on a rise and on a drop.
+    if (rule.metric_label === "score_change" && rule.comparator === "down") kind = "Score drop";
+    if (rule.metric_label === "score_change" && rule.comparator === "up") kind = "Score rise";
+    if (/^0x[0-9a-f]{40}$/i.test(at)) at = at.slice(0, 6) + "…" + at.slice(-4);
+    var level = (rule.comparator === "above" || rule.comparator === "below") && rule.trigger != null ? " " + rule.comparator + " " + (rule.metric === "wallet.price" ? "$" : "") + rule.trigger : "";
+    return '<li data-wallet-rule="' + esc(rule.id) + '"><strong>Wallet ' + esc(at) + "</strong> · " + esc(kind + level) +
+      '<span class="rs-sub">' + (rule.status === "paused" ? "Paused. Resume" : "Pause") + ' or delete it on the <a href="/dashboard/alerts/">wallet alerts page</a>.</span></li>';
+  }
+
   async function api(method, path, body) {
     try {
       var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/alerts" + path, {
@@ -149,7 +166,7 @@
     return null;
   }
 
-  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, MAX_CHECKS: MAX_CHECKS, chip: chip, chipHtml: chipHtml, api: api, SUBJECT: SUBJECT };
+  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, MAX_CHECKS: MAX_CHECKS, chip: chip, chipHtml: chipHtml, walletRow: walletRow, api: api, SUBJECT: SUBJECT };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -195,6 +212,7 @@
     h += A.quotaLine(ctx.quota, "rules on your plan");
     if (!ctx.rules.length) return h + S.block("empty", { title: "Threshold rules", detail: "No rules yet. Rules you create appear here with their current state." }) + "</section>";
     return h + '<ul class="tr-rules">' + ctx.rules.map(function (r) {
+      if (r.legacy) return walletRow(r);
       return '<li data-rule-id="' + esc(r.id) + '"><strong>' + esc(r.subject_name || r.subject_id) + "</strong> · " + esc(r.metric_label || r.metric) + " " + esc(r.comparator) + " " + esc(fmt(r.trigger, { unit: r.unit })) +
         ", clears at " + esc(fmt(r.clear, { unit: r.unit })) + " " + chipHtml(r) +
         '<span class="rs-sub">' + (r.last_value == null ? "No value yet" : "Last value " + esc(fmt(r.last_value, { unit: r.unit })) + " at " + esc(day(r.last_observed_at))) + (r.state_since ? "; " + esc(STATE[r.state] || r.state).toLowerCase() + " since " + esc(day(r.state_since)) : "") + "</span>" +

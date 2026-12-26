@@ -102,6 +102,17 @@ warned.length = 0;
 check("reasons: a code without words gives a true general sentence, and only the console names it, once",
   why("some_new_code") === GENERAL && why("some_new_code") === GENERAL && why("constructor") === GENERAL && why(null) === GENERAL && warned.filter((w) => /some_new_code/.test(w)).length === 1, [why("some_new_code"), warned]);
 
+// ── Wallet alerts, listed with the rules ─────────────────────────────────
+const strip = (h) => h.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const kinds = [...(fs.readFileSync(path.join(root, "worker/handlers/alerts.js"), "utf8").match(/VALID_KINDS = new Set\(\[([^\]]*)\]/) || ["", ""])[1].matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+const row = (o) => R.walletRow({ ...rulesLib.legacyRuleView({ id: "rul_1", wallet_address: "0x" + "22".repeat(20), kind: "health_factor", params_json: '{"threshold":1.5,"direction":"below"}', channels_json: "[]", is_active: 1 }), ...o });
+check("wallet alert: every kind the service takes has a word", kinds.length === 6 && kinds.every((k) => { const t = strip(row({ metric: "wallet." + k, metric_label: k, comparator: null, trigger: null })); return !/Alert|_/.test(t.split(" Pause or ")[0]); }), kinds);
+const score = (params) => strip(row(rulesLib.legacyRuleView({ id: "rul_2", wallet_address: "0x" + "22".repeat(20), kind: "score_change", params_json: JSON.stringify(params), is_active: 1 }))).split(" · ")[1].split(" Pause or ")[0];
+check("wallet alert: a score alert is called a drop or a rise only when it is limited to one", [{ delta: 30, direction: "down" }, { delta: 30, direction: "up" }, { delta: 30, direction: "either" }, { delta: 30 }].map(score).join() === "Score drop,Score rise,Score change,Score change",
+  [{ direction: "down" }, { direction: "up" }, {}].map(score));
+check("wallet alert: a kind without a word is an alert, its code is not shown", /^Wallet 0x2222…2222 · Alert Pause or delete it/.test(strip(row({ metric_label: "new_kind", comparator: null }))) && /· Alert /.test(strip(row({ metric_label: "constructor", comparator: null }))), row({ metric_label: "new_kind" }));
+check("wallet alert: id, wallet and level are escaped", !/<(img|script|b)\b/.test(row({ id: '"><img src=x>', subject_id: "<script>1</script>", trigger: "<b>1</b>" })) && /&lt;script&gt;/.test(row({ subject_id: "<script>1</script>" })), row({ id: '"><img src=x>' }));
+
 // ── Client rules ─────────────────────────────────────────────────────────
 check("no metric is hard-coded in the client (options come from the catalogue)", !/rating\.value|market_liquidity|"coverage"\s*:/.test(src), null);
 check("calls only /api/v1/alerts… with the session, no key", [...src.matchAll(/"(\/api\/[^"]*)"/g)].every((m) => m[1].startsWith("/api/v1/alerts")) && /credentials: "include"/.test(src) && !/x-api-key/i.test(src), null);

@@ -113,5 +113,5 @@
 @media (pointer: coarse) {
   button.pf-act, a.pf-act, #pf-import a, .pf-rules-wrap > p > a, .tr-num input, #tr-dwell, .tr-field input[id^="rv-"], #portfolio-import input[type="file"], #reviewer-incident input[type="date"] { min-height: 44px; }
   a.pf-act, #pf-import a, .pf-rules-wrap > p > a { display: inline-flex; align-items: center; }
-  .pf-facts dd a { display: inline-block; margin: -4px 0; padding: 4px 0; }
+  .pf-facts dd a, .tr-rules .rs-sub a { display: inline-block; margin: -4px 0; padding: 4px 0; }
 }

@@ -10,8 +10,8 @@
 // answer, duplicate, pause, delete in two presses, and delivery: every verified
 // channel starts chosen, and a rule that reaches nobody takes a second press.
 // Also a plan without alert rules, a list that filled up or a session that
-// ended before saving, and a pause or delete that was refused, came too late or
-// got no answer.
+// ended before saving, a pause or delete that was refused, came too late or got
+// no answer, and the wallet alerts, which this page lists but cannot change.
 // The metric options must equal the catalogue.
 //
 // Not part of `npm test` (needs a built site and a browser). CI runs it in the
@@ -147,6 +147,26 @@ async function states(browser, base, vp) {
   await page.waitForSelector("#tr-form");
   ok(`${vp.name} quota reached: deleting a rule makes room, and the form appears`, !(await page.$('[data-access-reason="quota_exhausted"]')) && /4 of 5 rules/.test(await page.textContent("[data-quota]")) && (await announced(page, /^Rule deleted\.$/)));
   await ctx.close();
+
+  // Wallet alerts count toward the plan's number of rules, so the service lists them, read-only.
+  const { legacyRuleView } = await worker("alert-rules-v1.js"), W = "0x" + "11".repeat(20), mixed = clone(F.rulesAnswer);
+  const kinds = [["health_factor", { threshold: 1.5, direction: "below" }], ["price", { threshold: 2000, direction: "above" }], ["score_change", { delta: 50, direction: "down" }, 0], ["approval_change", {}], ["liquidation_risk", { threshold: 1.1 }], ["protocol_event", { protocol: "x" }]];
+  mixed.rules = [mixed.rules[0], ...kinds.map(([kind, params, on = 1]) => legacyRuleView({ id: "rul_" + kind, wallet_address: W, kind, params_json: JSON.stringify(params), channels_json: "[]", is_active: on }))];
+  mixed.quota.used = 7;
+  ({ ctx, page, errors } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: mixed })));
+  const wallet = await page.$$eval("[data-wallet-rule]", (l) => l.map((li) => li.innerText.replace(/\s+/g, " ").trim()));
+  const there = "Pause or delete it on the wallet alerts page.";
+  ok(`${vp.name} wallet alerts: named in words, with the page that can pause and delete them; no rule kind, state or missing channel is claimed`, JSON.stringify(wallet) === JSON.stringify(["Health factor below 1.5 " + there, "Token price above $2000 " + there, "Score drop Paused. Resume or delete it on the wallet alerts page.",
+    "Approval change " + there, "Liquidation risk " + there, "Protocol event " + there].map((t) => "Wallet 0x1111…1111 · " + t)), wallet);
+  ok(`${vp.name} wallet alerts: a link to their page and no button that cannot work; the page's own rule keeps its two`, (await page.$$('[data-wallet-rule] a[href="/dashboard/alerts/"]')).length === 6 && !(await page.$("[data-wallet-rule] button")) && (await page.$$("[data-rule-id] button")).length === 2);
+  ok(`${vp.name} wallet alerts: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  await ctx.close();
+  if (vp.width < 500) {
+    ({ ctx, page } = await open(touch(browser), base, vp, url("asset", F.ids.AUR), stub({ rules: mixed })));
+    const small = await smallTargets(page, "[data-wallet-rule] a", 24);
+    ok(`${vp.name} touch screen: the links to the wallet alerts page are at least 24px high`, !small.length, small);
+    await ctx.close();
+  }
 
   const none = clone(F.rulesAnswer); none.rules = []; none.channels = [F.channels[1]]; none.quota.used = 0;
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: none })));

@@ -104,6 +104,7 @@ checked; "frames only" means no page renders it yet. Browser suites
 | Alert rule | save, pause or delete refused, or no answer: the list of rules is read again, so "not saved", "not paused" and "not deleted" are only said when the list shows it; an unreadable list is "we cannot tell" | built | `threshold-rule-a11y.cjs` |
 | Alert rule | signed out (says that a paid plan is needed: the Free plan has no alert rules), not on the plan, list full before or while saving | built | `threshold-rule-a11y.cjs` |
 | Alert rule | replay: finished, not enough history, not run | built | `threshold-rule-a11y.cjs` |
+| Alert rule | wallet alerts, which count toward the same limit: named in words, with a link to the page that can pause and delete them | built | `threshold-rule-a11y.cjs`; `threshold-rule.mjs` |
 | Alert rule | quota used and limit | built (quota line) | `threshold-rule.js` `quotaLine` (#462) |
 
 ## API contract table (proposed paths)
