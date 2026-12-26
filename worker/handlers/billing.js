@@ -264,8 +264,7 @@ async function syncFromCheckoutSession(env, session) {
   if (!subscriptionId) return; // one-time payment, ignore for now
 
   // Fetch the subscription to get the canonical state
-  const sub = await stripeGetSubscription(env, subscriptionId);
-  await upsertSubscriptionRow(env, { userId, customerId, stripeSub: sub });
+  await syncSubscriptionRow(env, { userId, customerId, read: () => stripeGetSubscription(env, subscriptionId) });
 }
 
 async function syncFromSubscription(env, sub) {
@@ -275,9 +274,7 @@ async function syncFromSubscription(env, sub) {
   // genuinely retried later, so the payload may be older than a change that
   // was already applied (an "updated: active" landing after "deleted" would
   // resurrect a cancelled plan). Write the subscription as Stripe has it now.
-  const current = isConfigured(env) ? await stripeGetSubscription(env, sub.id) : sub;
-  const customerId = current.customer || sub.customer;
-  await upsertSubscriptionRow(env, { userId, customerId, stripeSub: current });
+  await syncSubscriptionRow(env, { userId, customerId: sub.customer, read: async () => (isConfigured(env) ? stripeGetSubscription(env, sub.id) : sub) });
 }
 
 async function markPastDue(env, invoice) {
@@ -294,10 +291,7 @@ async function markPastDue(env, invoice) {
     ).bind(invoice.customer).first();
     if (!row) return;
     const subId = typeof invoice.subscription === "string" ? invoice.subscription : invoice.subscription.id;
-    const current = await stripeGetSubscription(env, subId);
-    await upsertSubscriptionRow(env, {
-      userId: row.user_id, customerId: current.customer || invoice.customer, stripeSub: current,
-    });
+    await syncSubscriptionRow(env, { userId: row.user_id, customerId: invoice.customer, read: () => stripeGetSubscription(env, subId) });
     return;
   }
   // No API key: the invoice is all we have, and it says nothing about any other
@@ -335,19 +329,35 @@ function planOf(env, stripeSub, priceId, held) {
   return noted === "pro" || noted === "plus" ? noted : before || "free";
 }
 
-async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
+/* `read` answers with the subscription as Stripe has it now. Two reports can be
+ * handled at the same moment, and the answer that was asked for first can arrive
+ * last. So the row is read before Stripe is asked, and written only if nobody
+ * wrote it since; otherwise Stripe is asked again. */
+const SYNC_TRIES = 5;
+
+async function syncSubscriptionRow(env, { userId, customerId, read }) {
+  for (let i = 0; i < SYNC_TRIES; i++) {
+    if (await writeSubscriptionRow(env, { userId, customerId, read })) return;
+  }
+  // The claim is released and Stripe delivers the event again.
+  throw new Error("subscription_row_busy");
+}
+
+/** One attempt. False when another report wrote the row in the meantime. */
+async function writeSubscriptionRow(env, { userId, customerId, read }) {
+  const held = await env.HEALTH_DB.prepare(
+    `SELECT tier, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata, updated_at
+       FROM subscriptions WHERE user_id = ?`
+  ).bind(userId).first();
+  const heldId = held?.stripe_subscription_id ?? null;
+  const stripeSub = await read();
   // The account was deleted, and Stripe still reports on its subscription. That
   // is no failure: an error here would make Stripe send the report for days.
   if (!(await env.HEALTH_DB.prepare("SELECT 1 AS x FROM users WHERE id = ?").bind(userId).first())) {
     console.warn(`[billing] report about a deleted account not stored: status=${stripeSub.status}`);
-    return;
+    return true;
   }
-  const held = await env.HEALTH_DB.prepare(
-    `SELECT tier, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
-       FROM subscriptions WHERE user_id = ?`
-  ).bind(userId).first();
-  const heldId = held?.stripe_subscription_id ?? null;
-  if (heldId !== stripeSub.id && hasLiveSubscription(held) && !mayReplace(held, stripeSub.status)) return;
+  if (heldId !== stripeSub.id && hasLiveSubscription(held) && !mayReplace(held, stripeSub.status)) return true;
 
   const priceId = stripeSub.items?.data?.[0]?.price?.id;
   const tier = planOf(env, stripeSub, priceId, held);
@@ -357,7 +367,8 @@ async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
     : (stripeSub.status === "canceled" ? "canceled" : "incomplete"));
   const periodEnd = (stripeSub.current_period_end || 0) * 1000;
   const cancelAtEnd = stripeSub.cancel_at_period_end ? 1 : 0;
-  const now = Date.now();
+  // Always later than the time it replaces: the condition below tells writes apart by it.
+  const now = Math.max(Date.now(), (held?.updated_at ?? 0) + 1);
 
   const written = await env.HEALTH_DB.prepare(
     `INSERT INTO subscriptions
@@ -372,14 +383,14 @@ async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
        cancel_at_period_end = excluded.cancel_at_period_end,
        metadata = excluded.metadata,
        updated_at = excluded.updated_at
-     WHERE subscriptions.stripe_subscription_id IS ?`
+     WHERE subscriptions.stripe_subscription_id IS ? AND subscriptions.updated_at IS ?`
   ).bind(
-    userId, tier, customerId, stripeSub.id, status, periodEnd, cancelAtEnd,
+    userId, tier, stripeSub.customer || customerId, stripeSub.id, status, periodEnd, cancelAtEnd,
     JSON.stringify({ price_id: priceId, stripe_status: stripeSub.status }),
-    now, now, userId, heldId
+    now, now, userId, heldId, held?.updated_at ?? null
   ).run();
-  // In the meantime another report put a different subscription there, or the
-  // account was deleted: decide again.
-  if (written.meta.changes === 0) return upsertSubscriptionRow(env, { userId, customerId, stripeSub });
+  // Another report wrote the row, or the account was deleted: decide again.
+  if (written.meta.changes === 0) return false;
   await syncPlanMembership(env, userId);
+  return true;
 }

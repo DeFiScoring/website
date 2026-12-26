@@ -615,6 +615,26 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     own("sub_new", "plus", "incomplete"); await report("created", "sub_new");
     check("several subscriptions: a row whose plan has ended is free for the next one", await held() === "plus/incomplete sub_new", await held());
 
+    // --- two reports about one subscription, handled at the same moment -------
+    // The first asks Stripe while the plan is still active; Stripe's answer is
+    // on its way when the person cancels, and the report of that is handled
+    // first. What the first one was told is then out of date.
+    {
+      await reset();
+      const report = (id, type) => ({ id, type, data: { object: canonicalSub() } });
+      stripe.byId = {}; stripe.next = canonicalSub();
+      await deliver(report("evt_same_0", "customer.subscription.created"));
+      let answer; stripe.next = new Promise((r) => { answer = r; });
+      const asked = stripe.calls, slow = deliver(report("evt_same_1", "customer.subscription.updated"));
+      while (stripe.calls === asked) await tick(1);
+      stripe.next = canonicalSub({ status: "canceled" });
+      const fast = await deliver(report("evt_same_2", "customer.subscription.deleted"));
+      answer(canonicalSub());
+      const late = await slow, row = await subRow();
+      check("an answer from Stripe that is older than the stored one does not bring a cancelled plan back",
+        fast.status === 200 && late.status === 200 && row.status === "canceled", { fast, late, row });
+    }
+
     // --- the owner sets a new price for a plan --------------------------------
     // Subscriptions keep the price they started with, and so their plan.
     const renewedAt = async (tier, price, setup) => {
