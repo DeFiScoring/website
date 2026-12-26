@@ -7,8 +7,8 @@ import * as H from "../scripts/workerd-harness.mjs";
 import * as B from "../worker/lib/pro/books.js";
 import { approvalRecheck, consumeIssueQueue, createIssueJob, ed25519Signer, issuedObjectKey, processIssueJob, verifyIssued } from "../worker/lib/pro/issuance.js";
 import { reportStore } from "../worker/lib/pro/report-store.js";
-import { createGrant, retrieve } from "../worker/lib/pro/distribution.js";
-import { handleReportsV2, runIssueQueue } from "../worker/handlers/reports-v2.js";
+import { correct, createGrant, retrieve } from "../worker/lib/pro/distribution.js";
+import { handleReportsV2, issueRecheck, runIssueQueue } from "../worker/handlers/reports-v2.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail) => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  →  " + (JSON.stringify(detail) ?? "").slice(0, 600)}`); };
@@ -177,6 +177,46 @@ try {
     const cons = await processIssueJob(db, c.id, deps({ render: async (jb, f) => { if (f === "json") await B.revokeConsent(db, { user_id: "u-owner", scope: "archive", book_id: "bk_q", now: at() }); return render(jb, f); } }));
     check("archive consent withdrawn during rendering: denied, and no copy stays in storage", cons.state === "denied" && cons.reason === "archive_consent_withdrawn" && (await files(c.id)).length === 0, [cons, await files(c.id)]);
     await giveArchive();
+    // Something changes while the copy is being signed, after the last recheck.
+    const whileSigning = async (change, undo, over = {}) => {
+      const j = await job(), sum = charges;
+      const r = await processIssueJob(db, j.id, deps({ ...over, signer: { key_id: signer.key_id, sign: async (m) => { await change(); return signer.sign(m); } } }));
+      const out = [r.state, r.reason, issued(j.id).length, (await files(j.id)).length, charges - sum].join(); await undo(); return out;
+    };
+    const noConsent = await whileSigning(() => B.revokeConsent(db, { user_id: "u-owner", scope: "archive", book_id: "bk_q", now: at() }), giveArchive);
+    check("archive consent withdrawn while signing: nothing is released and no file stays", noConsent === "denied,archive_consent_withdrawn,0,0,0", noConsent);
+    const wired = { recheck: issueRecheck({ HEALTH_DB: db, PRO_ISSUANCE_ACCOUNTS: '["u-owner"]', PRO_REPORT_FLAGS: JSON.stringify({ pro_reports: true, client_books: true, report_issuance: true, report_sharing: true }) }, at()) };
+    const endRole = () => run("UPDATE pro_mandates SET revoked_at = ? WHERE book_id = 'bk_q' AND user_id = 'u-owner' AND revoked_at IS NULL", at());
+    const giveRole = () => B.grantMandate(db, { mandate_id: `md_again_${++n}`, book_id: "bk_q", user_id: "u-owner", role: "owner", purpose: "client_review", expires_at: "9999-12-31T00:00:00.000Z", now: at() });
+    const noRole = await whileSigning(endRole, giveRole, wired);
+    check("the requester's role ended while signing: nothing is released and no file stays", noRole === "denied,not_found,0,0,0", noRole);
+    const noPlan = await whileSigning(() => run("UPDATE subscriptions SET status = 'canceled' WHERE user_id = 'u-owner'"), () => run("UPDATE subscriptions SET status = 'active' WHERE user_id = 'u-owner'"), wired);
+    check("the plan ended while signing: nothing is released and no file stays", /^denied,[a-z_]+,0,0,0$/.test(noPlan), noPlan);
+
+    // The same, after the last recheck: only the final write itself can still refuse.
+    const atRelease = async (change, undo) => {
+      const j = await job(), sum = charges;
+      const racing = { prepare: (q) => db.prepare(q), batch: async (stmts) => { await change(j); return db.batch(stmts); } };
+      const r = await processIssueJob(racing, j.id, deps(wired));
+      const out = [r.state, issued(j.id).length, (await files(j.id)).length, charges - sum].join(); await undo(); return out;
+    };
+    const races = [await atRelease(withdraw, () => {}), await atRelease(() => B.revokeConsent(db, { user_id: "u-owner", scope: "archive", book_id: "bk_q", now: at() }), giveArchive), await atRelease(endRole, giveRole)];
+    check("approval, consent or role ended between the last recheck and the final write: nothing is released", races.join(" ") === "withdrawn,0,0,0 denied,0,0,0 denied,0,0,0", races);
+
+    // A recipient link that ends while the file is being read from storage.
+    const during = async (change) => {
+      const j = await job({ formats: ["json"] }); await deliver([{ job_id: j.id }]);
+      const id = issued(j.id)[0].artifact_id, g = await createGrant(db, { artifact_id: id, book_id: "bk_q", recipient_ref: "rcp", expires_at: at(DAY), now: at(), random: () => "tok_" + String(++n).padStart(40, "w") });
+      const slowStore = { ...r2, get: async (k) => { const o = await r2.get(k); await change(g.grant_id ?? g.id, id); return o; } };
+      const res = await retrieve(db, slowStore, { token: g.token, format: "json", now: at() });
+      return [res.status, res.body instanceof Uint8Array, one("SELECT outcome FROM pro_access_receipts WHERE grant_id = ? ORDER BY rowid DESC", g.grant_id ?? g.id)?.outcome].join();
+    };
+    const served = await during(async () => {});
+    check("a link that is still good is served", served === "200,true,served", served);
+    const revoked = await during((gid) => run("UPDATE pro_access_grants SET revoked_at = ? WHERE grant_id = ?", at(), gid));
+    check("a link revoked while the file is read gives no file, and the receipt says denied", /^40[34],false,denied$/.test(revoked), revoked);
+    const pulled = await during((_, id) => correct(db, { correction_id: `cor_${++n}`, artifact_id: id, kind: "withdrawal", reason: "fixture", now: at() }));
+    check("a report withdrawn while the file is read gives no file", /^40[34],false,denied$/.test(pulled), pulled);
     const s = await job(); let broken = true;
     const flaky = { ...r2, delete: async (k) => { if (broken) throw new Error("outage"); return r2.delete(k); } };
     const stuck = await processIssueJob(db, s.id, deps({ r2: flaky, render: async (jb, f) => { if (f === "json") await withdraw(s); return render(jb, f); } }));
