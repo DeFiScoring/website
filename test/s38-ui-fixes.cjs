@@ -660,6 +660,14 @@ function contrastOf(sel) {
       ok(`wallet menu: ${what}: says so in words`, got === want, got);
     }
     ok("wallet menu: unlinking says first what happens to the alert rules", asked[0] === "Unlink 0x2222\u20262222? Alert rules for it are turned off. You can link it again later, but its rules stay off until you turn them on.", asked[0]);
+    // How the buttons wrap depends on the width, and the menu hangs from one of them.
+    if (!(await page.isVisible("#defi-wallet-picker-menu"))) await press("#defi-wallet-picker-toggle");
+    const menus = [];
+    for (const width of [320, 360, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      menus.push(await page.evaluate(() => { const r = document.querySelector("#defi-wallet-picker-menu").getBoundingClientRect(); return [r.left, r.right, innerWidth]; }));
+    }
+    ok("wallet menu: it opens inside a phone's screen", menus.every(([left, right, screen]) => left >= 0 && right > left && right <= screen), menus);
     await page.clock.runFor(5000);
     ok("wallet menu: the message about the plan stays to be read: the page does not leave", new URL(page.url()).pathname === "/dashboard/watchlist/" && /^Your Pro plan/.test(await box()), page.url());
     for (const [what, act, reply, want] of [
