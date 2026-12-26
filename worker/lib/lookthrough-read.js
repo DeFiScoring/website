@@ -227,6 +227,8 @@ export function lookthroughData(result, { portfolio_id, graph = {}, depth = DEFA
       position_id: l.position_id, source_id: l.source_id, chain: l.chain ?? null, path: [...l.path],
       underlying_id: l.underlying_id, direct: l.direct, value: l.value, status: l.status,
       bridges: [...(l.bridges || [])], reason: l.reason ?? null,
+      // A loan is one leg, kept whole. A reader has to know that, and what a price move acts on.
+      ...(l.lending ? { lending: { collateral_value: l.lending.collateral_value ?? null, debt_value: l.lending.debt_value ?? null } } : {}),
     })),
     guards: { max_depth_hit: !!r.guards?.max_depth_hit, cycles: (r.guards?.cycles || []).map((c) => [...c]) },
     duplicates: (r.duplicates || []).map((d) => ({ ...d })),

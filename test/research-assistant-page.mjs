@@ -135,12 +135,34 @@ check("an out-of-date price is said even when another holding is asked about", /
 check("with an unknown part, the out-of-date count is a minimum", /At least 1 holding uses/.test(text(V.answerHtml(gov.body.run, { ...held, unidentified: 1, stale: [{ position_id: "p1", path: [A.STB] }] }, Q({ asset: A.GOV })))));
 check("old records of what a token is made of are said", /records of what a token is made of are out of date/.test(text(V.answerHtml(r.body.run, { ...held, old_links: true }, Q()))) && V.askable({ flags: ["stale_relationships"] }).old_links);
 check("holdings changed since: labelled as past values", /data-stale/.test(V.answerHtml(r.body.run, held, Q(), { input_run: { positions_changed_since: true } })) && !/data-stale/.test(html));
-const none = copy(r.body.run);
+const none = copy(r.body.run), nothing = { ...held, unvalued: [] };
 Object.assign(none, { affected: [], excluded: [] });
-const nothing = { ...held, unvalued: [] };
 for (const m of none.results) if (m.metric !== "total_exposure_before") m.value = m.metric === "total_exposure_after" ? "1540" : "0";
-const noneText = text(V.answerHtml(none, nothing, Q()));
-check("nothing affected: says so, as an answer", /No holding is affected/.test(noneText) && /data-answer="none"/.test(V.answerHtml(none, held, Q())), noneText);
+check("a run that leaves out what was asked about is not 'nothing affected'", verifyRun(none, held.frozen).includes("asked_row_is_missing") && !/No holding is affected/.test(text(V.answerHtml(none, nothing, Q()))));
+{ // a holding worth nothing: the fall is applied and changes nothing
+  const zero = copy(gov.body.run), row = zero.affected[0]; row.value = "0";
+  for (const m of zero.results) m.value = /^total/.test(m.metric) ? "1510" : "0";
+  const h = { ...nothing, frozen: freeze([{ position_id: "p1", path: [A.STB], underlying_id: A.STB, value: "1510" }, { ...row, underlying_id: A.GOV }]) }, page = V.answerHtml(zero, h, Q({ asset: A.GOV }));
+  check("nothing affected: says so, as an answer", /No holding is affected/.test(text(page)) && /data-answer="none"/.test(page), text(page));
+}
+{ // loans are one item: a fall in what their collateral is made of must not look complete
+  const leg = (position_id, path, value, lending) => ({ position_id, path, underlying_id: path.at(-1), value, status: "observed", ...(lending ? { lending } : {}) });
+  const legs = [leg("p1", [A.WSTB, A.STB], "100"), leg("l1", [A.WSTB], "400", { collateral_value: "1000", debt_value: "600" })];
+  const h = V.askable({ nodes: [[A.STB, "One"], [A.WSTB, "Wrapped One"]].map(([id, label]) => ({ id, type: "asset", label })), legs });
+  const ran = (asset) => runShockScenario({ ...V.requestFor(Q({ asset }), PF, h), as_of: "2026-06-01T00:00:00Z" }, { legs, snapshot_ids: [], registry_version: null }).run;
+  const oneRun = ran(A.STB), all = ran("all"), page = V.answerHtml(oneRun, h, Q({ asset: A.STB }));
+  check("a loan on other collateral is named as not covered, and the answer is partial", /data-answer="partial"/.test(page) && /not applied to 1 loan on other collateral: Wrapped One/.test(text(page)), text(page));
+  check("asking about every holding covers the loan at its whole collateral: 15% of 1,100 is 165", /−\$165\.00/.test(text(V.answerHtml(all, h, Q()))) && !/not applied to/.test(text(V.answerHtml(all, h, Q()))), text(V.answerHtml(all, h, Q())));
+  const set = (c, m, v) => { c.results.find((k) => k.metric === m).value = v; };
+  const drop = copy(all); drop.affected = drop.affected.filter((a) => a.position_id !== "l1"); set(drop, "affected_exposure", "100"); set(drop, "value_change", "-15"); set(drop, "total_exposure_after", "485");
+  const more = copy(all); more.affected.find((a) => a.position_id === "l1").shocked_value = "5000"; set(more, "value_change", "-765"); set(more, "total_exposure_after", "-265");
+  const net = copy(all); delete net.affected.find((a) => a.position_id === "l1").shocked_value; set(net, "value_change", "-75"); set(net, "total_exposure_after", "425");
+  const other = copy(all); other.shocks[0].parameters.asset_ids = [A.STB];
+  const why = [[drop, "asked_row_is_missing"], [more, "collateral_is_not_the_one_read"], [net, "collateral_is_not_the_one_read"], [other, "row_was_not_asked_about"]];
+  check("a run whose sums agree but whose rows or collateral are not the ones read is refused", why.every(([c, w]) => verifyRun(c, h.frozen).includes(w) && /did not pass the check/.test(V.answerHtml(c, h, Q()))), why.map(([c]) => verifyRun(c, h.frozen)));
+  const twin = V.askable({ nodes: [[A.STB, "One"], [A.GOV, "One"]].map(([id, label]) => ({ id, type: "asset", label })), legs: [leg("p1", [A.STB], "1"), leg("p2", [A.GOV], "2")] });
+  check("two assets with one label can be told apart", new Set(twin.assets.map((a) => a.label)).size === 2 && V.questionText(Q({ asset: A.STB }), twin.labels) !== V.questionText(Q({ asset: A.GOV }), twin.labels), twin.assets);
+}
 
 /* ---------- shapes the stored fixture does not have: the real engines on built positions ---------- */
 const AT = "2026-06-01T00:00:00Z", X = A.GOV, Y = A.STB, P1 = "ast_" + "7".repeat(26);

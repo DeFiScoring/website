@@ -23,7 +23,7 @@ const key = (l) => `${l.position_id}|${(l.path || []).join(">")}`;
 
 /** The valued rows of a look-through, kept as they were when it was read. */
 export function freeze(legs) {
-  const rows = legs.filter((l) => l.value != null).map((l) => [key(l), String(l.value)]);
+  const rows = legs.filter((l) => l.value != null).map((l) => [key(l), String(l.value), l.underlying_id ?? null, l.lending ? String(l.lending.collateral_value) : null]);
   return { total: rows.every(([, v]) => DEC.test(v)) ? sum(rows.map(([, v]) => v)) : null, rows };
 }
 
@@ -39,11 +39,22 @@ export function verifyRun(run, frozen) {
   if (!same(mul("-" + fall, sum(rows.map((r) => String(r.shocked_value ?? r.value)))), change)) out.push("change_is_not_the_stated_fall");
   if (frozen?.total == null || !same(frozen.total, before)) out.push("total_is_not_the_portfolio_read");
   // Each affected row must be one that was read, at the value that was read, and counted once.
-  const left = (frozen?.rows || []).map(([k, v]) => [k, v]);
+  // It must hold an asset that was asked about, and a loan must move by the collateral that was read.
+  const left = [...(frozen?.rows || [])], asked = new Set(run.shocks[0].parameters.asset_ids);
   for (const r of rows) {
     const i = left.findIndex(([k, v]) => k === key(r) && DEC.test(v) && same(v, String(r.value)));
     if (i < 0) { out.push("row_is_not_in_the_portfolio_read"); break; }
-    left.splice(i, 1);
+    const [, value, asset, collateral] = left.splice(i, 1)[0];
+    if (!asked.has(asset)) out.push("row_was_not_asked_about");
+    const moves = String(r.shocked_value ?? r.value), read = collateral ?? value;
+    if (!DEC.test(read) || !same(moves, read)) out.push("collateral_is_not_the_one_read");
+  }
+  // And every row that was asked about must be there, affected or named as left out.
+  const named = (Array.isArray(run.excluded) ? run.excluded : []).map(key);
+  for (const [k] of left.filter(([, , asset]) => asked.has(asset))) {
+    const i = named.indexOf(k);
+    if (i < 0) { out.push("asked_row_is_missing"); break; }
+    named.splice(i, 1);
   }
   return out;
 }

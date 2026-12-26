@@ -166,6 +166,20 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]].filter(([w])
     c.check(at(`${change}: allowing again does not open the first person's portfolio`), calls.length > n && /not found/i.test(await out(page)) && !/\$|Stable One/.test(await page.locator("#ra-root").innerText()), await out(page));
     await ctx.close();
   }
+  for (const change of ["a free account signs in from another tab", "the run is not found while the service check is refused"]) {
+    const auth = { sid: "ses_a", user: { id: "usr_a", primary_wallet: "0x" + "1".repeat(40) } };
+    const { page, ctx } = await open(P, w, { auth });
+    await allow(page); await ask(page);
+    if (/free/.test(change)) Object.assign(auth, { sid: "ses_f", user: { id: "usr_f", primary_wallet: "0x" + "3".repeat(40) } });
+    else {
+      await page.route("**/api/v1/scenarios/run", (r) => r.fulfill({ status: 404, contentType: "application/json", body: "{}" }));
+      await page.route("**/api/v1/scenarios/templates", (r) => r.fulfill({ status: 429, contentType: "application/json", body: "{}" }));
+    }
+    await ask(page);
+    const t = await page.locator("#ra-root").innerText();
+    c.check(at(`${change}: the first person's holdings and answer are gone`), !/\$|Stable One|Dark/.test(t) && await page.locator("#ra-form").isHidden() && await page.locator("#ra-asset").count() === 0, t);
+    await ctx.close();
+  }
   if (width <= 720) { // the menu on a phone
     const { page, ctx } = await open(P, w);
     await allow(page); await ask(page);
