@@ -54,6 +54,35 @@ check("drawdown: a 20% dip is not an event", labelDrawdown(hourly([100, 90, 80, 
 check("drawdown: a slow decline outside the window is not an event",
   labelDrawdown([{ t: t(0), price: 100 }, { t: t(10 * 24), price: 80 }, { t: t(20 * 24), price: 65 }], dd).length === 0);
 
+// ── exact thresholds, unset thresholds, order ───────────────────────────────
+const code = (f) => { try { f(); return null; } catch (e) { return e.code || e.message; } };
+{
+  const wrong = [];
+  for (let k = 1; k <= 200; k++) for (const sign of [-1, 1]) {
+    const price = Number((1 + (sign * k) / 1000).toFixed(3)), beyond = Number((1 + (sign * (k + 0.001)) / 1000).toFixed(6));
+    const n = (p) => labelPegLoss([{ t: t(0), price: p }, { t: t(1), price: p }], { deviation: k / 1000, min_duration_seconds: 1 }).length;
+    if (n(price) !== 0 || n(beyond) !== 1) wrong.push([price, k / 1000]);
+  }
+  check("peg: 400 prices exactly at the deviation are not above it, and one step further is", wrong.length === 0, [wrong.length, wrong.slice(0, 4)]);
+  const missed = [];
+  for (let k = 1; k < 100; k++) for (const top of [0.1, 0.3, 0.7, 1, 1.1, 3, 7, 100]) {
+    const low = Number(((top * (100 - k)) / 100).toPrecision(12)), above = low * 1.000001, limit = k / 100;
+    const n = (v) => [labelDrawdown([{ t: t(0), price: top }, { t: t(1), price: v }], { decline: limit, window_seconds: D }).length, labelLiquidityShock([{ t: t(0), depth: top }, { t: t(1), depth: v }], { drop: limit, window_seconds: D }).length].join();
+    if (n(low) !== "1,1" || n(above) !== "0,0") missed.push([top, low, limit]);
+  }
+  check("drawdown and depth: 792 falls exactly at the threshold count, and one just short does not", missed.length === 0, [missed.length, missed.slice(0, 4)]);
+  const flat = [0, 1, 2].map((h) => ({ t: t(h), price: 1.0001, depth: 100 }));
+  check("a threshold still pending in the definitions is refused, never read as zero",
+    [labelPegLoss, labelDrawdown, labelLiquidityShock].every((f, i) => code(() => f(flat, OUTCOME_DEFINITIONS[["peg_loss", "severe_drawdown", "liquidity_shock"][i]].threshold)) === "threshold_not_set"));
+  check("a reference of zero, or one that is not a number, is refused", [0, NaN, null].every((reference) => code(() => labelPegLoss(flat, { ...peg, reference })) === "threshold_not_set"));
+  const mixed = [...sustained].reverse();
+  check("the order of the samples does not change the events", JSON.stringify([labelPegLoss(mixed, peg), labelDrawdown([...recovering].reverse(), dd)]) === JSON.stringify([ev, de]));
+  check("two different readings for one time are refused; the same reading twice counts once",
+    code(() => labelDrawdown([...recovering, { t: t(3), price: 99 }], dd)) === "conflicting_readings" && JSON.stringify(labelDrawdown([...recovering, recovering[3]], dd)) === JSON.stringify(de));
+  check("a sample with an unreadable time is refused", code(() => labelPegLoss([{ t: "soon", price: 1 }], peg)) === "unreadable_time");
+  check("a negative price is not a reading", labelDrawdown([{ t: t(0), price: 100 }, { t: t(1), price: -1 }], dd).length === 0);
+}
+
 const rs = labelRedemptionSuspension([
   { kind: "redemption_suspension", start: t(30), end: t(80), source: "issuer notice (fixture)", review_status: "confirmed" },
   { kind: "redemption_suspension", start: t(40), source: "forum post (fixture)", review_status: "candidate" },
@@ -144,7 +173,7 @@ check("calibration: a cell without a horizon is refused", threw);
   check("calibration: no subjects or no events gives counts only, never NaN or a zero probability", cell({ events: 0, subjects_at_risk: 0, min_events: 0 }).probability === null && cell({ events: 0, min_events: 0 }).probability === null);
 }
 // The version is typed by hand. When this fails, raise OUTCOMES_VERSION and pin the new pair.
-check("definitions are pinned to their version by hash", OUTCOMES_VERSION === "0.1.2-draft" && definitionsHash() === "sha256:904c0298d13225883a424fad7ced81637289b335493fa021e88cbf96cf4f79ca", definitionsHash());
+check("definitions are pinned to their version by hash", OUTCOMES_VERSION === "0.1.3-draft" && definitionsHash() === "sha256:904c0298d13225883a424fad7ced81637289b335493fa021e88cbf96cf4f79ca", definitionsHash());
 check("changing one threshold, or one word, changes the hash", (() => { const d = structuredClone(OUTCOME_DEFINITIONS); d.peg_loss.threshold.deviation = 0.01; const e = structuredClone(OUTCOME_DEFINITIONS); e.peg_loss.horizon = "P31D"; return new Set([definitionsHash(), definitionsHash(d), definitionsHash(e)]).size === 3; })());
 check("every outcome states source, threshold, duration, horizon, classes and exclusions", Object.values(OUTCOME_DEFINITIONS).every((d) => d.source && d.threshold && d.duration && d.horizon && d.classes.length && d.exclusions.length));
 
