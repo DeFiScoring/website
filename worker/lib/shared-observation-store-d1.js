@@ -71,14 +71,18 @@ export class D1SharedObservationStore {
    * Rebuild one book's subscriptions from its current membership.
    * `alerting`: whether the book has a current risk-alert rule; it puts the
    * book's jobs in the reserved risk_alert lane.
+   * `hold`: a member source whose accounts are left out for now, used while an
+   * account over its plan has not chosen which linked wallets to keep.
    */
-  async syncBook(userId, portfolioId, { alerting = false } = {}) {
+  async syncBook(userId, portfolioId, { alerting = false, hold = null } = {}) {
     const m = await this.membership.members(userId, portfolioId);
     if (!m.ok) return m;
     const now = this.clock();
     const wanted = new Map();
     for (const e of m.members) {
-      if (e.flags?.monitor === false) continue;
+      // An imported account comes from a file and is outside the plan's wallet
+      // count (#1024), so it is never read from a chain.
+      if (e.flags?.monitor === false || e.source === "imported" || e.source === hold) continue;
       const acct = splitAccount(e.account_id);
       if (!acct) continue;
       const job = jobFor({ source: this.source, chain: acct.network, address: acct.address, filter: this.filter });

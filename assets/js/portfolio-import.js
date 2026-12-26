@@ -6,14 +6,15 @@
  * #426, contract docs/data-contracts/portfolio-adapter.md); this page shows
  * the result and collects the decisions the contract leaves to the person.
  *
- * Routes it calls (proposed to session 11; #426 has the modules, no routes):
- *   POST /api/v1/portfolios/{id}/imports/preview  { format: csv|json, text }
- *        → validateImport result | 400 invalid_row { rows[] } |
- *          400 invalid_format { reason, columns? } | 413 file_too_large |
- *          422 unsupported_chain { rows[] }
- *   POST /api/v1/portfolios/{id}/imports/confirm
- *        { file_sha256, choices: [{ row, asset_id|null }], merge: [asset_id] }
- *        → 201 { import_id, positions } | 409 preview_stale
+ * Routes it calls (worker/handlers/portfolio-v1.js, #847):
+ *   POST   /api/v1/portfolios/{id}/imports  { format: csv|json, text }
+ *          → 201 { run_id, preview: validateImport result } | 400 invalid_row |
+ *            400 invalid_format | 413 file_too_large | 422 unsupported_chain |
+ *            409 too_many_open_previews, too_many_sources
+ *   POST   /api/v1/portfolios/{id}/imports/{run_id}/confirm
+ *          { choices: { [row]: asset_id|null }, accept_duplicates }
+ *          → { written[] } | 409 invalid_transition | 422 choices_incomplete
+ *   DELETE /api/v1/portfolios/{id}/imports/{run_id}   a preview checked again
  *
  * Rules kept (from the contract): nothing is imported while any row has an
  * error; a symbol is never resolved for the person, even with one
@@ -40,6 +41,10 @@
     not_an_address: "contract is not a valid address",
     not_iso8601: "date is not in YYYY-MM-DD form",
     unsupported_chain: "this chain is not supported yet"
+  };
+  var FULL = {
+    too_many_open_previews: "Too many files are waiting for your confirmation in this portfolio. Confirm or discard one first.",
+    too_many_sources: "This portfolio already holds the most imported files it can."
   };
   function shortRef(ref) {
     var m = /^([a-z0-9_-]+):(0x[0-9a-f]{40})$/i.exec(ref || "");
@@ -138,12 +143,12 @@
   if (!view || !S || !A) return;
   var form = doc.getElementById("pi-form"), out = doc.getElementById("pi-out"), banners = doc.getElementById("pi-banners");
   var id = /^prt_[A-Za-z0-9_-]{1,64}$/.test(new URLSearchParams(root.location.search).get("id") || "") ? new URLSearchParams(root.location.search).get("id") : "";
-  var state = { res: null, L: {}, decisions: { choices: {}, merge: {} }, sha: null };
+  var state = { res: null, L: {}, decisions: { choices: {}, merge: {} }, run: null, source: null };
   function say(m) { S.announce(view, m); }
-  async function post(path, body) {
+  async function post(path, body, method) {
     try {
       var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/portfolios/" + encodeURIComponent(id) + path, {
-        method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        method: method || "POST", credentials: "include", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
       var j = null;
       try { j = await res.json(); } catch (e) { j = null; }
       return { ok: res.ok, status: res.status, body: j || {} };
@@ -184,20 +189,22 @@
     if (b.length) { var bl = doc.getElementById("pi-blockers"); bl.focus(); say(b.length + " decision(s) needed before importing."); return; }
     var btn = out.querySelector("[data-confirm]");
     btn.setAttribute("aria-busy", "true"); btn.disabled = true;
-    var choices = Object.keys(state.decisions.choices).map(function (row) { return { row: Number(row), asset_id: state.decisions.choices[row] || null }; });
-    var merge = Object.keys(state.decisions.merge).filter(function (k) { return state.decisions.merge[k]; });
-    var r = await post("/imports/confirm", { file_sha256: state.sha, choices: choices, merge: merge });
+    var choices = {};
+    Object.keys(state.decisions.choices).forEach(function (row) { choices[row] = state.decisions.choices[row] || null; });
+    // Nothing gets here with a duplicate left unticked, so this is the person's yes to every merge.
+    var merged = Object.keys(state.decisions.merge).some(function (k) { return state.decisions.merge[k]; });
+    var r = await post("/imports/" + encodeURIComponent(state.run) + "/confirm", { choices: choices, accept_duplicates: merged });
     btn.removeAttribute("aria-busy"); btn.disabled = false;
-    if (r.status === 201 || (r.ok && r.body.import_id)) {
-      out.innerHTML = '<div class="rs-historical" data-banner="imported" role="status" tabindex="-1" id="pi-done"><strong>Imported.</strong> ' + esc((r.body.positions || []).length || (state.res.positions || []).length) +
+    if (r.ok && Array.isArray(r.body.written)) {
+      out.innerHTML = '<div class="rs-historical" data-banner="imported" role="status" tabindex="-1" id="pi-done"><strong>Imported.</strong> ' + esc(r.body.written.length) +
         ' position(s) added. <a href="/research/portfolio/?id=' + encodeURIComponent(id) + '">See the exposure</a></div>';
-      form.reset(); state.res = null;
+      form.reset(); state.res = null; state.run = null; state.source = null;
       doc.getElementById("pi-done").focus();
       say("Imported.");
       return;
     }
     banners.innerHTML = '<div class="rs-historical" data-banner="not-imported" role="status"><strong>Not imported</strong> (' + esc(r.body.error || r.status || "no answer") + ")." +
-      (r.body.error === "preview_stale" ? " The file changed since the preview; check it again." : " Your decisions are kept; try again.") + "</div>";
+      (r.body.error === "invalid_transition" || r.status === 404 ? " This preview is no longer open; check the file again." : " Your decisions are kept; try again.") + "</div>";
     say("Not imported.");
   }
 
@@ -231,18 +238,26 @@
     err.hidden = true; form.elements.paste.removeAttribute("aria-invalid");
     if (tooLarge(text)) { refuseLarge(); return; }
     out.setAttribute("aria-busy", "true");
-    var r = await post("/imports/preview", { format: fmt, text: text });
+    // Checking again replaces the preview on the page, so the old one is closed on the server too.
+    if (state.run) { await post("/imports/" + encodeURIComponent(state.run), null, "DELETE"); state.run = null; }
+    var body = { format: fmt, text: text };
+    if (state.source) body.source_id = state.source; // the same import, corrected: not a second source
+    var r = await post("/imports", body);
     out.removeAttribute("aria-busy");
     if (r.status === 401 || r.status === 402 || r.status === 403) { out.innerHTML = A.html(r, { feature: "Portfolio import" }); say("Not allowed: " + A.reason(r).replace(/_/g, " ") + "."); return; }
     var ref = !r.ok && refusal(r);
     if (ref) { out.innerHTML = ref; var t = out.querySelector("[data-refusal]"); t.tabIndex = -1; t.focus(); say("Nothing was imported. The file needs fixing."); return; }
-    if (!r.ok || !r.body.ok) {
+    if (r.status === 409 && FULL[r.body.error]) {
+      out.innerHTML = '<div class="pi-error" role="alert" data-refusal="' + esc(r.body.error) + '" tabindex="-1"><p><strong>Nothing was imported.</strong> ' + esc(FULL[r.body.error]) + "</p></div>";
+      out.querySelector("[data-refusal]").focus(); say("Nothing was imported."); return;
+    }
+    if (!r.ok || !r.body.preview) {
       out.innerHTML = S.block("unavailable", { title: "Import", missing: r.status === 0 || r.status === 404 ? "The import service is not available yet." : "The import service did not answer (" + r.status + ").", rely: "Nothing was imported." });
       say("Import service unavailable.");
       return;
     }
-    state.res = r.body; state.sha = (r.body.provenance || {}).file_sha256; state.L = labels(r.body.assets); state.decisions = { choices: {}, merge: {} };
-    (r.body.needs_choice || []).forEach(function (n) { n.candidates.forEach(function (c) { if (c.label) state.L[c.asset_id] = c.label; }); });
+    state.res = r.body.preview; state.run = r.body.run_id; state.source = r.body.source_id; state.L = labels(state.res.assets); state.decisions = { choices: {}, merge: {} };
+    (state.res.needs_choice || []).forEach(function (n) { n.candidates.forEach(function (c) { if (c.label) state.L[c.asset_id] = c.label; }); });
     drawPreview();
     var h = doc.getElementById("pi-sum-h"); h.tabIndex = -1; h.focus();
     var b = blockers(state.res, state.decisions);

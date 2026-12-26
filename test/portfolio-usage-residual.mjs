@@ -395,7 +395,8 @@ for (const [label, root] of [["main", path.join(here, "..")], ["S15", S15], ["#8
   const L = mkLedger(mod.PayerLedger); dispatched(L, "q_dup");
   const priced = { nano: 400_000n, accepted_digest: "d", rate_revision: P.PRICE_BOOK.revision, callback_id: "cb_1" };
   const results = await Promise.all(Array.from({ length: 6 }, () => Promise.resolve().then(() => L.settle("q_dup", priced, NOWU))));
-  check(`T14 (${label}) six deliveries of one callback capture once`, results.filter((r) => r.charged_nano > 0n && !r.duplicate).length === 1 && L.journal.filter((e) => e.kind === "capture").length === 1 && L.statement().exact_nano === 2_000_000n, results);
+  check(`T14 (${label}) six deliveries of one callback capture once`, results.filter((r) => !r.duplicate && r.charged_nano > 0n).length === 1
+    && results.filter((r) => r.duplicate).length === 5 && L.journal.filter((e) => e.kind === "capture").length === 1 && L.statement().exact_nano === 2_000_000n, results);
   const other = L.settle("q_dup", { ...priced, callback_id: "cb_2" }, NOWU);
   check(`T14 (${label}) a second callback id for a settled job cannot capture again`, !(other.charged_nano > 0n) && L.journal.filter((e) => e.kind === "capture").length === 1, other);
   const L2 = mkLedger(mod.PayerLedger); reserve(L2, { key: "q_early", scope: scope(), now: NOWU }); L2.allocate("q_early", [{ task: "portfolio", max_nano: 22_950_000n }]);
