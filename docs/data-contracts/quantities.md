@@ -95,6 +95,10 @@ Each number is assigned exactly one quantity. "Conforms" says whether today's fi
 
 One name everywhere: **Protocol Safety Score**, 0–100, **higher means safer**, point in time. `api.md` and `methodology.md` use that name and state the direction; `test/quantity.mjs` pins it and fails if "risk score" is used for it again.
 
+## Browser scorers
+
+[`browser-scorers.json`](browser-scorers.json) lists every browser module that turns a number into a grade, tier, band or colour, with its scale, direction, quantity and registered model (#523). `node scripts/browser-scorers.mjs --check` compares it with the code.
+
 ## Out of scope
 
 Band cut-offs and abstention codes for asset risk (#178); legacy endpoint shapes (#180); visual treatment (#108); withholding the RWA number (#121); calibration of any level to outcomes (#118, #249). A severity level is an ordinal description, not a probability.

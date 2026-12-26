@@ -51,8 +51,12 @@ function check(name, cond, detail) {
 // ---- one clock for the worker, the KV and the browser modules ---------------------------
 const T0 = Date.parse("2026-12-09T12:00:00Z");
 let clock = T0;
-const realNow = Date.now;
-Date.now = () => clock;
+// `new Date()` must follow the clock too, or the outputs carry the real time.
+const RealDate = Date;
+globalThis.Date = class extends RealDate {
+  constructor(...a) { super(...(a.length ? a : [clock])); }
+  static now() { return clock; }
+};
 const HOUR = 3600e3, DAY = 24 * HOUR;
 class TtlKV {
   constructor() { this.m = new Map(); }
@@ -578,7 +582,7 @@ evidenceMode = "present";
   }
 }
 
-Date.now = realNow;
+globalThis.Date = RealDate;
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
