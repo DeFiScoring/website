@@ -26,3 +26,4 @@ halfway.
   and a queued report was refused. Both now try again, and the routes answer 503. No schedule was affected: the run is not switched on.
 - Fixed: when a consent or role could not be read, the page said the permission had not been given. It now says it could not be checked.
   A copy being made at that moment waits and is made later; it is not refused and no file is left behind.
+- A plan that is ending is over at the exact end of its paid period, not one millisecond later.

@@ -61,7 +61,7 @@ export const HELD_SQL = `EXISTS (SELECT 1 FROM pro_issue_jobs j JOIN pro_reviews
      AND (${NEWEST("j.org_id")}) = 'owner'
      AND (${NEWEST("e.actor_user_id")}) = 'reviewer'
      AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.user_id = j.org_id AND s.tier IN ('pro','plus','enterprise') AND s.status IN ('active','trialing','past_due')
-                   AND NOT ((s.status = 'past_due' OR s.cancel_at_period_end) AND s.current_period_end IS NOT NULL AND s.current_period_end < ?))
+                   AND NOT ((s.status = 'past_due' OR s.cancel_at_period_end) AND s.current_period_end IS NOT NULL AND s.current_period_end <= ?))
      AND (j.archive = 0 OR EXISTS (SELECT 1 FROM pro_consent_receipts c WHERE c.user_id = j.org_id AND c.scope = 'archive' AND c.book_id = j.book_id AND c.revoked_at IS NULL)))`;
 export function heldArgs(job, now) {
   const at = instant(now);

@@ -126,6 +126,17 @@ for (const [table, reason] of Object.entries(RECORDS)) {
     && ["archive", "share"].every((a) => out.denied[a] === "permission_unknown" && !out.allowed.includes(a) && /could not be checked/.test(out.messages[a])) && out.allowed.includes("sign"), [good, out]);
 }
 
+{
+  const out = {};
+  for (const [name, ends] of [["one millisecond before the end", 1], ["at the end", 0]]) for (const [state, set] of [["cancelled at period end", "cancel_at_period_end = 1"], ["past due", "status = 'past_due'"]]) {
+    const w = await world(), j = await w.job(await w.review());
+    w.run(`UPDATE subscriptions SET ${set}, current_period_end = ? WHERE user_id = 'owner'`, w.ms + ends);
+    // Without the recheck only the condition inside the final write is left.
+    out[`${state}, ${name}`] = [(await w.issue(j)).state, (await (async () => { const v = await world(), k = await v.job(await v.review()); v.run(`UPDATE subscriptions SET ${set}, current_period_end = ? WHERE user_id = 'owner'`, v.ms + ends); return v.issue(k, { recheck: async () => ({ ok: true }) }); })()).state].join();
+  }
+  check("a paid period is over at its last instant, in the recheck and in the final write alike", Object.entries(out).every(([k, v]) => v === (/before/.test(k) ? "finalized,finalized" : "denied,conflict")), out);
+}
+
 console.log("issuing: damaged records");
 {
   const damage = { "formats that cannot be read": "formats = '{'", "a format nobody asked for": `formats = '["json","pdf"]'`, "no formats": "formats = '[]'", "another revision": `revision_digest = 'sha256:${"f".repeat(64)}'`, "an archive nobody asked for": "archive = 0" };
