@@ -702,6 +702,16 @@ async function rehearse(label, dir) {
     check("and does not count towards the exit criteria", (await judgedCanaryCycles(w.d, v2)) === 0 && (await throwsCode(() => w.up(v2, T(2, 13)))) === "exit_criteria_not_met");
     check("a null metric nobody declared unmeasured is still refused", (await throwsCode(() => checkGuardrails(w.d, { version_id: v2, stage: "canary", observed: g.observed, at: T(3) }))) === "guardrail_metric_missing");
   }
+  { // a band change only the new model causes halts the canary in the cycle itself
+    const w = await world(), a0 = await w.put(0);
+    await runPublicationJob(w.d, w.pub(a0));
+    const v2 = await w.nv("1.1.0", floor(41), T(1));
+    await w.canary(v2, w.v1, a0, T(1), { max_band_change_share: 0.1, max_abstention_rate: 1, max_evaluation_failures: 0 });
+    const g = await w.cycle(v2, 2), x = g.comparison.excess_band_change_share;
+    check("a canary that changes bands more than the control does is halted in its own cycle, on that excess",
+      g.basis === "excess_over_control" && x > 0.1 && g.observed.band_change_share === x && g.halted && g.breaches.map((b) => b.metric).join() === "band_change_share" && (await candidateState(w.d, v2)) === "halted_by_guardrail", g);
+    check("…and can then neither run another cycle nor be promoted", (await throwsCode(() => w.cycle(v2, 3))) === "not_in_canary" && (await throwsCode(() => w.up(v2, T(3, 1)))) === "not_in_canary");
+  }
   { // the shadow run must be against the version being replaced
     const w = await world(), a0 = await w.put(0);
     await runPublicationJob(w.d, w.pub(a0));
