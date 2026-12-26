@@ -11,7 +11,9 @@ Behind the existing report capability gates, with no entitlement or flag change.
 - Currency, the recipient view and the historical mode no longer carry over from one report to the next.
 - A report on your own portfolio whose data is more than a day old is no longer shown as current.
   You can view it as a dated historical report, or refresh it into a new report linked to the earlier
-  one, which stays unchanged. The sample is labelled as simulated, at its own date.
-- You can write a note for recipients and a private note. Notes never change a figure.
+  one, which stays unchanged. The new report does not reuse the old period label. Sample reports,
+  also those from the Risk inbox, Flows and Dossiers pages, are labelled as simulated, at their own date.
+- You can write a note for recipients and a private note. Notes never change a figure. The page says when
+  a withheld report or a template leaves them out.
 - You can leave a marked space for a logo, and save, rename and delete your own templates. Templates
   stay on this device.
