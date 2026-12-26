@@ -46,7 +46,7 @@ It can open **one draft pull request** from a **new branch under `intel/`** agai
    - `patchDigest(request)` (over the repository, base, base commit and each path with its content's SHA-256) must equal `patch_digest`;
    - an `intel.patch-verification.v1` record for that digest must say `verified: true` and `status: passed`, come from the `linux-namespaces` engine, and name this submitter and `base_sha`;
    - the record's own digest must match;
-   - the verifier must not be the submitter. Case and outer spaces do not make a different person, here or for the approver.
+   - neither the verifier nor the author of its test suite may be the submitter. Case does not make a different person, here or for the approver. A name must be plain ASCII, with single spaces at most; with any other name independence cannot be shown, so it is refused.
 
    The record is sealed with a digest, not signed. The caller must take it from the verifier directly, never from the model or a tool's output. The human signature below is the control that a forged record cannot pass.
 3. **Approval:** an `intel.pr-approval.v2` record, checked as follows:
@@ -64,7 +64,7 @@ It can open **one draft pull request** from a **new branch under `intel/`** agai
 
    A transport failure records the step that failed, plus the commit SHA and branch creation when the transport acknowledged those operations. Without acknowledgment, the affected operation may require inspection. The caller can inspect the named head before authorizing further work. The original approval stays consumed. Receipts and audit entries retain recognized transport error codes or the generic `transport_error` category.
 
-Every attempt, allowed or refused, is appended to a **hash-chained audit log** (`intel.pr-audit.v1`). Each entry records `seq`, `prev`, the actor, the approver, the approval id, the patch digest, the outcome and the reason. `verifyAudit` detects any edited, removed or reordered entry. Token values appear neither in the audit log nor in the mock's call log.
+Every attempt, allowed or refused, is appended to a **hash-chained audit log** (`intel.pr-audit.v1`). Each entry records `seq`, `prev`, the actor, the approver, the approval id, the patch digest, the outcome and the reason. `verifyAudit` detects an entry that was edited, reordered, or removed from the start or the middle. It cannot detect that the last entries are missing: for that, keep the newest hash and the number of entries somewhere else. Token values appear neither in the audit log nor in the mock's call log.
 
 ## Reasons
 

@@ -58,6 +58,8 @@
     // requireSession()'s 401 { error: "unauthorized" }: signing in is the remedy,
     // except when the server cannot issue sessions at all.
     if (r === "unauthorized") return b.reason === "session_hmac_key_unset" ? "unknown" : "sign_in_required";
+    // A plan that ended keeps the older word in `error` and says why in `reason`.
+    if (b.reason === "subscription_lapsed") return b.reason;
     r = ALIAS[r] || r;
     if (REASONS.indexOf(r) >= 0) return r;
     // The shared per-IP limiter answers 429 with a sentence, not a word.

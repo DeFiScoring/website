@@ -13,6 +13,13 @@ const ONE_CENT = 10_000_000n;
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 const money = (nano) => ({ nano: nano.toString(), usd: usd(nano), label: nano > 0n && nano < ONE_CENT ? 'less than one cent' : null });
 
+/** A whole amount of zero or more: BigInt, safe integer or decimal digits. Anything else is null. BigInt("") would read a blank as zero, and BigInt(true) as one. */
+function whole(v) {
+  if (typeof v === 'bigint') return v >= 0n ? v : null;
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? BigInt(v) : null;
+  return typeof v === 'string' && /^\d+$/.test(v) ? BigInt(v) : null;
+}
+
 function taskNano(rate, inTok, outTok, mult) {
   return (BigInt(inTok) * rate.input + BigInt(outTok) * rate.output) * mult;
 }
@@ -25,17 +32,17 @@ export function buildQuote(tasks, ctx) {
   if (!Array.isArray(tasks) || !tasks.length) return fail('invalid_quote_tasks');
   if (!ctx || !Number.isFinite(ctx.now)) return fail('invalid_quote_context');
   const book = ctx.book || PRICE_BOOK;
-  let mult, remaining;
-  try { mult = BigInt(ctx.tariff_multiplier ?? 1); remaining = BigInt(ctx.remaining_allowance_nano); }
-  catch { return fail('invalid_quote_context'); }
-  const expires = new Date(ctx.now + (ctx.ttl_ms ?? 10 * 60_000));
-  if (mult <= 0n || remaining < 0n || !Number.isFinite(expires.getTime()) || expires.getTime() <= ctx.now) return fail('invalid_quote_context');
+  const mult = whole(ctx.tariff_multiplier ?? 1), remaining = whole(ctx.remaining_allowance_nano), ttl = ctx.ttl_ms ?? 10 * 60_000;
+  if (mult === null || remaining === null || !Number.isFinite(ttl)) return fail('invalid_quote_context');
+  const expires = new Date(ctx.now + ttl);
+  if (mult === 0n || !Number.isFinite(expires.getTime()) || expires.getTime() <= ctx.now) return fail('invalid_quote_context');
   let est = 0n, max = 0n;
   const lines = [];
   for (const t of tasks) {
     if (!t || typeof t.task !== 'string' || !t.task.trim() || typeof t.model !== 'string') return fail('invalid_quote_tasks');
     if (!Object.hasOwn(book.models ?? {}, t.model)) return fail('model_not_in_price_book', { model: t.model });
-    const rate = rateFor(book, t.model);
+    let rate;
+    try { rate = rateFor(book, t.model); } catch { return fail('invalid_price_book', { model: t.model }); } // a rate that is missing or not a whole nano-USD per token
     if (!rate) return fail('model_not_in_price_book', { model: t.model });
     if (![t.est_in, t.est_out, t.max_in, t.max_out].every((n) => Number.isSafeInteger(n) && n >= 0)
       || t.est_in > t.max_in || t.est_out > t.max_out) return fail('invalid_token_bounds', { task: t.task });

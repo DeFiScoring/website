@@ -188,10 +188,23 @@ check("stored record altered after hashing: stored_intact false, mismatch with /
   !ta.matches && !ta.content_hash.stored_intact && ta.snapshot.differences.some((d) => d.path === "/rating/band"), ta.snapshot.differences.slice(0, 3));
 
 /* ---------- types and demo ---------- */
-check("supported types are asset and portfolio_exposure", canonicalJson(SUPPORTED_TYPES) === '["asset","portfolio_exposure"]');
-for (const type of ["comparison", "lookthrough", "scenario_run", "incident"]) {
+check("supported types", canonicalJson(SUPPORTED_TYPES) === '["asset","comparison","portfolio_exposure","lookthrough","scenario_run"]');
+for (const type of ["lookthrough", "scenario_run"]) {
+  check(`${type}: a record without its run is input_missing (test/report-runs.mjs has the rest)`, regenerateSnapshot({ ...RECORD, type }, deps()).error === "input_missing");
+}
+for (const type of ["incident"]) {
   const r = regenerateAndVerify({ ...RECORD, type }, deps());
   check(`${type}: typed unsupported_kind, nothing rebuilt`, !r.ok && r.error === "unsupported_kind" && r.type === type, r);
+}
+{
+  // test/report-ratings.mjs has the comparison itself; here, what a record cites must be what it was compared from.
+  const sub = (snapshot_id, model_version) => ({ asset_id: "x", rating: { snapshot_id }, model_version });
+  const c = { as_of: "2026-12-01T00:00:00.000Z", comparability: { comparable: true }, subjects: [sub("s2", "m@1"), sub("s1", "m@1"), sub(null, null)] };
+  const inputs = { as_of: c.as_of, snapshot_ids: ["s1", "s2"], model_versions: ["m@1"], registry_version: RECORD.inputs.registry_version };
+  const go = (i = {}, d = { loadComparison: () => c }) => regenerateSnapshot({ type: "comparison", created_at: RECORD.created_at, inputs: { ...inputs, ...i } }, deps(d));
+  check("comparison: rebuilt when it cites exactly what was compared", go().ok && go().snapshot.schema_version === "comparison-report/1" && go().snapshot.subjects.length === 3, go());
+  check("comparison: another snapshot, model version or time is input_mismatch, named", [["snapshot_ids", ["s1"]], ["model_versions", ["m@2"]], ["as_of", "2026-12-02T00:00:00.000Z"]].every(([k, v]) => { const r = go({ [k]: v }); return r.error === "input_mismatch" && r.input === k; }));
+  check("comparison: no time, no source, nothing found or no register version is input_missing", [go({ as_of: undefined }), go({}, {}), go({}, { loadComparison: () => null }), go({ registry_version: "gone" })].every((r) => r.error === "input_missing"));
 }
 const demo = regenerateSnapshot(RECORD, deps({ loadSnapshot: (id) => ({ ...clone(snapshots.get(id)), demo: true }) }));
 check("a demo snapshot in the store: demo_not_recorded", !demo.ok && demo.error === "demo_not_recorded", demo);

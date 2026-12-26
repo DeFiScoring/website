@@ -10,8 +10,8 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildRecords, provenanceFromEnv, toJsonl } from "../tools/intel/ci/emit.mjs";
 import { validateArtifact } from "../tools/intel/ci/schema.mjs";
-import { gitSnapshot, makeScope } from "../tools/intel/code/snapshot.mjs";
-import { build, update } from "../tools/intel/code/index.mjs";
+import { gitSnapshot, memorySnapshot, makeScope } from "../tools/intel/code/snapshot.mjs";
+import { build as buildIndex, build, update } from "../tools/intel/code/index.mjs";
 import { mapTests, invalidated, symbolTokens, requirementRefs, suiteMetaFromRepo, requirementsFromInterfaces, CONFIDENCE, SCHEMA } from "../tools/intel/code/test-map.mjs";
 import { main as cli } from "../tools/intel/code/cli.mjs";
 
@@ -147,10 +147,46 @@ check("refuses records without exactly one provenance record", throws(() => mapT
   fs.writeFileSync(path.join(repo, "src/deep.js"), "export function deepHelper(s) { return s + 0; }\n");
   g("commit", "-q", "-am", "c1");
   const i1 = update(index, gitSnapshot(repo, "HEAD", makeScope({ include: ["src/", "test/"] })));
-  const inv = invalidated(map, i1.delta);
+  const inv = invalidated(map, i1.delta, { index: i1 });
   const feesKeys = map.assertions.filter((a) => a.suite === "fees").map((a) => a.key).sort();
   check("invalidation: a change in deep.js invalidates every fees assertion (transitive) and not the other suite", eq(inv, feesKeys) && !inv.includes(A("formatPct pads (#104)").key), { inv: inv.length, fees: feesKeys.length });
   check("invalidation: the old map is refused against the new commit's records", throws(() => mapTests({ index: i1, records, suites, requirements }), "revision_mismatch"));
+}
+{
+  // Every assertion whose entry differs between two revisions must be named by invalidated().
+  const NAMES = ["alphaFn adds", "betaFn (#1) adds", "gammaFn adds", "plain words"];
+  const mk = (commit, files, meta) => {
+    const idx = buildIndex(memorySnapshot(commit, files, makeScope()));
+    const recs = [{ schema: "ci-intel/provenance/v1", id: "p", run_id: "r", commit, source_trust: "local" }];
+    for (const s of ["one", "two"]) {
+      recs.push({ schema: "ci-intel/test/v1", id: "t-" + s, key: "k-" + s, suite: s, source_path: `test/${s}.mjs` });
+      for (const [i, name] of NAMES.entries()) recs.push({ schema: "ci-intel/assertion/v1", test: "t-" + s, key: `${s}-${i}`, name, occurrence: 1, outcome: "passed", source_path: `test/${s}.mjs`, source_line: null, source_line_status: "not_found" });
+    }
+    return { idx, map: mapTests({ index: idx, records: recs, suites: meta, requirements: { ids: null, aliases: {} } }) };
+  };
+  const F = { "test/one.mjs": 'import "../src/a.js";\n', "test/two.mjs": 'import "../src/b.js";\n', "src/a.js": "export function alphaFn() {}\n", "src/b.js": 'import "./c.js";\nexport function betaFn() {}\n', "src/c.js": "export const c = 1;\n", "src/lone.js": "export function gammaFn() {}\n", "test/run.mjs": "// a\n" };
+  const M = { one: { description: "first (#10)", owner: "#10" }, two: { description: "second (#11)", owner: "#11" } };
+  const cases = [
+    ["a symbol added to a linked file", { ...F, "src/c.js": "export function alphaFn() {}\n" }, M],
+    ["a same-named symbol added outside the closure", { ...F, "src/new.js": "export function betaFn() {}\n" }, M],
+    ["an unresolved candidate deleted", (({ "src/lone.js": _, ...r }) => r)(F), M],
+    ["an unresolved candidate moved down", { ...F, "src/lone.js": "\n\nexport function gammaFn() {}\n" }, M],
+    ["runner descriptions edited", { ...F, "test/run.mjs": "// b\n" }, { ...M, two: { description: "second (#12)", owner: "#11" } }],
+  ];
+  const a = mk("syn-m0", F, M);
+  const strip = (x) => JSON.stringify(x);
+  for (const [i, [what, files, meta]] of cases.entries()) {
+    const b = mk("syn-m" + (i + 1), files, meta), d = update(a.idx, memorySnapshot("syn-m" + (i + 1), files, makeScope())).delta;
+    const differ = a.map.assertions.filter((x, j) => strip(x) !== strip(b.map.assertions[j])).map((x) => x.key), inv = invalidated(a.map, d, { index: b.idx });
+    check(`invalidation: ${what} names every entry that changes`, differ.length > 0 && differ.every((x) => inv.includes(x)), { differ, inv });
+  }
+  const only = { ...F, "src/lone.js": "export function gammaFn() { return 1; }\n" };
+  const inv = invalidated(a.map, update(a.idx, memorySnapshot("syn-z", only, makeScope())).delta, { index: buildIndex(memorySnapshot("syn-z", only, makeScope())) });
+  check("invalidation: unrelated assertions stay valid", eq(inv, ["one-2", "two-2"]), inv);
+  check("invalidation: metadata outside the index scope is passed as changedPaths", invalidated(a.map, { added: [], changed: [], deleted: [], affected: [] }, { index: a.idx, changedPaths: ["test/manifest.json"] }).length === a.map.assertions.length);
+  const none = { added: [], changed: [], deleted: [], affected: [] };
+  check("invalidation: a changedPaths entry reaches the assertions linked to it as a file or a symbol", eq(invalidated(a.map, none, { index: a.idx, changedPaths: ["src/a.js"] }).filter((k) => k.startsWith("one")), ["one-0", "one-1", "one-2", "one-3"]) && eq(invalidated({ assertions: [{ key: "s", source_path: "t", name: "x", files: [], symbols: [{ path: "src/a.js" }], unresolved: [] }] }, none, { index: a.idx, changedPaths: ["src/a.js"] }), ["s"]));
+  check("invalidation: the new index is required", throws(() => invalidated(a.map, { added: [], changed: [], deleted: [], affected: [] }), "index_required"));
 }
 check("deterministic: the same inputs give the same map", eq(mapTests({ index, records, suites, requirements }), map));
 

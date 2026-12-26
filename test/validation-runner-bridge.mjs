@@ -37,6 +37,23 @@ const pinned = JSON.parse(fs.readFileSync(path.join(root, "validation/baselines/
     [...r.severity.values()].every((v) => Number.isInteger(v) && v >= 1));
 }
 
+// Each entry is guarded once per ranking, not once per subject that reads it.
+{
+  const b = rankingBaseline(archive, "market_cap", { universe: UNIVERSE });
+  const viewAt = (t, reads) => ({ decision_time: t, entry: (i) => { const e = archive.entries[i]; if (e.ingested_at > t) throw new Error("late"); reads.push(i); return e; } });
+  const first = [], second = [];
+  b.rank(viewAt(day(36), first)); b.rank(viewAt(day(36), second));
+  const known = archive.entries.map((e, i) => [e, i]).filter(([e]) => e.ingested_at <= day(36)).length;
+  check("bridge: a ranking guards every entry it reads, each exactly once",
+    new Set(first).size === first.length && first.length > 0 && first.length <= known, [first.length, known]);
+  check("bridge: the next ranking guards all of them again", second.join() === first.join(), [first.length, second.length]);
+  // The archive hands out a late entry only if its own guard is broken, so the view's clock is set back here.
+  const late = { decision_time: day(36), entry: (i) => { const e = archive.entries[i]; if (e.ingested_at > day(20)) throw new Error("late"); return e; } };
+  let err = null; try { b.rank(late); } catch (e) { err = e; }
+  let again = null; try { b.rank(late); } catch (e) { again = e; }
+  check("bridge: a refused read stops the ranking, after an accepted one and on every retry", err?.message === "late" && again?.message === "late");
+}
+
 // --- through the actual runner, if present -------------------------------------------
 const wfPath = path.join(root, "scripts/validation/walk-forward.mjs");
 const cmpPath = path.join(root, "scripts/validation/baseline-comparison.mjs");

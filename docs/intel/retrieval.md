@@ -23,7 +23,7 @@ Retrieval runs locally over the chunks of **one** published code-index revision.
 |---|---|
 | `lexical` | BM25 (k1 1.2, b 0.75) over tokens of the chunk's path, symbol and text. Identifiers are split at camelCase, `_` and `$`, and the whole identifier is kept as a token too. |
 | `semantic` | Cosine similarity of embeddings from an injected embedder |
-| `graph` | (a) Chunks that define a symbol whose exact name appears in the query. (b) Chunks of files one import edge away from the top three lexical and top three semantic files. |
+| `graph` | (a) Chunks that define a symbol whose exact name appears in the query: code definitions only, never document headings, and at most five per file. (b) Chunks of files one import edge away from the top three lexical and top three semantic files. |
 
 The modes are combined by reciprocal rank fusion: score = Σ 1/(60 + rank) over the modes asked for, using each mode's top 50. Ties are broken by corpus order, so a search is deterministic.
 
@@ -44,7 +44,7 @@ A chunk that fails a filter is not in the corpus at all:
 - it is no embedding neighbour;
 - it is no graph node.
 
-A query that only a denied file would match therefore finds nothing. Because hits are re-checked when they are returned, a revocation recorded after the retriever was built applies to the next search.
+A query that only a denied file would match therefore finds nothing. Hits are re-checked when they are returned, at the time of the search. A revocation recorded, or a right that ended, after the retriever was built therefore applies to the next search. Pass `at` to `createRetriever` or `search` to check rights at a fixed time instead.
 
 **Held-out isolation.** INT-035 never indexes `heldout/`, `held-out/` or `eval-answers/` directories. The test offers the tasks file to the snapshot at its real path and checks three things:
 - the scope drops it;
@@ -61,8 +61,9 @@ A query that only a denied file would match therefore finds nothing. Because hit
 | `wrong_commit` | (citation) The snapshot is another commit |
 | `missing_file` | (citation) The path is not in the snapshot |
 | `blob_mismatch` | (citation) The file's blob differs from the cited blob |
-| `line_range` | (citation) The lines are outside the file |
+| `line_range` | (citation) The lines are missing, not whole numbers, or outside the file |
 | `digest_mismatch` | (citation) The cited lines no longer hash to the digest |
+| `text_mismatch` | (citation) The text carried by the hit is not the cited lines |
 
 ## Held-out evaluation
 
@@ -109,6 +110,6 @@ node --import ./test/lib/net-guard.mjs test/intel-retrieval.mjs
 
 - **Semantic retrieval is a stand-in** (above).
 - **Graph retrieval uses imports and symbol names only.** It uses no call graph, no type information and no test links; INT-034 links could add test-to-source edges later.
-- **The `rights` and `revoked` adapters are synthetic.** The INT-023 ledger (#1150) and INT-029 revocation (#1097) are not on `main`. When they land, wiring them in is a matter of passing `(ref, use, at) => evaluate(ledger, xw, ref, use, at)` and their revocation list.
+- **The `rights` and `revoked` adapters here are synthetic.** To use the INT-023 ledger and INT-029 revocations, pass `(ref, use, at) => evaluate(ledger, xw, ref, use, at)` and a check over the revocation list. Without `revoked`, nothing counts as revoked.
 - **The retriever holds the admitted corpus in memory.** It suits one repository's scope, not many.
 - **Retrieved text is repository content, not admitted knowledge.** Using it as knowledge goes through INT-025 admission and INT-027 signed releases.

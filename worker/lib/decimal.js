@@ -64,6 +64,15 @@ export function div(a, b, scale = 12) {
   return format({ n: roundHalfEven(num, den), s: scale });
 }
 
+/**
+ * a ÷ b for people, half-even to `scale` places. A ratio below 1 never comes
+ * out as 1: a loan that can be liquidated must not read as exactly covered.
+ */
+export function divBelowOne(a, b, scale) {
+  const q = div(a, b, scale);
+  return cmp(a, b) < 0 && cmp(q, "1") >= 0 ? sub("1", format({ n: 1n, s: scale })) : q;
+}
+
 /** Round to `scale` places, half-even. */
 export function round(a, scale) {
   const x = parse(a);

@@ -47,6 +47,7 @@ import { handleV1Coverage } from './coverage.js';
 import { handleV1Directory } from './assets.js';
 import { handleV1History } from './history.js';
 import { handleV1Models } from './models.js';
+import { handleReportSections } from '../report-sections.js';
 import { handleSnapshots } from '../snapshots.js';
 import { handleV1Evidence } from './evidence.js';
 import { handleV1Status, STATUS_ROUTES } from './status.js';
@@ -123,6 +124,8 @@ const ORDER = [
   ['handleV1History', handleV1History],   // before handleV1Models: "history" is not a model id
   ['handleV1Models', handleV1Models],
   ['handleSnapshots', handleSnapshots],
+  // Treasury and performance report sections (#783, #784). Off unless the variable is exactly "true".
+  ['handleReportSections', (request, env, opts) => (env?.REPORT_SECTIONS_ENABLED === 'true' ? handleReportSections(request, env, opts) : null)],
   // Off unless the variable is exactly "true": null falls through to the typed 404.
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
   ['handleV1Status', (request, env, opts) => (publicStatusEnabled(env) ? handleV1Status(request, env, opts) : null)],

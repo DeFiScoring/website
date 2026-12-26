@@ -160,7 +160,7 @@ mutant("submission without approval, path or client checks", { ...real, submit: 
   check("report: sealed intel.negative-tests.v1 with subject and suite results", R.report.schema === gates.NEGATIVE_SCHEMA && R.report.subject === "this-checkout" && R.report.tests.length === TESTS.length && /^[0-9a-f]{64}$/.test(R.report.digest));
   const contract = { ...JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/qualification.v1.json"), "utf8")), status: "accepted" };
   const gate = contract.levels.flatMap((l) => l.gates).find((g) => g.id === "negative_tests");
-  const ev = (report) => gates.seal({ gate: "negative_tests", subject: report.subject, source_kind: "measured-local", measured_at: "2026-12-18T00:00:00Z", evaluator: "assurance", operator: "operator-a", report });
+  const ev = (report) => gates.seal({ gate: "negative_tests", subject: report.subject, source_kind: "measured-local", measured_at: NOW, evaluator: "assurance", operator: "operator-a", report });
   const ctx = (subject) => ({ contract, subject, now: NOW, datasets: new Set(), operators: [] });
   const { sandbox: _absent, ...noSandbox } = real;
   const partial = run(noSandbox, "this-checkout");

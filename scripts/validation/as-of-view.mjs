@@ -22,7 +22,21 @@ export class LookAheadError extends Error {
   }
 }
 
-const ms = (t) => Date.parse(t);
+// A run reads the same few hundred times millions of times over, so each text
+// is parsed once. The key is the text and never the entry: an entry whose time
+// changes is parsed again, and a text that is no time stays NaN (refused).
+const MAX_TIMES = 10000;
+const times = new Map();
+const ms = (t) => {
+  if (typeof t !== 'string') return Date.parse(t);
+  let v = times.get(t);
+  if (v === undefined) {
+    v = Date.parse(t);
+    if (times.size >= MAX_TIMES) times.clear();
+    times.set(t, v);
+  }
+  return v;
+};
 
 export function createView(entries, decision_time, { touched = [] } = {}) {
   const D = ms(decision_time);
@@ -42,11 +56,12 @@ export function createView(entries, decision_time, { touched = [] } = {}) {
     const byKey = new Map();
     for (const e of list) {
       if (!known(e)) continue;
-      const prev = byKey.get(versionKey(e));
-      if (!prev || ms(e.ingested_at) > ms(prev.ingested_at)) byKey.set(versionKey(e), e);
+      const key = versionKey(e);
+      const prev = byKey.get(key);
+      if (!prev || ms(e.ingested_at) > ms(prev.ingested_at)) byKey.set(key, e);
       // As in the archive (pit-archive.js): knowledge time has to order every restatement.
       else if (prev !== e && ms(e.ingested_at) === ms(prev.ingested_at) && content(e) !== content(prev)) {
-        throw Object.assign(new Error(`ambiguous_restatement: two contents for ${versionKey(e)} at ${e.ingested_at}`), { code: 'ambiguous_restatement' });
+        throw Object.assign(new Error(`ambiguous_restatement: two contents for ${key} at ${e.ingested_at}`), { code: 'ambiguous_restatement' });
       }
     }
     return [...byKey.values()];

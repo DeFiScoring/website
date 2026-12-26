@@ -327,6 +327,19 @@ check("other paths fall through (null)", (await call("GET", "/api/v1/assets")) =
   })());
 }
 
+// ---- an acceptance and its registry change are stored together (#158) ------
+{
+  const one = await submitRequest(db, { subject_id: B1, field: "display_name", claimed_value: "x", evidence_links: ["https://x.example.invalid/half"] }, { now: NOW + 30 * DAY });
+  const AT = NOW + 31 * DAY, events = db.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n;
+  const go = () => stewardAction(db, one.request_id, { state: "accepted", actor: "steward:s1", reason: "applied-as-requested", apply: { op: "rename", reason: "corrections #158", args: { subjectId: B1, nameKind: "display_name", value: "Half", effectiveAt: AT },
+    prov: { sourceRef: "steward", observedAt: AT, recordedAt: AT, recordedBy: "steward:s1", evidenceLocator: "https://x.example.invalid/half" } } }, { now: AT }).then((r) => r.status, () => "threw");
+  db.db.exec("CREATE TRIGGER fx_fail BEFORE INSERT ON correction_actions BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END;");
+  const failed = await go(), after = db.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n;
+  db.db.exec("DROP TRIGGER fx_fail;");
+  check("an acceptance that cannot be recorded changes nothing in the registry", failed !== "recorded" && after === events, { failed, events, after });
+  check("…and the same acceptance succeeds afterwards", await go() === "recorded" && db.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n > events);
+}
+
 // ---- the policy link in API responses is a published page (#158) ----------
 {
   const pub = resolvePublished(root, POLICY_URL);

@@ -17,7 +17,7 @@
 // ----------------------------------------------------------------------------
 
 import { cacheGet, cacheSet } from './cache.js';
-import { evidenceTypeOf, NFT_FLOOR_TYPE } from './evidence-labels.js';
+import { evidenceTypeOf, NFT_FLOOR_SUB_KIND, NFT_FLOOR_TYPE } from './evidence-labels.js';
 import { STATUS, STATUS_VERSION } from './data-status.js';
 
 export { STATUS_VERSION };
@@ -280,6 +280,7 @@ export async function getAllNftCollections(env, wallet, chains) {
         cached:    !!r.cached,
         collections: r.collections && r.collections.map((x) => ({
           ...x, evidence_type: evidenceTypeOf('nft', x.source), floor_evidence_type: x.floorEth == null ? null : NFT_FLOOR_TYPE,
+          floor_sub_kind: x.floorEth == null ? null : NFT_FLOOR_SUB_KIND,
         })),
         totalCount: t.totalCount,
         totalFloorEth: t.totalFloorEth,

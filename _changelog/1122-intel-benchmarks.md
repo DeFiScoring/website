@@ -27,3 +27,5 @@ results are marked as not capability evidence.
   within a task, and may carry no answer except an exact closed-set label. A runtime that keeps running after a timeout stops the
   run, so trials never overlap.
 - Internal tooling only. No site, Worker, schema or deployment change.
+- A late answer from a runtime that blocked the thread is a timeout and is not scored.
+- A result counts as measured only for the two local runtime kinds and a model pinned by its SHA-256 digest.

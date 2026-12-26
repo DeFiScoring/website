@@ -28,7 +28,7 @@ Pass the caller-verified INT-052 generation, an explicit token budget, the right
 
 Each cut has a `synthetic:` chain ID in `chain_id`, `blocks` with `hash`, `number` and `parent` (null at genesis), `tags` with `latest`, `safe` and `finalized`, and `as_of` set to the finalized block label. Hashes are synthetic labels. The tags must be ordered on the same ancestry. If supplied, `previous_finalized` must stay on the canonical ancestry at or before the new finalized cut. Bridge and exposure snapshots may use pruned block trees extending at least back to all of their anchors. The caller supplies finality labels and attests that complete finalized data was collected at those cuts.
 
-A record that repeats a JSON key, or holds an operation input or token field the tool does not know, is refused with `invalid_inputs`. A misspelt field would otherwise fall back to a default.
+A record that repeats a JSON key, or holds a field the tool does not know in an operation input, token, chain cut, block, observation, event, holding or snapshot, is refused (`invalid_inputs`, `invalid_finality` or `invalid_event`). A base token that names a backing is refused with `invalid_token`, and a token of another chain with `invalid_chain`. A misspelt field would otherwise fall back to a default.
 
 ### Ledger reconstruction
 

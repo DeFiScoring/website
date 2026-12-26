@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"8a0330a0912d9bef26febbe6180d6806\""
+    "etag": "\"151ee99b6a43abf0e217d3a99477a3b5\""
   },
   "body": {
     "data": [
@@ -23,7 +23,18 @@
         "reason": "list A",
         "effective_at": "2023-11-14T22:13:20.000Z",
         "recorded_at": "2023-11-14T22:14:20.000Z",
-        "evidence_locator": "fixture:01-ticker-collision#1"
+        "evidence_locator": "fixture:01-ticker-collision#1",
+        "as_of": "2026-11-04T00:00:00.000Z",
+        "provenance": [
+          {
+            "field": "change",
+            "source_ref": "steward",
+            "observed_at": "2023-11-14T22:13:20.000Z",
+            "recorded_at": "2023-11-14T22:14:20.000Z",
+            "evidence_locator": "fixture:01-ticker-collision#1",
+            "evidence_hash": null
+          }
+        ]
       },
       {
         "seq": 2,
@@ -36,7 +47,18 @@
         "reason": "list B",
         "effective_at": "2023-11-14T22:13:20.000Z",
         "recorded_at": "2023-11-14T22:15:20.000Z",
-        "evidence_locator": "fixture:01-ticker-collision#2"
+        "evidence_locator": "fixture:01-ticker-collision#2",
+        "as_of": "2026-11-04T00:00:00.000Z",
+        "provenance": [
+          {
+            "field": "change",
+            "source_ref": "steward",
+            "observed_at": "2023-11-14T22:13:20.000Z",
+            "recorded_at": "2023-11-14T22:15:20.000Z",
+            "evidence_locator": "fixture:01-ticker-collision#2",
+            "evidence_hash": null
+          }
+        ]
       },
       {
         "seq": 3,
@@ -49,7 +71,18 @@
         "reason": "A ticker",
         "effective_at": "2023-11-14T22:13:20.000Z",
         "recorded_at": "2023-11-14T22:16:20.000Z",
-        "evidence_locator": "fixture:01-ticker-collision#3"
+        "evidence_locator": "fixture:01-ticker-collision#3",
+        "as_of": "2026-11-04T00:00:00.000Z",
+        "provenance": [
+          {
+            "field": "change",
+            "source_ref": "steward",
+            "observed_at": "2023-11-14T22:13:20.000Z",
+            "recorded_at": "2023-11-14T22:16:20.000Z",
+            "evidence_locator": "fixture:01-ticker-collision#3",
+            "evidence_hash": null
+          }
+        ]
       }
     ],
     "meta": {
@@ -60,7 +93,12 @@
       "policy_version": null,
       "methodology_url": "/methodology/",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
-      "coverage": null
+      "coverage": {
+        "scope": "registry-changes",
+        "matched_events": 33,
+        "matched_subjects": 14,
+        "wording": "counts are of changes to catalogued subjects, not of every change that happened"
+      }
     },
     "status": "populated",
     "links": {
@@ -71,9 +109,20 @@
   "shape": {
     "data": [
       {
+        "as_of": "string",
         "effective_at": "string",
         "evidence_locator": "string",
         "op": "string",
+        "provenance": [
+          {
+            "evidence_hash": "null",
+            "evidence_locator": "string",
+            "field": "string",
+            "observed_at": "string",
+            "recorded_at": "string",
+            "source_ref": "string"
+          }
+        ],
         "reason": "string",
         "recorded_at": "string",
         "seq": "number",
@@ -90,7 +139,12 @@
     },
     "meta": {
       "as_of": "string",
-      "coverage": "null",
+      "coverage": {
+        "matched_events": "number",
+        "matched_subjects": "number",
+        "scope": "string",
+        "wording": "string"
+      },
       "generated_at": "string",
       "known_at": "string",
       "license_notice": "string",

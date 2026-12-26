@@ -54,7 +54,7 @@ const config = Object.fromEntries(names.map((n) => [n, authority()]));
 config["payer-race"] = authority({ caps: { payer: 7e6, members: { m1: 100e6 }, books: { [F.view.book_id]: 100e6 } } });
 let mf = start(config);
 const raw = async (payer, op, args) => (await mf.dispatchFetch(`http://ledger.invalid/?payer=${payer}`, { method: "POST", body: JSON.stringify({ op, args }) })).json();
-const authorize = (payer, o = {}) => raw(payer, "set_hosted_authority", { member_id: "m1", book_id: F.view.book_id, account_kind: "pro", policy_version: "pol-1", flag: true, hosted_opt_in: true, version: 1, ...o });
+const authorize = (payer, o = {}) => raw(payer, "set_hosted_authority", { member_id: "m1", book_id: F.view.book_id, account_kind: "pro", policy_version: "pol-1", flag: true, hosted_opt_in: true, plan_ends_at: null, version: 1, ...o });
 const client = async (payer) => payerLedgerClient(await mf.getDurableObjectNamespace("PAYER_LEDGER"), payer);
 for (const n of names) if (n !== "payer-other") await authorize(n);
 

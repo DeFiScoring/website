@@ -124,7 +124,13 @@ const a1 = args(g1, BASELINE);
   no("a report made with fewer pairs", comparisonOf(g1.digest, base, { options: { min_pairs: 2 } }), "weaker_method");
   no("a report made with a looser exclusion limit", comparisonOf(g1.digest, base, { options: { max_excluded_share: 0.9 } }), "weaker_method");
   no("two runs with different evaluators", comparisonOf(g1.digest, base, { cand: { evaluator: "eval-c" } }), "evaluators_differ");
-  no("a candidate that errored on most tasks, whatever the verdict", (() => { const a = runFor("r-base", base, 30), b = run("r-cand", COHORT, { version: E.subjectVersion(g1.digest), outcome: (_, i) => (i < 22 ? "error" : "pass"), started_at: "2026-12-20T00:00:00Z" }); const { report } = compare(a, b, { cohorts }); if (report.verdict !== "improved") throw new Error(report.verdict); return E.comparisonEvidence({ report, baseline: a, candidate: b, cohorts, candidate_digest: g1.digest, baseline_digest: base }); })(), "too_many_exclusions");
+  no("a candidate that errored on most tasks, whatever the verdict", (() => { const a = runFor("r-base", base, 30), b = run("r-cand", COHORT, { version: E.subjectVersion(g1.digest), outcome: (_, i) => (i < 22 ? "error" : "pass"), started_at: "2026-12-20T00:00:00Z" }); const { report } = compare(a, b, { cohorts }); if (report.verdict === "improved") throw new Error(report.verdict); return E.comparisonEvidence({ report, baseline: a, candidate: b, cohorts, candidate_digest: g1.digest, baseline_digest: base }); })(), "too_many_exclusions");
+  no("a candidate measured without the tasks it broke", (() => {
+    const small = cohort("core", 2, COHORT.tasks.slice(10).map((t) => ({ ...t }))), both = new Map([...cohorts, [small.digest, small]]);
+    const a = runFor("r-base", base, 30), b = run("r-cand", small, { version: E.subjectVersion(g1.digest), started_at: "2026-12-20T00:00:00Z" });
+    const r = compare(a, b, { cohorts: both }); if (!r.ok) throw new Error(r.code);
+    return E.comparisonEvidence({ report: r.report, baseline: a, candidate: b, cohorts: both, candidate_digest: g1.digest, baseline_digest: base });
+  })(), "heldout_tasks_dropped");
   check("a mock run stays marked and is blocked", (() => { const e = comparisonOf(g1.digest, base, { cand: { source_kind: "mock" } }); return e.ok && codes(decide({ ...a1, evidence: { ...a1.evidence, comparison: e.evidence } })).includes("comparison_not_measured"); })());
   check("a regression stays a regression and is blocked", (() => { const e = comparisonOf(g1.digest, base, { pass: 5 }); return e.ok && codes(decide({ ...a1, evidence: { ...a1.evidence, comparison: e.evidence } })).includes("comparison_regressed"); })());
   check("an old baseline run makes the comparison stale", (() => { const e = comparisonOf(g1.digest, base, { base: { started_at: "2026-08-01T00:00:00Z" } }); return e.ok && codes(decide({ ...a1, evidence: { ...a1.evidence, comparison: e.evidence } })).includes("evidence_stale"); })());

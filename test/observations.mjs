@@ -353,7 +353,8 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
     if (!doc.includes("`" + t + "`")) missing.push(t);
     for (const c of db.db.prepare(`PRAGMA table_info(${t})`).all()) if (!doc.includes("`" + c.name + "`")) missing.push(t + "." + c.name);
   }
-  const idx = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%obs%'").all().map((r) => r.name);
+  // Only the tables of this contract: other contracts have tables with `observations` in the name.
+  const idx = db.db.prepare("SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%obs%'").all().filter((r) => TABLES.includes(r.tbl_name)).map((r) => r.name);
   for (const i of idx) if (!doc.includes("`" + i + "`")) missing.push(i);
   check("contract names every table, column and index", missing.length === 0, missing);
   check("contract: 'what exists today' lists KV spot prices, provider TVL and the mcap pass-through", /What exists today/.test(doc) && doc.includes("llama.mcap") && doc.includes("prices.js") && doc.includes("protocols.js"));
@@ -363,6 +364,21 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
   check("contract: availability rule compares ingested_at with recorded_at, not effective_at (#588)", /`ingested_at` no later than the derived row's `recorded_at`/.test(rule("Inputs known when recorded\\.")) && /not `effective_at`/.test(rule("Inputs known when recorded\\.")));
   check("contract: refusal form is a TypeError with nothing stored (#588)", /`TypeError` and stores nothing/.test(rule("Refusal form\\.")) && /No `withheld` row/.test(rule("Refusal form\\.")));
   check("contract: owner allows explicit superseded inputs with identity and availability guards (#588)", /Owner decision[^\n]*explicitly cite[^\n]*Subject identity and availability checks/.test(rule("Superseded inputs: allowed by ID\\.")));
+}
+
+// Conditional append (#144): the row is written only while the newest matching
+// row is the one the caller read.
+{
+  const row = { subject: { subject_type: "asset", subject_id: "ast_conditional" }, quote_currency: "USD", source_kind: "aggregator", source_id: "src:cond", observed_at: T - H, status: "observed", evidence_locator: "evidence://cond", evidence_hash: "11".repeat(32) };
+  const match = { source_id: "src:cond", subject_type: "asset", subject_id: "ast_conditional", observed_at: T - H };
+  const put = (price, id, extra = {}) => appendPrice(db, { ...row, price, ingested_at: T, ...extra }, { ifLatest: { match, id } });
+  const count = async () => (await db.prepare("SELECT COUNT(*) n FROM price_observations WHERE source_id = 'src:cond'").bind().first()).n;
+  const first = await put("1.5", null), again = await put("1.5", null);
+  check("conditional append: the first row is written, a second that also read \"none\" is not", !!first?.obs_id && again === null && await count() === 1, { first, again });
+  const next = await put("1.6", first.obs_id, { supersedes: first.obs_id }), late = await put("1.7", first.obs_id, { supersedes: first.obs_id });
+  check("conditional append: with equal times the newest insert counts as latest, so a stale restatement is refused", !!next?.obs_id && late === null && await count() === 2, { next, late });
+  let threw = null; try { await appendPrice(db, { ...row, price: "2", ingested_at: T }, { ifLatest: { match: { nope: 1 }, id: null } }); } catch (e) { threw = e.message; }
+  check("conditional append: a column the row does not have is refused, not ignored", /names no column/.test(threw ?? ""), threw);
 }
 
 const failed = results.filter((r) => !r.ok);

@@ -322,7 +322,7 @@ const scopeOf = (k) => loans.scopes.find((s) => s.account_id === ID[k]);
 
 /* C11 a breach stays visible after consolidation */
 {
-  check("C11", "per-account health on the consolidated book: A 1.2500, B 1.0000 (display), C 0.8000",
+  check("C11", "per-account health on the consolidated book: A 1.2500, B 0.9999 (display), C 0.8000",
     ["A", "B", "C"].every((k) => scopeOf(k).health_factor === FX.expected.hf[k] && scopeOf(k).state === FX.expected.state[k]), loans.scopes.map((s) => [s.account_id, s.health_factor, s.state]));
   check("C11", "C's breach is listed with its 400.00 deficit and ranked first", loans.scopes[0].account_id === ID.C && scopeOf("C").deficit_usd === FX.expected.deficit.C && loans.breached.includes(scopeOf("C").scope), loans.breached);
   const pooled = L.str((L.dec("12500") + L.dec("1249.9995") + L.dec("2000")) * L.dec("0.80") / L.dec("11000"), 4);
@@ -347,10 +347,10 @@ const scopeOf = (k) => loans.scopes.find((s) => s.account_id === ID[k]);
   const b = scopeOf("B");
   const exact = L.dec("1249.9995") * L.dec("0.80") / L.dec("1000"); // fixed-point 1e18
   check("C12", `B's exact health is ${FX.expected.b_exact_hf} (independent BigInt recomputation)`, L.str(exact, 7) === FX.expected.b_exact_hf, L.str(exact, 7));
-  check("C12", "B displays 1.0000 yet is classified breached on the exact amounts", b.health_factor === "1.0000" && b.state === "breached" && loans.breached.includes(b.scope), b);
+  check("C12", "B is breached on the exact amounts and displays 0.9999, never 1.0000", b.health_factor === "0.9999" && b.state === "breached" && loans.breached.includes(b.scope), b);
   const at = L.scopeHealth([{ claim_id: "x-c", account_id: ID.B, protocol: "lend-y", scope: "account", side: "collateral", asset_id: "ast_eth_base", value_usd: "1250", threshold: "0.80" },
     { claim_id: "x-d", account_id: ID.B, protocol: "lend-y", scope: "account", side: "debt", asset_id: "ast_usdc", value_usd: "1000" }]).scopes[0];
-  check("C12", "exact equality (1250 × 0.80 = 1000) is at_threshold, distinct from the breach that also displays 1.0000", at.health_factor === "1.0000" && at.state === "at_threshold", at);
+  check("C12", "exact equality (1250 × 0.80 = 1000) is at_threshold, distinct from a breach, which never displays 1.0000", at.health_factor === "1.0000" && at.state === "at_threshold", at);
   check("C12", "zero debt has its own state, no health factor",
     L.scopeHealth([{ claim_id: "z", account_id: ID.A, protocol: "lend-x", scope: "account", side: "collateral", asset_id: "ast_eth", value_usd: "10", threshold: "0.80" }]).scopes[0].state === "no_debt", null);
   const legB = { position_id: "pos_B", path: ["ast_eth_base"], underlying_id: "ast_eth_base", direct: true, value: "1249.9995", status: "observed",

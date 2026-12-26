@@ -19,6 +19,9 @@ import { buildSnapshot, persistSnapshot, replaySnapshot } from "../worker/lib/ra
 import { computeCoverage, persistCoverage, ALL_CHAINS } from "../worker/lib/coverage.js";
 import { handleV1Rankings, MEASURE_KEY } from "../worker/handlers/v1/rankings.js";
 import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
+import { licenceForTest } from "./lib/test-licences.mjs";
+
+licenceForTest("src:fixture");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MIG = path.join(root, "migrations");

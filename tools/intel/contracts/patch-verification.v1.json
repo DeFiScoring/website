@@ -13,6 +13,8 @@
   "expected_result": ["exit_code", "stdout"],
   "statuses": ["passed", "rejected", "refused"],
   "limits": { "source_files": 128, "source_bytes": 8388608, "cases": 20, "output_bytes": 16384, "deadline_ms_per_launch": 5000 },
+  "engines": ["linux-namespaces", "test-double", "none"],
+  "toolchain": "optional, at most 4 host folders mounted read-only; chosen by the host, checked by the sandbox policy and named in the receipt",
   "independence": "authenticated verifier and suite author are distinct from patch submitter",
   "synthetic_only": true
 }

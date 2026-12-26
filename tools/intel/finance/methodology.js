@@ -53,10 +53,12 @@ export const LIMITS = Object.freeze({
 
 export const FORBIDDEN_KEYS = Object.freeze(["__proto__", "constructor", "prototype"]);
 
-export const HASH = /^sha256:[0-9a-f]{64}$/;
-export const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-export const ROLE = /^[a-z][a-z0-9_]{0,47}$/;
-export const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** A pattern for text only: `/x/.test(["x"])` is true, because the list is turned into text first. */
+class TextPattern extends RegExp { test(x) { return typeof x === "string" && super.test(x); } }
+export const HASH = new TextPattern(/^sha256:[0-9a-f]{64}$/);
+export const SEMVER = new TextPattern(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/);
+export const ROLE = new TextPattern(/^[a-z][a-z0-9_]{0,47}$/);
+export const SLUG = new TextPattern(/^[a-z0-9][a-z0-9-]{0,63}$/);
 export const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 /* Fields each record may carry. Anything else is unknown_field (fail closed; no unlinted free text). */
 export const FIELDS = Object.freeze({
@@ -69,7 +71,7 @@ export const FIELDS = Object.freeze({
   validation_inputs: Object.freeze(["embargo_seconds", "answer_keys", "corpora", "drift_indicators", "drift_min_samples"]),
 });
 export const NONE = "none";
-const INDICATOR = /^(score|feature:[A-Za-z0-9_.-]{1,64})$/;
+const INDICATOR = new TextPattern(/^(score|feature:[A-Za-z0-9_.-]{1,64})$/);
 const CONTACT = [/[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/, /\bhttps?:\/\//i];
 
 export class MethodologyError extends Error {
@@ -171,7 +173,7 @@ export function trySnapshot(value, opts) {
   try { return { ok: true, value: plainSnapshot(value, opts) }; } catch (e) {
     if (e instanceof MethodologyError) return { ok: false, problem: e.code };
     if (e instanceof RangeError) return { ok: false, problem: "input_too_deep" };
-    throw e;
+    return { ok: false, problem: "input_unreadable" }; // a Proxy trap threw
   }
 }
 
@@ -186,7 +188,16 @@ export function compareSemver(a, b) {
   if (!x || !y) throw new MethodologyError("bad_semver", `${a} ${b}`);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
   if (x[3] !== y[3]) return x[3] ? -1 : 1; // a pre-release sorts before its release
-  return a === b ? 0 : (a < b ? -1 : 1);
+  if (a === b || !x[3]) return 0;
+  // SemVer 2.0 §11: identifier by identifier; numbers as numbers and before text; a longer list wins a tie.
+  const [p, q] = [a, b].map((v) => String(v).slice(String(v).indexOf("-") + 1).split("."));
+  for (let i = 0; i < Math.min(p.length, q.length); i++) {
+    if (p[i] === q[i]) continue;
+    const [m, n] = [p[i], q[i]].map((v) => /^\d+$/.test(v));
+    if (m && n && BigInt(p[i]) === BigInt(q[i])) continue;
+    return (m && n ? BigInt(p[i]) < BigInt(q[i]) : m !== n ? m : p[i] < q[i]) ? -1 : 1;
+  }
+  return Math.sign(p.length - q.length);
 }
 
 /* ---------- records ---------- */
@@ -222,6 +233,9 @@ export function datasetProblems(d, at = "dataset") {
   return p;
 }
 
+// A measurement names at least one finite number, at any depth.
+const hasNumber = (m) => !!m && typeof m === "object" && !Array.isArray(m) && Object.values(m).some((x) => Number.isFinite(x) || hasNumber(x));
+
 /** Problems with a calibration record. */
 export function calibrationProblems(c, datasets = []) {
   if (!c || typeof c !== "object") return ["calibration_missing"];
@@ -233,7 +247,7 @@ export function calibrationProblems(c, datasets = []) {
   const cal = datasets.filter((d) => d?.role === "calibration").map((d) => d.content_hash);
   if (!cal.includes(c.dataset_hash)) p.push("calibration_dataset_not_declared");
   if (c.status === "executed") {
-    if (!c.measured || typeof c.measured !== "object") p.push("calibration_executed_without_measurement");
+    if (!hasNumber(c.measured)) p.push("calibration_executed_without_measurement");
     if (!isIsoTime(c.executed_at)) p.push("calibration_executed_at_invalid");
   }
   if (c.status === "proposed" && c.measured != null) p.push("calibration_proposed_with_results");
@@ -347,7 +361,8 @@ export function diffMethodology(a, b) {
       datasets.changed.push({ name: n, fields: Object.keys({ ...d, ...e }).filter((k) => canonicalJson(d[k] ?? null) !== canonicalJson(e[k] ?? null)).sort() });
     }
   }
-  for (const k of Object.keys(datasets)) datasets[k].sort((x, y) => String(x.name ?? x).localeCompare(String(y.name ?? y)));
+  const nameOf = (x) => String(x.name ?? x); // code-unit order, so the machine's locale cannot reorder a diff
+  for (const k of Object.keys(datasets)) datasets[k].sort((x, y) => (nameOf(x) < nameOf(y) ? -1 : nameOf(x) > nameOf(y) ? 1 : 0));
   const la = new Set(a.limitations || []), lb = new Set(b.limitations || []);
   const limitations = { added: [...lb].filter((x) => !la.has(x)).sort(), removed: [...la].filter((x) => !lb.has(x)).sort() };
   let bump = "none";

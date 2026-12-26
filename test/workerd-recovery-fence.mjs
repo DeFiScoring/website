@@ -21,7 +21,7 @@ import { OBJECT_STATE, READ_STATE, putObject, readObject, expire, publishWithEvi
 import { createD1EvidenceManifest, createR2EvidenceBucket, EVIDENCE_BUCKET_BINDING } from "../worker/lib/evidence-runtime.js";
 import {
   FENCE_STATE, createControlRecord, acquireLease, releaseLease, quiesce, drain, rotate, reconcile, reopen, close,
-  admits, publicationOpen, servable, fencedManifest, withGenerations, restoreGaps,
+  admits, publicationOpen, servable, fencedManifest, withGenerations, restoreGaps, fencedPublication, publicationGaps, EFFECT,
 } from "../worker/lib/recovery-fence.js";
 import { durableControlRecord } from "../worker/do/recovery-control-do.js";
 
@@ -150,7 +150,7 @@ async function drill(run) {
     const inventory = async () => { const l = await rt.r2.list(); return { complete: !l.truncated }; };
     const reconcileNow = async (over = {}) => reconcile({
       rows: await withGenerations(control, await rowsOf(rt.db)), restoredRefs, currentGeneration: 2, inventory: await inventory(),
-      release: { generation: 1, refs: restoredRefs }, verify: async (ref) => (await readObject(a, ref)).state, at: AT, ...over,
+      release: { generation: 1, refs: restoredRefs }, publications: await publicationGaps(control, { rows: [], restoredRefs: [] }), verify: async (ref) => (await readObject(a, ref)).state, at: AT, ...over,
     });
     const gaps = await restoreGaps(control, await rowsOf(rt.db));
     out.gaps = gaps;
@@ -242,6 +242,43 @@ check("both runs give the same reconciliation digest", runs[0].record.digest ===
   await race.initialise({ by: "o", at: AT });
   const won = await Promise.all(Array.from({ length: 6 }, (_, i) => acquireLease(race, `w${i}`, { now: AT })));
   check("concurrent leases: none is lost", won.filter((r) => r.ok).length === Object.keys((await race.get()).leases).length && won.some((r) => r.ok), won);
+  await rt.mf.dispose();
+}
+
+/* ---------- publication against the Durable Object, under real concurrency ---------- */
+{
+  const rt = await boot(path.join(TMP, "state-publish")), { db } = rt, control = rt.control("publish");
+  await db.prepare("CREATE TABLE public_rows (ref TEXT PRIMARY KEY, place TEXT NOT NULL)").run();
+  const rows = async () => (await db.prepare("SELECT ref, place AS key FROM public_rows ORDER BY ref").all()).results;
+  const publish = (n, c = control, hold = null) => fencedPublication(c, { ref: `snapshot:${n}`, key: `place-${n}`, now: AT }, async () => {
+    if (hold) { hold.reached(); await hold.released; }
+    const { meta } = await db.prepare("INSERT OR IGNORE INTO public_rows VALUES (?, ?)").bind(`snapshot:${n}`, `place-${n}`).run();
+    return { public: true, value: meta.changes };
+  });
+  check("publish: refused while nobody initialised the record, nothing written", (await publish(0)).error === "authority_unavailable" && (await rows()).length === 0);
+  await control.initialise({ by: "o", at: AT });
+  const same = await Promise.all(Array.from({ length: 4 }, () => publish(1)));
+  check("publish: four parallel attempts at one snapshot leave one row and one settled effect", (await rows()).length === 1 && same.some((r) => r.ok)
+    && (await control.effects()).filter((e) => e.kind === EFFECT.PUBLISH).map((e) => [e.state, e.created].join()).join() === "done,true", { same, effects: await control.effects() });
+
+  // One publication passes the check and stops before D1 while others race the quiesce.
+  let release; const hold = {}; hold.released = new Promise((r) => { release = r; });
+  const reached = new Promise((r) => { hold.reached = r; });
+  const paused = publish(2, control, hold);
+  await reached;
+  const [raced, closing] = await Promise.all([Promise.all([3, 4, 5, 6].map((n) => publish(n))), quiesce(control, { by: "o", at: AT })]);
+  const journal = new Set((await control.effects()).filter((e) => e.kind === EFFECT.PUBLISH && e.created).map((e) => e.ref));
+  check("publish: every row that raced the quiesce is on record, and each refusal wrote nothing", closing.ok && (await rows()).every((r) => journal.has(r.ref))
+    && raced.every((r, i) => r.ok === journal.has(`snapshot:${i + 3}`)), raced);
+  check("publish: refused once quiesced", (await publish(7)).error === "not_open:quiesced");
+  const restoredRefs = (await rows()).map((r) => r.ref), stuck = await drain(control, { decide: async () => "cancel", at: AT });
+  check("drain: finds the paused publication", stuck.unresolved.length === 1 && stuck.unresolved[0].writer.startsWith("publish:"), stuck);
+  await rotate(control, { restoreId: "r", at: AT });
+  release();
+  const late = await paused, gaps = await publicationGaps(control, { rows: await rows(), restoredRefs });
+  check("late publication: reported as not current, and named as stale", late.ok && late.current === false && gaps.stale.map((s) => `${s.ref}:${s.generation}`).join() === "snapshot:2:1" && !gaps.unexplained.length, { late, gaps });
+  const rec = await reconcile({ rows: [], restoredRefs: [], currentGeneration: 2, inventory: { complete: true }, release: { generation: 1, refs: [] }, publications: gaps, verify: async () => "ok", at: AT });
+  check("late publication: reconciliation does not pass while it is in D1", !rec.ok && rec.problems.map((p) => p.kind).join() === "stale_publication", rec);
   await rt.mf.dispose();
 }
 

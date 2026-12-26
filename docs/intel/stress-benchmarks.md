@@ -112,7 +112,7 @@ canonical exact strings: a terminating decimal without trailing zeros, or `n/d`.
   - The `*System` functions, `clearingMap`, `clearingIterate` and `ladderProceeds` are helpers for the suite: they assume params that `validateParams` accepted and may throw on anything else. The oracles, `runOracle`, `validateParams` and `solvencyCriticalShock` are the entry points that refuse invalid input.
 - `stress-scenarios.js`:
   - `paramsGen(family)` (`rnd => params`, plugs into `checkProperty`), `generateScenario(family, seed)` and `generatedSuite({ seed, perFamily })`;
-  - `validateScenario`, `validateBenchmarkFile` (unique ids, hand cases without a seed, every seeded case replays from its seed to the same hash), `checkScenario`, `scenarioHash` and `canonicalJson`;
+  - `validateScenario`, `validateBenchmarkFile` (unique ids, hand cases without a seed, every seeded case replays from its seed to the same hash, hand cases match the reference, no empty list, no case repeated under another id), `checkScenario`, `scenarioHash` and `canonicalJson`;
   - `permuteParams` and `renameNodes`;
   - the vocabulary (`ASSUMPTIONS`, `FAMILY_ASSUMPTIONS`, `RESULT_FIELDS`), the interfaces and `defaultReference`.
 
@@ -465,6 +465,7 @@ A mutant counts as killed only by a FAIL in its own area.
 | SM15 | Conservation | liquidation-cascade.js | indirect = direct − joint (sign flipped) | attribution sum (consistency check) |
 | RM08 | Contagion | stress-oracles.js | uniqueness: only node 0's orbit checked | `contagion-idle-pair`, `contagion-mixed-components` |
 | RM16 | Solvency | stress-oracles.js | critical shock: `l > cap` → `l >= cap` (exactly at the threshold with no shock reported as `always`) | `solvencyCriticalShock` at l = (1 − τ)V |
+| VM22 | Solvency | stress-oracles.js | critical shock: the `never` answer for a node without liabilities dropped | `solvencyCriticalShock` with l = 0 |
 | RM17 | Cross-check | liquidation-cascade.js | liquidation eligibility `<` → `<=` | two positions on one ladder (position exactly at its threshold) |
 | RM19 | Conservation | liquidation-cascade.js | ladder depth never consumed | attribution on the shared thin ladder (indirect ≠ 0) |
 | RM20 | Conservation | liquidation-cascade.js | attribution `direct` read from the joint run | attribution: direct = the market run alone |
@@ -474,8 +475,15 @@ RM08–RM21 keep the ids the independent review of #1115 gave them; each
 survived the first version of the suite. The cascade mutants change a
 temporary copy of `validation/lib/liquidation-cascade.js` only.
 
-Result on 2026-12-19: 21 of 21 detected, about 37 s for the mutant runs
-(about 39 s for the whole suite).
+VM22 comes from a second independent check on 2026-12-22 by another session,
+which wrote 15 oracle mutants without reference to this list; 14 were already
+detected. That check also recomputed every hand and generated case with a
+separate Python solver (`fractions`, contagion by trying every default set):
+all 36 cases agree, and so do 600 further random networks. The solver is not in
+the repository.
+
+Result on 2026-12-22: 22 of 22 detected; the mutant runs took 48 s
+while three other suites ran on the same machine.
 
 ## Failure modes
 

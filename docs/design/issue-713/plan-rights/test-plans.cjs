@@ -181,6 +181,8 @@ async function main() {
       await report.locator("#pr-close").click();
       await report.locator("[data-open]").click();
       await report.locator("#pr-comp-h").waitFor();
+      await report.goBack(); // an open report closes to the library first (#776)
+      await report.locator("#pr-comp-h").waitFor({ state: "hidden" });
       await report.goBack();
       await report.waitForURL((url) => url.pathname + url.search === zeroScope);
       assert.equal(await report.locator("#pu-scenario").inputValue(), "none");

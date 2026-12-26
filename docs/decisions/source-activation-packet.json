@@ -1,6 +1,6 @@
 {
  "schema": "source-activation-packet/1",
- "revision": "2026-12-16.1",
+ "revision": "2026-12-23.1",
  "issues": [
   195,
   712,
@@ -18,7 +18,7 @@
   796
  ],
  "activation": "none",
- "note": "Owner decision packet. Nothing in it enables a source, purchases a service or records a decision. Every decided_on is null until the owner records the decision on the named issue. Vendor terms, quotes, grants and account identifiers stay in the owner's private worksheet and never enter this file.",
+ "note": "Owner decision packet. Nothing in it enables a source or purchases a service. A decided_on date means the owner answered on that date; effect says whether the answer permits what the decision is required for or withholds it, and outstanding lists what is still missing. Vendor terms, quotes, grants and account identifiers stay in the owner's private worksheet and never enter this file.",
  "depends_on": {
   "network_admission": "docs/decisions/cloudflare-network-admission.json (PR #884)",
   "gateway_eligibility": "docs/decisions/gateway-eligibility.json (PR #884)",
@@ -44,7 +44,8 @@
     "requirements sheet",
     "\u22653 primary and \u22652 corroborating candidates, each with terms link and date read",
     "independence check (#194)"
-   ]
+   ],
+   "effect": "withholds"
   },
   {
    "id": "D02-strict-mode-adoption",
@@ -55,15 +56,16 @@
     "adopt for the pilot",
     "do not adopt; keep #258 default only"
    ],
-   "current": null,
-   "decided_on": null,
+   "current": "adopt for the pilot, as an opt-in mode; the #258 default is unchanged",
+   "decided_on": "2026-12-23",
    "required_for": [
     "live_activation"
    ],
    "evidence_needed": [
     "#884 network-admission suite result",
     "the excluded source kinds: self-hosted node, external RPC, tunnel to a third-party node, public fallback"
-   ]
+   ],
+   "effect": "permits"
   },
   {
    "id": "D03-network-decisions-signed",
@@ -74,15 +76,16 @@
     "sign as recorded",
     "change a decision (with reason)"
    ],
-   "current": null,
-   "decided_on": null,
+   "current": "signed as recorded: Ethereum candidate-only, 24 blocked, none admitted",
+   "decided_on": "2026-12-23",
    "required_for": [
     "live_activation"
    ],
    "evidence_needed": [
     "the networks table below",
     "node-family figures (D04)"
-   ]
+   ],
+   "effect": "permits"
   },
   {
    "id": "D04-node-family-figures",
@@ -93,12 +96,13 @@
     "record figures",
     "record 'not applicable: hosting unsupported on Cloudflare' with the dated reason"
    ],
-   "current": "all unverified",
-   "decided_on": null,
+   "current": "not applicable: node hosting is unsupported on Cloudflare and excluded by the strict policy; reopen if a node is ever hosted",
+   "decided_on": "2026-12-23",
    "required_for": [],
    "evidence_needed": [
     "vendor links with checked_on dates"
-   ]
+   ],
+   "effect": "permits"
   },
   {
    "id": "D05-gateway-gates",
@@ -118,7 +122,8 @@
    "evidence_needed": [
     "private worksheet (outside the repository)",
     "the gateway_packet section below"
-   ]
+   ],
+   "effect": null
   },
   {
    "id": "D06-test-access",
@@ -129,14 +134,22 @@
     "approve test access",
     "decline"
    ],
-   "current": null,
-   "decided_on": null,
+   "current": "test access approved for Sepolia only",
+   "decided_on": "2026-12-23",
    "required_for": [
     "c3_test_column"
    ],
    "evidence_needed": [
     "test_access gate pass",
     "credential stored as an environment secret, never in the repository"
+   ],
+   "effect": "permits",
+   "networks": [
+    "sepolia"
+   ],
+   "outstanding": [
+    "test_access gate pass (D05)",
+    "the owner creates the endpoint and stores its credential as an environment secret"
    ]
   },
   {
@@ -149,14 +162,23 @@
     "fixed depth N",
     "defer"
    ],
-   "current": null,
-   "decided_on": null,
+   "current": "finalized tag, Ethereum only; a source without the tag publishes nothing",
+   "decided_on": "2026-12-23",
    "required_for": [
     "live_activation",
     "finalized_claims"
    ],
    "evidence_needed": [
     "latest-to-finalized lag observed on Sepolia then chain 1"
+   ],
+   "effect": "permits",
+   "networks": [
+    "ethereum"
+   ],
+   "outstanding": [
+    "latest-to-finalized lag observed on Sepolia then chain 1",
+    "every other chain: deferred until it has an approved data source (#208)",
+    "the approved policy row in the registry"
    ]
   },
   {
@@ -169,14 +191,19 @@
     "add receipts only",
     "keep refused; no proof-backed claims"
    ],
-   "current": "refused_by_allowlist",
-   "decided_on": null,
+   "current": "receipts only; eth_getProof stays refused, so no proof-backed claims",
+   "decided_on": "2026-12-23",
    "required_for": [
     "proof_backed_claims"
    ],
    "evidence_needed": [
     "C3 matrix cells for both methods",
     "archive depth for eth_getProof"
+   ],
+   "effect": "withholds",
+   "outstanding": [
+    "test and mainnet matrix cells for receipts",
+    "a typed receipt read (none exists yet)"
    ]
   },
   {
@@ -188,13 +215,17 @@
     "approve",
     "defer"
    ],
-   "current": null,
-   "decided_on": null,
+   "current": "approved in principle; nothing provisioned",
+   "decided_on": "2026-12-23",
    "required_for": [
     "measurements"
    ],
    "evidence_needed": [
     "#80 / #202 environment definition"
+   ],
+   "effect": "permits",
+   "outstanding": [
+    "the owner provisions it, within the D10 ceiling"
    ]
   },
   {
@@ -206,14 +237,20 @@
     "record ceilings and rate",
     "ceiling zero (no spend)"
    ],
-   "current": "no ceiling; fx null",
-   "decided_on": null,
+   "current": "ceiling zero: no paid usage; costs reported in USD only, CHF unavailable",
+   "decided_on": "2026-12-23",
    "required_for": [
     "live_activation"
    ],
    "evidence_needed": [
     "dated price page per meter",
     "dated FX source"
+   ],
+   "effect": "withholds",
+   "outstanding": [
+    "a dated USD/CHF rate, if the ceiling is ever raised",
+    "a price for RPC",
+    "usage for the unstated meters"
    ]
   },
   {
@@ -233,7 +270,8 @@
    "evidence_needed": [
     "D02, D03, D05, D07, D10 recorded",
     "S03 sign-off"
-   ]
+   ],
+   "effect": null
   },
   {
    "id": "D12-cohort-real-run",
@@ -245,14 +283,15 @@
     "keep synthetic only"
    ],
    "current": "synthetic only",
-   "decided_on": null,
+   "decided_on": "2026-12-23",
    "required_for": [
     "empirical_claims"
    ],
    "evidence_needed": [
     "admitted archive source (D03, D08)",
     "budget (D10)"
-   ]
+   ],
+   "effect": "withholds"
   },
   {
    "id": "D13-deployment-admissions",
@@ -263,8 +302,8 @@
     "admit named deployments",
     "keep fixture only"
    ],
-   "current": "none",
-   "decided_on": null,
+   "current": "none admitted; fixtures only",
+   "decided_on": "2026-12-23",
    "required_for": [
     "production_use"
    ],
@@ -272,7 +311,8 @@
     "C6 manifest + replay record",
     "C11 reconciliation",
     "C12 missing-evidence list per deployment"
-   ]
+   ],
+   "effect": "withholds"
   }
  ],
  "networks": [
@@ -294,9 +334,10 @@
     "reviewer_signed"
    ],
    "evidence_held": [
-    "chain_identity_pinned:fixture_only"
+    "chain_identity_pinned:fixture_only",
+    "reviewer_signed"
    ],
-   "note": "Candidate only. Chain id 1 and the genesis hash are recorded in the #884 record; every other item is missing. The record's method_set lists eth_getProof while the C3 allowlist refuses it (see assumption A9)."
+   "note": "Candidate only. Chain id 1 and the genesis hash are recorded in the #884 record. The finality rule (D07) and the reviewer (D03) are recorded; the lag measurement and every other item are missing."
   },
   {
    "slug": "arbitrum-one",
@@ -316,7 +357,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -337,7 +380,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -358,7 +403,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -379,7 +426,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -400,7 +449,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -421,7 +472,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -442,7 +495,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -463,7 +518,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -484,7 +541,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -505,7 +564,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -526,7 +587,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -547,7 +610,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -568,7 +633,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -589,7 +656,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -610,7 +679,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -631,7 +702,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -652,7 +725,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -673,7 +748,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -694,7 +771,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -715,7 +794,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -736,7 +817,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -757,7 +840,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -778,7 +863,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   },
   {
@@ -799,7 +886,9 @@
     "cost_status_known",
     "reviewer_signed"
    ],
-   "evidence_held": [],
+   "evidence_held": [
+    "reviewer_signed"
+   ],
    "note": "Blocked: no Cloudflare-native source. The first item must exist before any other evidence is collected."
   }
  ],
@@ -1199,7 +1288,7 @@
    "assumption": "Latest and finalized are read separately; 'finalized' comes only from the approved finality rule (D07).",
    "check": "finality label",
    "failure": "finality_unknown",
-   "status": "rule not approved"
+   "status": "rule approved for Ethereum (D07); lag not measured"
   },
   {
    "id": "A5",
@@ -1231,10 +1320,10 @@
   },
   {
    "id": "A9",
-   "assumption": "Receipt joins and storage proofs need eth_getTransactionReceipt and eth_getProof, which the C3 allowlist refuses today; the Ethereum admission record lists eth_getProof in its method_set. One of the two must change (D08).",
+   "assumption": "Receipt joins need eth_getTransactionReceipt, which the allowlist permits (D08). Storage proofs need eth_getProof, which it refuses, and the Ethereum admission record no longer lists it.",
    "check": "method matrix vs admission record",
    "failure": "unsupported_method",
-   "status": "inconsistent (finding)"
+   "status": "resolved by D08 (2026-12-23)"
   },
   {
    "id": "A10",
@@ -1263,7 +1352,7 @@
     "hash of B equals the canonical hash at B read after finality",
     "finality rule approved (D07)"
    ],
-   "today": "not claimable: D07 open"
+   "today": "not claimable: rule approved (D07), no live finalized read or lag measurement"
   },
   {
    "level": "same_source_consistency",

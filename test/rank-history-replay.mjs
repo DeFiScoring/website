@@ -21,6 +21,9 @@ import { appendPrice, appendSupply } from "../worker/lib/observations.js";
 import { readUniverse, assembleCohort } from "../worker/lib/cohort-assembly.js";
 import { buildSnapshot, persistSnapshot, restateSnapshot, loadSnapshot, explainRankChanges } from "../worker/lib/rank-snapshot.js";
 import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
+import { licenceForTest } from "./lib/test-licences.mjs";
+
+licenceForTest(["src:venue", "src:agg"]);
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];

@@ -29,6 +29,8 @@
 import { createHash } from "node:crypto";
 import { verifyGeneration, validateNotice } from "./consolidate.mjs";
 import { adaptNotice, noticeExpired } from "./notice-adapter.mjs";
+import { utcMs } from "../lib/utc-time.mjs";
+import { isActor, sameActor as same } from "../lib/identity.mjs";
 
 // The INT-064 contract is absent on older standalone stacks. Missing policy permits rehearsals only.
 const qualificationContract = await import("../contracts/qualification.v1.json", { with: { type: "json" } }).catch((error) => {
@@ -48,16 +50,18 @@ export const BLOCKERS = Object.freeze([
   "candidate_invalid", "candidate_contains_revoked", "evidence_missing", "evidence_invalid", "evidence_revoked", "evidence_stale",
   "evidence_for_other_candidate", "comparison_not_measured", "comparison_regressed", "comparison_not_improved",
   "gate_failed", "gate_not_run", "negative_test_failed", "negative_test_not_run", "fixture_not_passing",
-  "approval_missing", "approval_for_other_decision", "approval_expired", "approver_not_independent", "contract_provisional",
+  "approval_missing", "approval_for_other_decision", "approval_expired", "approval_before_evidence", "approver_not_independent", "contract_provisional",
   "notice_invalid",
 ]);
 export const MAX_EVIDENCE_AGE_DAYS = 90; // INT-064 evidence.max_age_days
 const OK_FIXTURE = new Set(["reproduced", "open", "pending"]);
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, DIG = /^sha256:[0-9a-f]{64}$/;
+// A real UTC instant to the second; NaN for 31 November, 24:00 or an offset.
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const instant = (x) => (typeof x === "string" && ISO.test(x) ? utcMs(x) : NaN);
+const DIG = /^sha256:[0-9a-f]{64}$/;
 const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o) && Object.getPrototypeOf(o) === Object.prototype;
 const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { return null; } };
 const arrOfPlain = (a) => Array.isArray(a) && a.every(plain);
-const same = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function canonicalJson(v) {
   if (v === null || typeof v !== "object") {
@@ -119,7 +123,8 @@ export function decide(input) {
   const blockers = [];
   const block = (code, detail) => blockers.push(detail === undefined ? { code } : { code, detail });
   if (!plain(suppliedEvidence)) block("evidence_invalid");
-  const nowMs = typeof now === "string" && ISO.test(now) ? Date.parse(now) : NaN;
+  const nowMs = instant(now);
+  let newest = -Infinity;
   const noticeOk = validateNotice(notice).length === 0;
   for (const p of eligibility(candidate, notice)) block(p);
   if (noticeOk && noticeExpired(notice, now)) block("notice_invalid", "expired");
@@ -133,8 +138,9 @@ export function decide(input) {
     const listKey = { qualification: "gates", negative_tests: "details", regression_fixtures: "results" }[k];
     if (listKey && !arrOfPlain(e[listKey])) { block("evidence_invalid", k); continue; }
     if ([e.digest, ...sourcesOf(e)].some((d) => revoked.has(d))) block("evidence_revoked", k);
-    if (!(typeof e.produced_at === "string" && ISO.test(e.produced_at) && Number.isFinite(nowMs) && Date.parse(e.produced_at) <= nowMs &&
-      nowMs - Date.parse(e.produced_at) <= MAX_EVIDENCE_AGE_DAYS * 86400000)) block("evidence_stale", k);
+    const made = instant(e.produced_at);
+    newest = Math.max(newest, made);
+    if (!(made <= nowMs && nowMs - made <= MAX_EVIDENCE_AGE_DAYS * 86400000)) block("evidence_stale", k);
     if (k !== "comparison" && info.ok && e.candidate_digest !== info.digest) block("evidence_for_other_candidate", k);
   }
   const c = evidence.comparison;
@@ -179,9 +185,11 @@ export function decide(input) {
     if (a.decision_digest !== decision_digest || a.role !== "owner") block("approval_for_other_decision");
     // builder, evaluator and requester must all be known; an unknown party could be the approver
     const others = [info.builder, plain(c) ? c.evaluator : undefined, requester];
-    const known = others.every((o) => typeof o === "string" && o.trim());
-    if (!(typeof a.approver === "string" && a.approver.trim()) || !known || others.some((o) => same(o, a.approver))) block("approver_not_independent", known ? undefined : "builder, evaluator or requester unknown");
-    if (!(Number.isFinite(nowMs) && ISO.test(a.approved_at || "") && ISO.test(a.expires_at || "") && Date.parse(a.approved_at) <= nowMs && nowMs < Date.parse(a.expires_at))) block("approval_expired");
+    const known = others.every(isActor);
+    if (!isActor(a.approver) || !known || others.some((o) => same(o, a.approver))) block("approver_not_independent", known ? undefined : "builder, evaluator or requester unknown");
+    const from = instant(a.approved_at), until = instant(a.expires_at);
+    if (!(from <= nowMs && nowMs < until)) block("approval_expired");
+    if (from < newest) block("approval_before_evidence"); // nobody can approve a result that did not exist yet
   }
   const provisional = !evDigestOk(q) || !qualifiedUnder(qualificationContract?.default, q);
   if (provisional) block("contract_provisional");
@@ -282,13 +290,18 @@ function noticeFor(log, suppliedNotice, at) {
  */
 export function promote(log, input, at, { anchor = null } = {}) {
   if (verifyLog(log, anchor).length) return { ok: false, refusal: "log_invalid" };
-  if (typeof at !== "string" || !ISO.test(at)) return { ok: false, refusal: "at_invalid" };
+  if (!Number.isFinite(instant(at))) return { ok: false, refusal: "at_invalid" };
   const x = snapshot(input) || {};
+  // decide() judged ages and expiry at `now`, so that has to be the time of the entry.
+  if (x.now !== at) return { ok: false, refusal: "decided_at_another_time" };
   const revocations = noticeFor(log, x.notice ?? null, at);
   if (revocations.refusal) return { ok: false, refusal: revocations.refusal };
   const decision = decide({ ...x, notice: revocations.notice });
   if (decision.decision !== "promote") return { ok: false, refusal: "decision_blocked", decision };
   if (log.mode === "effective" && !decision.effective) return { ok: false, refusal: "decision_not_effective", decision };
+  // The same decision again, after a rollback, needs an approval given since then.
+  if (log.entries.some((e) => e.action === "promote" && e.decision_digest === decision.decision_digest)
+    && !(instant(x.approval.approved_at) > instant(log.entries.at(-1).at))) return { ok: false, refusal: "approval_reused", decision };
   const cur = current(log);
   if ((cur ? cur.candidate_digest : BASELINE.digest) !== decision.baseline_digest) return { ok: false, refusal: "baseline_not_current", decision };
   return { ok: true, decision, log: append(log, { action: "promote", at, candidate_digest: decision.candidate_digest, label: decision.candidate_label,
@@ -334,7 +347,7 @@ export function entryEligible(e, suppliedNotice) {
  */
 export function rollback(log, { notice = null, reason, at, anchor = null } = {}) {
   if (verifyLog(log, anchor).length) return { ok: false, refusal: "log_invalid" };
-  if (typeof at !== "string" || !ISO.test(at)) return { ok: false, refusal: "at_invalid" };
+  if (!Number.isFinite(instant(at))) return { ok: false, refusal: "at_invalid" };
   const revocations = noticeFor(log, notice, at);
   if (revocations.refusal) return { ok: false, refusal: revocations.refusal };
   const { cur, predecessors } = replayPromotions(log);
@@ -353,7 +366,7 @@ export function rollback(log, { notice = null, reason, at, anchor = null } = {})
 /** Apply a newer notice: if the entry in force is no longer eligible, roll back. */
 export function reconcile(log, notice, at, { anchor = null } = {}) {
   if (verifyLog(log, anchor).length) return { ok: false, refusal: "log_invalid" };
-  if (typeof at !== "string" || !ISO.test(at)) return { ok: false, refusal: "at_invalid" };
+  if (!Number.isFinite(instant(at))) return { ok: false, refusal: "at_invalid" };
   const revocations = noticeFor(log, notice, at);
   if (revocations.refusal) return { ok: false, refusal: revocations.refusal };
   const cur = current(log);

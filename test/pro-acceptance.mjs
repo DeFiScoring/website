@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import { reportFixture } from "./fixtures/pro-acceptance/report.mjs";
 import { hashOf } from "../worker/lib/pi-hash.js";
 import * as M from "../worker/lib/portfolio-membership.js";
@@ -345,7 +346,9 @@ fs.rmSync(tmp, { recursive: true, force: true });
 section("§5 #779–#782: consent, recipient expiry, correction history, period comparison");
 const NOW = "2026-12-02T10:00:00Z", LATER = "2026-12-03T10:00:00Z";
 const db = new D1(path.join(here, "..", "migrations"));
+paidPlan(db, "u_solo");
 await B.createBook(db, { book_id: "bk_acc", org_id: "org_a", owner_user_id: "u_solo", kind: "client", client_alias: "Client A", purpose: "client_review", now: NOW });
+await B.recordConsent(db, { receipt_id: "rc_acc_archive", user_id: "u_solo", book_id: "bk_acc", scope: "archive", now: NOW });
 check("#779 no consent receipt → no active consent to share", !(await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" })));
 const rc = await B.recordConsent(db, { receipt_id: "cr_acc", user_id: "u_solo", book_id: "bk_acc", scope: "client_share", now: NOW });
 check("#779 consent receipt records the exact wording digest and is active", rc.ok && /^sha256:/.test(rc.receipt.text_digest) && await B.activeConsent(db, { user_id: "u_solo", scope: "client_share", book_id: "bk_acc" }));
@@ -369,7 +372,7 @@ async function issue(rev, key) {
   const { review_id } = await B.openReview(db, { book_id: "bk_acc", revision_digest: rev.digest, manifest_digest: rev.digest, author: "u_solo", now: NOW });
   await B.transition(db, { review_id, to: "submitted", actor: "u_solo", now: NOW });
   const ap = await B.transition(db, { review_id, to: "approved", actor: "u_rev", now: NOW });
-  const job = await createIssueJob(db, { org_id: "org_a", idempotency_key: key, book_id: "bk_acc", review_id, revision_digest: rev.digest, formats: ["json"], archive: true, now: NOW });
+  const job = await createIssueJob(db, { org_id: "u_solo", idempotency_key: key, book_id: "bk_acc", review_id, revision_digest: rev.digest, formats: ["json"], archive: true, now: NOW });
   const deps = { now: NOW, r2, signer, charge: async () => { charges++; },
     recheck: async () => ({ ok: true }), render: async () => new TextEncoder().encode(toJSON(model)) };
   const done = await processIssueJob(db, job.job.id, deps);
@@ -416,7 +419,7 @@ check("AC1 #856 treats all three personal Pro report formats as zero-inference r
   }));
 const all = [OUT.json, OUT.csv, OUT.pdf];
 check("AC2 the report flags account B below threshold in every format",
-  J.scenarios.find((s) => s.id === "baseline").markets.find((m) => m.account === "Cold storage").breach && C.some((r) => r.record_type === "scenario" && r.id.startsWith("Cold storage") && /breach=true/.test(r.detail)) && /Cold storage<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>0\.8000<\/td><td class="num">[^<]*<\/td><td>Breach/.test(OUT.pdf));
+  J.scenarios.find((s) => s.id === "baseline").markets.find((m) => m.account === "Cold storage").breach && C.some((r) => r.record_type === "scenario" && r.id.startsWith("Cold storage") && /breach=true/.test(r.detail)) && /Cold storage<\/td><td[^>]*>[^<]*<\/td><td[^>]*>[^<]*<\/td><td[^>]*>0\.8000<\/td><td class="num">[^<]*<\/td><td[^>]*>Breach/.test(OUT.pdf));
 check("AC2 1.16 is never published as a portfolio HF", all.every((t) => !/\b1\.16\b/.test(t)));
 check("AC2 399.50 is never published as trade volume: only as labelled venue detail",
   all.every((t) => !/volume[^\n]{0,40}399\.5|399\.5[^\n]{0,40}volume(?!\))/i.test(t.replace(/not member volume|not volume/gi, ""))) && OUT.pdf.includes("pool-leg inputs 399.5") && OUT.csv.includes("venue_pool_leg_inputs=399.5"));
@@ -428,7 +431,7 @@ check("AC2 scope counts and consolidation survive all three export formats", J.w
   && C.some((r) => r.record_type === "consolidated_exposure" && r.kind === "holdings" && r.value === J.consolidated_exposure.holdings.value)
   && OUT.pdf.includes("2 included · 0 excluded · 0 unread") && OUT.pdf.includes("Consolidated assessed holdings"));
 check("AC2 input and output wallets and scenario assumptions are visible in all formats", J.flows.economic[0].accounts.gave === "Main wallet"
-  && C.some((r) => r.record_type === "flow" && r.detail.includes("gave_from=Main wallet")) && OUT.pdf.includes("200 ast_usdc<br>Main wallet")
+  && C.some((r) => r.record_type === "flow" && r.detail.includes("gave_from=Main wallet")) && OUT.pdf.includes('<span class="n">200</span> <span class="n">ast_usdc</span><br><span class="n">Main wallet</span>')
   && J.scenarios.find((s) => s.id === "shock_15_a").accounts.join() === "Main wallet"
   && C.some((r) => r.record_type === "scenario_assumption" && r.detail.includes("held fixed"))
   && OUT.pdf.includes("Debt and liquidation thresholds are held fixed"));

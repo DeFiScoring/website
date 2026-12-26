@@ -8,7 +8,7 @@
 
 import { newId } from "./auth.js";
 import { ROLES, authorize } from "./permissions.js";
-import { buildAuditRow, commitAudited, requireReason, AuditError, verifyAuditChain } from "./audit.js";
+import { buildAuditRow, commitAudited, requireReason, redactText, AuditError, verifyAuditChain } from "./audit.js";
 import { checkStepUp } from "./step-up.js";
 
 export const SYSTEM_EXPIRY_ACTOR = Object.freeze({ id: "system:expiry", primary_wallet: null, role: "system" });
@@ -77,6 +77,9 @@ class RoleError extends Error {
 }
 export { RoleError };
 
+// Aborts the batch (AuditError version_conflict) unless the statement before it changed `n` rows (migration 0035).
+const casGuard = (db, n) => db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = ?").bind(n);
+
 function validScope(scope) {
   if (scope == null) return null;
   if (typeof scope !== "object" || Array.isArray(scope)) throw new RoleError("invalid_scope");
@@ -105,10 +108,12 @@ export async function grantRole(env, { actor, actorPrincipal, request, principal
   const db = env.HEALTH_DB;
   const decision = authorize(actorPrincipal, "roles.grant", { principal_id: principalId }, { mode, now });
   if (!decision.allow) throw new RoleError("forbidden", 403, decision.reason);
-  if (!ROLES[roleId]) throw new RoleError("unknown_role");
-  if (expiresAt != null && !(Number.isFinite(Number(expiresAt)) && Number(expiresAt) > now)) throw new RoleError("invalid_expiry");
-  const target = await db.prepare("SELECT id FROM users WHERE id = ?").bind(principalId).first();
+  if (typeof roleId !== "string" || !Object.hasOwn(ROLES, roleId)) throw new RoleError("unknown_role");
+  if (expiresAt != null && !(Number.isSafeInteger(expiresAt) && expiresAt > now)) throw new RoleError("invalid_expiry");
+  const target = await db.prepare("SELECT id, primary_wallet FROM users WHERE id = ?").bind(principalId).first();
   if (!target) throw new RoleError("principal_not_found", 404);
+  // Staff permissions work only from the primary wallet (requirePrincipal), so an account without one could never use the role.
+  if (!target.primary_wallet) throw new RoleError("primary_wallet_required", 409);
   const scopeJson = validScope(scope);
   const dup = await db.prepare(
     "SELECT id FROM role_assignments WHERE principal_id = ? AND role_id = ? AND COALESCE(scope_json,'') = COALESCE(?, '') AND status = 'active'"
@@ -127,7 +132,7 @@ export async function grantRole(env, { actor, actorPrincipal, request, principal
     await commitAudited(env, row, [...(su ? [su.consume(db, row.request_id, now)] : []), db.prepare(
       `INSERT INTO role_assignments (id, principal_id, role_id, scope_json, status, granted_by, granted_at, expires_at, reason)
        VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)`
-    ).bind(id, principalId, roleId, scopeJson, String(actor.id), now, expiresAt, reason.trim())]);
+    ).bind(id, principalId, roleId, scopeJson, String(actor.id), now, expiresAt, redactText(why))]);
   } catch (e) {
     if (e instanceof AuditError) {
       const live = await db.prepare(
@@ -160,8 +165,9 @@ async function transition(env, { actor, actorPrincipal, request, assignmentId, r
   });
   const sets = Object.keys(patch).map((k) => `${k} = ?`).join(", ");
   await commitAudited(env, row, [...(su ? [su.consume(db, row.request_id, now)] : []), db.prepare(
-    `UPDATE role_assignments SET ${sets} WHERE id = ? AND status = 'active'`
-  ).bind(...Object.values(patch), assignmentId),
+    `UPDATE role_assignments SET ${sets} WHERE id = ? AND status = 'active' AND scope_json IS ? AND expires_at IS ?`
+  ).bind(...Object.values(patch), assignmentId, cur.scope_json ?? null, cur.expires_at ?? null),
+  casGuard(db, 1),   // changed meanwhile: neither the change nor its audit row is stored
   ...(patch.status === "revoked" ? endPrincipalAccess(db, cur.principal_id) : [])]);
   return next;
 }
@@ -171,7 +177,7 @@ async function transition(env, { actor, actorPrincipal, request, assignmentId, r
  * step-up challenge or grant they hold becomes unusable, in the same batch
  * as the revocation and its audit row.
  */
-function endPrincipalAccess(db, principalId) {
+export function endPrincipalAccess(db, principalId) {
   return [
     db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(principalId),
     db.prepare("UPDATE step_up_grants SET status = 'cancelled' WHERE principal_id = ? AND status IN ('challenged','verified')").bind(principalId),
@@ -206,6 +212,7 @@ export async function revokeAllRoles(env, { actor, actorPrincipal, request, prin
     ...(su ? [su.consume(db, row.request_id, now)] : []),
     db.prepare("UPDATE role_assignments SET status = 'revoked', revoked_by = ?, revoked_at = ? WHERE principal_id = ? AND status = 'active'")
       .bind(String(actor.id), now, principalId),
+    casGuard(db, live.length),   // the audit row names exactly the roles that end here
     ...endPrincipalAccess(db, principalId),
   ]);
   return { principal_id: principalId, revoked: live.map((a) => a.id) };
@@ -222,7 +229,7 @@ export function changeRole(env, opts) {
   const patch = {};
   const now = opts.now ?? Date.now();
   if ("expiresAt" in opts) {
-    if (opts.expiresAt != null && !(Number(opts.expiresAt) > now)) throw new RoleError("invalid_expiry");
+    if (opts.expiresAt != null && !(Number.isSafeInteger(opts.expiresAt) && opts.expiresAt > now)) throw new RoleError("invalid_expiry");
     patch.expires_at = opts.expiresAt;
   }
   if ("scope" in opts) patch.scope_json = validScope(opts.scope);
@@ -266,7 +273,7 @@ export async function reapplyRevocationsAfterRestore(env, { now = Date.now(), re
   const revokes = (await db.prepare(
     "SELECT action, target_id, actor_id, created_at FROM admin_audit_log WHERE action IN ('role.revoke', 'role.revoke_all') AND outcome = 'succeeded' ORDER BY created_at"
   ).all()).results || [];
-  const lowered = [];
+  const lowered = [], needs_owner_decision = [];
   for (const r of revokes) {
     const rows = r.action === "role.revoke"
       ? (await db.prepare("SELECT * FROM role_assignments WHERE id = ? AND status = 'active'").bind(r.target_id).all()).results || []
@@ -277,13 +284,75 @@ export async function reapplyRevocationsAfterRestore(env, { now = Date.now(), re
         actor, action: "role.restore_guard", targetId: cur.id, before: snapshot(cur), after,
         reason: `restored row was active; ${r.action} at ${r.created_at} by ${r.actor_id} re-applied`, request, now,
       });
-      await commitAudited(env, row, [
-        db.prepare("UPDATE role_assignments SET status = 'revoked', revoked_by = ?, revoked_at = ? WHERE id = ? AND status = 'active'")
-          .bind(String(r.actor_id), r.created_at, cur.id),
-        ...endPrincipalAccess(db, cur.principal_id),
-      ]);
+      try {
+        await commitAudited(env, row, [
+          db.prepare("UPDATE role_assignments SET status = 'revoked', revoked_by = ?, revoked_at = ? WHERE id = ? AND status = 'active'")
+            .bind(String(r.actor_id), r.created_at, cur.id),
+          ...endPrincipalAccess(db, cur.principal_id),
+        ]);
+      } catch (e) {
+        // The restore lost every other owner. One such row must not stop the rest.
+        if (!(e instanceof AuditError && e.code === "last_owner")) throw e;
+        await db.batch(endPrincipalAccess(db, cur.principal_id));
+        needs_owner_decision.push({ assignment_id: cur.id, principal_id: cur.principal_id, by: r.action, refused: "last_owner", access_ended: true });
+        continue;
+      }
       lowered.push({ assignment_id: cur.id, principal_id: cur.principal_id, role_id: cur.role_id, by: r.action });
     }
   }
-  return { checked: revokes.length, lowered };
+  const changes = await reapplyRoleChanges(env, { actor, request, now });
+  return { checked: revokes.length, lowered, narrowed: changes.narrowed, needs_owner_decision: [...needs_owner_decision, ...changes.needs_owner_decision] };
+}
+
+/** Is every place `a` allows also allowed by `b`? Null allows everything. */
+function scopeWithin(a, b) {
+  if (b == null) return true;
+  if (a == null) return false;
+  return Object.entries(b).every(([k, v]) => k in a && [].concat(a[k]).every((x) => [].concat(v).includes(x)));
+}
+
+/**
+ * The newest audited expiry and scope of each live assignment. A restored row
+ * that reaches further is narrowed to them; one that is as narrow, or
+ * narrower, is left alone. Two scopes of which neither contains the other are
+ * for the owner to decide, and the person's sessions end meanwhile.
+ */
+async function reapplyRoleChanges(env, { actor, request, now }) {
+  const db = env.HEALTH_DB, narrowed = [], needs_owner_decision = [], last = new Map();
+  const rows = (await db.prepare(
+    "SELECT chain_seq, target_id, created_at, after_json FROM admin_audit_log WHERE action = 'role.change' AND outcome = 'succeeded' AND chain_seq IS NOT NULL ORDER BY chain_seq"
+  ).all()).results || [];
+  for (const r of rows) last.set(String(r.target_id), r);
+  for (const [id, r] of last) {
+    const cur = await db.prepare("SELECT * FROM role_assignments WHERE id = ? AND status = 'active'").bind(id).first();
+    let want = null; try { want = JSON.parse(r.after_json); } catch { want = null; }
+    if (!cur || !want) continue;
+    const have = snapshot(cur), next = {};
+    if (want.expires_at != null && (have.expires_at == null || have.expires_at > want.expires_at)) next.expires_at = want.expires_at;
+    if (!scopeWithin(have.scope, want.scope ?? null)) {
+      if (scopeWithin(want.scope, have.scope)) next.scope_json = JSON.stringify(want.scope);
+      else needs_owner_decision.push({ assignment_id: id, principal_id: cur.principal_id, by: "role.change", refused: "scope_differs", access_ended: true });
+    }
+    const ends = endPrincipalAccess(db, cur.principal_id);
+    if (!Object.keys(next).length) {
+      if (needs_owner_decision.at(-1)?.assignment_id === id) await db.batch(ends);
+      continue;
+    }
+    const row = buildAuditRow(env, {
+      actor, action: "role.restore_guard", targetId: id, before: have, after: { ...snapshot({ ...cur, ...next }), by_audit_seq: r.chain_seq },
+      reason: `restored row reached further; role.change at ${r.created_at} re-applied`, request, now,
+    });
+    const keys = Object.keys(next);
+    try {
+      await commitAudited(env, row, [
+        db.prepare(`UPDATE role_assignments SET ${keys.map((k) => k + " = ?").join(", ")} WHERE id = ? AND status = 'active'`).bind(...Object.values(next), id), ...ends,
+      ]);
+      narrowed.push({ assignment_id: id, principal_id: cur.principal_id, fields: keys, by_audit_seq: r.chain_seq });
+    } catch (e) {
+      if (!(e instanceof AuditError && e.code === "last_owner")) throw e;
+      await db.batch(ends);
+      needs_owner_decision.push({ assignment_id: id, principal_id: cur.principal_id, by: "role.change", refused: "last_owner", access_ended: true });
+    }
+  }
+  return { narrowed, needs_owner_decision };
 }

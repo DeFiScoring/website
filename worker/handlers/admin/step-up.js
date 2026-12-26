@@ -1,6 +1,6 @@
 /* DeFiScoring – Admin: step-up challenges (#242)
  *
- *   POST /api/admin/step-up/challenge  { action, resource, payload, summary }
+ *   POST /api/admin/step-up/challenge  { action, resource, payload }
  *        → { challenge_id, statement, payload_digest, method, expires_at }
  *   POST /api/admin/step-up/verify     { challenge_id, signature }
  *        → { grant_id, expires_at }   (single use, bound to this change)
@@ -53,7 +53,7 @@ export async function handleAdminStepUpChallenge(request, env) {
       principal: auth.user, action, resource,
       payload: payloadIn,
       // What the person signs names the change the digest covers, not what the page says it is.
-      summary: describeChange(action, resource, payloadIn) ?? (typeof body.summary === "string" ? body.summary : action),
+      summary: describeChange(action, resource, payloadIn),
     });
     return json({ success: true, challenge_id: c.challengeId, statement: c.statement, payload_digest: c.digest,
       method: c.method, expires_at: c.expiresAt }, 201);

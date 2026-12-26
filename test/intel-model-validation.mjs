@@ -39,9 +39,9 @@ const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const rawPub = publicKey.export({ format: "der", type: "spki" }).subarray(12).toString("base64");
 const TRUSTED = { "release-key-1": { public_key: rawPub, role: "release_signer" } };
 const other = generateKeyPairSync("ed25519");
-function signReport(report, { key = privateKey, key_id = "release-key-1", signer_role = "release_signer" } = {}) {
+function signReport(report, { key = privateKey, key_id = "release-key-1", signer_role = "release_signer", signed_at = NOW } = {}) {
   const sig = edSign(null, V.releaseSigningPayload(report), key).toString("base64");
-  return V.attachReleaseSignature(report, { algorithm: "ed25519", key_id, signer_role, signed_at: NOW, signature: sig });
+  return V.attachReleaseSignature(report, { algorithm: "ed25519", key_id, signer_role, signed_at, signature: sig });
 }
 
 /* ---------- pipeline used by the end-to-end fixtures ---------- */
@@ -56,7 +56,7 @@ function pipeline(c) {
   const signed = c.sign ? signReport(report) : report;
   const gate = V.qualificationGate(signed, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} });
   const model = { ...c.model, parameters_hash: methodology.parameters_hash };
-  const rec = V.promote(model, signed, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED });
+  const rec = V.promote(model, signed, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} });
   return { methodology, leakage, drift, report, signed, gate, model, rec };
 }
 const A = pipeline(fixture.candidates.A);
@@ -133,6 +133,12 @@ const baseInput = clone(fixture.candidates.A.methodology);
   check("diff: minor bump, parameters changed, datasets added/removed/changed, limitations added/removed", df.bump === "minor" && df.parameters_changed && eq(df.datasets.added, ["syn-train-2"]) && eq(df.datasets.removed, ["syn-retrieval"]) &&
     eq(df.datasets.changed, [{ name: "syn-holdout", fields: ["content_hash"] }]) && eq(df.limitations.added, ["New synthetic limitation."]) && eq(df.limitations.removed, [baseInput.limitations[1]]) && eq(df.problems, []), df);
   const patch = M.createMethodologyVersion({ ...baseInput, semver: "1.0.1", parent: m.id, parameters_hash: H("params-3") });
+  {
+    const D2 = ["syn-z", "syn-a", "syn-m"].map((name) => ({ ...baseInput.datasets[0], name, content_hash: H(name) }));
+    const with3 = (xs) => M.createMethodologyVersion({ ...baseInput, semver: "1.1.0", parent: m.id, datasets: [...baseInput.datasets, ...xs] });
+    check("diff: dataset names are listed in name order, not the input's", [D2, [...D2].reverse()].every((xs) => eq(M.diffMethodology(m, with3(xs)).datasets.added, ["syn-a", "syn-m", "syn-z"])));
+    check("snapshot: an unreadable input is not ok", M.trySnapshot(new Proxy({}, { ownKeys() { throw new Error("trap"); } })).ok === false);
+  }
   check("diff: parameters changed in a patch release is a problem", M.diffMethodology(m, patch).problems.includes("parameters_changed_in_patch"));
   const down = M.createMethodologyVersion({ ...baseInput, semver: "0.9.0", parent: m.id });
   check("diff: a child with a lower semver is semver_not_increased", M.diffMethodology(m, down).problems.includes("semver_not_increased"));
@@ -146,6 +152,7 @@ const baseInput = clone(fixture.candidates.A.methodology);
   check("immutability: same methodology_id@semver with different content is immutable_conflict", store.put(relabel).reason === "immutable_conflict");
   const forged = { ...relabel, id: m.id };
   check("immutability: same id with different content is content_hash_mismatch", store.put(forged).reason === "content_hash_mismatch" && store.get(m.id).limitations[0] === baseInput.limitations[0]);
+  check("semver: pre-release identifiers compare as numbers, then text, then length (SemVer 2.0 §11 order)", (() => { const v = ["1.0.0-1", "1.0.0-2", "1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-rc.9", "1.0.0-rc.10", "1.0.0"]; return v.every((a, i) => v.every((b, k) => M.compareSemver(a, b) === Math.sign(i - k))); })());
   check("store.put never throws on garbage", store.put(null).reason === "invalid" && store.put({ __proto__: null, x: () => 1 }).reason === "invalid");
   check("lineage: not_found for an unknown id", eq(M.lineage(store, H("zzz")).problems, ["not_found"]));
   const fakeStore = { get: (id) => ({ a: { id: "a", parent: "b", semver: "2.0.0", methodology_id: "f" }, b: { id: "b", parent: "a", semver: "1.0.0", methodology_id: "f" } })[id] };
@@ -297,6 +304,33 @@ const DAY = 86400;
   check("report hash fixture: A matches expected.json (reproducible across runs)", A.report.report_hash === expected.A.report_hash, A.report.report_hash);
   check("report hash fixture: B matches expected.json", B.report.report_hash === expected.B.report_hash, B.report.report_hash);
   check("report hash fixture: methodology ids match expected.json", A.methodology.id === expected.A.methodology_id && B.methodology.id === expected.B.methodology_id, [A.methodology.id, B.methodology.id]);
+  {
+    // One-element lists that print like the text they hold.
+    const go = (edit) => { const c = clone(fixture.candidates.A); edit(c); try { return pipeline(c); } catch (e) { return { refused: e.code ?? e.message }; } };
+    const reviewer = fixture.candidates.A.evidence.find((e) => e.review).review.reviewer_role;
+    const m = clone(fixture.candidates.A.methodology), one = (field, v) => M.methodologyProblems({ ...m, [field]: v });
+    check("lists: a role, hash, version or name inside a list is refused in the methodology", one("author_role", [reviewer]).includes("author_role_invalid") && one("document_hash", [m.document_hash]).includes("document_hash_invalid")
+      && one("semver", [m.semver]).includes("semver_invalid") && one("methodology_id", [m.methodology_id]).includes("methodology_id_invalid")
+      && M.datasetProblems({ ...m.datasets[0], content_hash: [m.datasets[0].content_hash] }).includes("dataset_content_hash_invalid"));
+    const e = fixture.candidates.A.evidence.find((x) => x.review), ad = fixture.candidates.A.admission;
+    check("lists: and in evidence and admission, where they would pass as another person", V.evidenceProblems({ ...e, executor_role: [reviewer] }).includes("executor_role_invalid") && V.evidenceProblems({ ...e, review: { ...e.review, reviewer_role: [reviewer] } }).includes("reviewer_role_invalid")
+      && V.evidenceProblems({ ...e, artifact_hash: [e.artifact_hash] }).includes("executed_without_artifact_hash") && V.admissionProblems({ ...ad, reviewer_role: [ad.reviewer_role] }).includes("reviewer_role_invalid"));
+    check("calibration: executed with a measurement that holds no number is refused", [{}, [], { note: "good" }, { brier: null }, { brier: "0.1" }, [0.1]].every((measured) => M.calibrationProblems({ ...m.calibration, measured }, m.datasets).includes("calibration_executed_without_measurement"))
+      && [{ brier: 0.1 }, { bins: { low: 0.2 } }].every((measured) => !M.calibrationProblems({ ...m.calibration, measured }, m.datasets).includes("calibration_executed_without_measurement")));
+    check("calibration: no methodology version can be made from an empty measurement", !!go((c) => { c.methodology.calibration.measured = {}; }).refused && !go((c) => { c.methodology.calibration.measured = { brier: 0.1 }; }).refused);
+    const H = (n) => `sha256:${n.toString(16).padStart(64, "0")}`, T0 = "2026-01-01T00:00:00Z";
+    const scan = (train, hold, over = {}) => L.detectLeakage({ datasets: [{ name: "tr", role: "train", content_hash: H(1), as_of: { start: "2025-01-01T00:00:00Z", end: "2025-12-31T23:59:59Z" }, records: train }, { name: "ho", role: "holdout", content_hash: H(2), as_of: { start: T0, end: "2026-06-01T00:00:00Z" }, records: hold }], embargo_seconds: 0, answer_keys: [], corpora: [], ...over });
+    const codes = (r) => r.findings.map((f) => f.code);
+    const held = [{ key: "b", content_hash: H(6), observed_at: T0 }];
+    check("leakage: a duplicate hidden by putting its hash in a list is refused", codes(scan([{ key: "a", content_hash: [H(6)] }], held)).join() === "input_invalid");
+    check("leakage: a training record from the instant the evaluation starts is look-ahead", codes(scan([{ key: "a", content_hash: H(5), observed_at: T0 }], held)).includes("record_look_ahead") && scan([{ key: "a", content_hash: H(5), observed_at: "2025-12-31T23:59:59Z" }], held).clean);
+    check("leakage: a record field the scan does not read is refused, not ignored", codes(scan([{ key: "a", content_hash: H(5), observed_at: "2025-02-01T00:00:00Z", published_at: "2026-05-01T00:00:00Z" }], held)).join() === "input_invalid");
+    const many = Array.from({ length: 40_000 }, (_, i) => ({ key: `k${i}`, content_hash: H(i + 10) }));
+    const big = scan(many, many);
+    check("leakage: 40,000 overlapping records are all reported and the result verifies", !big.clean && big.findings.length === 40_000 && L.verifyLeakage(big), big.findings.length);
+    const long = L.detectLeakage({ datasets: [{ name: "x".repeat(8192), role: "zzz" }], embargo_seconds: 0 });
+    check("leakage and drift: a name as long as the limit gives a refusal, never a throw", !long.clean && codes(long).join() === "input_invalid" && D.driftScan({ reference: { features: { ["f".repeat(8190)]: [1] } }, current: { features: {} } }).valid === false);
+  }
   check("report: evidence order in the input does not change the hash", V.buildValidationReport({ methodology: A.methodology, evidence: [...fixture.candidates.A.evidence].reverse(), leakage: A.leakage, drift: A.drift, admission: fixture.candidates.A.admission, claims: fixture.candidates.A.claims, now: NOW, synthetic: true }).report_hash === A.report.report_hash);
   check("report: `now` is the only time source and changes the hash", V.buildValidationReport({ methodology: A.methodology, evidence: fixture.candidates.A.evidence, leakage: A.leakage, drift: A.drift, admission: fixture.candidates.A.admission, claims: fixture.candidates.A.claims, now: "2026-12-20T00:00:00Z", synthetic: true }).report_hash !== A.report.report_hash);
   check("report: now is required (no clock read)", (() => { try { V.buildValidationReport({ methodology: A.methodology }); return false; } catch (e) { return e instanceof TypeError; } })());
@@ -321,11 +355,13 @@ const DAY = 86400;
 
 /* ================= gate refusals, one blocker at a time ================= */
 const C = fixture.candidates.A;
+/* The fixture's evidence names candidate A's methodology; a variant that changes the methodology re-measures it. */
+const forSubject = (evidence, m) => evidence.map((e) => (e && e.subject === A.methodology.id ? { ...e, subject: m.id } : e));
 function variant({ methodology = C.methodology, evidence = C.evidence, leakage, drift, admission = C.admission, claims = C.claims, sign = true, signOpts, gate = {} } = {}) {
   const m = M.createMethodologyVersion(methodology);
   const lk = leakage === undefined ? L.detectLeakage({ datasets: m.datasets.map((d) => ({ ...d, records: C.records[d.name] || [] })), embargo_seconds: C.embargo_seconds, answer_keys: C.answer_keys, corpora: C.corpora }) : leakage;
   const dr = drift === undefined ? D.driftScan(C.drift) : drift;
-  let r = V.buildValidationReport({ methodology: m, evidence, leakage: lk, drift: dr, admission, claims, now: NOW, synthetic: true });
+  let r = V.buildValidationReport({ methodology: m, evidence: forSubject(evidence, m), leakage: lk, drift: dr, admission, claims, now: NOW, synthetic: true });
   if (sign) r = signReport(r, signOpts);
   return V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {}, ...gate });
 }
@@ -362,12 +398,12 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
     const m = M.createMethodologyVersion(C.methodology);
     const broken = { ...m, limitations: [] };
     const r = signReport(V.buildValidationReport({ methodology: broken, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: NOW, synthetic: true }));
-    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "limitations_missing", "methodology_invalid:limitations_missing"]);
+    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "limitations_missing", "methodology_invalid:limitations_missing"]);
   })());
   check("gate: methodology mutated after hashing → methodology_invalid:content_hash_mismatch", (() => {
     const m = { ...M.createMethodologyVersion(C.methodology), author_role: "someone_else" };
     const r = signReport(V.buildValidationReport({ methodology: m, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: NOW, synthetic: true }));
-    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "methodology_invalid:content_hash_mismatch"]);
+    return only(V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["drift_scan_unbound:undeclared", "leakage_scan_unbound:undeclared", "methodology_invalid:content_hash_mismatch"]);
   })());
   check("gate: rights not cleared → rights_not_cleared", only(variant({ methodology: { ...C.methodology, datasets: C.methodology.datasets.map((d) => (d.name === "syn-retrieval" ? { ...d, rights: { status: "pending" } } : d)) } }), ["rights_not_cleared:syn-retrieval"]));
   check("gate: calibration only proposed → calibration_not_executed", only(variant({ methodology: { ...C.methodology, calibration: { status: "proposed", method: "isotonic", dataset_hash: C.methodology.calibration.dataset_hash } } }), ["calibration_not_executed"]));
@@ -386,17 +422,17 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
   check("gate: signature over a different report hash → signature_invalid", (() => {
     const r = { ...A.report, release_signature: A.signed.release_signature, generated_at: "2026-12-20T00:00:00Z" };
     const rebuilt = V.buildValidationReport({ methodology: A.methodology, evidence: C.evidence, leakage: A.leakage, drift: A.drift, admission: C.admission, claims: C.claims, now: "2026-12-20T00:00:00Z", synthetic: true });
-    return r && only(V.qualificationGate(V.attachReleaseSignature(rebuilt, A.signed.release_signature), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["signature_invalid"]);
+    return r && only(V.qualificationGate(V.attachReleaseSignature(rebuilt, { ...A.signed.release_signature, signed_at: "2026-12-20T00:00:00Z" }), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["signature_invalid"]);
   })());
-  check("gate: malformed signature → signature_invalid", only(V.qualificationGate(V.attachReleaseSignature(A.report, { algorithm: "rsa", key_id: "k", signature: "x" }), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["signature_invalid"]));
-  check("gate: tampered report → report_hash_mismatch (nothing else trusted)", only(V.qualificationGate({ ...A.signed, evidence: [] }, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED }), ["report_hash_mismatch"]));
+  check("gate: malformed signature → signature_invalid", only(V.qualificationGate(V.attachReleaseSignature(A.report, { algorithm: "rsa", key_id: "k", signature: "x" }), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["signature_invalid"]));
+  check("gate: tampered report → report_hash_mismatch (nothing else trusted)", only(V.qualificationGate({ ...A.signed, evidence: [] }, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} }), ["report_hash_mismatch"]));
   check("gate: not a report → report_invalid", only(V.qualificationGate(null, { policy: V.PROVISIONAL_GATE_POLICY }), ["report_invalid"]));
   check("gate: trusted_keys lookup ignores inherited properties", only(variant({ signOpts: { key_id: "toString" } }), ["signature_key_untrusted"]));
 }
 
 /* ================= promote ================= */
 {
-  const opts = { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED };
+  const opts = { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} };
   check("promote: refuses when the gate fails (blockers carried over)", (() => { const r = V.promote(A.model, A.report, opts); return r.recommendation === "refused" && r.blockers.includes("signature_missing") && !r.gate_passed; })());
   check("promote: a model whose parameters differ from the report → model_report_mismatch", V.promote({ ...A.model, parameters_hash: H("other") }, A.signed, opts).blockers.includes("model_report_mismatch"));
   check("promote: a synthetic report for a real (non-synthetic) model → synthetic_report_for_real_model", eq(V.promote({ ...A.model, synthetic: false }, A.signed, opts).blockers, ["synthetic_report_for_real_model"]));
@@ -412,7 +448,7 @@ const evWith = (kind, patch) => C.evidence.map((e) => (e.kind === kind ? { ...e,
 /* ================= review findings #1116 (regressions; each reproduces an attack) ================= */
 const mA = M.createMethodologyVersion(C.methodology);
 const scanA = (o = {}) => L.detectLeakage({ datasets: mA.datasets.map((d) => ({ ...d, records: (o.records ?? C.records)[d.name] || [] })), embargo_seconds: o.embargo ?? C.embargo_seconds, answer_keys: o.answer_keys ?? C.answer_keys, corpora: o.corpora ?? C.corpora, ...(o.min_answer_chars ? { min_answer_chars: o.min_answer_chars } : {}) });
-const reportWith = (o = {}) => signReport(V.buildValidationReport({ methodology: o.methodology ?? mA, evidence: o.evidence ?? C.evidence, leakage: o.leakage !== undefined ? o.leakage : scanA(), drift: o.drift !== undefined ? o.drift : D.driftScan(C.drift), admission: o.admission !== undefined ? o.admission : C.admission, claims: o.claims ?? C.claims, now: NOW, synthetic: true }), o.signOpts);
+const reportWith = (o = {}) => signReport(V.buildValidationReport({ methodology: o.methodology ?? mA, evidence: forSubject(o.evidence ?? C.evidence, o.methodology ?? mA), leakage: o.leakage !== undefined ? o.leakage : scanA(), drift: o.drift !== undefined ? o.drift : D.driftScan(C.drift), admission: o.admission !== undefined ? o.admission : C.admission, claims: o.claims ?? C.claims, now: NOW, synthetic: true }), o.signOpts);
 const gateOf = (r, extra = {}) => V.qualificationGate(r, { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {}, ...extra });
 const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.blockers.includes(c)); if (!ok) console.log("      got", JSON.stringify(g.blockers)); return ok; };
 {
@@ -471,7 +507,7 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   let n = 0;
   const getterPolicy = { ...V.PROVISIONAL_GATE_POLICY, get required_kinds() { return ++n <= 3 ? [...V.FINANCE_EVIDENCE_KINDS] : ["invariant_suite"]; } };
   check("F5 policy with getters → gate_policy_invalid (never read live)", has(gateOf(r1, { policy: getterPolicy }), "gate_policy_invalid") && n === 0);
-  check("F5 promote with a getter policy is refused", V.promote({ ...A.model }, A.signed, { policy: getterPolicy, trusted_keys: TRUSTED }).recommendation === "refused");
+  check("F5 promote with a getter policy is refused", V.promote({ ...A.model }, A.signed, { policy: getterPolicy, trusted_keys: TRUSTED, revocations: {} }).recommendation === "refused");
   check("F5 gate result and recommendation carry policy_hash; the pinned hash equals the provisional policy's hash", A.gate.policy_hash === V.policyHash(V.PROVISIONAL_GATE_POLICY) && A.gate.policy_hash === V.PINNED_POLICY_HASHES[V.PROVISIONAL_GATE_POLICY.policy_id] && A.rec.policy_hash === A.gate.policy_hash);
   check("F5 unknown policy field → gate_policy_invalid", has(gateOf(A.signed, { policy: { ...V.PROVISIONAL_GATE_POLICY, skip_leakage: true } }), "gate_policy_invalid"));
 
@@ -569,6 +605,104 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   check("F15 touching windows (source.end == eval.start) are window_overlap", eq(L.detectLeakage({ datasets: [ds("tr", "train", "2026-01-01T00:00:00Z", "2026-06-01T00:00:00Z"), HOLD2], embargo_seconds: 0 }).findings.map((f) => f.code), ["window_overlap"]));
   check("F15 drift value equal to the limit is within limits (breach is strictly greater)", (() => { const r = D.driftScan({ reference: { score: [1, 2, 3, 4] }, current: { score: [1, 1, 1, 4] }, bins: 2, thresholds: { psi: { max: 1, source: "s" }, ks: { max: 0.5, source: "s" } } }); return r.indicators[0].ks.value === 0.5 && r.indicators[0].ks.status === "within_limits"; })());
   check("F15 n equal to min_samples is enough (insufficient is strictly fewer)", D.driftScan({ reference: { score: [1, 2, 3] }, current: { score: [1, 2, 3] }, min_samples: 3, thresholds: { psi: { max: 1, source: "s" }, ks: { max: 1, source: "s" } } }).indicators[0].psi.status === "within_limits");
+}
+
+/* ================= second independent check (2026-12-22): each input below passed the gate, or threw, before its fix ================= */
+{
+  const later = "2099-01-01T00:00:00Z";
+  const ev = (patch, review) => C.evidence.map((e) => ({ ...e, ...patch, review: { ...e.review, ...review } }));
+  const problemsOf = (o) => V.buildValidationReport({ methodology: o.methodology ?? mA, evidence: o.evidence ?? C.evidence, leakage: scanA(), drift: D.driftScan(C.drift), admission: o.admission ?? C.admission, claims: C.claims, now: NOW, synthetic: true });
+  const evProblems = (evidence, methodology) => [...new Set(problemsOf({ evidence, methodology }).evidence.flatMap((e) => e.problems))];
+  const refusedWith = (o, code) => has(gateOf(reportWith(o)), code);
+
+  // V1: evidence is bound to the methodology it measured.
+  const v2 = M.createMethodologyVersion({ ...C.methodology, semver: "2.0.0", parameters_hash: H("other parameters") });
+  const reused = signReport(V.buildValidationReport({ methodology: v2, evidence: C.evidence, leakage: scanA(), drift: D.driftScan(C.drift), admission: C.admission, claims: C.claims, now: NOW, synthetic: true }));
+  check("V1 evidence measured on version 1.0.0 does not qualify version 2.0.0", has(gateOf(reused), "evidence_invalid:inv-syn-1", "evidence_missing:invariant_suite", "evidence_missing:stress_benchmark", "evidence_missing:reference_comparison"));
+  check("V1 the problem is subject_mismatch; executed evidence without a subject is executed_without_subject", eq(evProblems(C.evidence, v2), ["subject_mismatch"]) && V.evidenceProblems({ ...C.evidence[0], subject: undefined }).includes("executed_without_subject"));
+
+  // V2: times that contradict the report.
+  check("V2 evidence executed after the report was generated is refused", eq(evProblems(ev({ executed_at: later }, { at: later })), ["executed_in_future", "review_in_future"]) && refusedWith({ evidence: ev({ executed_at: later }, { at: later }) }, "evidence_invalid:inv-syn-1"));
+  check("V2 a review dated after the report is refused", eq(evProblems(ev({}, { at: later })), ["review_in_future"]));
+  check("V2 evidence executed before the methodology existed is refused", eq(evProblems(ev({ executed_at: "2020-01-01T00:00:00Z" })), ["executed_before_methodology", "executed_before_data"]));
+  check("V2 boundaries: executed at created_at and reviewed at generated_at are accepted", eq(evProblems(ev({ executed_at: C.methodology.created_at }, { at: NOW })), []));
+  {
+    const hold = (patch) => M.createMethodologyVersion({ ...C.methodology, datasets: C.methodology.datasets.map((d) => (d.name === "syn-holdout" ? { ...d, ...patch, provenance: { ...d.provenance, ...patch.provenance } } : d)) });
+    const at = (collected_at, end) => hold({ ...(end ? { as_of: { start: "2026-09-01T00:00:00Z", end } } : {}), provenance: { collected_at } });
+    const probs = (methodology) => problemsOf({ methodology }).methodology_problems;
+    check("V2 data collected before its own window ends is refused; at the end is accepted", probs(at("2020-01-01T00:00:00Z")).some((p) => /_collected_before_window_end$/.test(p)) && eq(probs(at("2026-10-31T00:00:00Z")), []));
+    check("V2 evidence executed before the evaluation data was collected is refused", eq(evProblems(C.evidence, at("2026-12-10T00:00:00Z", "2026-12-09T00:00:00Z")).filter((p) => p !== "subject_mismatch"), ["executed_before_data"]));
+    check("V2 a calibration that ran before its data window ended is refused", eq(probs(M.createMethodologyVersion({ ...C.methodology, calibration: { ...C.methodology.calibration, executed_at: "2020-01-01T00:00:00Z" } })), ["calibration_before_data"]));
+    check("V2 an admission older than the data it covers is refused", only(gateOf(reportWith({ admission: { ...C.admission, at: "2020-01-01T00:00:00Z" } })), ["admission_invalid"]));
+  }
+  check("V2 an admission dated after the report is admission_invalid", only(gateOf(reportWith({ admission: { ...C.admission, at: later } })), ["admission_invalid"]));
+  check("V2 a signature older than the report is signature_predates_report", only(variant({ signOpts: { signed_at: "2001-01-01T00:00:00Z" } }), ["signature_predates_report"]));
+  const mTimes = (patch) => problemsOf({ methodology: M.createMethodologyVersion({ ...C.methodology, ...patch }) }).methodology_problems;
+  check("V2 a methodology created, calibrated or fed with data after the report is refused", eq(mTimes({ created_at: later }), ["created_in_future"]) && eq(mTimes({ calibration: { ...C.methodology.calibration, executed_at: later } }), ["calibration_in_future"]) &&
+    eq(mTimes({ datasets: C.methodology.datasets.map((d) => (d.name === "syn-holdout" ? { ...d, as_of: { ...d.as_of, end: later }, provenance: { ...d.provenance, collected_at: later } } : d)) }), ["datasets[1]_as_of_in_future", "datasets[1]_collected_in_future"]));
+
+  // V3: a drift scan that cannot see drift, or whose stored status is not what its numbers give.
+  const shifted = { ...C.drift, current: { ...C.drift.current, score: C.drift.current.score.map((x) => x + 1000) }, thresholds: { psi: { max: 0.1, source: "synthetic limit" }, ks: { max: 1, source: "synthetic loose limit" } } };
+  check("V3 epsilon 0.99 hides a total shift from PSI (0.0001); the gate refuses the scan", D.psi([1, 2, 3, 4], [100, 200, 300, 400], { epsilon: 0.99 }).value < 0.001 && refusedWith({ drift: D.driftScan({ ...shifted, epsilon: 0.99 }) }, "drift_scan_unbound:epsilon") && refusedWith({ drift: D.driftScan(shifted) }, "drift_breached:score:psi"));
+  const rehash = (o, k, f) => { const c = clone(o); f(c); delete c[k]; return { ...c, [k]: M.digest(c) }; };
+  const drift = (f) => gateOf(reportWith({ drift: rehash(D.driftScan(C.drift), "drift_hash", f) }));
+  check("V3 a re-hashed scan whose status contradicts its value is drift_invalid", has(drift((d) => { d.indicators[0].psi.value = 9; }), `drift_invalid:status:${D.driftScan(C.drift).indicators[0].indicator}:psi`));
+  {
+    const name = D.driftScan(C.drift).indicators[0].indicator, moved = { ...C.drift, current: { ...C.drift.current, score: C.drift.reference.score.map((x) => x + 1000) } };
+    const hide = (f) => D.driftRecordProblems(rehash(D.driftScan(moved), "drift_hash", (d) => { const s = d.indicators.find((i) => i.indicator === "score"); s.psi.value = 0; s.ks.value = 0; s.psi.status = s.ks.status = "within_limits"; f?.(s); }));
+    check("V3 values set to 0 beside counts that show drift are refused", eq(hide(), ["value:score:psi", "value:score:ks"]), hide());
+    check("V3 a KS numerator set to 0 is refused when the bins show a gap", hide((s) => { s.ks.numerator = 0; }).includes("value:score:ks"));
+    check("V3 bins that do not add up to the sample size are refused", hide((s) => { s.psi.bins[0].cur_count += 1; }).includes("value:score:psi"));
+    check("V3 a scan as written, also with an empty side, has no problem", eq(D.driftRecordProblems(D.driftScan(moved)), []) && eq(D.driftRecordProblems(D.driftScan({ reference: { score: [1] }, current: { score: [] } })), []) && !!name);
+  }
+  check("V3 re-hashed scans without indicators, with a null indicator or a repeated one are refused, not thrown", [(d) => { delete d.indicators; }, (d) => { d.indicators.push(null); }, (d) => { d.indicators.push(d.indicators[0]); }].every((f) => only(drift(f), ["drift_invalid:malformed"])));
+
+  // V4: re-hashed leakage scans.
+  const leak = (f) => gateOf(reportWith({ leakage: rehash(scanA(), "leakage_hash", f) }));
+  check("V4 clean: false without a finding blocks", only(leak((l) => { l.clean = false; }), ["leakage_scan_unbound:clean_contradicts_findings"]));
+  check("V4 malformed findings or datasets are refused, not thrown", only(leak((l) => { l.findings = { a: 1 }; }), ["leakage_scan_unbound:malformed"]) && only(leak((l) => { l.inputs.datasets.push(null); }), ["leakage_scan_unbound:malformed"]));
+
+  const untimed = { ...C.records, "syn-train": C.records["syn-train"].map(({ observed_at, ...r }, i) => (i ? { ...r, observed_at } : r)) };
+  check("V4 a record without observed_at blocks: look-ahead cannot be tested on it", only(gateOf(reportWith({ leakage: scanA({ records: untimed }) })), ["leakage_scan_unbound:records_untimed:syn-train"]));
+  check("V4 a record time is part of records_hash", L.detectLeakage({ embargo_seconds: 0, datasets: [TRAIN] }).inputs.datasets[0].records_hash !== L.detectLeakage({ embargo_seconds: 0, datasets: [{ ...TRAIN, records: TRAIN.records.map(({ observed_at, ...r }) => r) }] }).inputs.datasets[0].records_hash);
+
+  // V5: an evaluation record outside its declared window.
+  const early = { ...C.records, "syn-holdout": [{ ...C.records["syn-holdout"][0], observed_at: "2026-02-01T00:00:00Z" }, ...C.records["syn-holdout"].slice(1)] };
+  check("V5 a holdout record observed during the training window is record_outside_window", only(gateOf(reportWith({ leakage: scanA({ records: early }) })), ["leakage_detected:record_outside_window"]));
+  const one = (at) => L.detectLeakage({ embargo_seconds: 0, datasets: [{ name: "h", role: "holdout", content_hash: H("h"), as_of: { start: "2026-09-01T00:00:00Z", end: "2026-10-01T00:00:00Z" }, records: [{ key: "k", content_hash: H("r"), observed_at: at }] }] }).clean;
+  check("V5 both window ends are inside; one second past either is not", one("2026-09-01T00:00:00Z") && one("2026-10-01T00:00:00Z") && !one("2026-08-31T23:59:59Z") && !one("2026-10-01T00:00:01Z"));
+
+  {
+    const outside = L.detectLeakage({ embargo_seconds: 0, datasets: [{ name: "h", role: "holdout", content_hash: H("h"), as_of: { start: "2026-09-01T00:00:00Z", end: "2026-10-01T00:00:00Z" }, records: ["z", "a", "m"].map((key) => ({ key, content_hash: H(key), observed_at: "2026-11-01T00:00:00Z" })) }] });
+    check("V5 records outside the window are listed in key order", eq(outside.findings.filter((f) => f.code === "record_outside_window").map((f) => f.detail), ["a", "m", "z"]), outside.findings);
+  }
+  {
+    const scan = D.driftScan({ reference: { score: [1, 2, 3, 4] }, current: { score: [1, 2, 3, 5] }, bins: 2 }), probs = (edit) => { const d = clone(scan); edit(d); return D.driftRecordProblems(d); };
+    check("drift record: a scan as written has no problem", eq(probs(() => {}), []));
+    const edits = { "no method": (d) => { d.method = null; }, "min_samples as text": (d) => { d.method.min_samples = "1"; }, "epsilon missing": (d) => { delete d.method.epsilon; }, "epsilon null": (d) => { d.method.epsilon = null; }, "indicator is null": (d) => { d.indicators[0] = null; }, "reference count missing": (d) => { delete d.indicators[0].n_reference; }, "current count as text": (d) => { d.indicators[0].n_current = "4"; }, "no psi": (d) => { d.indicators[0].psi = null; }, "value as text": (d) => { d.indicators[0].psi.value = "0.1"; }, "value missing": (d) => { delete d.indicators[0].ks.value; }, "limit as text": (d) => { d.indicators[0].psi.limit = "x"; }, "indicator listed twice": (d) => { d.indicators.push(clone(d.indicators[0])); } };
+    for (const [what, edit] of Object.entries(edits)) check(`drift record: ${what} is malformed`, probs(edit).includes("malformed"), probs(edit));
+  }
+
+  // V6: answers the matcher missed.
+  const hit = (answer, text) => !L.detectLeakage({ embargo_seconds: 0, answer_keys: [{ id: "a", text: answer }], corpora: [{ id: "c", role: "retrieval", text }] }).clean;
+  check("V6 a short answer with a sentence end inside it is found verbatim", hit("No. It failed.", "Q7 key: No. It failed. Next question."));
+  const long = C.answer_keys[0].text;
+  for (const [name, ch] of [["variation selector U+FE0F", "\uFE0F"], ["grapheme joiner U+034F", "\u034F"], ["combining underline U+0332", "\u0332"], ["Hangul filler U+3164", "\u3164"], ["combining acute U+0301", "\u0301"]])
+    check(`V6 an answer with a ${name} after every letter is found`, hit(long, [...long].join(ch)));
+  check("V6 unrelated text still does not match", !hit("No. It failed.", "It did not fail.") && !hit(long, "Interest accrues per block."));
+  check("V6 lint: the same characters and accents do not hide a refused word", ["qual\uFE0Fified", "qua\u0332lified", "quálified", "vali\u034Fdated"].every((w) => V.lintClaims([`This model is ${w} for use.`]).length > 0) && V.lintClaims(["Données synthétiques: 40 sur 40."]).length === 0);
+
+  // V7: options and models.
+  check("V7 a missing revocation feed fails closed", only(gateOf(reportWith(), { revocations: undefined }), ["revocations_invalid"]) && only(gateOf(reportWith(), { revocations: null }), ["revocations_invalid"]));
+  const trap = new Proxy({}, { ownKeys() { throw new Error("trap"); }, getOwnPropertyDescriptor() { throw new Error("trap"); } });
+  const opts = { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} };
+  const quiet = (f) => { try { return f(); } catch (e) { return { blockers: [`THREW ${e.message}`] }; } };
+  check("V7 throwing getters and Proxies in the options or the report are refused, never thrown",
+    eq(quiet(() => V.qualificationGate(A.signed, { get policy() { throw new Error("x"); } })).blockers, ["gate_policy_invalid"]) && eq(quiet(() => gateOf(A.signed, { policy: trap })).blockers, ["gate_policy_invalid"]) &&
+    eq(quiet(() => gateOf(A.signed, { trusted_keys: trap })).blockers, ["signature_key_untrusted"]) && eq(quiet(() => gateOf(A.signed, { revocations: trap })).blockers, ["revocations_invalid"]) &&
+    eq(quiet(() => V.qualificationGate(trap, opts)).blockers, ["report_invalid"]) && eq(quiet(() => V.qualificationGate(A.signed, null)).blockers, ["gate_policy_unset"]));
+  check("V7 promote refuses a model without a version id", ["", undefined, 7, "no version"].every((version_id) => eq(V.promote({ ...A.model, version_id }, A.signed, opts).blockers, ["model_invalid"])));
+  check("V7 the version id pattern mirrors worker/lib/model-validation.js", fs.readFileSync(path.join(root, "worker/lib/model-validation.js"), "utf8").includes(V.VERSION_ID.source));
 }
 
 /* ================= contract, isolation, docs ================= */

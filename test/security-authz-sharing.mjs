@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { D1, KV } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { collectAccountExport, SECTIONS } from "../worker/lib/account-export.js";
@@ -34,7 +35,7 @@ import { authenticateApiKey, createApiKey } from "../worker/lib/api-keys.js";
 import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { compilePlan, planStillValid } from "../worker/lib/agent-plan.js";
 import * as PA from "../worker/lib/reliability/publication-authority.js";
-import * as RF from "../worker/lib/reliability/restore-fencing.js";
+import * as RF from "../worker/lib/recovery-fence.js";
 import { suiteResult } from "./lib/suite-result.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -329,10 +330,10 @@ section("main · [27] [28] [29] publication authority, restore fencing, key repl
   check(27, "publication-authority: a private package is never put in a shared cache", PA.cacheable(pkg, true).ok === false && PA.cacheable(pkg, false).ok === true, null);
   gap(27, "main has no recipient link or recipient cache to revoke; publication-authority.js is a verdict function only (wiring in open PR #924 for #754; recipient links are #781 on claude/inspiring-carson-zplqv9)");
 
-  const fence = RF.makeFence(5);
-  check(28, "restore-fencing: a pre-restore writer (older generation) is refused", RF.admitWrite(fence, { generation: 4 }).admitted === false, null);
-  check(28, "restore-fencing: publication stays closed without new generation, reconciliation and approval", RF.reopen({ authority_lost: true, new_generation: 6 }).publication === RF.PUBLICATION.CLOSED, null);
-  gap(28, "main has no revocation record for links/consent and nothing re-applies revocations after a D1 restore; restore-fencing.js fences writers and evidence only (#751, recorded blocked by S14)");
+  const fence = RF.createControlRecord({ generation: 5, leases: { w: { generation: 5, at: "t" } } });
+  check(28, "recovery-fence: a pre-restore writer (older generation) is refused", (await fence.begin({ lease: { writer: "w", generation: 4 }, ref: "r", kind: "write" })).error === "stale_generation", null);
+  check(28, "recovery-fence: publication stays closed without new generation, reconciliation and approval", (await RF.reopen(fence, { generation: 5 })).ok === false && !(await RF.publicationOpen(null)), null);
+  gap(28, "main has no revocation record for links/consent and nothing re-applies revocations after a D1 restore; recovery-fence.js fences writers and evidence only (#751, recorded blocked by S14)");
 
   const h = harness();
   h.run("INSERT INTO users (id, created_at, last_login_at) VALUES ('usr-secauthz-k', ?, ?)", NOW_MS, NOW_MS);
@@ -378,7 +379,9 @@ if (pro.missing) {
   const EXP = "2026-12-20T00:00:00Z";
   const db = fresh();
   // Tenant 1 (org-sec-1) and tenant 2 (org-sec-2), each with a client book.
+  paidPlan(db, "own-t1");
   await Bk.createBook(db, { book_id: "bk_sec_t1", org_id: "org-sec-1", owner_user_id: "own-t1", kind: "client", client_alias: "Alias T1", purpose: "client_review", now: NOW });
+  paidPlan(db, "own-t2");
   await Bk.createBook(db, { book_id: "bk_sec_t2", org_id: "org-sec-2", owner_user_id: "own-t2", kind: "client", client_alias: "Alias T2 secret", purpose: "client_review", now: NOW });
   await Bk.grantMandate(db, { mandate_id: "md_rev_t1", book_id: "bk_sec_t1", user_id: "rev-t1", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
   await Bk.grantMandate(db, { mandate_id: "md_rev_t2", book_id: "bk_sec_t2", user_id: "rev-t2", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
@@ -434,6 +437,7 @@ if (pro.missing) {
   const r2 = { async put(k, bytes, meta) { bucket.set(k, { bytes, sha256: meta.sha256 }); }, async head(k) { const o = bucket.get(k); return o ? { sha256: o.sha256 } : null; }, async get(k) { const o = bucket.get(k); return o ? { bytes: o.bytes } : null; } };
   pro.r2 = r2;
   const signer = I.ed25519Signer("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "sec-test-key"); // RFC 8032 test vector 1
+  await Bk.recordConsent(db, { receipt_id: "rc_sec_t1_archive", user_id: "own-t1", book_id: "bk_sec_t1", scope: "archive", now: NOW });
   const j1 = await I.createIssueJob(db, { org_id: "own-t1", idempotency_key: "idem-sec-t1-0001", book_id: "bk_sec_t1", review_id: rv1, revision_digest: "sha256:rev-t1", formats: ["json", "csv"], archive: true, now: NOW });
   const p1 = await I.processIssueJob(db, j1.job.id, { now: NOW, recheck: async () => ({ ok: true }), render: async (job, f) => new TextEncoder().encode(`{"fixture":"${f}-t1"}`), r2, signer });
   const [artJ, artC] = ["json", "csv"].map((f) => p1.artifacts.find((a) => a.format === f));
@@ -441,7 +445,6 @@ if (pro.missing) {
   const rnd = () => `tok_sec_${(++seq).toString(36)}_${"q".repeat(24)}`;
 
   // [25] consent scoped to recipient and purpose
-  await Bk.recordConsent(db, { receipt_id: "rc_sec_t1_archive", user_id: "own-t1", book_id: "bk_sec_t1", scope: "archive", now: NOW });
   check(25, "consent: archive consent for book T1 does not authorize another book, another purpose or another user",
     await Bk.activeConsent(db, { user_id: "own-t1", scope: "archive", book_id: "bk_sec_t1" }) &&
     !(await Bk.activeConsent(db, { user_id: "own-t1", scope: "archive", book_id: "bk_sec_other" })) &&
@@ -547,7 +550,7 @@ if (dist.missing) {
   const gs = G.emptyGrantStore();
   const tenants = new Map([["ten_fixture_a", { id: "ten_fixture_a", strict: false }], ["ten_fixture_b", { id: "ten_fixture_b", strict: false }]]);
   const srv = SV.createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: [], store, grants: gs, tenants,
-    quota: fx.quotaCounter({ limit: 10_000 }), now: () => clock });
+    quota: fx.quotaCounter({ limit: 10_000 }), now: () => clock, mayRead: () => true });
   const host = { id: "host_generic", name: "Generic client", external: true };
   const rpc = async (token, method, params) => {
     const res = await srv.fetch(new Request("https://mcp.invalid/mcp", { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },

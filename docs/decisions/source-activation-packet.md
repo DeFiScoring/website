@@ -1,7 +1,7 @@
 # Source activation: owner decision packet
 
-**Status:** open. No source is enabled, nothing is purchased and no decision is recorded by this file.
-**Record:** `docs/decisions/source-activation-packet.json` (`source-activation-packet/1`, revision 2026-12-16.1). This page is its human view.
+**Status:** open. No source is enabled and nothing is purchased. D05 and D11 are undecided.
+**Record:** `docs/decisions/source-activation-packet.json` (`source-activation-packet/1`, revision 2026-12-23.1). This page is its human view.
 **Gate:** `worker/lib/source-activation.js`. **Suite:** `test/source-activation.mjs`.
 **Issues:** #195, #712, #785–#796.
 
@@ -14,23 +14,23 @@ It also uses the licence register on main. Where those files exist, the suite cr
 
 ## 1. Source-policy decisions the owner must make (task 1, #785)
 
-Only D01 is recorded: the #195 deferral of 2026-12-15. Every other `decided_on` is empty.
+The owner answered ten decisions on 2026-12-23. **A date means answered, not permitted.** The record's `effect` field says which, and the gate blocks on an answer that withholds. D02, D03, D04, D06, D07 and D09 permit; D01, D08, D10, D12 and D13 withhold.
 
-| Id | Record on | Decision | Needed for |
-|---|---|---|---|
-| D01 | #195 | Keep the licence deferral, or select a licensed primary and an independent corroborating source. **Recorded: defer.** | public market data |
-| D02 | #785 | Adopt the strict Cloudflare-native policy for pilot ingestion as an opt-in mode. The #258 default stays unchanged. | live activation |
-| D03 | #785 | Sign the 25 network decisions (reviewer, reviewed_on). | live activation |
-| D04 | #785 | Record the node-family figures (RAM, disk, peer transport, resync, operator) from dated vendor links. | — |
-| D05 | #786 | Set the 15 Gateway gates to pass or blocked, each with a reviewer, a review date and an expiry. | live activation |
-| D06 | #787 | Approve a Sepolia test-access endpoint, separate from commercial release. | C3 test column |
-| D07 | #787 | Approve the finality rule (the finalized tag, or a depth). | live activation, finalized claims |
-| D08 | #787 | Decide whether receipts and `eth_getProof` enter the strict allowlist. | proof-backed claims |
-| D09 | #712 (#80) | Approve the isolated environment, so measurements can be taken. | measurements |
-| D10 | #793 | Set spending ceilings, record a dated USD/CHF rate and price the undated meters. | live activation |
-| D11 | #712 (#109) | Turn on `INGEST_ENABLED` and the cron after the S03 sign-off and D02–D10. | live activation |
-| D12 | #794 | Clear a source and a budget for a real 180-day cohort run. | empirical claims |
-| D13 | #712 | Admit named deployments (Aave market, Morpho market, hub, spoke or pool), each with a rollback record. | production use |
+| Id | Record on | Decision | Answer | Still missing |
+|---|---|---|---|---|
+| D01 | #195 | Keep the licence deferral, or select a licensed primary and an independent corroborating source. | **Defer** (2026-12-15) | — |
+| D02 | #785 | Adopt the strict Cloudflare-native policy for pilot ingestion as an opt-in mode. | **Adopted for the pilot.** The #258 default is unchanged | — |
+| D03 | #785 | Sign the 25 network decisions. | **Signed as recorded.** Ethereum candidate-only, 24 blocked | — |
+| D04 | #785 | Record the node-family figures from dated vendor links. | **Not applicable:** node hosting is unsupported on Cloudflare | — |
+| D05 | #786 | Set the 15 Gateway gates to pass or blocked, each with a reviewer, a review date and an expiry. | open | the private worksheet |
+| D06 | #787 | Approve a Sepolia test-access endpoint. | **Approved for Sepolia only** | the `test_access` gate; the owner creates the endpoint and its secret |
+| D07 | #787 | Approve the finality rule. | **Finalized tag, Ethereum only.** A source without the tag publishes nothing | the lag measurement; the registry row. Other chains are deferred until each has an approved data source |
+| D08 | #787 | Decide whether receipts and `eth_getProof` enter the strict allowlist. | **Receipts only.** No proof-backed claims | live matrix cells; a typed receipt read |
+| D09 | #712 (#80) | Approve the isolated environment. | **Approved in principle.** Nothing provisioned | the owner provisions it, within D10 |
+| D10 | #793 | Set spending ceilings, record a dated USD/CHF rate and price the undated meters. | **Ceiling zero:** no paid usage. USD only; CHF unavailable | an RPC price and the unstated meters |
+| D11 | #712 (#109) | Turn on `INGEST_ENABLED` and the cron. | open (off) | D05, D10 and the S03 sign-off |
+| D12 | #794 | Clear a source and a budget for a real 180-day cohort run. | **Synthetic only** | — |
+| D13 | #712 | Admit named deployments, each with a rollback record. | **None admitted** | — |
 
 ## 2. Evidence for each of the 25 admission decisions (task 2)
 
@@ -60,7 +60,9 @@ The evidence each network needs to move is below. The packet's `networks` table 
 |---|---|---|
 | reachability | measured or `unverified` | reporting only |
 | permission | licence register (#195) per channel, and the Gateway rights gate per use (#786) | whether a use or channel may rely on the data |
-| activation | admission decision, every gate passed and unexpired, and the open owner decisions | whether live ingestion may start |
+| activation | admission decision, every gate the use needs (passed, reviewed and unexpired), and the six owner decisions D02, D03, D05, D07, D10 and D11 | whether live ingestion may start |
+
+Nothing passes by being absent. A missing packet, decision or gate blocks, and so does a decision dated in the future or not by a real day, a gate without a reviewer, review date or expiry, and two records of one gate.
 
 The suite shows the following:
 - With every condition met, permission and activation come out the same whether the source is `reachable`, `unreachable` or `unverified`.
@@ -114,12 +116,12 @@ The table states what each use needs. It states no vendor term. The owner fills 
 | A1 | Chain id and genesis match before any read is used | fixture-tested (#884) |
 | A2 | State reads name the block by hash | fixture-tested |
 | A3 | The hash is re-read after the state read; a mismatch refuses the result | fixture-tested |
-| A4 | Latest and finalized are read separately; "finalized" comes only from D07 | rule not approved |
+| A4 | Latest and finalized are read separately; "finalized" comes only from D07 | rule approved for Ethereum (D07); lag not measured |
 | A5 | Log ranges stay within the demonstrated maximum (fixture: 800) | fixture-tested; live unverified |
 | A6 | A lookback past 128 blocks needs archive routing; without it, block 129 is `incomplete_history` | fixture-tested; live unverified |
 | A7 | One source per network; bounded retry and no re-routing | fixture-tested |
 | A8 | Empty logs count as an answer only inside demonstrated history | fixture-tested |
-| A9 | Receipt joins and proofs need methods the C3 allowlist refuses, yet the Ethereum record lists `eth_getProof` | **inconsistent:** D08 resolves it |
+| A9 | Receipt joins need `eth_getTransactionReceipt`, now allowed. Proofs need `eth_getProof`, which is refused and no longer in the Ethereum record | resolved by D08 |
 | A10 | A replay reads only its stored manifest | fixture-tested (`lending-pilot`) |
 
 ## 7. Evidence for "finalized" and "proof-backed" (task 7)
@@ -127,7 +129,7 @@ The table states what each use needs. It states no vendor term. The owner fills 
 | Level | May claim | Evidence required | Today |
 |---|---|---|---|
 | observed | value at block B with hash H | A1, A2/A3 and the read time | claimable on fixtures |
-| finalized | B is final under the approved rule | observed evidence, B ≤ the finalized head read in the same session, the canonical hash at B re-read after finality, and D07 | **not claimable:** D07 open |
+| finalized | B is final under the approved rule | observed evidence, B ≤ the finalized head read in the same session, the canonical hash at B re-read after finality, and D07 | **not claimable:** no live finalized read or lag measurement |
 | same_source_consistency | a proof agrees with a header from the same gateway | `eth_getProof` allowed (D08), the proof verified against the stateRoot of pinned H, and a known depth | **not claimable:** method refused |
 | independent_consensus | the value is proven against a finalized header from an independent trust domain | the above, plus an anchor from a light client or a second admitted source | **not claimable** under a single-source policy |
 

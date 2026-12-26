@@ -10,7 +10,8 @@ Tests: `test/admin-nodes-view.mjs`.
 ## Inputs
 - Session 13's #427 operator payloads (`test/sim/ops-payloads.mjs`), built from the real modules: fleet, node detail and score-to-source, in four incidents (steady, no_spare, outage, stale).
 - The #357 audit route, `GET /api/admin/audit?target={id}&verify=1`, on node detail only. It is rendered by `renderAuditReceipts`.
-- The #359 read routes, `GET /api/admin/nodes` and `GET /api/admin/nodes/{id}`. These are mapped by `fromEnrollmentList` and `fromEnrollmentDetail`. Health, connection and routing eligibility are not in those routes, so they render as "Unknown".
+- The #359 read routes, `GET /api/admin/nodes` and `GET /api/admin/nodes/{id}`. These are mapped by `fromEnrollmentList` and `fromEnrollmentDetail`. Connection and routing eligibility are not in those routes, so they render as "Unknown" unless stored health says otherwise.
+- The `health` part of the same two answers ([`endpoint-health.md`](endpoint-health.md)), merged by `withStoredHealth`.
 
 ## Rules (asserted)
 - **Read-only for every role.** No button, form, input, select, inline handler or `javascript:`. The page script issues GETs only: one node route, plus the audit route on node detail.
@@ -34,6 +35,15 @@ Tests: `test/admin-nodes-view.mjs`.
 - **Redaction.** Fields named like secrets or URLs are dropped before rendering; `*_ref` fields are kept.
 - **Empty states.** An empty owner-node list is worded as a healthy state.
 - **History.** History rows (#359 `endpoint_transitions`) show the actor (including `system:guard`), state change, reason, evidence ref and an ISO time.
+
+## Stored health (#209)
+- The fleet page has a second table, "Health measurements", with one row per endpoint. Node detail shows the same facts as a list. Both show the last verified block (number, hash, time), head and finalized lag, reorg depth, p95 per class, errors, source divergence and fallback state.
+- The table is a labelled scroll region that the keyboard can reach, with a caption and row and column headers, at 390px as at desktop width.
+- An unknown state never reads as healthy, connected or 0 blocks behind. The last verified block stays, with its time.
+- When stored health could not be read, or none is stored, the page says so. That is what production shows today, because nothing writes stored health yet.
+- "Finalized checkpoint" in the serving facts is now "Last verified block": the value is the latest verified head, not a finalized one.
+
+Tests: `test/endpoint-health-admin.mjs`, `test/endpoint-health-browser.cjs`.
 
 ## Mutations (each makes the suite fail)
 
@@ -73,7 +83,7 @@ Mutations for these checks, each applied and reverted by hand:
 | `forbidden` explained instead of gated | 1 |
 
 ## Not in this slice
-- Linking the page from the console tab bar (`admin/index.html`) and serving health data on a read route. Both are requested through #200 and the console owners.
+- Linking the page from the console tab bar (`admin/index.html`), requested through #200 and the console owners.
 - A signed receipt. #357 chains rows by hash, and signing needs a key decision that is not in this lane.
 - Model promotion, the incident/rollback timeline (not designed yet) and any mutation.
 

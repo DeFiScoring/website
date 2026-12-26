@@ -44,7 +44,7 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 /** Files the retrieval process may read: its own code only. No data file. */
 export function retrievalReadSet() {
-  return [path.join(HERE, "retrieve.mjs"), RUNNER, path.join(ROOT, "tools/intel/memory/negative-knowledge.mjs")];
+  return [path.join(HERE, "retrieve.mjs"), RUNNER, path.join(ROOT, "tools/intel/memory/negative-knowledge.mjs"), path.join(ROOT, "tools/intel/lib/identity.mjs")];
 }
 function spawnRetrieval(args, input, readSet = retrievalReadSet(), timeoutMs = 60000) {
   const r = spawnSync(process.execPath, ["--no-warnings", "--permission", ...readSet.map((p) => "--allow-fs-read=" + p), RUNNER, ...args],
@@ -248,7 +248,8 @@ export function tune() {
     const rep = evaluate({ split: "tune", params: { params }, checks: false });
     grid.push({ params, mrr10: rep.summary.system.mrr10, hit5: rep.summary.system.hit5 });
   }
-  grid.sort((a, b) => b.mrr10 - a.mrr10 || b.hit5 - a.hit5 || JSON.stringify(a.params).localeCompare(JSON.stringify(b.params)));
+  const key = (g) => JSON.stringify(g.params); // ties by code unit, not by locale
+  grid.sort((a, b) => b.mrr10 - a.mrr10 || b.hit5 - a.hit5 || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   return { schema: "intel.replay-params/1", params: grid[0].params, objective: "system MRR@10 on the tune split",
     tuning_cases_digest: tuneDigest(all), grid };
 }

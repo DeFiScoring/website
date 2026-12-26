@@ -22,6 +22,7 @@ import { isHeldoutRecord } from "../lib/heldout-policy.js";
 
 export const SCHEMA = "intel.retrieval.v1";
 export const RRF_K = 60;
+const NAMED_PER_FILE = 5;
 export const MODES = Object.freeze(["lexical", "semantic", "graph"]);
 
 // ---------- tokens ----------
@@ -86,15 +87,18 @@ export function revocationList({ paths = [], blobs = [], digests = [] } = {}) {
  * createRetriever({ index, embedder, rights, revoked, heldout, at })
  *   rights   (ref, use, at) -> { permitted, reason }; default deny
  *   revoked  (chunk) -> boolean; checked at build and on every hit
+ *   at       a fixed time for rights checks. Without it each check uses the
+ *            time it runs at, so rights that expire later stop being served.
  *   heldout  Set of restricted record identifiers and digests
- * Returns { commit, excluded, search(query, { commit, k, modes }) }.
+ * Returns { commit, excluded, search(query, { commit, k, modes, at }) }.
  */
-export function createRetriever({ index, embedder = hashedNgramEmbedder(), rights = DENY_ALL, revoked = () => false, heldout, at = new Date().toISOString() }) {
+export function createRetriever({ index, embedder = hashedNgramEmbedder(), rights = DENY_ALL, revoked = () => false, heldout, at = null }) {
+  const builtAt = at ?? new Date().toISOString();
   const excluded = { rights: 0, revoked: 0, heldout: 0 };
   const admitted = [];
   for (const c of allChunks(index)) {
     if (isHeldoutRecord(c, heldout)) { excluded.heldout++; continue; }
-    const r = rights("code:" + c.path, "rag", at);
+    const r = rights("code:" + c.path, "rag", builtAt);
     if (!r || r.permitted !== true) { excluded.rights++; continue; }
     if (revoked(c)) { excluded.revoked++; continue; }
     admitted.push(c);
@@ -110,6 +114,8 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
   const nbr = new Map();
   for (const [a, b] of index.edges) { if (!fileOf.has(a) || !fileOf.has(b)) continue; for (const [x, y] of [[a, b], [b, a]]) { if (!nbr.has(x)) nbr.set(x, new Set()); nbr.get(x).add(y); } }
 
+  const headings = new Set(Object.entries(index.files).flatMap(([p, f]) => f.symbols.filter((s) => s.kind === "heading").map((s) => `${p}\0${s.line}`)));
+
   const bm25 = (q) => {
     const qt = [...new Set(tokens(q))];
     return docs.map((d, i) => {
@@ -122,7 +128,15 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
   const graph = (q, lex, sem) => {
     const named = new Set((String(q).match(/[A-Za-z_$][\w$]*/g) || []));
     const out = new Map();
-    admitted.forEach((c, i) => { if (c.symbol && named.has(c.symbol)) out.set(i, 2); });
+    // A definition, not a heading: any document can carry a heading with a
+    // symbol's name. A few per file, so one file cannot fill the list.
+    const perFile = new Map();
+    admitted.forEach((c, i) => {
+      if (!c.symbol || !named.has(c.symbol) || headings.has(`${c.path}\0${c.start_line}`)) return;
+      const n = (perFile.get(c.path) ?? 0) + 1;
+      perFile.set(c.path, n);
+      if (n <= NAMED_PER_FILE) out.set(i, 2);
+    });
     const seedFiles = [...new Set([...lex.slice(0, 3), ...sem.slice(0, 3)].map(([i]) => admitted[i].path))];
     const lexScore = new Map(lex);
     for (const f of seedFiles) for (const n of nbr.get(f) || []) for (const i of fileOf.get(n)) if (!out.has(i)) out.set(i, 1 + Math.min(0.99, (lexScore.get(i) || 0) / 100));
@@ -131,7 +145,7 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
 
   return {
     commit: index.commit, excluded, size: admitted.length, embedder: { name: embedder.name, version: embedder.version, learned: !!embedder.learned },
-    search(query, { commit, k = 5, modes = MODES } = {}) {
+    search(query, { commit, k = 5, modes = MODES, at: when = at ?? new Date().toISOString() } = {}) {
       if (commit !== index.commit) throw new Error("revision_mismatch");
       if (typeof query !== "string" || !query.trim() || query.length > 2000) throw new Error("bad_query");
       if (!modes.length || modes.some((m) => !MODES.includes(m))) throw new Error("bad_modes");
@@ -142,9 +156,9 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
       const hits = [];
       for (const [i, e] of [...fused.entries()].sort((a, b) => b[1].score - a[1].score || a[0] - b[0])) {
         const c = admitted[i];
-        // Defence in depth: a revocation recorded after the retriever was built still applies.
+        // A revocation recorded, or a right that ended, after the retriever was built still applies.
         if (isHeldoutRecord(c, heldout) || revoked(c)) continue;
-        const r = rights("code:" + c.path, "rag", at);
+        const r = rights("code:" + c.path, "rag", when);
         if (!r || r.permitted !== true) continue;
         hits.push({ chunk_id: c.id, path: c.path, start_line: c.start_line, end_line: c.end_line, commit: c.commit, blob: c.blob, digest: c.digest, symbol: c.symbol, score: Number(e.score.toFixed(6)), ranks: e.ranks, text: c.text });
         if (hits.length >= k) break;
@@ -165,8 +179,9 @@ export function verifyCitation(hit, snapshot) {
   if (text === undefined) return { ok: false, reason: "missing_file" };
   if (snapshot.blob(hit.path) !== hit.blob) return { ok: false, reason: "blob_mismatch" };
   const lines = text.split("\n");
-  if (hit.start_line < 1 || hit.end_line > lines.length || hit.end_line < hit.start_line) return { ok: false, reason: "line_range" };
+  if (!Number.isInteger(hit.start_line) || !Number.isInteger(hit.end_line) || hit.start_line < 1 || hit.end_line > lines.length || hit.end_line < hit.start_line) return { ok: false, reason: "line_range" };
   if (sha256(lines.slice(hit.start_line - 1, hit.end_line).join("\n")) !== hit.digest) return { ok: false, reason: "digest_mismatch" };
+  if (hit.text !== undefined && sha256(hit.text) !== hit.digest) return { ok: false, reason: "text_mismatch" };
   return { ok: true };
 }
 

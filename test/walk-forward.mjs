@@ -126,6 +126,11 @@ check("a later restatement does not change what a decision before it saw",
   check("two values recorded for one point at the same moment are refused, whichever is listed first; a redelivery is not",
     [two, [...two].reverse()].every((l) => codeOf(() => createView(l, day(9)).series("ast_x", "price_usd")) === "ambiguous_restatement")
       && createView([one, { ...one }], day(9)).series("ast_x", "price_usd").length === 1);
+  // Times are parsed once per text: neither a second read nor a changed entry may get past the guard.
+  const moving = { ...one }, view = createView([moving, { ...one, ingested_at: "unknown" }], day(9));
+  view.entry(0); moving.ingested_at = day(10);
+  check("a time that changes after a first read is checked again, and an unreadable one is refused every time",
+    codeOf(() => view.entry(0)) === "look_ahead" && [1, 1, 1].every((n) => codeOf(() => view.entry(n)) === "look_ahead"));
 }
 
 // ── survivorship ────────────────────────────────────────────────────────────

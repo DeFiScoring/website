@@ -144,6 +144,8 @@ export function exclusionFacts(evaluation) {
 
 export function matchProblems(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return ['match_not_object'];
+  // Only one of the three is evaluated; stating two would drop the other in silence.
+  if (['all', 'any', 'field'].filter((k) => k in m).length > 1) return ['match_states_two_rules'];
   if (Array.isArray(m.all) || Array.isArray(m.any)) {
     const list = m.all || m.any;
     if (!list.length) return ['match_empty_list'];

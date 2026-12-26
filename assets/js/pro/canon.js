@@ -143,6 +143,11 @@ export const dec = Object.freeze({
     const den = y.n * 10n ** BigInt(x.s);
     return format({ n: roundDiv(num, den), s: scale });
   },
+  /** a ÷ b for people: as div(), but a ratio below 1 never comes out as 1. A loan that can be liquidated must not read as exactly covered. */
+  divBelowOne(a, b, scale) {
+    const q = dec.div(a, b, scale);
+    return dec.cmp(a, b) < 0 && dec.cmp(q, "1") >= 0 ? dec.sub("1", format({ n: 1n, s: scale })) : q;
+  },
   round(a, scale) {
     const x = parse(a);
     if (x.s <= scale) return format(x);
@@ -157,6 +162,9 @@ export function fixed(a, scale) {
   const body = scale > 0 ? `${i}.${f.padEnd(scale, "0")}` : i;
   return (r.startsWith("-") ? "-" : "") + body;
 }
+
+/** A health factor for people. A stored figure below 1 stays below 1 at fewer places. */
+export const fixedHealth = (hf, scale) => fixed(dec.divBelowOne(hf, "1", scale), scale);
 
 /** Stable deep clone that refuses non-JSON values (same rules as canonicalJson). */
 export function freezeCopy(v) { return deepFreeze(JSON.parse(canonicalJson(v))); }

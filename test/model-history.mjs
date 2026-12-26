@@ -444,6 +444,23 @@ check("the payload is deterministic", JSON.stringify(await historyPayload(db, AR
   check("the browser suite's answers equal what the routes serve", fs.readFileSync(GOLD, "utf8") === txt);
 }
 
+// ── coverage counts and shape problems, by hand ───────────────────────────────
+{
+  const it = (state, ...reasons) => ({ state, item_json: JSON.stringify(reasons.length ? { reasons } : {}) });
+  const rows = async (items) => coverageRows({ prepare: (q) => ({ bind: () => ({ all: async () => ({ results: /risk_snapshot_items/.test(q) ? items
+    : [{ snapshot_id: "s", as_of: T(0), published_at: T(0), state: "published", failure_json: null }] }) }) }) }, { cohort_id: "c", chain: "*" });
+  const [c] = await rows([it("rated"), it("rated"), it("not_applicable"), it("not_applicable", "class_not_covered"), it("withheld", "subject_excluded"), it("withheld", "input_stale", "other"),
+    it("withheld", "input_stale"), it("withheld"), it("partially_assessed", "input_missing"), it("pending_review")]);
+  check("coverage by hand: 10 members, 2 rated, 3 excluded, 5 withheld under their first reason or, without one, their state",
+    c.eligible === 10 && c.rated === 2 && c.excluded === 3 && JSON.stringify(Object.entries(c.withheld).sort()) === JSON.stringify([["input_missing", 1], ["input_stale", 2], ["pending_review", 1], ["withheld", 1]]), c);
+  check("a payload that is no object is one named problem, not a crash", [null, undefined, "text", 5].every((p) => payloadShapeProblems(p).join() === "payload:not_an_object"));
+  const broken = payloadShapeProblems({ model_history: [{}], coverage_history: [{}], revisions: [{ reason: "model_rollback" }] });
+  check("the shape check reads every list, and a rollback must name its version", broken.some((p) => p.startsWith("model_history[0].")) && broken.some((p) => p.startsWith("coverage_history[0].")) && broken.includes("revisions[0].rolled_back_version:missing"), broken.slice(0, 4));
+  let e = null;
+  try { await recordRevisionKind(db, { snapshot_id: "no-such-snapshot", revision_kind: "data_correction", actor_role: "data_steward", at: T(6) }); } catch (x) { e = x.code; }
+  check("a kind for a snapshot that does not exist is refused by name", e === "not_a_published_revision", e);
+}
+
 const failedN = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - failedN}/${results.length} passed`);
 if (failedN) process.exit(1);

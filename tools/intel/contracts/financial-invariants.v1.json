@@ -93,11 +93,6 @@
     }
   },
   "divergences": {
-    "DIV-001": {
-      "sut": "position-math",
-      "kind": "display",
-      "summary": "HF, LTV and threshold displays are double rounded (half even to 8 places, then to 2), so an exact value within 5e-9 of a 2-place midpoint can display one step off (0.994999999996 shows 1.00, not 0.99). The relation is still decided from the exact value."
-    },
     "DIV-002": {
       "sut": "loan-health",
       "kind": "resolution-conservative",
@@ -215,7 +210,7 @@
       "id": "PM-07",
       "area": "Conservation",
       "sut": "position-math",
-      "statement": "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral contributes nothing.",
+      "statement": "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral and collateral with a zero threshold contribute nothing.",
       "applicability": [
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
         "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
@@ -229,18 +224,15 @@
       "id": "PM-08",
       "area": "Display rounding",
       "sut": "position-math",
-      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), except the double-rounding cases of DIV-001; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
+      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
       "applicability": [
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
-        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
-        "DIV-001: a display equal to the double-rounded value (8 places, then 2) is a known divergence, counted and reported"
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
       ],
       "units": "HF dimensionless; LTV and threshold in percent",
       "rounding": "half even, 2 places",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-001"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-09",
@@ -307,13 +299,29 @@
       "id": "PM-13",
       "area": "Applicability",
       "sut": "position-math",
-      "statement": "The outcome is the one the documented input rules give (expectedOutcome): a valid input is computed; a duplicate id, an empty position, a shock on an observed basis, an unknown basis, a threshold outside [0, 10000], a negative amount, a shock below -100% and an out-of-range threshold override are each refused with their own outcome, reason or leg.",
+      "statement": "The outcome is the one the documented input rules give (expectedOutcome): a valid input is computed; a duplicate id, an empty position, a shock on an observed basis, an unknown basis, a threshold outside [0, 10000], a negative amount, a price of zero or below, a price status that is none of the three known ones, a shock below -100% and an out-of-range threshold override are each refused with their own outcome, reason or leg.",
       "applicability": [
         "every leg observed (stale and unknown prices are PM-10)",
         "exactly one rule is broken per generated case, chosen from a fixed list of kinds"
       ],
       "units": "-",
       "rounding": "-",
+      "fixture": null,
+      "known_divergences": []
+    },
+    {
+      "id": "PM-14",
+      "area": "Bounds",
+      "sut": "position-math",
+      "statement": "Debt counts in full whatever a debt leg's collateral_enabled says: setting it to false on every debt leg changes no total, ratio or relation.",
+      "applicability": [
+        "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
+        "debt is positive",
+        "only collateral_enabled of debt legs differs between the two runs"
+      ],
+      "units": "USD; HF dimensionless",
+      "rounding": "exact values compared",
       "fixture": null,
       "known_divergences": []
     },
@@ -388,13 +396,13 @@
       "id": "LH-05",
       "area": "Display rounding",
       "sut": "loan-health",
-      "statement": "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values; the display is consistent with the state (breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
+      "statement": "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values, except that a breached scope never displays an HF of 1.0000 or a deficit of 0.00: it displays 0.9999 and 0.01; the display is consistent with the state (breached ⇒ HF < 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
       "applicability": [
         "the scope has no missing price and positive debt",
         "tolerance adds (2·collateral + debt positions) × 1e-18 / debt for 18-place truncation"
       ],
       "units": "HF dimensionless; USD",
-      "rounding": "half up (away from zero), 4 places HF, 2 places USD",
+      "rounding": "half even, 4 places HF; half up (away from zero), 2 places USD",
       "fixture": "positions",
       "known_divergences": []
     },
@@ -439,6 +447,35 @@
       "known_divergences": []
     },
     {
+      "id": "LH-09",
+      "area": "Applicability",
+      "sut": "loan-health",
+      "statement": "An out-of-domain input is never computed through: a negative value, a threshold outside [0, 1] or a shock below -100% makes its scope unknown with no health factor, deficit or buffer, counts as one missing input and adds nothing to the known totals; other scopes are unaffected.",
+      "applicability": [
+        "exactly one position (or one asset's shock) of an otherwise complete input is out of domain",
+        "a shock below -100% applies to every position of that asset, so each of them counts as missing",
+        "a value of zero, a threshold of exactly 0 or 1 and a shock of exactly -100% are in domain and must be computed"
+      ],
+      "units": "USD",
+      "rounding": "-",
+      "fixture": null,
+      "known_divergences": []
+    },
+    {
+      "id": "LH-10",
+      "area": "Shock",
+      "sut": "loan-health",
+      "statement": "A claim reported under several assets takes the worst shock named for any of them, whichever row comes first: the lowest for collateral, the highest for debt. A repeat whose threshold differs is a dispute: the claim is listed in conflicting_claims and its scope is unknown.",
+      "applicability": [
+        "one claim is repeated under a second asset; no other position uses either asset",
+        "shocks in [-100%, 100%]; the case where only one of the two assets is shocked is drawn too"
+      ],
+      "units": "USD; shock as a fraction",
+      "rounding": "-",
+      "fixture": null,
+      "known_divergences": []
+    },
+    {
       "id": "DEC-01",
       "area": "Decimal rounding",
       "sut": "decimal",
@@ -464,6 +501,20 @@
       ],
       "units": "-",
       "rounding": "half even for round(); none otherwise",
+      "fixture": null,
+      "known_divergences": []
+    },
+    {
+      "id": "DEC-03",
+      "area": "Decimal rounding",
+      "sut": "decimal",
+      "statement": "Division by zero, however zero is written, throws RangeError; it never returns a number.",
+      "applicability": [
+        "b is zero, written 0, 0.0, 0.000 or -0",
+        "scale s in [0, 20]"
+      ],
+      "units": "-",
+      "rounding": "-",
       "fixture": null,
       "known_divergences": []
     }

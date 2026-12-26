@@ -21,6 +21,9 @@ import { freshness, DATASETS } from "../worker/lib/freshness.js";
 import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
 import { handleAdminUniverseRead, universeReadModel, publicOutputMissing, READ_ACTION } from "../worker/handlers/admin/universe-read.js";
 import { renderUniverse, renderReadGate, ratioPct, count } from "../assets/js/admin-universe-view.js";
+import { licenceForTest } from "./lib/test-licences.mjs";
+
+licenceForTest("src:fixture");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -76,7 +79,7 @@ function tableCounts() {
 // 21 ranked; one without supply and one with a stale price (withheld); two excluded.
 function members(t) {
   const m = [];
-  for (let i = 1; i <= 21; i++) m.push({ subject_type: "asset", subject_id: sid(i), decision: "eligible", inputs: null,
+  for (let i = 1; i <= 21; i++) m.push({ subject_type: "asset", subject_id: sid(i), decision: "eligible", inputs: { nft: { floor_source_id: "src:fixture", eligible_supply_source_id: "src:fixture" } },
     price: { amount: String(i), currency: "USD", observed_at: iso(t) }, supply: { base: "1000" + E18, decimals: 18, observed_at: iso(t) } });
   m.push({ subject_type: "asset", subject_id: sid(22), decision: "eligible", inputs: null, price: { amount: "1", currency: "USD", observed_at: iso(t) } });
   m.push({ subject_type: "asset", subject_id: sid(23), decision: "eligible", inputs: null,

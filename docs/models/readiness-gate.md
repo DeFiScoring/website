@@ -26,7 +26,7 @@ Each artifact is stored with the version as canonical JSON plus a hash. It passe
 
 ## Exclusions matched from the artifact
 
-An exclusion item may carry a declarative `match` over subject facts: `{ field, equals }`, `{ field, in: [...] }`, `{ all: [...] }` or `{ any: [...] }`. `exclusionFor(db, version_id, facts)` reads the version's latest stored exclusions artifact and returns `{ excluded_by, exclusion_reason, undetermined, missing_facts }`, or null when nothing applies. `matchExclusion(facts, artifact)` does the same on an artifact in hand.
+An exclusion item may carry a declarative `match` over subject facts: `{ field, equals }`, `{ field, in: [...] }`, `{ all: [...] }` or `{ any: [...] }`. An item that states two of these at once is refused. `exclusionFor(db, version_id, facts)` reads the version's latest stored exclusions artifact and returns `{ excluded_by, exclusion_reason, undetermined, missing_facts }`, or null when nothing applies. `matchExclusion(facts, artifact)` does the same on an artifact in hand.
 
 - `excluded_by` (the exclusion id) and `exclusion_reason` (the item's reason code) go on `decide()`'s `subject`. The item's own code is used when it is a hard reason (`subject_excluded`, `subject_model_mismatch`, …); any other code is reported as `subject_excluded`. Excluded subjects show no dimension.
 - **Fails closed.** If a fact an exclusion needs is absent, the subject is treated as excluded by it, with `undetermined: true` and the missing fact names. A missing fact never lets a subject be rated.

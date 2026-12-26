@@ -29,7 +29,7 @@ The unversioned score endpoints are **frozen**. Their paths, field names, JSON t
 - **Webhook `alert.fired` (`score_change`).** Scores and deltas are in wallet points and stay in wallet points. New asset alerts (#116) will say which quantity they carry.
 - **`POST /api/health-score` and `GET /api/health-score/{wallet}/history`.** Legacy, and undocumented in `api.md`. The history endpoint's response shape is frozen here. Since #173 the POST route runs the wallet model behind `GET /api/wallet-score` and answers `scored: false` with `score: null` where that route does; the older four-pillar arithmetic is no longer served. The POST route is deprecated (owner decision, 2026-12-23): use `GET /api/wallet-score?wallet=`. It keeps answering until a removal date is announced here, and for at least 180 days after that announcement (owner decision). The history route is not part of that decision. Browser callers today:
   - `POST /api/health-score`: none. The first-scan step of the welcome dialog and the unused health-score widget read `GET /api/wallet-score`.
-  - `GET /api/health-score/{wallet}/history?days=365`: `assets/js/dashboard-home.js` and `assets/js/dashboard-score.js` (the score history charts).
+  - `GET /api/health-score/{wallet}/history?days=365`: `assets/js/dashboard-home.js` and `assets/js/dashboard-score.js` (the score history charts). When the history or the member's plan cannot be read it answers `503 history_unavailable`, never an empty list.
   - `assets/js/dashboard.js` no longer calls either route; it reads `GET /api/wallet-score`, and only a comment names the old route.
 
 ## Asset risk lives only under `/api/v1`
