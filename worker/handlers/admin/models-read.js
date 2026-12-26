@@ -32,13 +32,14 @@ import { candidateState, promotionGateMissing } from "../../lib/model-change.js"
 import { gateMissing } from "../../lib/class-gate.js";
 import { readOnlyGate } from "./universe-read.js";
 
-export const ADMIN_MODELS_CONTRACT = "1.0.0";
+export const ADMIN_MODELS_CONTRACT = "1.1.0";
 export const READ_ACTION = "model.read";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 }
-const all = async (db, sql) => (await db.prepare(sql).all()).results || [];
+/** The most rows this view reads per table: the newest ones. */
+export const MODEL_ROWS_MAX = 5000;
 const by = (rows, k) => { const m = new Map(); for (const r of rows) { if (!m.has(r[k])) m.set(r[k], []); m.get(r[k]).push(r); } return m; };
 const last = (a) => (a && a.length ? a[a.length - 1] : null);
 
@@ -47,9 +48,10 @@ const last = (a) => (a && a.length ? a[a.length - 1] : null);
  * its order. Only for a version in canary; null otherwise (promotion is not
  * the next step).
  */
-export function promotionBlockers({ state, family_id, class_label, version_id }, { halted, gate_missing, activeOther, review, cardAfterReview }) {
+export function promotionBlockers({ state, family_id, class_label, version_id }, { halted, gate_missing, activeOther, review, cardAfterReview, evidenceCut = false }) {
   if (state !== "canary") return null;
   const out = [];
+  if (evidenceCut) out.push({ code: "evidence_not_fully_read" });
   if (halted) out.push({ code: "halted_by_guardrail" });
   if (gate_missing.length) out.push({ code: "gate_not_passed", detail: gate_missing });
   if (activeOther) {
@@ -60,18 +62,25 @@ export function promotionBlockers({ state, family_id, class_label, version_id },
   return out;
 }
 
-export async function modelsReadModel(db) {
+export async function modelsReadModel(db, { maxRows = MODEL_ROWS_MAX } = {}) {
   const versions = await listModelsPublic(db);
-  if (!versions.length) return { status: "empty", versions: [], timeline: [] };
-  const meta = new Map((await all(db, "SELECT version_id, author_role, reviewer_role FROM model_versions")).map((r) => [r.version_id, r]));
-  const reviews = await all(db, "SELECT review_id, version_id, previous_version_id, decision, reviewer_role, reason, at FROM model_change_reviews ORDER BY review_id");
-  const shadows = await all(db, "SELECT run_id, version_id, active_version_id, cycles, replay_ref, completed_at FROM model_shadow_runs ORDER BY run_id");
-  const plans = await all(db, "SELECT plan_id, version_id, selection_rule, actor_role, at FROM model_canary_plans ORDER BY plan_id");
-  const guards = await all(db, "SELECT event_id, version_id, stage, metric, observed, limit_value, at FROM model_guardrail_events ORDER BY event_id");
-  const promos = await all(db, "SELECT promotion_id, version_id, previous_version_id, changelog_json, actor_role, at FROM model_promotions ORDER BY promotion_id");
-  const rbs = await all(db, "SELECT rollback_id, withdrawn_version_id, restored_version_id, actor_role, reason, at FROM model_rollbacks ORDER BY rollback_id");
-  const trans = await all(db, "SELECT transition_id, version_id, from_state, to_state, actor_role, reason, at FROM model_transitions ORDER BY transition_id");
-  const cards = await all(db, "SELECT version_id, recorded_at FROM model_gate_artifacts WHERE artifact = 'model_card'");
+  if (!versions.length) return { status: "empty", versions: [], timeline: [], truncated: [] };
+  // Newest rows first, one more than the limit to know whether the list was cut, then back in order.
+  const truncated = [];
+  const newest = async (table, sql) => {
+    const rows = (await db.prepare(sql).bind(maxRows + 1).all()).results || [];
+    if (rows.length > maxRows) { truncated.push(table); rows.length = maxRows; }
+    return rows.reverse();
+  };
+  const meta = new Map((await newest("model_versions", "SELECT version_id, author_role, reviewer_role FROM model_versions ORDER BY rowid DESC LIMIT ?")).map((r) => [r.version_id, r]));
+  const reviews = await newest("model_change_reviews", "SELECT review_id, version_id, previous_version_id, decision, reviewer_role, reason, at FROM model_change_reviews ORDER BY review_id DESC LIMIT ?");
+  const shadows = await newest("model_shadow_runs", "SELECT run_id, version_id, active_version_id, cycles, replay_ref, completed_at FROM model_shadow_runs ORDER BY run_id DESC LIMIT ?");
+  const plans = await newest("model_canary_plans", "SELECT plan_id, version_id, selection_rule, actor_role, at FROM model_canary_plans ORDER BY plan_id DESC LIMIT ?");
+  const guards = await newest("model_guardrail_events", "SELECT event_id, version_id, stage, metric, observed, limit_value, at FROM model_guardrail_events ORDER BY event_id DESC LIMIT ?");
+  const promos = await newest("model_promotions", "SELECT promotion_id, version_id, previous_version_id, changelog_json, actor_role, at FROM model_promotions ORDER BY promotion_id DESC LIMIT ?");
+  const rbs = await newest("model_rollbacks", "SELECT rollback_id, withdrawn_version_id, restored_version_id, actor_role, reason, at FROM model_rollbacks ORDER BY rollback_id DESC LIMIT ?");
+  const trans = await newest("model_transitions", "SELECT transition_id, version_id, from_state, to_state, actor_role, reason, at FROM model_transitions ORDER BY transition_id DESC LIMIT ?");
+  const cards = await newest("model_gate_artifacts", "SELECT version_id, recorded_at FROM model_gate_artifacts WHERE artifact = 'model_card' ORDER BY rowid DESC LIMIT ?");
   const rv = by(reviews, "version_id"), sh = by(shadows, "version_id"), pl = by(plans, "version_id"), gd = by(guards, "version_id");
   const approved = by(reviews.filter((r) => r.decision === "approved"), "version_id");
   const activeBy = new Map(versions.filter((v) => v.state === "active").map((v) => [`${v.family_id}\u0000${v.class_label}`, v.version_id]));
@@ -107,6 +116,8 @@ export async function modelsReadModel(db) {
         halted: (gd.get(v.version_id) || []).length > 0,
         // After the governance cutover promote() also needs the #526 review and the #527 validation.
         gate_missing: v.state === "canary" ? await promotionGateMissing(db, v.version_id) : gate_missing,
+        // A cut list may hide the row that refuses: say so instead of showing no refusal.
+        evidenceCut: ["model_guardrail_events", "model_gate_artifacts"].some((t) => truncated.includes(t)),
         activeOther: activeOther && activeOther !== v.version_id ? activeOther : null,
         review: lastApproved,
         cardAfterReview: lastApproved ? cards.some((c) => c.version_id === v.version_id && c.recorded_at > lastApproved.at) : false,
@@ -123,7 +134,7 @@ export async function modelsReadModel(db) {
   for (const g of guards) ev.push({ at: g.at, order: 4, row: g.event_id, kind: "guardrail_halt", version_id: g.version_id, metric: g.metric, observed: g.observed, limit: g.limit_value, actor_role: null, reason: null });
   ev.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.order - b.order || a.row - b.row));
   const timeline = ev.map(({ order, row, ...e }) => e);
-  return { status: "populated", versions: out, timeline };
+  return { status: "populated", versions: out, timeline, truncated };
 }
 
 export async function handleAdminModelsRead(request, env) {
