@@ -10,7 +10,7 @@ Every published figure needs the bytes behind it, so that a reviewer can reconst
 |---|---|---|---|
 | `evidence` | `evidence/` | `evidence_raw` | Raw upstream responses (asset-level only in M1). |
 | `artifacts` | `artifacts/` | `model_artifact` | Model parameters and cards by version (#112). |
-| `replay` | `replay/` | `replay_frozen` | Frozen replay datasets (#199, #118), referenced by hash. |
+| `replay` | `replay/` | `replay_frozen` | Frozen replay datasets (#199, #118), referenced by hash, and the copy of each published rank snapshot (#165, [snapshot-builder.md](snapshot-builder.md)). |
 
 The duration of each retention class is fixed in #193. Here a class is only a name that a lifecycle rule refers to.
 
