@@ -13,6 +13,7 @@ module.exports = async function accountLoginCases(browser, base) {
   let googleOpened = false;
   let googleFails = false;
   let dead = false; // the session ended: data calls answer 401
+  let portalAsked = null;
   let extra = {}, removals = 0, removeError = null, revokeFails = false;
   const address = "0x1111111111111111111111111111111111111111";
   await context.addInitScript(address => {
@@ -35,6 +36,7 @@ module.exports = async function accountLoginCases(browser, base) {
     const url = new URL(req.url());
     if (url.origin !== base) return route.abort();
     const reply = (status, json) => route.fulfill({ status, json });
+    if (url.pathname === "/api/billing/portal") portalAsked = req.postDataJSON();
     if (dead && /^\/api\/(account|billing|wallets|keys|auth\/(me|identities))/.test(url.pathname)) return reply(401, { success: false, error: "unauthorized" });
     switch (url.pathname) {
       case "/api/auth/me":
@@ -257,6 +259,7 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.locator("#ds-billing-portal-btn").click();
     await settingsBecome(out);
     assert.equal(await page.locator("#ds-billing-portal-btn").innerText(), "Open billing portal");
+    assert.deepEqual(portalAsked, { return_to: "settings" });
     dead = false; signedIn = true;
     await page.reload();
     await settingsBecome(live);

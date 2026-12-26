@@ -187,7 +187,7 @@ sitemap: false
           var res = await fetch(workerUrl + '/api/billing/portal', {
             method: 'POST', credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ return_url: window.location.href })
+            body: JSON.stringify({ return_to: 'settings' })
           });
           if (res.status === 401) return; // the page says the session ended
           var data = await res.json().catch(function () { return {}; });

@@ -213,9 +213,10 @@ const read = (page) => page.evaluate(() => {
   /* ---------- 3. the billing portal ---------- */
 
   {
-    const { ctx, page, card, count } = await pricing(signedIn("plus"), { [PORTAL]: goesTo("/terms/?portal") });
+    const { ctx, page, card, count, sent } = await pricing(signedIn("plus"), { [PORTAL]: goesTo("/terms/?portal") });
     await card("pro").getByRole("button").click();
     await page.waitForURL(/\?portal/);
+    same("the portal is asked to lead back to this page", sent.find((s) => s.path === PORTAL).body, { return_to: "pricing" });
     ok("a paid plan changes in the portal, never through a new checkout", count(PORTAL) === 1 && count(CHECKOUT) === 0);
     await ctx.close();
   }
