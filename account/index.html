@@ -2,7 +2,7 @@
 layout: default
 title: Account & Privacy
 permalink: /account/
-description: "Manage your privacy preferences and exercise your data subject rights on DeFiScoring."
+description: "Sign in to DeFi Scoring, see your plan and sign-in methods, and download or delete your data."
 sitemap: false
 noindex: true
 ---
@@ -13,66 +13,140 @@ noindex: true
 
   <h1>Account &amp; Privacy</h1>
   <section class="account-card account-access" aria-labelledby="account-title">
-    <h2 id="account-title">Sign in to your account</h2>
-    <p id="account-status" role="status" aria-live="polite">Checking your session…</p>
+    <h2 id="account-title" tabindex="-1">Sign in to your account</h2>
+    <p id="account-intro" hidden>Sign in or create an account. Your first sign-in creates it. An account keeps your wallets, alerts and plan across devices; checking a score needs no account.</p>
+    <p id="account-status" role="status">Checking your session…</p>
     <p id="account-return" hidden></p>
-    <p id="account-error" role="alert"></p>
     <noscript><p>Enable JavaScript to sign in. You can still browse the public site.</p></noscript>
+    <!-- What could not be loaded stays here until it is, next to the way to try again. -->
+    <div id="account-load" hidden>
+      <p id="account-load-error" class="account-error" role="alert"></p>
+      <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-retry" aria-describedby="account-load-error">Try again</button>
+    </div>
+    <!-- One message at a time, for the last action that failed. account-login.js puts it under the field or button it is about. -->
+    <p id="account-error" class="account-error" role="alert"></p>
+    <div id="account-session" hidden>
+      <p id="account-who"></p>
+      <p id="account-plan"></p>
+      <p id="account-linked" aria-live="polite"></p>
+      <ul class="account-links">
+        <li><a class="btn-link" href="/dashboard/settings/">Manage wallets and settings</a></li>
+        <li><a class="btn-link" href="/dashboard/">Open the dashboard</a></li>
+        <li><a class="btn-link" href="#account-data">Download or delete your data</a></li>
+      </ul>
+    </div>
     <div id="account-methods" hidden>
-      <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-google" disabled>Continue with Google</button>
-      <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-wallet">Sign in with a crypto wallet</button>
-      <p id="account-wallet-note">Your wallet will ask you to sign a message proving you control its public address. This costs no gas.</p>
-      <form id="account-email-start" hidden>
-        <label for="account-email">Email address</label>
-        <input id="account-email" type="email" autocomplete="email" required maxlength="254">
-        <button class="ds-btn ds-btn--primary" type="submit">Send sign-in code</button>
-      </form>
-      <form id="account-email-verify" hidden>
-        <label for="account-code">Eight-digit code from your email</label>
-        <input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" minlength="8" maxlength="8" required>
-        <button class="ds-btn ds-btn--primary" type="submit">Verify and sign in</button>
-        <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-email-change">Request a new code or change email</button>
-      </form>
+      <h3 id="account-methods-title" hidden>Add another way to sign in</h3>
+      <div class="account-method" id="account-google-block">
+        <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-google" disabled>Continue with Google</button>
+      </div>
+      <div class="account-method" id="account-wallet-block">
+        <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-wallet" aria-describedby="account-wallet-note">Sign in with a crypto wallet</button>
+        <p id="account-wallet-note">Your wallet will ask you to sign a message proving you control its public address. This costs no gas.</p>
+      </div>
+      <div class="account-method" id="account-email-block">
+        <form id="account-email-start" hidden>
+          <label for="account-email">Email address</label>
+          <input id="account-email" type="email" autocomplete="email" required maxlength="254">
+          <button class="ds-btn ds-btn--primary" type="submit">Send sign-in code</button>
+        </form>
+        <form id="account-email-verify" hidden>
+          <label for="account-code">Eight-digit code from your email</label>
+          <input id="account-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" minlength="8" maxlength="8" required>
+          <button class="ds-btn ds-btn--primary" type="submit">Verify and sign in</button>
+          <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-email-change">Request a new code or change email</button>
+        </form>
+      </div>
       <p id="account-availability"></p>
     </div>
-    <div id="account-session" hidden>
-      <p id="account-linked" aria-live="polite"></p>
-      <a class="btn-link" href="/dashboard/settings/">Manage wallets and settings</a>
-      <a id="account-export" class="btn-link" download="defiscoring-account.json">Download profile, sign-in methods and linked wallets</a>
+    <div id="account-end" class="account-end" hidden>
       <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-remove-google" hidden>Remove Google sign-in</button>
       <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-remove-email" hidden>Remove email sign-in</button>
       <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-signout">Sign out</button>
       <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-signout-all">Sign out on every device</button>
     </div>
-    <p><a class="btn-link" href="/dashboard/">Browse the dashboard</a></p>
+    <p id="account-browse"><a class="btn-link" href="/dashboard/">Browse the dashboard</a></p>
   </section>
+  {%- comment %}The names the sidebar gives its pages, for the line that says where a sign-in leads. {%- endcomment %}
+  <script type="application/json" id="account-places">{ {%- for group in site.data.nav.groups %}{% for item in group.items %}"{{ item.path }}": {{ item.label | jsonify }}, {% endfor %}{% endfor -%} "/pricing/": "Pricing"}</script>
   <script src="{{ '/assets/js/wallet-connect.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/wallet-modal.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/auth.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/account-login.js' | relative_url }}" defer></script>
 
   <div class="account-card">
-    <h3>Privacy preferences <span class="pill pill-live">Live</span></h3>
+    <h3>Privacy preferences</h3>
     <p>Choose whether this browser shares usage data with us, and see what is sent.</p>
     <p><a class="btn-link" href="{{ '/account/privacy/' | relative_url }}">Open privacy preferences →</a></p>
   </div>
 
-  <div class="account-card">
-    <h3>Export my data (DSAR) <span class="pill pill-live">Live</span></h3>
-    <p>Download the health scores, watchlist entries, community votes and available telemetry associated with a wallet address.</p>
-    <p>For an address-based JSON export, supply its full public address:</p>
-    <p><code>GET /api/account/export?address=0xYourAddress</code></p>
-  </div>
+  <section class="account-card account-data" id="account-data" aria-labelledby="account-download-title">
+    <h3 id="account-download-title">Download my data</h3>
+    <noscript><p>These buttons need JavaScript. You can also ask at <a class="btn-link" href="mailto:privacy@defiscoring.com?subject=Copy%20of%20my%20data">privacy@defiscoring.com</a>.</p></noscript>
+    <div id="account-export-in" hidden>
+      <p>One file with what your account holds: profile, sign-in methods, wallets, alerts, portfolios, watchlists and saved views.</p>
+      <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-export">Download my account data</button>
+    </div>
+    <details id="account-export-more">
+      <summary>Records kept by wallet address</summary>
+      <form id="account-address-form" novalidate>
+        <p id="account-address-about">Scores, watchlist entries, votes and usage reports are kept by wallet address and need no account. Anyone can download them for any address.</p>
+        <label for="account-address">Wallet address</label>
+        <input id="account-address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…" aria-describedby="account-address-about">
+        <button class="ds-btn ds-btn--ghost-sm" type="submit">Download records for this address</button>
+      </form>
+    </details>
+    <p id="account-data-status" role="status"></p>
+  </section>
 
-  <div class="account-card">
-    <h3>Delete my data (DSAR) <span class="pill pill-live">Live</span></h3>
-    <p>A signed-in account may request erasure of its account records and records associated with its verified wallets. This removes data from DeFi Scoring; public blockchain records remain accessible.</p>
-    <p>For help with an erasure request, contact <a class="btn-link" href="mailto:privacy@defiscoring.com?subject=DSAR%20delete%20request">privacy@defiscoring.com</a>.</p>
-  </div>
+  <section class="account-card account-data" aria-labelledby="account-delete-title">
+    <h3 id="account-delete-title">Delete my data</h3>
+    <div id="account-delete-out">
+      <p>Deleting removes your account and the records of the wallets linked to it. Public blockchain records stay public.</p>
+      <p><a class="ds-btn ds-btn--ghost-sm" id="account-delete-signin" href="#account-title">Sign in to delete your data</a></p>
+      <p>If you cannot sign in, email <a class="btn-link" href="mailto:privacy@defiscoring.com?subject=Delete%20my%20data">privacy@defiscoring.com</a>.</p>
+    </div>
+    <div id="account-delete-in" hidden>
+      <p>Removes your account and the records of the wallets linked to it. You see the full list before anything is deleted.</p>
+      <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-delete" aria-haspopup="dialog">Delete my account and data</button>
+    </div>
+  </section>
+
+  <dialog id="account-delete-dialog" class="account-dialog" aria-labelledby="account-delete-heading">
+    <form id="account-delete-form">
+      <h2 id="account-delete-heading" tabindex="-1">Delete your account and data?</h2>
+      <p id="account-delete-who"></p>
+      <h3>What we delete</h3>
+      <ul>
+        <li>Your profile, sign-in methods and sessions on every device</li>
+        <li>Linked and watched wallets, watchlists, portfolios, saved views and saved reports</li>
+        <li>Alert rules, alert channels and alert history</li>
+        <li>API keys and their usage</li>
+        <li>For each linked wallet: its scores, votes and usage reports</li>
+        <li>The email address you gave an advisor, if you sign in with it</li>
+      </ul>
+      <h3>What stays</h3>
+      <ul>
+        <li>Daily totals that name no person and no wallet. They have no end date.</li>
+        <li>Our log of administrator actions, with any that concern this account. It has no end date.</li>
+        <li>The number of the last block we checked for approval alerts, kept by wallet address. It has no end date.</li>
+        <li>Temporary copies of scores and advisor chats. They expire within 7 days.</li>
+        <li>Another email address you gave an advisor, until you ask us to delete it.</li>
+        <li>Payment records at Stripe, for as long as Stripe keeps them.</li>
+        <li>What this browser saved, until you clear it, and everything on public blockchains.</li>
+      </ul>
+      <p>If someone looks up one of your wallets later, it gets a new score.</p>
+      <label class="account-check"><input type="checkbox" id="account-delete-sure" required> <span>I understand that this cannot be undone.</span></label>
+      <div class="account-dialog__row">
+        <button class="ds-btn ds-btn--ghost-sm" type="button" id="account-delete-cancel">Keep my account</button>
+        <button class="ds-btn ds-btn--ghost-sm account-danger" type="submit" id="account-delete-go">Delete permanently</button>
+      </div>
+    </form>
+  </dialog>
 
   <div class="account-card">
     <h3>Data retention</h3>
-    <p>A nightly job deletes usage reports after <strong>180 days</strong> and scores after <strong>365 days</strong>. Aggregated, non-identifying rollups are kept indefinitely so we can plot long-term trends without storing your activity.</p>
+    <p>A nightly job deletes usage reports after <strong>180 days</strong> and scores after <strong>365 days</strong>. Daily totals that name no wallet are kept without an end date, so that we can show long-term trends.</p>
     <p>See the full <a class="btn-link" href="{{ '/privacy/' | relative_url }}">privacy notice</a> and <a class="btn-link" href="{{ '/disclaimer/' | relative_url }}">financial disclaimer</a>.</p>
   </div>
 
