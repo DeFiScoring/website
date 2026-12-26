@@ -62,7 +62,7 @@ async function publish(fresh, asOf, { published_at = asOf, history_days = SYNTHE
   const cov = {};
   for (const m of pt) cov[m.subject_id] = (await computeAndRecord(db, { subject_type: "asset", subject_id: m.subject_id }, asOf, fopts)).coverage;
   return runPublicationJob(db, { cohort_id: COHORT, familyFor: (c) => FAMILY[c], subjects: MEMBERS.filter((m) => !(drop && m.dropped_in_second)).map((m) => ({ subject_type: "asset", subject_id: m.subject_id })), as_of: asOf, published_at,
-    evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days }),
+    evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days, evaluation: { subject_state: "assessable" } }),
     ...(revision_of ? { revision_of, revision_reason: "history_days corrected (synthetic)", revision: { revision_kind: "data_correction", actor_role: "data_steward" } } : {}) });
 }
 

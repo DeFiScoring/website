@@ -213,6 +213,9 @@ const OPTIONAL_SCENARIO_KEYS = ["title"];
  * File-level rules (unique ids, seeded replay) are in validateBenchmarkFile.
  */
 export function validateScenario(s) {
+  try { return scenarioProblems(s); } catch { return ["scenario could not be read (a getter or Proxy threw)"]; }
+}
+function scenarioProblems(s) {
   const p = [];
   if (!s || typeof s !== "object" || Array.isArray(s)) return ["scenario must be an object"];
   for (const k of SCENARIO_KEYS) if (!(k in s)) p.push(`${k} missing`);
@@ -225,7 +228,7 @@ export function validateScenario(s) {
   const need = FAMILY_ASSUMPTIONS[s.family];
   if (!Array.isArray(s.assumptions)) p.push("assumptions must be an array");
   else {
-    const unknown = s.assumptions.filter((a) => !(a in ASSUMPTIONS));
+    const unknown = s.assumptions.filter((a) => !Object.hasOwn(ASSUMPTIONS, a));
     if (unknown.length) p.push(`assumptions: not in the vocabulary: ${unknown.join(", ")}`);
     const missing = need.filter((a) => !s.assumptions.includes(a));
     if (missing.length) p.push(`assumptions: the family's rules need ${missing.join(", ")}`);
@@ -269,17 +272,23 @@ export function checkScenario(s, reference = defaultReference) {
  * every case valid (validateScenario); ids unique across hand and generated
  * cases; hand cases have derivation "hand" and seed null; generated cases have
  * derivation "oracle" and replay from their seed (generateScenario) to the
- * same params and the same expected_sha256. Does not compare expected values
- * with the oracle beyond that replay; checkScenario does.
+ * same params and the same expected_sha256; hand cases give the reference's
+ * result (checkScenario), so a wrong expected block that was hashed again is
+ * found; neither list is empty; no two cases have the same family and params.
+ * Refuses rather than throws.
  */
-export function validateBenchmarkFile(file, { reference = defaultReference } = {}) {
+export function validateBenchmarkFile(file, options = {}) {
+  try { return benchmarkProblems(file, options); } catch { return ["benchmark file could not be read (a getter or Proxy threw)"]; }
+}
+function benchmarkProblems(file, { reference = defaultReference }) {
   const p = [];
   if (!file || typeof file !== "object") return ["benchmark file must be an object"];
   if (file.schema !== BENCHMARK_SCHEMA) p.push(`schema must be ${BENCHMARK_SCHEMA}`);
   if (file.status !== "synthetic") p.push("status must be synthetic");
   const hand = Array.isArray(file.hand_cases) ? file.hand_cases : (p.push("hand_cases must be an array"), []);
   const gen = Array.isArray(file.generated_cases) ? file.generated_cases : (p.push("generated_cases must be an array"), []);
-  const seen = new Map();
+  for (const [name, list] of [["hand_cases", hand], ["generated_cases", gen]]) if (Array.isArray(file[name]) && !list.length) p.push(`${name} must not be empty`);
+  const seen = new Map(), inputs = new Map();
   for (const [where, list] of [["hand_cases", hand], ["generated_cases", gen]]) {
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
@@ -288,9 +297,14 @@ export function validateBenchmarkFile(file, { reference = defaultReference } = {
       if (!c || typeof c !== "object") continue;
       if (seen.has(c.id)) p.push(`${at}: duplicate id (also ${seen.get(c.id)})`);
       else seen.set(c.id, `${where}[${i}]`);
+      const input = canonicalJson([c.family ?? null, c.params ?? null]);
+      if (inputs.has(input)) p.push(`${at}: same family and params as ${inputs.get(input)}`);
+      else inputs.set(input, `${where}[${i}]`);
       if (where === "hand_cases") {
         if (c.provenance?.derivation !== "hand") p.push(`${at}: a hand case must have provenance.derivation hand`);
         if (c.seed !== null) p.push(`${at}: a hand case must have seed null`);
+        const r = checkScenario(c, reference);
+        if (!r.ok) p.push(`${at}: expected differs from the reference: ${r.problems?.[0] ?? r.diff.map((d) => d.field).join(", ")}`);
       } else {
         if (c.provenance?.derivation !== "oracle") p.push(`${at}: a generated case must have provenance.derivation oracle`);
         if (!Number.isInteger(c.seed) || c.seed < 0 || c.seed > 0xffffffff || !FAMILIES.includes(c.family)) { p.push(`${at}: cannot replay (needs a uint32 seed and a known family)`); continue; }

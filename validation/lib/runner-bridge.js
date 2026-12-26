@@ -39,7 +39,16 @@ export function rankingBaseline(archive, name, { universe, descriptor = DESCRIPT
     version: descriptorHash(descriptor),
     kind: name,
     rank(view) {
-      const out = fn(archive, { universe, decision_time: view.decision_time, descriptor, onRead: (e) => view.entry(indexOf(e)) });
+      // A baseline reads the same entries again for every subject. Within one
+      // ranking the decision time is fixed, so each entry is guarded on its
+      // first read; the next ranking starts with an empty set.
+      const guarded = new Set();
+      const onRead = (e) => {
+        if (guarded.has(e)) return;
+        view.entry(indexOf(e));
+        guarded.add(e);
+      };
+      const out = fn(archive, { universe, decision_time: view.decision_time, descriptor, onRead });
       const n = out.counts.ranked;
       return {
         severity: new Map(out.ranked.map((r) => [r.subject_id, n - r.rank + 1])),

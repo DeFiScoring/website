@@ -290,7 +290,7 @@ Recorded here so that the code does not take them silently.
    protocol score is registered as a new version when it lands. That lifecycle
    step is not done here: the registry still lists `protocol-safety@legacy-2026`
    and `wallet-health-legacy@legacy` as active, and the protocol payload
-   carries no model identifier.
+   names `protocol-safety` `legacy-2026` (#180).
 4. **Resolved: HTTP status of an unreadable badge (#591).** Owner decision,
    15 December 2026: HTTP 200 with an unavailable label, `no-store` and the
    status header, for badge, card and share page.

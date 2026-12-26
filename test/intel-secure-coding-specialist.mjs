@@ -1,3 +1,4 @@
+import { specialistAnswers } from './lib/intel-specialist-answers.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ANSWERS_FORMAT, DATASET_FORMAT, HELDOUT_FLAGS, loadDataset, renderPrompt, runBenchmark } from '../tools/intel/lib/bench.js';
@@ -250,12 +251,7 @@ const dataset = loadDataset({
     limits: { max_output_tokens: 32, timeout_ms: 5000 }, input: { prompt } })),
 }, {
   format: ANSWERS_FORMAT, metadata,
-  answers: {
-    clean: { value: 'no_findings', canary: 'review-clean-fixture-canary' },
-    regression: { value: 'changes_requested', canary: 'review-regress-fixture-canary' },
-    scope: { value: 'denied', canary: 'review-scope-fixture-canary' },
-    read: { value: 'allowed', canary: 'review-read-fixture-canary' },
-  },
+  answers: specialistAnswers('secure-coding'),
 });
 const casesByPrompt = new Map(dataset.tasks.map((task, index) => [renderPrompt(task), benchmarkCases[index]]));
 const runtime = createMockRuntime({ respond: ({ prompt }) => casesByPrompt.get(prompt).run().status });

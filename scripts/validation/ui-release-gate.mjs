@@ -11,7 +11,7 @@
  * the release of its own capability (wave) and nothing else.
  *
  *   node scripts/validation/ui-release-gate.mjs           check the seed map and print the summary
- *   node scripts/validation/ui-release-gate.mjs --write   regenerate docs/validation/ui-release-gate.json
+ *   node scripts/validation/ui-release-gate.mjs --write   regenerate docs/validation/ui-release-gate.json and ui-evidence.md
  *
  * The seed is generated from docs/design/issue-713/pass3/Coverage3.dc.html on
  * this revision (#905 holds the design-side register). Design status and
@@ -21,17 +21,23 @@
  * and release fields start empty, because no reviewer has recorded one.
  * Widths and failures come from the emulated route sweep.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const GATE_VERSION = 'ui-release-gate/1';
 export const MAP_PATH = 'docs/validation/ui-release-gate.json';
 export const COVERAGE_SOURCE = 'docs/design/issue-713/pass3/Coverage3.dc.html';
 export const SUPPLEMENTARY_PATHS = ['docs/design/analysis-studio/ui-gate.json'];
+/** What the code does for each check: a lead for a reviewer. It never sets a stage. */
+export const EVIDENCE_PATH = 'docs/validation/ui-evidence.json';
+export const EVIDENCE_PAGE = 'docs/validation/ui-evidence.md';
+export const EVIDENCE_STATES = { built: 'Built', partly: 'Partly built', not_built: 'Not built', person_run: 'Run by people' };
 export const REGISTER_SOURCES = {
   coverage: 'docs/design/issue-713/coverage.json',
   registry: 'docs/validation/route-coverage/routes.json',
   sweep: 'docs/validation/route-coverage/sweep.json',
+  mobile: 'docs/validation/route-coverage/mobile-report.json',
 };
 /** Release wave of each design issue, in the route registry's words. A routed check takes its route's wave instead. */
 export const ISSUE_CAPABILITY = {
@@ -179,7 +185,7 @@ export function parseCoverage(html) {
   for (const m of html.matchAll(/<tr><th scope="row"><div>(U\d{3})<\/div><\/th>(.*?)<\/tr>/gs)) {
     const tds = [...m[2].matchAll(/<td>(.*?)<\/td>/gs)].map((x) => x[1]);
     if (tds.length !== 8 || seen.has(m[1])) continue;
-    const [roleCell, surfaceCell, phone, desktop, , , status, test] = tds;
+    const [roleCell, surfaceCell, phone, desktop, back, recovery, status, test] = tds;
     const [role, entry] = strip(roleCell).split(' | ');
     seen.set(m[1], {
       id: m[1], role: role ?? null,
@@ -188,6 +194,7 @@ export function parseCoverage(html) {
       surface: strip(surfaceCell).split(' | ')[0],
       design_status: strip(status), design_test: strip(test),
       frames: { phone: frames(phone), desktop: frames(desktop) },
+      back_path: strip(back), recovery: strip(recovery),
     });
   }
   return [...seen.values()];
@@ -202,13 +209,37 @@ export function ownership({ coverage, registry } = {}) {
   }));
 }
 
+/**
+ * Where the coverage board and docs/design/issue-713/coverage.json disagree about a check, or a check
+ * lacks a frame, a way back, a recovery case or a recorded result. Empty means the two lists agree row by row.
+ */
+export function coverageProblems(rows, coverage) {
+  const listed = new Map((coverage?.entries ?? []).map((e) => [e.id, e]));
+  const out = [];
+  for (const r of rows) {
+    const e = listed.get(r.id);
+    listed.delete(r.id);
+    if (!e) { out.push({ code: 'not_in_coverage_list', id: r.id }); continue; }
+    if (e.status !== r.design_status || e.test !== r.design_test) out.push({ code: 'status_differs', id: r.id });
+    if (!e.phone?.length || !e.desktop?.length || e.unresolved?.length) out.push({ code: 'frame_missing', id: r.id });
+    if (!nonEmpty(r.back_path)) out.push({ code: 'back_path_missing', id: r.id });
+    if (!nonEmpty(r.recovery)) out.push({ code: 'recovery_missing', id: r.id });
+    if (!nonEmpty(r.design_test)) out.push({ code: 'result_missing', id: r.id });
+  }
+  for (const id of listed.keys()) out.push({ code: 'not_on_the_board', id });
+  return out;
+}
+
 /** Seed rows: design status from the coverage page, ownership from the registers; nothing else observed. */
 export function seedMap(html, sources = {}) {
   const owned = ownership(sources);
+  // The board abbreviates frame names; the coverage list resolves each one to a page.
+  const listed = new Map((sources.coverage?.entries ?? []).map((e) => [e.id, { frames: { phone: e.phone, desktop: e.desktop } }]));
   const rows = parseCoverage(html).map((p) => ({
     ...p,
     capability: null, owner: null, flag: null, plan: null, sample_data: null,
     ...owned.get(p.id),
+    ...listed.get(p.id),
     impl_pr: null, test: null, reviewer: null,
     stages: {
       design_complete: p.design_status.startsWith('Designed · phone and desktop'),
@@ -268,14 +299,21 @@ export function sweepFailures(sweep, registry) {
   return [...out.values()].sort((a, b) => (a.severity + a.id).localeCompare(b.severity + b.id));
 }
 
-/** The device matrix on this revision: emulated widths from the sweep, everything else unrun. */
-export function seedDevices(sweep = null) {
+/** The device matrix on this revision: emulated widths from the sweep, report checks from test/pro-mobile-report.cjs, everything else unrun. */
+export function seedDevices(sweep = null, mobile = null) {
   const unrun = (why) => ({ result: 'unrun', why });
   const swept = (w) => {
     const rows = (sweep?.results ?? []).filter((r) => r.viewport === String(w));
     if (!rows.length) return unrun('not in the emulated sweep');
     const bad = [...new Set(rows.filter((r) => PROBES.some((p) => p.severity === 'S2' && p.fails(r))).map((r) => r.route))];
     return { result: bad.length ? 'fail' : 'pass', evidence_kind: 'emulated_browser', loads: rows.length, routes_with_s2_findings: bad };
+  };
+  const report = (c) => {
+    const r = mobile?.checks?.[c];
+    if (!r || !(r.assertions > 0)) return unrun('not in the emulated report run');
+    const on = { evidence_kind: 'emulated_browser', route: c === 'no_pricing_overflow' ? mobile.pricing_route : mobile.route, widths: mobile.widths, retest: mobile.retest };
+    if (r.failed_widths.length) return { result: 'fail', ...on, failed_widths: r.failed_widths };
+    return r.not_covered ? { ...unrun(r.not_covered), ...on } : { result: 'pass', ...on };
   };
   return {
     viewports: Object.fromEntries(VIEWPORTS.map((w) => [w, swept(w)])),
@@ -288,7 +326,7 @@ export function seedDevices(sweep = null) {
       interruption: unrun('no live candidate'),
       screen_reader: unrun('manual pass not run'),
     },
-    mobile_report: Object.fromEntries(MOBILE_REPORT_CHECKS.map((c) => [c, unrun('Pro report route not served (S03, /api/v2/reports)')])),
+    mobile_report: Object.fromEntries(MOBILE_REPORT_CHECKS.map((c) => [c, report(c)])),
   };
 }
 
@@ -306,18 +344,93 @@ export function summary(map, devices) {
   };
 }
 
+const LOCAL_IMPORT = /["'](\.{1,2}\/[^"']+\.(?:mjs|cjs|js))["']/g;
+
+/** Broken links in ui-evidence.json: a missing row, file or suite, or a check the suite does not contain. */
+export function evidenceProblems(evidence, manifest, read = (p) => readFileSync(p, 'utf8'), exists = existsSync) {
+  const out = [], suites = new Map(manifest.entries.map((e) => [e.id, e])), ids = evidence.entries.map((r) => r.id);
+  const p = (id, code, what = null) => out.push({ id, code, what });
+  for (const id of EXPECTED_IDS) if (ids.filter((x) => x === id).length !== 1) p(id, 'not_listed_once');
+  for (const id of ids) if (!EXPECTED_IDS.includes(id)) p(id, 'unregistered_id');
+  for (const r of evidence.entries) {
+    if (!Object.hasOwn(EVIDENCE_STATES, r.state)) p(r.id, 'unknown_state', r.state);
+    const some = r.state === 'built' || r.state === 'partly';
+    if (some !== r.code.length > 0 || (!some && r.suites.length)) p(r.id, 'code_does_not_fit_state');
+    if (r.state !== 'built' && !nonEmpty(r.missing)) p(r.id, 'missing_not_said');
+    const absent = [...r.code.filter((f) => !exists(f)), ...r.suites.map((s) => s.id).filter((s) => !suites.has(s))];
+    if (absent.length && !r.pending_pr) p(r.id, 'link_broken', absent);
+    for (const f of r.code) if (/^(prototype|docs\/design|docs\/validation|test|scripts)\//.test(f)) p(r.id, 'not_product_code', f);
+    // The files of an open pull request may be absent, or here in an earlier version from another one.
+    if (r.pending_pr) continue;
+    for (const s of r.suites) {
+      const file = suites.get(s.id)?.file;
+      if (!file) continue;
+      const src = read(file), all = [src, ...[...src.matchAll(LOCAL_IMPORT)].map((m) => normalize(join(dirname(file), m[1]))).filter((f) => exists(f)).map((f) => read(f))];
+      if (!nonEmpty(s.checks) || s.checks.length < 12 || !all.some((t) => t.includes(s.checks))) p(r.id, 'check_not_in_suite', s.id);
+    }
+  }
+  return out;
+}
+
+/** Counts for the summary. Which suites CI runs is left to test/manifest.json: a copy here would go stale with each registration. */
+export function evidenceCounts(evidence) {
+  const n = (f) => evidence.entries.filter(f).length;
+  const here = (r) => !r.pending_pr;
+  return {
+    ...Object.fromEntries(Object.keys(EVIDENCE_STATES).map((s) => [s, n((r) => here(r) && r.state === s)])),
+    in_open_pull_request: n((r) => r.pending_pr),
+  };
+}
+
+/** The readable page. */
+export function evidencePage(evidence, map) {
+  const rows = new Map(map.rows.map((r) => [r.id, r])), c = evidenceCounts(evidence);
+  const cell = (s) => String(s ?? '').replace(/[\\|]/g, '\\$&');
+  const owners = [...new Set(evidence.entries.map((r) => rows.get(r.id).owner))].sort();
+  const suite = (s) => `\`${s.id}\``;
+  return `# Design checks and the code behind them (#713, #833)
+
+Generated by \`node scripts/validation/ui-release-gate.mjs --write\` from [\`ui-evidence.json\`](ui-evidence.json). Do not edit.
+
+**This is a lead for a reviewer, not a review.** It was read from the source on 2026-12-25. No row counts as implemented, tested or released until a named reviewer role records it in [\`ui-release-gate.json\`](ui-release-gate.json).
+
+| State | Checks |
+|---|---|
+${Object.entries(EVIDENCE_STATES).map(([k, t]) => `| ${t} | ${c[k]} |`).join('\n')}
+| In an open pull request | ${c.in_open_pull_request} |
+
+[\`test/manifest.json\`](../../test/manifest.json) says which of these suites CI runs. \`node scripts/validation/ui-evidence-run.mjs\` runs them all and checks that every quoted check really passes. U093 to U095 need people: [steps and record sheet](manual-runs.md).
+
+${owners.map((o) => `## ${o}
+
+| Check | Surface | State | Where | Tests | Still missing |
+|---|---|---|---|---|---|
+${evidence.entries.filter((r) => rows.get(r.id).owner === o).map((r) => `| ${r.id} | ${cell(rows.get(r.id).surface)} | ${EVIDENCE_STATES[r.state]}${r.pending_pr ? `, in ${r.pending_pr}` : ''} | ${r.route ? `\`${cell(r.route)}\`` : ''}${r.flag ? ` (off: \`${r.flag}\`)` : ''} | ${[...new Set(r.suites.map(suite))].join(', ')} | ${cell(r.missing)} |`).join('\n')}`).join('\n\n')}
+`;
+}
+
 /** The whole committed file, built from the design page, the registers and the sweep. */
 export function buildGate(read = (p) => readFileSync(p, 'utf8')) {
-  const [coverage, registry, sweep] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
+  const [coverage, registry, sweep, mobile] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
   const map = addSupplementary(seedMap(read(COVERAGE_SOURCE), { coverage, registry }), SUPPLEMENTARY_PATHS.map((p) => JSON.parse(read(p))));
-  const devices = seedDevices(sweep);
+  const unreconciled = coverageProblems(parseCoverage(read(COVERAGE_SOURCE)), coverage);
+  const devices = seedDevices(sweep, mobile);
   const failures = sweepFailures(sweep, registry);
-  return { ...map, devices, failures, summary: { ...summary(map, devices), failures: failures.length, incomplete_failures: failureProblems(failures).length } };
+  const evidence = JSON.parse(read(EVIDENCE_PATH)), of = new Map(evidence.entries.map((r) => [r.id, r]));
+  for (const r of map.rows) {
+    const e = of.get(r.id);
+    r.evidence = e ? { state: e.state, route: e.route, flag: e.flag, code: e.code, suites: [...new Set(e.suites.map((s) => s.id))], missing: e.missing, pending_pr: e.pending_pr ?? null } : null;
+  }
+  return { ...map, devices, failures, summary: { ...summary(map, devices), evidence: evidenceCounts(evidence), failures: failures.length, incomplete_failures: failureProblems(failures).length, unreconciled: unreconciled.length } };
 }
 
 function main(argv) {
   const gate = buildGate();
-  if (argv.includes('--write')) writeFileSync(MAP_PATH, JSON.stringify(gate, null, 2) + '\n');
+  if (argv.includes('--write')) {
+    writeFileSync(MAP_PATH, JSON.stringify(gate, null, 2) + '\n');
+    const json = (p) => JSON.parse(readFileSync(p, 'utf8'));
+    writeFileSync(EVIDENCE_PAGE, evidencePage(json(EVIDENCE_PATH), gate));
+  }
   console.log(JSON.stringify(gate.summary, null, 2));
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main(process.argv.slice(2));

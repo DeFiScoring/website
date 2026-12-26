@@ -9,7 +9,7 @@
 //
 // Inputs:
 //   entries   an INT-038 root-cause ledger (JSON array). It is replayed here,
-//             so every rc/1 rule is re-run; a ledger that does not replay
+//             so every rc/2 rule is re-run; a ledger that does not replay
 //             qualifies nothing.
 //   links     ids of hypotheses that are confirmed now (a reopened one is not)
 //   changes   per link, the repair's changed files, as read from the pull
@@ -19,7 +19,7 @@
 //
 // What cannot qualify a pattern (rules rp/1):
 //   - a link that is not confirmed, or whose stored evidence no longer passes
-//     rc/1 (re-checked here, not trusted from the ledger state alone);
+//     rc/2 (re-checked here, not trusted from the ledger state alone);
 //   - an unreviewed, self-approved, stale-approved or changes-requested
 //     repair (the INT-038 review gate, applied again);
 //   - a passing-only claim: no trusted reproduction before the fix, or no
@@ -32,7 +32,7 @@
 //
 // Pure: no I/O, no clock, no network. Status: provisional.
 import { createHash } from "node:crypto";
-import { RootCauseLedger, checkConfirmation, reviewStatus } from "./root-causes.mjs";
+import { RootCauseLedger, RULES as ROOT_CAUSE_RULES, checkConfirmation, reviewStatus } from "./root-causes.mjs";
 import { credentialShapes } from "./failure-fingerprint.mjs";
 
 export const CONTRACT_ID = "intel.repair-pattern.v1";
@@ -45,7 +45,7 @@ export const ADMISSION_CONTRACT = "intel.admission-state.v1";
 export const REFUSAL_CODES = Object.freeze([
   "ledger_invalid", "link_unknown", "link_not_confirmed", "link_unverified",
   "repair_unreviewed", "repair_self_approved", "repair_review_stale", "repair_changes_requested",
-  "passing_only", "test_only_repair", "changes_mismatch", "changes_missing", "scope_mismatch",
+  "passing_only", "test_only_repair", "no_code_change", "changes_mismatch", "changes_missing", "scope_mismatch",
 ]);
 export const REJECTION_CODES = Object.freeze(["malformed", "text_unsanitized"]);
 export const CANDIDATE_CODES = Object.freeze(["candidate_malformed", "digest_mismatch", "id_mismatch", "admitted_set"]);
@@ -68,8 +68,38 @@ const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_@+.\/-]{1,300}$/;
 const FILE_STATUS = ["added", "modified", "removed", "renamed", "copied", "changed"];
 // Test files, by this repository's layout (test/, *.test.*, *.spec.*, fixtures).
-const TEST_PATH = /^(?:test|tests|__tests__)\/|(?:^|\/)fixtures\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
-export const isTestPath = (p) => TEST_PATH.test(p);
+// Test code and what it compares against, by the usual conventions of the
+// common languages. Folders and suffixes are read in any letter case; Java-style
+// class names are not, or "Latest.java" would be a test.
+const TEST_PATHS = [
+  /(?:^|\/)(?:tests?|test-utils|unittests?|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|mocks|testdata|testFixtures|test-d|androidTest|integrationTest)\//i,
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:specs?|e2e)\/|(?:^|\/)features\/(?:support|step_definitions)\//i,
+  /(?:^|\/)(?:tests?|setupTests|(?:jest|vitest)\.setup|(?:jest|vitest|playwright|cypress|karma)\.config)\.(?:py|[cm]?[jt]sx?)$/i,
+  /[._](?:test|spec|cy|e2e)\.[cm]?[jt]sx?$|\.test-d\.tsx?$|\.test\.sh$/i,
+  /_test\.(?:py|go|rb|exs?|cc|cpp|c|rs)$|_spec\.rb$|(?:^|\/)(?:test_[^/]*|conftest)\.py$|\.feature$/i,
+  /[a-z0-9]Tests?\.(?:java|kt|cs|swift|scala|php)$/,
+  /\.snap$|\.golden(?:\.[^/]+)?$/i,
+];
+export const isTestPath = (p) => TEST_PATHS.some((re) => re.test(p));
+// Files that a program, a build or a package manager reads, whatever folder or
+// text-like name they have. A lockfile counts as code too: a dependency change
+// there does change what runs.
+const READ_BY_PROGRAMS = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php|sh|sql|css|scss|toml)$|(?:^|\/)(?:package(?:-lock)?\.json|Makefile|requirements\/[^/]+\.txt|CMakeLists\.txt|robots\.txt|(?:requirements|constraints)[^/]*\.txt)$/i;
+// Text and repository housekeeping, which repair nothing by themselves.
+const PROSE_PATHS = [
+  /^_changelog\/|^docs\/|\.(?:mdx?|txt|rst|adoc)$/i,
+  // The usual names, without an extension or as a web page. Data and scripts of that name are read by something.
+  /(?:^|\/)(?:readme|licen[cs]e|copying|notice|changelog|authors|contributors|contributing)$|(?:^|\/)(?:readme|licen[cs]e|changelog)\.html$/i,
+  /(?:^|\/)(?:NEWS|INSTALL|CITATION\.cff|COPYING\.LESSER|LICEN[CS]E-[A-Z0-9.-]+)$/,
+  /(?:^|\/)\.(?:gitignore|gitattributes|gitkeep|mailmap|git-blame-ignore-revs|editorconfig|prettierignore|eslintignore)$/i,
+  /(?:^|\/)\.(?:vscode|idea)\/|^\.github\/(?:ISSUE_TEMPLATE\/|FUNDING\.yml$|CODEOWNERS$)/i,
+];
+export const isProsePath = (p) => !isTestPath(p) && !READ_BY_PROGRAMS.test(p) && PROSE_PATHS.some((re) => re.test(p));
+const isCodeFile = (f) => !isTestPath(f.path) && !isProsePath(f.path);
+const codeFiles = (files) => files.filter(isCodeFile).map((f) => f.path);
+// At least one line of something that runs. A rename, a mode change or prose
+// can sit next to a failure that went away for another reason.
+const changesCode = (files) => files.some((f) => isCodeFile(f) && f.additions + f.deletions > 0);
 
 function text(s, max) {
   if (typeof s !== "string" || !s.trim() || s.length > max) return "malformed";
@@ -114,9 +144,9 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
     if (h.state !== "confirmed") { codes.add("link_not_confirmed"); continue; }
     const entry = ledger.confirmationEntry(id);
     const ev = entry.body.evidence;
-    // Re-run rc/1 on the stored bundle: qualification does not rest on the state field.
+    // Re-run rc/2 on the stored bundle: qualification does not rest on the state field.
     const rc = checkConfirmation(h, ev, entry.actor);
-    if (rc.codes.length) codes.add("link_unverified");
+    if (rc.codes.length || h.confirmation.rules !== ROOT_CAUSE_RULES) codes.add("link_unverified");
     const rv = reviewStatus(ev.repair);
     if (!rv.ok) codes.add(rv.code === "malformed" ? "link_unverified" : rv.code);
     if (!rc.summary.reproduced_at.length || !rc.summary.verified_at.length) codes.add("passing_only");
@@ -124,7 +154,8 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
     if (ch === undefined) { codes.add("changes_missing"); continue; }
     if (!changesShape(ch)) return { ok: false, code: "malformed" };
     if (ch.repository !== ev.repair.repository || ch.number !== ev.repair.number || ch.head_sha !== ev.repair.head_sha || !ch.files.length) { codes.add("changes_mismatch"); continue; }
-    if (ch.files.every((f) => isTestPath(f.path))) codes.add("test_only_repair");
+    if (ch.files.some((f) => isTestPath(f.path)) && ch.files.every((f) => isTestPath(f.path) || isProsePath(f.path))) codes.add("test_only_repair");
+    else if (!changesCode(ch.files)) codes.add("no_code_change");
     cases.push({ h, entry, ev, rc, rv, ch });
   }
   if (cases.length > 1) {
@@ -138,7 +169,7 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
   const failures = [...new Map(cases.map((c) => [c.h.fingerprint, {
     fingerprint: c.h.fingerprint, basis: c.ev.basis,
   }])).values()].sort((a, b) => (a.fingerprint < b.fingerprint ? -1 : 1));
-  const codePaths = [...new Set(cases.flatMap((c) => c.ch.files.filter((f) => !isTestPath(f.path)).map((f) => f.path)))].sort();
+  const codePaths = [...new Set(cases.flatMap((c) => codeFiles(c.ch.files)))].sort();
   const testPaths = [...new Set(cases.flatMap((c) => c.ch.files.filter((f) => isTestPath(f.path)).map((f) => f.path)))].sort();
   const content = {
     schema: SCHEMA,
@@ -166,7 +197,7 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
       constraints: constraints.map((s) => s.trim()),
       scope_note: "observed in this repository at these paths only; not evidence for other repositories, paths or failure kinds",
     },
-    provenance: { generator: "tools/intel/lib/repair-patterns.mjs", rules: RULES, root_cause_rules: "rc/1", ledger_head: ledger.head() },
+    provenance: { generator: "tools/intel/lib/repair-patterns.mjs", rules: RULES, root_cause_rules: ROOT_CAUSE_RULES, ledger_head: ledger.head() },
   };
   const digest = sha(canon(content));
   return { ok: true, candidate: { id: `rpc_${digest.slice(0, 24)}`, digest, admitted: false, ...content } };
@@ -244,15 +275,15 @@ export function describe() {
     digest: "sha256 over canonical JSON of the candidate without id, digest and admitted; id = rpc_ + first 24 hex",
     admitted: "always false here; admission is INT-025's",
     qualification_rules: [
-      "the ledger replays (every rc/1 rule re-run)",
-      "every link is confirmed now and its stored evidence still passes rc/1",
+      "the ledger replays (each entry under the rules it was written by)",
+      "every link is confirmed now and its stored evidence still passes the current rules (rc/2)",
       "the repair passes the review gate (independent approval on head, no changes requested)",
       "trusted reproduction before the fix and trusted pass after it (no passing-only claim)",
       "the change is not test-only",
       "changed files belong to the linked pull request (repository, number, head commit)",
       "all links share one repository and one failure kind",
     ],
-    test_paths: String(TEST_PATH),
+    test_paths: TEST_PATHS.map(String),
     refusal_codes: REFUSAL_CODES,
     rejection_codes: REJECTION_CODES,
     candidate_codes: CANDIDATE_CODES,

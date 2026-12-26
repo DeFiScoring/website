@@ -117,8 +117,11 @@ async function peers(ctx, id) {
   // Every published ranking of assets. NFT collections are ranked by an indicative value, apart (#172).
   const cohorts = (await ctx.db.prepare("SELECT DISTINCT cohort_id FROM rank_snapshots WHERE cohort_id <> 'nft' ORDER BY cohort_id").all()).results.map((r) => r.cohort_id);
   const [labels, ...lists] = await Promise.all([labelsOf(ctx), ...cohorts.map((c) => read(ctx, handleV1Rankings, `/rankings/${c}`, { include: 'all', limit: LIST_LIMIT }))]);
-  // Peers come from the ranking the asset itself is in; real-world assets have their own (#171).
-  let at = lists.findIndex((l) => l?.data?.some((r) => r.subject.subject_id === id));
+  // Peers come from the ranking that ranks the asset, or withholds its rank. Real-world assets have
+  // their own cohorts (#171), and the general ranking lists them too, as excluded: that one comes last.
+  const listing = (statuses) => lists.findIndex((l) => l?.data?.some((r) => r.subject.subject_id === id && (!statuses || statuses.includes(r.rank_status))));
+  let at = listing(['ranked', 'withheld']);
+  if (at < 0) at = listing(null);
   if (at < 0) at = cohorts.indexOf('fungible');
   const list = lists[at] ?? null;
   const mine = peerGroupOf(labels.get(id));

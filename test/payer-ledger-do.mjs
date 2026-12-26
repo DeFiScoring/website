@@ -20,10 +20,10 @@ const JAN = Date.parse("2027-01-01T00:00:00Z");
 const M = 1_000_000n;
 const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision: "t1", caps: { payer: 100e6, members: { m1: 100e6, m2: 100e6 }, books: { b1: 100e6 } },
   memberships: { b1: { version: 1, members: ["m1", "m2"] } } };
-const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live", "payer-workflow", "payer-auth", "payer-none"].map((payer) => [payer, authority]));
+const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live", "payer-workflow", "payer-auth", "payer-none", "payer-lapse"].map((payer) => [payer, authority]));
 const reviewRules = { enabled: true, book_version: "book-4", billing_evidence_ok: true, rate_revision: "synthetic-2026-12-15", data_categories: ["positions", "flows"] };
 const recurringAuthority = (rules = reviewRules, members = ["m1", "m2"]) => ({ ...authority, memberships: { b1: { version: 1, members, recurring_review: rules } } });
-for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked", "payer-review-stopped", "payer-review-optout", "payer-review-waiting"]) authorities[payer] = recurringAuthority();
+for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked", "payer-review-stopped", "payer-review-optout", "payer-review-waiting", "payer-review-lapse"]) authorities[payer] = recurringAuthority();
 const reviewTerms = (payer_id, changes = {}) => ({ payer_id, consent_id: "weekly", version: 1, book_id: "b1", book_version: "book-4",
   models: ["@cf/openai/gpt-oss-20b"], data_categories: ["positions"], rate_revision: reviewRules.rate_revision,
   max_per_run_nano: "22950000", period_ceiling_nano: "50000000", weekday: "mon", local_time: "08:00", timezone: "Europe/Zurich", end_date: "2027-03-31", ...changes });
@@ -51,7 +51,7 @@ try {
     const { entitlement_ref } = await send("hosted_entitlement", { scope: args.scope }, payer);
     return send(op, { ...args, scope: { ...args.scope, entitlement_ref } }, payer, extra);
   };
-  const hosted = (o = {}) => ({ member_id: "m1", book_id: "b1", account_kind: "pro", policy_version: "pol-1", flag: true, hosted_opt_in: true, version: 1, ...o });
+  const hosted = (o = {}) => ({ member_id: "m1", book_id: "b1", account_kind: "pro", policy_version: "pol-1", flag: true, hosted_opt_in: true, plan_ends_at: null, version: 1, ...o });
   for (const payer of Object.keys(authorities)) {
     if (payer === "payer-none") continue;
     for (const member_id of ["m1", "m2"]) for (const book_id of ["b1", "b2"]) await send("set_hosted_authority", hosted({ member_id, book_id }), payer);
@@ -101,7 +101,7 @@ try {
   const update = await send("set_hosted_authority", optOut, "payer-auth");
   const replayed = await send("set_hosted_authority", optOut, "payer-auth");
   const stale = await send("set_hosted_authority", hosted(), "payer-auth");
-  const malformed = await Promise.all([{ version: -1 }, { version: 1.5 }, { flag: "true" }, { hosted_opt_in: 1 }, { member_id: "" }, { account_kind: null }].map((o) => send("set_hosted_authority", hosted({ version: 9, ...o }), "payer-auth")));
+  const malformed = await Promise.all([{ version: -1 }, { version: 1.5 }, { flag: "true" }, { hosted_opt_in: 1 }, { member_id: "" }, { account_kind: null }, { plan_ends_at: undefined }, { plan_ends_at: "2027-01-01" }, { plan_ends_at: -1 }].map((o) => send("set_hosted_authority", hosted({ version: 9, ...o }), "payer-auth")));
   check("the record only moves forward, and a malformed one is refused", update.ok && replayed.replay === true && stale.code === "stale_hosted_authority" && malformed.every((r) => r.code === "invalid_hosted_authority"), { update, replayed, stale, malformed });
   const noStart = await send("dispatch", { key: "waiting", now: NOW }, "payer-auth");
   const noNew = await send("reserve", argumentsFor("late", decided), "payer-auth");
@@ -215,6 +215,25 @@ try {
   const paused = await review("payer-review-waiting", "tick", secondWeek);
   const optState = await call("state", {}, "payer-review-waiting");
   check("an opt-out releases the hold of a review still waiting to run", notStarted.result?.action === "reserved" && paused.status === "paused" && optState.committed.$n === "0" && optState.reconcile.ok, { notStarted, paused, optState });
+  {
+  // A paid period can run out with no message from the payment provider. The object reads its own clock, not the caller's.
+  const ends = Date.now() + 1500;
+  await send("set_hosted_authority", hosted({ plan_ends_at: ends, version: 2 }), "payer-lapse");
+  const inTime = await decide(scope0(), "payer-lapse"), paid = scope({ entitlement_ref: inTime.entitlement_ref });
+  const run = (op, key, args = {}) => send(op, { key, workflow_id: `analysis-${"e".repeat(64)}`, now: NOW, ...args }, "payer-lapse");
+  const holds = [await run("reserve", "running", { scope: paid }), await run("reserve", "queued", { scope: paid })];
+  for (const key of ["running", "queued"]) await run("allocate", key, { tasks: [{ task: "a", max_nano: 4n * M }, { task: "b", max_nano: 4n * M }] });
+  const running = await run("dispatch", "running"), firstCall = await run("claim_attempt", "running", { task: "a" });
+  await send("set_hosted_authority", hosted({ plan_ends_at: ends, version: 2 }), "payer-review-lapse");
+  await confirm("payer-review-lapse");
+  const weekInTime = await review("payer-review-lapse", "tick", firstWeek);
+  await new Promise((r) => setTimeout(r, Math.max(0, ends - Date.now()) + 20));
+  const lapsed = { decision: await decide(scope0(), "payer-lapse"), hold: await run("reserve", "new", { scope: paid }), start: await run("dispatch", "queued"), next: await run("claim_attempt", "running", { task: "b" }) };
+  check("a paid period that runs out ends the decision, new holds, waiting runs and the next model call", inTime.ok && holds.every((h) => h.ok) && running.ok && firstCall.ok
+    && [lapsed.decision, lapsed.hold, lapsed.start].every((r) => r.code === "not_entitled") && lapsed.next.ok === false && lapsed.next.reason === "not_entitled", { inTime, holds, running, firstCall, lapsed });
+  const weekAfter = await review("payer-review-lapse", "tick", secondWeek), lapseState = await call("state", {}, "payer-review-lapse");
+  check("and it pauses a weekly review and gives its hold back", weekInTime.result?.action === "reserved" && weekAfter.status === "paused" && lapseState.committed.$n === "0", { weekInTime, weekAfter, lapseState });
+  }
   console.log(`  – burst wall time ${Date.now() - t0} ms in local workerd`);
 
   console.log("persistence across a runtime restart");

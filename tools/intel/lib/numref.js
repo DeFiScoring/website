@@ -328,16 +328,23 @@ function powNeg(r, y, D) {
   return fromFixed(fexpRaw(-fmul(fixedOf(y, D), fln(base, D), D), D), D);
 }
 
-export function pdHorizonRef(pd1, t, D = D_DEFAULT) {
+// Fixed point keeps D places after the point. Small inputs need more of them
+// for the same number of significant digits.
+const places = (D, ...xs) => xs.reduce((n, x) => { const v = Math.abs(typeof x === "number" ? x : ratToNumber(x)); return v > 0 && v < 1 ? n + Math.ceil(-Math.log10(v)) : n; }, D);
+
+export function pdHorizonRef(pd1, t, D0 = D_DEFAULT) {
+  const D = places(D0, pd1, t);
   const one = P(D);
   const q = one - fixedOf(pd1, D);
   if (q === 0n) return t === 0 ? R0 : R1;
   return fromFixed(one - fexpRaw(fmul(fixedOf(t, D), fln(q, D), D), D), D);
 }
-export function hazardFromPdRef(pd, t, D = D_DEFAULT) {
+export function hazardFromPdRef(pd, t, D0 = D_DEFAULT) {
+  const D = places(D0, pd);
   return rdiv(fromFixed(-fln(P(D) - fixedOf(pd, D), D), D), ratOfNumber(t));
 }
-export function pdFromHazardRef(lambda, t, D = D_DEFAULT) {
+export function pdFromHazardRef(lambda, t, D0 = D_DEFAULT) {
+  const D = places(D0, lambda, t);
   return fromFixed(P(D) - fexpRaw(-fmul(fixedOf(lambda, D), fixedOf(t, D), D), D), D);
 }
 

@@ -85,7 +85,7 @@ Every record is a `knowledge-candidate`. `query()` serves a record only with a
 provisional INT-025 admission `{id, digest, state: "admitted", reviewer,
 submitter}` where the digest equals `contentDigest(record)` and the reviewer
 is neither the submitter nor the recorder. A reviewer can pass
-`includeCandidates` to see candidates, which are marked `admitted: false`.
+`includeCandidates` to see candidates, which are marked `admitted: false`, labelled `CANDIDATE GUIDANCE` and rendered as "not approved; do not follow".
 A `revoked` admission for the same id always wins, whatever its position, case or digest, so an
 older `admitted` record cannot keep a revoked one in use. The shape matches the record that
 INT-025's `admissionRecord()` returns (PR #1307, open).

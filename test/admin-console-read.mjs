@@ -48,6 +48,12 @@ const all = (w, who, opts) => Promise.all(paths.map(([p]) => w.call(who, p, opts
   const t = await w.call("owner", "/api/admin/nodes/ep_fx_eth/retire", { method: "POST", headers: { "content-type": "application/json" }, body: "{\"reason\":\"x\"}" });
   check("a node transition has no route", t.status === (await w.call("owner", "/api/admin/no-such-path", { method: "POST" })).status && w.db.db.prepare("SELECT enrollment_state AS s FROM provider_endpoints WHERE id = 'ep_fx_eth'").get().s === "quarantined", t);
   check("an unknown node is 404, not a server error", (await w.call("owner", "/api/admin/nodes/none")).status === 404);
+  // The page writes the id with encodeURIComponent, so "alchemy:ethereum" arrives as alchemy%3Aethereum.
+  const listed = (await w.call("auditor", "/api/admin/nodes")).body.endpoints.map((e) => e.id);
+  const opened = await Promise.all(listed.map((id) => w.call("auditor", "/api/admin/nodes/" + encodeURIComponent(id))));
+  check(`every listed node opens at the page's address: ${listed.length}, seeded ids with a colon included`, listed.some((id) => id.includes(":")) && opened.every((x, i) => x.status === 200 && x.body.endpoint.id === listed[i]), opened.map((x, i) => [listed[i], x.status]).filter((x) => x[1] !== 200).slice(0, 4));
+  const no = (await w.call("owner", "/api/admin/no-such-path")).status;
+  check("an id with an encoded slash, a space or a broken escape has no route", (await Promise.all(["a%2Fb", "a%20b", "a%", "a%253Ab"].map((id) => w.call("owner", "/api/admin/nodes/" + id)))).every((x) => x.status === no));
   check("nothing was written by any of these", snapshot(w) === before);
   w.run("UPDATE role_assignments SET expires_at = 1 WHERE principal_id = 'auditor'");
   check("role expired: 403 everywhere", (await all(w, "auditor")).every((x) => x.status === 403));

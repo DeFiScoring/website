@@ -5,27 +5,32 @@
       {
         "id": "instrument_outside_model",
         "description": "Perpetuals, options and off-chain derivatives: no look-through to a held underlying.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "instrument_outside_model" }
       },
       {
         "id": "underlying_by_ticker",
         "description": "Positions whose underlying is given as a ticker string rather than a registry subject id (#110).",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "underlying_by_ticker" }
       },
       {
         "id": "wrapper_unverified",
         "description": "Wrapper, receipt or bridge contracts whose identity is not verified in the registry.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "wrapper_unverified" }
       },
       {
         "id": "position_type_unknown",
         "description": "Position types outside the applicability matrix (receipt, lst, lp, bridged).",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "position_type_unknown" }
       },
       {
         "id": "no_lookthrough_edge",
         "description": "Subjects with no current look-through edge: a base asset routed here belongs to its own class model.",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "no_lookthrough_edge" }
       }
     ]
   },

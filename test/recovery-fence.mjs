@@ -13,7 +13,7 @@ import { performance } from "node:perf_hooks";
 import { putObject, readObject, OBJECT_STATE } from "../worker/lib/evidence-store.js";
 import {
   FENCE_STATE, createControlRecord, acquireLease, releaseLease, fencedCommit, quiesce, drain, rotate,
-  reconcile, close, reopen, admits, publicationOpen, servable,
+  reconcile, close, reopen, admits, publicationOpen, servable, publicationGaps,
 } from "../worker/lib/recovery-fence.js";
 import { createFakeR2 } from "./lib/fake-r2.mjs";
 import { createFakeEvidenceManifest } from "./lib/fake-evidence-manifest.mjs";
@@ -98,7 +98,7 @@ async function drill() {
   // Reconcile, approve, reopen.
   const rec = await reconcile({
     rows: store.manifest.all(), restoredRefs, currentGeneration: 2,
-    inventory: { complete: true }, release: { generation: 1, refs: restoredRefs },
+    inventory: { complete: true }, release: { generation: 1, refs: restoredRefs }, publications: await publicationGaps(control, { rows: [], restoredRefs: [] }),
     verify: async (ref) => (await readObject(store, ref)).state, at: AT,
   });
   out.reconciliation = rec;
@@ -146,7 +146,7 @@ check("the two runs give the same reconciliation digest", runs[0].reconciliation
 /* ---------- publication stays closed ---------- */
 {
   const verify = async () => "ok";
-  const base = { rows: [{ ref: "sha256:a", generation: 1 }], restoredRefs: ["sha256:a"], currentGeneration: 2, verify, at: AT };
+  const base = { rows: [{ ref: "sha256:a", generation: 1 }], restoredRefs: ["sha256:a"], currentGeneration: 2, publications: { lost: [], stale: [], unexplained: [] }, verify, at: AT };
   const partial = await reconcile({ ...base, inventory: { complete: false }, release: { generation: 1, refs: ["sha256:a"] } });
   check("partial bucket inventory: reconciliation fails", !partial.ok && partial.problems.some((p) => p.kind === "partial_inventory"), partial);
   const contra = await reconcile({ ...base, inventory: { complete: true }, release: { generation: 1, refs: ["sha256:a", "sha256:zz"] } });

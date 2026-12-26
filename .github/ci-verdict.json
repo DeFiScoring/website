@@ -30,7 +30,7 @@
   "uncovered": [
     {
       "workflow": "pages.yml",
-      "reason": "Its credential-free checks (npm test, the Pages build, the publish list and the comparison with the Worker build) also run in tests.yml, inside the verdict. What stays uncovered is the preview upload and its verification: they need the pages-preview environment, and most pull requests have no preview.",
+      "reason": "Its credential-free checks (the Pages build, the publish list and the comparison with the Worker build; npm test only for a preview or main) also run in tests.yml, inside the verdict. What stays uncovered is the preview upload and its verification: they need the pages-preview environment, and most pull requests have no preview.",
       "issue": "#572"
     },
     {
@@ -40,7 +40,7 @@
     },
     {
       "workflow": "intel-coverage.yml",
-      "reason": "CI intelligence coverage records (INT-009). Not required by owner decision: coverage adds about 16 % to npm test and must not gate merges or change the gating job's timings.",
+      "reason": "CI intelligence coverage records (INT-009). Not required by owner decision: coverage adds about 16 % to npm test and must not gate merges or change the gating job's timings. Runs on push to main only (owner decision, 2026-12-24).",
       "issue": "#1077"
     },
     {

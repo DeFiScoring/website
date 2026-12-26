@@ -299,6 +299,11 @@ check("a personal name and email as actor is refused (bad_role)",
 check("a personal name as author is refused", await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "3.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 6 }), author_role: "Jane Doe" }, T0), "bad_role"));
 check("a reviewer role must also be a role name", await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "3.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 6 }), author_role: "risk_research", reviewer_role: "jane@example.com" }, T0), "bad_role"));
 check("a public reason with an email is refused", await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: "ask jane@example.com", at: T0 }), "reason_contains_contact"));
+for (const [what, reason, code] of [["a key", "checked with sk_live_abcdefghijk1234567890", "reason_contains_credential"], ["an internal host", "checked on test-host.local", "reason_contains_internal_host"],
+  ["an address", "checked on 10.0.0.12", "reason_contains_internal_host"], ["localhost", "checked on localhost", "reason_contains_internal_host"]]) {
+  const got = await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason, at: T0 }), code);
+  check(`a public reason with ${what} is refused`, got);
+}
 check("a public reason with a link is refused", await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: "see https://internal.example/x", at: T0 }), "reason_contains_contact"));
 check("a reason naming a version id is not mistaken for an email", (await transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: `fixture; replaces nothing (${s1.version_id})`, at: T0 })).to === "shadow");
 check("no transition row was written by a refused attempt", db3.db.prepare("SELECT COUNT(*) n FROM model_transitions WHERE version_id = ?").get(s1.version_id).n === 1);
@@ -374,6 +379,50 @@ const PAY = path.join(root, "test/fixtures/models/v1-models-payloads.json");
 const pinnedNow = Object.fromEntries(Object.entries(pages).map(([k, p]) => [k, { status: p.status, headers: p.headers, body: p.body }]));
 if (process.env.UPDATE_MODEL_PAYLOADS) fs.writeFileSync(PAY, JSON.stringify(pinnedNow, null, 2) + "\n");
 check("pinned /api/v1/models payloads are unchanged", fs.existsSync(PAY) && JSON.stringify(JSON.parse(fs.readFileSync(PAY, "utf8"))) === JSON.stringify(pinnedNow));
+
+// ── 11. every later step of a live legacy change needs its record (#185) ─────
+{
+  const d = new D1(path.join(root, "migrations"));
+  await registerLegacyModels(d, T0);
+  const active = (await d.prepare("SELECT version_id FROM model_versions WHERE family_id = 'wallet-credit' AND state = 'active'").first()).version_id;
+  const draft = async (version) => (await registerVersion(d, { family_id: "wallet-credit", version, class_label: "_wallet", subject_types: ["wallet"], author_role: "model_owner", code_revision: `synthetic-${version}`, params: wallet.params }, T0)).version_id;
+  const go = async (id, to) => { try { await transition(d, id, to, { actor_role: "model_owner", reason: "synthetic step", at: T0 }); return to; } catch (e) { return `${e.code}: ${e.message}`; } };
+  const put = (sql, ...a) => d.prepare(sql).bind(...a).run();
+  const review = (id, decision) => put("INSERT INTO model_change_reviews (version_id, previous_version_id, param_diff_json, card_ref, fixtures_hash, decision, reviewer_role, reason, at) VALUES (?,?,'[]','card',?,?,'risk_reviewer','synthetic',?)", id, active, "a".repeat(64), decision, T0);
+  const shadow = (id) => put("INSERT INTO model_shadow_runs (version_id, active_version_id, cycles_json, cycles, replay_ref, impact_json, impact_hash, completed_at) VALUES (?,?,'[]',1,'pending','{}',?,?)", id, active, "b".repeat(64), T0);
+  const plan = (id) => put("INSERT INTO model_canary_plans (version_id, selection_rule, subjects_json, entry_criteria_json, exit_criteria_json, guardrails_json, actor_role, at) VALUES (?,'synthetic','[]','{}','{}','{}','model_owner',?)", id, T0);
+  const promotion = (id) => put("INSERT INTO model_promotions (version_id, previous_version_id, changelog_json, actor_role, at) VALUES (?,?,'{}','model_owner',?)", id, active, T0);
+  const halt = (id) => put("INSERT INTO model_guardrail_events (version_id, stage, metric, observed, limit_value, at) VALUES (?,'canary','band_change_share',1,0.5,?)", id, T0);
+  const refused = (r, what) => r.startsWith("change_control_required") && r.includes(what);
+  const [a, b] = [await draft("2027.02"), await draft("2027.03")];
+
+  await review(a, "approved"); await review(a, "rejected");
+  check("legacy change: shadow needs the latest review to approve it", refused(await go(a, "shadow"), "approved review"));
+  await review(a, "approved");
+  check("…and passes with it", (await go(a, "shadow")) === "shadow");
+  const none = await go(a, "canary"); await shadow(a); const runOnly = await go(a, "canary");
+  await review(b, "approved"); await go(b, "shadow"); await plan(b); const planOnly = await go(b, "canary");
+  check("legacy change: canary needs both the shadow run and the canary plan", [none, runOnly, planOnly].every((r) => refused(r, "shadow run and canary plan")), [none, runOnly, planOnly]);
+  await plan(a); await shadow(b);
+  check("…and passes with both", (await go(a, "canary")) === "canary" && (await go(b, "canary")) === "canary");
+  const noPromotion = await go(a, "active"); await promotion(b); await halt(b); const halted = await go(b, "active");
+  check("legacy change: active needs a promotion record, and none after a guardrail halt", [noPromotion, halted].every((r) => refused(r, "promotion record and no guardrail halt")), [noPromotion, halted]);
+  await promotion(a); const beside = await go(a, "active");
+  check("…and never a second active version beside the first", beside.startsWith("active_exists"), beside);
+  await go(active, "retired");
+  check("…and passes once the replaced version is retired", (await go(a, "active")) === "active");
+  const miss = async (o) => { try { await transition(d, b, "rolled_back", { at: T0, ...o }); return null; } catch (e) { return e.code; } };
+  check("a transition needs a role and a reason, not one of them", (await miss({ actor_role: "model_owner" })) === "actor_and_reason_required" && (await miss({ reason: "synthetic" })) === "actor_and_reason_required");
+  check("a transition's reason is text", (await miss({ actor_role: "model_owner", reason: 5 })) === "actor_and_reason_required");
+  const kept = await d.prepare("SELECT code_revision, reviewer_role FROM model_versions WHERE version_id = ?").bind(a).first();
+  check("the code revision is stored as given, and a reviewer nobody named stays empty", kept.code_revision === "synthetic-2027.02" && kept.reviewer_role === null, kept);
+  check("a version must state what kind of subject it rates", await throwsCode(() => registerVersion(d, { family_id: "wallet-credit", version: "2027.04", class_label: "_wallet", subject_types: [], author_role: "model_owner", code_revision: "synthetic-2027.04", params: wallet.params }, T0), /subject/));
+  const until = (await getModelPublic(d, active)).effective;
+  check("a replaced version states until when it was in force; the active one has no end", until.until === T0 && (await getModelPublic(d, a)).effective.until === null, until);
+  const doc = (o) => parameterProblems({ quantity: "risk_severity", ...o }, { quantity: "risk_severity", outside_gate: 0 });
+  check("a missing or negative hysteresis is named", [undefined, "2", -1].every((h) => doc({ hysteresis: h }).includes("hysteresis_missing")) && !doc({ hysteresis: 0 }).includes("hysteresis_missing"));
+  check("parameters that are no object are one named problem", [null, "x", []].every((x) => parameterProblems(x, { quantity: "risk_severity", outside_gate: 0 }).join() === "params_not_object") && doc({}).includes("aggregation_missing"));
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

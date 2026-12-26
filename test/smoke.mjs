@@ -11,6 +11,7 @@ import worker from "../worker/index.js";
 import router from "../functions-src/pages-router.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { readWorker } from "../scripts/attest.mjs";
 import { runSmoke, summarize, smokeRecord, CHECKS, WWW_PROBES } from "../scripts/smoke.mjs";
 
 const BASE = "https://defiscoring.com";
@@ -250,6 +251,23 @@ const faultyDb = (db, how, times = Infinity) => {
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), notJson), ...fast });
   const wh = out.results.find((r) => r.name === "worker-health");
   check("a /health body that is not JSON fails worker-health structurally", !wh.ok && /not JSON/.test(wh.detail), wh);
+
+  // ---- the Worker's own version id (#585): the real /health, read by the
+  // reader the attestation uses
+  {
+    const V = "11111111-2222-4333-8444-555555555555";
+    const health = async (extra) => {
+      const r = await worker.fetch(new Request(BASE + "/health"), { ...makeEnv(), ...extra }, { waitUntil() {}, passThroughOnException() {} });
+      const body = await r.text();
+      return { json: JSON.parse(body), read: readWorker({ status: r.status, type: "application/json", body }) };
+    };
+    const bound = await health({ CF_VERSION_METADATA: { id: V, tag: "", timestamp: "2026-12-23T00:00:00Z" } });
+    check("/health reports the version_metadata id as `version`, and the attestation reads it",
+      bound.json.version === V && bound.read.version_id === V && bound.read.sha === SHA, bound);
+    const bare = await health({});
+    check("/health without the binding reports version null, never an invented id",
+      bare.json.version === null && bare.read.version_id === undefined && bare.read.version_invalid === undefined && bare.read.sha === SHA, bare);
+  }
 
   // ---- propagation: the previous worker answers once, then the new one
   const propEnv = makeEnv({ workerSha: "f".repeat(40) });

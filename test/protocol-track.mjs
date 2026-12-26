@@ -53,14 +53,14 @@ const controls = () => ({ observations: [
 ] });
 const lossReviewed = () => ({ records: [], reviews: [{ subject_id: PRT, reviewer: "analyst:a", reviewed_at: "2026-10-01T00:00:00Z", review_by: "2027-04-01",
   taxonomy_version: TAXONOMY_VERSION, sources_searched: ["fixture:search"], recorded_at: "2026-10-01T00:00:00Z" }] });
-const shared = () => ({ control_evidence: controls(), audit_correspondence: obsOf("not-assessed"), oracle_dependence: obsOf("oracle:synthetic-feed"),
-  operational_dependencies: obsOf("upstream:none-declared"), loss_events: lossReviewed() });
+const shared = () => ({ control_evidence: controls(), audit_correspondence: obsOf("matches"), oracle_dependence: obsOf("oracle:synthetic-feed"),
+  operational_dependencies: obsOf("upstream:none-declared", { source_class: "issuer_disclosure" }), loss_events: lossReviewed() });
 const healthy = {
   lending: { ...shared(), collateral_concentration: obsOf({ top_asset: COLL, share: "0.31" }), utilisation_withdrawable: obsOf({ utilisation: "0.62", withdrawable: "38000000" }),
-    risk_parameters: obsOf({ ltv: "0.75", liquidation_threshold: "0.8" }), health_factor_definition: obsOf("fixture:docs/health-factor"),
+    risk_parameters: obsOf({ ltv: "0.75", liquidation_threshold: "0.8" }), health_factor_definition: obsOf("fixture:docs/health-factor", { source_class: "issuer_disclosure" }),
     reserves: obsOf("1200000"), bad_debt: obsOf(null) },
   dex: { ...shared(), exit_cost_ladder: obsOf({ "10000": "12", "100000": "35", "1000000": "160" }), depth_near_price: obsOf("4500000"),
-    provider_concentration: obsOf({ top_provider_share: "0.18" }), pool_imbalance: obsOf("0.51"), incentive_dependence: obsOf("0.2") },
+    provider_concentration: obsOf({ top_provider_share: "0.18" }), pool_imbalance: obsOf("0.51"), incentive_dependence: obsOf("0.2", { source_class: "chain_index" }) },
   liquid_staking: { ...shared(), operator_concentration: obsOf({ top_operator_share: "0.09" }), withdrawal_queue: obsOf({ days: "3" }),
     receipt_discount: obsOf("0.002"), underlying_solvency: obsOf("1.0001"), slashing_record: obsOf(null) },
 };
@@ -145,6 +145,22 @@ for (const c of CATEGORY_NAMES) {
   check("conflicting sources on a required factor: conflicting, sources_in_conflict", conflict.factors.bad_debt.state === "conflicting" && conflict.reasons.includes("sources_in_conflict"));
   const notAdmitted = evalCat("lending", { ...healthy.lending, utilisation_withdrawable: obsOf("0.5", { source_ref: "https://gateway.thegraph.com/api/x" }) });
   check("a source without a #195 grant leaves the factor insufficient", notAdmitted.factors.utilisation_withdrawable.reason === "source_not_admitted_195" && notAdmitted.details.includes("source_not_admitted_195"));
+  // What an observation must state before it is evidence (#505).
+  const one = (key, over, category = "lending") => evalCat(category, { ...healthy[category], [key]: { observations: [{ ...o("1200000"), ...over }] } }).factors[key];
+  const refused = { null: [{ value: null }, "value_not_usable"], undefined: [{ value: undefined }, "value_not_usable"], NaN: [{ value: NaN }, "value_not_usable"], empty: [{ value: "" }, "value_not_usable"],
+    unknown: [{ value: "unknown" }, "value_not_usable"], "n/a": [{ value: "n/a" }, "value_not_usable"], unavailable: [{ value: "Unavailable" }, "value_not_usable"], dash: [{ value: { amount: "-" } }, "value_not_usable"], "empty object": [{ value: {} }, "value_not_usable"], "null inside": [{ value: { amount: null } }, "value_not_usable"],
+    "no state": [{ value_state: undefined }, "value_state_invalid"], "unknown state": [{ value_state: "maybe" }, "value_state_invalid"], "none with an amount": [{ value_state: "none" }, "value_state_contradicts_value"],
+    "no source": [{ source_ref: undefined }, "source_ref_missing"], "blank source": [{ source_ref: " " }, "source_ref_missing"],
+    "unlisted source class": [{ source_class: "blog" }, "source_class_not_accepted"], "class this factor does not accept": [{ source_class: "curated_research" }, "source_class_not_accepted"] };
+  for (const [name, [over, reason]] of Object.entries(refused)) check(`an observation is not evidence: ${name}`, one("reserves", over).state === "insufficient" && one("reserves", over).reason === reason, one("reserves", over));
+  check("the same observation, complete, is evidence", one("reserves", {}).state === "assessed" && one("reserves", { value: "0" }).state === "assessed");
+  check("control evidence follows the same rule", evalCat("dex", { ...healthy.dex, control_evidence: { observations: controls().observations.map((x) => ({ ...x, value: "" })) } }).factors.control_evidence.reason === "value_not_usable");
+  check("a never-input cannot enter inside a value", ["tvl", "TVL_usd", "market_cap", "audit_count"].every((k) => one("utilisation_withdrawable", { value: { [k]: "9000000000" } }).reason === "never_an_input"));
+  check("an audit counts only as an established correspondence, never as a number", one("audit_correspondence", { value: 14 }).reason === "value_not_usable" && one("audit_correspondence", { value: "matches" }).state === "assessed"
+    && one("audit_correspondence", { value: "changed-since" }).state === "assessed" && ["not-assessed", "not-stated"].every((v) => one("audit_correspondence", { value: v }).reason === "correspondence_not_established"));
+  const late = { observed_at: "2026-11-30T00:00:00Z", recorded_at: "2026-12-02T00:00:00Z" };
+  const plus = (over) => evalCat("lending", { ...healthy.lending, reserves: { observations: [o("1200000"), { ...o("5"), ...late, ...over }] } }).factors.reserves;
+  check("a record made after the as-of changes nothing, even a broken or foreign one", [{}, { value: null }, { protocol_id: "prt_other" }, { source_ref: "https://gateway.thegraph.com/api/x" }].every((x) => JSON.stringify(plus(x)) === JSON.stringify(evalCat("lending", healthy.lending).factors.reserves)));
   check("loss events: none recorded is observed-none, no review is insufficient, an event is assessed",
     evalCat("dex", healthy.dex).factors.loss_events.state === "observed-none" && evalCat("dex", { ...healthy.dex, loss_events: undefined }).factors.loss_events.state === "insufficient");
   check("evaluation needs an as_of", throws(() => evaluateProtocol({ subject_id: PRT, category: "dex", factors: {} }, {})));

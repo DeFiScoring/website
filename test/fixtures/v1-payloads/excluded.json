@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"28f08c78b781aaf94e85de8e5f4090ee\""
+    "etag": "\"b83d09d9969214bc6afd3f51840cb6a8\""
   },
   "body": {
     "data": [
@@ -26,6 +26,18 @@
         "class": "protocol_token",
         "chains": [
           "eip155:990001"
+        ],
+        "under_review": false,
+        "as_of": "2026-11-04T00:00:00.000Z",
+        "provenance": [
+          {
+            "field": "decision",
+            "source_ref": "inclusion-policy/1.0.0",
+            "observed_at": "2026-11-01T00:00:00.000Z",
+            "recorded_at": "2026-11-01T00:00:00.000Z",
+            "evidence_locator": "inclusion-decision:inc_cf265dedb2a30c1231c861269f08e07c",
+            "evidence_hash": null
+          }
         ]
       }
     ],
@@ -46,7 +58,8 @@
         "excluded": 1,
         "pending": 5,
         "catalogued": 12,
-        "undecided": 5
+        "undecided": 5,
+        "inclusion_policy_url": "/methodology/inclusion-policy/"
       }
     },
     "status": "populated",
@@ -58,12 +71,23 @@
   "shape": {
     "data": [
       {
+        "as_of": "string",
         "chains": [
           "string"
         ],
         "class": "string",
         "decided_at": "string",
         "policy_version": "string",
+        "provenance": [
+          {
+            "evidence_hash": "null",
+            "evidence_locator": "string",
+            "field": "string",
+            "observed_at": "string",
+            "recorded_at": "string",
+            "source_ref": "string"
+          }
+        ],
         "reasons": [
           "string"
         ],
@@ -71,7 +95,8 @@
         "subject": {
           "subject_id": "string",
           "subject_type": "string"
-        }
+        },
+        "under_review": "boolean"
       }
     ],
     "links": {
@@ -84,6 +109,7 @@
         "catalogued": "number",
         "excluded": "number",
         "included": "number",
+        "inclusion_policy_url": "string",
         "matched": "number",
         "pending": "number",
         "scope": "string",

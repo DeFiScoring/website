@@ -100,7 +100,9 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
     if (Number(((Math.max(...prices) - Math.min(...prices)) / reference_value).toFixed(10)) > max_venue_spread) { conflicted++; continue; }
     // Rounded to 10 decimals (as max_deviation is published), so a price exactly at tolerance is
     // within tolerance on both sides of the peg: |0.995 - 1| is 0.0050000000000000044 in binary floats.
-    usable.push({ t, dev: Number(Math.abs(median(prices) / reference_value - 1).toFixed(10)) });
+    const dev = Number(Math.abs(median(prices) / reference_value - 1).toFixed(10));
+    if (!finite(dev)) { conflicted++; continue; } // prices this far from the reference cannot be expressed in it
+    usable.push({ t, dev });
   }
   // The observation window is part of every peg figure: a deviation only means something over a stated window.
   const win = { start: window.start, end: window.end };

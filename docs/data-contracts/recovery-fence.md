@@ -1,6 +1,6 @@
 # Recovery fence: write authority across a D1 restore (#755)
 
-`worker/lib/recovery-fence.js`. **Not bound.** No production binding exists for it, nothing calls it at runtime, and no remote restore has been run.
+`worker/lib/recovery-fence.js`. **Not bound.** No production binding exists for it, so every publication is refused, and no remote restore has been run.
 
 A D1 restore rewinds every table, so a "who may write" row kept in D1 would be rewound too. Write authority therefore lives in a separate **control record**. In production that is a Durable Object, which is strongly consistent and supports compare-and-set. Tests use `createControlRecord()`, which has the same semantics.
 
@@ -48,6 +48,29 @@ An expired ref reads as `expired` through the wrapper even when its row is gone,
 
 `fencedCommit` is the older check for a single commit callback. It does not journal.
 
+## Publication
+
+`publishSnapshot` (`worker/lib/publication-gate.js`) takes the control record as `control` and publishes only through `fencedPublication`. Without a record, or while it is not `open`, the gate refuses with `restoration-fence` and nothing is written.
+
+1. It takes a lease, then calls `begin` with kind `publish`. The effect names the exact content (`snapshot:<cohort>@<time>#<content hash>`) and its place (`<cohort>@<time>`), which a correction shares with the original.
+2. It writes the snapshot and its coverage rows.
+3. It calls `finish` and releases the lease. A build the tables refuse is recorded as not public.
+
+The result carries `fence: { generation, current }`. `current` is `false` when a restore rotated the generation in the meantime, and `null` when the record could not be told.
+
+After a restore, `publicationGaps(control, { rows: await publishedRefs(db), restoredRefs })` compares the journal with D1:
+
+| Field | Meaning | Effect on `reconcile` |
+|---|---|---|
+| `lost` | public before the restore, gone now; `replaced_by` names the older snapshot readers would get | listed in the record; the approval must state the number (`lost_publications`) |
+| `stale` | written after the restore point by an older generation | holds. Snapshots cannot be deleted, so restore again |
+| `unexplained` | neither in the restore point nor in the journal | holds |
+| `unknown` | started, never acknowledged | for the operator; the row shows the outcome |
+
+`reconcile` does not pass without this check. Lost corrections are published again after reopening.
+
+**Known limit:** the read routes do not ask the control record. A publication paused between steps 1 and 2 for longer than the whole recovery would still be served until the next check. Closing that needs a generation in D1 that the write itself tests, which needs a migration.
+
 Queued work, delayed callbacks and cache entries also carry a generation. `admits()` accepts only items of the current generation while the record is `open`.
 
 ## Publication stays closed when
@@ -64,6 +87,8 @@ Queued work, delayed callbacks and cache entries also carry a generation. `admit
 
 - `test/workerd-recovery-fence.mjs` runs it twice on local `workerd`: `RecoveryControlDO` (`worker/do/recovery-control-do.js`), D1 restored in place, R2, KV, and a cold start before the rotation. Its record is `docs/rehearsals/2026-12-23-recovery-fence-workerd.json`, also a local simulation.
 
-`worker/lib/reliability/restore-fencing.js` is an earlier model of the same rules over plain objects. Only tests use it. Wire this module, not that one.
+- `test/reliability-restore.mjs` publishes through the real gate and snapshot tables, and restores a copy of the database that undoes a correction.
 
-**Owner-only, not done here:** choosing and binding the Durable Object, and a remote D1 Time Travel restore drill.
+This is the only restoration fence. The earlier model in `worker/lib/reliability/restore-fencing.js` is removed; its rules are tested against this module.
+
+**Owner-only, not done here:** choosing and binding the Durable Object (`RECOVERY_CONTROL`, read by `recoveryControlFromEnv`), and a remote D1 Time Travel restore drill.

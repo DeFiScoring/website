@@ -1,6 +1,8 @@
 // Risk R15/R16 (#783, #784): Pro report sections for the treasury schedule and performance attribution.
 import { allocate, localInstant } from "../worker/lib/risk/cash-allocator.js";
 import { returns, pathFromReturns, rollForward } from "../worker/lib/risk/performance-ledger.js";
+import "./lib/net-guard.mjs";
+import { reportSectionRouteChecks } from "./lib/report-section-route-checks.mjs";
 import { sectionAccess, freePreview, treasurySection, performanceSection, correctSection, rowsCsv, exportSection, addToSnapshot } from "../worker/lib/risk/pro-report-sections.js";
 import { buildReportRecord, verifyStored } from "../worker/lib/report-record.js";
 
@@ -110,6 +112,7 @@ const cutoffs = { payroll: { utc: input.bills[0].due_at, local: "2026-12-01 17:0
   check("section CSV keeps negative decimals numeric (-82 is not prefixed)", lines[1].endsWith(",-82"), csv);
   check("section CSV quotes a bare carriage return", csv.includes('"a\rb"'), csv);
 }
+await reportSectionRouteChecks(check);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

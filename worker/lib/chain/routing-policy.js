@@ -19,8 +19,9 @@
 // excluded however recent the cache, and when the revocation snapshot is older
 // than its allowed age the router fails closed instead of guessing.
 //
-// Nothing here is wired into worker/index.js; it is used by tests and, once
-// coordinated on #200, by the admin console (#244) and the read path (#205).
+// The read path uses the effective policy and the router through the chain
+// reader (lib/chain/reader.js, #212), which is off by default. No route changes
+// a policy yet; that is for the admin console (#244), coordinated on #200.
 //
 // Authorization (S12 criterion 44, #242): worker code changes routing only
 // through `routingAdmin`, which checks `routing.publish` for the caller's

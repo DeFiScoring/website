@@ -79,7 +79,7 @@ const EVAL = { "protocol-token-risk": protocolTokenFeatureEvaluator };
 for (const f of Object.values(FAMILY)) if (!EVAL[f]) EVAL[f] = () => { throw new Error(`evaluator for ${f} must not run`); };
 const subjects = assigned.map((a) => ({ subject_type: "asset", subject_id: a.subject_id }));
 const job = () => runPublicationJob(db, { cohort_id: `s04:${S04.cohort_id}:${S04.selection_version}`, familyFor: (c) => FAMILY[c], subjects, as_of: AS_OF, published_at: AS_OF,
-  evaluators: EVAL, contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
+  evaluators: EVAL, contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60, facts: { exclusion: "none" } }) });
 
 // ── publish, outcomes, reconstruction ───────────────────────────────────────
 const p = await job();

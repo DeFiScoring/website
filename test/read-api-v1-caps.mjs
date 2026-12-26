@@ -22,7 +22,12 @@ import { mintId } from "../worker/lib/ids.js";
 import { createAsset, addDeployment } from "../worker/lib/registry.js";
 import { NETTING_RULES_VERSION } from "../worker/lib/supply-netting.js";
 import { assertLabel } from "../worker/lib/classification.js";
+import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
+import { computeCoverage, persistCoverage } from "../worker/lib/coverage.js";
 import { LIST_STATUS } from "../worker/lib/read-envelope.js";
+import { licenceForTest } from "./lib/test-licences.mjs";
+
+licenceForTest("src:fixture");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -450,9 +455,17 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("fdv, snapshot id: a licence-withheld value names reason licence", lic.body.data.null_reasons.fully_diluted_valuation === "licence", lic.body.data.null_reasons);
   const plain = await g(cap(X) + bySnap(s1.snapshot_id), end), held = await g(cap(X) + bySnap(s1.snapshot_id), end, { withheldFields: ["price", MEASURE_KEY] });
   const rkHeld = await g(rank, end, { withheldFields: ["price", MEASURE_KEY] }), rkPlain = await g(rank, end);
-  check("licence: a restriction changes the pinned capitalization bytes and ETag under the day cache; the rankings bytes do not depend on it",
+  check("licence: a restriction changes the pinned capitalization bytes and ETag under the day cache, and the rankings bytes and ETag with it",
     held.body.data.price.value === null && held.body.data[MEASURE_KEY].value === null && held.text !== plain.text && held.headers.get("etag") !== plain.headers.get("etag") &&
-    held.headers.get("cache-control") === LONG && plain.headers.get("cache-control") === LONG && rkHeld.text === rkPlain.text, [seen(plain), seen(held)]);
+    held.headers.get("cache-control") === LONG && plain.headers.get("cache-control") === LONG && rkHeld.text !== rkPlain.text && rkHeld.headers.get("etag") !== rkPlain.headers.get("etag"), [seen(plain), seen(held)]);
+  // Every route that serves the value withholds it, not only the detail (#114).
+  const hist = `/api/v1/assets/${X}/capitalization/history`, histHeld = await g(hist, end, { withheldFields: [MEASURE_KEY] }), histPlain = await g(hist, end);
+  const values = (b) => b.body.data.map((x) => x[MEASURE_KEY].value).filter((v) => v !== null);
+  for (const [name, withheld, open] of [["ranking", rkHeld, rkPlain], ["history", histHeld, histPlain]]) {
+    check(`licence: the ${name} serves no value, says why, and keeps every row and rank`,
+      values(open).length > 0 && values(withheld).length === 0 && withheld.body.data.every((x) => x[MEASURE_KEY].reason === "licence") && values(open).every((v) => !withheld.text.includes(`"${v}"`)) &&
+      JSON.stringify(withheld.body.data.map((x) => [x.snapshot_id, x.subject, x.rank])) === JSON.stringify(open.body.data.map((x) => [x.snapshot_id, x.subject, x.rank])), withheld.body.data[0]);
+  }
 
   const contract = fs.readFileSync(path.join(root, "docs/data-contracts/read-api-v1.md"), "utf8");
   check("contract: the FDV cutoff rule is stated beside the byte-identity rule", /\*\*Snapshot-addressed reads are byte-identical\.\*\*[^\n]*\n- \*\*FDV at a snapshot \(#587\)\.\*\*[^\n]*recorded_at <= published_at/.test(contract));
@@ -540,7 +553,7 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
     const ids = Array.from({ length: n }, () => mintId("asset"));
     // Prices repeat every 5 so ranks contain exact ties broken by subject id.
     const mk = (order) => order.map((x, i) => ({ subject_type: "asset", subject_id: ids[x], decision: "eligible",
-      price: { amount: String(1 + (x % 5)), currency: "USD", observed_at: iso(T1) }, supply: { base: "1000" + E18, decimals: 18, observed_at: iso(T1) }, inputs: null }));
+      price: { amount: String(1 + (x % 5)), currency: "USD", observed_at: iso(T1) }, supply: { base: "1000" + E18, decimals: 18, observed_at: iso(T1) }, inputs: { nft: { floor_source_id: "src:fixture", eligible_supply_source_id: "src:fixture" } } }));
     const fwd = [...ids.keys()], rev = [...fwd].reverse(), shuf = [...fwd].sort((a, b) => ((a * 7919) % n) - ((b * 7919) % n));
     const builds = await Promise.all([fwd, rev, shuf].map((o) => buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(T1), max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members: mk(o) })));
     measured[n] = { same_hash_across_input_orders: new Set(builds.map((b) => b.header.content_hash)).size === 1 };
@@ -702,6 +715,63 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   const none = JSON.parse(await api(list, {}, absent));
   check("display fields: without the registry tables the ranking still answers, with reason not-available",
     none.data.length === before.data.length && none.data.every((r) => r.ticker === null && r.null_reasons.ticker === "not-available" && r.null_reasons.class === "not-available"), none.data?.[0] || none);
+}
+
+/* ---------- source licences on every figure (#114, #195) ---------- */
+for (const anon of [false, true]) { // The second time with a row (D) whose value names no source.
+  // A: a price and a supply of two sources. B: an observed zero. C: a supply netted with a leg of a third source.
+  const w = new D1(MIG), PRICE = "src:lic-price", SUPPLY = "src:lic-supply", LEG = "src:lic-leg", ALL = [PRICE, SUPPLY, LEG];
+  const at = (k) => ({ evidence_locator: `fixture:licence#${k}`, observed_at: T1, ingested_at: T1 + 1000, status: "observed" });
+  const price = (x, v) => appendPrice(w, { subject: S(x), ...at("p" + x), source_id: PRICE, source_kind: "aggregator", price: v, quote_currency: "USD"});
+  const supply = (x, source, base, definition = "circulating") => appendSupply(w, { subject: S(x), ...at("s" + x + source + definition), source_id: source, definition, amount_base: base, decimals: 18, units: "token", attribution: "third_party_computed", methodology_ref: "fixture", ...(base === "0" ? { status: "observed_zero" } : {}) });
+  const id = async (r) => (await r).obs_id;
+  const pa = await id(price(A, "2")), sa = await id(supply(A, SUPPLY, "1000" + E18)), pb = await id(price(B, "1")), sb = await id(supply(B, SUPPLY, "0")), pc = await id(price(C, "1")), sc = await id(supply(C, SUPPLY, "100" + E18)), leg = await id(supply(C, LEG, "30" + E18, "total"));
+  const max = await id(supply(A, LEG, "7777" + E18, "max"));
+  await computeFdv(w, { subject: S(A), effective_at: T1, price_obs_id: pa, supply_obs_id: max, recorded_at: T1 + 2000 });
+  const m = (x, p, base, inputs) => ({ ...member(x, T1, p, base === "0" ? base : base + E18), inputs });
+  const built = await buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(T1), max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members: [
+    m(A, "2", "1000", { price_obs_id: pa, supply_obs_id: sa }), m(B, "1", "0", { price_obs_id: pb, supply_obs_id: sb }),
+    ...(anon ? [m(D, "5", "11", null)] : []), m(C, "1", "70", { price_obs_id: pc, supply_obs_id: sc, netted: [{ deployment_id: "fixture", reason: "bridge-representation", supply_obs_id: leg }] })] });
+  const snap = await persistSnapshot(w, built, { now: iso(T1 + H), reconcile: false });
+  await persistCoverage(w, { ...built.header, snapshot_id: snap.snapshot_id }, computeCoverage({ header: built.header, rows: built.rows, references: { "*": { total: "10000", source: "src:reference", as_of: iso(T1), licence: null, scope: "full" } } }), { now: iso(T1 + H) });
+  const [list, detail, hist] = ["/api/v1/rankings/fungible?include=all", `/api/v1/assets/${A}/capitalization`, `/api/v1/assets/${A}/capitalization/history`];
+  const all = async () => {
+    const [l, d, h, z, zh] = await Promise.all([list, detail, hist, `/api/v1/assets/${B}/capitalization`, `/api/v1/assets/${B}/capitalization/history`].map((u) => get(w, u, { now: NOW })));
+    const of = (x) => l.body.data.find((r) => r.subject.subject_id === x)[MEASURE_KEY];
+    return { l, d: d.body.data, h: h.body.data[0][MEASURE_KEY], z: z.body.data, zh: zh.body.data[0][MEASURE_KEY], a: of(A), b: of(B), c: of(C), e: anon && of(D),
+      sum: l.body.meta.coverage.snapshot.coverage_metrics.find((x) => x.metric === "cap_weighted"), cov: (await (await handleV1Coverage(new Request("https://x.test/api/v1/coverage?cohort=fungible&metric=cap_weighted"), { HEALTH_DB: w }, { now: () => NOW })).json()).data[0], text: [l, d, h, z, zh].map((r) => r.text).join("\n") };
+  };
+  if (anon) {
+    const undo = ALL.map((x) => licenceForTest(x)), x = await all(); undo.forEach((f) => f());
+    check("licence: a value that names no source stays withheld, and so does a sum that holds it", x.e.value === null && x.e.reason === "licence" && x.a.value === "2000.000000" && [x.sum, x.cov].every((c) => c.numerator === null && c.reason === "licence"), [x.e, x.sum]);
+    continue;
+  }
+  // Nothing licensed: what every real provider is today.
+  const none = await all();
+  check("licence, no grant: no value on the ranking, the detail or the history, each with reason licence", [none.a, none.b, none.c, none.h, none.zh, none.d[MEASURE_KEY], none.z[MEASURE_KEY]].every((x) => x.value === null && x.reason === "licence"), none.a);
+  check("licence, no grant: an observed zero is not given away by a status", none.b.cap_status === null && none.z.status === "withheld" && none.z[MEASURE_KEY].cap_status === null && !none.text.includes("observed-zero"), none.z);
+  check("licence, no grant: price, supply, alternatives, spread, FDV and the coverage sum are withheld too", none.d.price.value === null && none.d.supply.value === null && none.d.divergent_definitions.spread_bps === null && none.d.divergent_definitions.entries.length === 2
+    && none.d.divergent_definitions.entries.every((x) => x.amount_base === null && x.null_reasons.amount_base === "licence") && none.d.fully_diluted_valuation.value === null && none.sum.numerator === null && none.sum.ratio === null && none.sum.reason === "licence", [none.d, none.sum]);
+  check("licence, no grant: the coverage route withholds the same sum", none.cov.numerator === null && none.cov.ratio === null && none.cov.reason === "licence" && none.cov.denominator === none.sum.denominator, none.cov);
+  check("licence, no grant: no raw amount appears anywhere in the answers", ![`1000${E18}`, `7777${E18}`, "2000.000000", "2070.000000"].some((v) => none.text.includes(v)));
+  check("licence, no grant: rows, ranks and observation ids stay", none.l.body.data.length === 3 && none.l.body.data[0].rank === 1 && none.d.price.obs_id === pa && none.d.rank === 1);
+  // Every source licensed.
+  const drop = ALL.map((x) => licenceForTest(x)), full = await all();
+  check("licence, all granted: the values are served, a zero as an observed zero", full.a.value === "2000.000000" && full.b.value === "0.000000" && full.b.cap_status === "observed-zero" && full.z[MEASURE_KEY].cap_status === "observed-zero" && full.c.value === "70.000000" && full.h.value === "2000.000000"
+    && full.d.price.value === "2" && full.d.fully_diluted_valuation.value === "15554.000000", [full.a, full.b, full.c, full.d.fully_diluted_valuation]);
+  check("licence, all granted: both routes serve the coverage sum, 2,070 of 10,000", [full.sum, full.cov].every((c) => c.numerator === "2070.000000" && c.ratio != null && c.reason === null), [full.sum, full.cov]);
+  // One source at a time.
+  drop[2](); const noLeg = await all();
+  check("licence, one source ends: the sum is withheld on both routes, for a netted leg alone", [noLeg.sum, noLeg.cov].every((c) => c.numerator === null && c.reason === "licence"), [noLeg.sum, noLeg.cov]);
+  check("licence, one source ends: only the figures made from it go, a netted leg included", noLeg.a.value === "2000.000000" && noLeg.c.value === null && noLeg.d.fully_diluted_valuation.value === null && noLeg.d.supply.value === `1000${E18}`
+    && noLeg.d.divergent_definitions.spread_bps === null && noLeg.d.divergent_definitions.entries.filter((x) => x.amount_base === null).every((x) => x.source_id === LEG), noLeg.d);
+  drop[0](); const gone = licenceForTest(PRICE, { state: "terminated" }), ended = await all(); gone();
+  check("licence, terminated after publication: the published value is hidden again", ended.a.value === null && ended.h.value === null && ended.d.price.value === null && ended.d.supply.value === `1000${E18}`, ended.a);
+  const old = licenceForTest(PRICE, { expires: iso(NOW - DAY).slice(0, 10) }), expired = await all(); old();
+  check("licence, expired after publication: the same", expired.a.value === null && expired.a.reason === "licence", expired.a);
+  const page = licenceForTest(PRICE, { redistribution: "display_only" }), shown = await all(); page();
+  check("licence for a page only: not served by the API", shown.a.value === null && shown.d.price.value === null, shown.a);
+  drop[1]();
 }
 
 /* ---------- row filters: class, backing, chain (#166, #170) ---------- */

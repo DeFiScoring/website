@@ -111,7 +111,9 @@ export function run(scenario, { rule, delay_s, drop = [], duplicate = [] }) {
   const incidents = [], interruptions = [], alerts = [];
   const seenRounds = new Set();
   let evaluations = 0, calls = 0, jobs = 0, duplicatesDropped = 0;
-  const prevPrice = {};
+  // Every delivered round per oracle, so a retraction removes that round and
+  // leaves a later one in force.
+  const rounds = Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, [{ key: null, price: v }]]));
 
   const evaluate = (pid, at, cause) => {
     evaluations += 1;
@@ -154,16 +156,17 @@ export function run(scenario, { rule, delay_s, drop = [], duplicate = [] }) {
   for (const m of msgs) {
     if (rule === "periodic") runTicksUntil(m.arrive - 1);
     if (m.kind === "retraction") {
-      if (prevPrice[m.key] == null) continue;
-      prices[m.oracle] = prevPrice[m.key];
+      if (!rounds[m.oracle].some((r) => r.key === m.key)) continue;
+      rounds[m.oracle] = rounds[m.oracle].filter((r) => r.key !== m.key);
+      prices[m.oracle] = rounds[m.oracle].at(-1).price;
       for (const ev of incidents) if (ev.status === "open" && fromRound[ev.position] === m.key) { ev.status = "retracted"; ev.retracted_at = m.arrive; delete open[ev.position]; }
       if (rule === "shared") { calls += 1; for (const pid of idx[m.oracle] ?? []) evaluate(pid, m.arrive, `retraction:${m.key}`); }
       continue;
     }
     if (seenRounds.has(m.key)) { duplicatesDropped += 1; continue; }
     seenRounds.add(m.key);
-    prevPrice[m.key] = prices[m.oracle];
     prices[m.oracle] = BigInt(m.price);
+    rounds[m.oracle].push({ key: m.key, price: prices[m.oracle] });
     seenAt[m.oracle] = m.t;
     if (rule === "shared") {
       calls += 1;
@@ -187,13 +190,15 @@ export function score(scenario, result) {
   const den = result.denominators;
   const positions = scenario.positions;
   const debtOf = (p) => p.debt.reduce((x, d) => x + BigInt(d.amount) * BigInt(scenario.initial_prices[d.oracle]), 0n);
-  const firstWarning = (pid) => result.incidents.filter((i) => i.position === pid && i.status !== "retracted").sort((a, b) => a.receipt_at - b.receipt_at)[0];
+  // The warning for an eligibility is the one still standing when it came. An
+  // incident that had already cleared told the wallet the risk was over.
+  const firstWarning = (pid, at) => result.incidents.filter((i) => i.position === pid && i.status !== "retracted" && !(i.cleared_at < at)).sort((a, b) => a.receipt_at - b.receipt_at)[0];
   const leads = [], missed = [], unavoidable = [];
   let missedDebt = 0n;
   for (const p of positions) {
     const tr = t[p.id];
     if (!tr) continue;
-    const w = firstWarning(p.id);
+    const w = firstWarning(p.id, tr.eligible_at);
     const lead = w ? tr.eligible_at - w.receipt_at : null;
     if (tr.unavoidable) { unavoidable.push(p.id); continue; }
     if (lead == null || lead <= 0) { missed.push(p.id); missedDebt += debtOf(p); continue; }

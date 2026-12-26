@@ -301,6 +301,40 @@ try {
     check("an unknown block hash → unavailable, never a zero balance", !unknown.ok && unknown.error.code === "unavailable" && !("value" in unknown), unknown);
   }
 
+  // ------------------------------------------------------------- the block an answer names is the block it was read at
+  {
+    const h = (c) => "0x" + c.repeat(64), blk = (n, hash) => ({ number: "0x" + n.toString(16), hash, parentHash: h("0"), timestamp: "0x1" });
+    const canon = blk(5, h("b")), orphan = blk(5, h("c")), to = "0x" + "11".repeat(20);
+    // A node that still knows the replaced block by hash, as nodes do. `reorg` swaps block 5 during the state read.
+    const node = ({ reorg = false, logs = [] } = {}) => {
+      let at5 = canon;
+      return { async send(r) {
+        if (Array.isArray(r)) return Promise.all(r.map((x) => this.send(x)));
+        const p = r.params, ok = (result) => ({ jsonrpc: "2.0", id: r.id, result });
+        if (r.method === "eth_chainId") return ok("0x1");
+        if (r.method === "eth_getBlockByNumber") return ok(p[0] === "0x0" ? blk(0, h("a")) : p[0] === "0x5" ? at5 : blk(9, h("d")));
+        if (r.method === "eth_getBlockByHash") return ok([canon, orphan].find((b) => b.hash === p[0]) ?? null);
+        if (r.method === "eth_getLogs") return ok(logs);
+        if (reorg) at5 = orphan;
+        return ok("0x64");
+      } };
+    };
+    const on = (readClass, o) => createHttpsRpcAdapter({ endpointId: "fx", expected: { networkId: "eip155:1", genesisHash: h("a") }, transport: node(o), readClass }).adapter;
+    const reads = [["getBalanceAt", { address: to }], ["getNonceAt", { address: to }], ["callAt", { to, data: "0x" }]];
+    for (const readClass of ["published", "interactive"]) for (const [op, req] of reads) {
+      const good = await on(readClass)[op]({ ...req, blockHash: canon.hash }), bad = await on(readClass)[op]({ ...req, blockHash: orphan.hash });
+      check(`${readClass} ${op} at a replaced block's hash is refused, never the state of the block that took its place`, good.ok && good.block.hash === canon.hash && !bad.ok && bad.error.code === "unavailable" && bad.error.detail === "not_canonical", { good, bad });
+    }
+    const moved = await on("interactive", { reorg: true }).getBalanceAt({ address: to, block: 5 });
+    check("an interactive read whose block is replaced while it runs is refused", !moved.ok && moved.error.detail === "reorged_during_read", moved);
+    const log = (o) => ({ blockNumber: "0x5", blockHash: h("b"), logIndex: "0x0", address: to, topics: [], data: "0x", ...o });
+    const logs = (l) => on("published", { logs: [l] }).getLogs({ fromBlock: 4, toBlock: 5, address: to });
+    const outside = await Promise.all([logs(log({ blockNumber: "0x3" })), logs(log({ blockNumber: "0x6" })), logs(log({ address: "0x" + "22".repeat(20) }))]);
+    check("a log outside the asked range or address is malformed", (await logs(log())).ok && outside.every((r) => !r.ok && r.error.detail === "log_outside_request"), outside);
+    const other = await logs(log({ blockHash: h("c") }));
+    check("a log from another block than the one the answer names is refused", !other.ok && other.error.detail === "reorged_during_read", other);
+  }
+
   // ------------------------------------------------------------- hostile transports
   {
     const { srv } = await shimFor({ id: "hostile" });

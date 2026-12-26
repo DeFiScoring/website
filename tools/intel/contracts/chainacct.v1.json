@@ -15,7 +15,7 @@
     "rescale": "named mode only: floor, ceil, exact; dust = what was dropped, in source units",
     "pool_rate": "underlying base units per share as a RAY (1e27) fixed point, rounded down",
     "pool_rounding": "always in the pool's favour: shares minted, payouts and the rate round down; dust >= 0",
-    "finality": "canonical chain = ancestry of latest; finalized must stay in the ancestry of every accepted head",
+    "finality": "canonical chain = ancestry of latest; finalized must stay in the ancestry of every accepted head; an observation is ok, pending (above the tag) or stale (off the chain)",
     "bridge": "lock/mint/burn/release; escrow = minted supply (source units) + pending locks + pending releases + dust",
     "exposure": "claims look through to one base token; issuer backing is netted; census of base tokens must equal netted look-through when every claim is backed"
   },

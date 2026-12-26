@@ -115,7 +115,7 @@
     };
     // #525: the condition travels with every rating state; a snapshot that does not carry the field says so.
     var cc = s.critical_condition;
-    rating.critical_condition = cc ? { state: cc.state, codes: cc.codes || [], text: cc.text } : { state: "not_reported", codes: [], text: "critical conditions not reported by this snapshot" };
+    rating.critical_condition = cc ? { state: cc.state, codes: cc.codes || [], text: cc.text } : NOT_REPORTED;
     // #184: so does every override the published item carries, with its reason code and expiry. A cap changes a
     // severity, so a file that left it out would show a reviewer's floor as the model's own figure.
     rating.overrides = !Array.isArray(s.overrides) ? { state: "not_reported", items: [] }
@@ -237,14 +237,17 @@
   // The rows the index shows for one snapshot, in the order the source returned
   // them (the index never re-orders), each carrying the snapshot identifier and
   // as-of. A rating with no value exports its status and reason, never a number.
+  var NOT_REPORTED = { state: "not_reported", codes: [], text: "critical conditions not reported by this snapshot" };
   var COHORT_COLUMNS = ["snapshot_id", "cohort", "as_of", "rank", "rank_status", "rank_reason", "asset_id", "name", "symbol", "classes",
     "cap_usd", "cap_unit", "cap_status", "cap_as_of", "rating_status", "rating_lifecycle", "rating_value", "rating_unit", "band",
-    "reason", "confidence", "coverage", "rating_as_of", "model_version", "demo"];
+    "reason", "confidence", "coverage", "rating_as_of", "model_version",
+    "critical_condition_state", "critical_condition_codes", "critical_condition_text", "demo"];
   function str(v) { return v == null ? "" : String(v); }
   function cohortRows(ans, rows) {
     var s = ans.snapshot;
     return (rows || ans.rows || []).map(function (r) {
       var g = r.rating || {}, rated = g.value != null;
+      var cc = r.critical_condition || g.critical_condition || NOT_REPORTED;
       return {
         snapshot_id: str(s.id || s.snapshot_id), cohort: str(s.cohort), as_of: str(s.as_of),
         rank: str(r.rank), rank_status: str(r.rank_status), rank_reason: str(r.rank_reason),
@@ -254,6 +257,8 @@
         rating_value: rated ? String(g.value) : "", rating_unit: rated ? SEV : "", band: rated ? str(g.band) : "",
         reason: str(g.withheld_reason || (g.status === "pending_review" ? "pending_review" : "")),
         confidence: str(g.confidence), coverage: str(g.coverage), rating_as_of: str(g.as_of), model_version: str(g.model_version || s.model_version),
+        // #525: a rating never leaves the page without the condition recorded beside it.
+        critical_condition_state: str(cc.state), critical_condition_codes: (cc.codes || []).join(" "), critical_condition_text: str(cc.text),
         // On every row: a filtered or re-saved sheet must still say the figures are invented.
         demo: String(!!ans.demo),
       };

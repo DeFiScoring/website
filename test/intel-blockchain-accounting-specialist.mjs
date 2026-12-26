@@ -1,3 +1,4 @@
+import { specialistAnswers } from './lib/intel-specialist-answers.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ANSWERS_FORMAT, DATASET_FORMAT, HELDOUT_FLAGS, loadDataset, renderPrompt, runBenchmark } from '../tools/intel/lib/bench.js';
@@ -247,10 +248,19 @@ check('production-style labels and unsupported operations are refused', () => {
 
 // The scoring inputs keep expected values separate from each accounting request.
 const metadata = { dataset_id: 'blockchain-accounting-specialist-synthetic', version: '1', synthetic: true, ...HELDOUT_FLAGS };
+// Inputs of their own: the fixtures and the checks above state the results for theirs.
+const scoredLedger = structuredClone(ledger);
+const plus = (amount) => String(BigInt(amount) + 2141592n); // a larger first mint, and the balances that follow from it
+for (const o of scoredLedger.observations) if (o.event.type === 'mint' && o.event.token === 'TKB') o.event.amount = plus(o.event.amount);
+scoredLedger.observed_snapshot.supply.TKB = plus(scoredLedger.observed_snapshot.supply.TKB);
+scoredLedger.observed_snapshot.balances.TKB.carol = plus(scoredLedger.observed_snapshot.balances.TKB.carol);
+const moved = 271828n; // more bridged supply, with its backing
+const scoredBridge = { ...bridge, snapshot: { ...bridge.snapshot, destSupply: String(BigInt(bridge.snapshot.destSupply) + moved), escrow: String(BigInt(bridge.snapshot.escrow) + moved * 10n ** 12n) } };
+const scoredExposure = { ...exposure, holdings: holdings.map((h) => (h.holder === 'alice' && h.token === 'USDX' ? { ...h, raw: '1618033988' } : h)) };
 const cases = [
-  { task_id: 'ledger', operation: ledgerOp, args: ledger, prompt: 'Report the final supply of TKB.', pick: (r) => r.reconstructed.supply.TKB },
-  { task_id: 'bridge', operation: bridgeOp, args: bridge, prompt: 'Report destination supply counted twice in source units.', pick: (r) => r.supply.doubleCounted },
-  { task_id: 'exposure', operation: exposureOp, args: exposure, prompt: 'Report netted exposure of USDX in base units.', pick: (r) => r.exposure.netted.USDX },
+  { task_id: 'ledger', operation: ledgerOp, args: scoredLedger, prompt: 'Report the final supply of TKB.', pick: (r) => r.reconstructed.supply.TKB },
+  { task_id: 'bridge', operation: bridgeOp, args: scoredBridge, prompt: 'Report destination supply counted twice in source units.', pick: (r) => r.supply.doubleCounted },
+  { task_id: 'exposure', operation: exposureOp, args: scoredExposure, prompt: 'Report netted exposure of USDX in base units.', pick: (r) => r.exposure.netted.USDX },
   { task_id: 'unfinalized', operation: ledgerOp, args: { ...ledger, chain: { ...chain, as_of: 'm9' } }, prompt: 'Can the reported ledger cut be used?' },
 ];
 const scoring = loadDataset({
@@ -259,12 +269,7 @@ const scoring = loadDataset({
     limits: { max_output_tokens: 32, timeout_ms: 5000 }, input: { prompt } })),
 }, {
   format: ANSWERS_FORMAT, metadata,
-  answers: {
-    ledger: { value: '1000000', canary: 'acct-ledger-fixture-canary' },
-    bridge: { value: '500000000000000000', canary: 'acct-bridge-fixture-canary' },
-    exposure: { value: '1560000000', canary: 'acct-exposure-fixture-canary' },
-    unfinalized: { value: 'REFUSED', canary: 'acct-finality-fixture-canary' },
-  },
+  answers: specialistAnswers('blockchain-accounting'),
 });
 const casesByPrompt = new Map(scoring.tasks.map((task, index) => [renderPrompt(task), cases[index]]));
 const runtime = createMockRuntime({ respond: ({ prompt }) => {
@@ -293,6 +298,26 @@ check('a field the tool does not know is refused, not ignored', () => {
   refused(run(exposureOp, { ...exposure, exchange_rate: '2' }), 'invalid_inputs');
   const [name] = Object.keys(ledger.tokens);
   refused(run(ledgerOp, { ...ledger, tokens: { ...ledger.tokens, [name]: { ...ledger.tokens[name], decimal: 6 } } }), 'invalid_inputs');
+});
+check('a misspelt or extra field is refused at every depth, not ignored', () => {
+  const spot = (x, at, extra) => { const y = structuredClone(x); const o = at.reduce((v, k) => v[k], y); Object.assign(o, extra); return y; };
+  // Ignored, this one would drop the check that finality never goes back.
+  const { previous_finalized, ...rest } = ledger.chain;
+  refused(run(ledgerOp, { ...ledger, chain: { ...rest, previous_finalised: previous_finalized } }), 'invalid_finality');
+  for (const at of [['chain'], ['chain', 'blocks', 1]]) refused(run(ledgerOp, spot(ledger, at, { note: 'x' })), 'invalid_finality');
+  for (const at of [['observed_snapshot'], ['observations', 0]]) refused(run(ledgerOp, spot(ledger, at, { fee: '1' })), 'invalid_inputs');
+  refused(run(ledgerOp, spot(ledger, ['observations', 0, 'event'], { fee: '1' })), 'invalid_event');
+  for (const at of [['decimals'], ['snapshot']]) refused(run(bridgeOp, spot(bridge, at, { fee: '1' })), 'invalid_inputs');
+  refused(run(exposureOp, spot(exposure, ['holdings', 0], { decimals: 6 })), 'invalid_inputs');
+});
+check('a base token that names a backing, or a token of another chain, is refused', () => {
+  const [base] = Object.entries(exposure.tokens).find(([, t]) => t.kind === 'base');
+  const other = Object.keys(exposure.tokens).find((t) => t !== base);
+  const withToken = (extra) => run(exposureOp, { ...exposure, tokens: { ...exposure.tokens, [base]: { ...exposure.tokens[base], ...extra } } });
+  refused(withToken({ of: other }), 'invalid_token');
+  refused(withToken({ ratio: { num: '2', den: '1' } }), 'invalid_token');
+  refused(withToken({ chain: 'synthetic:elsewhere' }), 'invalid_chain');
+  assert.notEqual(withToken({ chain: exposure.chain.chain_id }).status, 'refused');
 });
 
 console.log(`\n${passed}/${passed + failed} passed`);

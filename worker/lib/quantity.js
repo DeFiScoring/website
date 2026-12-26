@@ -31,7 +31,7 @@
 
 import { BANDS as WALLET_BANDS } from './score.js';
 
-export const QUANTITIES_CONTRACT_VERSION = '1.2.0';
+export const QUANTITIES_CONTRACT_VERSION = '1.3.0';
 
 /**
  * Canonical subject types (#156). worker/lib/subject.js is the source; this is
@@ -51,13 +51,19 @@ export const STATES = Object.freeze(['present', 'withheld', 'not_applicable']);
 /** How a quantity uses `horizon`. */
 export const HORIZON_RULES = Object.freeze(['required', 'point_in_time', 'not_used']);
 
-/** ISO-8601 duration (date part, optional time part), or the literal point_in_time. */
-const ISO_DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$/;
+/** ISO-8601 duration (date part, optional time part) longer than zero, or the literal point_in_time. */
+const ISO_DURATION = /^P(?=.*[1-9])(\d+Y)?(\d+M)?(\d+W)?(\d+D)?(T(?=\d)(\d+H)?(\d+M)?(\d+S)?)?$/;
 export function isHorizon(h) {
   return h === 'point_in_time' || (typeof h === 'string' && ISO_DURATION.test(h));
 }
 
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/;
+/** A day that exists: `2026-02-30` has the right shape and is no date. */
+function isRealDateTime(s) {
+  if (!ISO_DATETIME.test(s) || !Number.isFinite(Date.parse(s))) return false;
+  const day = Date.parse(`${s.slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === s.slice(0, 10);
+}
 const CURRENCY = /^[A-Z]{3}$/;
 const REASON_CODE = /^[a-z][a-z0-9_]{2,63}$/;
 /** Exact non-negative decimal string, the cap-math convention (worker/lib/cap-math.js DEC_RE). */
@@ -464,6 +470,11 @@ export function validateQuantity(v) {
         if (Number.isInteger(observed) && Number.isInteger(required) && missing.length !== required - observed) {
           err(errors, 'coverage_missing_list_length_mismatch', `${missing.length} != ${required - observed}`);
         }
+        if (new Set(missing).size !== missing.length) err(errors, 'coverage_missing_entry_repeated');
+        // Weights may make the value differ from observed ÷ required, but not at the ends: all observed is 1, none is 0, some is neither.
+        if (Number.isInteger(observed) && observed >= 0 && observed <= required && ((value === 1) !== (observed === required) || (value === 0) !== (observed === 0))) {
+          err(errors, 'coverage_value_contradicts_counts', `${value} with ${observed} of ${required}`);
+        }
       }
       break;
     }
@@ -473,7 +484,7 @@ export function validateQuantity(v) {
       const okDecimal = typeof a === 'string' && DECIMAL.test(a);
       if (!okNumber && !okDecimal) err(errors, 'market_size_amount_invalid', JSON.stringify(a));
       if (typeof v.currency !== 'string' || !CURRENCY.test(v.currency)) err(errors, 'market_size_currency_invalid');
-      if (typeof v.as_of !== 'string' || !ISO_DATETIME.test(v.as_of)) err(errors, 'market_size_without_as_of');
+      if (typeof v.as_of !== 'string' || !isRealDateTime(v.as_of)) err(errors, 'market_size_without_as_of');
       if (v.level !== undefined) err(errors, 'market_size_carries_level');
       break;
     }
@@ -625,6 +636,9 @@ const HORIZON_PATTERN = '^(point_in_time|' + ISO_DURATION.source.slice(1, -1) + 
 export const SCHEMA_VALIDATOR_ONLY = Object.freeze([
   'coverage_needs_numerator_and_denominator: coverage observed <= required',
   'coverage_missing_list_length_mismatch: coverage missing.length = required - observed',
+  'coverage_missing_entry_repeated: coverage missing names each input once',
+  'coverage_value_contradicts_counts: coverage value is 1 only when all required inputs are observed, and 0 only when none is',
+  'market_size_without_as_of: as_of is a day that exists',
 ]);
 
 /** The JSON Schema (2020-12) for one quantity value, rendered from QUANTITIES. */

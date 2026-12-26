@@ -26,6 +26,8 @@ import { ALLOWED_ENV } from "../tools/intel/lib/ingest.js";
 import { MAX_ASSEMBLED_BYTES, STOPPED_DELAY_S, STRANDED_AFTER_S } from "../tools/intel/lib/pipeline.mjs";
 import { queueMetrics } from "../tools/intel/lib/ingest-role.mjs";
 import { r2CounterStore, r2NonceStore, receiptKey } from "../tools/intel/lib/r2-intake.mjs";
+import { loadLog, saveLogs } from "../tools/intel/lib/event-log.mjs";
+import { d1Manifest } from "../tools/intel/lib/d1-stores.mjs";
 import { SWEEP_EVERY_S } from "../tools/intel/lib/upkeep.mjs";
 import { buildMessage, newMessageId } from "../tools/intel/lib/queue.js";
 import { provenanceId } from "../tools/intel/lib/quarantine.js";
@@ -123,8 +125,12 @@ const results7 = (tests, message = "boom") => Array.from({ length: tests }, (_, 
   firstFailure: `bad ${message}`, assertions: [{ name: `ok ${i}`, outcome: "passed" }, { name: `bad ${message}`, outcome: "failed" }] }));
 const recordsFor = ({ run_id = 7001, tests = 1, message, commit = HEAD } = {}) => {
   const T0 = Date.parse("2026-12-19T10:00:00Z");
-  return buildRecords({ results: results7(tests, message), startedAt: T0, finishedAt: T0 + 300000, exitCode: 1,
+  const recs = buildRecords({ results: results7(tests, "zzplanted"), startedAt: T0, finishedAt: T0 + 300000, exitCode: 1,
     provenance: { repository: REPO, commit, ref: "refs/heads/main", event: "push", source_trust: "trusted-default-branch", run_id: String(run_id), run_attempt: 2, job: "worker", workflow: "CI", producer: { name: "defi-test-runner", version: "1.0.0" }, produced_at: "2026-12-19T10:10:00Z" } });
+  // The runner withholds text that looks like a credential (#1083). Put here after it, as an old or
+  // taken-over producer would send it, so these tests still show that the server catches it.
+  const plant = (v) => (typeof v === "string" ? v.replaceAll("zzplanted", () => message ?? "boom") : v);
+  return rekey(recs.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, plant(v)]))));
 };
 const jsonl = (recs) => recs.map((r) => JSON.stringify(r) + "\n").join("");
 /** The collector's own batches for an accepted, trusted receipt. */
@@ -277,6 +283,16 @@ console.log("hostile input");
   const staged = s.evidence().length;
   const held = await direct(raw);
   check("processor: a credential found late holds the artifact in quarantine; no evidence", held.state === "done" && held.result.state === "held" && s.evidence().length === staged, held);
+  {
+    const tok = "reviewer-synthetic-token-" + "h".repeat(20), day = (d) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 19) + "Z";
+    s.env.INTEL_REVIEWER_TOKEN_HASHES = JSON.stringify({ k: { reviewer: "reviewer-a", sha256: sha256(tok), status: "active", not_before: day(-1), not_after: day(20) } });
+    const open = await s.review("/review/open", {}, tok), why = await s.review("/review/held", { digest: "sha256:" + sha256(raw) }, tok);
+    check("a reviewer sees both held batches, each with its reason and run", open.status === 200 && open.body.held.total === 2 && open.body.held.rows.map((r) => r.reason).join() === "restricted,restricted" && open.body.held.rows[1].provenance.run_id === "7400", open);
+    check("and why: the rule and the field, never the credential", why.status === 200 && why.body.total > 0 && why.body.findings.every((f) => f.detector && f.path && f.line > 1) && !JSON.stringify([why, open]).includes(secret), why);
+    check("a batch nobody knows, and a malformed digest, are refused", (await s.review("/review/held", { digest: "sha256:" + "0".repeat(64) }, tok)).status === 409 && (await s.review("/review/held", { digest: "x" }, tok)).status === 400);
+    check("without a token neither path answers", (await s.review("/review/open", {})).status === 401 && (await s.review("/review/held", { digest: "sha256:" + sha256(raw) })).status === 401);
+    delete s.env.INTEL_REVIEWER_TOKEN_HASHES;
+  }
   const [tamper] = batchesFor({ run_id: 7500 });
   await s.post(tamper);
   s.env.INTEL_QUARANTINE.corrupt(`quarantine/sha256/${sha256(tamper)}`, Buffer.from(tamper).map((b, i) => (i === 5 ? b ^ 1 : b)));
@@ -372,6 +388,8 @@ console.log("split artifacts");
     }
     await g.deliver();
     check(`a credential in one part holds the whole artifact (${order})`, g.evidence().length === 0 && g.env.INTEL_EVIDENCE.map.size === 0 && g.effects().length === parts.length && g.effects().some((z) => z.result?.state === "held") && g.effects().every((z) => ["held", "waiting"].includes(z.result?.state)), g.effects().map((z) => [z.state, z.result]));
+    const at = sha256(bodies[1]), rows = (await d1Manifest(g.env.INTEL_DB).listHeld()).rows, marked = rows.filter((r) => r.provenance.digest !== "sha256:" + at);
+    check(`every held part names the one at fault (${order}: ${marked.length} clean part(s) held with it)`, rows.length > 0 && rows.every((r) => r.held_by === "sha256:" + at) && (order === "clean part first" || marked.length > 0), rows);
   }
 
   const big = buildIngestBatches({ state: "accepted", envelope: { trust: "trusted", artifact: { name: "intel-records" }, provenance: { repo: REPO, head_sha: HEAD, run_id: 7900, run_attempt: 2, workflow_path: ".github/workflows/ci.yml" } },
@@ -793,6 +811,17 @@ console.log("both bundled Workers in local workerd");
     check("workerd: an unknown signer is refused", (await post(body, { key: stranger })).status === 401);
     const settled = await waitFor(async () => (await db.prepare("SELECT count(*) AS n FROM ei_evidence").first()).n === 2);
     check("workerd: the burst gave one more evidence row", settled);
+    {
+      // The atomic save of decisions, on D1 itself: node:sqlite is not proof of its transactions.
+      const zero = { seq: 0, hash: "0".repeat(64) }, ids = async (stream) => (await loadLog(db, stream)).log.length;
+      const first = await saveLogs(db, { rights: { head: zero, log: [{ a: 1 }] }, crosswalk: { head: zero, log: [] } });
+      check("workerd: a decision is saved when no log it read has moved", first?.rights.seq === 1);
+      check("workerd: a decision that read a log which has moved since is not saved", await saveLogs(db, { crosswalk: { head: zero, log: [{ b: 1 }] }, rights: { head: zero, log: [] } }) === null && await ids("crosswalk") === 0);
+      const race = await Promise.all(Array.from({ length: 8 }, (_, i) => saveLogs(db, { admission: { head: zero, log: [{ i }] }, "reviewer-authz": { head: zero, log: [{ i }] } })));
+      check("workerd: of eight decisions at once exactly one is saved, in both of its logs", race.filter(Boolean).length === 1 && await ids("admission") === 1 && await ids("reviewer-authz") === 1, race);
+      const engine = await mf.getWorker(cfg.name);
+      check("workerd: the bundled engine answers its review paths only with a verifier list", (await engine.fetch("https://engine.invalid/review/open", { method: "POST", body: "{}" })).status === 503);
+    }
     const q = await mf.getQueueProducer("INTEL_PROCESSING", cfg.name);
     await q.send({ kind: "unknown", id: "u1" });
     check("workerd: a poison message is recorded as a dead letter in D1", await waitFor(() => db.prepare("SELECT dlq_id FROM ei_queue_dead_letters WHERE poison = 1").first()));

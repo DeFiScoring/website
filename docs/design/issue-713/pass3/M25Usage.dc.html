@@ -132,6 +132,15 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
           <h2 id="qr" style="margin: 0; font-size: 18px">Queue retries · {{ dayLabel }}</h2>
           <p style="margin: 0; font-size: 26px; font-weight: 600">{{ retries }}</p>
           <p style="margin: 0; color: #C4C4C4">{{ retryNote }}</p>
+          <h3 style="margin: 6px 0 0; font-size: 15px">Queue growth · messages waiting</h3>
+          <table class="t" style="width: 100%; table-layout: fixed"><caption style="text-align: left; padding: 0 0 6px; color: #A3A3A3; font-size: 13px">Growth is the change since the previous reading. A missing reading is unknown, not zero.</caption>
+            <thead><tr><th scope="col">Reading (UTC)</th><th scope="col">Waiting</th><th scope="col">Growth</th></tr></thead>
+            <tbody>
+              <sc-for list="{{ queue }}" as="q" hint-placeholder-count="4">
+                <tr><th scope="row">{{ q.at }}</th><td>{{ q.waiting }}</td><td>{{ q.growth }}</td></tr>
+              </sc-for>
+            </tbody>
+          </table>
           <a href="O24Desk.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">See dead-letter triage in source operations</a>
         </section>
       </div>
@@ -244,6 +253,13 @@ class Component extends DCLogic {
       ['Source S-ARCH-1 (archive)', fmt(d.arch) + ' calls', 'Not quoted', 'Unavailable · not quoted', '#FACC15', '#FACC15']
     ];
     const lines = L.map(([name, qty, rate, cost, rateFg, costFg]) => ({ name, qty, rate: hide ? H : rate, cost: hide ? H : cost, rateFg: hide ? '#A3A3A3' : rateFg, costFg: hide ? '#A3A3A3' : costFg }));
+    // Synthetic queue depth. null = no reading was taken.
+    const depth = [['12 Dec 24:00', 40], ['13 Dec 24:00', 55], ['14 Dec 12:00', null], ['14 Dec 24:00', 1180], ['15 Dec 12:02', 2640]];
+    const queue = depth.map(([at, n], i) => {
+      const prev = i ? depth[i - 1][1] : null;
+      const diff = n === null || prev === null ? null : n - prev;
+      return { at, waiting: n === null ? 'No reading' : fmt(n), growth: diff === null ? 'Unknown' : (diff >= 0 ? '+' : '−') + fmt(Math.abs(diff)) };
+    });
     const dayLabel = (DY.find(x => x[0] === st.day) || DY[1])[1];
     const denied = st.role === 'support' || st.role === 'publisher';
     const failing = !denied && st.scen === 'fail' && !st.retried;
@@ -252,7 +268,7 @@ class Component extends DCLogic {
       roles, days, scens, roleName: (R.find(r => r[0] === st.role) || R[0])[1], denied, failing, ok: !denied && !failing,
       retry: () => this.setState({ retried: true }), dayLabel, partial: st.day === '15',
       costCaption: hide ? 'Risk research sees quantities only; cost fields are hidden, not zero' : 'Quantity × synthetic rate = cost, rounded to cents',
-      lines, showCostNote: !hide, hideCost: hide, subtotal: hide ? H : money(sub), retries: fmt(d.retries), retryNote: d.rNote,
+      lines, showCostNote: !hide, hideCost: hide, subtotal: hide ? H : money(sub), retries: fmt(d.retries), retryNote: d.rNote, queue,
       draftOff: !canDraft, dBg: canDraft ? '#00F5FF' : '#262626', dFg: canDraft ? '#0A0A0A' : '#C4C4C4',
       dLabel: st.drafted ? 'Draft CC-5 waiting for review' : 'Draft a limit change for review',
       dNote: st.drafted ? 'CC-5 records a proposed daily alert of [NOT SET]. Nothing is applied until a second financial administrator approves.' : (st.role === 'finance' ? 'Creates a draft only; no limit changes now.' : (st.role === 'auditor' ? 'Auditor: read-only.' : 'Only financial administration can draft cost controls.')),

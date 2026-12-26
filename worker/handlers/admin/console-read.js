@@ -29,7 +29,8 @@ const answer = (error, status, extra) => new Response(JSON.stringify({ success: 
 /** The answer, or null when the path is not one of these or the switch is off. */
 export async function handleAdminConsoleRead(request, env, url) {
   if (env.ADMIN_CONSOLE_READS_ENABLED !== "true") return null;
-  const node = /^\/api\/admin\/nodes\/([A-Za-z0-9_.:-]{1,128})$/.exec(url.pathname);
+  // Seeded ids hold a colon ("alchemy:ethereum"), which the page sends as %3A.
+  const node = /^\/api\/admin\/nodes\/([A-Za-z0-9_.:-]{1,128})$/.exec(url.pathname.replace(/%3A/gi, ":"));
   const key = node ? "/api/admin/nodes/{id}" : url.pathname;
   if (!Object.hasOwn(CONSOLE_READ_ROUTES, key)) return null;
   if (request.method !== "GET") return answer("method_not_allowed", 405, { allow: "GET" });

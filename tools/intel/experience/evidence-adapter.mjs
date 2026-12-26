@@ -52,6 +52,7 @@ export function comparisonEvidence({ report, baseline, candidate, cohorts, candi
   if (report.baseline.evaluator !== report.candidate.evaluator) return no("evaluators_differ");
   // Tasks the candidate errored on are left out of the comparison, so many of them can hide a regression.
   if (report.splits.heldout.warnings.includes("exclusions_high")) return no("too_many_exclusions");
+  if (report.splits.heldout.warnings.includes("heldout_tasks_dropped")) return no("heldout_tasks_dropped");
   const older = [report.baseline.started_at, report.candidate.started_at].sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   return seal({ schema: REPORT_SCHEMA, candidate_digest, baseline_digest, verdict: report.verdict, source_kinds: [report.baseline.source_kind, report.candidate.source_kind],
     evaluator: report.candidate.evaluator, produced_at: seconds(older), source_digest: `sha256:${report.digest}`,

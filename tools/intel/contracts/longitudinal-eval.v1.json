@@ -48,6 +48,13 @@
     "interval": "Wilson score, z = 1.959964 (same as INT-064)",
     "test": "exact two-sided sign test on fixed vs broken tasks",
     "verdict_split": "heldout",
+    "warnings": {
+      "exclusions_high": "more than max_excluded_share of the pairs errored or were skipped",
+      "heldout_tasks_dropped": "more than max_excluded_share of the baseline's held-out tasks were removed or changed",
+      "passes_lost": "an improvement that does not hold when baseline passes without a candidate score count as broken"
+    },
+    "lost_passes": "a baseline pass the candidate errored on or skipped counts towards a regression; `improved` must also hold when those and the removed or changed ones count as broken",
+    "heldout_totals": "per skill, passed, scored and total over every held-out result of each run",
     "naive_comparability": "equivalent cohorts and identical scored task membership",
     "series_order": "UTC instant, then run ID and digest",
     "kinds": {

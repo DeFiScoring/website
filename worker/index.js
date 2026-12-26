@@ -98,6 +98,7 @@ import {
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
+import { runSnapshotBuild } from "./handlers/build-snapshot.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { runRetentionPrune } from "./lib/retention-prune.js";
@@ -128,9 +129,11 @@ import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } fro
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
+import { handleAdminGovernance } from "./handlers/admin/governance.js";
 import { handleAdminConsoleRead } from "./handlers/admin/console-read.js";
 import { handleV1 } from "./handlers/v1/index.js";
-import { handleReportsV2 } from "./handlers/reports-v2.js";
+import { handleReportsV2, runSchedules } from "./handlers/reports-v2.js";
+import { purgeReportRecords } from "./lib/report-records-d1.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 import { isInternalPath } from "./lib/internal-paths.js";
 
@@ -351,6 +354,7 @@ export default {
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
+  //                     and runSnapshotBuild (rank snapshots, #165; off by default)
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -384,6 +388,9 @@ export default {
           return r;
         })
       );
+      // Recurring report drafts (#782) and removal of saved reports past their date (#234). Each is skipped while its switch is off.
+      track("report-drafts", () => runSchedules(env).then((r) => ({ ...r, ok: !r.failed })));
+      track("report-retention", () => purgeReportRecords(env));
       return;
     }
     if (event.cron === "*/5 * * * *") {
@@ -398,6 +405,10 @@ export default {
     // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
     if (event.cron === "*/30 * * * *") {
       track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
+      // Rank snapshots (#165) read only what is stored, so they need no order
+      // with ingestion: an incomplete crawl waits for a later tick. Off unless
+      // RANK_SNAPSHOT_JOB_ENABLED=1 (recorded as `skipped`).
+      track("build-snapshot", (run) => runSnapshotBuild(env, { run }));
       return;
     }
     // Unknown cron — log and bail rather than guessing.
@@ -474,11 +485,11 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/health") {
       return json({
         ok: true,
-        // The commit this worker was deployed from (deploy.yml passes it as
-        // --var RELEASE_SHA). Liveness alone cannot tell a fresh release from
-        // the previous one still answering; scripts/smoke.mjs compares this.
-        // null on a deploy that did not set it.
+        // The commit this worker was deployed from (deploy.yml's RELEASE_SHA)
+        // and its Cloudflare version id (#585): liveness alone cannot tell a
+        // fresh release from the previous one. null where the deploy set none.
         release: env.RELEASE_SHA || null,
+        version: env.CF_VERSION_METADATA?.id || null,
         bindings: {
           AI: !!env.AI,
           PROFILE_CACHE: !!env.PROFILE_CACHE,
@@ -950,6 +961,11 @@ async function dispatch(request, env, peekedAddr) {
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/challenge") return handleAdminStepUpChallenge(request, env);
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/verify") return handleAdminStepUpVerify(request, env);
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/cancel") return handleAdminStepUpCancel(request, env);
+    // Staff roles, owner ceremony and recovery (#239, #240, #243): off by default.
+    if (url.pathname.startsWith("/api/admin/roles") || url.pathname.startsWith("/api/admin/owner/")) {
+      const res = await handleAdminGovernance(request, env, url, { rateLimit: (r) => rateLimit(r, env, "/api/admin/governance", 30, 60) });
+      if (res) return res;
+    }
     if (url.pathname === "/api/admin/users" && request.method === "GET") {
       return handleAdminUsersList(request, env, url);
     }

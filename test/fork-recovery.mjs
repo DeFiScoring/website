@@ -204,6 +204,19 @@ function source({ maxSpan = 128, gapAt = null, bigBlock = null, historyFrom = 0,
   check("a full answer still completes", (await ranged((bs) => bs)).status === "complete");
 }
 
+// ---- backfill: a part that is silent, and a head lag nobody measured ----
+{
+  const h = (n) => ({ number: n, hash: `h${n}`, parentHash: `h${n - 1}`, events: [] });
+  const split = (second) => runRange({ from: 5, to: 5, filters: ["a", "b"], fetchRange: async (a, b, f) => (f === "all" ? { ok: false, error: "block_too_large" } : { ok: true, blocks: f === "a" ? [h(5)] : second }) });
+  const silent = await split([]);
+  check("a split block with a part that names no block is a gap: its events may be missing", silent.status === "stopped" && silent.reason === "unresolved_gap" && silent.at === 5 && silent.recovered === 0, silent);
+  check("a part that names the block with no events is whole", (await split([h(5)])).status === "complete");
+  for (const lag of [null, undefined, NaN]) {
+    const r = await runRange({ from: 5, to: 6, headLag: () => lag, fetchRange: async () => ({ ok: true, blocks: [h(5), h(6)] }) });
+    check(`a head lag of ${lag} suspends the backfill before any call`, r.status === "suspended" && r.reason === "head_lag_unknown" && r.calls === 0, r);
+  }
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

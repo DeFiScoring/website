@@ -10,7 +10,7 @@
   "audited_at": "main 681edb54",
   "common": {
     "determinism": "pure, deterministic, no clock or randomness",
-    "inputs": "finite numbers only; NaN, +-Infinity and non-numbers are refused (invalid_number / non_finite)"
+    "inputs": "finite numbers only; NaN, +-Infinity and non-numbers are refused (invalid_number / non_finite), and so is a result that overflows (non_finite)"
   },
   "conventions": {
     "probability": "number in [0, 1]",
@@ -215,7 +215,8 @@
         "constant hazard"
       ],
       "failure_modes": [
-        "out_of_range (pd = 1 or t = 0)"
+        "out_of_range (pd = 1 or t = 0)",
+        "non_finite (overflow for a vanishing t)"
       ],
       "references": [
         "Hull, ch. Credit risk"
@@ -390,7 +391,8 @@
         "P&L normally distributed over the horizon of mu and sigma"
       ],
       "failure_modes": [
-        "out_of_range"
+        "out_of_range",
+        "non_finite (overflow)"
       ],
       "references": [
         "Jorion, Value at Risk, ch. 5"
@@ -409,7 +411,8 @@
         "P&L normally distributed"
       ],
       "failure_modes": [
-        "out_of_range"
+        "out_of_range",
+        "non_finite (overflow)"
       ],
       "references": [
         "McNeil, Frey & Embrechts, Quantitative Risk Management, example 2.14"

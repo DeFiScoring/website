@@ -20,8 +20,8 @@
  * worker/index.js may reach asset-risk modules only under /api/v1/
  * (test/api-legacy-shapes.mjs), and this job only needs ids and dates.
  * test/review-queue-producers.mjs holds the rule equal to overrideState().
- * Feeds not on main yet (evidence_items 0049, loss events 0052) plug in as
- * more entries in EVIDENCE_FEEDS once their tables exist.
+ * Evidence items (0049) are not on main yet; they plug in as another entry in
+ * EVIDENCE_FEEDS once their table exists.
  *
  * One item per cause, ever. A cause is the record id and the date that made
  * it due (`id@review_by`, `id@expires_at`), so a renewed date is a new cause.
@@ -90,6 +90,25 @@ export const EVIDENCE_FEEDS = Object.freeze([
     async read(db, now) {
       return (await overrideRows(db)).filter((o) => overrideRowState(o, now) === "active")
         .map((o) => ({ id: o.override_id, subject_id: o.subject_id, review_by: ms(o.review_by), status: "current" }));
+    },
+  },
+  {
+    // #507: the latest loss-event review of each subject, by the date it was
+    // carried out, not the date it was entered. Past its review-by date the
+    // subject reads review_stale, so someone has to search again. Dates are
+    // compared as times because they are stored as given, offsets included.
+    // Same rule as subjectStatus() in loss-events.js; the test holds them equal.
+    name: "external_loss_event_reviews",
+    async read(db, now) {
+      const { results } = await db.prepare(
+        "SELECT id, subject_id, reviewed_at, review_by FROM external_loss_event_reviews WHERE recorded_at <= ? ORDER BY id").bind(now).all();
+      const latest = new Map();
+      for (const r of results) {
+        const kept = latest.get(r.subject_id);
+        if (!kept || ms(r.reviewed_at) > ms(kept.reviewed_at)
+          || (ms(r.reviewed_at) === ms(kept.reviewed_at) && ms(r.review_by) < ms(kept.review_by))) latest.set(r.subject_id, r);
+      }
+      return [...latest.values()].map((r) => ({ id: `loss_event_review:${r.id}`, subject_id: r.subject_id, review_by: ms(r.review_by), status: "current" }));
     },
   },
 ]);

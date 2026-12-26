@@ -58,6 +58,11 @@ add("exit_cost_order_book", "neg-two-step-ladder", { mid: 100, bids: book, ladde
 add("exit_cost_order_book", "neg-ladder-not-increasing", { mid: 100, bids: book, ladder: [1000, 1000, 5000] });
 add("exit_cost_order_book", "neg-no-bids", { mid: 100, bids: [], ladder: [1, 2, 3] });
 add("exit_cost_order_book", "unsorted-and-junk-levels", { mid: 100, bids: [{ price: 98, size: 50 }, { price: -1, size: 5 }, { price: 99.5, size: 10 }, { price: 99, size: 0 }], ladder: [100, 1000, 4000] });
+add("exit_cost_order_book", "neg-bid-above-mid", { mid: 100, bids: [{ price: 101, size: 10 }, ...book], ladder: [500, 2000, 5000] });
+add("exit_cost_order_book", "boundary-bid-at-mid", { mid: 100, bids: [{ price: 100, size: 10 }], ladder: [500, 999, 1000] });
+// Tokens priced far below and far above one quote unit: the size in base units must not decide what counts as filled.
+add("exit_cost_order_book", "boundary-tiny-price-all-depth", { mid: 3e-9, bids: [{ price: 2.9e-9, size: 1e13 }, { price: 2.8e-9, size: 7e12 }], ladder: [100, 30000, 51000] });
+add("exit_cost_order_book", "boundary-huge-price-no-depth", { mid: 1e15, bids: [{ price: 1e15, size: 1e-15 }], ladder: [1, 10, 900] });
 add("exit_cost_constant_product", "fee-0.3pct", { reserve_base: 1000, reserve_quote: 100000, fee: 0.003, ladder: [1000, 10000, 50000] });
 add("exit_cost_constant_product", "no-fee", { reserve_base: 1000, reserve_quote: 100000, ladder: [100, 1000, 10000] });
 add("exit_cost_constant_product", "neg-fee-one", { reserve_base: 1000, reserve_quote: 100000, fee: 1, ladder: [100, 1000, 10000] });
@@ -72,12 +77,16 @@ for (let i = 0; i < RANDOM_PER_FN; i++) {
 add("realized_volatility", "daily", { prices: [100, 102, 99, 101, 105, 103], periods_per_year: 365 });
 add("realized_volatility", "neg-two-prices", { prices: [100, 101], periods_per_year: 365 });
 add("realized_volatility", "neg-zero-price", { prices: [100, 0, 101], periods_per_year: 365 });
+for (const ppy of [0, -365]) add("realized_volatility", `neg-periods-${ppy}`, { prices: [100, 102, 99], periods_per_year: ppy });
+add("realized_volatility", "extreme-range", { prices: [1e-200, 1e200, 1, 1e-200], periods_per_year: 365 });
 add("max_drawdown", "known", { prices: [100, 120, 90, 130, 65, 140] });
 add("max_drawdown", "boundary-flat", { prices: [100, 100, 100] });
 add("max_drawdown", "boundary-tied-peaks-and-troughs", { prices: [100, 80, 100, 80, 120, 96] });
 add("max_drawdown", "monotone-up", { prices: [1, 2, 3, 4] });
 add("max_drawdown", "neg-one-price", { prices: [100] });
 add("max_peg_deviation", "both-sides", { prices: [1.001, 0.995, 1.004, 0.97], reference_value: 1 });
+for (const [id, bad] of [["missing", null], ["negative", -1], ["text", "1.0"]]) add("max_peg_deviation", `neg-price-${id}`, { prices: [1, bad, 0.99], reference_value: 1 });
+add("max_peg_deviation", "boundary-price-zero", { prices: [1, 0], reference_value: 1 });
 add("max_peg_deviation", "neg-no-reference", { prices: [1], reference_value: 0 });
 for (let i = 0; i < RANDOM_PER_FN; i++) {
   const n = ri(3, 30), ps = []; let p = ri(50, 150);
@@ -91,6 +100,10 @@ for (let i = 0; i < RANDOM_PER_FN; i++) {
 const holders = [{ address: "a", amount: 500 }, { address: "b", amount: 300 }, { address: "c", amount: 150 }, { address: "d", amount: 50 }, { address: "cex", amount: 9000 }];
 add("top_n_share", "custodial-excluded", { balances: holders, n: 2, excluded: [{ address: "cex", reason: "custodial" }] });
 add("top_n_share", "redelivery-collapses", { balances: [...holders, { address: "a", amount: 500 }], n: 1, excluded: [{ address: "cex", reason: "custodial" }] });
+// The holder whose balance cannot be read may be the largest: no share is given.
+for (const [id, bad] of [["missing", null], ["negative", -1], ["text", "900"]]) add("top_n_share", `neg-balance-${id}`, { balances: [{ address: "whale", amount: bad }, ...holders], n: 1, excluded: [] });
+add("top_n_share", "unreadable-but-excluded", { balances: [{ address: "cex", amount: null }, ...holders.filter((h) => h.address !== "cex")], n: 1, excluded: [{ address: "cex", reason: "custodial" }] });
+add("top_n_share", "zero-balance-is-no-holder", { balances: [{ address: "z", amount: 0 }, ...holders], n: 1, excluded: [] });
 add("top_n_share", "neg-conflicting-rows", { balances: [...holders, { address: "a", amount: 400 }], n: 1, excluded: [] });
 add("top_n_share", "neg-exclusion-without-reason", { balances: holders, n: 1, excluded: [{ address: "cex" }] });
 add("top_n_share", "boundary-n-equals-holders", { balances: holders.slice(0, 4), n: 4, excluded: [] });

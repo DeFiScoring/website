@@ -271,18 +271,24 @@ check("mock run: measured false, qualification_eligible false, not_capability_ev
   // Library-level check of the eligibility rule with a synthetic non-mock adapter (no model behind it).
   const approvalRef = "#1122/approval-fixture";
   const ok = (ref) => ref === approvalRef;
-  const real = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, verifyAuthorization: (ref) => ref === approvalRef, protocol: { repetitions: 1, warmup_runs: 0 } });
+  const PINNED = { ...MODEL, digest: `sha256:${"d".repeat(64)}` };
+  const real = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-http" }), model: PINNED, authorization: approvalRef, verifyAuthorization: (ref) => ref === approvalRef, protocol: { repetitions: 1, warmup_runs: 0 } });
   check("verified authorization, non-mock run on the real clock: measured, eligible for review, never 'qualified'", real.ok && real.record.provenance.measured && real.record.provenance.authorization_verified === true && real.record.provenance.qualification_eligible && real.record.provenance.evidence_status === "candidate_pending_independent_review" && real.record.provenance.authorization === approvalRef, real.record?.provenance);
-  const fake = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic", clock: B.fakeClock() }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, clock: B.fakeClock() });
+  for (const [name, kind, model] of [["no model digest", "local-http", MODEL], ["a malformed digest", "local-http", { ...MODEL, digest: "latest" }],
+    ...["Mock", "mock-http", "test_double", "protocol-server", "local-synthetic", "LOCAL-HTTP", "constructor"].map((k) => [`kind ${k}`, k, PINNED])]) {
+    const r = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind }), model, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 } });
+    check(`authorized run with ${name}: not measured, not eligible`, r.ok && !r.record.provenance.measured && !r.record.provenance.qualification_eligible, r.record?.provenance ?? r);
+  }
+  const fake = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-http", clock: B.fakeClock() }), model: PINNED, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, clock: B.fakeClock() });
   check("authorized non-mock run on a fake clock: not measured, not eligible", fake.ok && !fake.record.provenance.measured && !fake.record.provenance.qualification_eligible);
-  const injected = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL,
+  const injected = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-http" }), model: PINNED,
     authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, clock: { now: () => 1000 } });
   check("a caller-supplied clock without a fake flag is still unmeasured",
     injected.ok && injected.record.provenance.clock === "injected"
     && !injected.record.provenance.measured && !injected.record.provenance.qualification_eligible);
-  const hw = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-synthetic" }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, hardware: FIXED_HW });
+  const hw = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "local-http" }), model: PINNED, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 }, hardware: FIXED_HW });
   check("authorized non-mock run with injected hardware: not measured, not eligible", hw.ok && !hw.record.provenance.measured && !hw.record.provenance.qualification_eligible);
-  const td = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "test-double" }), model: MODEL, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 } });
+  const td = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "test-double" }), model: PINNED, authorization: approvalRef, verifyAuthorization: ok, protocol: { repetitions: 1, warmup_runs: 0 } });
   check("authorized test-double runtime: unmeasured and not eligible", td.ok && !td.record.provenance.measured && !td.record.provenance.qualification_eligible && td.record.provenance.evidence_status === "not_capability_evidence");
 }
 {
@@ -306,7 +312,7 @@ check("contract trial outcomes = module outcomes = record outcome keys", JSON.st
 check("contract protocol fields = record protocol keys", JSON.stringify(contract.protocol.fields) === JSON.stringify(Object.keys(r1.record.protocol).sort()) && JSON.stringify(contract.protocol.fields) === JSON.stringify([...B.PROTOCOL_FIELDS]));
 check("contract held-out flags = module flags", JSON.stringify(contract.isolation.heldout_flags) === JSON.stringify(B.HELDOUT_FLAGS));
 check("contract request keys = module request keys", JSON.stringify(contract.runtime_request.keys) === JSON.stringify([...B.REQUEST_KEYS]));
-check("contract non-evidence kinds = module", JSON.stringify(contract.provenance.non_evidence_runtime_kinds) === JSON.stringify([...B.NON_EVIDENCE_RUNTIME_KINDS]));
+check("contract evidence kinds = module", JSON.stringify(contract.provenance.evidence_runtime_kinds) === JSON.stringify([...B.EVIDENCE_RUNTIME_KINDS]));
 check("record carries every required result field and provenance field", contract.result.required.every((k) => k in r1.record) && JSON.stringify(Object.keys(r1.record.provenance).sort()) === JSON.stringify([...contract.provenance.fields].sort()));
 check("contract defaults = defaults recorded in an unparameterised run", wrong.record.protocol.max_output_bytes === contract.protocol.defaults.max_output_bytes && wrong.record.protocol.max_prompt_bytes === contract.protocol.defaults.max_prompt_bytes);
 {
@@ -356,7 +362,7 @@ console.log("CLI");
   // F2 + 2026-12-20 follow-up: a format-valid reference is not enough, and the verifier runs
   // BEFORE any runtime call. Anything but an exact `true` refuses the run and calls nothing.
   const ref = "#1122/approval-fixture";
-  const attempt = async (extra) => { const spy = spyRuntime({ kind: "local-synthetic" }); const res = await B.runBenchmark({ dataset: ds, runtime: spy, model: MODEL, authorization: ref, protocol: { repetitions: 1, warmup_runs: 1 }, ...extra }); return { res, calls: spy.seen.length }; };
+  const attempt = async (extra) => { const spy = spyRuntime({ kind: "local-http" }); const res = await B.runBenchmark({ dataset: ds, runtime: spy, model: MODEL, authorization: ref, protocol: { repetitions: 1, warmup_runs: 1 }, ...extra }); return { res, calls: spy.seen.length }; };
   for (const [name, extra] of [
     ["no verifier", {}],
     ["verifier says no", { verifyAuthorization: () => false }],
@@ -368,9 +374,9 @@ console.log("CLI");
     check(`non-mock run, format-valid reference, ${name}: refused authorization_unverified with zero runtime calls (warm-up included)`, !res.ok && res.code === "authorization_unverified" && calls === 0, { code: res.code, calls });
   }
   let order = [];
-  const ordered = spyRuntime({ kind: "local-synthetic" });
+  const ordered = spyRuntime({ kind: "local-http" });
   const og = ordered.generate.bind(ordered); ordered.generate = (req) => { order.push("call"); return og(req); };
-  const yes = await B.runBenchmark({ dataset: ds, runtime: ordered, model: MODEL, authorization: ref, verifyAuthorization: async (r, ctx) => { order.push("verify"); return r === ref && ctx.runtime_kind === "local-synthetic" && ctx.model_id === MODEL.model_id; }, protocol: { repetitions: 1, warmup_runs: 1 } });
+  const yes = await B.runBenchmark({ dataset: ds, runtime: ordered, model: { ...MODEL, digest: "e".repeat(64) }, authorization: ref, verifyAuthorization: async (r, ctx) => { order.push("verify"); return r === ref && ctx.runtime_kind === "local-http" && ctx.model_id === MODEL.model_id; }, protocol: { repetitions: 1, warmup_runs: 1 } });
   check("verifier receives the reference, runtime kind and model id; true lets the run proceed and makes it eligible", yes.ok && yes.record.provenance.qualification_eligible === true && yes.record.provenance.authorization_verified === true);
   check("…and verification happened before the first runtime call", order[0] === "verify" && order.filter((x) => x === "verify").length === 1 && order.length > 1, order.slice(0, 3));
   const liar = await B.runBenchmark({ dataset: ds, runtime: spyRuntime({ kind: "mock" }), model: MODEL, authorization: ref, verifyAuthorization: () => true, protocol: { repetitions: 1, warmup_runs: 0 } });
@@ -388,6 +394,9 @@ console.log("CLI");
   const polite = spyRuntime({ kind: "mock", latency: () => 400 });
   const r2 = await B.runBenchmark({ dataset: dsShort, runtime: polite, model: MODEL, protocol: { repetitions: 1, warmup_runs: 0, settle_grace_ms: 50 } });
   check("runtime honouring cancellation: every trial times out and the run completes", r2.ok && r2.record.metrics.timeouts === dsShort.tasks.length, r2.code);
+  const blocking = { kind: "mock", name: "blocking", generate: async () => { const end = performance.now() + 30; while (performance.now() < end); return { text: "x" }; } };
+  const r3 = await B.runBenchmark({ dataset: dsShort, runtime: blocking, model: MODEL, protocol: { repetitions: 1, warmup_runs: 0 } });
+  check("a late answer that blocked the thread is a timeout, never scored", r3.ok && r3.record.metrics.timeouts === dsShort.tasks.length && r3.record.metrics.latency_ms.n === 0, r3.record?.metrics ?? r3);
   check("settle_grace_ms is recorded in the protocol", r2.ok && r2.record.protocol.settle_grace_ms === 50);
   check("invalid settle_grace_ms is refused", (await B.runBenchmark({ dataset: ds, runtime: spyRuntime(), model: MODEL, protocol: { settle_grace_ms: -1 } })).code === "invalid_protocol");
 }

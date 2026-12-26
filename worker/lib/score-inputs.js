@@ -48,6 +48,10 @@ export function failedInputs({ portfolio, defiByChain, pillars } = {}) {
     if (c.error) add('defi', c.chain, 'scan');
     for (const p of (isArr(c.protocols) ? c.protocols : [])) {
       if (p && p.error) add('defi', c.chain, String(p.protocol || 'protocol'));
+      // A lending read that did not answer, in whole or in part, is not "no position" (#124).
+      else if (p && p.readFailed) add('defi', c.chain, `${String(p.protocol || 'protocol')}:read`);
+      // A borrow whose collateral could not be read has no health factor.
+      else if (p && p.collateralRead === false) add('defi', c.chain, `${String(p.protocol || 'protocol')}:collateral`);
       // A position read without an observed price (#189) is not a valued input.
       else if (p && p.priced === false) add('defi', c.chain, `${String(p.protocol || 'protocol')}:price`);
       // LP slots we tried to read and could not (#760). The pillar then falls

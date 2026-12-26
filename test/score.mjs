@@ -174,6 +174,8 @@ globalThis.fetch = async (input, init) => {
     }
 
     if (action === "txlist") calls.txlistChains.push(chainid);
+    // Morpho market discovery: answered, and no borrow found. An unanswered one is a failed input (#124).
+    if (action === "getLogs") return J({ status: "0", message: "No records found", result: [] });
     // EMPTY_WALLET: a brand-new address with zero footprint everywhere.
     // For eth_call the wallet is ABI-encoded inside `data`, not in the
     // `address` query param — match both places.

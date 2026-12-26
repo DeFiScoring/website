@@ -12,6 +12,12 @@ Two conditions must be cleared before the adapter is activated:
 
 **Calculator:** [`scripts/coverage/non-evm-coverage.mjs`](../../scripts/coverage/non-evm-coverage.mjs), tested by [`test/non-evm-coverage.mjs`](../../test/non-evm-coverage.mjs) on a synthetic snapshot.
 
+## Replaying a snapshot
+
+Use the original unquoted, comma-delimited format. Each row needs a unique positive integer rank, a unique CoinGecko ID, a nonnegative decimal USD market cap, asset type, home chain, chain family, retrieval timestamp and source URL. Use the explicit `unknown` category for unresolved chains, and write asset types and chain families in lower case. Retrieval times are UTC, for example `2026-12-15T10:45:22Z`. Zero is a valid observation. Missing values, invalid numbers, repeated identities and a nonpositive or nonfinite total for either cohort stop the comparison. Errors identify a field or row without printing the source data.
+
+Run `node --import ./test/lib/net-guard.mjs test/non-evm-coverage.mjs` to verify the synthetic cases. Compare the reported digest with the one below before using any replay as historical evidence. Capitalization coverage does not measure protocol activity or authorize a network.
+
 ## Evidence provenance
 
 | Item | Detail |

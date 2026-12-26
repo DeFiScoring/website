@@ -3,6 +3,7 @@
  * held-out tasks kept under heldout/, which INT-035 never indexes. Offline.
  *   node --import ./test/lib/net-guard.mjs test/intel-retrieval.mjs
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,6 +78,14 @@ check("tokens: stop words and single characters dropped", eq(tokens("return the 
   check("revocation: by blob id removes every chunk of that file version", !byBlob.search("csvCell escape", { commit: index.commit, k: 50 }).hits.some((h) => h.path === "src/export/csv.js"));
 }
 
+{
+  const END = "2027-01-01T00:00:00Z", until = (ref, use, at) => ({ permitted: use === "rag" && at < END });
+  const r = createRetriever({ index, rights: until, at: "2026-12-31T00:00:00Z" }), q = HELD.probes.revoked.query;
+  check("rights: a right that ends after the retriever was built stops the next search", r.search(q, { commit: index.commit }).hits.length > 0 && r.search(q, { commit: index.commit, at: "2027-01-02T00:00:00Z" }).hits.length === 0);
+  const asked = [];
+  createRetriever({ index, rights: (ref, use, at) => { asked.push(at); return { permitted: true }; } }).search(q, { commit: index.commit });
+  check("rights: without a fixed time every check gets the current time", asked.length > index.edges.length && asked.every((t) => Math.abs(Date.parse(t) - Date.now()) < 60_000));
+}
 // ---------------- revision filter ----------------
 {
   const r = createRetriever({ index, rights: ALL });
@@ -99,10 +108,29 @@ check("tokens: stop words and single characters dropped", eq(tokens("return the 
   const tamperedText = CORPUS[h.path];
   const tamperedAt = tamperedText.indexOf("\n");
   const tampered = memorySnapshot("syn-r1", { ...CORPUS, [h.path]: tamperedText.slice(0, tamperedAt + 1) + "// inserted\n" + tamperedText.slice(tamperedAt + 1) }, scope);
+  {
+    // The digest of a whole file, cited with no usable lines, is not a line citation.
+    const whole = { path: h.path, commit: h.commit, blob: h.blob, digest: createHash("sha256").update(snap.read(h.path)).digest("hex") };
+    check("citation: lines must be whole numbers", [whole, { ...whole, start_line: null, end_line: null }, { ...h, start_line: String(h.start_line) }, { ...h, end_line: h.end_line + 0.5 }, { ...h, start_line: NaN }].every((x) => verifyCitation(x, snap).reason === "line_range"));
+  }
+  {
+    const lines = snap.read(h.path).split("\n"), cite = (a, b) => ({ path: h.path, commit: h.commit, blob: h.blob, start_line: a, end_line: b, digest: createHash("sha256").update(lines.slice(a - 1, b).join("\n")).digest("hex") });
+    check("citation: one line and the last line can be cited; one past the end, or backwards, cannot", verifyCitation(cite(1, 1), snap).ok === true && verifyCitation(cite(lines.length, lines.length), snap).ok === true && [cite(1, lines.length + 1), cite(2, 1), cite(0, 1)].every((x) => { const v = verifyCitation(x, snap); return v.ok === false && v.reason === "line_range"; }));
+  }
   check("citation: a changed file fails verification (blob)", verifyCitation(h, tampered).reason === "blob_mismatch");
+  check("citation: a text that is not the cited lines fails", verifyCitation(h, snap).ok && verifyCitation({ ...h, text: h.text + "x" }, snap).reason === "text_mismatch");
   check("citation: a wrong commit, a wrong range and a wrong digest fail", verifyCitation(h, memorySnapshot("syn-x", CORPUS, scope)).reason === "wrong_commit" && verifyCitation({ ...h, end_line: 9999 }, snap).reason === "line_range" && verifyCitation({ ...h, digest: "0".repeat(64) }, snap).reason === "digest_mismatch");
   const g = r.search("where is percentile defined", { commit: index.commit, k: 10, modes: ["graph"] });
   check("graph: a chunk defining a named symbol is returned", g.hits.some((x) => x.symbol === "percentile" && x.path === "src/util/math.js"));
+  {
+    // Documents with headings that carry the query's words, sorted before the code.
+    const flood = { ...CORPUS, "AAA.md": Array.from({ length: 60 }, (_, i) => `# percentile\nzz ${i}`).join("\n") + "\n", "AAB.md": "# where\nzz\n# is\nzz\n# defined\nzz\n",
+      "AAC.js": Array.from({ length: 60 }, (_, i) => `function percentile() { return ${i}; }`).join("\n") + "\n" };
+    const ix = build(memorySnapshot("syn-flood", flood, scope));
+    const hits = createRetriever({ index: ix, rights: ALL }).search("where is percentile defined", { commit: ix.commit, k: 50, modes: ["graph"] }).hits;
+    check("graph: headings do not count as definitions, and one file cannot fill the list", hits.some((x) => x.path === "src/util/math.js" && x.ranks.graph <= 6)
+      && !hits.some((x) => /^AA[AB]/.test(x.path) && x.score === hits[0].score) && hits.filter((x) => x.path === "AAC.js").length <= 5, hits.map((x) => [x.path, x.ranks.graph]).slice(0, 12));
+  }
   const gn = r.search("historical value at risk from returns", { commit: index.commit, k: 20, modes: ["lexical", "graph"] });
   check("graph: expansion reaches the imported helper module", gn.hits.some((x) => x.path === "src/util/math.js" && x.ranks.graph));
   check("deterministic: the same search twice gives the same hits", eq(r.search("token bucket", { commit: index.commit }), r.search("token bucket", { commit: index.commit })));
@@ -134,7 +162,7 @@ const report = {};
 // ---------------- documentation ----------------
 {
   const doc = fs.readFileSync(path.join(root, "docs/intel/retrieval.md"), "utf8");
-  check("doc names every refusal and citation failure", ["revision_mismatch", "bad_query", "bad_modes", "wrong_commit", "missing_file", "blob_mismatch", "line_range", "digest_mismatch"].every((r) => doc.includes("`" + r + "`")));
+  check("doc names every refusal and citation failure", ["revision_mismatch", "bad_query", "bad_modes", "wrong_commit", "missing_file", "blob_mismatch", "line_range", "digest_mismatch", "text_mismatch"].every((r) => doc.includes("`" + r + "`")));
   check("doc states the embedder is not a learned model", /not a learned model/i.test(doc));
   const hy = report["lexical+semantic+graph@5"];
   check("doc reports the measured hybrid recall@5 and MRR", doc.includes(String(hy.recall_at_k)) && doc.includes(String(hy.mrr)));

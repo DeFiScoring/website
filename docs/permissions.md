@@ -126,6 +126,15 @@ built.
 - **Separation of duties** (data, `CONSTRAINTS`): a principal cannot promote
   a model they proposed, cannot grant a role to themselves and cannot revoke
   their own assignment.
+- **Session.** Staff permissions are used only from a session signed with the account's primary wallet. A session
+  from email, Google or another linked wallet holds none (403 `primary_wallet_session_required`), and a role is not
+  granted to an account without a primary wallet (409 `primary_wallet_required`).
+- **Concurrent changes.** A role change or revocation decided on a row that changed meanwhile answers 409
+  `version_conflict` and stores neither the change nor an audit row.
+- An audited change is checked once more when it is saved (`commitAudited`). If the
+  person was suspended, or lost every role and the admin flag, after the request
+  was allowed, the answer is 403 `access_ended`: nothing is stored and no outside
+  service is called. The outcome of a call already made is always recorded.
 - **Expiry** is checked on every request, so it never waits for the session to
   expire. The first request that meets an expired assignment marks it
   `expired`, with an audit row by `system:expiry`.
@@ -166,18 +175,30 @@ recorded decision.
 | `dual` | the flag **and** a role must both allow; a disagreement is denied and logged | verification period |
 | `roles` | role assignments only; the flag is not read | after cut-over |
 
+Any other value, a different case or an extra space included, refuses every
+admin action with `authz_mode_invalid`. Check a value before setting it:
+`node scripts/security-config.mjs --vars <file.json>`.
+
 Applying migration `0029` changes nobody's access. No assignment is seeded,
 and the initial mapping of today's flag holders is made by the designated
 owner through the bootstrap ceremony (#243). In `legacy` mode nobody can grant
 roles, so the first owner assignment is created by that ceremony. Rollback is
 `AUTHZ_MODE=legacy`, and assignments are kept.
 
-## Not yet wired
+## Routes, and what is not wired yet
 
-The role routes (`/api/admin/roles…`) are handler modules
-(`worker/handlers/admin/roles.js`). Wiring them in `worker/index.js`, and
-adding effective permissions to `/api/auth/me`, wait for #86 and #256, which
-edit those files (#200).
+The role routes (`worker/handlers/admin/roles.js`) and the owner's lifecycle
+(`worker/handlers/admin/owner.js`) are reached through
+`worker/handlers/admin/governance.js`. They are off by default: until
+`ADMIN_ROLES_API_ENABLED` is `"true"` every one of these paths answers 404.
+The switch grants nothing. `AUTHZ_MODE` still decides, and in `legacy` and
+`dual` the admin flag opens none of them.
+
+Changing requests are limited to 30 a minute from one address, because some
+refusals are written to the append-only audit log.
+
+Not wired: effective permissions on `/api/auth/me`, and a console page for
+roles.
 
 ## History
 

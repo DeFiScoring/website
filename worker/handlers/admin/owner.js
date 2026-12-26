@@ -12,8 +12,7 @@
  *   POST /api/admin/owner/recovery/{id}/cancel     recovery.execute    { reason }   (any active owner)
  *   POST /api/admin/owner/recovery/{id}/complete   recovery.execute    { reason, step_up_grant }   — step-up always
  *
- * Route wiring in worker/index.js is deferred through #200; test/owner-lifecycle.mjs
- * calls these handlers directly. No owner exists until the nominee completes the
+ * Reached through governance.js, off by default. No owner exists until the nominee completes the
  * ceremony; nothing here enrolls anyone by itself.
  */
 

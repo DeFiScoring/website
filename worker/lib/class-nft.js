@@ -145,6 +145,7 @@ export function bidDepth(levels, quantities) {
     if (q > total) return { quantity: q, state: 'insufficient_depth', fillable: total, value: null, avg_price: null };
     let left = q, value = 0;
     for (const l of lv) { const take = Math.min(left, l.quantity); value += take * l.price; left -= take; if (!left) break; }
+    if (!fin(value)) return { quantity: q, state: 'not_computable', fillable: q, value: null, avg_price: null };
     return { quantity: q, state: 'assessed', fillable: q, value, avg_price: value / q };
   });
 }
@@ -319,7 +320,8 @@ export function evaluateNftCollection(d, P, { as_of }) {
     else {
       const ref = depth.find((x) => x.quantity === P.bids.reference_quantity);
       const anchor = filtered?.median_price;
-      if (ref.state !== 'assessed') push('bid_depth', 'assessed', 100, { depth, ...obsMeta, reference: ref, as_of: B.as_of, source: B.source });
+      if (ref.state === 'not_computable') push('bid_depth', 'insufficient', null, { depth, ...obsMeta, reason: 'bid_value_not_computable', as_of: B.as_of, source: B.source });
+      else if (ref.state !== 'assessed') push('bid_depth', 'assessed', 100, { depth, ...obsMeta, reference: ref, as_of: B.as_of, source: B.source });
       else if (!fin(anchor) || anchor <= 0) push('bid_depth', 'insufficient', null, { depth, ...obsMeta, reason: 'no_filtered_sale_to_compare', as_of: B.as_of, source: B.source });
       else push('bid_depth', 'assessed', Math.max(0, 1 - ref.avg_price / anchor) / P.bids.full_severity_discount * 100, { depth, ...obsMeta, reference: ref, discount_to_filtered_median: 1 - ref.avg_price / anchor, as_of: B.as_of, source: B.source });
     }

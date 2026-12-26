@@ -140,6 +140,7 @@ sitemap: false
       End the session for this browser. Your linked wallets remain on file
       and you can sign back in anytime.
     </p>
+    <p class="ds-settings__desc" id="ds-signout-status" role="status"></p>
     <button type="button" class="ds-settings__action ds-settings__action--danger" id="ds-signout-btn">
       Sign out
     </button>
@@ -154,8 +155,10 @@ sitemap: false
 
     function syncAuthState() {
       var auth = window.DefiAuth;
-      var isSignedIn = !!(auth && auth.state && auth.state.user);
-      if (signedOutBanner) signedOutBanner.hidden = isSignedIn;
+      var session = auth ? auth.snapshot() : { ready: true };
+      var isSignedIn = !!(session.isSignedIn && !session.sessionExpired);
+      // Until the session check has answered, say nothing either way.
+      if (signedOutBanner) signedOutBanner.hidden = isSignedIn || !session.ready;
       [portalBtn, signoutBtn].forEach(function (b) { if (b) b.disabled = !isSignedIn; });
     }
 
@@ -166,6 +169,7 @@ sitemap: false
     function bindAuth() {
       if (window.DefiAuth && typeof window.DefiAuth.subscribe === 'function') {
         window.DefiAuth.subscribe(syncAuthState);
+        window.addEventListener('defi:session-expired', syncAuthState);
       }
       syncAuthState();
     }
@@ -185,6 +189,7 @@ sitemap: false
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ return_url: window.location.href })
           });
+          if (res.status === 401) return; // the page says the session ended
           var data = await res.json().catch(function () { return {}; });
           if (data && data.url) { window.location.href = data.url; return; }
           if (data && (data.error === 'no_billing_account' || data.error === 'no_stripe_customer')) {
@@ -195,7 +200,7 @@ sitemap: false
           }
           alert(data && data.error ? data.error : 'Could not open billing portal.');
         } catch (e) { alert('Network error opening billing portal.'); }
-        finally { portalBtn.textContent = prevText; portalBtn.disabled = false; }
+        finally { portalBtn.textContent = prevText; syncAuthState(); }
       });
     }
 
@@ -203,7 +208,10 @@ sitemap: false
     if (signoutBtn) {
       signoutBtn.addEventListener('click', async function () {
         if (window.DefiAuth && typeof window.DefiAuth.signOut === 'function') {
-          await window.DefiAuth.signOut();
+          var status = document.getElementById('ds-signout-status');
+          status.textContent = '';
+          try { await window.DefiAuth.signOut(); }
+          catch (e) { status.textContent = 'Sign-out did not finish, so you are still signed in here. Try again.'; return; }
         }
         window.location.reload();
       });

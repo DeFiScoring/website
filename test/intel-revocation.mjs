@@ -377,6 +377,15 @@ async function revokedGen2() {
   return { ch, dir, n1, n2 };
 }
 {
+  // A client killed after it stored a notice and before state.json recorded it.
+  const { ch, dir, n2 } = await revokedGen2(), p = path.join(dir, "state.json");
+  const j = JSON.parse(fs.readFileSync(p, "utf8")), gen2 = { generation: j.high_water.generation, manifest_sha256: j.high_water.manifest_sha256 };
+  fs.writeFileSync(p, JSON.stringify({ ...j, revocation: null, active: gen2, retained: [] }));
+  await client(ch, { root: dir }).sync();
+  const c = client(ch, { root: dir }), st = await c.status(), now = c.loadState().state;
+  check("a stored notice that state.json does not name is applied again, also against the active generation", now.revocation?.notice_sha256 !== undefined && gen2.generation === 2 && st.generation !== 2 && now.active?.generation !== 2 && !!n2, { st, now });
+}
+{
   const { ch, dir, n1 } = await revokedGen2();
   fs.writeFileSync(path.join(dir, "state.json"), "{}");
   const rec = await client(ch, { root: dir }).recoverState();

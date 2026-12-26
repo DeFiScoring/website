@@ -11,7 +11,7 @@
  */
 
 import { requireSession } from "../lib/auth.js";
-import { getSubscription, tierLimit } from "../lib/tiers.js";
+import { getSubscription, lapsedReason, planOr503, tierLimit } from "../lib/tiers.js";
 import { createApiKey, QUOTA_KEY, utcDay } from "../lib/api-keys.js";
 
 function json(body, status = 200) {
@@ -81,13 +81,15 @@ export async function handleApiKeysCreate(request, env) {
   try { body = await request.json(); } catch { /* name is optional */ }
   const name = typeof body?.name === "string" ? body.name.trim().slice(0, 60) : null;
 
-  const sub = await getSubscription(env, auth.user.id);
+  const sub = await planOr503(auth.user.id, env);
+  if (sub instanceof Response) return sub;
   const limit = tierLimit(sub.tier, QUOTA_KEY) || 0;
   if (limit <= 0) {
     return json({
       success: false, error: "api_access_not_in_plan",
       current_tier: sub.tier, upgrade_url: "/pricing/",
       message: "Programmatic API access is available on Plus and Enterprise plans.",
+      ...lapsedReason(sub, (tier) => tierLimit(tier, QUOTA_KEY) > 0),
     }, 402);
   }
 

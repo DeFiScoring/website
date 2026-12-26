@@ -58,7 +58,7 @@ const REPAIR = () => ({
 const evidence = (o = obs, repair = REPAIR(), history = HISTORY, fp = FP) => buildEvidence({ observations: o, fingerprint: fp, history, repair });
 
 let minute = 0;
-const at = () => T(++minute % 60);
+const at = () => new Date(Date.parse(T(0)) + ++minute * 60_000).toISOString().replace(".000Z", "Z");
 function underTest(ledger = new RootCauseLedger(), proposer = "dev-c") {
   const p = ledger.propose({ at: at(), actor: proposer, fingerprint: FP, statement: `fixture ${minute}: rejects path reads a stale cache`, suspects: [{ path: "worker/lib/cache.js", line: 12 }] });
   const b = ledger.beginTest({ at: at(), actor: proposer, hypothesis: p.hypothesis.id });
@@ -133,6 +133,17 @@ check("observations: passes of the beta 'rejects' assertion recorded at C3 and C
     l.confirmedFor(FP).length === 0 && annotateGroups(obs.catalogue.groups(), l).find((x) => x.fingerprint === FP).root_cause === null);
   const reconfirm = l.confirm({ at: at(), actor: "lead-d", hypothesis: p.hypothesis.id, evidence: buildEvidence({ observations: recurred, fingerprint: FP, history: [...HISTORY, C5], repair: REPAIR() }) });
   check("reopen: the old repair cannot re-confirm it (recurred_after_repair)", !reconfirm.ok && reconfirm.codes.includes("recurred_after_repair"), reconfirm);
+  const old = l.confirm({ at: at(), actor: "lead-d", hypothesis: p.hypothesis.id, evidence: evidence() });
+  check("reopen: the bundle from before the recurrence is refused", !old.ok && old.codes.join() === "history_rewritten,recurrence_omitted", old);
+  const hidden = l.confirm({ at: at(), actor: "lead-d", hypothesis: p.hypothesis.id, evidence: { ...evidence(), history: [...HISTORY, C5] } });
+  check("reopen: the new history without the recurrence is refused", !hidden.ok && hidden.codes.join() === "recurrence_omitted", hidden);
+  {
+    const twin = RootCauseLedger.load(l.entries()).ledger;
+    const q = twin.propose({ at: at(), actor: "dev-c", fingerprint: FP, statement: "the same failure under a new name", suspects: [] }).hypothesis.id;
+    twin.beginTest({ at: at(), actor: "dev-c", hypothesis: q });
+    const r = twin.confirm({ at: at(), actor: "lead-d", hypothesis: q, evidence: evidence() });
+    check("reopen: a new hypothesis for the failure cannot leave the recurrence out either", !r.ok && r.codes.includes("recurrence_omitted"), r);
+  }
 
   // Round trip.
   const entries = l.entries();
@@ -144,6 +155,33 @@ check("observations: passes of the beta 'rejects' assertion recorded at C3 and C
 }
 
 /* ---------- every confirmation rule refuses on its own ---------- */
+{
+  // A recurrence that a refused confirmation showed the ledger cannot be left out of the next one.
+  const recur = observe([...GOOD, main("3104", C4, [beta()])]), { ledger: l, id } = underTest();
+  const first = l.confirm({ at: at(), actor: "lead-d", hypothesis: id, evidence: evidence(recur) });
+  const second = l.confirm({ at: at(), actor: "lead-d", hypothesis: id, evidence: evidence() });
+  check("a recurrence refused once cannot be dropped from the next request", first.codes?.join() === "recurred_after_repair" && !second.ok && second.codes.includes("recurrence_omitted"), [first, second]);
+  check("the ledger replays with that refusal", RootCauseLedger.verify(l.entries()).ok);
+  const { ledger: m, id: mid } = underTest();
+  m.confirm({ at: at(), actor: "lead-d", hypothesis: mid, evidence: evidence(observe([...GOOD, pr("3105", C4, [beta()])])) });
+  const after = m.confirm({ at: at(), actor: "lead-d", hypothesis: mid, evidence: evidence() });
+  check("a failure on an untrusted run does not block later confirmations", after.ok, after);
+}
+{
+  // A ledger written before rc/2: each entry is judged by the rules of its time.
+  const old = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/intel/root-cause-ledger-rc1.json"), "utf8"));
+  for (const [name, entries] of Object.entries(old.ledgers)) {
+    const l = RootCauseLedger.load(entries);
+    check(`an rc/1 ledger still loads (${name})`, l.ok, l.errors);
+    if (!l.ok) continue;
+    const h = l.ledger.hypotheses().find((x) => x.state === "confirmed");
+    check(`… and its confirmation says which rules it met (${name})`, h.confirmation.rules === "rc/1", h);
+    const p = l.ledger.propose({ at: "2026-12-20T10:00:00Z", actor: "dev-c", fingerprint: h.fingerprint, statement: "a later cause", suspects: [] });
+    check(`… and is continued under the current rules (${name})`, p.entry.v === 2 && RootCauseLedger.verify(l.ledger.entries()).ok, p);
+    const back = [...l.ledger.entries(), { ...p.entry, v: 1, seq: p.entry.seq + 1, prev: p.entry.hash }];
+    check(`… never going back to the older ones (${name})`, RootCauseLedger.verify(back).errors[0]?.code === "entry_malformed");
+  }
+}
 const cases = [
   ["repair not merged", () => { const r = REPAIR(); r.merged = false; r.merge_commit = null; return evidence(obs, r); }, ["repair_not_merged"]],
   ["closed unmerged, still carrying a test-merge commit", () => evidence(obs, { ...REPAIR(), merged: false }), ["repair_not_merged"]],
@@ -154,9 +192,10 @@ const cases = [
   ["approval on an earlier head", () => evidence(obs, { ...REPAIR(), reviews: [{ reviewer: "rev-b", state: "APPROVED", commit_id: OLD_HEAD, submitted_at: T(2) }] }), ["repair_review_stale"]],
   ["another reviewer's latest review requests changes", () => evidence(obs, { ...REPAIR(), reviews: [...REPAIR().reviews, { reviewer: "rev-g", state: "CHANGES_REQUESTED", commit_id: HEAD, submitted_at: T(3) }] }), ["repair_changes_requested"]],
   ["approval later dismissed", () => evidence(obs, { ...REPAIR(), reviews: [...REPAIR().reviews, { reviewer: "rev-b", state: "DISMISSED", commit_id: HEAD, submitted_at: T(4) }] }), ["repair_unreviewed"]],
-  ["passing-only claim: no failure before the fix", () => evidence(observe([PASS_C3, PASS_C4, FAIL_C1.replace(/x/g, "x")]), REPAIR(), [C1, C2, C3, C4].slice(1)), ["reproduction_missing"]],
+  ["passing-only claim: no failure before the fix", () => evidence(observe([PASS_C3, PASS_C4, FAIL_C1]), REPAIR(), [C1, C2, C3, C4].slice(1)), ["reproduction_missing", "occurrence_outside_history"]],
   ["reproduced only on an untrusted PR run", () => evidence(observe([FAIL_PR, pr("3101", C1, [beta()]), PASS_C3, PASS_C4])), ["reproduction_untrusted_only"]],
-  ["failure seen only off the history", () => evidence(observe([main("3102", OFF, [beta()]), PASS_C3, PASS_C4])), ["reproduction_missing"]],
+  ["failure seen only off the history", () => evidence(observe([main("3102", OFF, [beta()]), PASS_C3, PASS_C4])), ["reproduction_missing", "occurrence_outside_history"]],
+  ["a trusted failure on a commit newer than the history given", () => evidence(observe([...GOOD, main("3103", C5, [beta()])])), ["occurrence_outside_history"]],
   ["no pass after the fix", () => evidence(observe([FAIL_C1, FAIL_C2])), ["verification_missing"]],
   ["post-fix pass only on an untrusted PR run", () => evidence(observe([FAIL_C1, pr("3103", C3, [betaPass()])])), ["verification_missing"]],
   ["post-fix pass before the merge commit only", () => evidence(observe([FAIL_C1, main("3104", C2, [betaPass()])])), ["verification_missing"]],
@@ -171,7 +210,19 @@ for (const [name, mk, want] of cases) {
     { reviewer: "rev-b", state: "CHANGES_REQUESTED", commit_id: OLD_HEAD, submitted_at: T(1) },
     { reviewer: "rev-b", state: "APPROVED", commit_id: HEAD, submitted_at: T(2) },
     { reviewer: "rev-b", state: "COMMENTED", commit_id: HEAD, submitted_at: T(3) }] });
+  const later = evidence(obs, { ...REPAIR(), reviews: [{ reviewer: "rev-b", state: "APPROVED", commit_id: HEAD, submitted_at: "2099-01-01T00:00:00Z" }] });
+  check("review: an approval submitted after the confirmation does not count", codesOf(later).join() === "review_after_confirmation", codesOf(later));
   check("review: the latest non-comment review counts (changes requested, then approved, then a comment)", codesOf(latest).length === 0, codesOf(latest));
+  // "00Z" sorts after "00.900Z" as text, but it is the earlier instant.
+  const sub = (first, second) => ({ ...REPAIR(), reviews: [{ reviewer: "rev-b", state: first, commit_id: HEAD, submitted_at: "2026-12-19T09:00:00Z" }, { reviewer: "rev-b", state: second, commit_id: HEAD, submitted_at: "2026-12-19T09:00:00.900Z" }] });
+  check("review: fractions of a second are compared as time, not as text", reviewStatus(sub("APPROVED", "CHANGES_REQUESTED")).code === "repair_changes_requested" && reviewStatus(sub("CHANGES_REQUESTED", "APPROVED")).ok === true);
+  check("review: a review time that does not exist is malformed", reviewStatus({ ...REPAIR(), reviews: [{ ...REPAIR().reviews[1], submitted_at: "2026-02-30T00:00:00Z" }] }).code === "malformed");
+  {
+    const l = new RootCauseLedger(), mk = (t, n) => l.propose({ at: t, actor: "dev-c", fingerprint: FP, statement: `time ${n}`, suspects: [] });
+    check("ledger: time is compared as time: half a second later is accepted, earlier is refused", mk("2026-12-19T09:00:00Z", 1).ok && mk("2026-12-19T09:00:00.500Z", 2).ok && mk("2026-12-19T09:00:00.500Z", 5).ok && mk("2026-12-19T09:00:00Z", 3).code === "time_regressed" && mk("2026-13-01T00:00:00Z", 4).code === "malformed");
+  }
+  for (const [what, over] of [["reviewer", { reviewer: "not a login!" }], ["state", { state: "MAYBE" }], ["commit", { commit_id: "abc" }], ["time as a number", { submitted_at: 5 }], ["time without a zone", { submitted_at: "2026-12-19 09:00:00" }]])
+    check(`review: a malformed ${what} is refused`, reviewStatus({ ...REPAIR(), reviews: [{ ...REPAIR().reviews[1], ...over }] }).code === "malformed");
   const order = evidence(obs, { ...REPAIR(), reviews: [REPAIR().reviews[1], { reviewer: "rev-b", state: "CHANGES_REQUESTED", commit_id: HEAD, submitted_at: T(0) }] });
   check("review: ordered by submitted_at, not by array position", codesOf(order).length === 0, codesOf(order));
 }
@@ -277,7 +328,7 @@ check("independence: the approving reviewer may confirm", codesOf(evidence(), "r
   // Forge: a fresh hypothesis, under test, confirmed with evidence that fails reproduction; chain fully re-hashed.
   const { ledger, id } = underTest();
   const bad = evidence(observe([FAIL_PR, PASS_C3, PASS_C4]));   // reproduced only on an untrusted PR run
-  const forged = [...ledger.entries(), { v: 1, seq: 3, prev: ledger.head(), at: at(), actor: "lead-d", type: "confirm", hypothesis: id, body: { evidence: bad }, hash: "" }];
+  const forged = [...ledger.entries(), { v: 2, seq: 3, prev: ledger.head(), at: at(), actor: "lead-d", type: "confirm", hypothesis: id, body: { evidence: bad }, hash: "" }];
   check("forgery: an unverified hypothesis written as confirmed with a valid chain does not load", RootCauseLedger.load(rechain(forged)).ok === false && errOf(rechain(forged)) === "replay_mismatch", RootCauseLedger.verify(rechain(forged)));
 
   // Forge: a refused entry whose codes were edited.
@@ -285,10 +336,10 @@ check("independence: the approving reviewer may confirm", codesOf(evidence(), "r
   check("forgery: edited refusal codes do not replay", errOf(rechain(f3)) === "replay_mismatch", RootCauseLedger.verify(rechain(f3)));
   // Forge: the proposer confirms their own hypothesis.
   const g = underTest();
-  const self = [...g.ledger.entries(), { v: 1, seq: 3, prev: g.ledger.head(), at: at(), actor: "dev-c", type: "confirm", hypothesis: g.id, body: { evidence: evidence() }, hash: "" }];
+  const self = [...g.ledger.entries(), { v: 2, seq: 3, prev: g.ledger.head(), at: at(), actor: "dev-c", type: "confirm", hypothesis: g.id, body: { evidence: evidence() }, hash: "" }];
   check("forgery: a self-confirmation written into the ledger does not replay", errOf(rechain(self)) === "replay_mismatch", RootCauseLedger.verify(rechain(self)));
   // Forge: a malformed request inserted with a valid chain.
-  const m = [...g.ledger.entries(), { v: 1, seq: 3, prev: g.ledger.head(), at: "not-a-time", actor: "lead-d", type: "begin_test", hypothesis: g.id, body: {}, hash: "" }];
+  const m = [...g.ledger.entries(), { v: 2, seq: 3, prev: g.ledger.head(), at: "not-a-time", actor: "lead-d", type: "begin_test", hypothesis: g.id, body: {}, hash: "" }];
   check("forgery: a malformed entry with a valid chain → replay_rejected", errOf(rechain(m)) === "replay_rejected", RootCauseLedger.verify(rechain(m)));
   check("verify: a non-array → entry_malformed", RootCauseLedger.verify({}).errors[0].code === "entry_malformed");
   check("diagnostics carry seq and code only", RootCauseLedger.verify(t1).errors.every((e) => Object.keys(e).sort().join() === "code,seq"));

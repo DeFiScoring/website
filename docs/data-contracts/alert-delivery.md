@@ -135,7 +135,7 @@ rule (no send without a claim) using its own claim row:
 - Before each channel's network call it inserts an `alert_deliveries` row in
   `sending`, with `claimed_at` and `event_id = <rule>:<cooldown anchor>`. The
   primary key is `claimKey(rule, channel)`: `alc_` + sha256 of (rule id, channel
-  id, the `last_fired_at` the tick read). Overlapping ticks and retries compute
+  id, the `last_fired_at` and the `last_value` the tick read). Overlapping ticks and retries compute
   the same key, so only one INSERT can win.
 - When the insert fails, or the key is held by a claim in `sending`, that
   channel is **deferred**. Nothing is sent, and the rule's `last_fired_at`
@@ -152,8 +152,19 @@ rule (no send without a claim) using its own claim row:
   `sending`.
 - A fired rule that is deferred keeps its previous `last_value` reference,
   so the next tick sees the same change and fires again; the event is not
-  lost. (Exception, not yet handled: `approval_change` rules read past a
-  per-wallet block cursor that has already advanced.)
+  lost. After a recovery the reference is different, so a later event is not
+  taken for the one already claimed.
+- An event during a rule's cooldown is not sent, and the reference does not
+  move: a limit still crossed when the cooldown ends is sent then.
+- An `approval_change` rule keeps in `last_value.blocks` the last block per
+  chain it has dealt with. The wallet's cursor is only the starting point of a
+  rule that has none, so rules on one wallet cannot use up each other's events.
+- A health factor read while one chain failed is `partial`. It can prove that a
+  "below" limit is crossed. It never counts as healthy, never moves the
+  reference, and the list of positions found is not cached.
+- Live reads have an allowance per tick (`ALERT_LIVE_BUDGET`). The next tick
+  starts at the first rule that was refused one, and `live_read_refused`
+  counts them.
 - The rules of a suspended account are not read, and its channels are not
   either, so an account suspended in the middle of a tick receives nothing.
   `waiting` does not count them. They are checked again when the suspension

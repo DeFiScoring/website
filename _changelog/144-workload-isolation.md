@@ -37,3 +37,13 @@ Follow-up: ingestion needs the environment named.
   that did not set `ENVIRONMENT` could ingest once `INGEST_ENABLED` was on.
 - Ingestion is off in production, so nothing changes there today. Turning it on
   now takes both settings.
+
+Unreleased — Two ingestion runs at the same time store an observation once (#144)
+
+- When two ingestion runs overlapped, both could store the same price or supply
+  observation. A row is now written only if no other run has added one since it
+  was read. A different value for the same time is kept as a restatement.
+- A new test runs ingestion on the local Cloudflare runtime, fails every storage
+  call once, and compares the result with an uninterrupted run. It also covers a
+  restart, overlapping runs, a used-up budget and an outage of every source.
+- Ingestion is switched off in production, so no stored data was affected.

@@ -35,7 +35,7 @@
     box.innerHTML = '<p class="rs-sub">Loading your lists…</p>';
     await scriptsRun();
     var W = root.DefiWatchlist, A = root.DefiAccess;
-    var r = await W.api("GET", "");
+    var r = await W.api("GET", "?visit=0");
     if (r.status === 401) { box.innerHTML = A.html(r, { feature: "Watching an asset" }); return; }
     if (!r.ok || !r.body || !Array.isArray(r.body.lists)) {
       box.innerHTML = '<p class="rs-sub" data-watch-state="unavailable">Asset watchlists are not available right now. Nothing was saved.</p>';
