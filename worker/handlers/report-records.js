@@ -248,8 +248,4 @@ export async function handleReportRecords(request, env, opts = {}) {
   }
 }
 
-/** Daily clean-up of reports past their date. Off, and without a query, until the switch is on. */
-export async function purgeReportRecords(env, now = Date.now()) {
-  if (env?.REPORT_RECORDS_ENABLED !== "true" || !env.HEALTH_DB) return { skipped: true };
-  return new D1ReportRecords(env.HEALTH_DB).purgeExpired(new Date(now).toISOString());
-}
+export { purgeReportRecords } from "../lib/report-records-d1.js";

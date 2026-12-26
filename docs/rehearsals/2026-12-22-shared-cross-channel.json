@@ -1,0 +1,1069 @@
+{
+  "issue": 872,
+  "synthetic": true,
+  "manifest": {
+    "fixture_digest": "sha256:b43768ac219674e5072e7d82d94e1402f0e44893009d99180ea118c7a00a80dd",
+    "revision": "rev_1c968def5b07b54dda3bfd45",
+    "revision_digest": "sha256:1c968def5b07b54dda3bfd45ecbdeb25dc9a54d0ad516737714d4d1ca15560f0",
+    "view": "sha256:50ce8e953a90516cc8dcb14cb78acd5ab5793937b274e210ebde8f21f916ae23",
+    "cutoff": "2026-12-01T00:00:00.000Z",
+    "allowed_evidence": [
+      {
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "id": "ev_market_ce2f7ceee949",
+        "observed_at": "2026-11-30T23:59:00.000Z",
+        "status": "current"
+      },
+      {
+        "digest": "sha256:2121212121212121212121212121212121212121212121212121212121212121",
+        "id": "ev_token_0a6604c8af5c",
+        "observed_at": "2026-11-30T23:59:00.000Z",
+        "status": "current"
+      },
+      {
+        "digest": "sha256:2424242424242424242424242424242424242424242424242424242424242424",
+        "id": "ev_token_2caff1b8e43e",
+        "observed_at": "2026-11-30T23:59:00.000Z",
+        "status": "current"
+      },
+      {
+        "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "id": "ev_token_5751f93b47f7",
+        "observed_at": "2026-11-30T23:59:00.000Z",
+        "status": "current"
+      },
+      {
+        "digest": "sha256:2020202020202020202020202020202020202020202020202020202020202020",
+        "id": "ev_token_abe6d9dca7b6",
+        "observed_at": "2026-11-30T23:59:00.000Z",
+        "status": "current"
+      },
+      {
+        "digest": "sha256:2323232323232323232323232323232323232323232323232323232323232323",
+        "id": "ev_token_d03d94c9b894",
+        "observed_at": "2026-11-30T23:59:00.000Z",
+        "status": "current"
+      },
+      {
+        "digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "id": "ev_wallet_08db01c86005",
+        "observed_at": "2026-11-30T23:59:00.000Z",
+        "status": "current"
+      },
+      {
+        "digest": "sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+        "id": "ev_wallet_ae39afc99e6e",
+        "observed_at": "2026-11-30T23:59:00.000Z",
+        "status": "current"
+      }
+    ],
+    "exclusions": [
+      "p_a6c4934b6a420a51"
+    ],
+    "observation_block": 21000000
+  },
+  "digests": {
+    "first_party": "sha256:85e3ba10ba195663c486bdc30c15a19ec68393b196c9875555b190c51826ca6f",
+    "hosted_explanation": "sha256:793e3baa70e0562913b9c6df290b854dbb9ea127b7992c449a2b0eaea5b5189f",
+    "rest": "sha256:0b0d8bcf1c8a18bf43b88792788812eb3f60809e3142fb50e4b2977b32d0f4cc",
+    "host_chatgpt": "sha256:49f54538ec6420775db896dd8c96f45ef411fbbaf773e926b944d44034aab5e7",
+    "host_claude": "sha256:f4f1cc6ac237622ef6848f40b648b60d754cee33a9c7e6b157a5f4d55cc6c944",
+    "local_mcp": "sha256:574cb263e88b3ccb24261891e1adb2a5f4d57e8e5ceef62bbe3c9203459060aa",
+    "offline_packet": "sha256:86ebf8ccaf42a6d630fe1229753cb54ee3b5e57e19b59debbd350bc116bac832"
+  },
+  "cases": [
+    {
+      "channel": "first_party",
+      "fact": "timestamp",
+      "outcome": "match",
+      "expected": "2026-12-01T00:00:00.000Z",
+      "observed": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "channel": "first_party",
+      "fact": "revision",
+      "outcome": "match",
+      "expected": "rev_1c968def5b07b54dda3bfd45",
+      "observed": "rev_1c968def5b07b54dda3bfd45"
+    },
+    {
+      "channel": "first_party",
+      "fact": "subtotal",
+      "outcome": "match",
+      "expected": "45885.00",
+      "observed": "45885"
+    },
+    {
+      "channel": "first_party",
+      "fact": "holdings_coverage",
+      "outcome": "match",
+      "expected": "14/15",
+      "observed": "14/15"
+    },
+    {
+      "channel": "first_party",
+      "fact": "denominator",
+      "outcome": "match",
+      "expected": "2000",
+      "observed": "2000"
+    },
+    {
+      "channel": "first_party",
+      "fact": "hf_b",
+      "outcome": "match",
+      "expected": "0.8000",
+      "observed": "0.8000"
+    },
+    {
+      "channel": "first_party",
+      "fact": "signed_buffer_b",
+      "outcome": "match",
+      "expected": "-400.00",
+      "observed": "-400"
+    },
+    {
+      "channel": "first_party",
+      "fact": "exclusions",
+      "outcome": "match",
+      "expected": [
+        "p_a6c4934b6a420a51"
+      ],
+      "observed": [
+        "p_a6c4934b6a420a51"
+      ]
+    },
+    {
+      "channel": "first_party",
+      "fact": "stress_a",
+      "outcome": "match",
+      "expected": "1.0625",
+      "observed": "1.0625"
+    },
+    {
+      "channel": "first_party",
+      "fact": "stress_b",
+      "outcome": "match",
+      "expected": "0.6800",
+      "observed": "0.6800"
+    },
+    {
+      "channel": "first_party",
+      "fact": "evidence",
+      "outcome": "match",
+      "expected": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ],
+      "observed": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ]
+    },
+    {
+      "channel": "first_party",
+      "fact": "member_gave",
+      "outcome": "match",
+      "expected": "200",
+      "observed": "200"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "timestamp",
+      "outcome": "omitted_by_policy",
+      "reason": "plan pin resolves to the cutoff in the manifest; there is no timestamp in the accepted claim"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "revision",
+      "outcome": "match",
+      "expected": "rev_1c968def5b07b54dda3bfd45",
+      "observed": "rev_1c968def5b07b54dda3bfd45"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "subtotal",
+      "outcome": "omitted_by_policy",
+      "reason": "specialist was authorized to make a health-factor claim only"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "holdings_coverage",
+      "outcome": "omitted_by_policy",
+      "reason": "debt and holdings counts are not structured claims"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "denominator",
+      "outcome": "omitted_by_policy",
+      "reason": "the accepted claim has no debt input field"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "hf_b",
+      "outcome": "match",
+      "expected": "0.8000",
+      "observed": "0.8000"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "signed_buffer_b",
+      "outcome": "omitted_by_policy",
+      "reason": "the specialist schema has no buffer claim"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "exclusions",
+      "outcome": "omitted_by_policy",
+      "reason": "the verifier inserts an abstention as text"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "stress_a",
+      "outcome": "omitted_by_policy",
+      "reason": "the hosted run is pinned to baseline"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "stress_b",
+      "outcome": "omitted_by_policy",
+      "reason": "the hosted run is pinned to baseline"
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "evidence",
+      "outcome": "match",
+      "expected": [
+        "ev_market_ce2f7ceee949"
+      ],
+      "observed": [
+        "ev_market_ce2f7ceee949"
+      ]
+    },
+    {
+      "channel": "hosted_explanation",
+      "fact": "member_gave",
+      "outcome": "omitted_by_policy",
+      "reason": "this run has no flow specialist"
+    },
+    {
+      "channel": "rest",
+      "fact": "timestamp",
+      "outcome": "match",
+      "expected": "2026-12-01T00:00:00.000Z",
+      "observed": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "channel": "rest",
+      "fact": "revision",
+      "outcome": "match",
+      "expected": "rev_1c968def5b07b54dda3bfd45",
+      "observed": "rev_1c968def5b07b54dda3bfd45"
+    },
+    {
+      "channel": "rest",
+      "fact": "subtotal",
+      "outcome": "omitted_by_policy",
+      "reason": "POST /v2/stress serves a position, not a portfolio total"
+    },
+    {
+      "channel": "rest",
+      "fact": "holdings_coverage",
+      "outcome": "omitted_by_policy",
+      "reason": "position stress has no portfolio denominator"
+    },
+    {
+      "channel": "rest",
+      "fact": "denominator",
+      "outcome": "match",
+      "expected": "2000",
+      "observed": "2000"
+    },
+    {
+      "channel": "rest",
+      "fact": "hf_b",
+      "outcome": "match",
+      "expected": "0.8000",
+      "observed": "0.8"
+    },
+    {
+      "channel": "rest",
+      "fact": "signed_buffer_b",
+      "outcome": "omitted_by_policy",
+      "reason": "position stress exposes a ratio and its inputs, not the signed buffer"
+    },
+    {
+      "channel": "rest",
+      "fact": "exclusions",
+      "outcome": "match",
+      "expected": [
+        "p_a6c4934b6a420a51"
+      ],
+      "observed": [
+        "p_a6c4934b6a420a51"
+      ]
+    },
+    {
+      "channel": "rest",
+      "fact": "stress_a",
+      "outcome": "match",
+      "expected": "1.0625",
+      "observed": "1.0625"
+    },
+    {
+      "channel": "rest",
+      "fact": "stress_b",
+      "outcome": "match",
+      "expected": "0.6800",
+      "observed": "0.68"
+    },
+    {
+      "channel": "rest",
+      "fact": "evidence",
+      "outcome": "match",
+      "expected": [
+        "ev_market_ce2f7ceee949"
+      ],
+      "observed": [
+        "ev_market_ce2f7ceee949"
+      ]
+    },
+    {
+      "channel": "rest",
+      "fact": "member_gave",
+      "outcome": "omitted_by_policy",
+      "reason": "position stress has no wallet-flow projection"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "timestamp",
+      "outcome": "match",
+      "expected": "2026-12-01T00:00:00.000Z",
+      "observed": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "revision",
+      "outcome": "match",
+      "expected": "rev_1c968def5b07b54dda3bfd45",
+      "observed": "rev_1c968def5b07b54dda3bfd45"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "subtotal",
+      "outcome": "match",
+      "expected": "45885.00",
+      "observed": "45885.00"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "holdings_coverage",
+      "outcome": "match",
+      "expected": "14/15",
+      "observed": "14/15"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "denominator",
+      "outcome": "omitted_by_policy",
+      "reason": "MCP loan scopes carry ratio and buffer but no raw debt input"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "hf_b",
+      "outcome": "match",
+      "expected": "0.8000",
+      "observed": "0.8000"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "signed_buffer_b",
+      "outcome": "match",
+      "expected": "-400.00",
+      "observed": "-400.00"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "exclusions",
+      "outcome": "match",
+      "expected": [
+        "p_a6c4934b6a420a51"
+      ],
+      "observed": [
+        "p_a6c4934b6a420a51"
+      ]
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "stress_a",
+      "outcome": "match",
+      "expected": "1.0625",
+      "observed": "1.0625"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "stress_b",
+      "outcome": "omitted_by_policy",
+      "reason": "the shared MCP model comparison is scoped to W1; scope B stays at baseline"
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "evidence",
+      "outcome": "match",
+      "expected": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ],
+      "observed": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ]
+    },
+    {
+      "channel": "host_chatgpt",
+      "fact": "member_gave",
+      "outcome": "omitted_by_policy",
+      "reason": "this remote host consent omits flows:read"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "timestamp",
+      "outcome": "match",
+      "expected": "2026-12-01T00:00:00.000Z",
+      "observed": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "revision",
+      "outcome": "match",
+      "expected": "rev_1c968def5b07b54dda3bfd45",
+      "observed": "rev_1c968def5b07b54dda3bfd45"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "subtotal",
+      "outcome": "match",
+      "expected": "45885.00",
+      "observed": "45885.00"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "holdings_coverage",
+      "outcome": "match",
+      "expected": "14/15",
+      "observed": "14/15"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "denominator",
+      "outcome": "omitted_by_policy",
+      "reason": "MCP loan scopes carry ratio and buffer but no raw debt input"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "hf_b",
+      "outcome": "match",
+      "expected": "0.8000",
+      "observed": "0.8000"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "signed_buffer_b",
+      "outcome": "match",
+      "expected": "-400.00",
+      "observed": "-400.00"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "exclusions",
+      "outcome": "match",
+      "expected": [
+        "p_a6c4934b6a420a51"
+      ],
+      "observed": [
+        "p_a6c4934b6a420a51"
+      ]
+    },
+    {
+      "channel": "host_claude",
+      "fact": "stress_a",
+      "outcome": "match",
+      "expected": "1.0625",
+      "observed": "1.0625"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "stress_b",
+      "outcome": "omitted_by_policy",
+      "reason": "the shared MCP model comparison is scoped to W1; scope B stays at baseline"
+    },
+    {
+      "channel": "host_claude",
+      "fact": "evidence",
+      "outcome": "match",
+      "expected": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ],
+      "observed": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ]
+    },
+    {
+      "channel": "host_claude",
+      "fact": "member_gave",
+      "outcome": "omitted_by_policy",
+      "reason": "this remote host consent omits flows:read"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "timestamp",
+      "outcome": "match",
+      "expected": "2026-12-01T00:00:00.000Z",
+      "observed": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "revision",
+      "outcome": "match",
+      "expected": "rev_1c968def5b07b54dda3bfd45",
+      "observed": "rev_1c968def5b07b54dda3bfd45"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "subtotal",
+      "outcome": "match",
+      "expected": "45885.00",
+      "observed": "45885.00"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "holdings_coverage",
+      "outcome": "match",
+      "expected": "14/15",
+      "observed": "14/15"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "denominator",
+      "outcome": "omitted_by_policy",
+      "reason": "MCP loan scopes carry ratio and buffer but no raw debt input"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "hf_b",
+      "outcome": "match",
+      "expected": "0.8000",
+      "observed": "0.8000"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "signed_buffer_b",
+      "outcome": "match",
+      "expected": "-400.00",
+      "observed": "-400.00"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "exclusions",
+      "outcome": "match",
+      "expected": [
+        "p_a6c4934b6a420a51"
+      ],
+      "observed": [
+        "p_a6c4934b6a420a51"
+      ]
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "stress_a",
+      "outcome": "match",
+      "expected": "1.0625",
+      "observed": "1.0625"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "stress_b",
+      "outcome": "omitted_by_policy",
+      "reason": "the shared MCP model comparison is scoped to W1; scope B stays at baseline"
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "evidence",
+      "outcome": "match",
+      "expected": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ],
+      "observed": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ]
+    },
+    {
+      "channel": "local_mcp",
+      "fact": "member_gave",
+      "outcome": "match",
+      "expected": "200",
+      "observed": "200"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "timestamp",
+      "outcome": "match",
+      "expected": "2026-12-01T00:00:00.000Z",
+      "observed": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "revision",
+      "outcome": "match",
+      "expected": "rev_1c968def5b07b54dda3bfd45",
+      "observed": "rev_1c968def5b07b54dda3bfd45"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "subtotal",
+      "outcome": "match",
+      "expected": "45885.00",
+      "observed": "45885.00"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "holdings_coverage",
+      "outcome": "match",
+      "expected": "14/15",
+      "observed": "14/15"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "denominator",
+      "outcome": "match",
+      "expected": "2000",
+      "observed": "2000"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "hf_b",
+      "outcome": "match",
+      "expected": "0.8000",
+      "observed": "0.8000"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "signed_buffer_b",
+      "outcome": "match",
+      "expected": "-400.00",
+      "observed": "-400.00"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "exclusions",
+      "outcome": "match",
+      "expected": [
+        "p_a6c4934b6a420a51"
+      ],
+      "observed": [
+        "p_a6c4934b6a420a51"
+      ]
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "stress_a",
+      "outcome": "omitted_by_policy",
+      "reason": "packet/2 replays the baseline rather than scenario variants"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "stress_b",
+      "outcome": "omitted_by_policy",
+      "reason": "packet/2 replays the baseline rather than scenario variants"
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "evidence",
+      "outcome": "match",
+      "expected": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ],
+      "observed": [
+        "ev_market_ce2f7ceee949",
+        "ev_token_0a6604c8af5c",
+        "ev_token_2caff1b8e43e",
+        "ev_token_5751f93b47f7",
+        "ev_token_abe6d9dca7b6",
+        "ev_token_d03d94c9b894",
+        "ev_wallet_08db01c86005",
+        "ev_wallet_ae39afc99e6e"
+      ]
+    },
+    {
+      "channel": "offline_packet",
+      "fact": "member_gave",
+      "outcome": "omitted_by_policy",
+      "reason": "packet/2 replays valuation flows rather than individual trades"
+    }
+  ],
+  "actions": [
+    {
+      "channel": "first_party",
+      "action": "open",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "rest",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "rest",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_claude",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_claude",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_claude",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_claude",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "local_mcp",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "local_mcp",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "offline_packet",
+      "action": "export",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "offline_packet",
+      "action": "offline_calculation",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "unconfirmed",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "confirmed_run",
+      "entries": 4,
+      "positive_debits": 1
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "open",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "copy",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "retry",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "rejected_draft",
+      "entries": 3,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_claude",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "local_mcp",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "host_chatgpt",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "rest",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "rest",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "hosted_explanation",
+      "action": "stale_request",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "offline_packet",
+      "action": "old_copy",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "offline_packet",
+      "action": "denied_export",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "local_mcp",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    },
+    {
+      "channel": "rest",
+      "action": "read",
+      "entries": 0,
+      "positive_debits": 0
+    }
+  ],
+  "billing_trace": [
+    {
+      "seq": 1,
+      "kind": "hold",
+      "nano": "22950000"
+    },
+    {
+      "seq": 2,
+      "kind": "usage",
+      "nano": "0"
+    },
+    {
+      "seq": 3,
+      "kind": "capture",
+      "nano": "2525000"
+    },
+    {
+      "seq": 4,
+      "kind": "release",
+      "nano": "-20425000"
+    },
+    {
+      "seq": 5,
+      "kind": "hold",
+      "nano": "22950000"
+    },
+    {
+      "seq": 6,
+      "kind": "usage",
+      "nano": "0"
+    },
+    {
+      "seq": 7,
+      "kind": "release",
+      "nano": "-22950000"
+    }
+  ],
+  "correction": {
+    "previous": "rev_1c968def5b07b54dda3bfd45",
+    "revision": "rev_5811024b62f68fbc9b358183",
+    "revision_digest": "sha256:5811024b62f68fbc9b358183ada97f7279b7c124b7700a26509282f881a877b8",
+    "supersedes_view": "sha256:50ce8e953a90516cc8dcb14cb78acd5ab5793937b274e210ebde8f21f916ae23",
+    "replacement_view": "sha256:c95e2c55a9cebcb2e10330ed3fc96936ac727a316d3b8819477b86afcee2d74b",
+    "replacement_evidence": {
+      "digest": "sha256:22a9a25a866a1f54683f353a73c7208c73e6d45465b92b5affa9e0a6b52dd63c",
+      "id": "ev_market_ce2f7ceee949",
+      "observed_at": "2026-11-30T23:59:00.000Z",
+      "status": "current"
+    },
+    "replacement_hf_b": "1.0400",
+    "replacement_buffer_usd": "80.00",
+    "withdrawn": "revoked",
+    "pinned": {
+      "host_chatgpt": "superseded",
+      "local_mcp": "superseded"
+    },
+    "new_consent": "rev_5811024b62f68fbc9b358183",
+    "rest": "rev_5811024b62f68fbc9b358183",
+    "historic_rest": "rev_1c968def5b07b54dda3bfd45",
+    "stale_hosted": "plan_invalid",
+    "offline": {
+      "revision": "rev_1c968def5b07b54dda3bfd45",
+      "notice": "Snapshot as of 2026-12-01T00:00:00.000Z; it is not known offline whether this is still current."
+    },
+    "aged_mcp": "stale_evidence",
+    "aged_rest": {
+      "http": 503,
+      "code": "stale"
+    }
+  },
+  "signoff": {
+    "first_party": {
+      "status": "pending",
+      "reviewer": null,
+      "enabled": false
+    },
+    "hosted_explanation": {
+      "status": "pending",
+      "reviewer": null,
+      "enabled": false
+    },
+    "rest": {
+      "status": "pending",
+      "reviewer": null,
+      "enabled": false
+    },
+    "host_chatgpt": {
+      "status": "pending",
+      "reviewer": null,
+      "enabled": false
+    },
+    "host_claude": {
+      "status": "pending",
+      "reviewer": null,
+      "enabled": false
+    },
+    "local_mcp": {
+      "status": "pending",
+      "reviewer": null,
+      "enabled": false
+    },
+    "offline_packet": {
+      "status": "pending",
+      "reviewer": null,
+      "enabled": false
+    }
+  },
+  "gaps": [
+    "MCP hosts and the local reference are simulated; no live host compatibility or reviewer sign-off",
+    "REST compares per-position stress on fixture records; it has no full portfolio route",
+    "Hosted claim and settlement are simulated; the run has no live inference or payment",
+    "Offline files cannot learn current status; the packet omits scenario and individual trade data"
+  ]
+}
