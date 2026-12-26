@@ -481,6 +481,27 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
     one.status === 202 && one.body.job.required.filter((x) => x.kind === "wallet").length === 2 && two.body.job.job_id === one.body.job.job_id, [one.body, two.body]);
 }
 
+/* ---------- an edit keeps the plan's hold and the alert lane (#1024) ---------- */
+{
+  const subs = (w) => w.all("SELECT account_id AS a, alerting AS al FROM shared_observation_subscriptions ORDER BY a").map((r) => [r.a.slice(-2), r.al]);
+  const w = world({ linked: ["a1", "a2", "a3"], watched: ["d1", "d2"], tier: "plus" }), pf = await w.create();
+  let v = 0;
+  for (const h of ["a1", "a2", "a3"]) await w.join(pf, h, "linked", v++);
+  await w.join(pf, "d1", "watched", v++);
+  w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'");
+  await syncPlanMembership({ HEALTH_DB: w.db, ...ON }, "usr_a");
+  const held = subs(w);
+  const edit = await w.join(pf, "d2", "watched", v);
+  check("over the plan with no choice made, an unrelated edit does not start observing the held linked wallets", eq(held, [["d1", 0]]) && edit.status === 200 && eq(subs(w), [["d1", 0], ["d2", 0]]), [held, edit.body, subs(w)]);
+
+  const x = world({ linked: ["a1"] }), px = await x.create();
+  await x.join(px, "a1", "linked", 0);
+  x.run(`INSERT INTO subject_alert_rules (id, user_id, target_type, target_id, metric, comparator, trigger_level, clear_level, status, version, created_at, updated_at)
+    VALUES ('sar_x', 'usr_a', 'portfolio', ?, 'm', 'above', 2, 1, 'active', 1, 1, 1)`, px);
+  await x.join(px, "d1", "watched", 1);
+  check("an edit keeps a portfolio that raises alerts in the alert lane", eq(subs(x), [["a1", 1], ["d1", 1]]) && x.all("SELECT DISTINCT lane FROM shared_observation_jobs").map((r) => r.lane).join() === "risk_alert", [subs(x), x.all("SELECT lane FROM shared_observation_jobs")]);
+}
+
 /* ---------- a wallet taken off the account and put back (#1024) ---------- */
 {
   const w = world({ linked: ["a1"], watched: ["d1"] }), pf = await w.create();
