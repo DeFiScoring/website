@@ -378,7 +378,8 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
             ];
             return J({ jsonrpc: "2.0", id: 1, result: "0x" + words.map(word).join("") });
           }
-          return J({ jsonrpc: "2.0", id: 1, result: "0x" + word(0n) });
+          // Six words, as an Aave pool answers; the others read the first.
+          return J({ jsonrpc: "2.0", id: 1, result: "0x" + word(0n).repeat(6) });
         }
         return J({ status: "0", message: "No records found", result: [] });
       }
@@ -452,6 +453,10 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     }
     aaveSays = aave; cometSays = "refused";
     check("a live factor below the stored one counts, although another read failed", (await health(2.5)).scan.fired === 1);
+    aaveSays = "0x" + word(0n); cometSays = "empty";
+    const short = await health(1.05);
+    check("an Aave answer too short to hold the account's six numbers is not 'no debt': the stored factor counts",
+      short.scan.ok && short.scan.fired === 1 && short.list === null, short);
     aaveSays = null; cometSays = "empty";
     const clear = await health(1.05);
     check("everything answered and nothing is at risk: the stored factor is out of date, and the list is kept",

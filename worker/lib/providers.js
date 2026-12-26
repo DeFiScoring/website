@@ -22,6 +22,7 @@ import { dropSpamTokens } from './spam-filter.js';
 
 const ETHERSCAN_V2 = 'https://api.etherscan.io/v2/api';
 const ERC20_BALANCE_OF_SELECTOR = '0x70a08231';
+const ERC20_DECIMALS_SELECTOR = '0x313ce567'; // decimals()
 
 function pad32Hex(addr) {
   return addr.toLowerCase().replace(/^0x/, '').padStart(64, '0');
@@ -32,14 +33,30 @@ function hexToBigIntSafe(hex) {
   return hex === '0x' || hex === '0x0' ? 0n : BigInt(hex);
 }
 
+// What a provider says about a quantity, or an error when it says none. An
+// absent or unreadable one is a failed read. Taken for 0n it would be an
+// empty balance that nobody observed.
+const isHex = (v) => typeof v === 'string' && /^0x[0-9a-fA-F]*$/.test(v);
+function quantity(v, what) {
+  if (typeof v === 'string' && /^(0x[0-9a-fA-F]+|[0-9]+)$/.test(v)) return BigInt(v);
+  if (Number.isSafeInteger(v) && v >= 0) return BigInt(v);
+  throw new Error(`no ${what} in the answer`);
+}
+
+// A token's decimals (a uint8), or null when the source does not give them.
+// They are never guessed: at 18 decimals, $10,000 in USDC reads as $0.
+function givenDecimals(v) {
+  const n = typeof v === 'string' && /^[0-9]+$/.test(v) ? Number(v) : v;
+  return Number.isInteger(n) && n >= 0 && n <= 255 ? n : null;
+}
+
 // Convert a BigInt token amount + decimals to a JS number. Anything beyond
 // ~Number.MAX_SAFE_INTEGER is acceptable here because portfolio math is for
 // display, not on-chain transfers — losing trailing precision on a position
 // worth millions of an 18-decimal token has no user-visible impact.
 function bigIntToAmount(raw, decimals) {
-  const d = Math.max(0, Math.min(36, Number(decimals) || 18));
   if (raw === 0n) return 0;
-  const denom = 10n ** BigInt(d);
+  const denom = 10n ** BigInt(decimals);
   const whole = Number(raw / denom);
   const frac = Number(raw % denom) / Number(denom);
   return whole + frac;
@@ -70,6 +87,17 @@ async function alchemyRpc(chain, env, method, params) {
 // Exported so protocol readers can amortise per-item reads (e.g. one
 // eth_call per Uniswap V3 position) into a single HTTP subrequest.
 export async function alchemyRpcBatch(chain, env, calls, signal) {
+  const entries = await alchemyBatch(chain, env, calls, signal);
+  const errors = entries.filter((e) => e.error);
+  if (errors.length && errors.length === calls.length) {
+    throw Object.assign(new Error(`alchemy batch: all ${calls.length} calls errored`), { code: errors.at(-1).error.code });
+  }
+  return entries.map((e) => (e.error ? undefined : e.result));
+}
+
+// The same, with each call's `result` or `error`, for a reader to which a
+// contract that refuses is an answer.
+async function alchemyBatch(chain, env, calls, signal) {
   if (!chain.alchemy || !env.ALCHEMY_KEY) throw new Error('alchemy unavailable');
   if (!calls.length) return [];
   const url = `https://${chain.alchemy}.g.alchemy.com/v2/${env.ALCHEMY_KEY}`;
@@ -91,18 +119,13 @@ export async function alchemyRpcBatch(chain, env, calls, signal) {
   // rate-limit envelope repeated per call is an outage, not N empty reads).
   const out = new Array(calls.length).fill(undefined);
   const answered = new Set();
-  let errored = 0, code;
   for (const entry of (Array.isArray(j) ? j : [j])) {
     if (!entry || typeof entry.id !== 'number' || entry.id < 0 || entry.id >= calls.length) continue;
     answered.add(entry.id);
-    if (entry.error) { errored += 1; code = entry.error.code; }
-    else out[entry.id] = entry.result;
+    out[entry.id] = entry.error ? { error: entry.error } : { result: entry.result };
   }
   if (answered.size < calls.length) {
     throw new Error(`alchemy batch: ${calls.length - answered.size} of ${calls.length} calls unanswered`);
-  }
-  if (errored === calls.length) {
-    throw Object.assign(new Error(`alchemy batch: all ${calls.length} calls errored`), { code });
   }
   return out;
 }
@@ -229,6 +252,8 @@ export async function ethCall(chain, env, to, data) {
 // ethCall, and for a call without a result whether the contract itself
 // refused it. A revert is the contract's answer and stays the same; anything
 // else is a read that failed.
+const isRevert = (e) => !!e && /revert|invalid opcode|out of gas/i.test(String(e.message || e));
+
 async function readContract(chain, env, to, data) {
   const tiers = [
     () => alchemyRpc(chain, env, 'eth_call', [{ to, data }, 'latest']),
@@ -239,9 +264,9 @@ async function readContract(chain, env, to, data) {
   for (const ask of tiers) {
     try {
       const hex = await ask();
-      if (typeof hex === 'string') return { hex, reverted: false };
+      if (isHex(hex)) return { hex, reverted: false };
     } catch (e) {
-      if (/revert|invalid opcode|out of gas/i.test(String((e && e.message) || e))) reverted = true;
+      if (isRevert(e)) reverted = true;
     }
   }
   return { hex: null, reverted };
@@ -310,7 +335,7 @@ export async function getNativeBalance(chain, env, address) {
   if (chain.alchemy && env.ALCHEMY_KEY) {
     try {
       const hex = await alchemyRpc(chain, env, 'eth_getBalance', [address, 'latest']);
-      return Number(hexToBigIntSafe(hex)) / 1e18;
+      return Number(quantity(hex, 'balance')) / 1e18;
     } catch (e) { failures.push(`alchemy: ${e.message || e}`); }
   }
   // Tier 2 — Moralis
@@ -332,7 +357,7 @@ export async function getNativeBalance(chain, env, address) {
     const r = await etherscanCall(chain, env, {
       module: 'account', action: 'balance', address, tag: 'latest',
     });
-    return Number(BigInt(r)) / 1e18;
+    return Number(quantity(r, 'balance')) / 1e18;
   } catch (e) {
     failures.push(`etherscan: ${e.message || e}`);
     throw new Error(failures.join(' | '));
@@ -353,8 +378,14 @@ export async function getErc20Balances(chain, env, address) {
       // wallet's list (#119, owner ruling 2026-12-18), so this tier fails and
       // the next one is asked. Never returned as complete.
       if (res && res.pageKey != null && res.pageKey !== '') throw new Error('truncated (pageKey)');
-      const filtered = (res.tokenBalances || [])
-        .filter((t) => t.tokenBalance && t.tokenBalance !== '0x0' && t.tokenBalance !== '0x');
+      if (!Array.isArray(res?.tokenBalances)) throw new Error('no token list in the answer');
+      // A row without a balance (Alchemy gives such a row an `error`) was not read. The contract is asked.
+      const unread = res.tokenBalances.filter((t) => !isHex(t?.tokenBalance));
+      const read = await askContracts(chain, env, unread.map((t) => t?.contractAddress),
+        ERC20_BALANCE_OF_SELECTOR + pad32Hex(address), 'the balance');
+      const balanceOf = new Map(unread.map((t, i) => [t, read[i] || '0x']));
+      const filtered = res.tokenBalances.map((t) => ({ ...t, tokenBalance: balanceOf.get(t) ?? t.tokenBalance }))
+        .filter((t) => hexToBigIntSafe(t.tokenBalance) > 0n);
       // Cap at 100 tokens per chain so we don't blow past CPU/time on dust farms.
       const capped = filtered.slice(0, 100);
       // Metadata for every token, batched 25 calls per HTTP request — see
@@ -368,25 +399,20 @@ export async function getErc20Balances(chain, env, address) {
         );
         metas.push(...batch);
       }
-      // Without its decimals an amount cannot be told: $10,000 in USDC would
-      // read as $0. The next source is asked instead.
+      // Without its details nothing is known about a token. The next source is asked instead.
       if (metas.includes(undefined)) throw new Error('token details missing');
-      const enriched = capped.map((t, i) => {
+      return await withAmounts(chain, env, capped.map((t, i) => {
         const meta = metas[i] || {};
-        const decimals = meta.decimals ?? 18;
-        const raw = hexToBigIntSafe(t.tokenBalance);
-        const amount = bigIntToAmount(raw, decimals);
         return {
           contract: t.contractAddress.toLowerCase(),
           symbol: meta.symbol || 'UNKNOWN',
           name: meta.name || 'Unknown',
           logo: meta.logo || null,
-          decimals,
-          amount,
+          decimals: givenDecimals(meta.decimals),
+          raw: hexToBigIntSafe(t.tokenBalance),
           source: 'alchemy',
         };
-      });
-      return dropSpamTokens(enriched.filter((t) => t.amount > 0), chain.chainId);
+      }));
     } catch (e) { failures.push(`alchemy: ${e.message || e}`); }
   }
   // Tier 2 — Moralis
@@ -398,20 +424,16 @@ export async function getErc20Balances(chain, env, address) {
       if (!Array.isArray(j)) {
         throw new Error('moralis: token list missing from response' + (j && j.message ? ` (${j.message})` : ''));
       }
-      const mapped = j.map((t) => {
-        const decimals = Number(t.decimals || 18);
-        const raw = BigInt(t.balance || '0');
-        return {
-          contract: (t.token_address || '').toLowerCase(),
-          symbol: t.symbol || 'UNKNOWN',
-          name: t.name || 'Unknown',
-          logo: t.logo || t.thumbnail || null,
-          decimals,
-          amount: bigIntToAmount(raw, decimals),
-          source: 'moralis',
-        };
-      }).filter((t) => t.contract && t.amount > 0);
-      const cleaned = dropSpamTokens(mapped, chain.chainId)
+      const mapped = j.map((t) => ({
+        contract: (t.token_address || '').toLowerCase(),
+        symbol: t.symbol || 'UNKNOWN',
+        name: t.name || 'Unknown',
+        logo: t.logo || t.thumbnail || null,
+        decimals: givenDecimals(t.decimals),
+        raw: quantity(t.balance, 'token balance'),
+        source: 'moralis',
+      })).filter((t) => t.contract);
+      const cleaned = (await withAmounts(chain, env, mapped))
         .sort((a, b) => (b.amount || 0) - (a.amount || 0))
         .slice(0, 100);
       return cleaned;
@@ -421,8 +443,7 @@ export async function getErc20Balances(chain, env, address) {
   // one balanceOf per token (ethCall). Sequential (free-tier 5 rps cap) — slow
   // but works on every chain with just the existing ETHERSCAN_API_KEY.
   try {
-    const out = await etherscanErc20Balances(chain, env, address);
-    return dropSpamTokens(out, chain.chainId);
+    return await etherscanErc20Balances(chain, env, address);
   } catch (e) {
     failures.push(`etherscan: ${e.message || e}`);
     throw new Error(failures.join(' | '));
@@ -437,16 +458,16 @@ async function etherscanErc20Balances(chain, env, address) {
     module: 'account', action: 'tokentx', address,
     page: 1, offset: 1000, sort: 'desc',
   }));
-  const tokArr = Array.isArray(tokTxs) ? tokTxs : [];
+  if (!Array.isArray(tokTxs)) throw new Error('no transfer list in the answer');
   const catalog = new Map();
-  for (const t of tokArr) {
+  for (const t of tokTxs) {
     const c = (t.contractAddress || '').toLowerCase();
     if (!c || catalog.has(c)) continue;
     catalog.set(c, {
       contract: c,
       symbol: t.tokenSymbol || 'UNKNOWN',
       name: t.tokenName || 'Unknown',
-      decimals: Number(t.tokenDecimal) || 18,
+      decimals: givenDecimals(t.tokenDecimal) ?? undefined,
     });
   }
   // Pre-filter spam at the catalog level so we don't waste a balanceOf
@@ -464,18 +485,56 @@ async function etherscanErc20Balances(chain, env, address) {
     // A token that reverts has no balance to show. One that could not be read
     // may be most of the wallet, so the list without it is not the wallet's.
     if (typeof hex !== 'string' && !reverted) throw new Error('a token balance was not read');
-    const raw = hexToBigIntSafe(hex);
-    if (raw === 0n) continue;
-    const amount = bigIntToAmount(raw, t.decimals);
-    if (!Number.isFinite(amount) || amount === 0) continue;
-    out.push({
-      ...t,
-      logo: null,
-      amount,
-      source: 'etherscan',
-    });
+    out.push({ ...t, logo: null, raw: hexToBigIntSafe(hex), source: 'etherscan' });
   }
-  return out;
+  return withAmounts(chain, env, out);
+}
+
+// The tokens held, with `amount` in place of the `raw` balance, spam left out.
+// Decimals that the source did not give are read from the contracts. Spam goes
+// first, so that nothing is spent on it.
+async function withAmounts(chain, env, tokens) {
+  const held = dropSpamTokens(tokens.filter((t) => t.raw > 0n)
+    .map((t) => ({ ...t, decimals: t.decimals ?? undefined })), chain.chainId);
+  const unknown = held.filter((t) => t.decimals === undefined);
+  const read = await readDecimals(chain, env, unknown.map((t) => t.contract));
+  unknown.forEach((t, i) => { t.decimals = read[i]; });
+  // A contract without decimals() has 0 here, which the spam filter drops: it is an NFT or a lure.
+  return dropSpamTokens(held, chain.chainId)
+    .map(({ raw, ...t }) => ({ ...t, amount: bigIntToAmount(raw, t.decimals) }))
+    .filter((t) => Number.isFinite(t.amount) && t.amount > 0);
+}
+
+// How many contracts are asked one by one where no batch endpoint is set up.
+const MAX_SINGLE_READS = 8;
+
+// The same question to each contract: what it answered, or null when it refused. Throws when a contract
+// could not be asked. A token can say anything it likes, so a strange answer must not end the scan of a
+// wallet that somebody sent it to: only a read that nobody answered does.
+async function askContracts(chain, env, contracts, data, what) {
+  if (!contracts.length) return [];
+  const answers = [];
+  if (chain.alchemy && env.ALCHEMY_KEY) {
+    for (let i = 0; i < contracts.length; i += 25) {
+      const batch = await alchemyBatch(chain, env, contracts.slice(i, i + 25)
+        .map((to) => ({ method: 'eth_call', params: [{ to, data }, 'latest'] })));
+      answers.push(...batch.map(({ result, error }) => ({ hex: result, reverted: isRevert(error) })));
+    }
+  } else {
+    if (contracts.length > MAX_SINGLE_READS) throw new Error(`${what} of too many tokens is missing`);
+    for (const to of contracts) answers.push(await readContract(chain, env, to, data));
+  }
+  return answers.map(({ hex, reverted }) => {
+    if (reverted) return null;
+    if (!isHex(hex)) throw new Error(`${what} of a token was not read`);
+    return hex;
+  });
+}
+
+// decimals() of each contract, 0 for one that has no usable answer to it.
+async function readDecimals(chain, env, contracts) {
+  const answers = await askContracts(chain, env, contracts, ERC20_DECIMALS_SELECTOR, 'the number of decimals');
+  return answers.map((hex) => (hex && hex.length >= 66 ? givenDecimals(Number(abiHexWord(hex, 0))) ?? 0 : 0));
 }
 
 // A transaction time in milliseconds that can be one. A date ahead of the clock (a day is left for clocks

@@ -554,7 +554,8 @@ async function readAaveHealth(chain, env, wallet) {
   const pool = AAVE_V3_POOLS[chain.id];
   if (!pool) return { status: "none" };
   const r = await ethCall(chain, env, pool, abiEncodeSingleAddr(SEL_GET_USER_ACCOUNT_DATA, wallet));
-  if (!r || r === "0x") return { status: "unknown" };
+  // An answer too short for its six words decodes to zeros, which would read as "no debt".
+  if (typeof r !== "string" || r.length < 2 + 6 * 64) return { status: "unknown" };
   const collateral = abiHexWord(r, 0);
   const debt = abiHexWord(r, 1);
   if (collateral === 0n && debt === 0n) return { status: "none" };

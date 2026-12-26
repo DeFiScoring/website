@@ -93,6 +93,12 @@ live services:
   `/api/portfolio/_diag?address=<any public address>` and look at both
   `ALCHEMY_KEY` and `MORALIS_KEY` under `keys_present`. The nodes are not listed there: `wrangler secret list` shows
   their names.
+- **To have that checked against the table above**, give the names to a script. It reads and prints names only,
+  never a value, and changes nothing:
+
+  ```bash
+  npx wrangler secret list --format json | node scripts/provider-config-check.mjs
+  ```
 
 ### 1c. Chain-source credentials for enrolled endpoints (#210)
 
