@@ -1,7 +1,7 @@
 {
  "version": "closure-register/1",
- "as_of": "2026-12-25",
- "main": "bab31889",
+ "as_of": "2026-12-26",
+ "main": "d740b725",
  "assigned": [
   105,
   195,
@@ -220,15 +220,22 @@
     155,
     159,
     160,
+    162,
     163,
+    164,
+    165,
     168,
     173,
+    175,
+    179,
     181,
+    194,
     199,
     204,
     205,
     206,
     210,
+    219,
     221,
     229,
     241,
@@ -1439,11 +1446,14 @@
     510,
     517,
     518,
+    519,
+    521,
     524,
     530,
     532,
     533,
     534,
+    535,
     537,
     538
    ],
@@ -1524,10 +1534,13 @@
     742
    ],
    "closed_children": [
+    716,
     720,
+    722,
     723,
     726,
     727,
+    728,
     729,
     730,
     731,
@@ -1590,9 +1603,9 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "199 of 203 rows are design-complete in the release map, and no row has a test result there.",
+       "missing": "200 of 204 rows are design-complete, and each now lists its code and suites. 44 are not built and 119 only partly. No named reviewer has recorded a result for any row.",
        "owner": "design, with #833",
-       "next": "Reconcile the coverage list with the release map row by row."
+       "next": "Build the missing states, then have a named reviewer role record each row in docs/validation/ui-release-gate.json."
       }
      ]
     },
@@ -1754,8 +1767,11 @@
     768,
     769,
     770,
+    774,
     775,
-    808
+    776,
+    808,
+    817
    ],
    "criteria": [
     {
@@ -2109,16 +2125,13 @@
       {
        "class": "emulated_browser",
        "ref": "docs/validation/route-coverage/matrix.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The outage-during-export test across all four channels is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,
@@ -2208,16 +2221,17 @@
       {
        "class": "fixture_test",
        "ref": "test/ratings-v2.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/channel-policy.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "Withholding evidence and stress results that would reveal a licensed value is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,
@@ -2234,16 +2248,20 @@
       {
        "class": "record",
        "ref": "docs/api/v2/README.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/api-v2-canonical.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "One rounding rule is on main since DeFiScoring/website#1693 (ties to even). The API page that still describes two rules is corrected in DeFiScoring/website#1438.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
+    }
+   ],
+   "scope_open": [
+    {
+     "missing": "No Worker serves /v2, and ratings live only in a fixture store.",
+     "owner": "Session 08, with the integrator for the migration slot",
+     "next": "Add the route behind an off-by-default flag and the D1 store after the migration hold is lifted."
     }
    ]
   },
@@ -2285,15 +2303,13 @@
       {
        "class": "fixture_test",
        "ref": "test/ratings-v2.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/channel-policy.mjs"
       }
      ],
      "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "Keeping the quota across a key rotation, and a revocation across a restore is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      },
       {
        "kind": "owner_decision",
        "missing": "Quota is counted per key and per grant, so a second key gets a second allowance.",
@@ -2357,16 +2373,13 @@
       {
        "class": "fixture_test",
        "ref": "test/distribution-batch-events.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/channel-policy.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "Rechecking rights and the environment on stored rows is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 2,
@@ -2398,15 +2411,13 @@
       {
        "class": "emulated_browser",
        "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/channel-policy.mjs"
       }
      ],
      "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "Withdrawing a live card after a pending event, or when its source goes quiet is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      },
       {
        "kind": "assistive_technology",
        "missing": "No screen reader or other assistive technology has been used.",
@@ -2451,16 +2462,17 @@
       {
        "class": "fixture_test",
        "ref": "test/mcp-server.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/channel-policy.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "One data-rights rule for REST and assistants is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 2,
@@ -2486,16 +2498,13 @@
       {
        "class": "fixture_test",
        "ref": "test/mcp-server.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-hosts.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The host suite crashes on main. Its fix is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 4,
@@ -2529,6 +2538,13 @@
       }
      ],
      "blockers": []
+    }
+   ],
+   "scope_open": [
+    {
+     "missing": "No Worker serves the assistant endpoint, and no authorization server is chosen.",
+     "owner": "designated owner (authorization server), Session 08 (Worker)",
+     "next": "Choose the authorization server, then build the separate Worker configuration without deploying it."
     }
    ]
   },
@@ -3040,9 +3056,9 @@
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "The page is in DeFiScoring/website#1603, and not on main. Challenge and human review are built in DeFiScoring/website#1669, which waits for the migration hold and the owner.",
-       "owner": "Session 08 and the author of the page",
-       "next": "Merge the page. Merge the review after the hold is lifted and the owner answers question 8 of the answer sheet."
+       "missing": "The page is on main. Challenge and human review are built in DeFiScoring/website#1669, which waits for the migration hold and the owner.",
+       "owner": "Session 08 and the designated owner",
+       "next": "Merge the review after the hold is lifted and the owner answers question 8 of the answer sheet."
       }
      ]
     }
@@ -3067,16 +3083,13 @@
       {
        "class": "fixture_test",
        "ref": "test/cross-channel.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The Worker run that compares all surfaces is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 2,
@@ -3088,16 +3101,13 @@
       {
        "class": "fixture_test",
        "ref": "test/risk-surface-parity.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "Restoring grants and keys with their revocations is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,
@@ -3495,6 +3505,10 @@
      "have": [
       {
        "class": "emulated_browser",
+       "ref": "docs/validation/route-coverage/mobile-report.json"
+      },
+      {
+       "class": "emulated_browser",
        "ref": "docs/design/issue-713/portfolio-events/README.md"
       },
       {
@@ -3502,14 +3516,7 @@
        "ref": "docs/design/issue-713/launch-review/README.md"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The eight report checks are still marked unrun in the release map.",
-       "owner": "#871 and #833 owners",
-       "next": "Run them on the built Reports route and record each one."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 4,
@@ -3660,10 +3667,16 @@
     873
    ],
    "closed_children": [
+    844,
     846,
+    847,
     853,
+    855,
+    856,
     858,
     859,
+    860,
+    861,
     862,
     863,
     864
@@ -3744,16 +3757,17 @@
       {
        "class": "fixture_test",
        "ref": "test/mcp-portfolio.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/offline-packet.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The recovered work for #867 to #870 and #872 is in DeFiScoring/website#1438 and not on main. mcp-portfolio fails one check on main until then.",
-       "owner": "Session 15",
-       "next": "Merge DeFiScoring/website#1438, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 5,
@@ -3945,7 +3959,7 @@
   {
    "issue": 855,
    "title": "Evidence N3: map disputed news to holdings",
-   "github_state": "open",
+   "github_state": "closed",
    "note": "Criterion 1 failed on `main`: a loan reachable only through a held vault share was left out, and coverage still read complete. The fix ships with this register, so close the issue only after that reaches `main`.",
    "criteria": [
     {
@@ -4466,16 +4480,13 @@
       {
        "class": "fixture_test",
        "ref": "test/mcp-server.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-portfolio.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "mcp-portfolio fails one check on main. Its fix is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 2,
@@ -4505,16 +4516,17 @@
       {
        "class": "fixture_test",
        "ref": "test/cross-channel.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-portfolio.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/channel-policy.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "Checking policy again after every access change is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 4,
@@ -4526,16 +4538,20 @@
       {
        "class": "fixture_test",
        "ref": "test/mcp-server.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-portfolio.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The current source policy and quota result is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
+    }
+   ],
+   "scope_open": [
+    {
+     "missing": "The portfolio tools have no Worker, and grants, revisions and the data counter are not stored durably.",
+     "owner": "Session 08, with the integrator for the migration slot",
+     "next": "Build on the endpoint of #800 once the migration hold is lifted."
     }
    ]
   },
@@ -4551,14 +4567,13 @@
       "fixture_test",
       "live_provider"
      ],
-     "have": [],
-     "blockers": [
+     "have": [
       {
-       "kind": "engineering",
-       "missing": "The working host suite is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      },
+       "class": "fixture_test",
+       "ref": "test/mcp-hosts.mjs"
+      }
+     ],
+     "blockers": [
       {
        "kind": "live_provider",
        "missing": "No real host account has been connected.",
@@ -4577,16 +4592,13 @@
       {
        "class": "fixture_test",
        "ref": "test/mcp-server.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/mcp-hosts.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The working host suite is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,
@@ -4708,14 +4720,7 @@
        "ref": "test/mcp-desktop-client.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The renewal and network-loss cases is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 5,
@@ -4769,14 +4774,7 @@
        "ref": "test/offline-packet.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The export that checks each field's rights is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,
@@ -4788,16 +4786,13 @@
       {
        "class": "fixture_test",
        "ref": "test/offline-packet.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The unconfirmed status for a file exported during an outage is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 4,
@@ -4811,14 +4806,7 @@
        "ref": "test/offline-packet.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "Applying the denied policy in the export itself is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 5,
@@ -4827,15 +4815,24 @@
       "emulated_browser",
       "record"
      ],
-     "have": [],
-     "blockers": [
+     "have": [
       {
-       "kind": "engineering",
-       "missing": "The export frames is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
+       "class": "emulated_browser",
+       "ref": "docs/design/issue-713/connections/own-agent/offline-export/README.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/design/issue-713/connections/own-agent/offline-export/README.md"
       }
-     ]
+     ],
+     "blockers": []
+    }
+   ],
+   "scope_open": [
+    {
+     "missing": "The export runs on a preview page. The Reports page does not offer it.",
+     "owner": "Session 08, with the owner of the Reports page",
+     "next": "Offer the packet next to the JSON export on Reports, under the same permission check."
     }
    ]
   },
@@ -4854,16 +4851,13 @@
       {
        "class": "fixture_test",
        "ref": "test/cross-channel.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The Worker run over every channel is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 2,
@@ -4889,16 +4883,17 @@
       {
        "class": "fixture_test",
        "ref": "test/cross-channel.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/workerd-distribution.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/channel-policy.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The Worker run over every channel is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 4,
@@ -5146,9 +5141,9 @@
      "blockers": [
       {
        "kind": "owner_decision",
-       "missing": "Everything except DeFiScoring/website#1438 has landed. The owner of each shared file is proposed in docs/contract-index.json, and no owner has confirmed it.",
+       "missing": "All the overlapping work has landed. The owner of each shared file is proposed in docs/contract-index.json, and no owner has confirmed it.",
        "owner": "designated owner",
-       "next": "Merge that pull request and confirm the file owners."
+       "next": "Confirm the file owners."
       }
      ]
     },
@@ -5189,32 +5184,27 @@
       {
        "class": "record",
        "ref": "docs/api/v2/README.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/api-v2-canonical.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "The single document and its drift check is in DeFiScoring/website#1438 and not on main.",
-       "owner": "Session 08",
-       "next": "Merge that pull request, then recheck."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 4,
      "text": "Merging everything into main gives no conflict and the full runner passes",
      "needs": [
-      "fixture_test"
+      "record"
      ],
-     "have": [],
-     "blockers": [
+     "have": [
       {
-       "kind": "engineering",
-       "missing": "Only DeFiScoring/website#1438 is left. It merges into main at bab31889 without a conflict. The full runner has not been run on that combination.",
-       "owner": "the integrator",
-       "next": "Merge it, then run the full runner on main."
+       "class": "record",
+       "ref": "docs/verification/2026-12-26-main-full-suite.md"
       }
-     ]
+     ],
+     "blockers": []
     }
    ]
   }
