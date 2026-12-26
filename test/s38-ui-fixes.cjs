@@ -1117,9 +1117,35 @@ function contrastOf(sel) {
       await ctx.close();
     });
 
+    // API samples: readable, whole on a phone, and copied as they stand.
+    for (const [width, height] of [[1440, 900], [390, 844]]) jobs.push(async () => {
+      const { ctx, page } = await open("/api/", { width, height });
+      await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { if (window.__deny) throw new Error("denied"); window.__copied.push(t); } } }); });
+      const m = await page.evaluate(() => { const pre = [...document.querySelectorAll(".legal-page pre")];
+        return { size: [...new Set(pre.map((e) => getComputedStyle(e.querySelector("code")).fontSize))].join(), cut: pre.filter((e) => e.scrollWidth > e.clientWidth + 1).length, all: pre.length,
+          bare: pre.filter((e) => { const h = e.closest(".highlighter-rouge").querySelector(".doc-code"), b = h?.querySelector("button"); return !b || h.textContent === "Copy" || b.getBoundingClientRect().height < 24 || !b.getAttribute("aria-label").startsWith("Copy "); }).length }; });
+      ok(`/api/@${width}: every sample is set in 13px, has a label and a Copy button${width === 390 ? ", and fits the screen" : ""}`, m.all > 100 && m.size === "13px" && m.bare === 0 && (width !== 390 || m.cut === 0), m);
+      const sample = () => page.evaluate(() => { const b = document.activeElement; return { word: b.textContent, said: document.querySelector(".doc-code__said").textContent, copied: window.__copied, code: b.closest(".highlighter-rouge").querySelector("pre").textContent, picked: String(getSelection()) }; });
+      const button = page.locator('[id="submitting-a-correction"] ~ .language-json .doc-code__copy').first();
+      await button.focus(); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.activeElement.textContent !== "Copy");
+      const done = await sample();
+      ok(`/api/@${width}: Copy takes the plain sample, says so and keeps the focus`, done.word === "Copied" && /^Copied/.test(done.said) && done.copied.length === 1 && done.copied[0] === done.code.trimEnd() && JSON.parse(done.copied[0]).data.recorded === true, done);
+      await page.evaluate(() => { window.__deny = true; }); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.activeElement.textContent === "Not copied");
+      const no = await sample();
+      ok(`/api/@${width}: without a clipboard it says that nothing was copied, and selects the sample`, /^Not copied/.test(no.said) && no.copied.length === 1 && no.picked.trim().startsWith("{"), no);
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      const { ctx, page } = await open("/api/migration/", { width: 390, height: 844 });
+      const narrow = await page.evaluate(() => [...document.querySelectorAll(".mh-prose td:nth-child(2)")].map((e) => e.clientWidth).filter((w) => w < 150));
+      const boxes = await page.evaluate(() => [...document.querySelectorAll(".mh-prose")].map((e) => [e.scrollWidth > e.clientWidth, e.getBoundingClientRect().right <= innerWidth]));
+      ok("/api/migration/@390: the wide tables scroll in their own box, with columns wide enough to read", boxes.length === 2 && boxes.flat().every(Boolean) && narrow.length === 0, { boxes, narrow });
+      await ctx.close();
+    });
+
     // Reading pages: a table or code block that is too wide is reached with Tab
     // and scrolled with the arrow keys, and one that fits is no Tab stop.
-    for (const [route, width, wide] of [["/api/", 1440, true], ["/api/", 390, true], ["/methodology/", 1440, false], ["/methodology/", 390, true], ["/api/migration/", 390, true]]) jobs.push(async () => {
+    for (const [route, width, wide] of [["/api/", 1440, true], ["/api/", 390, false], ["/methodology/", 1440, false], ["/methodology/", 390, true], ["/api/migration/", 390, true]]) jobs.push(async () => {
       const { ctx, page } = await open(route, { width, height: 844 });
       const m = await page.evaluate(() => {
         const boxes = [...document.querySelectorAll(".legal-page .mh-scroll, .legal-page pre")].map((e) => ({ wide: e.scrollWidth > e.clientWidth + 1, stop: e.tabIndex === 0, name: e.getAttribute("aria-label"), role: e.getAttribute("role") }));

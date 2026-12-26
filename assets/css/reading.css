@@ -80,7 +80,26 @@
   border: none;
   padding: 0;
   color: inherit;
+  font-size: inherit;
 }
+/* What a code block is, with the button that copies it. */
+.legal-page p.doc-code,
+.doc-layout .legal-page p.doc-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: none;
+  min-height: 28px;
+  margin: 18px 0 4px;
+  color: var(--ds-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.legal-page p.doc-code + .highlight pre { margin-top: 0; }
+.doc-code__copy { padding: 0 12px; min-height: 28px; font-size: 13px; flex-shrink: 0; }
+.doc-code__said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .legal-page .callout {
   background: var(--ds-gold-soft);
   border: 1px solid rgba(250, 204, 21, 0.28);
@@ -168,8 +187,7 @@
   /* The frame stays put while the table moves in it. A lit edge shows on the
      side where something is out of view: the two covers move with the content
      and hide it at either end. */
-  .legal-page .mh-scroll,
-  .legal-page pre {
+  .legal-page .mh-scroll {
     --box: var(--ds-bg);
     background:
       linear-gradient(to right, var(--box) 50%, transparent) left / 56px 100% no-repeat local,
@@ -180,7 +198,10 @@
     border: 1px solid var(--ds-border);
     border-radius: var(--ds-radius-sm);
   }
-  .legal-page pre { --box: var(--ds-bg-2); }
+  .legal-page pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; }
+  .doc-code__copy { min-height: 36px; }
+  .legal-page .mh-prose :is(th, td):not(:first-child) { min-width: 11rem; }
+  .legal-page .mh-prose td:last-child { padding-right: 14px; }
   .legal-page .mh-scroll > table { border: 0; border-radius: 0; }
   .legal-page th,
   .legal-page td { padding: 10px; }
@@ -215,6 +236,7 @@
 .doc-toc a:focus-visible { outline-offset: -2px; }
 
 .doc-toc__fold { margin: 0 0 28px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-sm); background: var(--ds-surface); }
+h1 + .doc-toc .doc-toc__fold { margin-top: 20px; }
 .doc-toc__fold summary { padding: 11px 16px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--ds-text); cursor: pointer; }
 .doc-toc__fold > ul { padding: 0 16px 10px; }
 .doc-toc__fold li a { padding: 8px 0; font-size: 14px; }
@@ -244,8 +266,11 @@ html:has(.doc-back) { scroll-padding-bottom: 64px; }
 }
 
 @media print {
-  .ds-nav, .ds-skip, .doc-toc, .doc-back, .doc-layout .rs-crumbs { display: none; }
+  .ds-nav, .ds-skip, .doc-code__copy, .doc-toc, .doc-back, .doc-layout .rs-crumbs { display: none; }
   .doc-layout { padding: 0; }
+  .df-footer { background: none; border: 0; margin: 0; }
+  .df-footer :is(.df-footer__grid, .df-footer__meta, .df-footer__disclaimer a) { display: none; }
+  .df-footer .df-footer__disclaimer, .df-footer .df-footer__disclaimer strong { color: var(--ds-text); background: none; }
   .doc-layout .legal-page { max-width: none; margin: 0; }
   .legal-page :is(h2, h3, h4) { break-after: avoid; }
   .legal-page .mh-scroll { overflow: visible; }

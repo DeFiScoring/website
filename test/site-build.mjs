@@ -369,6 +369,14 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     ["2. “Limits” &amp; GET /a, code example 1", "Next, code example 1", "Next, code example 2"].every((n) => boxed.includes(`<pre class="highlight" role="group" tabindex="0" aria-label="${n}">`)), boxed);
   check("without a heading the names still say what the box is",
     /aria-label="Table: A, B"/.test(renderMarkdown("| A | B |\n|---|---|\n| 1 | 2 |\n")) && /aria-label="Code example 1"/.test(renderMarkdown("```\nx\n```\n")));
+  const label = (src) => { const h = renderMarkdown(src); return [/<p class="doc-code">([^<]*)<\/p>/.exec(h)?.[1], /<code>([\s\S]*?)<\/code>/.exec(h)?.[1]]; };
+  const labels = [["```http\nGET /a\n```\n", "Request", "GET /a\n"], ["```json\n// 200\n{}\n```\n", "Response 200", "{}\n"], ["```json\n// 503 — storage <b> unavailable\n{}\n```\n", "Response 503, storage &lt;b&gt; unavailable", "{}\n"],
+    ["```json\n// alert.fired\n{}\n```\n", "alert.fired", "{}\n"], ["```json\n{}\n```\n", "JSON", "{}\n"], ["```text Formula\na\n```\n", "Formula", "a\n"], ["```bash\n// a\n```\n", "Shell", "// a\n"], ["```\na\n```\n", "Example", "a\n"]];
+  check("a code block says what it is: a request, a response with its status, or its caption; the status line is no part of the sample",
+    labels.every(([src, name, code]) => { const [n, c] = label(src); return n === name && c === code; }), labels.map(([src]) => label(src)));
+  const table = (...cells) => renderMarkdown(`| A | B | C | D |\n|---|---|---|---|\n| ${cells.join(" | ")} |\n`);
+  check("a table with sentences in several of its columns is marked to scroll rather than be squeezed",
+    table("a", "word ".repeat(9), "word ".repeat(9), "b").includes("mh-prose") && !table("a", "word ".repeat(9), "b", "c").includes("mh-prose"));
   const rows = (...codes) => renderMarkdown(`| Code | Meaning |\n|---|---|\n${codes.map((c) => `| ${c} | text |\n`).join("")}`);
   check("codes too long to stand beside their meaning are marked, two in a cell included; short codes and words are not",
     / mh-codes"/.test(rows("`GET /a`, `GET /api/v1/assets/{id}`")) && ![rows("`needs-evidence`"), rows("`GET /api/v1/assets/{id}`", "Free"), rows("the asset risk methodology")].some((h) => h.includes("mh-codes")));
@@ -394,6 +402,12 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     check(`${f}: the breadcrumb leads back up and ends on this page`, ids(trail, /<a href="([^"]+)"/g).join() === crumbs.join() && /<span aria-current="page">[^<]+<\/span>$/.test(trail.trim()), trail);
     const mark = /<a href="\/methodology\/"(?: aria-current="(\w+)")?>Methodology<\/a>/.exec(html);
     check(`${f}: the header marks Methodology only inside that section`, !!mark && (mark[1] || null) === current, mark && mark[0]);
+  }
+  // What an integrator reads names nothing that only a maintainer can open.
+  for (const f of ["api/index.html", "api/migration/index.html"]) {
+    const html = read(f), main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+    const inner = main.replace(/<pre[\s\S]*?<\/pre>/g, "").replace(/<[^>]+>|&#\d+;/g, " ").match(/#\d{2,}|\b(?:docs|test|worker|assets|scripts|migrations)\/[\w./-]+|[\w-]+\.(?:mjs|cjs|js|sql|md)\b/g);
+    check(`${f}: no repository path, issue number or test name`, inner === null && !main.includes("<!--"), inner);
   }
   check("a page that does not ask for a contents list has none", !read("privacy/index.html").includes("doc-toc") && !read("privacy/index.html").includes("doc-back"));
 

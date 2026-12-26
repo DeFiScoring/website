@@ -41,7 +41,7 @@ your requests are metered against your plan's own daily quota instead of the
 shared public limit — which is what makes the API usable from a server that
 would otherwise share an IP bucket with everyone else.
 
-```
+```text Header
 Authorization: Bearer dfs_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
@@ -98,7 +98,7 @@ Returns a 0–100 Protocol Safety Score for one protocol (higher means safer), w
 built from. `{slug}` is the protocol's [DeFiLlama](https://defillama.com)
 slug (`aave-v3`, `uniswap-v3`, `lido`, …): letters, digits and hyphens only.
 
-```
+```text Formula
 S = 0.4 × Trust + 0.3 × Liveness + 0.3 × Security
 ```
 
@@ -112,8 +112,7 @@ S = 0.4 × Trust + 0.3 × Liveness + 0.3 × Security
   Etherscan did not answer.
 
 **Data status and abstention.** Every pillar and component carries a
-`status` from the data-status contract (`docs/data-status.md` in the repository,
-`status_version` `"1"`). A component that was not observed earns no points —
+`status`, whose words are fixed by `status_version` (now `"1"`). A component that was not observed earns no points —
 an unknown 7-day TVL change is `unavailable`, not 50. `coverage` is the share
 of the composite weight backed by observed components. Below `min_coverage`
 (0.5 today; read it from the response, the threshold is provisional) the score
@@ -126,7 +125,7 @@ Branch on `score === null`, never on `band`.
 
 A withheld score looks like this (abridged):
 
-```json
+```json Part of a response
 {
   "success": true,
   "score": null, "band": null,
@@ -173,20 +172,31 @@ GET /api/score/aave-v3
   "min_coverage": 0.5,
   "pillars": {
     "trust": {
-      "weight": 0.4, "value": 100,
-      "age_days": 1300, "age_component": 50,
-      "audit_count": 2, "audit_component": 50
+      "weight": 0.4,
+      "value": 100,
+      "age_days": 1300,
+      "age_component": 50,
+      "audit_count": 2,
+      "audit_component": 50
     },
     "liveness": {
-      "weight": 0.3, "value": 100,
-      "tvl_usd": 23400000000, "mcap_usd": 4200000000, "tvl_mcap_ratio": 5.571,
+      "weight": 0.3,
+      "value": 100,
+      "tvl_usd": 23400000000,
+      "mcap_usd": 4200000000,
+      "tvl_mcap_ratio": 5.571,
       "tvl_change_7d_pct": 1.52,
-      "ratio_component": 50, "stability_component": 50
+      "ratio_component": 50,
+      "stability_component": 50
     },
     "security": {
-      "weight": 0.3, "value": 60, "real": true,
-      "source_verified": true, "is_proxy": true,
-      "verified": 60, "non_proxy": 0
+      "weight": 0.3,
+      "value": 60,
+      "real": true,
+      "source_verified": true,
+      "is_proxy": true,
+      "verified": 60,
+      "non_proxy": 0
     }
   },
   "methodology": "S = 0.4*Trust + 0.3*Liveness + 0.3*Security; unobserved components earn no points; score withheld below 50% coverage",
@@ -237,14 +247,13 @@ answers `502` with `"error": "DeFiLlama fetch failed: …"`, `"score": null`,
 up to five minutes, retaining HTTP 502 on replay. After expiry a retry fetches
 afresh.
 
-**Last observed score when the feed fails (#124).** Every scored response is
-also kept as the protocol's last observed score for the `protocol_catalog`
-withhold budget of the freshness registry (`worker/lib/freshness.js`,
-currently 3 days). If DeFiLlama then fails within that budget, the route answers
+**Last observed score when the feed fails.** Every scored response is
+also kept as the protocol's last observed score, currently for 3 days. If
+DeFiLlama then fails within that time, the route answers
 `200` with that last score labelled `"status": "stale"`. The response keeps
 the original `as_of`, adds `age_seconds` and `stale_budget_seconds`, carries
 the failure in `reason` (for example `upstream_http_503`), and puts the status
-the score had when observed in `observed_status`. Beyond the budget the
+the score had when observed in `observed_status`. After that time the
 answer is the `502` above. A stale score is never relabelled as `observed`.
 
 Every stored copy (the 6-hour cache and the last observed copy) carries
@@ -287,26 +296,47 @@ GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
   "raw_h_s": 55.75,
   "pillars": {
     "loan_reliability": {
-      "weight": 0.35, "real": false, "value": 50,
-      "lowestHealthFactor": null, "totalCollateralUsd": 0, "totalDebtUsd": 0, "protocols": [],
+      "weight": 0.35,
+      "real": false,
+      "value": 50,
+      "lowestHealthFactor": null,
+      "totalCollateralUsd": 0,
+      "totalDebtUsd": 0,
+      "protocols": [],
       "rationale": "No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score."
     },
     "portfolio_health": {
-      "weight": 0.25, "real": true, "value": 50,
-      "totalUsd": 4500, "activeChains": 1, "topPositionShare": 1, "top3Share": 1,
+      "weight": 0.25,
+      "real": true,
+      "value": 50,
+      "totalUsd": 4500,
+      "activeChains": 1,
+      "topPositionShare": 1,
+      "top3Share": 1,
       "rationale": "$4,500 across 1 chain(s); top position 100% of portfolio."
     },
     "liquidity_provision": {
-      "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
+      "weight": 0.15,
+      "real": false,
+      "value": 50,
+      "lpCount": 0,
       "rationale": "No Uniswap V3 LP positions found; Base is not checked yet — neutral score."
     },
     "governance": {
-      "weight": 0.1, "real": true, "value": 55, "voteCount": 2, "uniqueDaos": 2,
+      "weight": 0.1,
+      "real": true,
+      "value": 55,
+      "voteCount": 2,
+      "uniqueDaos": 2,
       "rationale": "2 Snapshot votes across 2 DAOs."
     },
     "account_age": {
-      "weight": 0.15, "real": true, "value": 85, "ageDays": 900,
-      "firstTxAt": "2024-06-21T16:00:00.000Z", "firstTxChain": "Ethereum",
+      "weight": 0.15,
+      "real": true,
+      "value": 85,
+      "ageDays": 900,
+      "firstTxAt": "2024-06-21T16:00:00.000Z",
+      "firstTxChain": "Ethereum",
       "rationale": "900 days since first transaction (oldest on Ethereum)."
     }
   },
@@ -317,21 +347,30 @@ GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
   "timestamp": "2026-12-08T16:00:00.000Z",
   "as_of": "2026-12-08T16:00:00.000Z",
   "freshness": {
-    "dataset": "wallet_score", "state": "fresh", "age_seconds": 0,
-    "stale_budget_seconds": 1209600, "budget": "provisional"
+    "dataset": "wallet_score",
+    "state": "fresh",
+    "age_seconds": 0,
+    "stale_budget_seconds": 1209600,
+    "budget": "provisional"
   }
 }
 ```
 
-The same request with the `wallet` alias returns the same body:
+`wallet` works in place of `address`, and the body has the same fields (abridged):
 
 ```http
-GET /api/wallet-score?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
+GET /api/wallet-score?wallet=0x1111111111111111111111111111111111111111
 ```
 
 ```json
 // 200
-{ "success": true, "wallet": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f", "scored": true, "score": 557, "coverage": 0.5 }
+{
+  "success": true,
+  "wallet": "0x1111111111111111111111111111111111111111",
+  "scored": true,
+  "score": 557,
+  "coverage": 0.5
+}
 ```
 
 **Read `coverage` before you act on `score`.** Each pillar carries a `real`
@@ -351,14 +390,13 @@ knows, and the pillar must not be read as "no loans" or "no liquidity".
 Governance and account age are `false` only when their read failed: zero votes
 and a wallet without transactions are results of their own, with `real: true`.
 
-**`as_of` and `freshness` (#146).** Every wallet score response, scored or
+**`as_of` and `freshness`.** Every wallet score response, scored or
 not, carries `as_of`, the time the score describes (the same instant as
-`timestamp`), and `freshness`, the label the `wallet_score` budget of the
-freshness registry (`worker/lib/freshness.js`) gives that time.
+`timestamp`), and `freshness`, which says how old that is.
 `freshness.state` is `fresh`, `stale` (served and labelled), `expired`,
 `unknown-age` or `invalid-age`. `age_seconds` is the age at serve time,
-`stale_budget_seconds` the withhold budget (currently 14 days) and `budget` is
-`provisional` until the owner approves measured numbers. This route scores
+`stale_budget_seconds` the age after which a score is no longer used (currently
+14 days), and `budget` is `provisional` while that limit is not final. This route scores
 live, so its answer is `fresh` with `age_seconds` 0. Both fields are additive
 and never stored with the score.
 
@@ -405,24 +443,44 @@ GET /api/wallet-score?wallet=0x00000000000000000000000000000000000000e1
   "explanation": "This wallet has no on-chain footprint yet — no transactions, balances, DeFi positions, or governance votes were found on any scanned chain. A score would be meaningless; use the wallet and re-scan.",
   "pillars": {
     "loan_reliability": {
-      "weight": 0.35, "real": false, "value": 50,
-      "lowestHealthFactor": null, "totalCollateralUsd": 0, "totalDebtUsd": 0, "protocols": [],
+      "weight": 0.35,
+      "real": false,
+      "value": 50,
+      "lowestHealthFactor": null,
+      "totalCollateralUsd": 0,
+      "totalDebtUsd": 0,
+      "protocols": [],
       "rationale": "No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score."
     },
     "portfolio_health": {
-      "weight": 0.25, "real": false, "value": 50, "totalUsd": 0, "activeChains": 0,
+      "weight": 0.25,
+      "real": false,
+      "value": 50,
+      "totalUsd": 0,
+      "activeChains": 0,
       "rationale": "No portfolio value detected — neutral score."
     },
     "liquidity_provision": {
-      "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
+      "weight": 0.15,
+      "real": false,
+      "value": 50,
+      "lpCount": 0,
       "rationale": "No Uniswap V3 LP positions found; Base is not checked yet — neutral score."
     },
     "governance": {
-      "weight": 0.1, "real": true, "value": 30, "voteCount": 0, "uniqueDaos": 0,
+      "weight": 0.1,
+      "real": true,
+      "value": 30,
+      "voteCount": 0,
+      "uniqueDaos": 0,
       "rationale": "0 Snapshot votes across 0 DAOs."
     },
     "account_age": {
-      "weight": 0.15, "real": true, "value": 20, "ageDays": 0, "firstTxAt": null,
+      "weight": 0.15,
+      "real": true,
+      "value": 20,
+      "ageDays": 0,
+      "firstTxAt": null,
       "rationale": "No transaction history found on any Tier-1 chain."
     }
   },
@@ -494,8 +552,7 @@ NFT collections held by a wallet, per chain. Pass the wallet as `?wallet=`
 (or `?address=`) and optionally `?chains=ethereum,base`. Providers are tried
 in order (Alchemy, Moralis, then the keyless Reservoir tier).
 
-Every chain row and the response carry a `status` from the data-status
-contract (`docs/data-status.md`, `status_version` `"1"`):
+Every chain row and the response carry a `status` (`status_version` `"1"`):
 
 * `observed` / `observed_zero` — a provider answered; `observed_zero` means it
   affirmatively reported no collections.
@@ -542,14 +599,35 @@ GET /api/nfts?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum
   "totalNfts": 2,
   "totalFloorEth": 1,
   "floor_excluded": 0,
-  "chains": [{
-    "chain": "ethereum", "chainName": "Ethereum", "chainId": 1,
-    "status": "observed", "as_of": "2026-12-09T12:00:00.000Z", "source": "reservoir", "cached": false,
-    "collections": [{ "chain": "ethereum", "chainName": "Ethereum", "contract": "0xcccccccccccccccccccccccccccccccccccccccc",
-      "name": "Example Collection", "symbol": null, "standard": "ERC721", "count": 2, "image": null,
-      "floorEth": 0.5, "verified": false, "source": "reservoir" }],
-    "totalCount": 2, "totalFloorEth": 1, "floor_excluded": 0
-  }],
+  "chains": [
+    {
+      "chain": "ethereum",
+      "chainName": "Ethereum",
+      "chainId": 1,
+      "status": "observed",
+      "as_of": "2026-12-09T12:00:00.000Z",
+      "source": "reservoir",
+      "cached": false,
+      "collections": [
+        {
+          "chain": "ethereum",
+          "chainName": "Ethereum",
+          "contract": "0xcccccccccccccccccccccccccccccccccccccccc",
+          "name": "Example Collection",
+          "symbol": null,
+          "standard": "ERC721",
+          "count": 2,
+          "image": null,
+          "floorEth": 0.5,
+          "verified": false,
+          "source": "reservoir"
+        }
+      ],
+      "totalCount": 2,
+      "totalFloorEth": 1,
+      "floor_excluded": 0
+    }
+  ],
   "updatedAt": "2026-12-09T12:00:00.000Z"
 }
 ```
@@ -577,15 +655,27 @@ GET /api/nfts?wallet=0x00000000000000000000000000000000000000e1&chains=ethereum
   "totalNfts": null,
   "totalFloorEth": null,
   "floor_excluded": null,
-  "chains": [{
-    "chain": "ethereum", "chainName": "Ethereum", "chainId": 1,
-    "status": "unavailable", "as_of": null, "source": null,
-    "reason": "all_providers_failed",
-    "tiers": [{ "source": "alchemy", "reason": "not_configured" },
-              { "source": "moralis", "reason": "not_configured" },
-              { "source": "reservoir", "reason": "http_503" }],
-    "cached": false, "collections": null, "totalCount": null, "totalFloorEth": null, "floor_excluded": null
-  }],
+  "chains": [
+    {
+      "chain": "ethereum",
+      "chainName": "Ethereum",
+      "chainId": 1,
+      "status": "unavailable",
+      "as_of": null,
+      "source": null,
+      "reason": "all_providers_failed",
+      "tiers": [
+        { "source": "alchemy", "reason": "not_configured" },
+        { "source": "moralis", "reason": "not_configured" },
+        { "source": "reservoir", "reason": "http_503" }
+      ],
+      "cached": false,
+      "collections": null,
+      "totalCount": null,
+      "totalFloorEth": null,
+      "floor_excluded": null
+    }
+  ],
   "updatedAt": "2026-12-09T12:00:00.000Z"
 }
 ```
@@ -596,10 +686,9 @@ GET /api/nfts?wallet=0x00000000000000000000000000000000000000e1&chains=ethereum
 
 Token balances and their value, per chain, for the dashboard. Pass the wallet as
 `?wallet=` or `?address=`. `?fiat=` asks for a display currency (an ISO 4217
-code, default `USD`). Display only: the wallet score is always computed in USD
-(`docs/scoring-currency.md`).
+code, default `USD`). Display only: the wallet score is always computed in USD.
 
-**Which currency the figures are in (#73).** `fiat` is the currency every
+**Which currency the figures are in.** `fiat` is the currency every
 amount in the response is actually in. It is the requested currency only when
 the USD→currency rate was read; otherwise the whole portfolio is priced in USD
 and says so: `fiat: "USD"`, `requested_fiat` holds what was asked for, and `fx`
@@ -851,11 +940,11 @@ There is no separate status page yet. If you suspect a degradation, email `admin
 
 ## 9. Directory and capitalization reads (`/api/v1`, beta)
 
-The `/api/v1` namespace serves the asset directory (#157), corrections (#158), capitalization, rankings and snapshot history (#166), and coverage (#167). It is marked **beta** until the M1 release gate. After that gate, a breaking change needs `/api/v2`. The routes in [§3](#endpoints) are unchanged.
+The `/api/v1` namespace serves the asset directory, corrections, capitalization, rankings, snapshot history and coverage. It is marked **beta** until its first full release. After that, a breaking change needs `/api/v2`. The routes in [§3](#endpoints) are unchanged.
 
 **No key, cookie or wallet is needed.** Every `/api/v1` read is public.
 
-**What these figures are.** The examples below run on a synthetic registry used only by the test suite. The ids, tickers, prices and caps in it describe no real asset. No live market figure is published here yet. Each third-party source first needs a recorded licence and redistribution class (#195), and until it has one its values are withheld.
+**What these figures are.** The examples below run on a synthetic registry, made only to check these examples. The ids, tickers, prices and caps in it describe no real asset. No live market figure is published here yet. Each third-party source first needs a recorded licence and redistribution class, and until it has one its values are withheld.
 
 ### Envelope
 
@@ -934,10 +1023,22 @@ GET /api/v1/assets?limit=2
       "ticker": "PL1",
       "display_name": null,
       "class": null,
-      "inclusion": { "decision": "included", "reasons": [], "policy_version": "1.0.0", "decided_at": "2026-11-01T00:00:00.000Z" },
+      "inclusion": {
+        "decision": "included",
+        "reasons": [],
+        "policy_version": "1.0.0",
+        "decided_at": "2026-11-01T00:00:00.000Z"
+      },
       "null_reasons": { "display_name": "not-recorded", "class": "not-recorded" },
       "provenance": [
-        { "field": "subject", "source_ref": "steward", "observed_at": "2026-10-03T00:00:00.000Z", "recorded_at": "2026-10-03T00:00:01.000Z", "evidence_locator": "fixture:v1-payloads#c1", "evidence_hash": null }
+        {
+          "field": "subject",
+          "source_ref": "steward",
+          "observed_at": "2026-10-03T00:00:00.000Z",
+          "recorded_at": "2026-10-03T00:00:01.000Z",
+          "evidence_locator": "fixture:v1-payloads#c1",
+          "evidence_hash": null
+        }
       ]
     }
   ],
@@ -949,10 +1050,21 @@ GET /api/v1/assets?limit=2
     "policy_version": "1.0.0",
     "methodology_url": "/methodology/",
     "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
-    "coverage": { "scope": "catalogue", "catalogued": 11, "matched": 11, "included": 6, "unranked": 0, "excluded": 1, "pending": 4 }
+    "coverage": {
+      "scope": "catalogue",
+      "catalogued": 11,
+      "matched": 11,
+      "included": 6,
+      "unranked": 0,
+      "excluded": 1,
+      "pending": 4
+    }
   },
   "status": "populated",
-  "links": { "self": "/api/v1/assets?limit=2", "next": "/api/v1/assets?limit=2&cursor=eyJhZnRlciI6ImFzdF8wNHB2eWExMnlmcWo5dnpjcnQyZHhlbWRmaiIsImFzX29mIjoxNzkzNzUwNDAwMDAwLCJrbm93bl9hdCI6MTc5Mzc1MDQwMDAwMH0" }
+  "links": {
+    "self": "/api/v1/assets?limit=2",
+    "next": "/api/v1/assets?limit=2&cursor=eyJhZnRlciI6ImFzdF8wNHB2eWExMnlmcWo5dnpjcnQyZHhlbWRmaiIsImFzX29mIjoxNzkzNzUwNDAwMDAwLCJrbm93bl9hdCI6MTc5Mzc1MDQwMDAwMH0"
+  }
 }
 ```
 
@@ -968,15 +1080,35 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb
     "status": "active",
     "ticker": "PL0",
     "deployments": [],
-    "issuer": { "id": "ent_1pp8whwmv2eycssn5hmkt07vf7", "canonical_path": "/api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7" },
+    "issuer": {
+      "id": "ent_1pp8whwmv2eycssn5hmkt07vf7",
+      "canonical_path": "/api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7"
+    },
     "control_facets": [
-      { "facet": "issuer_control", "value_state": "unknown", "value": null, "reason": "not-assessed", "as_of": null, "source_ref": null }
+      {
+        "facet": "issuer_control",
+        "value_state": "unknown",
+        "value": null,
+        "reason": "not-assessed",
+        "as_of": null,
+        "source_ref": null
+      }
     ],
     "relationships": [
-      { "kind": "issued_by", "from": "ast_5nq739atpdgetmqt0shkh58pwb", "to": "ent_1pp8whwmv2eycssn5hmkt07vf7", "ratio": null, "valid_from": "2026-10-03T00:00:00.000Z", "valid_to": null }
+      {
+        "kind": "issued_by",
+        "from": "ast_5nq739atpdgetmqt0shkh58pwb",
+        "to": "ent_1pp8whwmv2eycssn5hmkt07vf7",
+        "ratio": null,
+        "valid_from": "2026-10-03T00:00:00.000Z",
+        "valid_to": null
+      }
     ],
     "inclusion": { "decision": "included", "reasons": [] },
-    "corrections": { "marker": "none", "log": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections" }
+    "corrections": {
+      "marker": "none",
+      "log": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections"
+    }
   },
   "meta": { "as_of": "2026-11-04T00:00:00.000Z", "schema_version": "1.0.0-beta" },
   "status": "populated"
@@ -1048,8 +1180,14 @@ GET /api/v1/resolve?ticker=ABC&as_of=2023-11-16T00:00:00Z&known_at=2023-11-16T00
     "resolution": "ambiguous",
     "subject_id": null,
     "candidates": [
-      { "id": "ast_4vb8fxxe6d84t6e1fs4614xtr6", "canonical_path": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6" },
-      { "id": "ast_7mvm03n55bqa28jw889c5502rj", "canonical_path": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj" }
+      {
+        "id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+        "canonical_path": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6"
+      },
+      {
+        "id": "ast_7mvm03n55bqa28jw889c5502rj",
+        "canonical_path": "/api/v1/assets/ast_7mvm03n55bqa28jw889c5502rj"
+      }
     ],
     "tombstone": null
   },
@@ -1072,7 +1210,10 @@ GET /api/v1/resolve?ticker=ABC&as_of=2023-11-16T00:00:00Z
     "resolution": "resolved",
     "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
     "candidates": [
-      { "id": "ast_4vb8fxxe6d84t6e1fs4614xtr6", "canonical_path": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6" }
+      {
+        "id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
+        "canonical_path": "/api/v1/assets/ast_4vb8fxxe6d84t6e1fs4614xtr6"
+      }
     ]
   },
   "status": "populated"
@@ -1099,7 +1240,16 @@ GET /api/v1/excluded
       "chains": ["eip155:990001"]
     }
   ],
-  "meta": { "coverage": { "scope": "catalogue", "included": 6, "unranked": 0, "excluded": 1, "pending": 5, "catalogued": 12 } },
+  "meta": {
+    "coverage": {
+      "scope": "catalogue",
+      "included": 6,
+      "unranked": 0,
+      "excluded": 1,
+      "pending": 5,
+      "catalogued": 12
+    }
+  },
   "status": "populated"
 }
 ```
@@ -1117,7 +1267,11 @@ GET /api/v1/entities/ent_1pp8whwmv2eycssn5hmkt07vf7
     "status": "active",
     "legal_name": null,
     "assets": [
-      { "id": "ast_5nq739atpdgetmqt0shkh58pwb", "relationship": "issued_by", "canonical_path": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb" }
+      {
+        "id": "ast_5nq739atpdgetmqt0shkh58pwb",
+        "relationship": "issued_by",
+        "canonical_path": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb"
+      }
     ],
     "null_reasons": { "legal_name": "not-recorded" }
   },
@@ -1145,7 +1299,10 @@ GET /api/v1/registry/changes?limit=1
     }
   ],
   "status": "populated",
-  "links": { "self": "/api/v1/registry/changes?limit=1", "next": "/api/v1/registry/changes?limit=1&cursor=eyJhZnRlciI6IjEiLCJhc19vZiI6MTc5Mzc1MDQwMDAwMCwia25vd25fYXQiOjE3OTM3NTA0MDAwMDB9" }
+  "links": {
+    "self": "/api/v1/registry/changes?limit=1",
+    "next": "/api/v1/registry/changes?limit=1&cursor=eyJhZnRlciI6IjEiLCJhc19vZiI6MTc5Mzc1MDQwMDAwMCwia25vd25fYXQiOjE3OTM3NTA0MDAwMDB9"
+  }
 }
 ```
 
@@ -1188,7 +1345,18 @@ GET /api/v1/corrections
       "new_value": null
     }
   ],
-  "meta": { "coverage": { "scope": "corrections", "open": 0, "accepted": 1, "rejected": 1, "duplicate": 0, "withdrawn": 0, "total": 2, "median_handling_ms": 5400000 } },
+  "meta": {
+    "coverage": {
+      "scope": "corrections",
+      "open": 0,
+      "accepted": 1,
+      "rejected": 1,
+      "duplicate": 0,
+      "withdrawn": 0,
+      "total": 2,
+      "median_handling_ms": 5400000
+    }
+  },
   "status": "populated"
 }
 ```
@@ -1205,7 +1373,12 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/corrections
     "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
     "marker": "none",
     "entries": [
-      { "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz", "field": "issuer", "state": "rejected", "reason_category": "evidence-insufficient" }
+      {
+        "request_id": "crq_z37r10sc4fanrx9gb9fvwg89mz",
+        "field": "issuer",
+        "state": "rejected",
+        "reason_category": "evidence-insufficient"
+      }
     ]
   },
   "status": "populated"
@@ -1235,8 +1408,17 @@ GET /api/v1/rankings/fungible?limit=1
       "tie": false,
       "previous_rank": null,
       "reason": null,
-      "circulating_market_cap": { "value": "10500000.000000", "unit": "USD", "reason": null, "cap_status": "computed" },
-      "inputs": { "price_obs_id": "pob_8df436caa49da031ebf9dab206730564", "supply_obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e", "fx_obs_id": null }
+      "circulating_market_cap": {
+        "value": "10500000.000000",
+        "unit": "USD",
+        "reason": null,
+        "cap_status": "computed"
+      },
+      "inputs": {
+        "price_obs_id": "pob_8df436caa49da031ebf9dab206730564",
+        "supply_obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e",
+        "fx_obs_id": null
+      }
     }
   ],
   "meta": {
@@ -1258,8 +1440,19 @@ GET /api/v1/rankings/fungible?limit=1
         "content_hash": "9bb88f1055961d6717426888301f0dd5b3c08529476253e19b8fc86647d58b37",
         "measure": "circulating_market_cap",
         "unit": "USD",
-        "tie_policy": { "compare": "published value at 6 decimal places (half-even)", "equal_values": "distinct-ranks", "tiebreak": "subject_id ascending (byte order)", "version": "1.0.0" },
-        "policy_versions": { "inclusion": "1.0.0", "source": "1.0.0", "netting": "1.0.0", "arithmetic": "1.0.0", "builder": "1.0.0" }
+        "tie_policy": {
+          "compare": "published value at 6 decimal places (half-even)",
+          "equal_values": "distinct-ranks",
+          "tiebreak": "subject_id ascending (byte order)",
+          "version": "1.0.0"
+        },
+        "policy_versions": {
+          "inclusion": "1.0.0",
+          "source": "1.0.0",
+          "netting": "1.0.0",
+          "arithmetic": "1.0.0",
+          "builder": "1.0.0"
+        }
       },
       "age_seconds": 172800
     }
@@ -1278,9 +1471,21 @@ GET /api/v1/rankings/fungible?snapshot=rsn%3Afungible%3A2026-11-02T00%3A00%3A00.
 // 200
 {
   "data": [
-    { "rank": 1, "rank_status": "ranked", "circulating_market_cap": { "value": "10500000.000000", "unit": "USD" } }
+    {
+      "rank": 1,
+      "rank_status": "ranked",
+      "circulating_market_cap": { "value": "10500000.000000", "unit": "USD" }
+    }
   ],
-  "meta": { "as_of": "2026-11-02T00:00:00.000Z", "coverage": { "snapshot": { "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1", "current_alias": null } } },
+  "meta": {
+    "as_of": "2026-11-02T00:00:00.000Z",
+    "coverage": {
+      "snapshot": {
+        "snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+        "current_alias": null
+      }
+    }
+  },
   "status": "partial"
 }
 ```
@@ -1302,7 +1507,14 @@ GET /api/v1/rankings/fungible/snapshots
       "supersedes": null,
       "superseded_by": null,
       "restatement_note": null,
-      "universe": { "catalogued": 6, "eligible": 5, "ranked": 4, "withheld": 1, "excluded": 1, "pending": 0 },
+      "universe": {
+        "catalogued": 6,
+        "eligible": 5,
+        "ranked": 4,
+        "withheld": 1,
+        "excluded": 1,
+        "pending": 0
+      },
       "link": "/api/v1/rankings/fungible?snapshot=rsn%3Afungible%3A2026-11-02T00%3A00%3A00.000Z%3Ar1"
     }
   ],
@@ -1324,9 +1536,29 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "status": "computed",
     "rank": 1,
     "rank_status": "ranked",
-    "circulating_market_cap": { "value": "10500000.000000", "unit": "USD", "reason": null, "cap_status": "computed" },
-    "price": { "obs_id": "pob_8df436caa49da031ebf9dab206730564", "source_id": "src:fixture", "observed_at": "2026-11-01T23:00:00.000Z", "ingested_at": "2026-11-01T23:00:01.000Z", "value": "10.5", "quote_currency": "USD" },
-    "supply": { "obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e", "source_id": "src:fixture", "observed_at": "2026-11-01T23:00:00.000Z", "value": "1000000000000000000000000", "decimals": 18, "definition": "circulating", "attribution": "third_party_computed" },
+    "circulating_market_cap": {
+      "value": "10500000.000000",
+      "unit": "USD",
+      "reason": null,
+      "cap_status": "computed"
+    },
+    "price": {
+      "obs_id": "pob_8df436caa49da031ebf9dab206730564",
+      "source_id": "src:fixture",
+      "observed_at": "2026-11-01T23:00:00.000Z",
+      "ingested_at": "2026-11-01T23:00:01.000Z",
+      "value": "10.5",
+      "quote_currency": "USD"
+    },
+    "supply": {
+      "obs_id": "sob_fd45aadc1846bf30de9ce4d50b1d867e",
+      "source_id": "src:fixture",
+      "observed_at": "2026-11-01T23:00:00.000Z",
+      "value": "1000000000000000000000000",
+      "decimals": 18,
+      "definition": "circulating",
+      "attribution": "third_party_computed"
+    },
     "fx": null,
     "staleness": { "max_observation_age_s": 86400, "price_age_s": 3600, "supply_age_s": 3600 },
     "source_verdict": "agreed",
@@ -1336,7 +1568,11 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "netting_reason": null,
     "fully_diluted_valuation": null,
     "protocol_tvl": null,
-    "null_reasons": { "protocol_tvl": "not-applicable", "fully_diluted_valuation": "not-recorded", "fx": "not-applicable" }
+    "null_reasons": {
+      "protocol_tvl": "not-applicable",
+      "fully_diluted_valuation": "not-recorded",
+      "fx": "not-applicable"
+    }
   },
   "status": "populated"
 }
@@ -1356,7 +1592,12 @@ GET /api/v1/assets/ast_02053gr4j9xgxs3snbjpe9346r/capitalization
     "rank": null,
     "rank_status": "withheld",
     "reason": "conflicting-sources",
-    "circulating_market_cap": { "value": null, "unit": "USD", "reason": "conflicting-sources", "cap_status": null },
+    "circulating_market_cap": {
+      "value": null,
+      "unit": "USD",
+      "reason": "conflicting-sources",
+      "cap_status": null
+    },
     "source_verdict": "conflicting"
   },
   "status": "populated"
@@ -1431,7 +1672,12 @@ The request body follows the headers, after a blank line. `reporter_contact` is 
 POST /api/v1/corrections
 Content-Type: application/json
 
-{ "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb", "field": "ticker", "claimed_value": "PLX", "evidence_links": ["https://issuer.example/notice"] }
+{
+  "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb",
+  "field": "ticker",
+  "claimed_value": "PLX",
+  "evidence_links": ["https://issuer.example/notice"]
+}
 ```
 
 ```json
@@ -1521,7 +1767,9 @@ GET /api/v1/models/history?family=wallet-credit
 {
   "data": {
     "history_payload_version": "1",
-    "model_history": [{ "class": "wallet", "version": "2026.11", "status": "active", "effective_to": null }]
+    "model_history": [
+      { "class": "wallet", "version": "2026.11", "status": "active", "effective_to": null }
+    ]
   },
   "status": "populated"
 }
@@ -1695,8 +1943,18 @@ GET /api/v1/compare?ids=ast_5nq739atpdgetmqt0shkh58pwb,ast_3cy62fav4addjp93b11y6
       "as_of_spread_hours": null,
       "max_spread_hours": 24,
       "checks": [
-        { "key": "subject_type", "ok": true, "label": "Same subject type", "detail": "All are assets." },
-        { "key": "peer_group", "ok": false, "label": "Same peer group", "detail": "Not true peers: PL0 has no peer group (no class is recorded); PL2 has no peer group (no class is recorded)." }
+        {
+          "key": "subject_type",
+          "ok": true,
+          "label": "Same subject type",
+          "detail": "All are assets."
+        },
+        {
+          "key": "peer_group",
+          "ok": false,
+          "label": "Same peer group",
+          "detail": "Not true peers: PL0 has no peer group (no class is recorded); PL2 has no peer group (no class is recorded)."
+        }
       ]
     }
   },

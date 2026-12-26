@@ -17,6 +17,38 @@
     }).observe(prose);
   }
 
+  // A button that copies a sample exactly as it is in the page.
+  const said = document.createElement("div");
+  said.className = "doc-code__said";
+  said.setAttribute("role", "status");
+  let reset = null;
+  prose.querySelectorAll(".doc-code").forEach((head) => {
+    const pre = head.parentElement.querySelector("pre");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ds-btn ds-btn--ghost-sm doc-code__copy";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy " + head.textContent + ", " + pre.getAttribute("aria-label"));
+    button.addEventListener("click", async () => {
+      if (reset) reset();
+      let word = "Copied", line = "Copied to the clipboard.";
+      try {
+        await navigator.clipboard.writeText(pre.textContent.replace(/\n$/, ""));
+      } catch (err) {
+        // No clipboard here, or no permission: leave the sample selected.
+        getSelection().selectAllChildren(pre);
+        word = "Not copied";
+        line = "Not copied. The sample is selected, so you can copy it yourself.";
+      }
+      button.textContent = word;
+      said.textContent = line;
+      const timer = setTimeout(() => reset && reset(), 4000);
+      reset = () => { clearTimeout(timer); button.textContent = "Copy"; said.textContent = ""; reset = null; };
+    });
+    head.append(button);
+  });
+  prose.append(said);
+
   // The contents list of a long document: mark the section being read. The
   // focus stays where it is.
   const toc = prose.querySelector(".doc-toc");
