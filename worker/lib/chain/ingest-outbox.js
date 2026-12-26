@@ -111,7 +111,8 @@ export function createQueue({ settings = SETTINGS, clock }) {
     },
     batch() { return q.splice(0, settings.batch_size); },
     retry(m) {
-      if (m.attempts >= settings.max_retries) { dlq.push(m); metrics.dead += 1; return "dead_letter"; }
+      // Cloudflare Queues counts retries after the first delivery: 5 retries is 6 deliveries.
+      if (m.attempts > settings.max_retries) { dlq.push(m); metrics.dead += 1; return "dead_letter"; }
       q.push(m); return "retry";
     },
     get depth() { return q.length; },

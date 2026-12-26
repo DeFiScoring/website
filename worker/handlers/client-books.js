@@ -11,7 +11,7 @@
 
 import { can, DENIAL_REASONS } from "../../assets/js/pro/capabilities.js";
 import * as B from "../lib/pro/books.js";
-import { correct, createGrant, revokeGrant } from "../lib/pro/distribution.js";
+import { correct, createGrant, readRefusal, revokeGrant } from "../lib/pro/distribution.js";
 import * as schedules from "../lib/pro/schedules.js";
 import { TEMPLATES } from "../../assets/js/pro/library.js";
 import { stillValid } from "../lib/pro/instant.js";
@@ -152,8 +152,19 @@ const ROUTES = {
       if (a.ok && !(await B.ownerConsents(c.db, { book_id: c.ref, scope: "client_share" }))) return refuse("share_consent_absent", 403);
     }
     if (!a.ok) return denied(a);
-    const rows = (await c.db.prepare(`SELECT artifact_id, revision_digest, format, sha256, status, replaced_by, issued_at FROM pro_issued WHERE book_id = ? ORDER BY issued_at DESC, artifact_id LIMIT 200`).bind(c.ref).all()).results;
-    return ok({ issued: a.role === "client_viewer" ? rows.filter((r) => r.status !== "withdrawn") : rows });
+    const rows = (await c.db.prepare(`SELECT i.artifact_id, i.revision_digest, i.format, i.sha256, i.status, i.replaced_by, i.issued_at, i.book_id, j.review_id, b.owner_user_id AS book_owner
+        FROM pro_issued i JOIN pro_books b ON b.book_id = i.book_id LEFT JOIN pro_issue_jobs j ON j.job_id = i.job_id WHERE i.book_id = ? ORDER BY i.issued_at DESC, i.artifact_id LIMIT 200`).bind(c.ref).all()).results;
+    const shown = ({ book_id: _b, review_id: _r, book_owner: _o, ...row }) => row;
+    if (a.role !== "client_viewer") return ok({ issued: rows.map(shown) });
+    // A client sees a copy under the same conditions as a recipient's link. One review can stand behind several copies.
+    const open = new Map(), issued = [];
+    for (const r of rows) {
+      const key = `${r.review_id}|${r.status}`;
+      if (!open.has(key)) open.set(key, await readRefusal(c.db, r, c.now));
+      if (open.get(key) === "plan_unknown") return refuse("reports_unavailable", 503);
+      if (!open.get(key)) issued.push(shown(r));
+    }
+    return ok({ issued });
   },
 
   "GET issued/:id/links": async (c) => {

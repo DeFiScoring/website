@@ -4,6 +4,8 @@
 // produce a before/after audit input; a source without a recorded basis
 // cannot be enabled and the refusal names the missing field; analyst and
 // auditor fixtures can preview and cannot mutate.
+import { REQUIRED_DECISIONS } from "../worker/lib/source-activation.js";
+import { USE_GATES } from "../worker/lib/gateway-eligibility.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,9 +61,9 @@ const register = {
   ],
 };
 const ACTIVATION = {
-  admission: { decision: "admitted" },
-  gates: [{ id: "rights.public_rating", status: "pass" }, { id: "rights.institutional_api", status: "pass" }],
-  packet: { decisions: [{ id: "fixture-decision", required_for: ["live_activation"], decided_on: "2026-12-02" }] },
+  admission: { decision: "admitted", slug: "fixture" },
+  gates: [...new Set(Object.values(USE_GATES).flat())].map((id) => ({ id, status: "pass", reviewer: "role:owner", reviewed_on: "2026-12-01", expires_on: "2027-12-01" })),
+  packet: { decisions: REQUIRED_DECISIONS.map((id) => ({ id, required_for: ["live_activation"], decided_on: "2026-12-02", effect: "permits" })) },
 };
 const source = (licence_id, enabled = {}) => ({ version: 4, source: { source_id: "src-a", licence_id, enabled } });
 const enable = (use = "public_rating") => ({ kind: "source.enable", base_version: 4, source_id: "src-a", use });
@@ -160,7 +162,7 @@ check("an entry with no upstream lineage names 'upstreams'",
 {
   const r = steward(enable(), source("lic-ok"), { activation: { ...ACTIVATION, admission: { decision: "deferred" } } });
   check("source.enable refused when the basis is recorded but the network admission is not (activation_blocked)", r.code === "activation_blocked" && r.blockers.includes("network_deferred"), r);
-  const r2 = steward(enable(), source("lic-ok"), { activation: { ...ACTIVATION, packet: { decisions: [{ id: "open-one", required_for: ["live_activation"], decided_on: null }] } } });
+  const r2 = steward(enable(), source("lic-ok"), { activation: { ...ACTIVATION, packet: { decisions: [...ACTIVATION.packet.decisions, { id: "open-one", required_for: ["live_activation"], decided_on: null }] } } });
   check("source.enable refused while an owner decision for live activation is open", r2.code === "activation_blocked" && r2.blockers.includes("owner_decision_open-one"), r2);
   const r3 = steward(enable(), source("lic-ok"), { activation: undefined });
   check("source.enable with no activation context is refused, never assumed admitted", r3.code === "activation_blocked", r3);

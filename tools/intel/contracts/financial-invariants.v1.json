@@ -93,11 +93,6 @@
     }
   },
   "divergences": {
-    "DIV-001": {
-      "sut": "position-math",
-      "kind": "display",
-      "summary": "HF, LTV and threshold displays are double rounded (half even to 8 places, then to 2), so an exact value within 5e-9 of a 2-place midpoint can display one step off (0.994999999996 shows 1.00, not 0.99). The relation is still decided from the exact value."
-    },
     "DIV-002": {
       "sut": "loan-health",
       "kind": "resolution-conservative",
@@ -229,18 +224,15 @@
       "id": "PM-08",
       "area": "Display rounding",
       "sut": "position-math",
-      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), except the double-rounding cases of DIV-001; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
+      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
       "applicability": [
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
-        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
-        "DIV-001: a display equal to the double-rounded value (8 places, then 2) is a known divergence, counted and reported"
+        "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
       ],
       "units": "HF dimensionless; LTV and threshold in percent",
       "rounding": "half even, 2 places",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-001"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-09",

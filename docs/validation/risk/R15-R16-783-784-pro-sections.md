@@ -24,7 +24,7 @@ At 390 px the FX print table scrolls inside its own container; the page itself d
 - Real screen readers (VoiceOver, NVDA) were not run. Structure is checked instead: a live region, table captions and headers, `details` and `summary`, and text alongside status colours.
 - ~~PDF rendering is simulated; the shared report export renderer is not wired to this section in this branch.~~ Wired on 2026-12-18 (DFS-20261218-S11). See below.
 - Claude Design frames (390, 320 and 1440 variants) are owner-run design work. The HTML prototypes above implement the same states and are linked from this record.
-- Server routes (`/api/v1/reports/{id}/sections`) are not added: worker routes go through S03 (#200).
+- Server route: added on 2026-12-24 as `POST /api/v1/report-sections`, off by default. Tests: `test/lib/report-section-route-checks.mjs`, run by `test/risk-pro-report-sections.mjs`.
 
 ## Shared export wiring (DFS-20261218-S11, 2026-12-18)
 
@@ -75,6 +75,6 @@ Not run (labelled):
 - Real screen readers.
 - Paper print review.
 - Claude Design frames.
-- The `test/run.mjs` line and the `tests.yml` browser step. Both are requested from S03 on #200; the manifest lists both suites as deferred until then.
-- Server routes (S03).
+- Done since: both suites are in `test/run.mjs` and the browser step is in `tests.yml`.
+- Done since: the server route, see above.
 - Narrow State columns can still split a short word in print. Numbers never split. Design follow-up.
