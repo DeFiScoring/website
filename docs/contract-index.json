@@ -2414,6 +2414,20 @@
    "pr": 1218
   },
   {
+   "route": "/api/admin/corrections",
+   "method": "GET",
+   "owner_issue": 158,
+   "status": "planned",
+   "note": "corrections.apply; worker/handlers/admin/corrections.js. Not yet dispatched from worker/index.js: wiring is requested on #200"
+  },
+  {
+   "route": "/api/admin/corrections/{request_id}/decisions",
+   "method": "POST",
+   "owner_issue": 158,
+   "status": "planned",
+   "note": "corrections.apply, step-up class override; worker/handlers/admin/corrections.js. Not yet dispatched from worker/index.js: wiring is requested on #200"
+  },
+  {
    "route": "/api/admin/incidents",
    "method": "GET",
    "owner_issue": 244,
@@ -2759,6 +2773,12 @@
    "owner_issue": 241,
    "status": "draft",
    "doc": "docs/data-contracts/universe-change.md"
+  },
+  {
+   "id": "corrections-admin",
+   "owner_issue": 158,
+   "status": "draft",
+   "doc": "docs/data-contracts/corrections-admin.md"
   },
   {
    "id": "intel-d1-schema",

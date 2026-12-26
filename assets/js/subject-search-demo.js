@@ -2,7 +2,7 @@
  *
  * Demo answers for the subject search while the research screens run on
  * synthetic data. Loaded by subject-search.js only when DEFI_RESEARCH_LIVE is
- * not true. It answers the same four reads, in the same envelope, as
+ * not true. It answers the same reads, in the same envelope, as
  * worker/handlers/v1/assets.js, from subject-search-demo-data.js,
  * so the search code does not know which one it is talking to.
  *
@@ -44,15 +44,15 @@
         assets: e.assets.map(function (id) { return { id: id, relationship: "issued_by" }; }) }) : err(dir, 404, "not_found");
     }
     if (u.pathname === "/api/v1/resolve") {
-      var c = [];
-      if (q.get("ticker")) c = dir.subjects.filter(function (s) { return !s.tombstone && low(s.ticker) === low(q.get("ticker")); });
-      else if (q.get("chain")) {
-        var key = low(q.get("chain") + "/" + (q.get("standard") || "erc20") + ":" + q.get("address"));
-        c = dir.subjects.filter(function (s) { return s.contracts.map(low).indexOf(key) >= 0; });
-      }
-      return env(dir, { by: q.get("ticker") ? "ticker" : q.get("chain") ? "contract" : "provider",
-        resolution: c.length === 0 ? "not-found" : c.length > 1 ? "ambiguous" : "resolved", subject_id: c.length === 1 ? c[0].id : null,
-        candidates: c.map(function (s) { return { id: s.id }; }), tombstone: null });
+      var by = q.get("ticker") ? "ticker" : q.get("name") ? "name" : q.get("chain") ? "contract" : q.get("address") ? "address" : "provider";
+      var c = [], live = dir.subjects.filter(function (s) { return !s.tombstone; }), std = low(q.get("standard") || "erc20");
+      if (by === "ticker") c = live.filter(function (s) { return low(s.ticker) === low(q.get("ticker")); });
+      else if (by === "name") c = live.concat(dir.issuers).filter(function (s) { return low(s.name) === low(q.get("name")); });
+      else if (by === "contract") c = dir.subjects.filter(function (s) { return s.contracts.map(low).indexOf(low(q.get("chain")) + "/" + std + ":" + low(q.get("address"))) >= 0; });
+      var chainsOf = function (s) { return s.contracts.map(low).filter(function (k) { return k.split("/")[1] === std + ":" + low(q.get("address")); }).map(function (k) { return { chain: k.split("/")[0], resolution: "resolved" }; }); };
+      if (by === "address") c = dir.subjects.filter(function (s) { return chainsOf(s).length; });
+      return env(dir, { by: by, resolution: c.length === 0 ? "not-found" : c.length > 1 ? "ambiguous" : "resolved", subject_id: c.length === 1 ? c[0].id : null,
+        candidates: c.map(function (s) { return by === "address" ? { id: s.id, matches: chainsOf(s) } : { id: s.id }; }), tombstone: null });
     }
     return err(dir, 404, "not_found");
   }
