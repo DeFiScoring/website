@@ -139,7 +139,36 @@ Authorization: Bearer <the reviewer's own token>
 - `reconcile` compares the bucket with the manifest and records objects without
   rows and rows without objects.
 
-`intel-engine` has no route, so today neither path can be reached.
+## A reviewer's decisions
+
+```
+POST /review/open        {}                      what waits for a decision
+POST /review/held        {"digest": "sha256:…"}  why a batch is held
+POST /review/decide      {"command": "…", …}     one decision
+```
+
+- `decide` takes `open_review`, `approve`, `reject`, `revoke` (admission),
+  `crosswalk` (merge and unmerge), `record_right` and `revoke_right`. The
+  libraries that own the rules decide; `tools/intel/lib/knowledge.mjs` loads the
+  logs, saves the result and uses the Worker's clock only.
+- **A token is not enough.** `INTEL_REVIEWER_GRANTS` lists who holds
+  which role or duty and until when. It is a Worker secret, never a variable in
+  the config: this repository is public. Without it every decision is
+  refused (`no_grants`). Rights need the `rights-steward` duty. Nobody can
+  approve their own submission.
+- A refused admission decision is saved too, in the audit. If a log changed
+  meanwhile the answer is 409 and nothing is saved.
+- `held` names the detector, line and field, never the content. A part of a split
+  artifact can be held because of another part: ask about the digest that `open`
+  gives as `held_by`.
+- A decision containing something like a credential is refused.
+- Decisions obey the kill switch (`admission.decide`).
+
+**A held batch cannot be released.** Correct the source, or have a waiver
+reviewed for an uncertain finding ([redaction.md](redaction.md)), and collect the
+artifact again under a new batch id.
+
+`intel-engine` has no route, so today none of these paths can be reached.
 
 ## Shutdown and resume
 
@@ -176,8 +205,10 @@ marker to the quarantine bucket.
 - **A removal hides a later loss.** Once retention has removed a batch, neither
   the backup check nor reconcile reports that digest as missing, also when the
   batch was sent again and then lost.
-- **A held batch has no way forward yet.** An `altered` or `restricted` batch
-  waits for a reviewer, but no tool shows it to one. It expires after 14 days.
+- **One record that looks like a credential holds its whole artifact.** The test
+  runner withholds such check names before the file is written
+  ([ci-instrumentation.md](ci-instrumentation.md)); an artifact from before that
+  change, or from another producer, is still held.
 - **Quota entries are counted by listing them.** Near the limit, many requests at
   the same moment can all be refused; more than the limit are never admitted.
   At the daily limit a count takes 20 list calls per request.

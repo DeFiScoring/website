@@ -1,0 +1,153 @@
+{
+  "rehearsal": "#807",
+  "synthetic": true,
+  "runtime": "workerd (local Miniflare)",
+  "expected": {
+    "before": {
+      "revision": "rev-p01-2",
+      "rating_revision": "rev-p01-2",
+      "evidence": "ev_0000000000000104",
+      "evidence_digest": "sha256:df17a50fa2d7906617ceb8e3fbb70bae7e558c16f21f34810c892f5bd9aaee69",
+      "baseline": "1.25",
+      "stressed": "1.0625",
+      "unit": "ratio",
+      "collateral_usd": "12500",
+      "debt_usd": "8000",
+      "exclusions": 2,
+      "reasons": ","
+    },
+    "after_replacement": {
+      "revision": "rev-p01-3",
+      "rating_revision": "rev-p01-3",
+      "evidence": "ev_0000000000000105",
+      "baseline": "1.3",
+      "stressed": "1.105",
+      "unit": "ratio",
+      "collateral_usd": "13000",
+      "debt_usd": "8000",
+      "exclusions": 2,
+      "reasons": ","
+    }
+  },
+  "checks": [
+    {
+      "name": "baseline and −15%: REST, MCP, the app's loan arithmetic and the offline file give the same revision, inputs, unit, evidence digest and values",
+      "ok": true
+    },
+    {
+      "name": "REST and MCP bodies are identical, digest included",
+      "ok": true
+    },
+    {
+      "name": "no response may be cached",
+      "ok": true
+    },
+    {
+      "name": "the report tool returns id, status and version only",
+      "ok": true
+    },
+    {
+      "name": "a licensed input is withheld on REST and MCP, with the values computed from it",
+      "ok": true
+    },
+    {
+      "name": "neither channel leaks the withheld debt",
+      "ok": true
+    },
+    {
+      "name": "source stall: REST answers 503 stale with Retry-After and no value",
+      "ok": true
+    },
+    {
+      "name": "source stall: MCP answers stale and no value",
+      "ok": true
+    },
+    {
+      "name": "the file still opens, labelled historical, and does not claim to be current",
+      "ok": true
+    },
+    {
+      "name": "control: before the outage the card is live and an export says it was current",
+      "ok": true
+    },
+    {
+      "name": "outage during an export: API, assistant, badge and report all say the value is not confirmed",
+      "ok": true
+    },
+    {
+      "name": "…and neither badge keeps the old number, on screen or for a screen reader",
+      "ok": true
+    },
+    {
+      "name": "…the exported file still opens with its dated figures",
+      "ok": true
+    },
+    {
+      "name": "when the source returns, the reloaded badge, the API and a new export agree again",
+      "ok": true
+    },
+    {
+      "name": "after the branch is replaced REST and MCP serve the corrected revision",
+      "ok": true
+    },
+    {
+      "name": "both carry the same new evidence digest, not the old one",
+      "ok": true
+    },
+    {
+      "name": "a read dated before the replacement still gives the old answer",
+      "ok": true
+    },
+    {
+      "name": "…and names its successor and the date",
+      "ok": true
+    },
+    {
+      "name": "the withdrawn Claude grant and the revoked key are refused on the next request; ChatGPT and the other key are not",
+      "ok": true
+    },
+    {
+      "name": "restored without the revocation journal: every channel refuses",
+      "ok": true
+    },
+    {
+      "name": "after a cold restore REST and MCP serve the corrected revision, not the one in force at backup",
+      "ok": true
+    },
+    {
+      "name": "…with the same digests as before the outage",
+      "ok": true
+    },
+    {
+      "name": "the backup held both as active, and both stay denied after the restore",
+      "ok": true
+    },
+    {
+      "name": "a grant made after the backup is lost and refused, not guessed",
+      "ok": true
+    },
+    {
+      "name": "nothing tried to leave the runtime",
+      "ok": true
+    },
+    {
+      "name": "no mismatch, and still no go without a reviewer",
+      "ok": true
+    }
+  ],
+  "measured": {
+    "rest_requests_answered": "20/22",
+    "rest_requests_with_a_fresh_result": "14/22",
+    "local_recovery_ms": 467,
+    "data_loss_window_s": 300,
+    "discrepancy_count": 0,
+    "decision": "pending_signoff",
+    "reviewer": null
+  },
+  "unrun": [
+    "production Cloudflare bindings",
+    "real ChatGPT, Claude or desktop hosts",
+    "Pro PDF renderer",
+    "reviewer sign-off"
+  ]
+}

@@ -36,7 +36,10 @@ export async function tick(db, { now, permitted, createDraft, limit = 50, after 
   if (rows.length === limit) out.next = rows.at(-1).schedule_id;
   for (const s of rows) {
     const per = periodOf(now, s.cadence, s.tz);
-    const perm = await permitted(s);
+    let perm;
+    try { perm = await permitted(s); }
+    // A permission that cannot be read pauses nothing: the schedule stays active and the next run asks again.
+    catch { out.failed++; continue; }
     if (!perm.ok) {
       // A revoked permission or a downgrade pauses the next job; history is untouched.
       await db.prepare(`UPDATE pro_schedules SET state = 'paused', paused_reason = ?, updated_at = ? WHERE schedule_id = ? AND state = 'active'`).bind(perm.reason, now, s.schedule_id).run();

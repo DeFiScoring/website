@@ -148,10 +148,22 @@ export function receive(st, { header, body, secret, now }) {
   return { disposition: 'applied', applied };
 }
 
-/** The current state per subject from applied events (for embeds). */
+/**
+ * The current state per subject (for embeds). A withdrawal lasts until a
+ * correction replaces the revision: a later status event does not undo it.
+ * `pending` is true while a verified event waits for its predecessor, so an
+ * embed can stop showing a value it already knows is out of date.
+ */
 export function subjectState(st, subject) {
   const evs = st.applied.filter((e) => e.subject === subject);
+  const pending = [...st.held.values()].some((e) => e.subject === subject);
   const last = evs[evs.length - 1];
-  if (!last) return null;
-  return { seq: last.seq, revision: last.revision, withdrawn: last.type === 'rating.withdrawn', status: last.status, type: last.type };
+  if (!last) return pending ? { seq: null, revision: null, withdrawn: false, status: null, type: null, pending } : null;
+  let withdrawn = false, status = null;
+  for (const e of evs) {
+    if (e.type === 'rating.withdrawn') withdrawn = true;
+    else if (e.type === 'rating.corrected') { withdrawn = false; status = e.status; }
+    else status = e.status;
+  }
+  return { seq: last.seq, revision: last.revision, withdrawn, status, type: last.type, pending };
 }
