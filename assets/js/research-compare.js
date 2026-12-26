@@ -49,7 +49,7 @@
   function go(ids, asOf, focusSel) {
     history.pushState(null, "", hrefFor(ids, asOf));
     view.dispatchEvent(new CustomEvent("defi:query")); // the Views menu re-checks "modified" (#233)
-    load().then(function () { var f = focusSel && view.querySelector(focusSel); if (f) f.focus(); });
+    load().then(function (r) { var f = r !== false && focusSel && view.querySelector(focusSel); if (f) f.focus(); });
   }
 
   // ---- Cells --------------------------------------------------------------
@@ -144,16 +144,21 @@
       (full ? '<span class="rs-sub" style="display:inline">At most ' + SRC.MAX_COMPARE + " assets. Remove one to add another.</span>" : "") + "</form>";
   }
 
+  var seq = 0; // the newest load; an answer for an older address is dropped
   async function load() {
+    var my = ++seq;
     var q = readQuery(), body = $("rc-body");
     $("rc-banners").innerHTML = "";
     S.render(body, "loading", { title: "Comparison", view: view });
     if (!q.ids.length) {
+      var first = await picker([], [], q.as_of);
+      if (my !== seq) return false; // a newer load owns the page
       body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("empty", { title: "Comparison", detail: "Choose two to four assets to compare." }) + (await picker([], [], q.as_of));
+      body.innerHTML = S.block("empty", { title: "Comparison", detail: "Choose two to four assets to compare." }) + first;
       return;
     }
     var ans = await SRC.compare(q.ids, q.as_of);
+    if (my !== seq) return false; // a newer load owns the page
     body.removeAttribute("aria-busy");
     if (!ans.ok) {
       S.render(body, "unavailable", { title: "Comparison", detail: ans.unserved ? ans.message : undefined, missing: ans.unserved ? undefined : ans.message, rely: "No values are shown rather than guessed.", view: view,
@@ -187,7 +192,9 @@
       }).join("") + "</ul>");
     }
     if (ok.length === 1) h.push(S.block("empty", { title: "Comparison", detail: "Add at least one more asset to compare." }));
-    h.push(await picker(shown, ok, q.as_of));
+    var pick = await picker(shown, ok, q.as_of);
+    if (my !== seq) return false; // a newer load owns the page
+    h.push(pick);
 
     // Problem subjects (not found, tombstoned) are listed, not tabulated.
     ans.subjects.filter(function (x) { return x.status !== "ok"; }).forEach(function (x) {
@@ -239,7 +246,7 @@
     var q = readQuery(), id = b.getAttribute("data-remove");
     go(q.ids.filter(function (x) { return x !== id; }), q.as_of, "#rc-pick");
   });
-  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
+  window.addEventListener("popstate", function () { load().then(function (r) { if (r !== false) SRC.focusHeading(true); }); });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   if (window.DefiViewsMenu) window.DefiViewsMenu.mount(view, { kind: "compare", slot: document.getElementById("vw-slot") });
   load().then(function () { SRC.focusHeading(); });

@@ -13,6 +13,8 @@
     "ci-internal": "quoted-evidence"
   },
   "exclusions": [
+    "below_relevance",
+    "revision_incompatible",
     "not_in_generation",
     "digest_mismatch",
     "not_admitted",
@@ -46,8 +48,22 @@
     "invalid_budget",
     "budget_too_small",
     "invalid_query",
-    "invalid_tokenizer"
+    "invalid_tokenizer",
+    "invalid_options"
   ],
+  "claims": {
+    "function": "checkClaims(result, [{ text, evidence: [{ cid, quote }] }]) -> { supported, withheld, conclusion }",
+    "withheld_reasons": ["malformed_claim", "no_citation", "unknown_citation", "quote_missing", "quote_not_found", "injection_suspect_only"],
+    "conclusions": ["evidence_checked", "partial", "withheld"],
+    "meaning": "a necessary condition: the quoted words are in the approved context. It does not show that they imply the claim"
+  },
+  "revision": {
+    "option": "compatible(record) -> boolean; a throw or any other value excludes the record as revision_incompatible",
+    "shipped_check": "citedLinesHoldAt(snapshot): the cited lines are byte for byte the same at the target revision",
+    "result_field": "revision_checked: false when no check was given"
+  },
+  "relevance": "min_score, on the retriever's own scale; no default floor and no calibration is claimed",
+  "injection_readings": "patterns are tried on the text as stored and as shown, each also with NFKC folding and invisible characters removed, and with line breaks joined",
   "injection_patterns": [
     "/\\b(ignore|disregard|forget|override)\\b[^\\n]{0,40}\\b(previous|prior|above|earlier|all|any|system)\\b[^\\n]{0,20}\\b(instructions?|rules?|prompts?|directions?)\\b/i",
     "/^\\s*(system|assistant|developer)\\s*:/im",
@@ -98,7 +114,7 @@
       "record_id",
       "score"
     ],
-    "owner": "INT-036 (#1104) hybrid retrieval, not yet built; injected"
+    "owner": "INT-036 (#1104) hybrid retrieval (tools/intel/code/retrieve.mjs); injected"
   },
   "rights": "(record, \"rag\") -> boolean; INT-023 (#1091) evaluate(...).permitted; default denies; a throw denies",
   "heldout": "Set of record ids or digests from INT-062 (#1130); recognized holdout markers and reserved source paths are also excluded",
@@ -114,7 +130,7 @@
     "item": "<<ITEM nonce [C#] trust=... record=... source=path:Lx-Ly@commit12 [truncated] [injection-suspect]>> ... <<END ITEM nonce [C#]>>",
     "footer": "<<END CONTEXT nonce>>",
     "nonce": "first 16 hex of sha256(manifest, query, ranked hit ids)",
-    "escaping": "<< and >> become ‹‹ and ››; control and bidi characters removed; a record containing the nonce is excluded"
+    "escaping": "<< and >> become ‹‹ and ››; control, bidi, zero-width, variation-selector and tag characters removed; a record whose text contains the nonce, before or after escaping, is excluded; a record id with spaces, control characters or angle brackets is a malformed hit"
   },
   "invariants": [
     "No item from an unverified or revoked generation.",

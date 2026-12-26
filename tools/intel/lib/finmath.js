@@ -41,12 +41,15 @@ export class FinMathError extends Error {
   }
 }
 
-export const ERROR_CODES = [
+/** Freezes a value and everything in it. A shallow freeze would let a caller turn a pending method into a qualified one. */
+function deepFreeze(o) { for (const v of Object.values(o)) if (v !== null && typeof v === "object") deepFreeze(v); return Object.freeze(o); }
+
+export const ERROR_CODES = Object.freeze([
   "invalid_number", "non_finite", "out_of_range", "empty_input", "length_mismatch",
   "not_monotone", "probability_mass_exceeded", "division_by_zero", "invalid_decimal",
   "invalid_rounding", "invalid_scale", "invalid_method", "methodology_pending", "unknown_method",
   "invalid_unit", "missing_provenance",
-];
+]);
 
 const fail = (code, detail) => { throw new FinMathError(code, detail); };
 
@@ -63,8 +66,11 @@ function num(x, name, { min = -Infinity, max = Infinity, minOpen = false, maxOpe
 function nums(xs, name, opts) {
   if (!Array.isArray(xs)) fail("invalid_number", `${name} must be an array of numbers`);
   if (xs.length === 0) fail("empty_input", `${name} is empty`);
-  return xs.map((x, i) => num(x, `${name}[${i}]`, opts));
+  return Array.from(xs, (x, i) => num(x, `${name}[${i}]`, opts)); // Array.from visits holes; map would skip them
 }
+
+// A result that overflowed is refused, like a non-finite input.
+function finite(x, name) { if (!Number.isFinite(x)) fail("non_finite", `${name} overflowed`); return x; }
 
 const prob = (x, name) => num(x, name, { min: 0, max: 1 });
 
@@ -95,10 +101,19 @@ export function variance(xs, { ddof = 1 } = {}) {
   if (ddof !== 0 && ddof !== 1) fail("out_of_range", "ddof must be 0 or 1");
   if (v.length - ddof <= 0) fail("empty_input", `variance needs more than ${ddof} value(s)`);
   const m = mean(v);
-  return sum(v.map((x) => (x - m) * (x - m))) / (v.length - ddof);
+  // The rounded mean is not the exact one; the second term takes its error out
+  // (Chan, Golub and LeVeque 1983).
+  const d = v.map((x) => x - m), e = sum(d);
+  return Math.max(0, sum(d.map((x) => x * x)) - (e / v.length) * e) / (v.length - ddof);
 }
 
-export function stddev(xs, opts) { return Math.sqrt(variance(xs, opts)); }
+// Squares of values below about 1e-154 underflow to zero, so tiny samples are
+// scaled by a power of two first. That is exact and cancels in the root.
+const TINY = 1e-100, UP = 2 ** 600;
+export function stddev(xs, opts) {
+  const v = nums(xs, "xs");
+  return v.every((x) => Math.abs(x) < TINY) ? Math.sqrt(variance(v.map((x) => x * UP), opts)) / UP : Math.sqrt(variance(v, opts));
+}
 
 export function safeDivide(a, b) {
   num(a, "a"); num(b, "b");
@@ -113,7 +128,7 @@ export function safeDivide(a, b) {
 // All decimal arithmetic is exact; precision is lost only in rescale/divide, and
 // only in the rounding mode the caller names. There is no default mode.
 
-export const ROUNDING_MODES = ["half_even", "half_up", "half_down", "floor", "ceil", "toward_zero", "away_from_zero"];
+export const ROUNDING_MODES = Object.freeze(["half_even", "half_up", "half_down", "floor", "ceil", "toward_zero", "away_from_zero"]);
 const MAX_SCALE = 1100; // every finite double is exact within 1074 places
 
 function scaleOk(scale, name = "scale") {
@@ -291,7 +306,8 @@ export function normCdf(x) {
   const a = Math.abs(x);
   const z = a / SQRT2;
   let tail; // P(Z > |x|)
-  if (z < 1) tail = 0.5 * erfcPos(z);
+  if (a >= 40) tail = 0; // below the smallest double; the split below would give Infinity * 0
+  else if (z < 1) tail = 0.5 * erfcPos(z);
   else tail = 0.5 * INV_SQRTPI * expNegHalfSq(a) / laplaceCf(z);
   return x < 0 ? tail : 1 - tail;
 }
@@ -344,7 +360,7 @@ export function normInv(p) {
 
 /* ---------------------------------------------------------------- quantiles */
 
-export const QUANTILE_METHODS = ["type1", "type7"];
+export const QUANTILE_METHODS = Object.freeze(["type1", "type7"]);
 
 // Sample quantile (Hyndman & Fan 1996).
 //   type1: inverse of the empirical CDF, x_(k) with k = ceil(n p), k >= 1.
@@ -361,7 +377,8 @@ export function quantile(xs, p, method) {
   const lo = Math.floor(h);
   if (lo >= n - 1) return v[n - 1];
   const g = h - lo;
-  return v[lo] + g * (v[lo + 1] - v[lo]);
+  const width = v[lo + 1] - v[lo];
+  return Number.isFinite(width) ? v[lo] + g * width : (1 - g) * v[lo] + g * v[lo + 1]; // the gap itself can overflow
 }
 
 // ceil(n * p) with p read as its printed decimal, clamped to [1, n].
@@ -384,7 +401,7 @@ export function pdHorizon(pd1, t) {
 // Constant hazard rate (per year) implied by a cumulative PD over t years.
 export function hazardFromPd(pd, t) {
   num(pd, "pd", { min: 0, max: 1, maxOpen: true }); num(t, "t", { min: 0, minOpen: true });
-  return -Math.log1p(-pd) / t;
+  return finite(-Math.log1p(-pd) / t, "hazard rate");
 }
 
 export function pdFromHazard(lambda, t) {
@@ -489,6 +506,9 @@ export function historicalVar(pnl, alpha) {
   return quantile(losses, alpha, "type1");
 }
 
+// a / b for integers of any size: a tiny alpha has a denominator beyond the range of a double.
+const bigRatio = (a, b) => { const cut = BigInt(Math.max(0, b.toString(2).length - 1000)); return Number(a >> cut) / Number(b >> cut); };
+
 // Historical ES (Acerbi & Tasche 2002): the average of the empirical loss
 // quantile function over (alpha, 1),
 //   ES = 1/((1-alpha) n) * ( sum of the floor(m) worst losses + (m - floor(m)) * next worst ),
@@ -505,9 +525,11 @@ export function historicalEs(pnl, alpha) {
   const fracNum = tailNum % den; // fractional part of m, over den
   if (whole === 0) return losses[0]; // less than one tail observation: exactly the worst loss
   const parts = losses.slice(0, whole);
-  if (whole < n && fracNum !== 0n) parts.push(losses[whole] * (Number(fracNum) / Number(den)));
-  const m = Number(tailNum) / Number(den);
-  return sum(parts) / m;
+  if (whole < n && fracNum !== 0n) parts.push(losses[whole] * bigRatio(fracNum, den));
+  const m = bigRatio(tailNum, den);
+  // An average of losses at or beyond VaR lies between VaR and the worst loss;
+  // the division can miss that by one rounding step.
+  return Math.min(losses[0], Math.max(quantile(losses, alpha, "type1"), sum(parts) / m));
 }
 
 // Parametric normal VaR/ES for P&L ~ N(mu, sigma^2) over the same horizon as
@@ -516,24 +538,24 @@ export function historicalEs(pnl, alpha) {
 // the i.i.d. assumption that requires.
 export function normalVar({ mu, sigma, alpha }) {
   num(mu, "mu"); num(sigma, "sigma", { min: 0 }); alphaOk(alpha);
-  return -mu + sigma * normInv(alpha);
+  return finite(-mu + sigma * normInv(alpha), "normal VaR");
 }
 export function normalEs({ mu, sigma, alpha }) {
   num(mu, "mu"); num(sigma, "sigma", { min: 0 }); alphaOk(alpha);
   const z = normInv(alpha);
-  return -mu + sigma * (Math.exp(-0.5 * z * z) / SQRT2PI) / (1 - alpha);
+  return finite(-mu + sigma * (Math.exp(-0.5 * z * z) / SQRT2PI) / (1 - alpha), "normal ES");
 }
 
 /* ------------------------------------------------------- methodology registry */
 
 const pendingFn = (id) => () => fail("methodology_pending", `${id} is not qualified in this library (see METHODS["${id}"])`);
 
-const COMMON = {
+const COMMON = deepFreeze({
   determinism: "pure, deterministic, no clock or randomness",
-  inputs: "finite numbers only; NaN, +-Infinity and non-numbers are refused (invalid_number / non_finite)",
-};
+  inputs: "finite numbers only; NaN, +-Infinity and non-numbers are refused (invalid_number / non_finite), and so is a result that overflows (non_finite)",
+});
 
-export const METHODS = Object.freeze({
+export const METHODS = deepFreeze({
   sum: { status: "qualified", kind: "primitive", units: "same unit as inputs", rounding: "binary64; Neumaier compensation, error <= ~2 eps sum|x|", assumptions: [], failure_modes: ["empty_input", "non_finite (overflow)"], references: ["Neumaier 1974, Rundungsfehleranalyse einiger Verfahren zur Summation endlicher Summen, ZAMM 54"], evidence: ["test/intel-finmath.mjs#sum", "test/intel-numref.mjs#sum"] },
   variance: { status: "qualified", kind: "primitive", units: "input unit squared", rounding: "binary64, two-pass with compensated sums", assumptions: ["ddof 1 = sample, 0 = population"], failure_modes: ["empty_input (n <= ddof)"], references: ["Chan, Golub & LeVeque 1983, Algorithms for computing the sample variance"], evidence: ["test/intel-finmath.mjs#variance", "test/intel-numref.mjs#variance"] },
   decimal: { status: "qualified", kind: "primitive", units: "units / 10^scale", rounding: "exact; rescale/divide round only in the named mode (no default)", assumptions: ["scale <= 1100 (enough for the exact value of any double: 1074 places)"], failure_modes: ["invalid_decimal", "invalid_rounding", "invalid_scale", "division_by_zero"], references: ["IEEE 754-2019 section 4.3 rounding-direction attributes (naming)"], evidence: ["test/intel-finmath.mjs#decimal", "test/intel-numref.mjs#rounding"] },
@@ -542,7 +564,7 @@ export const METHODS = Object.freeze({
   quantile_type1: { status: "qualified", kind: "primitive", units: "same unit as inputs", rounding: "exact selection; ceil(n p) from p's printed decimal", assumptions: [], failure_modes: ["empty_input", "out_of_range"], references: ["Hyndman & Fan 1996, Sample quantiles in statistical packages, definition 1"], evidence: ["test/intel-finmath.mjs#quantile", "test/intel-numref.mjs#quantile"] },
   quantile_type7: { status: "qualified", kind: "primitive", units: "same unit as inputs", rounding: "binary64 interpolation", assumptions: [], failure_modes: ["empty_input", "out_of_range"], references: ["Hyndman & Fan 1996, definition 7"], evidence: ["test/intel-finmath.mjs#quantile", "test/intel-numref.mjs#quantile"] },
   pd_horizon: { status: "qualified", kind: "pd", units: "probability over t years from a one-year probability", rounding: "binary64 via expm1/log1p", assumptions: ["constant hazard (time-homogeneous default intensity)"], failure_modes: ["out_of_range"], references: ["Hull, Options, Futures, and Other Derivatives, ch. Credit risk (hazard rates)"], evidence: ["test/intel-finmath.mjs#pd", "test/intel-numref.mjs#pd"] },
-  hazard_rate: { status: "qualified", kind: "pd", units: "per year", rounding: "binary64 via log1p/expm1", assumptions: ["constant hazard"], failure_modes: ["out_of_range (pd = 1 or t = 0)"], references: ["Hull, ch. Credit risk"], evidence: ["test/intel-finmath.mjs#pd", "test/intel-numref.mjs#pd"] },
+  hazard_rate: { status: "qualified", kind: "pd", units: "per year", rounding: "binary64 via log1p/expm1", assumptions: ["constant hazard"], failure_modes: ["out_of_range (pd = 1 or t = 0)", "non_finite (overflow for a vanishing t)"], references: ["Hull, ch. Credit risk"], evidence: ["test/intel-finmath.mjs#pd", "test/intel-numref.mjs#pd"] },
   marginal_pd: { status: "qualified", kind: "pd", units: "probability per period", rounding: "binary64 differences", assumptions: ["cumulative curve non-decreasing"], failure_modes: ["not_monotone", "out_of_range"], references: ["IFRS 9 B5.5.37 (lifetime vs 12-month default probabilities)"], evidence: ["test/intel-finmath.mjs#pd", "test/intel-numref.mjs#ecl"] },
   vasicek_conditional_pd: { status: "qualified", kind: "pd", units: "probability", rounding: "binary64", assumptions: ["single systematic factor, Gaussian copula, infinitely granular portfolio (ASRF)"], failure_modes: ["out_of_range (rho >= 1, q at 0 or 1)"], references: ["Vasicek 2002, The distribution of loan portfolio value, Risk", "BCBS 2005, An Explanatory Note on the Basel II IRB Risk Weight Functions"], evidence: ["test/intel-finmath.mjs#pd", "test/intel-numref.mjs#vasicek"] },
   ecl_12m: { status: "qualified", kind: "ecl", units: "currency of ead", rounding: "binary64; round at the presentation boundary with roundNumber", assumptions: ["default at `timing` years", "EAD and LGD fixed over the 12 months", "discount at the effective interest rate"], failure_modes: ["out_of_range"], references: ["IFRS 9 5.5.5 and 5.5.17"], evidence: ["test/intel-finmath.mjs#ecl", "test/intel-numref.mjs#ecl"] },
@@ -551,8 +573,8 @@ export const METHODS = Object.freeze({
   ecl_staging: { status: "pending", kind: "ecl", reason: "significant-increase-in-credit-risk criteria are a methodology decision for INT-048 (#1116), not a numerical primitive" },
   var_historical: { status: "qualified", kind: "var", units: "loss in P&L currency (positive = loss)", rounding: "exact order-statistic selection", assumptions: ["the sample is representative of the horizon's P&L"], failure_modes: ["empty_input", "out_of_range (alpha at 0 or 1)"], references: ["Hyndman & Fan 1996, definition 1", "Jorion, Value at Risk, 3rd ed."], evidence: ["test/intel-finmath.mjs#var", "test/intel-numref.mjs#var_es"] },
   es_historical: { status: "qualified", kind: "es", units: "loss in P&L currency (positive = loss)", rounding: "exact tail weights from alpha's printed decimal; binary64 sums", assumptions: ["as var_historical"], failure_modes: ["empty_input", "out_of_range"], references: ["Acerbi & Tasche 2002, On the coherence of expected shortfall, J. Banking & Finance 26"], evidence: ["test/intel-finmath.mjs#var", "test/intel-numref.mjs#var_es"] },
-  var_normal: { status: "qualified", kind: "var", units: "loss in P&L currency", rounding: "binary64", assumptions: ["P&L normally distributed over the horizon of mu and sigma"], failure_modes: ["out_of_range"], references: ["Jorion, Value at Risk, ch. 5"], evidence: ["test/intel-finmath.mjs#var", "test/intel-numref.mjs#var_es"] },
-  es_normal: { status: "qualified", kind: "es", units: "loss in P&L currency", rounding: "binary64", assumptions: ["P&L normally distributed"], failure_modes: ["out_of_range"], references: ["McNeil, Frey & Embrechts, Quantitative Risk Management, example 2.14"], evidence: ["test/intel-finmath.mjs#var", "test/intel-numref.mjs#var_es"] },
+  var_normal: { status: "qualified", kind: "var", units: "loss in P&L currency", rounding: "binary64", assumptions: ["P&L normally distributed over the horizon of mu and sigma"], failure_modes: ["out_of_range", "non_finite (overflow)"], references: ["Jorion, Value at Risk, ch. 5"], evidence: ["test/intel-finmath.mjs#var", "test/intel-numref.mjs#var_es"] },
+  es_normal: { status: "qualified", kind: "es", units: "loss in P&L currency", rounding: "binary64", assumptions: ["P&L normally distributed"], failure_modes: ["out_of_range", "non_finite (overflow)"], references: ["McNeil, Frey & Embrechts, Quantitative Risk Management, example 2.14"], evidence: ["test/intel-finmath.mjs#var", "test/intel-numref.mjs#var_es"] },
   var_sqrt_time_scaling: { status: "pending", kind: "var", reason: "requires an i.i.d. returns assumption the library cannot check; left to the caller and to INT-048 validation" },
   var_monte_carlo: { status: "pending", kind: "var", reason: "needs a seeded RNG, convergence criteria and model validation (INT-048)" },
   var_cornish_fisher: { status: "pending", kind: "var", reason: "expansion breaks down for large skew/kurtosis; not qualified" },
@@ -566,7 +588,7 @@ export const METHODS = Object.freeze({
 export const pending = Object.freeze(Object.fromEntries(Object.entries(METHODS).filter(([, m]) => m.status === "pending").map(([id]) => [id, pendingFn(id)])));
 
 export function requireQualified(id) {
-  const m = METHODS[id];
+  const m = Object.hasOwn(METHODS, id) ? METHODS[id] : undefined;
   if (!m) fail("unknown_method", `no method ${id}`);
   if (m.status !== "qualified") fail("methodology_pending", `${id} is ${m.status}: ${m.reason}`);
   return m;

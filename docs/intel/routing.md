@@ -27,7 +27,7 @@ Among eligible models, the one with the smallest memory footprint wins, with tie
 | `per_model_concurrency` | 1 | queued |
 | `max_queue` | 8 | `overloaded` / `queue_full`, immediately, without a runtime call |
 | `memory_budget_mb` | available − reserve | The effective budget is the lower of the configured ceiling and current host headroom. Idle reservations can be evicted by model ID. A model bigger than the whole budget is `refused` / `insufficient_memory`. |
-| `timeout_ms` (task) / `default_timeout_ms` | 30 000 | `timeout`; the runtime's signal is aborted. Values above 2³¹ − 1 are invalid: the timer would fire at once. |
+| `timeout_ms` (task) / `default_timeout_ms` | 30 000 | `timeout`; the runtime's signal is aborted. Values above 2³¹ − 1 are invalid: the timer would fire at once. A late answer from a runtime that blocked the thread is also a `timeout`. |
 | `max_prompt_bytes` | 256 KiB | `refused` / `prompt_too_large`. A prompt larger than 16 bytes for each of its declared `context_tokens` is `refused` / `prompt_exceeds_context_tokens`. |
 | `queue_timeout_ms` | 60 000 | A queued task that has not started by then resolves as `overloaded` / `queue_timeout`. A task that has started is not affected. |
 | output > `max_output_tokens` | — | `output_limit_exceeded`; the text is discarded. So is text larger than 16 bytes for each allowed token, whatever count the runtime reports. Missing or invalid token counts produce `runtime_error` / `malformed_runtime_output`. |

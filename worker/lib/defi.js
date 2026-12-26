@@ -65,24 +65,24 @@ const SEL_DECIMALS     = '0x313ce567'; // decimals()
 // Aave V3 — single eth_call per chain returns full account summary in 8d base.
 // =============================================================================
 
-export async function getAaveV3Position(chain, env, wallet) {
-  return readAaveStylePool(chain, env, wallet, AAVE_V3_POOLS[chain.id], 'aave-v3');
+export async function getAaveV3Position(chain, env, wallet, ctx = {}) {
+  return readAaveStylePool(chain, env, wallet, AAVE_V3_POOLS[chain.id], 'aave-v3', ctx);
 }
 
 // Spark is an Aave V3 fork with an unchanged Pool ABI, so its reader IS the
 // Aave reader pointed at Spark's pools — same decode, same healthFactor
 // semantics, no conversion. Only the protocol slug differs.
-export async function getSparkPosition(chain, env, wallet) {
-  return readAaveStylePool(chain, env, wallet, SPARK_POOLS[chain.id], 'spark');
+export async function getSparkPosition(chain, env, wallet, ctx = {}) {
+  return readAaveStylePool(chain, env, wallet, SPARK_POOLS[chain.id], 'spark', ctx);
 }
 
 /** True when a call answered with at least n whole words. A shorter answer decodes to zeros that nobody observed. */
 const hasWords = (hex, n) => typeof hex === 'string' && hex.length >= 2 + n * 64;
 
-async function readAaveStylePool(chain, env, wallet, pool, slug) {
+async function readAaveStylePool(chain, env, wallet, pool, slug, ctx) {
   if (!pool) return { protocol: slug, chain: chain.id, hasPosition: false, deployed: false };
   const data = abiEncodeSingleAddr(SEL_GET_USER_ACCOUNT_DATA, wallet);
-  const r = await ethCall(chain, env, pool, data);
+  const r = await ethCall(chain, env, pool, data, ctx);
   // No answer, or one too short to hold the six words, is a failed read, not a wallet without a position.
   if (!hasWords(r, 6)) return { protocol: slug, chain: chain.id, hasPosition: false, deployed: true, readFailed: true };
   // Returns: totalCollateralBase, totalDebtBase, availableBorrowsBase,
@@ -123,24 +123,33 @@ async function readAaveStylePool(chain, env, wallet, pool, slug) {
 // markets can be added to defi-protocols.js without touching this file.
 // =============================================================================
 
+/**
+ * The KV cache for a Comet market's settings, or null on a chain the chain
+ * reader (lib/chain/reader.js) serves. The cache is shared with callers that
+ * have no reader and outlives the flag, so a routed value is never put there,
+ * and a cached one, whose source is not recorded, is not used in its place.
+ */
+const settingsCache = (chain, env, ctx) => (ctx?.reader?.modeOf(chain.id) === 'on' ? null : env.DEFI_CACHE);
+
 // Comet's collateral asset list (addresses, price feeds, scales, liquidation
 // factors) is static until the market is reconfigured, so it is cached in KV.
 // Without the cache a borrowing wallet would re-read getAssetInfo() for every
 // asset on every scan, which is the bulk of the subrequest cost here.
-async function cometAssetMeta(chain, env, marketAddr) {
+async function cometAssetMeta(chain, env, marketAddr, ctx) {
   // v2: a v1 entry could hold a list that was read only in part.
   const key = `comet:assets:v2:${chain.id}:${marketAddr.toLowerCase()}`;
-  if (env.DEFI_CACHE) {
-    const hit = await env.DEFI_CACHE.get(key, 'json').catch(() => null);
+  const cache = settingsCache(chain, env, ctx);
+  if (cache) {
+    const hit = await cache.get(key, 'json').catch(() => null);
     if (hit && Array.isArray(hit)) return hit;
   }
-  const nHex = await ethCall(chain, env, marketAddr, SEL_COMET_NUM_ASSETS);
+  const nHex = await ethCall(chain, env, marketAddr, SEL_COMET_NUM_ASSETS, ctx);
   const n = Number(abiHexWord(nHex || '0x', 0));
   // Comet caps collateral assets at 15; anything outside that is a bad decode.
   if (!Number.isInteger(n) || n <= 0 || n > 15) return [];
 
   const infos = await Promise.all(Array.from({ length: n }, (_, i) =>
-    ethCall(chain, env, marketAddr, SEL_COMET_GET_ASSET_INFO + i.toString(16).padStart(64, '0'))
+    ethCall(chain, env, marketAddr, SEL_COMET_GET_ASSET_INFO + i.toString(16).padStart(64, '0'), ctx)
       .catch(() => null)));
 
   // AssetInfo tuple: (uint8 offset, address asset, address priceFeed,
@@ -158,8 +167,8 @@ async function cometAssetMeta(chain, env, marketAddr) {
     if (!(liquidateCf > 0) || liquidateCf > 1) continue;
     assets.push({ asset, priceFeed, scale, liquidateCf });
   }
-  if (assets.length && env.DEFI_CACHE) {
-    await env.DEFI_CACHE.put(key, JSON.stringify(assets), { expirationTtl: 604800 }).catch(() => {});
+  if (assets.length && cache) {
+    await cache.put(key, JSON.stringify(assets), { expirationTtl: 604800 }).catch(() => {});
   }
   return assets;
 }
@@ -170,18 +179,19 @@ async function cometAssetMeta(chain, env, marketAddr) {
  * feed or the price cannot be read, this returns null and the position is
  * reported unpriced.
  */
-async function cometBasePrice(chain, env, marketAddr) {
+async function cometBasePrice(chain, env, marketAddr, ctx) {
   // The feed address is immutable per Comet deployment, so it is cached; the
   // price itself is read on every scan.
   const key = `comet:basefeed:v1:${chain.id}:${marketAddr.toLowerCase()}`;
-  let feed = env.DEFI_CACHE ? await env.DEFI_CACHE.get(key).catch(() => null) : null;
+  const cache = settingsCache(chain, env, ctx);
+  let feed = cache ? await cache.get(key).catch(() => null) : null;
   if (!feed) {
-    const feedHex = await ethCall(chain, env, marketAddr, SEL_COMET_BASE_PRICE_FEED).catch(() => null);
+    const feedHex = await ethCall(chain, env, marketAddr, SEL_COMET_BASE_PRICE_FEED, ctx).catch(() => null);
     feed = feedHex && feedHex !== '0x' ? wordToAddress(feedHex, 0) : null;
     if (!feed) return null;
-    if (env.DEFI_CACHE) await env.DEFI_CACHE.put(key, feed, { expirationTtl: 2592000 }).catch(() => {});
+    if (cache) await cache.put(key, feed, { expirationTtl: 2592000 }).catch(() => {});
   }
-  const priceHex = await ethCall(chain, env, marketAddr, abiEncodeSingleAddr(SEL_COMET_GET_PRICE, feed)).catch(() => null);
+  const priceHex = await ethCall(chain, env, marketAddr, abiEncodeSingleAddr(SEL_COMET_GET_PRICE, feed), ctx).catch(() => null);
   const price = priceHex && priceHex !== '0x' ? Number(abiHexWord(priceHex, 0)) / COMET_PRICE_SCALE : NaN;
   return Number.isFinite(price) && price > 0 ? { price, feed } : null;
 }
@@ -211,12 +221,12 @@ function wordToAddress(hex, wordIndex) {
  * reads on every scan of every wallet, which does not fit the subrequest
  * budget; they are also the case where nothing is at risk.
  */
-async function getCompoundV3Collateral(chain, env, marketAddr, wallet, borrowUsd) {
-  const meta = await cometAssetMeta(chain, env, marketAddr);
+async function getCompoundV3Collateral(chain, env, marketAddr, wallet, borrowUsd, ctx) {
+  const meta = await cometAssetMeta(chain, env, marketAddr, ctx);
   if (!meta.length) return { read: false };
 
   const balances = await Promise.all(meta.map((a) =>
-    ethCall(chain, env, marketAddr, SEL_COMET_USER_COLLATERAL + abiPadAddr(wallet) + abiPadAddr(a.asset))
+    ethCall(chain, env, marketAddr, SEL_COMET_USER_COLLATERAL + abiPadAddr(wallet) + abiPadAddr(a.asset), ctx)
       .catch(() => null)));
 
   // userCollateral returns (uint128 balance, uint128 _reserved) — word 0.
@@ -227,7 +237,7 @@ async function getCompoundV3Collateral(chain, env, marketAddr, wallet, borrowUsd
   });
   // Price only what the wallet actually holds.
   const prices = await Promise.all(held.map((a) =>
-    ethCall(chain, env, marketAddr, abiEncodeSingleAddr(SEL_COMET_GET_PRICE, a.priceFeed))
+    ethCall(chain, env, marketAddr, abiEncodeSingleAddr(SEL_COMET_GET_PRICE, a.priceFeed), ctx)
       .catch(() => null)));
 
   // Collateral that could not be read or priced is missing from the sum, so the
@@ -250,7 +260,7 @@ async function getCompoundV3Collateral(chain, env, marketAddr, wallet, borrowUsd
   // protocol says the account is liquidatable, that is the truth regardless of
   // what our decode produced.
   const liqHex = await ethCall(chain, env, marketAddr,
-    abiEncodeSingleAddr(SEL_COMET_IS_LIQUIDATABLE, wallet)).catch(() => null);
+    abiEncodeSingleAddr(SEL_COMET_IS_LIQUIDATABLE, wallet), ctx).catch(() => null);
   const isLiquidatable = liqHex && liqHex !== '0x' ? abiHexWord(liqHex, 0) === 1n : null;
   // Only the protocol's own verdict can stand on an incomplete read.
   if (!complete) {
@@ -266,7 +276,7 @@ async function getCompoundV3Collateral(chain, env, marketAddr, wallet, borrowUsd
            healthFactor, isLiquidatable, assets };
 }
 
-export async function getCompoundV3Positions(chain, env, wallet) {
+export async function getCompoundV3Positions(chain, env, wallet, ctx = {}) {
   const markets = COMPOUND_V3_MARKETS[chain.id] || [];
   if (!markets.length) return [{ protocol: 'compound-v3', chain: chain.id, hasPosition: false, deployed: false }];
   const out = await Promise.all(markets.map(async (m) => {
@@ -278,12 +288,12 @@ export async function getCompoundV3Positions(chain, env, wallet) {
     // for the base-price reads below (#189). If userBasic cannot be read, both
     // balances are read as before.
     const basicHex = await ethCall(chain, env, m.address,
-      abiEncodeSingleAddr(SEL_COMET_USER_BASIC, wallet)).catch(() => null);
+      abiEncodeSingleAddr(SEL_COMET_USER_BASIC, wallet), ctx).catch(() => null);
     const basicOk = typeof basicHex === 'string' && basicHex.length >= 66;
     const principal = basicOk ? BigInt.asIntN(256, abiHexWord(basicHex, 0)) : null;
     const [supplyHex, borrowHex] = await Promise.all([
-      principal == null || principal > 0n ? ethCall(chain, env, m.address, supplyData) : '0x' + '0'.repeat(64),
-      principal == null || principal < 0n ? ethCall(chain, env, m.address, borrowData) : '0x' + '0'.repeat(64),
+      principal == null || principal > 0n ? ethCall(chain, env, m.address, supplyData, ctx) : '0x' + '0'.repeat(64),
+      principal == null || principal < 0n ? ethCall(chain, env, m.address, borrowData, ctx) : '0x' + '0'.repeat(64),
     ]);
     const supplyRaw = abiHexWord(supplyHex || '0x', 0);
     const borrowRaw = abiHexWord(borrowHex || '0x', 0);
@@ -293,7 +303,7 @@ export async function getCompoundV3Positions(chain, env, wallet) {
     const supply = Number(supplyRaw) / 10 ** decimals;
     const borrow = Number(borrowRaw) / 10 ** decimals;
     // Value the base token at its observed price (#189), never at par.
-    const base = supplyRaw > 0n || borrowRaw > 0n ? await cometBasePrice(chain, env, m.address) : null;
+    const base = supplyRaw > 0n || borrowRaw > 0n ? await cometBasePrice(chain, env, m.address, ctx) : null;
     const priced = !(supplyRaw > 0n || borrowRaw > 0n) || base != null;
     const supplyUsd = supplyRaw === 0n ? 0 : base ? supply * base.price : null;
     const borrowUsd = borrowRaw === 0n ? 0 : base ? borrow * base.price : null;
@@ -305,7 +315,7 @@ export async function getCompoundV3Positions(chain, env, wallet) {
     // the collateral side explicitly to say anything about risk.
     let collateral = null;
     if (borrowRaw > 0n) {
-      collateral = await getCompoundV3Collateral(chain, env, m.address, wallet, borrowUsd ?? 0)
+      collateral = await getCompoundV3Collateral(chain, env, m.address, wallet, borrowUsd ?? 0, ctx)
         .catch(() => ({ read: false }));
     }
 
@@ -369,7 +379,7 @@ export async function getCompoundV3Positions(chain, env, wallet) {
  * Returns null when the data can't be had, so callers can fall back to the
  * raw count instead of reporting a confident zero.
  */
-async function getUniV3ActivePositions(chain, env, wallet, nftCount) {
+async function getUniV3ActivePositions(chain, env, wallet, nftCount, ctx) {
   const want = Math.min(nftCount, UNI_V3_MAX_ENUMERATE);
   if (want <= 0) return null;
 
@@ -380,7 +390,7 @@ async function getUniV3ActivePositions(chain, env, wallet, nftCount) {
       data: SEL_TOKEN_OF_OWNER_BY_IDX + abiPadAddr(wallet) + i.toString(16).padStart(64, '0'),
     }, 'latest'],
   }));
-  const idResults = await alchemyRpcBatch(chain, env, idCalls);
+  const idResults = await alchemyRpcBatch(chain, env, idCalls, ctx);
 
   const tokenIds = [];
   for (const hex of idResults) {
@@ -398,7 +408,7 @@ async function getUniV3ActivePositions(chain, env, wallet, nftCount) {
       data: SEL_UNI_V3_POSITIONS + id.toString(16).padStart(64, '0'),
     }, 'latest'],
   }));
-  const posResults = await alchemyRpcBatch(chain, env, posCalls);
+  const posResults = await alchemyRpcBatch(chain, env, posCalls, ctx);
 
   // positions() returns 12 words:
   //   0 nonce, 1 operator, 2 token0, 3 token1, 4 fee,
@@ -450,7 +460,7 @@ async function getUniV3ActivePositions(chain, env, wallet, nftCount) {
  * Returns { valueUsd, valuedCount, unvaluedCount } or null if nothing could be
  * valued at all.
  */
-async function valueUniV3Positions(chain, env, positions, fiat = 'USD') {
+async function valueUniV3Positions(chain, env, positions, ctx, fiat = 'USD') {
   if (!positions?.length || !chain.alchemy || !env.ALCHEMY_KEY) return null;
 
   // 1 — resolve each position's pool.
@@ -462,7 +472,7 @@ async function valueUniV3Positions(chain, env, positions, fiat = 'USD') {
             p.fee.toString(16).padStart(64, '0'),
     }, 'latest'],
   }));
-  const poolResults = await alchemyRpcBatch(chain, env, poolCalls).catch(() => []);
+  const poolResults = await alchemyRpcBatch(chain, env, poolCalls, ctx).catch(() => []);
 
   const withPool = [];
   poolResults.forEach((hex, i) => {
@@ -479,7 +489,7 @@ async function valueUniV3Positions(chain, env, positions, fiat = 'USD') {
   const slotCalls = pools.map((pool) => ({
     method: 'eth_call', params: [{ to: pool, data: SEL_SLOT0 }, 'latest'],
   }));
-  const slotResults = await alchemyRpcBatch(chain, env, slotCalls).catch(() => []);
+  const slotResults = await alchemyRpcBatch(chain, env, slotCalls, ctx).catch(() => []);
   const sqrtByPool = {};
   slotResults.forEach((hex, i) => {
     if (typeof hex !== 'string' || hex === '0x') return;
@@ -492,7 +502,7 @@ async function valueUniV3Positions(chain, env, positions, fiat = 'USD') {
   const decCalls = tokens.map((t) => ({
     method: 'eth_call', params: [{ to: t, data: SEL_DECIMALS }, 'latest'],
   }));
-  const decResults = await alchemyRpcBatch(chain, env, decCalls).catch(() => []);
+  const decResults = await alchemyRpcBatch(chain, env, decCalls, ctx).catch(() => []);
   const decimalsByToken = {};
   decResults.forEach((hex, i) => {
     if (typeof hex !== 'string' || hex === '0x') return;
@@ -537,12 +547,12 @@ async function valueUniV3Positions(chain, env, positions, fiat = 'USD') {
   return { valueUsd, valuedCount: valued, unvaluedCount: unvalued + (positions.length - withPool.length) };
 }
 
-export async function getUniV3LpCount(chain, env, wallet) {
+export async function getUniV3LpCount(chain, env, wallet, ctx = {}) {
   if (!UNI_V3_NPM_CHAINS.includes(chain.id)) {
     return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: false };
   }
   const data = abiEncodeSingleAddr(SEL_BALANCE_OF, wallet);
-  const r = await ethCall(chain, env, UNI_V3_POSITION_MANAGER, data);
+  const r = await ethCall(chain, env, UNI_V3_POSITION_MANAGER, data, ctx);
   const canEnumerate = !!(chain.alchemy && env.ALCHEMY_KEY);
   if (!r || r === '0x') {
     // null: every provider failed, so the count is unread, not zero (#760).
@@ -559,9 +569,9 @@ export async function getUniV3LpCount(chain, env, wallet) {
   let live = null;
   let valued = null;
   if (count > 0 && canEnumerate) {
-    live = await getUniV3ActivePositions(chain, env, wallet, count).catch(() => null);
+    live = await getUniV3ActivePositions(chain, env, wallet, count, ctx).catch(() => null);
     if (live?.positions?.length) {
-      valued = await valueUniV3Positions(chain, env, live.positions).catch(() => null);
+      valued = await valueUniV3Positions(chain, env, live.positions, ctx).catch(() => null);
     }
   }
 
@@ -633,15 +643,17 @@ export function classifyYieldTokens(chainId, erc20Rows, fiatPriceMap) {
 // rest of the response.
 // =============================================================================
 
-export async function getAllDeFiPositions(env, wallet, chains) {
+// `ctx.reader` is the chain reader of the request (lib/chain/reader.js), handed
+// down to every contract read. Without it the reads are as they always were.
+export async function getAllDeFiPositions(env, wallet, chains, ctx = {}) {
   const perChain = await Promise.all(chains.map(async (chain) => {
     try {
       const [aave, spark, compoundList, morpho, uni] = await Promise.all([
-        getAaveV3Position(chain, env, wallet).catch((e) => ({ protocol: 'aave-v3', chain: chain.id, error: String(e.message || e) })),
-        getSparkPosition(chain, env, wallet).catch((e) => ({ protocol: 'spark', chain: chain.id, error: String(e.message || e) })),
-        getCompoundV3Positions(chain, env, wallet).catch((e) => [{ protocol: 'compound-v3', chain: chain.id, error: String(e.message || e) }]),
-        getMorphoPosition(chain, env, wallet).catch((e) => ({ protocol: 'morpho-blue', chain: chain.id, error: String(e.message || e) })),
-        getUniV3LpCount(chain, env, wallet).catch((e) => ({ protocol: 'uniswap-v3-lp', chain: chain.id, error: String(e.message || e) })),
+        getAaveV3Position(chain, env, wallet, ctx).catch((e) => ({ protocol: 'aave-v3', chain: chain.id, error: String(e.message || e) })),
+        getSparkPosition(chain, env, wallet, ctx).catch((e) => ({ protocol: 'spark', chain: chain.id, error: String(e.message || e) })),
+        getCompoundV3Positions(chain, env, wallet, ctx).catch((e) => [{ protocol: 'compound-v3', chain: chain.id, error: String(e.message || e) }]),
+        getMorphoPosition(chain, env, wallet, ctx).catch((e) => ({ protocol: 'morpho-blue', chain: chain.id, error: String(e.message || e) })),
+        getUniV3LpCount(chain, env, wallet, ctx).catch((e) => ({ protocol: 'uniswap-v3-lp', chain: chain.id, error: String(e.message || e) })),
       ]);
       const protocols = [aave, spark, ...compoundList, morpho, uni];
       const collateralUsd = protocols.reduce((s, p) => s + (p.collateralUsd || p.supplyUsd || 0), 0);

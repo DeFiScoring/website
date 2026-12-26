@@ -27,6 +27,7 @@ import { listTemplates, runScenario, SCENARIO_DISCLAIMER, TEMPLATES } from "../l
 import { listShockTemplates, runComposite, runShockScenario, SHOCK_TEMPLATES } from "../lib/scenario-shocks.js";
 import { REDEMPTION_RUN_TEMPLATE } from "../lib/reserve-ladder.js";
 import { envelope, parseAsOf, respond } from "../lib/read-envelope.js";
+import { runObservations } from "../lib/portfolio-view-run.js";
 
 export const PORTFOLIO_RISK_ROUTES = Object.freeze([
   { method: "GET", path: "/api/v1/portfolios/{id}/lookthrough", issue: 230 },
@@ -109,8 +110,10 @@ async function readRun(request, url, store, user, portfolio_id, kind, now) {
   }
 
   if (!found.run) {
-    // Nothing held is a known, empty answer. Holdings without a run are not.
-    const empty = !historical && !(await store.listPositions(user, portfolio_id))?.length;
+    // Nothing held is a known, empty answer. Holdings without a run are not,
+    // and neither is a wallet nobody has read yet.
+    const empty = !historical && !(await store.listPositions(user, portfolio_id))?.length
+      && !(await store.db.prepare("SELECT 1 AS x FROM portfolio_membership_events WHERE portfolio_id = ? LIMIT 1").bind(portfolio_id).first());
     return send(lookthroughEnvelope({ kind, result: empty ? lookThrough([], {}) : null, portfolio_id, query, now, self }));
   }
   const { run, graph, input_positions } = found;
@@ -118,8 +121,8 @@ async function readRun(request, url, store, user, portfolio_id, kind, now) {
   if (!url.searchParams.get("depth")) query.depth = run.max_depth;
   else if (query.depth !== run.max_depth) result = lookThrough(input_positions, graph, { maxDepth: query.depth, inputs: result.inputs });
   const body = lookthroughEnvelope({ kind, result, portfolio_id, graph, query, now, known_at: run.created_at, self });
-  const changed = historical ? null : await store.positionsChangedSince(user, portfolio_id, input_positions);
-  body.data.run = { run_id: run.run_id, as_of: run.as_of, currency: run.currency, positions_changed_since: changed };
+  const { snapshot, changed } = await basisOf(store, user, portfolio_id, found, historical);
+  body.data.run = { run_id: run.run_id, as_of: run.as_of, currency: run.currency, positions_changed_since: changed, snapshot };
   if (changed && body.status === "populated") body.status = "stale";
   return send(body);
 }
@@ -136,6 +139,13 @@ async function listRuns(url, store, user, portfolio_id, now) {
   const { runs, more } = found;
   const next = more ? `${url.pathname}?limit=${limit}&after=${runs.at(-1).run_id}` : null;
   return send(envelope({ data: { portfolio_id, runs }, status: runs.length || after !== null ? "populated" : "empty", asOf: now, knownAt: now, now, self, next }));
+}
+
+/** The sealed snapshot a run came from (null for a run made another way), and whether the portfolio has changed since. */
+async function basisOf(store, user, portfolio_id, { run, result, input_positions }, historical) {
+  const o = await runObservations(store.db, portfolio_id, { run, input_positions, price_snapshot_id: result.inputs.price_snapshot_id });
+  const changed = historical ? null : o ? o.changed : await store.positionsChangedSince(user, portfolio_id, input_positions);
+  return { snapshot: o?.snapshot ?? null, changed };
 }
 
 /* ---------- scenarios ---------- */
@@ -167,8 +177,8 @@ async function postScenario(request, env, store, user, now) {
   const out = computeScenario(b, found);
   if (!out.ok) { const { ok, http, error, ...detail } = out; return refuse(error, http, detail); }
   const run = out.run;
-  const input_run = { run_id: found.run.run_id, as_of: found.run.as_of,
-    positions_changed_since: asOf.explicit && !asOf.clamped ? null : await store.positionsChangedSince(user, b.subject.id, found.input_positions) };
+  const basis = await basisOf(store, user, b.subject.id, found, asOf.explicit && !asOf.clamped);
+  const input_run = { run_id: found.run.run_id, as_of: found.run.as_of, positions_changed_since: basis.changed, snapshot: basis.snapshot };
 
   // The same inputs give the same stored run; reading it again is not a new run.
   const stored = await store.loadScenarioRun(user, run.run_id);

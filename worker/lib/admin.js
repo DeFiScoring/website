@@ -46,17 +46,24 @@ export async function requireAdmin(request, env) {
  * The caller as a principal for authorize(): the session user, the legacy
  * flag, and (outside legacy mode) their live staff permission assignments (lib/roles.js). Expired
  * assignments met here are marked expired with an audit row.
+ * Staff permissions are used only from a session signed with the account's
+ * primary wallet, the wallet step-up asks for (#242). An email or Google
+ * session, or one from another linked wallet, holds none.
  * Returns { user, session, principal, mode } or a 401 Response.
  */
 export async function requirePrincipal(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
-  const mode = env.AUTHZ_MODE || "legacy";
+  // Only a missing or empty setting is "legacy". Anything else that is no mode is refused by authorize().
+  const mode = env.AUTHZ_MODE == null || env.AUTHZ_MODE === "" ? "legacy" : env.AUTHZ_MODE;
   const principal = { id: auth.user.id, is_admin: auth.user.is_admin, assignments: [] };
   if (mode !== "legacy") {
     const now = Date.now();
     await expireDue(env, auth.user.id, now).catch(() => {});
-    principal.assignments = await loadAssignments(env.HEALTH_DB, auth.user.id);
+    const held = await loadAssignments(env.HEALTH_DB, auth.user.id);
+    const primary = auth.user.primary_wallet, used = auth.session.wallet_address;
+    if (primary && used && primary.toLowerCase() === used.toLowerCase()) principal.assignments = held;
+    else if (held.length) principal.withheld = "primary_wallet_session_required";
   }
   return { ...withActorRole(auth, principal, mode), principal, mode };
 }
@@ -72,7 +79,7 @@ export function checkActions(auth, actions, resource = {}) {
     if (d.disagreement) {
       console.warn("[authz] dual-mode disagreement", JSON.stringify({ action, principal: auth.principal.id, reason: d.reason }));
     }
-    if (!d.allow) return forbidden(d.reason);
+    if (!d.allow) return forbidden(auth.principal.withheld || d.reason);
   }
   return null;
 }
