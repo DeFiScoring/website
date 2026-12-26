@@ -1,0 +1,75 @@
+/* DeFi Scoring – research-index.css: the asset index (/research/, #217). Loaded after
+ * research.css and apart from it, so that the other research pages do not carry
+ * these rules (their weight is budgeted, docs/validation/perf-budgets.md).
+ */
+.rs-head h1 { font-size: 28px; margin: 4px 0 8px; }
+#rs-banners { display: grid; gap: 8px; margin-bottom: 8px; }
+#rs-banners:empty { margin: 0; }
+.rs-snap { margin: 0 0 14px; border: 1px solid var(--ds-border); border-radius: 10px; background: var(--ds-surface); font-size: 13px; }
+.rs-count { margin: 0 0 8px; color: var(--ds-text-dim); font-size: 13px; }
+/* Search first, then the lists to filter by; count and Views above the table. */
+.rs-fold { display: none; }
+.rs-fold::after { content: " \25BE"; }
+.rs-fold[aria-expanded="true"]::after { content: " \25B4"; }
+.rs-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; margin-bottom: 8px; }
+.rs-bar .rs-count { flex: 1 1 200px; margin: 0; }
+.rs-bar .vw-slot { margin: 0; }
+.rs-legend { margin: 0 0 8px; font-size: 12px; color: var(--ds-text-dim); }
+#rs-export { margin: 14px 0; }
+@media (min-width: 1200px) { .rs-picks { flex-wrap: nowrap; } .rs-picks > * { flex: 1 1 auto; } }
+@media (max-width: 900px) {
+  .rs-legend { display: none; }
+  .rs-fold { display: inline-block; }
+  .rs-clear--idle, .rs-picks:not(.rs-picks--open) { display: none; }
+  .rs-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rs-picks > :nth-child(-n+2) { grid-column: 1 / -1; }
+  #rs-filters .rs-btn, #rs-filters input, #rs-filters select { min-height: 44px; }
+  #rs-filters .rs-field--grow { flex-basis: 150px; }
+  #rs-filters .rs-field--grow label { white-space: nowrap; }
+}
+
+.rs-dup { display: block; font-size: 11px; color: var(--ds-text-muted); }
+.rs-of { font-size: 11px; color: var(--ds-text-dim); }
+#rs-table thead th { white-space: normal; vertical-align: bottom; }
+@media (min-width: 901px) {
+  /* Notes in the number columns wrap, so that a name keeps its column. */
+  #rs-table tbody th { min-width: 190px; }
+  #rs-table td.num :is(.rs-reason, [data-indicative]) { white-space: normal; max-width: 165px; margin-left: auto; }
+}
+#rs-table .rs-sort { text-align: left; margin: -2px -4px; } /* the words line up with the plain headers */
+.rs-more summary { line-height: 24px; min-height: 24px; min-width: 24px; }
+.rs-pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+
+@media (max-width: 900px) {
+  .rs-table thead .rs-sort { min-height: 24px; border: 1px solid var(--ds-border); border-radius: 6px; padding: 2px 8px; }
+  .rs-table .rs-secondary { display: none; }
+  .rs-more { display: block; }
+  /* A ranking card: a line each for the name, its identifiers and controls, the
+     capitalization and the severity. No rank: its reason takes the whole width. */
+  #rs-table .rs-sort { margin: 0; }
+  #rs-table tbody tr { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
+  #rs-table tbody tr > * { grid-column: 1 / -1; padding: 2px 0; }
+  #rs-table [data-label]::before { display: inline; margin-right: 8px; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+  #rs-table td:first-child { grid-column: 1; min-width: 4em; line-height: 24px; }
+  #rs-table tbody th { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  #rs-table tbody th::before { content: none; }
+  #rs-table tbody th > * { order: 2; margin: 0; }
+  #rs-table tbody th > a { order: 0; flex: 1 1 calc(100% - 100px); } /* Compare goes beside it, nothing else */
+  #rs-table tbody th > .rs-pick { order: 1; }
+  #rs-table tbody th > :is(.rs-dup, details[open]) { flex-basis: 100%; }
+  #rs-table tr:has(td:first-child .defi-state-badge) > * { grid-column: 1 / -1; line-height: inherit; }
+  #rs-table td.num:not(.rs-secondary, :first-child) { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+  #rs-table td.num:not(:first-child)::before { margin-right: 0; }
+  #rs-table .rs-band { display: inline-block; margin-left: 8px; }
+  #rs-table .defi-cite { display: flex; }
+}
+
+/* Compare: the box in a row and the tray (#219). */
+.rs-pick { display: inline-flex; align-items: center; vertical-align: top; gap: 4px; margin: 4px 10px 0 0; font-size: 12px; font-weight: 500; color: var(--ds-text-dim); cursor: pointer; }
+.rs-pick input { width: 24px; height: 24px; margin: 0; }
+.rs-tray { position: sticky; bottom: 0; z-index: 3; margin-top: 12px; padding: 10px 12px; background: var(--ds-bg); border: 1px solid var(--ds-cyan); border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rs-tray-h { font-size: 14px; margin: 0; }
+.rs-tray ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.rs-tray li { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.rs-tray #rs-tray-note { margin: 0; flex-basis: 100%; }
+.ds-page .rs-tray a.rs-tray-go, .ds-page .rs-tray a.rs-tray-go:hover { color: var(--tok-bg); text-decoration: none; }

@@ -443,7 +443,7 @@
     go(q);
   });
   // A narrow screen keeps the search field and folds the rest away, so that the
-  // list starts on the first screen. On a wide one there is no fold (research.css).
+  // list starts on the first screen. On a wide one there is no fold (research-index.css).
   $("rs-fold").addEventListener("click", function () {
     this.setAttribute("aria-expanded", String($("rs-picks").classList.toggle("rs-picks--open")));
   });

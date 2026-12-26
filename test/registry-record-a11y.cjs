@@ -148,6 +148,28 @@ async function run(browser, base, vp) {
   await ctx.close();
 }
 
+// The page carries the registry's client only when there is a registry to read.
+async function clientFile(browser, base, vp) {
+  const visit = async (live, cut) => {
+    const st = stub(R.record_populated, R.cap_populated), { ctx, page } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: st.api });
+    if (live) await page.addInitScript(() => { window.DEFI_REGISTRY_LIVE = true; });
+    if (cut) await page.route("**/assets/js/api-client.js", (route) => route.abort());
+    let asked = 0;
+    page.on("request", (r) => { if (r.url().endsWith("/api-client.js")) asked++; });
+    await page.goto(`${base}/research/asset/?id=${AID}`);
+    await settled(page);
+    const seen = { asked, panel: await txt(page), rating: !!(await page.$("#ra-body .ra-cite")), calls: registryCalls(st).length };
+    await ctx.close();
+    return seen;
+  };
+  let v = await visit(false);
+  ok(`${vp.name} off by default: the registry's client is not fetched`, v.asked === 0 && v.rating, v);
+  v = await visit(true);
+  ok(`${vp.name} live: the registry's client is fetched once, then the record is read`, v.asked === 1 && v.calls === 2 && /XYZ/.test(v.panel), v);
+  v = await visit(true, true);
+  ok(`${vp.name} live, the client does not load: unavailable, not an empty record; rating unaffected`, v.calls === 0 && /did not answer.*This is not an empty record/.test(v.panel) && v.rating, v);
+}
+
 (async () => {
   ok("a research fixture asset id and a ticker with several matches were found", !!AID && !!SYM, [AID, SYM]);
   const server = await H.serve();
@@ -155,6 +177,7 @@ async function run(browser, base, vp) {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
     for (const vp of VIEWPORTS) await run(browser, base, vp);
+    for (const vp of VIEWPORTS) await clientFile(browser, base, vp);
   } finally {
     await browser.close();
     server.close();

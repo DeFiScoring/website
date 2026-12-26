@@ -418,7 +418,7 @@
     S.render(body, "loading", { title: "Asset", view: view });
     if (!id && sym) return symbolList(sym);
     var ans = await SRC.asset(id, asOf);
-    view.toggleAttribute("data-not-found", ans.reason === "not-found"); // nor a registry record under it (research.css)
+    view.toggleAttribute("data-not-found", ans.reason === "not-found"); // nor a registry record under it (research-asset.css)
     if (!ans.ok) {
       body.removeAttribute("aria-busy");
       setTitle(ans.reason === "not-found" ? "Asset not found" : "Asset unavailable");

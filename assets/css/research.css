@@ -9,21 +9,15 @@
  * wins over the display rules below. */
 .rs-page { min-height: 100vh; }
 .rs-page [hidden] { display: none; }
-/* So does the asset body while busy, for the registry record under it. */
-#ra-body[aria-busy="true"] { min-height: 100vh; }
 .rs-page a { color: var(--ds-cyan); }
 .rs-page :is(a, button, select, input, summary):focus-visible {
   outline: 2px solid var(--ds-cyan); outline-offset: 2px;
 }
-.rs-head h1 { font-size: 28px; margin: 4px 0 8px; }
 /* Focus starts on the heading for screen readers; it is not a control, so it gets no ring. */
 .rs-page h1[tabindex="-1"]:focus { outline: none; }
 .rs-crumbs { margin: 0; font-size: 12px; color: var(--ds-text-dim); }
 .rs-lede { margin: 0 0 16px; color: var(--ds-text-dim); max-width: 70ch; }
 .rs-lede strong { color: var(--ds-text); }
-#rs-banners, #ra-banners { display: grid; gap: 8px; margin-bottom: 8px; }
-#rs-banners:empty, #ra-banners:empty { margin: 0; }
-.rs-snap { margin: 0 0 14px; border: 1px solid var(--ds-border); border-radius: 10px; background: var(--ds-surface); font-size: 13px; }
 
 .rs-strip {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
@@ -32,8 +26,8 @@
   background: var(--ds-surface);
 }
 .rs-strip div { min-width: 0; }
-.rs-strip dt, .ra-rating__meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--ds-text-dim); }
-.rs-strip dd, .ra-rating__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.rs-strip dt { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--ds-text-dim); }
+.rs-strip dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 
 .rs-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin-bottom: 12px; }
 .rs-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -50,27 +44,6 @@
 }
 a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-decoration: none; }
 .rs-btn--ghost { background: none; color: var(--ds-text); border-color: var(--ds-border-hi); font-weight: 500; }
-.rs-count { margin: 0 0 8px; color: var(--ds-text-dim); font-size: 13px; }
-/* Index: search first, then the lists to filter by; count and Views above the table. */
-.rs-fold { display: none; }
-.rs-fold::after, .ra-about > summary::after { content: " \25BE"; }
-.rs-fold[aria-expanded="true"]::after, .ra-about[open] > summary::after { content: " \25B4"; }
-.rs-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; margin-bottom: 8px; }
-.rs-bar .rs-count { flex: 1 1 200px; margin: 0; }
-.rs-bar .vw-slot { margin: 0; }
-.rs-legend { margin: 0 0 8px; font-size: 12px; color: var(--ds-text-dim); }
-#rs-export { margin: 14px 0; }
-@media (min-width: 1200px) { .rs-picks { flex-wrap: nowrap; } .rs-picks > * { flex: 1 1 auto; } }
-@media (max-width: 900px) {
-  .rs-legend { display: none; }
-  .rs-fold { display: inline-block; }
-  .rs-clear--idle, .rs-picks:not(.rs-picks--open) { display: none; }
-  .rs-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rs-picks > :nth-child(-n+2) { grid-column: 1 / -1; }
-  #rs-filters .rs-btn, #rs-filters input, #rs-filters select { min-height: 44px; }
-  #rs-filters .rs-field--grow { flex-basis: 150px; }
-  #rs-filters .rs-field--grow label { white-space: nowrap; }
-}
 
 .rs-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rs-table caption { caption-side: top; text-align: left; padding: 0 0 8px; color: var(--ds-text-dim); font-size: 12px; }
@@ -80,16 +53,7 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
 .rs-table tbody th { font-weight: 600; }
 .rs-sub { display: block; font-size: 11px; color: var(--ds-text-dim); font-weight: 400; overflow-wrap: anywhere; }
 .rs-id { font-family: "JetBrains Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
-.rs-dup { display: block; font-size: 11px; color: var(--ds-text-muted); }
 .rs-sev { font-variant-numeric: tabular-nums; font-weight: 700; }
-.rs-of { font-size: 11px; color: var(--ds-text-dim); }
-#rs-table thead th { white-space: normal; vertical-align: bottom; }
-@media (min-width: 901px) {
-  /* Notes in the number columns wrap, so that a name keeps its column. */
-  #rs-table tbody th { min-width: 190px; }
-  #rs-table td.num :is(.rs-reason, [data-indicative]) { white-space: normal; max-width: 165px; margin-left: auto; }
-}
-#rs-table .rs-sort { text-align: left; margin: -2px -4px; } /* the words line up with the plain headers */
 .rs-band { display: block; font-size: 11px; }
 .rs-band::before { content: attr(data-mark) " "; }
 .rs-band--low { color: var(--tok-severity-low); } .rs-band--moderate { color: var(--tok-severity-moderate); } .rs-band--elevated { color: var(--tok-severity-elevated); }
@@ -109,7 +73,6 @@ html { scroll-padding-top: 88px; }
 }
 .rs-table th[aria-sort="ascending"] .rs-sort::after { content: "\25B2"; font-size: 9px; }
 .rs-table th[aria-sort="descending"] .rs-sort::after { content: "\25BC"; font-size: 9px; }
-.rs-pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 
 @media (max-width: 900px) {
   /* Stacked rows: the header stays visible as a "Sort by" bar, so the sort
@@ -122,85 +85,13 @@ html { scroll-padding-top: 88px; }
   .rs-table thead th:not([data-sort]) { display: none; }
   /* Nothing to sort: no empty "Sort by" bar. */
   .rs-table:not(:has(thead [data-sort])) thead { display: none; }
-  .rs-table thead .rs-sort, .ra-table thead .dt-sort { min-height: 24px; border: 1px solid var(--ds-border); border-radius: 6px; padding: 2px 8px; }
   .rs-table, .rs-table tbody, .rs-table tr, .rs-table caption { display: block; width: 100%; }
   .rs-table tr { border: 1px solid var(--ds-border); border-radius: 10px; margin-bottom: 10px; padding: 8px 10px; box-sizing: border-box; }
   .rs-table th, .rs-table td { display: block; border: 0; padding: 4px 0; text-align: left; white-space: normal; }
   .rs-table td.num { text-align: left; }
   .rs-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .3px; font-weight: 600; }
-  .rs-table .rs-secondary { display: none; }
-  .rs-more { display: block; }
-  /* A ranking card: a line each for the name, its identifiers and controls, the
-     capitalization and the severity. No rank: its reason takes the whole width. */
-  #rs-table .rs-sort { margin: 0; }
-  #rs-table tbody tr { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
-  #rs-table tbody tr > * { grid-column: 1 / -1; padding: 2px 0; }
-  #rs-table [data-label]::before { display: inline; margin-right: 8px; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
-  #rs-table td:first-child { grid-column: 1; min-width: 4em; line-height: 24px; }
-  #rs-table tbody th { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-  #rs-table tbody th::before { content: none; }
-  #rs-table tbody th > * { order: 2; margin: 0; }
-  #rs-table tbody th > a { order: 0; flex: 1 1 calc(100% - 100px); } /* Compare goes beside it, nothing else */
-  #rs-table tbody th > .rs-pick { order: 1; }
-  #rs-table tbody th > :is(.rs-dup, details[open]) { flex-basis: 100%; }
-  #rs-table tr:has(td:first-child .defi-state-badge) > * { grid-column: 1 / -1; line-height: inherit; }
-  #rs-table td.num:not(.rs-secondary, :first-child) { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
-  #rs-table td.num:not(:first-child)::before { margin-right: 0; }
-  #rs-table .rs-band { display: inline-block; margin-left: 8px; }
-  #rs-table .defi-cite { display: flex; }
 }
 .rs-historical { overflow-wrap: anywhere; padding: 10px 14px; border: 1px solid var(--ds-border-hi); border-left: 4px solid var(--ds-purple); border-radius: 10px; }
-
-/* ---- Asset detail (#218) ---- */
-#ra-body > section { margin-top: 22px; }
-#ra-body h2 { font-size: 18px; margin: 0 0 8px; }
-.ra-facts { margin-top: 10px; }
-.ra-rating { padding: 14px; border: 1px solid var(--ds-border-hi); border-radius: 10px; }
-.ra-rating__value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; }
-.ra-rating__value .rs-sub { margin-right: 6px; font-size: 14px; }
-.ra-rating__value .rs-band { font-size: 16px; }
-.ra-rating__line { margin: 6px 0 12px; color: var(--ds-text-dim); font-size: 13px; }
-.ra-rating__value + .ra-rating__line { margin: 0 0 10px; }
-.ra-rating__line .rs-id { display: inline-block; max-width: 100%; }
-.ra-about { margin-top: 12px; font-size: 13px; }
-.ra-about > summary { display: inline-block; padding: 4px 0; color: var(--ds-cyan); cursor: pointer; }
-.ra-actions { margin-top: 12px; }
-.ra-actions .defi-watch { margin: 0; font-size: 14px; }
-.ra-actions .defi-watch > summary { padding: 11px 18px; border-color: var(--ds-border-hi); border-radius: 8px; }
-.ra-big { font-size: 32px; }
-.ra-rating__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px 16px; margin: 0; }
-.ra-rating__sure { grid-template-columns: repeat(2, minmax(0, 270px)); }
-.ra-about dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
-.ra-lead { max-width: 75ch; }
-.ra-table td, .ra-table th { overflow-wrap: anywhere; min-width: 88px; }
-.ra-table thead th { vertical-align: baseline; }
-#ra-dims-table td:last-child { min-width: 136px; } /* one evidence identifier per line */
-.ra-filter { border: 1px solid var(--ds-border); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
-.ra-filter legend { font-size: 12px; color: var(--ds-text-dim); padding: 0 4px; }
-.ra-tl { list-style: none; padding: 0 0 0 16px; margin: 0; border-left: 2px solid var(--ds-border-hi); }
-.ra-tl li { margin: 0 0 12px; position: relative; overflow-wrap: anywhere; }
-.ra-tl li::before { content: ""; position: absolute; left: -22px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--ds-cyan); }
-.ra-tl__gap { padding: 8px 10px; border: 1px dashed var(--ds-border-hi); border-radius: 8px; }
-.ra-tl li.ra-tl__gap::before { background: transparent; border: 2px dashed var(--tok-status-bad); }
-.ra-tl__sum { display: block; }
-.ra-attr { white-space: nowrap; font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple); }
-.ra-disambig li { margin-bottom: 6px; }
-[data-not-found] #rg-panel { display: none; }
-.ra-asof { max-width: 260px; }
-@media (max-width: 900px) {
-  /* Stacked cards, like the index. Two classes, to win over the later .dt rules. */
-  .rs-table.ra-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
-  .rs-table.ra-table th, .rs-table.ra-table td { min-width: 0; padding: 0; border: 0; text-align: left; }
-  .rs-table.ra-table tbody th { grid-column: 1 / -1; }
-  .rs-table.ra-table tbody th::before { content: none; }
-  .ra-table td::before { white-space: normal; }
-  .ra-table .defi-state-badge { white-space: normal; }
-  /* The three figures of a dimension share one line. */
-  .rs-table#ra-dims-table tbody tr { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) minmax(0, 8fr); }
-  .rs-table#ra-dims-table tbody th { grid-column: 1 / 3; }
-  #ra-dims-table td.num { align-self: end; }
-  #ra-dims-table [data-label="Input"], #ra-dims-table [data-label="Evidence"] { grid-column: 1 / -1; }
-}
 
 /* ---- Compare (#219) ---- */
 .rc-checks { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
@@ -220,21 +111,7 @@ html { scroll-padding-top: 88px; }
 .rc-differs { display: block; font-size: 11px; font-weight: 400; color: var(--tok-status-warn); }
 .rc-remove { font: inherit; font-size: 12px; background: none; color: var(--ds-text-dim); border: 1px solid var(--ds-border-hi); border-radius: 6px; padding: 2px 8px; cursor: pointer; margin-top: 4px; }
 
-/* ---- Peers on asset detail (#219) ---- */
 .rs-btn--small { padding: 3px 10px; font-size: 12px; min-height: 24px; text-decoration: none; display: inline-flex; align-items: center; }
-.ra-peers { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
-.ra-peers li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid var(--ds-border); border-radius: 8px; }
-.ra-peers li > .rs-btn { margin-left: auto; background: none; border-color: var(--ds-cyan); font-weight: 500; }
-
-/* ---- Compare tray on the index (#219) ---- */
-.rs-pick { display: inline-flex; align-items: center; vertical-align: top; gap: 4px; margin: 4px 10px 0 0; font-size: 12px; font-weight: 500; color: var(--ds-text-dim); cursor: pointer; }
-.rs-pick input { width: 24px; height: 24px; margin: 0; }
-.rs-tray { position: sticky; bottom: 0; z-index: 3; margin-top: 12px; padding: 10px 12px; background: var(--ds-bg); border: 1px solid var(--ds-cyan); border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.rs-tray-h { font-size: 14px; margin: 0; }
-.rs-tray ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.rs-tray li { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
-.rs-tray #rs-tray-note { margin: 0; flex-basis: 100%; }
-.ds-page .rs-tray a.rs-tray-go, .ds-page .rs-tray a.rs-tray-go:hover { color: var(--tok-bg); text-decoration: none; }
 
 /* Rating citation (#220): compact summary, full text one activation away. */
 .defi-cite { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 12px; }
@@ -248,12 +125,10 @@ html { scroll-padding-top: 88px; }
 .defi-cite__link, .defi-cite__tail { white-space: nowrap; }
 /* Touch targets of at least 24 by 24 CSS px (WCAG 2.5.8): inline text links in
    a table cell are otherwise 13 to 16 px high. */
-.defi-cite__link, .defi-cite__method, .defi-cite__d > summary, a.rs-sub, .rs-more summary, .ra-table a { min-height: 24px; min-width: 24px; }
-.defi-cite__link, .defi-cite__method, .defi-cite__d > summary, .ra-table a.rs-id { display: inline-flex; align-items: center; }
+.defi-cite__link, .defi-cite__method, .defi-cite__d > summary, a.rs-sub { min-height: 24px; min-width: 24px; }
+.defi-cite__link, .defi-cite__method, .defi-cite__d > summary { display: inline-flex; align-items: center; }
 .defi-cite__d > summary { flex-wrap: wrap; column-gap: .3em; }
 a.rs-sub { display: flex; align-items: center; width: fit-content; }
-.rs-more summary { line-height: 24px; }
-.ra-cite { margin-top: 8px; }
 .rr-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; }
 .rr-meta dt { color: var(--ds-text-dim); }
 .rr-meta dd { margin: 0; overflow-wrap: anywhere; }
@@ -441,5 +316,3 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 
 /* An unnamed asset is titled by its identifier, which has no break points. */
 .rs-page h1 { overflow-wrap: anywhere; }
-.ra-inputs { margin: 0; padding: 0; list-style: none; }
-.ra-inputs li + li { margin-top: 8px; }

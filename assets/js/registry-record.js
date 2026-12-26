@@ -167,8 +167,16 @@
   // Reads go through the shared client (#538, assets/js/api-client.js): one
   // timeout, one envelope check, one error vocabulary. Its answer is mapped
   // back to { status, body } so the panel's own rules stay as they were: only
-  // the v1 not_found envelope means "not in the registry".
-  var api = root.DefiApi && root.DefiApi.create({ mode: "live", base: root.DEFI_API_BASE || "" });
+  // the v1 not_found envelope means "not in the registry". The client is fetched
+  // here, so that the page does not carry it while the registry is off. If it
+  // does not load, the registry did not answer.
+  var api = null;
+  async function client() {
+    try {
+      if (!root.DefiApi) await root.DefiResearchSource.script("/assets/js/api-client.js");
+      api = root.DefiApi.create({ mode: "live", base: root.DEFI_API_BASE || "" });
+    } catch (e) { console.warn("[registry]", e.message); }
+  }
   function asEnvelope(r) {
     if (r.ok) return { status: r.httpStatus, body: { status: r.status, data: r.data, meta: r.meta, links: r.links } };
     var e = r.error || {};
@@ -181,6 +189,7 @@
   }
   (async function () {
     body.setAttribute("aria-busy", "true");
+    await client();
     var q2 = asOf ? { as_of: asOf } : {};
     var parts = await Promise.all([get(function () { return api.asset(id, q2); }), get(function () { return api.capitalization(id, q2); })]);
     var rec = parts[0], cap = parts[1];

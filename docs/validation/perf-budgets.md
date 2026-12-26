@@ -48,7 +48,7 @@ The changes are:
 - `.rs-page` reserves one screen.
 - `[hidden]` wins inside `.rs-page`.
 - The asset body reserves one screen while busy, and stays busy until its content is written.
-- The index filter form appears with the first answer. Its Cohort and Snapshot options come from that answer, and it appears for an outage too.
+- The index filter form appears with the first answer. Its Cohort and Snapshot options come from that answer, and it appears for an outage too. (Since 26 December it stays hidden when the list of cohorts itself could not be read: there is nothing to choose from.)
 
 Median CLS over five runs, with the range in brackets; LCP and ready in ms:
 
@@ -111,7 +111,7 @@ Each cell shows the measured max, then the budget. Bytes are in KiB.
 
 1. **Dashboard home at 390px: 0.145** (complete and unavailable), unchanged from the 15 December baseline. Its budget is 0.18. The dashboard is outside the research pages this change touches; the source probe is the next step.
 2. **Asset detail, unavailable, at 390px: 0.111**, down from 0.200 and with a budget of 0.14. The remaining shift is the unavailable block replacing the loading block above the registry record panel.
-3. The residual 0.04–0.09 on the research pages with complete data is the demo and coverage banners inserted above the results. That content depends on the data, so it cannot be reserved before the answer.
+3. The residual 0.04–0.09 on the research pages with complete data is the demo and coverage banners inserted above the results. That content depends on the data, so it cannot be reserved before the answer. (Since 26 December the index is at 0.000 in both profiles: its notices are one line each, and the loading block stands where the first of them will be.)
 
 ## Throttled mobile profile (390px-slow4g-cpu4x)
 
