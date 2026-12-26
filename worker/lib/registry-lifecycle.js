@@ -139,7 +139,8 @@ function insertDeployment(db, d, assetId, validFrom, prov) {
 const sameAsset = (still, row) => still('EXISTS (SELECT 1 FROM registry_assets WHERE id = ? AND status = ? AND valid_to IS NULL)', row.id, row.status);
 const sameDeployment = (still, row) => still('EXISTS (SELECT 1 FROM registry_deployments WHERE id = ? AND status = ? AND valid_to IS ?)', row.id, row.status, row.valid_to);
 const sameOpenName = (still, subjectId, nameKind, row) => still(
-  '(SELECT MAX(id) FROM registry_names WHERE subject_id = ? AND name_kind = ? AND valid_to IS NULL) IS ?', subjectId, nameKind, row?.id ?? null);
+  // The same choice of row as the reads below: an older name recorded later has the higher id.
+  '(SELECT id FROM registry_names WHERE subject_id = ? AND name_kind = ? AND valid_to IS NULL ORDER BY valid_from DESC, id DESC LIMIT 1) IS ?', subjectId, nameKind, row?.id ?? null);
 
 async function openAsset(db, id, still) {
   const row = await one(db, 'SELECT * FROM registry_assets WHERE id = ?', R.requireId(id, 'asset', 'collection'));

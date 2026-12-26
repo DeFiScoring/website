@@ -6,8 +6,15 @@
 //   GET /api/v1/rankings/{cohort}/snapshots          published snapshots, newest first
 //   GET /api/v1/assets/{id}/capitalization           latest published cap with inputs
 //   GET /api/v1/assets/{id}/capitalization/history   one point per published snapshot
-// Returns null for any other path. opts: { now, withheldFields, staleAfterSeconds,
+// Returns null for any other path. opts: { now, withheldFields, register, licenceRegister, staleAfterSeconds,
 //   currentSnapshotId: { [cohort]: snapshot_id } (rollback alias, #170) }
+//
+// Source licences (#114, #195; owner decision 2026-12-15: live caps stay
+// withheld with reason licence). Every figure is checked, at the time of the
+// request, against the register the evidence read uses. A figure is served
+// only while every source it was made from may be published on the `api`
+// channel; one whose source is not on record is not. So a licence that ends
+// after a snapshot was published hides its values here, on every route.
 //
 // Everything is read from frozen rank snapshots (#165) and the observation
 // rows they reference (#160). Nothing here computes a capitalization: a
@@ -22,11 +29,13 @@
 // ----------------------------------------------------------------------------
 
 import { parseId, PARSE_STATUS, canonicalPath } from '../../lib/ids.js';
+import { POLICY_URL as INCLUSION_POLICY_URL } from '../../lib/inclusion.js';
 import { parseDecimal } from '../../lib/cap-math.js';
 import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES } from '../../lib/read-envelope.js';
 import { classify, CLASSES } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
+import { resolveRegister } from './evidence.js';
 
 // #164: how wrapped, bridged and receipt tokens are kept from counting twice.
 const COUNTING_RULES_URL = '/methodology/#counting-once';
@@ -75,7 +84,7 @@ export async function handleV1Rankings(request, env, opts = {}) {
   // An operator set a rollback this Worker cannot read. Serving the newest
   // snapshot would undo that rollback in silence.
   if (!pins.ok) return fail('registry_unavailable', 'the current snapshot is not selected; this is not an empty ranking');
-  const ctx = { db, url, now, self, request, fail, opts, pins: pins.map, withheld: new Set(opts.withheldFields || []) };
+  const ctx = { db, url, now, self, request, fail, opts, pins: pins.map, withheld: new Set(opts.withheldFields || []), permitted: permission(opts, now) };
   try {
     if (!db) throw new Error('no database binding');
     await db.prepare('SELECT 1 FROM rank_snapshots LIMIT 1').first();
@@ -173,7 +182,7 @@ function snapshotMeta(h, prev) {
     coverage: h.coverage == null ? null : JSON.parse(h.coverage),
     supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
     previous_snapshot_id: prev?.snapshot_id ?? null,
-    corrections_policy_url: CORRECTIONS_POLICY_URL,
+    corrections_policy_url: CORRECTIONS_POLICY_URL, inclusion_policy_url: INCLUSION_POLICY_URL,
     counting_rules_url: COUNTING_RULES_URL,
   };
 }
@@ -198,12 +207,76 @@ function capFields(r, cohort) {
   };
 }
 
-// The cohort's value under a source licence (#114, #195): null, reason
-// licence, on every route that serves it. The rank and row stay.
-function licensed(ctx, cohort, out) {
-  const key = measureKeyFor(cohort);
-  return ctx.withheld.has(key) ? { ...out, [key]: { ...out[key], value: null, reason: 'licence' } } : out;
+/** Whether a source's data may be published on the api channel now. */
+export function permission(opts, now) {
+  const sources = resolveRegister(opts, now)?.sources || {};
+  return (id) => typeof id === 'string' && Object.hasOwn(sources, id) && sources[id].redistribution === 'allowed';
 }
+
+// The sources a stored value was made from: the observations its row cites, or
+// for NFT and RWA rows the ones its evidence names. null: not on record.
+function sourcesOf(inputs, cited) {
+  const by = (kind, id) => cited[kind].get(id)?.source_id ?? null;
+  const out = Object.keys(OBS_TABLES).filter((k) => inputs[`${k}_obs_id`]).map((k) => by(k, inputs[`${k}_obs_id`]));
+  for (const e of Array.isArray(inputs.netted) ? inputs.netted : []) if (e?.supply_obs_id) out.push(by('supply', e.supply_obs_id));
+  if (inputs.nft) out.push(inputs.nft.floor_source_id ?? null, inputs.nft.eligible_supply_source_id ?? null);
+  if (inputs.rwa) out.push(inputs.rwa.nav_source_id ?? null, inputs.rwa.supply_source_id ?? null);
+  return out.length ? out : [null];
+}
+
+/** Is the value of this row withheld? A row that has none is not: it keeps its own reason. */
+function valueHeld(ctx, cohort, r, cited) {
+  if (r.cap_value == null) return false;
+  return ctx.withheld.has(measureKeyFor(cohort)) || !sourcesOf(JSON.parse(r.inputs || 'null') || {}, cited).every(ctx.permitted);
+}
+
+// The cohort's value under a source licence: null, reason licence, on every
+// route that serves it, without the status that would give a zero away. The
+// rank and row stay.
+function licensed(cohort, out, held) {
+  const key = measureKeyFor(cohort);
+  if (!held) return out;
+  return { ...out, ...(out.reason === 'observed-zero' ? { reason: 'licence' } : {}),
+    [key]: { ...out[key], value: null, reason: 'licence', ...('cap_status' in out[key] ? { cap_status: null } : {}) } };
+}
+
+// Every source a snapshot's ranked values were made from: sourcesOf() for all
+// its rows, in one statement. null stands for a source that is not on record.
+const SOURCES_SQL = (n) => `WITH r AS (SELECT snapshot_id, inputs FROM rank_snapshot_rows WHERE snapshot_id IN (${Array(n).fill('?').join(', ')}) AND row_status = 'ranked'),
+  c AS (SELECT r.snapshot_id, 'price' AS kind, json_extract(r.inputs, '$.price_obs_id') AS id FROM r
+    UNION ALL SELECT r.snapshot_id, 'fx', json_extract(r.inputs, '$.fx_obs_id') FROM r
+    UNION ALL SELECT r.snapshot_id, 'supply', json_extract(r.inputs, '$.supply_obs_id') FROM r
+    UNION ALL SELECT r.snapshot_id, 'supply', json_extract(e.value, '$.supply_obs_id') FROM r, json_each(r.inputs, '$.netted') e WHERE e.type = 'object')
+  SELECT c.snapshot_id, CASE c.kind WHEN 'price' THEN (SELECT source_id FROM price_observations WHERE obs_id = c.id)
+      WHEN 'fx' THEN (SELECT source_id FROM fx_observations WHERE obs_id = c.id)
+      ELSE (SELECT source_id FROM supply_observations WHERE obs_id = c.id) END AS source_id FROM c WHERE c.id IS NOT NULL
+  UNION SELECT snapshot_id, json_extract(inputs, '$.nft.floor_source_id') FROM r WHERE json_type(inputs, '$.nft') = 'object'
+  UNION SELECT snapshot_id, json_extract(inputs, '$.nft.eligible_supply_source_id') FROM r WHERE json_type(inputs, '$.nft') = 'object'
+  UNION SELECT snapshot_id, json_extract(inputs, '$.rwa.nav_source_id') FROM r WHERE json_type(inputs, '$.rwa') = 'object'
+  UNION SELECT snapshot_id, json_extract(inputs, '$.rwa.supply_source_id') FROM r WHERE json_type(inputs, '$.rwa') = 'object'
+  UNION SELECT snapshot_id, NULL FROM r WHERE COALESCE(json_extract(inputs, '$.price_obs_id'), json_extract(inputs, '$.fx_obs_id'), json_extract(inputs, '$.supply_obs_id'), json_extract(inputs, '$.nft'), json_extract(inputs, '$.rwa')) IS NULL`;
+
+/**
+ * The snapshots whose cap_weighted coverage may be served: a sum of the ranked
+ * values, so only when every one of them may. A failed read clears nothing.
+ */
+export async function clearedSums(db, ids, permitted) {
+  const held = new Set(), out = new Set();
+  try {
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const part = ids.slice(i, i + IN_CHUNK);
+      const { results } = await db.prepare(SOURCES_SQL(part.length)).bind(...part).all();
+      for (const x of results) if (!permitted(x.source_id)) held.add(x.snapshot_id);
+      for (const id of part) if (!held.has(id)) out.add(id);
+    }
+  } catch (e) {
+    console.error('[v1 rankings] sources of a coverage sum not readable:', e?.message || e);
+  }
+  return out;
+}
+
+/** A cap_weighted coverage row whose sum is withheld. */
+export const sumWithheld = (c, reason = 'licence') => ({ ...c, status: 'not-available', numerator: null, ratio: null, reason });
 
 // #166: each row names the source and observation time of every input it
 // cites, read from the immutable observation rows (bounded IN queries per
@@ -214,7 +287,10 @@ const IN_CHUNK = 90; // D1 binds at most 100 parameters per statement.
 async function citedObservations(db, rows) {
   const out = { price: new Map(), supply: new Map(), fx: new Map() };
   for (const [kind, table] of Object.entries(OBS_TABLES)) {
-    const ids = [...new Set(rows.map((r) => (JSON.parse(r.inputs || 'null') || {})[`${kind}_obs_id`]).filter(Boolean))];
+    const ids = [...new Set(rows.flatMap((r) => {
+      const i = JSON.parse(r.inputs || 'null') || {};
+      return [i[`${kind}_obs_id`], ...(kind === 'supply' && Array.isArray(i.netted) ? i.netted.map((e) => e?.supply_obs_id) : [])];
+    }).filter(Boolean))];
     if (!ids.length || !(await tableExists(db, table))) continue;
     for (let i = 0; i < ids.length; i += IN_CHUNK) {
       const part = ids.slice(i, i + IN_CHUNK);
@@ -295,7 +371,7 @@ function ownParts(ctx, inputs, cohort) {
   for (const [field, kind] of Object.entries(NFT_PARTS)) {
     const v = inputs.nft?.[field];
     if (!v) out[field] = { status: 'unavailable', reason: 'not-recorded', observed_at: null, source_id: null };
-    else if (ctx.withheld.has(field) || inputs.licence?.[kind] === 'restricted') out[field] = { status: 'withheld', reason: 'licence', observed_at: v.observed_at ?? null, source_id: v.source_id ?? null };
+    else if (ctx.withheld.has(field) || inputs.licence?.[kind] === 'restricted' || (v.source_id != null && !ctx.permitted(v.source_id))) out[field] = { status: 'withheld', reason: 'licence', observed_at: v.observed_at ?? null, source_id: v.source_id ?? null };
     else out[field] = v;
   }
   return out;
@@ -430,8 +506,13 @@ async function rankings(ctx, cohort) {
   meta.current_alias = sel.pinned ? 'pinned' : sel.addressed ? null : 'latest';
   if (flt.f) meta.filter = { ...flt.f, matched: rows.length, note: 'ranks and counts are of the whole cohort' };
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
+  // The sum of the ranked values, and its share of a total, would give a withheld one away.
+  if (meta.coverage_metrics?.some((c) => c.metric === 'cap_weighted' && c.numerator != null)
+    && (ctx.withheld.has(measureKeyFor(cohort)) || !(await clearedSums(ctx.db, [h.snapshot_id], ctx.permitted)).has(h.snapshot_id))) {
+    meta.coverage_metrics = meta.coverage_metrics.map((c) => (c.metric === 'cap_weighted' ? sumWithheld(c) : c));
+  }
   const body = envelope({
-    data: page.map((x) => licensed(ctx, cohort, rowOut(x.r, { ctx, tieValues, prevRanks, cohort, cited, display }))), status,
+    data: page.map((x) => licensed(cohort, rowOut(x.r, { ctx, tieValues, prevRanks, cohort, cited, display }), valueHeld(ctx, cohort, x.r, cited))), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
     policyVersion: h.inclusion_policy_version,
     coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },
@@ -489,7 +570,7 @@ async function obsRow(db, table, id) {
 
 function summary(ctx, kind, o, licence) {
   if (!o) return null;
-  const restricted = licence === 'restricted' || ctx.withheld.has(kind);
+  const restricted = licence === 'restricted' || ctx.withheld.has(kind) || !ctx.permitted(o.source_id);
   const base = {
     obs_id: o.obs_id, source_id: o.source_id, observed_at: iso(o.observed_at), ingested_at: iso(o.ingested_at),
     status: o.status, evidence_locator: o.evidence_locator,
@@ -541,6 +622,15 @@ async function divergence(db, subjectId, atMs, knownMs) {
     return { definition: r.definition, source_id: r.source_id, amount_base: r.amount_base, decimals: r.decimals,
       attribution: r.attribution, observed_at: iso(r.observed_at), obs_id: r.obs_id };
   }
+}
+
+// The alternatives under a source licence: which definitions exist stays, the
+// amounts and the spread computed from them do not.
+function licensedDivergence(ctx, div, licence) {
+  if (!div) return div;
+  const held = (e) => licence === 'restricted' || ctx.withheld.has('supply') || !ctx.permitted(e.source_id);
+  if (!div.entries.some(held)) return div;
+  return { ...div, spread_bps: null, entries: div.entries.map((e) => (held(e) ? { ...e, amount_base: null, null_reasons: { amount_base: 'licence' } } : e)) };
 }
 
 const ROW_SQL = `SELECT r.*, h.snapshot_at, h.published_at, h.snapshot_id AS sid, h.max_observation_age_s, h.source_policy_version, h.netting_policy_version
@@ -607,9 +697,10 @@ async function capitalization(ctx, raw) {
     obsRow(ctx.db, 'fx_observations', inputs.fx_obs_id),
   ]);
   const atMs = ms(r.snapshot_at);
-  const div = await divergence(ctx.db, p.id, atMs, ms(r.published_at));
-  const { [measureKeyFor(cohort)]: cap } = licensed(ctx, cohort, { [measureKeyFor(cohort)]: capFields(r, cohort) });
-  const detailStatus = r.row_status !== 'ranked' ? 'withheld'
+  const div = licensedDivergence(ctx, await divergence(ctx.db, p.id, atMs, ms(r.published_at)), lic.supply);
+  const held = valueHeld(ctx, cohort, r, await citedObservations(ctx.db, [r]));
+  const { [measureKeyFor(cohort)]: cap } = licensed(cohort, { [measureKeyFor(cohort)]: capFields(r, cohort) }, held);
+  const detailStatus = r.row_status !== 'ranked' || held ? 'withheld'
     : r.cap_status === 'observed-zero' ? 'observed-zero'
       : div && div.alternatives > 1 && div.entries.some((e) => e.definition !== supply?.definition) ? 'divergent-definitions'
         : inputs.source_verdict === 'single-source' ? 'single-source' : 'computed';
@@ -618,7 +709,7 @@ async function capitalization(ctx, raw) {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
     canonical_path: safePath(r.subject_id),
     snapshot_id: r.sid, effective_at: r.snapshot_at, status: detailStatus,
-    rank: r.rank ?? null, rank_status: r.row_status, reason: r.reason ?? null,
+    rank: r.rank ?? null, rank_status: r.row_status, reason: held && r.reason === 'observed-zero' ? 'licence' : r.reason ?? null,
     [measureKeyFor(cohort)]: cap,
     price: summary(ctx, 'price', price, lic.price),
     supply: summary(ctx, 'supply', supply, lic.supply),
@@ -685,7 +776,10 @@ async function fdvFor(ctx, subjectId, atMs, knownMs) {
         AND NOT EXISTS (SELECT 1 FROM fdv_observations r WHERE r.supersedes = o.fdv_id${pinned ? ' AND r.recorded_at <= ?' : ''})
       ORDER BY o.effective_at DESC, o.recorded_at DESC LIMIT 1`,
   ).bind(subjectId, atMs, ...(pinned ? [knownMs, knownMs] : [])).first();
-  return f ? { value: ctx.withheld.has('fully_diluted_valuation') ? null : f.value, unit: f.currency, effective_at: iso(f.effective_at), fdv_id: f.fdv_id } : null;
+  if (!f) return null;
+  const cited = await citedObservations(ctx.db, [{ inputs: JSON.stringify({ price_obs_id: f.price_obs_id, supply_obs_id: f.supply_obs_id, fx_obs_id: f.fx_obs_id }) }]);
+  const held = ctx.withheld.has('fully_diluted_valuation') || !sourcesOf(f, cited).every(ctx.permitted);
+  return { value: held ? null : f.value, unit: f.currency, effective_at: iso(f.effective_at), fdv_id: f.fdv_id };
 }
 
 // History: one point per snapshot time, oldest first, in the latest
@@ -711,7 +805,7 @@ async function history(ctx, raw) {
   }
   const K = iso(knownMs);
   const { results } = await ctx.db.prepare(
-    `SELECT h.snapshot_id, h.snapshot_at, h.revision, r.row_status, r.rank, r.reason, r.cap_value, r.cap_status
+    `SELECT h.snapshot_id, h.snapshot_at, h.revision, r.row_status, r.rank, r.reason, r.cap_value, r.cap_status, r.inputs
        FROM rank_snapshots h LEFT JOIN rank_snapshot_rows r ON r.snapshot_id = h.snapshot_id AND r.subject_id = ?
       WHERE h.cohort_id = ? AND h.status IN ${PUBLIC_STATUSES} AND h.published_at <= ? AND h.snapshot_at > ?
         AND NOT EXISTS (SELECT 1 FROM rank_snapshots h2 WHERE h2.cohort_id = h.cohort_id AND h2.snapshot_at = h.snapshot_at
@@ -720,11 +814,12 @@ async function history(ctx, raw) {
   ).bind(p.id, cohort, K, after, K, limit + 1).all();
   const more = results.length > limit;
   const page = results.slice(0, limit);
-  const data = page.map((x) => licensed(ctx, cohort, {
+  const cited = await citedObservations(ctx.db, page);
+  const data = page.map((x) => licensed(cohort, {
     snapshot_id: x.snapshot_id, snapshot_at: x.snapshot_at, revision: x.revision,
     rank: x.rank ?? null, rank_status: x.row_status ?? 'not-catalogued',
     [measureKeyFor(cohort)]: { value: x.cap_value ?? null, unit: CAP_UNIT, reason: x.cap_value == null ? (x.reason || (x.row_status ? 'not-computed' : 'not-catalogued')) : null, ...measureTag(cohort) },
-  }));
+  }, valueHeld(ctx, cohort, x, cited)));
   const nextQ = new URLSearchParams(q);
   nextQ.delete('known_at');
   if (more) nextQ.set('cursor', encodeCursor({ after: page[page.length - 1].snapshot_at, as_of: ctx.now, known_at: knownMs }));

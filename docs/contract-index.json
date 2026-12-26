@@ -6280,6 +6280,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "corrections-d1",
+   "test": "test/corrections-d1.mjs",
+   "pr": 1702,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "corrections-admin",
    "test": "test/corrections-admin.mjs",
    "pr": 1556,
