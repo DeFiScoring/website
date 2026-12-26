@@ -83,7 +83,7 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
 - **After a rotation** the instance keeps the reference it was configured with.
   Its replies are accepted while that reference is `retiring`, if the caller maps
   `retiring` to `active`. Once it is `retired`, the instance needs a controller
-  built with the new reference.
+  built with the new reference, or a new session through the host below, which sets it.
 - **Persistence:** route, epoch, preferred instance, routing state, drains and
   the session sequence live in `store`. On a cold restart a saved serving
   pointer is cleared and its epoch fenced. Reads wait for a verified new
@@ -148,8 +148,39 @@ await durable.commit(store);            // one atomic batch per action
   ids, disabled routing and an in-force drain survive), cancels a drain across
   a restart, and injects a failed batch.
 - `test/workerd-node-controller.mjs` runs the controller, this store, the dispatch gate and the
-  operator notices in a test-only Worker (local workerd, `test/fixtures/node-controller/entry.js`),
+  operator notices through the host below in a test-only Worker (local workerd, `test/fixtures/node-controller/entry.js`),
   with parallel requests, two controllers for one chain, revocations during a read, and restarts.
+
+## The host in the Worker
+
+`worker/lib/chain/node-host.js` puts the parts together, and `worker/do/node-controller-do.js`
+(`NodeControllerDO`) holds one host per chain. **Nothing binds the class**, no route or job calls it, and there is
+no fallback inside it.
+
+| What it needs | From |
+|---|---|
+| Expected network, finalized checkpoint, endpoint states, credentials | D1, read again before every action and after every node reply |
+| Which connector runs on which machine and site | `NODE_TOPOLOGY`, reviewed configuration. The registry does not record this |
+| The reviewed control-plane manifest | `CP_DESIRED` |
+| Connections to the nodes | service binding `NODE_RELAY`: one JSON request, at most 10 s and 256 KiB per reply |
+| A table for accepted reads | `hostOptions().persist` in a subclass. Without it the host answers no reads |
+| Delivery of operator notices | service binding `NOTICE_SENDER`. Without it the notices wait in D1 |
+
+- **Reading:** `dispatchNodeRead(env, { chain, key })` asks the dispatch gate first, then the chain's host. It never
+  throws: a missing part gives `{ ok: false, reason }`.
+- **An instance is usable** only while its credential lives, its endpoint is in `canary` or `serving` with a traffic
+  share, and the chain is `active`. The controller reports any of these as `credential_revoked`.
+- **After a rotation** a new `connect` takes the credential that is active now. No new controller is needed.
+- **A failed write is not a result:** if a read could not be stored, it is not reported and may be tried again. A route
+  change that could not be saved is saved before the next result is stored.
+- **The alarm** (once a minute, from `start` to `stop`) ends expired leases, moves the route off revoked instances and
+  sends the notices. Each part runs even when the other fails.
+- **Authorization is the caller's.** `drain`, `failback` and the other operations trust the binding. The Super Admin
+  routes with step-up and audit (#214) must check first.
+
+To activate it, all of these are still needed: the accepted connector design (`node-connector.md` §10), the binding and
+its Durable Object migration in `wrangler.jsonc`, an export in the Worker entry, a results table, and the owner's
+decision below.
 
 ## Open owner decision
 
@@ -158,10 +189,6 @@ Today it may. See [`docs/decisions/replica-failback-259.md`](../decisions/replic
 
 ## Not in this slice
 
-- Using the durable store. The module and its tables exist (above), but nothing
-  in the Worker constructs it yet.
-- The Worker route, and wiring to live connector sessions (#213 platform
-  handler).
 - The Super Admin drain and failback actions with step-up and audit (#214,
   #244).
 - Node OS updates, disks, restarts and VM lifecycle. These stay with the external

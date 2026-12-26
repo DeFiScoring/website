@@ -33,6 +33,10 @@ const LEASE = DEFAULT_POLICY.sending_lease_ms, G = "0x" + "11".repeat(32), NET =
 const SECRETS = Object.fromEntries(["A1", "A2", "B1", "A1_NEXT"].map((n) => ["FIXTURE_" + n, "fixture-value-" + n.toLowerCase()]));
 const LATEST = path.basename(H.migrationFiles().at(-1)).slice(0, 4);
 const service = "svc:staging/node-reader";
+const TOPOLOGY = { "fixture-evm": {
+  nodes: [{ id: "node-a", site: "site-1" }, { id: "node-b", site: "site-2" }], lease_seconds: 600,
+  instances: [{ id: "a1", node: "node-a", version: 2 }, { id: "a2", node: "node-a", version: 2 }, { id: "b1", node: "node-b", version: 2 }],
+} };
 const desired = (edit = () => {}) => {
   const d = {
     schema: "node-control-plane-manifest/1", environment: "staging", activation: "shadow", service_identity: service,
@@ -44,7 +48,7 @@ const desired = (edit = () => {}) => {
     ],
     required_bindings: ["HEALTH_DB", "NODE_RELAY"], consumers: [], triggers: [], migrations: { latest: LATEST },
     credential_refs: ["cred:SIM_A1", "cred:SIM_A2", "cred:SIM_B1"].map((ref) => ({ ref, state: "active" })),
-    network_targets: ["node-a", "node-b"].map((n) => ({ endpoint: "ep:staging/" + n, via: "connector" })),
+    network_targets: ["a1", "a2", "b1"].map((n) => ({ endpoint: "ep:staging/" + n, via: "connector" })),
     allowed: { consumers: [], triggers: [] },
   };
   edit(d);
@@ -67,14 +71,16 @@ function hold(match) {
   return h;
 }
 const calls = [];
+const broken = {};   // op → a reply that replaces the normal one
 const json = (x) => new Response(JSON.stringify(x), { headers: { "content-type": "application/json" } });
 async function nodeHost(request) {
   const q = await request.json();
   if (q.op === "call") calls.push({ ...q, credential: request.headers.get("authorization") });
   const i = holds.findIndex((h) => Object.entries(h.match).every(([k, v]) => q[k] === v));
   if (i >= 0) { const [h] = holds.splice(i, 1); h.arrived(); await h.gate; }
-  const block = (n) => ({ number: n, hash: "a" + n });
-  if (q.op === "identify") return json({ ok: true, value: { networkId: "fx", genesisHash: "a0" } });
+  if (broken[q.op]) return broken[q.op](q);
+  const block = (n) => ({ number: n, hash: "a" + n, parentHash: "a" + (n - 1), timestamp: n });
+  if (q.op === "identify") return json({ ok: true, value: { networkId: NET, genesisHash: G } });
   if (q.op === "head") return json({ ok: true, value: block(5) });
   if (q.op === "block") return json({ ok: true, value: block(q.block) });
   if (q.op === "call") return json({ ok: true, value: "7", block: block(q.block) });
@@ -88,14 +94,14 @@ async function noticeHost(request) {
   return new Response("", { status: await channel(m) });
 }
 
-async function boot(name) {
+async function boot(name, topology = TOPOLOGY) {
   const mf = new Miniflare({ ...convertV4MiniflareOptions({
     name: "node-controller", modules: true, modulesRoot: TMP, scriptPath: script,
     compatibilityDate: PROD.compatibility_date, compatibilityFlags: PROD.compatibility_flags,
     d1Databases: { HEALTH_DB: "node-controller-db" }, kvNamespaces: ["NODE_CACHE"],
-    durableObjects: { HA_HOLDER: { className: "HaHolderDO", useSQLite: true } },
+    durableObjects: { NODE_CONTROLLER: { className: "NodeControllerDO", useSQLite: true } },
     serviceBindings: { NODE_RELAY: nodeHost, NOTICE_SENDER: noticeHost },
-    bindings: { ...SECRETS, CP_DEPLOYMENT: JSON.stringify({ environment: "staging", activation: "shadow", service_identity: service, consumers: [], triggers: [] }) },
+    bindings: { ...SECRETS, NODE_TOPOLOGY: JSON.stringify(topology), CP_DEPLOYMENT: JSON.stringify({ environment: "staging", activation: "shadow", service_identity: service, consumers: [], triggers: [] }) },
     outboundService: () => new Response("outbound disabled", { status: 503 }),
   }), ...H.OFFLINE_RUNTIME_OPTIONS, resourcePersistencePath: path.join(TMP, name) });
   await mf.ready;
@@ -121,8 +127,8 @@ async function credential(rt, endpointId, ref, secretName) {
 }
 async function endpoint(db, id) {
   await db.prepare("INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES (?, ?, 'https_rpc', 'designated_owner', 0, 0)").bind("p-" + id, "p-" + id).run();
-  await db.prepare(`INSERT INTO provider_endpoints (id, provider_id, chain_id, priority, enrollment_state, traffic_bps, locator_ref, observed_network_id, observed_genesis_hash, last_verification, created_at, updated_at)
-    VALUES (?, ?, 'fixture-evm', 1, 'serving', 1000, 'bind:fixture', ?, ?, 'pass', 0, 0)`).bind(id, "p-" + id, NET, G).run();
+  await db.prepare(`INSERT INTO provider_endpoints (id, provider_id, chain_id, priority, enrollment_state, traffic_bps, locator_ref, hosting, observed_network_id, observed_genesis_hash, last_verification, created_at, updated_at)
+    VALUES (?, ?, 'fixture-evm', 1, 'serving', 1000, 'bind:fixture', 'private_vm', ?, ?, 'pass', 0, 0)`).bind(id, "p-" + id, NET, G).run();
 }
 /** A migrated and seeded database, built once; every group starts from its own copy. */
 async function seed(name) {
@@ -133,6 +139,7 @@ async function seed(name) {
     rt.db.prepare("CREATE TABLE cp_identity (ref TEXT NOT NULL)"), rt.db.prepare("INSERT INTO cp_identity VALUES ('d1:staging/health')"),
     rt.db.prepare("CREATE TABLE test_observations (key TEXT, checkpoint INTEGER, value TEXT, instance TEXT, session TEXT, epoch INTEGER, PRIMARY KEY (key, checkpoint))"),
     rt.db.prepare("INSERT INTO chains (id, family, expected_network_id, expected_genesis_hash, native_unit, created_at, updated_at) VALUES ('fixture-evm','evm',?,?,'FIX',0,0)").bind(NET, G),
+    rt.db.prepare("INSERT INTO chain_checkpoints (chain_id, number, hash, version, commit_id, updated_at) VALUES ('fixture-evm', 5, 'a5', 1, 'test', 0)"),
   ]);
   for (const id of ["a1", "a2", "b1"]) { await endpoint(rt.db, id); await credential(rt, id, "cred:SIM_" + id.toUpperCase(), "FIXTURE_" + id.toUpperCase()); }
   await rt.mf.dispose();
@@ -425,6 +432,127 @@ await run("restart-steps", async (rt) => {
   check("today: an instance whose drain is complete serves again on reconnect, with no failback evidence",
     s.route.serving === "a1" && !s.events.includes("failback") && (await drains(rt)).a1 === "complete", s);
   check("the maintenance history survived every restart", (await history(rt)).map((e) => e.state).join() === "draining,cancelled,draining,complete", await history(rt));
+});
+
+// ---- the host: what it reads from the registry, and what it refuses ----
+await run("host-config", async (rt) => {
+  const why = async (holder, o = {}) => (await rt.ha(holder, "connect", { id: "a1", ...o })).reason;
+  const sql = (q) => rt.db.prepare(q).run();
+  check("an unknown chain has no topology, and the object stays with the chain it was first asked for", await why("P", { chain: "other" }) === "topology_missing" && await why("P") === "wrong_chain" && await why("R", { chain: "constructor" }) === "topology_missing");
+  await sql("DELETE FROM chain_checkpoints");
+  check("no finalized checkpoint: the host does not open", await why("X") === "no_checkpoint");
+  await sql("INSERT INTO chain_checkpoints (chain_id, number, hash, version, commit_id, updated_at) VALUES ('fixture-evm', 5, 'a5', 1, 'test', 0)");
+  check("…and opens once there is one: a failed start is not kept", (await rt.ha("X", "connect", { id: "a1" })).ok);
+  const odd = await Promise.all(["constructor", "__proto__", "restore", undefined].map((op) => rt.ha("X", op)));
+  check("an operation it does not know is refused", odd.every((r) => r.reason === "unknown_operation"), odd);
+  check("an instance outside the topology is refused", (await why("X", { id: "zz" })) === "unknown_instance" && (await rt.ha("X", "heartbeat", { id: "constructor" })).reason === "unknown_instance");
+
+  await rt.ha("X", "connect", { id: "a2" });
+  await guard(rt.env, "a1", "unhealthy", {});
+  const q = await rt.ha("X", "read", { key: "q1" }), moved = await rt.ha("X", "tick");
+  check("a quarantined endpoint gives no more results, and the next tick moves the route", !q.ok && (await row(rt, "q1")) === null && moved.route.serving === "a2", { q, moved });
+  await sql("UPDATE chains SET status = 'paused'");
+  const paused = await rt.ha("X", "read", { key: "q2" });
+  check("a paused chain answers no read", !paused.ok && !calls.some((c) => c.key === "q2"), paused);
+  await sql("UPDATE chains SET status = 'active', expected_genesis_hash = '0x" + "22".repeat(32) + "'");
+  const other = await rt.ha("X", "read", { key: "q3" }), again = await why("X", { id: "a2" });
+  check("the registry names another network: the host stops, and the nodes no longer match", other.reason === "network_changed" && again === "wrong_network", { other, again });
+});
+
+await run("host-topology", async (rt) => {
+  const chain = TOPOLOGY["fixture-evm"], [i] = chain.instances;
+  const bad = {
+    "an instance on a machine that is not listed": { ...chain, instances: [{ ...i, node: "node-z" }] },
+    "one instance twice": { ...chain, instances: [i, i] },
+    "a machine without a site": { ...chain, nodes: [{ id: "node-a" }, chain.nodes[1]] },
+    "no connector version": { ...chain, instances: [{ id: "a1", node: "node-a" }] },
+    "a lease that is not a number of seconds": { ...chain, lease_seconds: "600" },
+    "an unknown level of independence": { ...chain, drain_requires: "none" },
+  };
+  const answers = await Promise.all(Object.values(bad).map((t, n) => rt.post("dispatch", { holder: "X", key: "t" + n, desired: desired(), env: { NODE_TOPOLOGY: JSON.stringify({ "fixture-evm": t }) } })));
+  Object.keys(bad).forEach((what, n) => check(`topology with ${what}: the gate is closed`, answers[n].gate?.reasons.join() === "topology_invalid", answers[n]));
+  const ask = (o) => rt.post("dispatch", { holder: "X", key: "none", desired: desired(), ...o });
+  const [none, junk, unbound, unreviewed] = await Promise.all([ask({ env: { NODE_TOPOLOGY: "" } }), ask({ env: { NODE_TOPOLOGY: "{" } }), ask({ unbound: true }), ask({ env: { CP_DESIRED: "" } })]);
+  check("no topology, no controller or no reviewed manifest: no read", none.gate.reasons.join() === "topology_missing" && junk.gate.reasons.join() === "topology_missing" && unbound.reason === "controller_not_bound" && unreviewed.reason === "no_reviewed_manifest", { none, junk, unbound, unreviewed });
+  await rt.db.prepare("UPDATE provider_endpoints SET hosting = NULL WHERE id = 'b1'").run();
+  const unrecorded = await ask({});
+  check("an endpoint whose hosting is not recorded closes the gate", unrecorded.gate?.reasons.includes("network_targets_differ"), unrecorded);
+  check("none of these reached a node", !calls.some((c) => c.key === "none" || /^t\d$/.test(c.key)));
+});
+
+await run("host-results", async (rt) => {
+  await connectAll(rt, "X");
+  await rt.ha("X", "break-store");
+  const lost = await rt.ha("X", "read", { key: "r1" }), retry = await rt.ha("X", "read", { key: "r1" });
+  check("a result that could not be stored is not reported, and the same read works afterwards", !lost.ok && retry.stored && (await row(rt, "r1")) !== null, { lost, retry });
+
+  await rt.ha("X", "break-commit");
+  const failed = await rt.ha("X", "failback", { id: "b1" }), before = (await routeRow(rt)).epoch;
+  const r = await rt.ha("X", "read", { key: "r2" }), after = await routeRow(rt);
+  check("the route change could not be saved: it is saved before the next result is stored", !failed.ok && r.stored && r.epoch > before && after.epoch === r.epoch && after.serving === "b1", { failed, r, before, after });
+
+  await rt.db.prepare("UPDATE chain_checkpoints SET number = 6, hash = 'a6'").run();
+  const next = await rt.ha("X", "read", { key: "r1" }), kept = await rt.ha("X", "sizes");
+  check("after the checkpoint moves the same key is read again there, and old results leave memory", next.stored && next.checkpoint === 6 && kept.observations === 1 && kept.counts === 1, { next, kept });
+  await rt.db.prepare("UPDATE chain_checkpoints SET number = 7, hash = 'other'").run();
+  const fork = await rt.ha("X", "read", { key: "r3" });
+  check("a node on another fork than the checkpoint gives no result", !fork.ok && (await row(rt, "r3")) === null, fork);
+  await rt.db.prepare("UPDATE chain_checkpoints SET number = 8, hash = 'a8'").run();
+
+  const replies = {
+    "no block": () => json({ ok: true, value: "7" }), "a number as value": () => json({ ok: true, value: 7, block: { number: 8, hash: "a8" } }), "text": () => new Response("<html>"),
+    "status 500": () => new Response(JSON.stringify({ ok: true, value: "7", block: { number: 8, hash: "a8" } }), { status: 500 }),
+    "too much": () => json({ ok: true, value: "7".repeat(300_000), block: { number: 8, hash: "a8" } }), "a broken connection": () => { throw new Error("fixture: reset"); },
+    "its own error text": () => json({ ok: false, error: { code: "secret-host.internal refused" } }),
+  };
+  const out = {};
+  for (const [what, f] of Object.entries(replies)) { broken.call = f; out[what] = await rt.ha("X", "read", { key: "bad" }); }
+  delete broken.call;
+  broken.identify = replies["its own error text"];
+  out.connect = await rt.ha("X", "connect", { id: "a2" });
+  delete broken.identify;
+  check("a reply that is malformed, too large, failed or not JSON is never a result", Object.values(out).every((x) => !x.ok) && (await row(rt, "bad")) === null, out);
+  check("…and the node's own error text is not passed on", out.connect.reason === "unavailable" && !JSON.stringify(out).includes("secret-host"));
+  const well = await rt.ha("X", "read", { key: "bad" });
+  check("…and a good reply after them is stored", well.stored, well);
+  await rt.ha("Z", "no-store");
+  await rt.ha("Z", "connect", { id: "b1" });
+  const nowhere = await rt.ha("Z", "read", { key: "z1" });
+  check("a host with nowhere to store results asks no node", nowhere.reason === "no_result_store" && !calls.some((c) => c.key === "z1"), nowhere);
+});
+
+await run("host-rotation", async (rt) => {
+  await connectAll(rt, "X");
+  await addCredential(rt.env, auth, { endpointId: "a1", ref: "cred:SIM_A1N", secretName: "FIXTURE_A1_NEXT", envClass: "fixture" }, { reason: "test" });
+  await verifyCredential(rt.env, auth, "cred:SIM_A1N", { probe: async () => ({ ok: true, networkId: NET }), reason: "test" });
+  await activateCredential(rt.env, auth, "cred:SIM_A1N", { reason: "test" });
+  await retireCredential(rt.env, auth, "cred:SIM_A1", { reason: "test" });
+  const off = await rt.ha("X", "tick"), on = await rt.ha("X", "connect", { id: "a1" }), back = await rt.ha("X", "failback", { id: "a1" });
+  const r = await rt.ha("X", "read", { key: "n1" });
+  check("after a rotation the instance serves again on this host with a new session", off.route.serving === "a2" && on.ok && back.ok && r.stored && r.instance === "a1" && calls.at(-1).credential === SECRETS.FIXTURE_A1_NEXT, { off: off.route, on, back, r });
+});
+
+await run("host-alarm", async (rt) => {
+  await connectAll(rt, "X");
+  await endpoint(rt.db, "w1"); await guard(rt.env, "w1", "unhealthy", {});
+  const n = async () => (await rt.db.prepare("SELECT n.status FROM endpoint_events e LEFT JOIN endpoint_notices n ON n.event_id = e.id WHERE e.endpoint_id = 'w1' AND e.kind = 'guard_quarantine'").first())?.status ?? null;
+  check("without a sender the notices wait in the database", (await rt.post("relay", { unbound: true })).state === "no_sender" && (await n()) === null);
+  await revokeCredential(rt.env, auth, "cred:SIM_A1", { reason: "test" });
+  channel = async () => 200;
+  const t0 = Date.now(), a = await rt.ha("X", "alarm");
+  check("one alarm moves the route off a revoked instance, sends the notice and sets the next alarm", (await routeRow(rt)).serving === "a2" && (await n()) === "sent" && a.next >= t0 + 59_000 && a.next <= Date.now() + 61_000, { a, route: await routeRow(rt), n: await n() });
+  await rt.ha("X", "stop");
+  check("stop ends it, also when an alarm is already running", (await rt.ha("X", "alarm")).next === null);
+  await rt.ha("X", "start");
+  check("…until it is started again", (await rt.ha("X", "alarm")).next > Date.now());
+
+  // A host that cannot open still sends notices, and tries again at the next alarm.
+  await rt.db.prepare("DELETE FROM chain_checkpoints").run();
+  await endpoint(rt.db, "w2"); await guard(rt.env, "w2", "unhealthy", {});
+  await rt.ha("Y", "start");
+  let seen = null;
+  for (let i = 0; i < 50 && seen !== "sent"; i++) { await new Promise((r) => setTimeout(r, 100)); seen = (await rt.db.prepare("SELECT n.status FROM endpoint_events e JOIN endpoint_notices n ON n.event_id = e.id WHERE e.endpoint_id = 'w2'").first())?.status; }
+  check("start sets a real alarm: a host that cannot open still sends notices", seen === "sent", seen);
 });
 
 fs.rmSync(TMP, { recursive: true, force: true });
