@@ -2,7 +2,7 @@
 // and is not stored, so the cron's score_change rule never fires on an outage.
 //
 // Before: with Etherscan and the price feeds down (account age served from its
-// 7-day cache), failed reads became neutral "nothing found" pillars. The wallet
+// 30-day cache), failed reads became neutral "nothing found" pillars. The wallet
 // scored 593 instead of 543, the row was persisted, and score_change fired
 // (+50), then again on recovery (−50).
 //
@@ -110,7 +110,7 @@ const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new TtlKV(), ETHERS
   ALLOWED_ORIGINS: "https://defiscoring.com", SESSION_HMAC_KEY: "k" };
 let ip = 0;
 async function score() {
-  for (const k of [...env.DEFI_CACHE.m.keys()]) if (!k.startsWith("age:")) env.DEFI_CACHE.m.delete(k);   // keep only the 7-day age cache
+  for (const k of [...env.DEFI_CACHE.m.keys()]) if (!k.startsWith("age:")) env.DEFI_CACHE.m.delete(k);   // keep only the 30-day age cache
   // #760: only a default-scope scan (no ?chains= filter) is written to health_scores.
   const req = new Request(`https://defiscoring.com/api/wallet-score?wallet=${W}`);
   req.headers.set("CF-Connecting-IP", "192.0.2." + (++ip % 250));

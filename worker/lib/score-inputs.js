@@ -63,6 +63,13 @@ export function failedInputs({ portfolio, defiByChain, pillars } = {}) {
   if (gv && gv.real === false && gv.error) add('governance', null, 'snapshot');
   const ag = pillars && pillars.account_age;
   if (ag && ag.real === false && /lookup failed/i.test(String(ag.rationale || ''))) add('account_age', null, 'first_tx');
+  // An older transaction on a chain that was not read could only raise the value, so at the top it
+  // changes nothing. A chain the provider's plan leaves out is the same for every wallet and does not
+  // come and go: with a date from another chain it is a stated limit, as in the lending scan.
+  for (const u of (ag && isArr(ag.chainsUnread) ? ag.chainsUnread : [])) {
+    if (ag.real && (ag.value >= 100 || u.reason === 'chain_not_scanned')) continue;
+    add('account_age', u.chain, 'first_tx');
+  }
   return out.map(({ _k, ...rest }) => rest);
 }
 
