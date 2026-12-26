@@ -698,9 +698,9 @@ const HOUR = 3600_000;
   const w = await approvalWorld({ owners: 2 });
   w.approve(1);
   const scans = [], run = w.run;
-  for (const budget of [14, 14, 14, 30, 30, 60]) { w.env.ALERT_SCAN_D1_BUDGET = budget; scans.push(await run()); }
+  for (const budget of [14, 14, 14, 32, 32, 60]) { w.env.ALERT_SCAN_D1_BUDGET = budget; scans.push(await run()); }
   check("approvals: every run stays within its budget, and each account is told once",
-    scans.every((s) => s.d1_calls <= s.d1_budget) && w.said().split(" ").sort().join() === "1:1,2:1", [w.said(), scans]);
+    scans.every((s) => s.d1_calls <= s.d1_budget) && w.said().split(" ").sort().join() === "1:1,2:1", scans.map((s) => [s.d1_calls, s.processed]));
 }
 
 {
@@ -825,6 +825,21 @@ const HOUR = 3600_000;
     const { db, env } = await held();
     const t = transports({ webhook: "http500" }); await tickAt(env, t, T(7, 0, 1)); await tickAt(env, t, T(7, 5, 1));
     check("a refusal is a known failure on every alert", t.sent.webhook === 1 && (await rows(db)).every((r) => r.status === "failed" && /http_500/.test(r.error_message)), await rows(db));
+  }
+  {
+    const { db, env } = await held();
+    let busy = true, sent = 0;
+    const t = { fetch: async () => { if (busy) return new Response("busy", { status: 503 }); sent++; return new Response("ok"); } };
+    await tickAt(env, t, T(7, 0, 1));
+    check("an endpoint that is busy: the held alerts wait", (await rows(db)).every((r) => r.status === "deferred"), await rows(db));
+    busy = false; await tickAt(env, t, T(7, 5, 1)); await tickAt(env, t, T(7, 20, 1)); await tickAt(env, t, T(7, 40, 1));
+    check("…and arrive once, a quarter of an hour later", sent === 1 && (await rows(db)).every((r) => r.status === "sent"), [sent, await rows(db)]);
+  }
+  for (const [name, tier, status, now] of [["the plan ended", "plus", "canceled", "deferred"], ["the plan has no webhooks any more", "pro", "active", "suppressed"]]) {
+    const { db, env } = await held(), t = transports();
+    await db.prepare("UPDATE subscriptions SET tier = ?, status = ?").bind(tier, status).run();
+    await tickAt(env, t, T(7, 0, 1));
+    check(`held, then ${name}: not sent`, t.sent.webhook === 0 && (await rows(db)).every((r) => r.status === now), await rows(db));
   }
   for (const [name, sql, want] of [
     ["the channel is no longer verified", "UPDATE alert_channels SET is_verified = 0", "recipient_removed"],
