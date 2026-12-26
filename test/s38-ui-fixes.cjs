@@ -58,7 +58,7 @@ function contrastOf(sel) {
       width, height,
       api: (u, r) => {
         if (r.request().resourceType() === "document") return r.continue(); // /api/ and /api/migration/ are pages
-        if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthenticated" });
+        if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthorized" });
         if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets });
         if (api) return api(u, r);
         return json(r, 404, { success: false, error: "stubbed" });
@@ -206,7 +206,7 @@ function contrastOf(sel) {
   for (const [route, sel] of [["/dashboard/settings/", 'main a[href="/api/"]'], ["/dashboard/score/", 'main a[href="/api/"]'], ["/admin/nodes/", "main a"]]) {
     // Signed out: every API call answers 401, which is when /admin/nodes/
     // offers its "Sign in from the dashboard" link.
-    const { ctx, page } = await open(route, { api: (u, r) => json(r, 401, { success: false, error: "unauthenticated" }) });
+    const { ctx, page } = await open(route, { api: (u, r) => json(r, 401, { success: false, error: "unauthorized" }) });
     await page.waitForSelector(sel, { timeout: 5000 }).catch(() => {});
     const c = await page.evaluate(contrastOf, sel);
     ok(`#1033 ${route}: prose link contrast ≥ 4.5:1`, c !== null && c >= 4.5, c && c.toFixed(2));
@@ -299,7 +299,7 @@ function contrastOf(sel) {
     return { ctx, page };
   };
   {
-    const { ctx, page } = await alertsWith(401, "unauthenticated");
+    const { ctx, page } = await alertsWith(401, "unauthorized");
     ok("#1043 alerts 401: no 'No rules configured yet'", await page.locator("#rules-empty").isHidden());
     ok("#1043 alerts 401: no 'No delivery channels yet'", await page.locator("#channels-empty").isHidden());
     const t = await page.locator("#rules-error").innerText({ timeout: 3000 }).catch(() => "");
@@ -744,8 +744,9 @@ function contrastOf(sel) {
   // what happened and what to do next, never a code.
   {
     const W3 = "0x" + "3".repeat(40), linked = [W1, W2].map((wallet_address, i) => ({ wallet_address, label: null, tags: [], is_primary: i === 0 }));
-    let answer; // [status, body], or null for no answer at all
+    let answer; // [status, body], null for no answer at all, or "nonce" for a session that is already gone
     const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, wallets: linked, api: (u, r) => {
+      if (u.pathname === "/api/auth/nonce" && answer === "nonce") return json(r, 401, { success: false, error: "unauthorized", reason: "session_not_found_or_expired" });
       if (u.pathname === "/api/auth/nonce") return json(r, 200, { success: true, nonce: "n12345678", address_checksum: W3 });
       if (u.pathname !== "/api/auth/logout" && !u.pathname.startsWith("/api/wallets/")) return json(r, 404, { success: false, error: "stubbed" });
       return answer ? json(r, ...answer) : r.abort();
@@ -799,7 +800,8 @@ function contrastOf(sel) {
     await page.clock.runFor(5000);
     ok("wallet menu: the message about the plan stays to be read: the page does not leave", new URL(page.url()).pathname === "/dashboard/watchlist/" && /^Your Pro plan/.test(await box()), page.url());
     for (const [what, act, reply, want] of [
-      ["link, a signature that is not accepted, which is not an ended session", () => link(true), no(401, "unknown_or_expired_nonce"), "The signature was not accepted, so nothing was linked. Reload this page, then try again and approve the request within 5 minutes."],
+      ["link, a signature that is not accepted, which is not an ended session", () => link(true), no(401, "unknown_or_expired_nonce"), "The signature was not accepted, so nothing was linked. You are still signed in. Try again and approve the request within 5 minutes."],
+      ["link, with no session left to ask from", () => link(true), "nonce", "The wallet was not linked because your session has ended. Sign in again first."],
       ["unlink, a session that has ended", () => press("[data-unlink]"), no(401, "unauthorized"), "The wallet was not unlinked because your session has ended. Sign in again first."],
     ]) {
       answer = reply;
@@ -910,7 +912,7 @@ function contrastOf(sel) {
   // #1043 wallet bar: once a data call answers 401 while /api/auth/me still
   // says signed in (a session that ended mid-task), the bar stops presenting
   // the wallet and plan as live and one shared notice says so.
-  const all401 = (u, r) => json(r, 401, { success: false, error: "unauthenticated" });
+  const all401 = (u, r) => json(r, 401, { success: false, error: "unauthorized", reason: "session_not_found_or_expired" });
   const bar = (page) => page.evaluate(() => {
     const vis = (s) => { const e = document.querySelector(s); return !!e && !e.hidden && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0; };
     const link = document.querySelector("#defi-session-ended-signin");
@@ -946,10 +948,31 @@ function contrastOf(sel) {
     await page.waitForTimeout(600);
     const b = await bar(page);
     ok("#1043 bar control: a 503 leaves the session shown as live", !b.notice && b.tier && b.status !== "Session ended", b);
-    // A rejected sign-in code under /api/auth/ is not an ended session either.
-    await page.evaluate(() => fetch("/api/auth/email/verify", { method: "POST" }).catch(() => {}));
-    await page.waitForTimeout(300);
-    ok("#1043 bar control: a 401 from /api/auth/email/verify is ignored", !(await bar(page)).notice);
+    await ctx.close();
+  }
+  {
+    // A 401 for another reason than the session, by its code: the bar stays live.
+    let body = null;
+    const { ctx, page } = await open("/dashboard/watchlist/", { me: ME.member, width: 390, height: 844, api: (u, r) => (body ? json(r, 401, body) : json(r, 404, { success: false, error: "stubbed" })) });
+    const ask = (path) => page.evaluate((p) => fetch(p, { method: "POST" }).then((r) => r.json()).then((j) => [j, window.DefiAuth.isSessionExpired()]), path);
+    for (const [path, error, reason] of [
+      ["/api/auth/email/verify", "invalid_or_expired_code"],
+      ...["signature_address_mismatch", "malformed_signature", "message_expired", "unknown_or_expired_nonce", "domain_mismatch"].map((e) => ["/api/wallets/link", e]),
+      ["/api/quota", "unauthorized", "session_hmac_key_unset"],
+    ]) {
+      body = { success: false, error, ...(reason ? { reason } : {}) };
+      const [got, ended] = await ask(path);
+      const b = await bar(page);
+      ok(`#1043 bar control: 401 ${reason || error} from ${path} is not an ended session, and the page still reads the answer`, !ended && got.error === error && !b.notice && b.tier, [got, ended, b]);
+    }
+    // Each answer of requireSession() without a session ends it, before the page has read the answer.
+    for (const reason of ["no_session_cookie", "invalid_session_signature", "session_not_found_or_expired", "account_unavailable"]) {
+      body = null;
+      await page.evaluate(() => window.DefiAuth.refresh());
+      body = { success: false, error: "unauthorized", reason };
+      const [got, ended] = await ask("/api/wallets/link");
+      ok(`#1043 bar: 401 unauthorized, ${reason}, is an ended session`, ended && got.reason === reason && (await bar(page)).notice, [got, ended]);
+    }
     await ctx.close();
   }
   {
@@ -996,7 +1019,7 @@ function contrastOf(sel) {
     const CACHED = "cached-elsewhere";
     const answer = (status, except) => (u, r) => {
       if (except && except[u.pathname]) return json(r, except[u.pathname], { success: false });
-      if (status !== 200) return json(r, status, { success: false, error: "stubbed" });
+      if (status !== 200) return json(r, status, { success: false, error: status === 401 ? "unauthorized" : "stubbed" });
       if (u.pathname.startsWith("/api/votes/")) return json(r, 200, { success: true, total: 0, up: 0, down: 0, score: null, quorum: 25, verified: false });
       return EMPTY[u.pathname] ? json(r, 200, EMPTY[u.pathname]) : json(r, 404, { success: false });
     };
@@ -1097,7 +1120,7 @@ function contrastOf(sel) {
       let status = 200;
       const LISTS = { ...EMPTY, "/api/alerts/channels": { success: true, channels: [{ id: "c1", kind: "email", destination: "a***@example.test", is_verified: 1 }, { id: "c2", kind: "telegram", destination: "4242424242", is_verified: 1 }] } };
       const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
-        if (status !== 200) return json(r, status, { success: false, error: "unauthenticated" });
+        if (status !== 200) return json(r, status, { success: false, error: "unauthorized" });
         if (u.pathname === "/api/auth/me") return json(r, 200, ME.member);
         if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
         return LISTS[u.pathname] ? json(r, 200, LISTS[u.pathname]) : json(r, 404, { success: false });

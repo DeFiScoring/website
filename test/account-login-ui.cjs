@@ -321,10 +321,11 @@ async function dataAndFailures(browser, base) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const w = {};
-  const reset = (over) => Object.assign(w, { signedIn: true, methods: 200, me: 200, identities: 200, remove: null, exported: { success: true, complete: true }, exportStatus: 200, byAddress: null, deletes: 0, held: null, tier: "pro", refuse: true }, over);
+  const reset = (over) => Object.assign(w, { signedIn: true, methods: 200, me: 200, identities: 200, remove: null, exported: { success: true, complete: true }, exportStatus: 200, byAddress: null, deletes: 0, held: null, tier: "pro", refuse: true, link: null, nonce: null }, over);
   await context.addInitScript((address) => {
     const provider = { async request({ method }) {
       if (method === "eth_requestAccounts") return [address];
+      if (window.fixtureSigns) return "fixture-signature";
       throw Object.assign(new Error("User rejected the request."), { code: 4001 });
     } };
     window.addEventListener("eip6963:requestProvider", () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "test-wallet", rdns: "test.wallet", name: "Fixture Wallet" }, provider } })));
@@ -338,9 +339,10 @@ async function dataAndFailures(browser, base) {
         if (w.me !== 200) return reply(w.me, { success: false, error: "internal_error" });
         return w.signedIn ? reply(200, { success: true, user: { primary_wallet: address, email: "contact@example.test" }, subscription: w.tier && { tier: w.tier } }) : reply(401, { success: false });
       case "/api/auth/methods": return w.methods === "drop" ? route.abort() : w.methods === 200 ? reply(200, { wallet: true, email: true, google: true }) : reply(w.methods, { success: false, error: "internal_error" });
-      case "/api/auth/identities": return w.identities === 200 ? reply(200, { success: true, wallet: true, google: false, email: false, email_address: null }) : reply(w.identities, { success: false, error: "internal_error" });
+      case "/api/auth/identities": return w.identities === 200 ? reply(200, { success: true, wallet: !w.link, google: false, email: Boolean(w.link), email_address: null }) : reply(w.identities, { success: false, error: "internal_error" });
       case "/api/wallets": return reply(200, { success: true, wallets: [] });
-      case "/api/auth/nonce": return reply(200, { success: true, nonce: "fixtureNONCE" });
+      case "/api/auth/nonce": return w.nonce ? reply(...w.nonce) : reply(200, { success: true, nonce: "fixtureNONCE" });
+      case "/api/wallets/link": return reply(...w.link);
       case "/api/auth/email/start": return reply(503, { success: false, error: "email_unavailable" });
       case "/api/account/export":
         if (url.searchParams.has("address")) { w.asked = url.searchParams.get("address"); return w.byAddress ? reply(200, w.byAddress) : reply(429, { success: false, error: "rate_limited" }); }
@@ -533,6 +535,31 @@ async function dataAndFailures(browser, base) {
       assert.equal(await alert(says).getByRole("link", { name: /^privacy@/ }).isVisible(), true);
       assert.ok(await page.getByRole("heading", { name: "Sign in to your account" }).isVisible());
       assert.equal(await page.getByText(/were deleted/).count(), 0);
+    }
+    // Linking a wallet: a signature that is not accepted is not an ended session.
+    const no = (status, error, reason) => [status, { success: false, error, ...(reason ? { reason } : {}) }];
+    const link = async (over) => {
+      await open({ link: no(500, "internal_error"), ...over });
+      await page.evaluate(() => { window.fixtureSigns = true; window.DefiWallet.disconnect(); });
+      await button("Link a crypto wallet").click();
+      await page.getByRole("button", { name: /Fixture Wallet Detected/ }).click();
+    };
+    await link({ link: no(401, "signature_address_mismatch") });
+    await said("The signature was not accepted, so the wallet was not linked. You are still signed in.");
+    await focused("account-wallet");
+    assert.equal(await status.textContent(), "You are signed in.");
+    assert.equal(await page.evaluate(() => window.DefiAuth.isSessionExpired()), false);
+    assert.ok(await button("Sign out").isVisible());
+    await link({ link: no(403, "recent_signin_required") });
+    await said("Sign out and sign in again with your existing method before linking another.");
+    await link({ nonce: no(403, "recent_signin_required") });
+    await said("Sign out and sign in again with your existing method before linking another.");
+    await link({ link: no(401, "unauthorized", "session_hmac_key_unset") });
+    await said("The wallet was not linked. Try again or choose another method.");
+    for (const over of [{ link: no(401, "unauthorized", "session_not_found_or_expired") }, { nonce: no(401, "unauthorized", "no_session_cookie") }]) {
+      await link(over);
+      await page.getByText("Your session has ended. Nothing you saved was deleted.").waitFor();
+      await focused("account-wallet");
     }
     // The session ended in the meantime.
     await ask([401, { success: false, error: "unauthorized" }]);
