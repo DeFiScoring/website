@@ -1,6 +1,6 @@
 # Node and provider health telemetry (#209)
 
-Owner: #209. Version: 1.3.0 (see History)
+Owner: #209. Version: 1.4.0 (see History)
 
 | Part | Location |
 |---|---|
@@ -11,8 +11,8 @@ Owner: #209. Version: 1.3.0 (see History)
 | Store, route and page tests | `test/endpoint-health-admin.mjs` (node:sqlite and local workerd D1), `test/endpoint-health-browser.cjs` (Chromium, 1280px and 390px) |
 | Tests | `test/endpoint-health.mjs` (offline). They drive the #206 simulator through the #205 adapter and the #208 checkpointer. For each of the seven probed fixtures, the admin row is compared field by field with expected values for all seven groups. The expected values come from the fixture's own facts (endpoint head, finalized pointer, reads beyond the head, divergence rounds and the failover), not from the recorder. |
 
-**Nothing writes stored health in production.** No cron job, route or script
-calls the writer, and production does not have the table until migration 0089 is
+**Nothing writes stored health in production.** Only the scheduled probe (below)
+calls the writer, nothing binds the Durable Object that runs it, and production does not have the table until migration 0089 is
 applied. Until both change, the console reads "Unknown" for every endpoint.
 Starting the probe is an owner decision.
 
@@ -149,7 +149,7 @@ same `registry.read` permission:
 ```
 "health": {
   "status": "ok" | "not_recorded" | "unavailable",
-  "probe_interval_ms": 60000,
+  "probe_interval_ms": 150000,
   "rows": [{ "endpoint_id", "health", "reasons", "age_ms", "metrics" }]
 }
 ```
@@ -164,23 +164,42 @@ same `registry.read` permission:
 Values are copied by name through closed sets and shape checks, so a location
 written to the table by hand is dropped, not served.
 
-**The interval matters at activation.** It is 60 seconds (`DEFAULTS`). A probe
-that runs once a minute lands slightly after 60 seconds, so its rows would
-switch between healthy and unknown. Set the interval above the real probe period
-when the probe is started.
+**The interval** is 150 seconds (`DEFAULTS.probeIntervalMs`). The probe runs once a minute, so one late or missed
+round does not read as unknown, and two do.
 
-**The recorder is in memory.** Its windows, incidents and p95 samples live in one
-Worker isolate, and a cron run can start in a new one. A scheduled probe must
-settle how they carry over before p95 and error rate mean a full window.
+## The scheduled probe
+
+`worker/lib/chain/node-probe.js` measures the nodes of one chain. `NodeControllerDO` (see
+[`ha-controller.md`](ha-controller.md)) runs it on its one-minute alarm, before the controller's own tick. **Nothing
+binds that class.**
+
+- **Each round** reads identity, latest and finalized head from every registered endpoint in the topology that is not
+  retired, then the block at the chain's finalized checkpoint, and records one snapshot.
+- **The window is durable.** `recorder.dump()` and the recorder's `saved` option carry it over. The object keeps one
+  entry per endpoint in its own storage, so p95 and the error rate cover the whole window also after an eviction. A
+  damaged entry is dropped, and its endpoint reads unknown.
+- **Another network, or another block at the checkpoint:** the automatic guard quarantines the endpoint, which gives the
+  operator a notice. If no node has the checkpoint's block, the checkpoint may be what is wrong. Then every node reads
+  unhealthy, but none is quarantined, because only a person can undo that.
+- **Thresholds:** only `max_head_lag_blocks` from the registry is applied. The others wait for a measured baseline.
 
 ## Routing on health (off)
 
-`healthGate(rows, { enabled, unknown })` returns `isHealthy(endpointId)`, the
-option `createRouter` already takes. It is a pure function and **no router uses
-it**. Without `enabled: true` every endpoint stays eligible and the registry
-order alone decides, as today. Switched on, it refuses unhealthy endpoints and
-keeps degraded ones. The caller must say what to do with `unknown`: `"allow"`
-(a stopped probe stops nothing) or `"refuse"`. That is an owner decision.
+`healthGate(rows, { enabled, unknown })` returns `isHealthy(endpointId)`. Without `enabled: true` every endpoint stays
+eligible. Switched on, it refuses unhealthy endpoints and keeps degraded ones, and the caller must say what to do with
+`unknown`.
+
+The node controller uses it when `NODE_HEALTH_ROUTING` is set. **It is not set**; choosing a value is an owner decision:
+
+| Value | Unhealthy node | Unmeasured node |
+|---|---|---|
+| not set | used | used |
+| `allow_unknown` | not used | used, so a stopped probe stops nothing |
+| `refuse_unknown` | not used | not used |
+| anything else | the host refuses to start | |
+
+An unhealthy node keeps its session. The route moves at the next tick, and comes back without a new session if nothing
+else serves. If every node is unhealthy, nothing is read. The other router (`createRouter`) does not use the gate.
 
 ## Drill-down
 
@@ -195,8 +214,8 @@ keeps degraded ones. The caller must say what to do with `unknown`: `"allow"`
 
 ## Not yet covered
 
-- **Applying migration 0089** to production, and a scheduled probe that calls
-  `recordHealthSnapshot`. Both are owner decisions.
+- **Applying migration 0089** to production, and binding and starting the probe.
+  Both are owner decisions.
 - **Delivering operator notices** (#209 §6): the recorder raises each once per
   incident in memory; nothing sends them.
 - **Retention duration** for the daily rows: an owner decision (#193).
@@ -205,10 +224,12 @@ keeps degraded ones. The caller must say what to do with `unknown`: `"allow"`
   markers on the page (S05). No chain-derived public response exists yet.
 - **Rendered-page checks of the public `stale` marker**, which arrive with those responses.
 - **Real thresholds and budgets**, after baseline measurement.
-- **Health-aware routing:** the gate exists and is off (above).
+- **Health-aware routing:** it exists for the node controller and is off (above).
 
 ## History
 
+- 1.4.0 (#209): scheduled probe, durable window, routing on health for the node controller, off; the probe interval is
+  150 seconds.
 - 1.3.0 (#209): migration 0089; stored health on the admin node routes and page;
   `recordHealthSnapshot`; `healthGate`, off; stricter shape checks in the store.
 - 1.2.0 (S09, #209): D1 store on a proposed schema, one row per endpoint per

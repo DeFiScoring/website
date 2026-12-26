@@ -173,7 +173,7 @@ no fallback inside it.
 - **After a rotation** a new `connect` takes the credential that is active now. No new controller is needed.
 - **A failed write is not a result:** if a read could not be stored, it is not reported and may be tried again. A route
   change that could not be saved is saved before the next result is stored.
-- **The alarm** (once a minute, from `start` to `stop`) ends expired leases, moves the route off revoked instances and
+- **The alarm** (once a minute, from `start` to `stop`) probes the nodes ([`endpoint-health.md`](endpoint-health.md)), ends expired leases, moves the route off revoked instances and
   sends the notices. Each part runs even when the other fails.
 - **Authorization is the caller's.** `drain`, `failback` and the other operations trust the binding. The Super Admin
   routes with step-up and audit (#214) must check first.

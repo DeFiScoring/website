@@ -588,10 +588,16 @@ await run("probe", async (rt) => {
   broken.block = otherHash(["node-a", "node-b"]);
   const all = await rt.ha("X", "probe");
   check("no node has the checkpoint's block: all are unhealthy, and none is quarantined", all.checkpoint_unconfirmed && Object.values(healthOf(all)).every((h) => h === "unhealthy") && !all.guarded.length && Object.values(await states(rt)).every((s) => s === "serving"), { all: healthOf(all), g: all.guarded });
+  await rt.restart();
+  broken.block = (q) => down(q.node)(q);
+  const silent = await rt.ha("X", "probe");
+  check("the disagreement stays open over a restart while the block cannot be read again", silent.rows.every((r) => r.health === "unhealthy" && r.reasons.includes("divergence")), silent.rows.map((r) => r.reasons));
+  await rt.ha("X", "connect", { id: "b1" });
   broken.block = otherHash(["node-b"]);
   const fork = await rt.ha("X", "probe"), again = await rt.ha("X", "probe");
   const events = (await rt.db.prepare("SELECT endpoint_id id, signal FROM endpoint_events WHERE kind = 'guard_quarantine'").all()).results;
   check("one node on another fork is quarantined once, with an event for the operator notice", fork.guarded.length === 1 && !again.guarded.length && events.length === 1 && events[0].id === "b1" && events[0].signal === "finalized_divergence" && (await states(rt)).b1 === "quarantined", { fork: fork.guarded, again: again.guarded, events });
+  check("…and its health says so", again.rows.find((r) => r.endpoint_id === "b1").reasons.join() === "quarantined", again.rows);
   delete broken.block;
   const over = await rt.ha("X", "tick");
   check("…and the route leaves it", over.route.serving !== "b1", over.route);
