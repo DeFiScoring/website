@@ -70,6 +70,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | two executed changes of one reserve at the same block and log index | `ambiguous_rule_order` | the reserve is withheld; otherwise the later log is in force |
 | no pool, addresses provider, implementation code hash or ABI digest | `unpinned_input` | everything is withheld |
 | an executed change with no threshold from 0 to 10,000 bps | `rule_value_missing` | the reserve is withheld |
+| a reserve whose own threshold is not a whole number from 0 to 10,000 bps | `rule_value_missing` | the reserve is withheld |
 | a price round with no block | `missing_reserve_price` | the reserve and its holders are withheld |
 | an index or price older than a limit in the manifest's `limits` | `stale_index`, `stale_price` | the reserve is withheld |
 
@@ -78,6 +79,13 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 **Coverage.** `reconciliation_coverage` counts the balances and says how many were compared with a direct read. A replay with no reads can be `complete` with `compared: 0`, so read both fields.
 
 **The exact position.** `positionLegs(sealed, run, account)` gives one account at the cutoff as the legs `position-math.js` takes, with the block, its hash and the manifest digest. A withheld account gives its reasons and no legs. Collateral with a zero threshold is left out of the collateral total, as in Aave V3, so it does not lower the LTV.
+
+**The liquidation boundary.** `liquidationBounds(sealed, run, { rules: "aave-v3.0", account, debt_reserve, collateral_reserve, debt_to_cover })` says whether the pool's rules allow a liquidation at the cutoff and how large it may be.
+- It is allowed below a health factor of 1, for collateral in use with a threshold above 0.
+- Up to half the debt may be repaid above 0.95, and all of it at or below 0.95.
+- If the account holds less collateral than the debt takes, all of it goes and less debt is repaid.
+- Only the Aave V3.0 rules are computed. Another rule set, or a reserve without `liquidation_bonus_bps` and `liquidation_protocol_fee_bps`, is withheld. The committed fixture states no such terms.
+- The rules were written from the published V3.0 logic and checked against an oracle in the test. They have not been compared with a deployed contract.
 
 **The independent check.** `scripts/oracle/lending_position_oracle.py` reconstructs the same positions from the same manifests, from events to LTV and health factor. It shares no code with the modules. `test/lib/lending-position-checks.mjs` compares the two on the fixture, on positions one unit below, at and above the threshold, and on 250 seeded manifests (`ORACLE_SEED`, `ORACLE_RANDOM`). All inputs are synthetic, so this checks the arithmetic, not a live position.
 

@@ -198,7 +198,7 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | PM-04 | Liquidation boundary | below iff exact W < D, at iff equal, above iff greater; HF < 1 iff below | outcome `computed`; debt > 0 | none |
 | PM-05 | Scaling | moving decimals between amount and price, trailing zeros, rescaling all prices by 10^m leave ratios, relation and displays unchanged | outcome `computed`; protocol (8-place base) fields excluded under rescaling, by design | none |
 | PM-06 | Permutation | every aggregate is invariant to leg order | unique leg ids; for non-computed outcomes only the kind is compared | DIV-005 |
-| PM-07 | Conservation | W = Σ per-leg weighted = reference; same for eligible and debt; disabled collateral contributes 0 | outcome `computed` | none |
+| PM-07 | Conservation | W = Σ per-leg weighted = reference; same for eligible and debt; disabled or zero-threshold collateral contributes 0 | outcome `computed` | none |
 | PM-08 | Display rounding | displays are the exact value rounded half even, once; an HF below 1 displays 0.99, never 1.00; the relation follows the exact comparison | outcome `computed` | none |
 | PM-09 | Protocol rounding | protocol HF equals the Aave V3 style reference (8-place base truncation, truncated average threshold, half-up percentMul and wadDiv) | outcome `computed`; debt > 0; reference provisional until #1112 | none |
 | PM-10 | Applicability | a stale or unknown price is never computed through; first offending leg in input order is reported; no measures | at least one stale / unknown / null price | — |

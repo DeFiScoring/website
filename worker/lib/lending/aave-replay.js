@@ -205,6 +205,9 @@ export function replay(sealed) {
   }
   for (const g of m.governance ?? []) if (!onChain(g.block, g.hash)) { flag("mixed_block_hash", { block: g.block, scope: "governance", id: g.id }); badReserve.add(g.reserve); }
 
+  // The threshold in force before any governance change is a rule value too.
+  for (const [r, meta] of Object.entries(m.reserves)) if (!isBps(meta?.lt_bps)) { flag("rule_value_missing", { reserve: r, id: "reserve" }); badReserve.add(r); }
+
   const execAt = new Set();
   for (const g of (m.governance ?? []).filter((x) => x.type === "execution")) {
     if (!isBps(g.lt_bps)) { flag("rule_value_missing", { reserve: g.reserve, id: g.id }); badReserve.add(g.reserve); }
