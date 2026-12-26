@@ -4,9 +4,11 @@ import { json } from "../lib/json-response.js";
 // ---------------------------------------------------------------------------
 // Risk Profile Chatbot
 //
-//   POST /api/chatbot/consent  – record lead (email + opt-in) before chat
 //   POST /api/chatbot/message  – multi-turn AI chat; returns finalReport
 //                                when the model emits structured output.
+//   POST /api/chatbot/consent  – optional: store an email address and whether
+//                                it may get product updates. The chat never
+//                                needs it.
 //
 // Storage
 //   • Lead row             → D1 HEALTH_DB (chatbot_leads, email PK)
@@ -14,7 +16,9 @@ import { json } from "../lib/json-response.js";
 //
 // Privacy
 //   The transcript is never persisted to D1; KV ages it out after 60 min.
-//   Only the email + most recent risk profile are stored long-term.
+//   Stored long-term: an email address, only when a visitor gives one, with the
+//   choice about product updates. The most recent risk profile is added only
+//   when a page sends that address along with the messages.
 // ---------------------------------------------------------------------------
 
 const CHAT_HISTORY_TURNS_MAX = 16;     // user+assistant turns kept in context
@@ -77,19 +81,33 @@ export async function handleChatbotConsent(request, env) {
 
   const email = String((payload && payload.email) || "").trim().toLowerCase();
   if (!chatIsEmail(email)) return json({ success: false, error: "Please enter a valid email address." }, 400);
-  if (payload.consent !== true) return json({ success: false, error: "Consent must be explicit." }, 400);
+  // Product updates have a value of their own. Pages from before it existed send
+  // consent: true alone, which was the price of starting the chat rather than a
+  // choice, so it stores the address and subscribes nobody.
+  const marketing = payload.marketing;
+  if (marketing === undefined) {
+    if (payload.consent !== true) return json({ success: false, error: "Consent must be explicit." }, 400);
+  } else if (typeof marketing !== "boolean") {
+    return json({ success: false, error: "marketing must be true or false." }, 400);
+  }
 
+  // The column has no value for "not asked" and defaults to subscribed, so a new
+  // row says "opted out" unless the answer was yes. On an existing row a no is
+  // stored and a yes changes nothing: the address is not verified, so anyone
+  // could otherwise sign a person up again who has opted out.
   const now = Date.now();
   await env.HEALTH_DB.prepare(
-    "INSERT INTO chatbot_leads (email, source, consented_at, last_seen_at, sessions_count) " +
-    "VALUES (?, 'chatbot', ?, ?, 1) " +
+    "INSERT INTO chatbot_leads (email, source, consented_at, last_seen_at, sessions_count, marketing_opt_out) " +
+    "VALUES (?, 'chatbot', ?, ?, 1, ?) " +
     "ON CONFLICT(email) DO UPDATE SET " +
     "  last_seen_at = excluded.last_seen_at, " +
     "  sessions_count = sessions_count + 1, " +
-    "  marketing_opt_out = 0"
-  ).bind(email, now, now).run();
+    "  marketing_opt_out = CASE WHEN ? THEN 1 ELSE marketing_opt_out END"
+  ).bind(email, now, now, marketing === true ? 0 : 1, marketing === false ? 1 : 0).run();
 
-  return json({ success: true, message: "Consent recorded. Chatbot unlocked." });
+  // The same words whatever was stored: the answer must not tell a stranger
+  // whether an address is known here or has opted out.
+  return json({ success: true, message: "Email address saved." });
 }
 
 export async function handleChatbotMessage(request, env) {

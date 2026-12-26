@@ -1,14 +1,20 @@
 /* DeFi Scoring – dashboard-risk.js
  *
  * Page controller for /dashboard/risk-profiler/.
- * Wires the profile picker, calls DefiAPI.getPortfolio + DefiProfiler.profile,
- * and renders the cards / charts / heatmap.
+ * Reads the portfolio (DefiAPI.getPortfolio), compares it with the chosen
+ * profile (DefiProfiler.profile) and shows one of three things: what to do when
+ * there is no wallet to read, the comparison, or why no score is given together
+ * with what is known about the wallet.
  */
 (function () {
+  // The rest of a long list is on the portfolio page.
+  const MAX_TILES = 24;
+
   let selectedId = "balanced";
-  let lastPortfolio = null;
-  let lastResult = null;
-  let running = false;
+  let lastPortfolio = null;   // the current wallet's last answer, or null while the first one loads
+  // The newest read and the newest comparison. An older one that finishes late
+  // draws nothing.
+  let readTurn = 0, turn = 0;
 
   function $ (id) { return document.getElementById(id); }
   function profilesById() {
@@ -16,104 +22,198 @@
     (window.DEFI_RISK_PROFILES || []).forEach((p) => { map[p.id] = p; });
     return map;
   }
+  function currentWallet() { return (window.DefiState && window.DefiState.wallet) || null; }
+  function make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
 
   // Label and class come from the alignment table in profiler.js, which the page loads first (#523).
   function bandFor(score) { return window.DefiProfiler.alignmentRow(score); }
 
-  function setStatus(msg, kind) {
+  function setStatus(msg) {
     const el = $("risk-source");
-    if (!el) return;
-    el.textContent = msg || "";
-    el.style.color = kind === "error" ? "#fca5a5"
-      : kind === "ok" ? "var(--defi-text-dim)"
-      : "var(--defi-text-dim)";
+    if (el) el.textContent = msg || "";
   }
 
-  function setRunning(on) {
-    running = on;
+  function announce(message) {
+    if (window.DefiStatus && window.DefiStatus.announce && document.body) window.DefiStatus.announce(document.body, message);
+  }
+
+  // aria-disabled, not disabled: a disabled button loses keyboard focus.
+  function setBusy(on) {
     const btn = $("risk-run-btn");
     if (!btn) return;
-    btn.disabled = on;
-    btn.textContent = on ? "Running…" : "Run risk profile";
-    btn.style.opacity = on ? "0.7" : "";
-    btn.style.cursor = on ? "wait" : "";
+    btn.setAttribute("aria-disabled", on ? "true" : "false");
+    btn.textContent = on ? "Reading…" : "Refresh holdings";
   }
 
-  function renderPicker() {
+  // The parts of the results area, one list per view.
+  const PARTS = ["risk-state", "risk-stats", "risk-shares", "risk-charts", "risk-bars-card", "risk-summary-card", "risk-holdings-card"];
+  function showParts(visible) {
+    PARTS.forEach((id) => { const node = $(id); if (node) node.hidden = !visible.includes(id); });
+  }
+
+  /* ---------- profile cards ---------- */
+
+  // Built once per mode and then updated in place: rebuilding the cards would
+  // drop keyboard focus on every choice. With no wallet there is nothing to
+  // compare, so the cards are text to read, not buttons.
+  function renderPicker(canChoose) {
     const wrap = $("risk-profile-picker");
     if (!wrap) return;
-    wrap.innerHTML = "";
-    (window.DEFI_RISK_PROFILES || []).forEach((p) => {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "defi-btn defi-btn--ghost";
-      card.style.cssText = "text-align:left;padding:14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;height:auto;border-color:" + (selectedId === p.id ? p.color : "var(--defi-border)");
-      card.innerHTML = `
-        <span style="display:flex;align-items:center;gap:8px;font-weight:700">
-          <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${p.color}"></span>
-          ${p.name}
-        </span>
-        <span style="font-size:12px;color:var(--defi-text-dim);line-height:1.4">${p.summary}</span>
-        <span style="font-size:11px;color:var(--defi-text-dim)">Max LTV ${Math.round(p.target.max_ltv*100)}% · Min HF ${p.target.min_health_factor}</span>
-      `;
-      card.addEventListener("click", () => { selectedId = p.id; renderPicker(); });
-      wrap.appendChild(card);
+    const mode = canChoose ? "choose" : "read";
+    if (wrap.getAttribute("data-mode") !== mode) {
+      wrap.setAttribute("data-mode", mode);
+      wrap.setAttribute("role", canChoose ? "group" : "list");
+      const title = $("risk-picker-title");
+      if (title) title.textContent = canChoose ? "Choose a target profile" : "Target profiles";
+      wrap.textContent = "";
+      (window.DEFI_RISK_PROFILES || []).forEach((p) => {
+        const card = make(canChoose ? "button" : "div", "defi-profile");
+        const id = "risk-profile-" + p.id;
+        const head = make("span", "defi-profile__head");
+        const dot = make("span", "defi-profile__dot");
+        dot.style.background = p.color;
+        const name = make("span", "defi-profile__name", p.name);
+        name.id = id + "-name";
+        head.append(dot, name);
+        const about = make("span", "defi-profile__about");
+        about.id = id + "-about";
+        about.append(make("span", "defi-profile__summary", p.summary),
+          make("span", "defi-profile__limits", "Max loan-to-value " + Math.round(p.target.max_ltv * 100) + "%, min health factor " + p.target.min_health_factor));
+        card.setAttribute("data-profile", p.id);
+        card.append(head, about);
+        if (canChoose) {
+          card.type = "button";
+          card.setAttribute("aria-labelledby", name.id);
+          card.setAttribute("aria-describedby", about.id);
+          // The word is for the eye; aria-pressed says the same to a screen reader.
+          const picked = make("span", "defi-profile__picked", "Selected");
+          picked.setAttribute("aria-hidden", "true");
+          head.append(picked);
+          card.addEventListener("click", () => choose(p.id));
+        } else {
+          card.setAttribute("role", "listitem");
+        }
+        wrap.appendChild(card);
+      });
+    }
+    if (canChoose) markSelected();
+  }
+
+  function markSelected() {
+    document.querySelectorAll("#risk-profile-picker [data-profile]").forEach((card) => {
+      card.setAttribute("aria-pressed", card.getAttribute("data-profile") === selectedId ? "true" : "false");
     });
   }
 
-  async function loadPortfolio(force) {
-    const wallet = window.DefiState && window.DefiState.wallet;
-    if (!wallet) throw new Error("No wallet connected");
-    if (!window.DefiAPI || !window.DefiAPI.getPortfolio) {
-      throw new Error("Wallet/portfolio client not loaded (dashboard.js missing)");
-    }
-    if (force || !lastPortfolio || lastPortfolio.wallet !== wallet) {
-      lastPortfolio = await window.DefiAPI.getPortfolio(wallet);
-    }
-    if (!lastPortfolio || typeof lastPortfolio !== "object") {
-      throw new Error("Portfolio fetch returned no data");
-    }
-    return lastPortfolio;
+  function choose(id) {
+    if (id === selectedId) return;
+    selectedId = id;
+    markSelected();
+    compare();
   }
 
-  async function run(opts) {
-    if (running) return;
-    const wallet = window.DefiState && window.DefiState.wallet;
-    if (!wallet) {
-      setStatus("Connect a wallet first.", "error");
-      return;
-    }
-    const target = profilesById()[selectedId];
-    if (!target) {
-      setStatus("Selected profile not found.", "error");
-      return;
-    }
+  /* ---------- no wallet to read ---------- */
 
-    setRunning(true);
-    setStatus("Loading on-chain portfolio…");
+  function gate(text, control) {
+    const line = $("risk-gate-text"), action = $("risk-gate-action");
+    if (line && line.textContent !== text) line.textContent = text;
+    if (!action) return;
+    action.textContent = "";
+    if (control) action.appendChild(control);
+    action.hidden = !control;
+  }
 
+  function signInLink(label, className) {
+    const here = window.location.pathname + window.location.search + window.location.hash;
+    const link = make("a", "defi-btn " + className, label);
+    link.href = "/account/?next=" + encodeURIComponent(here);
+    return link;
+  }
+
+  function button(label, className, onClick) {
+    const btn = make("button", "defi-btn " + className, label);
+    btn.type = "button";
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
+  function renderGate() {
+    const auth = window.DefiAuth && window.DefiAuth.snapshot ? window.DefiAuth.snapshot() : null;
+    const reload = () => button("Reload the page", "defi-btn--ghost", () => window.location.reload());
+    if (auth && !auth.ready) return gate("Checking your sign-in…");
+    if (auth && auth.isSignedIn) {
+      // wallet-picker.js is about to select one of these.
+      if (auth.primaryWallet || auth.wallets.length) return gate("Loading your wallet…");
+      if (auth.walletsError != null) return gate("Your linked wallets could not be read. Nothing was changed.", reload());
+      return gate("Link a wallet to compare it with one of these profiles.",
+        button("Link wallet", "defi-btn--primary", () => { const top = $("defi-connect-btn"); if (top) top.click(); }));
+    }
+    if (auth && auth.error) return gate("Your sign-in could not be checked.", reload());
+    gate("Sign in to compare your wallet with one of these profiles.", signInLink("Sign in", "defi-btn--primary"));
+  }
+
+  function show() {
+    const connected = !!currentWallet();
+    const empty = $("defi-risk-empty"), grid = $("defi-risk-grid"), actions = $("risk-actions");
+    if (empty) empty.style.display = connected ? "none" : "";
+    if (grid) grid.style.display = connected ? "" : "none";
+    if (actions) actions.hidden = !connected;
+    renderPicker(connected);
+    if (!connected) renderGate();
+    return connected;
+  }
+
+  /* ---------- reading and comparing ---------- */
+
+  // Two steps, so that choosing a profile compares again without another read,
+  // and a read that finishes compares with whatever is selected by then.
+  async function refresh() {
+    const wallet = currentWallet();
+    if (!wallet) return;
+    const mine = ++readTurn;
+    if (!lastPortfolio) renderLoading();
+    setBusy(true);
+    setStatus("Reading your holdings…");
+    let portfolio = null, refusal = null;
     try {
-      await loadPortfolio(opts && opts.force);
+      if (!window.DefiAPI || !window.DefiAPI.getPortfolio) throw new Error("dashboard.js is not loaded");
+      portfolio = await window.DefiAPI.getPortfolio(wallet);
+    } catch (e) {
+      console.error("[risk-profiler] portfolio read failed:", e);
+      refusal = e && e.status;
+    }
+    if (mine !== readTurn) return;
+    if (refusal === 401) { endSession(); return; }
+    setBusy(false);
+    // A failed read is kept too, so choosing another profile does not repeat it.
+    lastPortfolio = portfolio && typeof portfolio === "object" ? portfolio : { wallet, unavailable: true, refused: refusal === 403 };
+    compare();
+  }
 
-      setStatus("Computing alignment…");
+  async function compare() {
+    if (!lastPortfolio) return;
+    const mine = ++turn;
+    const target = profilesById()[selectedId];
+    try {
+      if (!target) throw new Error("no such profile: " + selectedId);
       const result = await window.DefiProfiler.profile({
-        wallet,
+        wallet: currentWallet(),
         portfolio: lastPortfolio,
         target_profile_id: selectedId,
         target,
+        // The figures need no AI answer, so they do not wait for one.
+        onLocal: (local) => render(local, target),
       });
-      if (window.DefiAuth && window.DefiAuth.isSessionExpired && window.DefiAuth.isSessionExpired()) {
-        renderUnavailable("Session ended. Sign in again to see your allocation.", "signed-out"); return;
-      }
-      if (window.DefiState.wallet !== wallet) {
-        renderUnavailable("Wallet changed; run the profile again.", "unavailable"); return;
-      }
-      if (result.unavailable || result.score == null) {
-        renderUnavailable(result.summary, result.reason === "session_ended" ? "signed-out" : "unavailable");
-        return;
-      }
-      lastResult = result;
-      render(result, target);
+      if (mine !== turn) return;
+      if (result.reason === "session_ended") { endSession(); return; }
+      if (result.unavailable || result.score == null) { renderWithheld(result, target); return; }
+      renderSummary(result);
+      announce(result.source === "ai" ? "AI summary ready." : "Rule-based summary ready.");
       // Anonymized telemetry — risk profile name comes from the selected target.
       if (window.DefiIntel) {
         window.DefiIntel.log("profiler_run", {
@@ -121,26 +221,20 @@
           metadata: { alignment: result.score, source: result.source },
         });
       }
-
-      const srcMsg = result.source === "ai"
-        ? "Source: AI Worker"
-        : "Source: local computation (AI Worker unreachable)";
-      setStatus(srcMsg, "ok");
     } catch (e) {
-      console.error("[risk-profiler] run failed:", e);
-      const ended = e && e.status === 401 || (window.DefiAuth && window.DefiAuth.isSessionExpired && window.DefiAuth.isSessionExpired());
-      renderUnavailable(ended ? "Session ended. Sign in again to see your allocation."
-        : "Portfolio or profile unavailable. Retry the profile.", ended ? "signed-out" : "unavailable");
-    } finally {
-      setRunning(false);
+      console.error("[risk-profiler] comparison failed:", e);
+      if (mine === turn) renderFailure();
     }
   }
 
-  function renderUnavailable(message, state) {
-    lastResult = null;
-    lastPortfolio = null;
-    const label = state === "signed-out" ? "Session ended" : "Unavailable";
-    ["risk-score", "risk-band", "risk-breaches", "risk-top-proto", "risk-top-pct", "risk-longtail"].forEach((id) => {
+  /* ---------- views ---------- */
+
+  const FIGURES = ["risk-score", "risk-band", "risk-breaches", "risk-top-proto", "risk-top-pct", "risk-longtail"];
+
+  // Old figures are overwritten as well as hidden, so nothing from another
+  // wallet or an ended session stays in the page.
+  function clearFigures(state, label, message, canvases) {
+    FIGURES.forEach((id) => {
       const node = $(id);
       if (!node) return;
       node.setAttribute("data-state", state);
@@ -148,13 +242,12 @@
     });
     const band = $("risk-band");
     if (band) band.className = "defi-card__delta";
-    const summary = $("risk-summary");
-    if (summary) summary.textContent = message;
-    const recs = $("risk-recs");
-    if (recs) recs.textContent = "";
-    const heatmap = $("risk-heatmap");
-    if (heatmap) heatmap.textContent = "";
-    ["risk-target-chart", "risk-bars-chart"].forEach(id => {
+    ["risk-breaches-note", "risk-summary", "risk-recs", "risk-heatmap", "risk-shares", "risk-heatmap-count", "risk-unclassified-note"].forEach((id) => {
+      const node = $(id);
+      if (node) node.textContent = "";
+    });
+    ["risk-unclassified-note", "risk-heatmap-more"].forEach((id) => { const node = $(id); if (node) node.hidden = true; });
+    canvases.forEach(id => {
       const canvas = $(id);
       if (!canvas) return;
       if (window.Chart && typeof window.Chart.getChart === "function") {
@@ -167,67 +260,209 @@
       });
     });
     fxNotice(null);
-    setStatus(message, "error");
+  }
+
+  // One block that says what happened. Its container keeps keyboard focus when
+  // the button inside it is replaced.
+  function stateBlock(state, title, sentences, control) {
+    const box = $("risk-state");
+    if (!box || !window.DefiStatus) return;
+    box.innerHTML = window.DefiStatus.block(state, { title: title, detail: sentences[0] });
+    const body = box.querySelector(".defi-state__body");
+    sentences.slice(1).forEach((s) => body.appendChild(make("p", "defi-state__sentence", s)));
+    if (control) {
+      const line = make("p", "defi-state__action");
+      line.appendChild(control);
+      body.appendChild(line);
+    }
+  }
+
+  function tryAgain() {
+    return button("Try again", "defi-btn--ghost", () => {
+      const box = $("risk-state");
+      lastPortfolio = null;
+      refresh();
+      if (box) box.focus();
+    });
+  }
+
+  // Focus moves to the figures that replace the block. Call it while the block
+  // is still visible: hiding a focused element drops its focus.
+  function leaveState() {
+    const box = $("risk-state"), grid = $("defi-risk-grid");
+    if (box && grid && document.activeElement === box) grid.focus();
+  }
+
+  function renderLoading() {
+    clearFigures("loading", "Loading", "Reading your holdings.", ["risk-target-chart", "risk-bars-chart"]);
+    showParts(["risk-state"]);
+    stateBlock("loading", "Your holdings", ["Reading balances and prices on every supported chain."]);
+  }
+
+  // The bar at the top of the page carries the main button for this, so the one
+  // here is the quieter kind. With nothing left to refresh or compare, the
+  // controls above become text; keyboard focus moves on if it was in them.
+  function endSession() {
+    readTurn++; turn++;     // whatever is still running may not draw
+    lastPortfolio = null;
+    const box = $("risk-state"), actions = $("risk-actions"), cards = $("risk-profile-picker");
+    const inControls = [actions, cards].some((node) => node && node.contains && node.contains(document.activeElement));
+    clearFigures("signed-out", "Session ended", "Sign in again to see your allocation.", ["risk-target-chart", "risk-bars-chart"]);
+    showParts(["risk-state"]);
+    stateBlock("signed-out", "Session ended", ["Sign in again to see your allocation."], window.DefiStatus && signInLink("Sign in again", "defi-btn--ghost"));
+    setBusy(false);
+    setStatus("");
+    renderPicker(false);
+    if (actions) actions.hidden = true;
+    if (box && inControls) box.focus();
+  }
+
+  function renderFailure() {
+    clearFigures("error", "Not shown", "The comparison could not be shown.", ["risk-target-chart", "risk-bars-chart"]);
+    showParts(["risk-state"]);
+    stateBlock("error", "Your comparison", ["The page could not show this comparison. The fault is ours, and nothing was changed."], tryAgain());
+    setStatus("");
+    announce("The comparison could not be shown.");
+  }
+
+  // `retry`: the read itself failed, so asking again can help. A token without
+  // a price or a class is the same on the next read.
+  const WITHHELD = {
+    not_answered: { state: "unavailable", title: "Your holdings", retry: true },
+    partial_scan: { state: "insufficient", retry: true },
+    stale: { state: "insufficient", retry: true },
+    no_priced_allocation: { state: "insufficient" },
+    unpriced: { state: "insufficient" },
+    mostly_unclassified: { state: "insufficient" },
+  };
+
+  function renderWithheld(result, target) {
+    const rules = result.reasons.map((r) => WITHHELD[r]);
+    const held = result.holdings;
+    const title = rules[0].title || "Alignment with " + target.name;
+    const sentences = lastPortfolio.refused
+      ? ["The portfolio service refused this request, so your holdings could not be read. This does not mean the wallet is empty."] : result.sentences;
+    // Without the portfolio service there may still be a few balances from
+    // another source. They are not the wallet's holdings, so no share is
+    // worked out from them.
+    const known = result.reason !== "not_answered";
+
+    clearFigures(rules[0].state, "Withheld", sentences[0], ["risk-bars-chart"]);
+    showParts(["risk-state", "risk-charts"].concat(
+      known && held.largest ? ["risk-shares"] : [], known && held.priced.length + held.unpriced.length ? ["risk-holdings-card"] : []));
+    stateBlock(rules[0].state, title, sentences, rules.some((r) => r.retry) && tryAgain());
+    if (known) { renderShares(held); renderHoldings(); }
+    targetTable(target);
+    drawTarget(target);
+    setStatus(target.name + ": no alignment score");
+    announce(title + ": no score. " + sentences.join(" "));
+  }
+
+  function tile(title, value, detail, isName) {
+    const card = make("div", "defi-card");
+    card.append(make("div", "defi-card__title", title), make("div", "defi-card__value" + (isName ? " defi-card__value--name" : ""), value),
+      make("div", "defi-card__delta", detail));
+    return card;
+  }
+
+  // What is known about a wallet that is not scored.
+  function renderShares(held) {
+    const box = $("risk-shares");
+    if (!box || !held.largest) return;
+    const percent = window.DefiProfiler.percent;
+    const basis = held.failedCount ? "of the priced value that was read" : "of priced value";
+    box.appendChild(tile("Largest holding", held.largest.name, percent(held.largest.share) + " " + basis + onChains(held.largest), true));
+    held.groups.forEach((g) => box.appendChild(tile(g.label, percent(g.share), basis)));
+  }
+
+  function onChains(asset) {
+    const n = asset.chains.length;
+    return !n ? "" : n > 3 ? ", on " + n + " chains" : ", on " + asset.chains.slice(0, -1).join(", ") + (n > 1 ? " and " : "") + asset.chains[n - 1];
   }
 
   function render(result, target) {
-    ["risk-score", "risk-band", "risk-breaches", "risk-top-proto", "risk-top-pct", "risk-longtail"].forEach((id) => {
-      const el = $(id); if (el) el.removeAttribute("data-state");
-    });
+    FIGURES.forEach((id) => { const el = $(id); if (el) el.removeAttribute("data-state"); });
+    leaveState();
+    // Before the charts: a canvas in a hidden card has no size to draw into.
+    showParts(["risk-stats", "risk-charts", "risk-bars-card", "risk-summary-card", "risk-holdings-card"]);
+
+    const percent = window.DefiProfiler.percent;
+    const held = result.holdings;
     const band = bandFor(result.score);
     $("risk-score").textContent = result.score + "/100";
     const bandEl = $("risk-band");
     bandEl.textContent = band.label;
     bandEl.className = "defi-card__delta " + band.cls;
     $("risk-breaches").textContent = result.limit_breaches.length;
+    $("risk-breaches-note").textContent = result.limit_breaches.length ? result.limit_breaches.join(". ") + "."
+      : "Within the single-protocol and long-tail limits.";
+    $("risk-top-proto").textContent = held.largest.name;
+    $("risk-top-pct").textContent = percent(held.largest.share) + " of portfolio value" + onChains(held.largest);
+    $("risk-longtail").textContent = ((result.class_actual.long_tail || 0) * 100).toFixed(1) + "%";
 
-    const concEntries = Object.entries(result.concentration || {}).sort((a, b) => b[1] - a[1]);
-    const topProto = concEntries[0] || ["—", 0];
-    $("risk-top-proto").textContent = topProto[0];
-    $("risk-top-pct").textContent = (topProto[1] || 0).toFixed(1) + "% of portfolio";
+    const note = $("risk-unclassified-note");
+    const unclassified = result.class_actual.unclassified || 0;
+    note.hidden = !unclassified;
+    note.textContent = unclassified ? percent(unclassified) + " of the value has no known class. It counts as off target and is listed as not classified." : "";
 
-    const positions = (lastPortfolio && lastPortfolio.positions) || [];
-    const total = positions.reduce((s, p) => s + (p.value_usd || 0), 0) || 1;
-    const ltUsd = positions.reduce((s, p) => {
-      const cls = (window.DEFI_PROTOCOL_CLASSES || {})[p.name] || "long_tail";
-      return s + (cls === "long_tail" ? (p.value_usd || 0) : 0);
-    }, 0);
-    $("risk-longtail").textContent = ((ltUsd / total) * 100).toFixed(1) + "%";
+    renderSummary(null);
+    allocationTables(target, result.class_actual);
+    const rows = comparisonRows(target, result.class_actual);
+    const pick = (key) => rows.reduce((out, r) => { out[r.label] = r[key]; return out; }, {});
+    drawTarget(target);
+    draw("risk-bars-chart", (c) => window.DefiCharts.targetVsActualBars(c, pick("target"), pick("actual")), true);
+    renderHoldings();
 
-    $("risk-summary").textContent = result.summary || "";
+    const line = target.name + ": " + result.score + "/100, " + band.label.toLowerCase();
+    setStatus(line);
+    announce("Alignment with " + line + ".");
+  }
+
+  // null while the AI answer is awaited. The title names the author, so it
+  // changes with the answer.
+  function renderSummary(result) {
+    const card = $("risk-summary-card");
+    const ai = !!result && result.source === "ai";
+    if (card) card.setAttribute("aria-busy", result ? "false" : "true");
+    $("risk-summary-title").textContent = !result ? "Summary & recommendations"
+      : ai ? "AI summary & recommendations" : "Summary & recommendations (rule-based)";
+    $("risk-summary-note").textContent = !result ? "Waiting for the AI summary…"
+      : ai ? "Written by an AI model that was given your wallet address, the chosen profile, the alignment score and any limit breaches. It can be wrong and is not financial advice."
+      : "The AI summary is not available right now, so this text follows fixed rules. It is not financial advice.";
+    $("risk-summary").textContent = result ? result.summary : "";
     const recs = $("risk-recs");
-    recs.innerHTML = "";
-    (result.recommendations || []).forEach((r) => {
-      const li = document.createElement("li");
-      li.textContent = r;
-      recs.appendChild(li);
-    });
+    recs.textContent = "";
+    ((result && result.recommendations) || []).forEach((r) => recs.appendChild(make("li", "", r)));
+  }
 
-    const actual = {};
-    Object.keys(target.weights || {}).forEach((k) => { actual[k] = 0; });
-    positions.forEach((p) => {
-      const cls = (window.DEFI_PROTOCOL_CLASSES || {})[p.name] || "long_tail";
-      actual[cls] = (actual[cls] || 0) + (p.value_usd || 0) / total;
-    });
-    allocationTables(target, actual, !!positions.length);
-
-    if (window.DefiCharts) {
-      // Each chart on its own: one that fails to draw hides its canvas and
-      // opens its table, and does not stop the others.
-      // The heatmap is drawn in the DOM, not by Chart.js, and has no table.
-      const draw = (id, fn, hasTable) => {
-        try { fn($(id)); } catch (e) {
-          console.warn("[risk-profiler] " + id + " failed:", e);
-          if (hasTable && window.DefiChartTable && window.DefiChartTable.fallback) window.DefiChartTable.fallback($(id));
-        }
-      };
-      draw("risk-target-chart", (c) => window.DefiCharts.allocationDoughnut(c, target.weights), true);
-      draw("risk-bars-chart", (c) => window.DefiCharts.targetVsActualBars(c, target.weights, positions.length ? actual : {}), true);
-      // #73: format in the currency the figures are in. A response without
-      // `fiat` is dollar-denominated, so it falls back to USD, never to the
-      // preferred currency.
-      draw("risk-heatmap", (c) => window.DefiCharts.heatmap(c, positions, { currency: portfolioCurrency(lastPortfolio) }));
+  // Each chart on its own: one that fails to draw hides its canvas and opens
+  // its table, and does not stop the others.
+  function draw(id, fn, hasTable) {
+    if (!window.DefiCharts) return;
+    try { fn($(id)); } catch (e) {
+      console.warn("[risk-profiler] " + id + " failed:", e);
+      if (hasTable && window.DefiChartTable && window.DefiChartTable.fallback) window.DefiChartTable.fallback($(id));
     }
+  }
+
+  function drawTarget(target) {
+    draw("risk-target-chart", (c) => window.DefiCharts.allocationDoughnut(c, byLabel(target.weights || {})), true);
+  }
+
+  function renderHoldings() {
+    const all = (lastPortfolio && lastPortfolio.positions) || [];
+    const positions = all.filter(Boolean).slice(0, MAX_TILES).map((p) => Object.assign({}, p, { name: window.DefiProfiler.displayName(p) }));
+    // The feed carries no risk figure per holding today, and a title that
+    // promises one would be wrong.
+    const rated = positions.some((p) => Number.isFinite(p.risk));
+    $("risk-heatmap-title").textContent = rated ? "Portfolio risk heatmap" : "Holdings by value";
+    // #73: format in the currency the figures are in. A response without
+    // `fiat` is dollar-denominated, so it falls back to USD, never to the
+    // preferred currency.
+    // Drawn in the DOM, not by Chart.js, so it has no table to fall back to.
+    draw("risk-heatmap", (c) => window.DefiCharts.heatmap(c, positions, { currency: portfolioCurrency(lastPortfolio) }));
+    $("risk-heatmap-more").hidden = all.length <= positions.length;
+    $("risk-heatmap-count").textContent = all.length > positions.length ? "Showing " + positions.length + " of " + all.length + " holdings, largest first." : "";
     fxNotice(lastPortfolio);
   }
 
@@ -248,84 +483,82 @@
     el.hidden = !text;
   }
 
+  /* ---------- charts and their tables ---------- */
+
+  function byLabel(shares) {
+    const out = {};
+    Object.keys(shares).forEach((k) => { out[window.DefiProfiler.classLabel(k)] = shares[k]; });
+    return out;
+  }
+
+  // The rows the bars and their table are both drawn from. Value without a
+  // class is a row of its own with a 0% target: not hidden, and not long tail.
+  function comparisonRows(target, actual) {
+    const weights = target.weights || {};
+    const keys = Object.keys(weights).concat(Object.keys(actual).filter((k) => !(k in weights)));
+    return keys.map((k) => ({ label: window.DefiProfiler.classLabel(k), target: weights[k] || 0, actual: actual[k] || 0 }));
+  }
+
   // Text and table equivalents of the two allocation charts (#137). Values
   // use the same rounding the charts plot (charts.js: Math.round(w * 100)).
   // Written before Chart.js is touched; when it did not load, the canvases are
   // hidden and the tables open, so the comparison is still readable.
-  function allocationTables(target, actual, hasPositions) {
+  const wholePct = (w) => (typeof w === "number" && isFinite(w) ? Math.round(w * 100) : null);
+
+  function attachTable(canvas, spec) {
     const T = window.DefiChartTable;
-    if (!T) return;
+    if (!T || !canvas) return;
     const hasChart = typeof window.Chart !== "undefined";
-    const pct = (w) => (typeof w === "number" && isFinite(w) ? Math.round(w * 100) : null);
-    const name = (k) => String(k).replace(/_/g, " ");
-    const weights = target.weights || {};
-    const keys = Object.keys(weights);
-    const asOf = new Date();
-    const profile = target.name || target.label || target.id || "selected";
-
-    const tRows = keys.map((k) => ({ cls: name(k), target: pct(weights[k]) }));
-    const top = tRows.slice().sort((a, b) => (b.target || 0) - (a.target || 0))[0];
-    const tCanvas = $("risk-target-chart");
-    if (tCanvas) {
-      tCanvas.style.display = hasChart ? "" : "none";
-      T.attach(tCanvas, {
-        entry: "composition", period: "current profile", source: "selected risk profile",
-        title: "Target allocation", unit: "% of portfolio, " + profile + " profile", asOf: asOf, expanded: !hasChart,
-        summary: keys.length
-          ? "The " + profile + " profile targets " + keys.length + " asset classes; the largest is " + top.cls + " at " + top.target + "%."
-          : "The selected profile has no target weights.",
-        columns: [{ key: "cls", label: "Asset class", rowHeader: true }, { key: "target", label: "Target", unit: "%", numeric: true }],
-        rows: tRows, empty: "No target weights.",
-      });
-    }
-
-    const bRows = keys.map((k) => {
-      const t = pct(weights[k]);
-      const a = hasPositions ? pct(actual[k] || 0) : null;
-      return { cls: name(k), target: t, actual: a, gap: a == null || t == null ? null : a - t };
-    });
-    const worst = bRows.filter((r) => r.gap != null).sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap))[0];
-    const bCanvas = $("risk-bars-chart");
-    if (bCanvas) {
-      bCanvas.style.display = hasChart ? "" : "none";
-      T.attach(bCanvas, {
-        entry: "limit", period: "current positions", source: "selected risk profile and wallet scan",
-        title: "Target vs actual by class", unit: "% of portfolio value", asOf: asOf, expanded: !hasChart,
-        summary: !hasPositions
-          ? "No priced positions were found, so actual allocation is not available."
-          : worst
-            ? "Largest gap: " + worst.cls + " is " + worst.actual + "% against a " + worst.target + "% target (" + (worst.gap > 0 ? "+" : "") + worst.gap + " points)."
-            : "Actual allocation matches the target in every class.",
-        columns: [
-          { key: "cls", label: "Asset class", rowHeader: true },
-          { key: "target", label: "Target", unit: "%", numeric: true },
-          { key: "actual", label: "Actual", unit: "%", numeric: true },
-          { key: "gap", label: "Gap (points)", numeric: true, format: (v) => (v > 0 ? "+" : "") + v },
-        ],
-        rows: bRows, empty: "No target weights.",
-      });
-    }
+    canvas.style.display = hasChart ? "" : "none";
+    T.attach(canvas, Object.assign({ asOf: new Date(), expanded: !hasChart }, spec));
   }
 
-  function show(connected) {
-    const empty = $("defi-risk-empty");
-    const grid = $("defi-risk-grid");
-    if (empty) empty.style.display = connected ? "none" : "";
-    if (grid) grid.style.display = connected ? "" : "none";
+  function targetTable(target) {
+    const weights = byLabel(target.weights || {});
+    const rows = Object.keys(weights).map((label) => ({ cls: label, target: wholePct(weights[label]) }));
+    const top = rows.slice().sort((a, b) => (b.target || 0) - (a.target || 0))[0];
+    const profile = target.name || target.label || target.id || "selected";
+    attachTable($("risk-target-chart"), {
+      entry: "composition", period: "current profile", source: "selected risk profile",
+      title: "Target allocation", unit: "% of portfolio, " + profile + " profile",
+      summary: rows.length
+        ? "The " + profile + " profile targets " + rows.length + " asset classes; the largest is " + top.cls + " at " + top.target + "%."
+        : "The selected profile has no target weights.",
+      columns: [{ key: "cls", label: "Asset class", rowHeader: true }, { key: "target", label: "Target", unit: "%", numeric: true }],
+      rows: rows, empty: "No target weights.",
+    });
+  }
+
+  function allocationTables(target, actual) {
+    targetTable(target);
+    const rows = comparisonRows(target, actual).map((r) => {
+      const t = wholePct(r.target), a = wholePct(r.actual);
+      return { cls: r.label, target: t, actual: a, gap: a == null || t == null ? null : a - t };
+    });
+    const worst = rows.filter((r) => r.gap != null).sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap))[0];
+    attachTable($("risk-bars-chart"), {
+      entry: "limit", period: "current positions", source: "selected risk profile and wallet scan",
+      title: "Target vs actual by class", unit: "% of portfolio value",
+      summary: worst
+        ? "Largest gap: " + worst.cls + " is " + worst.actual + "% against a " + worst.target + "% target (" + (worst.gap > 0 ? "+" : "") + worst.gap + " points)."
+        : "Actual allocation matches the target in every class.",
+      columns: [
+        { key: "cls", label: "Asset class", rowHeader: true },
+        { key: "target", label: "Target", unit: "%", numeric: true },
+        { key: "actual", label: "Actual", unit: "%", numeric: true },
+        { key: "gap", label: "Gap (points)", numeric: true, format: (v) => (v > 0 ? "+" : "") + v },
+      ],
+      rows: rows, empty: "No target weights.",
+    });
   }
 
   function init() {
-    renderPicker();
     const btn = $("risk-run-btn");
-    if (btn) {
-      // Defensive: clear any pre-existing handlers and bind once.
-      btn.replaceWith(btn.cloneNode(true));
-      const fresh = $("risk-run-btn");
-      fresh.addEventListener("click", (ev) => { ev.preventDefault(); run({ force: true }); });
-    }
-    const connected = !!(window.DefiState && window.DefiState.wallet);
-    show(connected);
-    if (connected) run();   // auto-run once on first visit
+    if (btn) btn.addEventListener("click", () => {
+      if (btn.getAttribute("aria-disabled") !== "true") refresh();
+    });
+    if (window.DefiAuth && window.DefiAuth.subscribe) window.DefiAuth.subscribe(() => { if (!currentWallet()) renderGate(); });
+    if (show()) refresh();
   }
 
   if (document.readyState === "loading") {
@@ -334,16 +567,10 @@
     init();
   }
   document.addEventListener("defi:wallet-changed", () => {
+    readTurn++; turn++;
     lastPortfolio = null;
-    const connected = !!(window.DefiState && window.DefiState.wallet);
-    show(connected);
-    if (connected) {
-      renderUnavailable("Wallet changed; loading allocation.", "unavailable");
-      run({ force: true });
-    }
+    if (show()) refresh();
   });
-  document.addEventListener("defi:scan", () => { lastPortfolio = null; run({ force: true }); });
-  window.addEventListener("defi:session-expired", () => {
-    renderUnavailable("Session ended. Sign in again to see your allocation.", "signed-out");
-  });
+  document.addEventListener("defi:scan", refresh);
+  window.addEventListener("defi:session-expired", endSession);
 })();

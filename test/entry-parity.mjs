@@ -191,13 +191,15 @@ try {
   const down = { status: 500, body: {} }, dead = new Error("synthetic outage");
 
   // Wallet profile
-  const profile = { wallet: W1, deFiScore: 640, recentActivity: "synthetic" }, pr = "/api/profile";
+  const profile = { wallet: W1, alignmentScore: 64, recentActivity: "synthetic" }, pr = "/api/profile";
   const reply = { response: '```json\n{"riskProfile":"Moderate","summary":"s","recommendations":[{"project":"p","reason":"r","riskLevel":"Low"}]}\n```' };
   const PROFILE_CACHE = new KV();
   await hit("profile: answer is cached", "POST", pr, { body: profile, env: { reply, PROFILE_CACHE } });
   await hit("profile: from the cache", "POST", "/", { body: profile, env: { reply, PROFILE_CACHE } });
   await hit("profile: model answers prose", "POST", "/profile", { body: profile, env: { reply: { response: "hello" }, PROFILE_CACHE: new KV() } });
   await hit("profile: model fails", "POST", pr, { body: profile, env: { reply: dead } });
+  await hit("profile: the field older pages send", "POST", pr, { body: { wallet: W1, deFiScore: 64, recentActivity: "synthetic" }, env: { reply, PROFILE_CACHE } });
+  await hit("profile: alignment above 100", "POST", pr, { body: { ...profile, alignmentScore: 640 }, env: { reply } });
   await hit("profile: missing score", "POST", pr, { body: { wallet: W1 } });
   await hit("profile: not JSON", "POST", pr, { body: "{" });
 
@@ -298,6 +300,14 @@ try {
   const cc = "/api/chatbot/consent", cm = "/api/chatbot/message", email = "reader@example.com", KVC = new KV();
   await hit("chatbot: consent stored", "POST", cc, { body: { email: " Reader@Example.com ", consent: true }, rows: "chatbot_leads" });
   await hit("chatbot: consent again counts a session", "POST", cc, { body: { email, consent: true }, rows: "chatbot_leads" });
+  const lead = "lead@example.test", choose = (name, address, body) => hit(name, "POST", cc, { body: { email: address, ...body }, rows: "chatbot_leads" });
+  await choose("chatbot: updates wanted", lead, { marketing: true });
+  await choose("chatbot: updates refused by a new address", "quiet@example.test", { marketing: false });
+  await choose("chatbot: an older page leaves a subscription alone", lead, { consent: true });
+  await choose("chatbot: updates refused later", lead, { marketing: false });
+  await choose("chatbot: a yes does not undo the opt-out", lead, { marketing: true });
+  await choose("chatbot: an older page does not undo it either", lead, { consent: true });
+  await hit("chatbot: updates neither true nor false", "POST", cc, { body: { email, consent: true, marketing: "yes" } });
   await hit("chatbot: bad email", "POST", cc, { body: { email: "x", consent: true } });
   await hit("chatbot: consent not explicit", "POST", cc, { body: { email, consent: "yes" } });
   await hit("chatbot: consent, not JSON", "POST", cc, { body: "{" });
@@ -354,5 +364,23 @@ let failed = 0;
 const check = (name, ok, detail) => { if (!ok) failed++; console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + String(detail).slice(0, 600))); };
 check("the fixture has one answer per request, in order", golden.map((g) => g.name).join("|") === out.map((r) => r.name).join("|"), `${golden.length} recorded, ${out.length} sent`);
 out.forEach((r, i) => check(r.name, JSON.stringify(r) === JSON.stringify(golden[i]), `now ${JSON.stringify(r)}\nrecorded ${JSON.stringify(golden[i])}`));
-console.log(`${out.length + 1 - failed}/${out.length + 1} passed`);
+// Who may get product updates, in words: recording the fixture again must not
+// turn a refusal, or no answer, into a subscription unnoticed.
+const UPDATES = [
+  ["chatbot: consent stored", "reader@example.com", 1, "an older page subscribes nobody"],
+  ["chatbot: updates wanted", "lead@example.test", 0, "a yes subscribes the address"],
+  ["chatbot: updates refused by a new address", "quiet@example.test", 1, "a no is stored as opted out"],
+  ["chatbot: an older page leaves a subscription alone", "lead@example.test", 0, "an older page keeps a yes"],
+  ["chatbot: updates refused later", "lead@example.test", 1, "a later no opts the address out"],
+  ["chatbot: a yes does not undo the opt-out", "lead@example.test", 1, "a later yes does not undo an opt-out"],
+  ["chatbot: an older page does not undo it either", "lead@example.test", 1, "an older page does not undo an opt-out"],
+];
+const consents = out.filter((r) => r.request === "POST /api/chatbot/consent" && r.status === 200);
+for (const [name, address, optOut, says] of UPDATES) {
+  const row = (out.find((r) => r.name === name)?.rows || []).find((r) => r.email === address);
+  check(`product updates: ${says}`, row?.marketing_opt_out === optOut, JSON.stringify(row));
+}
+check("product updates: the answer never says what was stored", consents.length === 8 && new Set(consents.map((r) => r.body)).size === 1, consents.map((r) => r.body).join(" "));
+const total = out.length + 1 + UPDATES.length + 1;
+console.log(`${total - failed}/${total} passed`);
 if (failed) process.exit(1);

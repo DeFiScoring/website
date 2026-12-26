@@ -20,9 +20,10 @@ None of the four responses carries a prompt version today. The audit, profile an
 ## Client consumers
 | File | Endpoint | What it renders |
 |---|---|---|
+| `assets/js/profiler.js` | profile | Summary and recommendations with their risk level, in a card that says an AI model wrote it. Sends the wallet address, the alignment score (out of 100) and the limit breaches, and nothing while the score is withheld |
 | `assets/js/ai-auditor.js` | audit | `safetyScore` with a Low/Medium/High risk band, three sub-scores with bands, summary and tags, in the "AI Insights" box on every dashboard page |
-| `assets/js/risk-chatbot.js` | chatbot | Risk-profile chip, recommendations with risk-level chips, summary, and a PDF |
-| `assets/js/rwa-chatbot.js` | chatbot | Profile chip, an "AI score" chip and a PDF line. Context is built from three-digit numbers scraped from module containers and averaged |
+| `assets/js/risk-chatbot.js` | chatbot | The conversation and the report of both AI advisors: the replies, the risk profile in the report heading, the summary, and recommendations with risk-level chips. The report says that a language model wrote it and that the levels are not DeFi Scoring ratings. Also the PDF of the AI Risk Advisor. A message carries the session id and the text, never an email address |
+| `assets/js/rwa-chatbot.js` | chatbot | What the AI RWA Advisor adds: an "AI score" chip and a PDF with an "AI score" line. The first answer carries typed module results (score or the reason there is none) and the names and issuers of RWA tokens in a connected wallet, from `rwa-report-snapshot.js`: no wallet address and no amounts |
 | `assets/js/dashboard-score.js` | explain | Explanation text under the score |
 
 ## Open defects (recorded by content; each must disappear when fixed)

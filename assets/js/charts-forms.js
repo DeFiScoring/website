@@ -209,6 +209,9 @@
     }
   }
 
+  // A tile is coloured by its risk number. Without one it is neutral and says
+  // so: a colour, or "risk undefined", would claim a rating nobody gave. Names
+  // come from the token contract, so they are only ever written as text.
   function heatmap(container, positions, opts) {
     if (!container) return null;
     opts = opts || {};
@@ -217,16 +220,19 @@
     container.classList.add("defi-heatmap");
     positions.forEach((p) => {
       const cell = document.createElement("div");
-      cell.className = "defi-heat-cell";
-      cell.style.background = riskColor(p.risk);
+      const rated = Number.isFinite(p.risk);
+      cell.className = "defi-heat-cell" + (rated ? "" : " defi-heat-cell--unrated");
+      if (rated) cell.style.background = riskColor(p.risk);
+      const risk = rated ? "risk " + p.risk + "/100" : "not rated";
       const v = Number(p.value_usd);
       const val = p.value_usd != null && Number.isFinite(v) ? fmtMoney(v, currency) : "unpriced";
-      cell.title = `${p.name} (${p.chain}) – risk ${p.risk}/100, ${val}`;
-      cell.innerHTML = `
-        <div class="defi-heat-cell__name">${p.name}</div>
-        <div class="defi-heat-cell__val">${p.chain} · ${val}</div>
-        <div class="defi-heat-cell__val">risk ${p.risk}/100</div>
-      `;
+      cell.title = `${p.name} (${p.chain}) – ${risk}, ${val}`;
+      [["name", p.name], ["val", `${p.chain} · ${val}`], ["val", risk]].forEach(([part, text]) => {
+        const line = document.createElement("div");
+        line.className = `defi-heat-cell__${part}`;
+        line.textContent = text;
+        cell.appendChild(line);
+      });
       container.appendChild(cell);
     });
     return container;

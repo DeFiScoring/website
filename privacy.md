@@ -52,7 +52,7 @@ We rely on trusted third-party providers to power our data:
 
 - **Infrastructure:** Cloudflare (Workers, KV, D1, Pages, Web3 gateways).
 - **Data APIs:** Etherscan, DeFiLlama, The Graph, CoinGecko.
-- **AI inference:** Cloudflare Workers AI for the on-platform Risk Profiler and AI Auditor. We send the contract source or wallet snapshot relevant to the request — we do not transmit personal identity data.
+- **AI inference:** Cloudflare Workers AI for the on-platform Risk Profiler, AI Auditor and AI advisors. We send the contract source, the wallet snapshot or the messages you type to an advisor, whichever the request needs — we do not add your name, your email address or other personal identity data.
 
 These services have their own privacy policies and we encourage you to review them.
 
@@ -61,7 +61,7 @@ These services have their own privacy policies and we encourage you to review th
 - **Sign-in records.** Email codes and Google sign-in challenges expire after ten minutes; expired challenge records and rate-limit counters are removed by scheduled cleanup. Account sign-in identities remain associated with the account until erasure. You can download your profile, sign-in identities and linked wallet references from the account page.
 - **Wallet addresses.** We may cache your wallet's “Health Score” in our Cloudflare D1 database to improve load times. This data is stored for as long as it is relevant to the service.
 - **Server logs.** Cloudflare logs are typically deleted or anonymised within 30 days.
-- **Risk Profiler transcripts.** Stored in Cloudflare KV with a 1-hour expiry; the user-provided email address is retained until you request deletion.
+- **AI advisor conversations.** Stored in Cloudflare KV and deleted as soon as your report is ready, or one hour after your last message. An advisor needs no email address. If you gave one for product updates, it is retained until you request deletion.
 
 ## 7. Your Rights (GDPR / CCPA)
 

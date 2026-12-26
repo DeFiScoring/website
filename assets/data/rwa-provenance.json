@@ -136,8 +136,8 @@
       ]
     },
     "rwa-chatbot": {
-      "summary": "The advisor answers from curated research dossiers — not a live feed.",
-      "detail": "This assistant reasons over the same hand-compiled issuer, custody and regulatory dossiers used by the other RWA modules. It has no live market, attestation or on-chain data, it can be wrong, and nothing it says is investment or legal advice.",
+      "summary": "The advisor gets the results of this site's curated research — not a live feed.",
+      "detail": "Those results come from hand-compiled records with their own dates; only TVL is read from DeFiLlama, when the page loads. Where a page has no score yet, the advisor is told so. The answers are written by a language model: they can be wrong, and nothing in them is investment or legal advice.",
       "reviewed_at": "2026-08-01",
       "sources": [
         "The curated RWA research dossiers used across this section"
