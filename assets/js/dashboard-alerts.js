@@ -444,7 +444,8 @@
     if (c.kind === "telegram") return "Telegram chat " + c.destination;
     if (c.kind === "webhook") { try { return new URL(c.destination).hostname; } catch (e) { return "your endpoint"; } }
     var at = c.destination.lastIndexOf("@");
-    return at > 1 ? Array.from(c.destination)[0] + "…" + c.destination.slice(at) : c.destination;
+    // The word joiner (2060) keeps a line from ending between the dots and the @.
+    return at > 1 ? Array.from(c.destination)[0] + "…\u2060" + c.destination.slice(at) : c.destination;
   }
   // Where the code went and how long it is valid, or how to get one.
   function showCodeNote(c) {

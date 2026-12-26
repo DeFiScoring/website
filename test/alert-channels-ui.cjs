@@ -132,7 +132,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     ok(n("the channel is added, and the message says what to do"), await x.says("status", "Email channel added. Enter the code we sent to confirm it."), x.heard);
     ok(n("one mail with a code went to that address"), w.sent.length === 1 && w.sent[0].to === MAIL && /^\d{8}$/.test(w.code()), w.sent.length);
     ok(n("focus is in the field for it, whose description says where the code went and for how long it is valid"), await x.at("textbox", "Code") &&
-      /^We sent an 8-digit code to r\u2026@example\.test\. Enter it here within 30 minutes, by \d{1,2}:\d\d/.test(x.now.description) && x.now.invalid === "false", x.now);
+      /^We sent an 8-digit code to r\u2026\u2060@example\.test\. Enter it here within 30 minutes, by \d{1,2}:\d\d/.test(x.now.description) && x.now.invalid === "false", x.now);
     ok(n("the field asks for digits and for a one-time code"), await page.evaluate(() => { const f = document.activeElement; return f.inputMode === "numeric" && f.autocomplete === "one-time-code" && f.type === "text"; }));
     ok(n("the field is not covered, nothing is off the screen and nothing is too small to touch"), await x.clear() && ((f) => f.side <= 0 && !f.out.length && !f.small.length)(await x.fits()), await x.fits());
     ok(n("the row is called not confirmed, in words"), /^Not confirmed/.test(await page.innerText('#channels-tbody td[data-label="Status"]')) && !!(await x.find("form", "Confirm " + MAIL)));
@@ -275,7 +275,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.answer = null;
 
     await page.reload();
-    ok("code: after a reload the row still asks for it, with the time it ends", await until(note, (t) => /^We sent/.test(t)).then((t) => /^We sent an 8-digit code to r\u2026@example\.test\. Enter it here by \d{1,2}:\d\d[^.]*\.$/.test(t)), await note());
+    ok("code: after a reload the row still asks for it, with the time it ends", await until(note, (t) => /^We sent/.test(t)).then((t) => /^We sent an 8-digit code to r\u2026\u2060@example\.test\. Enter it here by \d{1,2}:\d\d[^.]*\.$/.test(t)), await note());
     const now = Date.now;
     Date.now = () => now() + 31 * MIN;
     await page.locator(".defi-code input").focus();
@@ -289,7 +289,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.run("DELETE FROM auth_email_throttles");
     w.refuse.email = 500;
     await resend();
-    ok("code: not delivered: says so, and that the address may be wrong", await x.says("alert", "The code could not be sent to r\u2026@example.test. Send a new code in a few minutes. If the address is wrong, remove this channel and add it again.") && await note() === NONE, x.heard);
+    ok("code: not delivered: says so, and that the address may be wrong", await x.says("alert", "The code could not be sent to r\u2026\u2060@example.test. Send a new code in a few minutes. If the address is wrong, remove this channel and add it again.") && await note() === NONE, x.heard);
     w.refuse.email = 0;
     w.answer = (u) => (u.pathname.endsWith("/verify") ? [401, { success: false, error: "unauthenticated" }] : null);
     await page.locator(".defi-code input").focus();

@@ -487,7 +487,7 @@ function contrastOf(sel) {
     await page.fill("#channel-destination", "second@example.test");
     await page.click("#channel-form button[type=submit]");
     ok("alerts: a channel that was added is called not confirmed, and says where its code went", await announced("status", "Email channel added. Enter the code we sent to confirm it.") &&
-      await until(() => page.getByRole("cell").filter({ hasText: /^Not confirmedWe sent an 8-digit code to s\u2026@example\.test\. Enter it here within 30 minutes, by / }).count(), (n) => n === 1) === 1, await message());
+      await until(() => page.getByRole("cell").filter({ hasText: /^Not confirmedWe sent an 8-digit code to s\u2026\u2060@example\.test\. Enter it here within 30 minutes, by / }).count(), (n) => n === 1) === 1, await message());
     await ctx.close();
   }
 
