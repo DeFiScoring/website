@@ -6315,16 +6315,16 @@
    "file": "test/run.mjs",
    "entry": "mcp-portfolio",
    "test": "test/mcp-portfolio.mjs",
-   "status": "requested",
-   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "status": "main",
+   "note": "DFS-20261223-S15: runner line applied by #1673",
    "pr": 1438
   },
   {
    "file": "test/run.mjs",
    "entry": "mcp-hosts",
    "test": "test/mcp-hosts.mjs",
-   "status": "requested",
-   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "status": "main",
+   "note": "DFS-20261223-S15: runner line applied by #1673",
    "pr": 1438
   },
   {
