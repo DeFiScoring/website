@@ -288,4 +288,3 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 /* An unnamed asset is titled by its identifier, which has no break points. */
 .rs-page h1 { overflow-wrap: anywhere; }
 
-/* One line that opens (state-line, and any other summary laid out like it). */

@@ -56,7 +56,6 @@
         </div>
       </details>
       {%- else -%}
-        {%- if group.id == 'footer' -%}<div class="defi-sidebar__divider"></div>{%- endif -%}
         {%- for item in group.items -%}
         {%- if item.flag and site[item.flag] != true -%}{%- continue -%}{%- endif -%}
         <a href="{{ item.path }}" class="defi-sidebar__link {% if item.match == sec %}is-active{% endif %}"{% if item.path == page.url %} aria-current="page"{% elsif item.match == sec %} aria-current="true"{% endif %}>
