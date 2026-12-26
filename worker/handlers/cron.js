@@ -14,7 +14,7 @@
 
 import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import {
-  approvalKey, evaluateRule, waitingApprovals,
+  approvalKey, evaluateRule,
   alertSubject, formatAlertHtml, formatAlertText, formatAlertTelegram, formatAlertWebhook,
 } from "../lib/alerts.js";
 import { CHAINS, CHAINS_BY_ID } from "../lib/chains.js";
@@ -49,7 +49,7 @@ const CHANNEL_MAX_D1 = 3;  // claim insert, held-claim check, completion write
 export function d1Meter(budget) {
   const n = Number(budget);
   const limit = budget != null && budget !== "" && Number.isFinite(n) && n >= 0 ? n : Infinity;
-  let used = 0, held = 0;
+  let used = 0;
   const count = (fn) => (...a) => { used++; return fn(...a); };
   const stmt = (st) => ({
     bind: (...a) => stmt(st.bind(...a)),
@@ -61,9 +61,7 @@ export function d1Meter(budget) {
   return {
     limit,
     used: () => used,
-    left: () => limit - used - held,
-    // Keeps calls back for later (n > 0), or lets them go again (n < 0).
-    hold: (n) => { held += n; },
+    left: () => limit - used,
     wrap: (db) => db && new Proxy(db, {
       get(t, k) {
         if (k === "prepare") return (sql) => stmt(t.prepare(sql));
@@ -107,9 +105,9 @@ function makeBudget(env) {
   const n = Number(env.ALERT_LIVE_BUDGET);
   return {
     left: Number.isFinite(n) ? n : 30,
-    short: false, // whether a read had to be left out
+    refused: false, // set by any refusal; the scan clears it before each read
     take(cost) {
-      if (this.left < cost) { this.short = true; return false; }
+      if (this.left < cost) { this.refused = true; return false; }
       this.left -= cost;
       return true;
     },
@@ -157,9 +155,11 @@ async function scanRules(rawEnv, opts) {
 
   // Shared across every wallet in this tick: one fetch budget, one price map
   // (prices are global, not per-wallet), one block-tip cache per chain.
-  const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
+  const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map(), approvalScans: new Map() };
   shared.waited = new Map(); // webhook address → how long it has kept this run waiting
-  shared.approvals = new Map(); // wallet → its new approvals, for every rule of this run
+  // Rules whose live read the fetch budget refused. The next tick starts at
+  // the first of them, or the same wallets would go unread every time.
+  let unread = 0, firstUnread = null, previousId = null;
   // Alerts belong to the paid plans. Without one, like during a suspension,
   // rules are neither checked nor sent, and go on when there is a plan again.
   const served = `${NOT_SUSPENDED} AND ${onPlanSql("alert_rules.user_id", "pro")}`;
@@ -185,17 +185,17 @@ async function scanRules(rawEnv, opts) {
       if (processed >= maxRules) { capped = true; break; }
       cursor = rows[rows.length - 1].id;
 
-      await prefetchPrices(env, rows, shared);
+      let pricesRead = false, pricesRefused = false;
 
       // Rules are handled in id order so a budget stop leaves a clean
       // prefix for the cursor; wallet state is still fetched once per
       // wallet per page (kinds = every kind that wallet's rules need here).
-      // New approvals are read at the first rule that is about them.
-      const kindsByWallet = new Map();
+      const kindsByWallet = new Map(), approvalRules = new Map();
       for (const r of rows) {
         const k = kindsByWallet.get(r.wallet_address) || new Set();
         k.add(r.kind);
         kindsByWallet.set(r.wallet_address, k);
+        if (r.kind === "approval_change") approvalRules.set(r.wallet_address, [...(approvalRules.get(r.wallet_address) || []), r]);
       }
       const stateByWallet = new Map();
 
@@ -204,48 +204,59 @@ async function scanRules(rawEnv, opts) {
         // Room for the rule, its wallet state if not fetched yet, and one
         // channel, so a firing rule is not routinely deferred at the edge.
         // The first rule of a run starts in any case: with a small budget it
-        // reads the approvals of fewer chains (fetchNewApprovals).
-        const need = RULE_MIN_D1 + CHANNEL_MAX_D1 + (stateByWallet.has(wallet) ? 0 : STATE_MAX_D1) +
-          (row.kind === "approval_change" && lastId !== start && !shared.approvals.has(wallet) ? TIER1.length * (CURSOR_READ_D1 + CURSOR_WRITE_D1) : 0);
+        // reads the approvals of fewer chains (readApprovals).
+        const need = RULE_MIN_D1 + CHANNEL_MAX_D1 + (stateByWallet.has(wallet) ? 0 : STATE_MAX_D1 +
+          (approvalRules.has(wallet) && lastId !== start ? TIER1.length * (CURSOR_READ_D1 + CURSOR_WRITE_D1) : 0));
         if (meter.left() < D1_RESERVE + need) { capped = true; budgetStop = true; break; }
         if (Date.now() - tickStart >= MAX_RUN_MS) { capped = true; timeStop = true; break; }
         lastId = row.id;
-        // Before the reads for this rule: a wallet that needs more than there
-        // is left is passed as well, and cannot hold up the ones after it.
-        if (!shared.budget.short) shared.readTo = row.id;
         if (!stateByWallet.has(wallet)) {
           try {
-            stateByWallet.set(wallet, await fetchWalletState(env, wallet, kindsByWallet.get(wallet), shared));
+            stateByWallet.set(wallet, await fetchWalletState(env, wallet, kindsByWallet.get(wallet), shared, approvalRules.get(wallet), meter));
           } catch (e) {
             // can't fetch state — skip this wallet's rules this tick
             console.warn(`[cron] state fetch failed for ${walletRef(wallet)}:`, redactAddresses(e && e.message));
             stateByWallet.set(wallet, null);
           }
         }
-        const state = stateByWallet.get(wallet);
-        if (state == null) continue;
+        const before = previousId;
+        previousId = row.id;
+        const walletState = stateByWallet.get(wallet);
+        if (walletState == null) continue;
+        if (row.kind === "price" && !pricesRead) {
+          pricesRead = true;
+          shared.budget.refused = false;
+          await prefetchPrices(env, rows, shared);
+          pricesRefused = shared.budget.refused;
+        }
         {
           processed++;
-          // Set when this rule could not make use of the approvals that were
-          // read: they are then read again in the next run.
-          let approvals = null;
           try {
-            if (row.kind === "approval_change") {
-              if (!shared.approvals.has(wallet)) shared.approvals.set(wallet, await fetchNewApprovals(env, wallet, shared, meter));
-              approvals = shared.approvals.get(wallet);
-              Object.assign(state, { approvals: approvals.list, revoked: approvals.revoked });
-            }
             const rule = {
               ...row,
               params:    safeJson(row.params_json) || {},
               channels:  safeJson(row.channels_json) || [],
               last_value: row.last_value,
             };
-            const evalRes = evaluateRule(rule, state);
-            // Without a reading an empty reference stays empty: the text "null"
-            // in its place would give a deferred event another claim key.
-            const reading = datedReading(rule, state, evalRes);
-            let snapshot = reading ? JSON.stringify(reading) : null;
+            const seen = row.kind === "approval_change" ? approvalsFor(row, shared) : null;
+            const state = seen ? { ...walletState, approvals: seen.approvals } : walletState;
+            // Approvals up to `blocks` were already dealt with, so everything
+            // read now is new, also a second grant to the same spender.
+            const evalRes = evaluateRule(seen ? { ...rule, last_value: null } : rule, state);
+            // Without a reading an empty reference stays empty: anything in its
+            // place would give a deferred event another claim key.
+            const nothingRead = seen && seen.approvals.readAt == null && row.last_value == null;
+            const reading = nothingRead ? null : datedReading(rule, state, seen ? { ...evalRes, snapshot: { approvals: [], ...evalRes.snapshot, blocks: seen.blocks } } : evalRes);
+            const snapshot = reading ? JSON.stringify(reading) : null;
+            const refused = walletState.refused.has(row.kind) ||
+              (row.kind === "price" && pricesRefused && /^not_ready:/.test(evalRes.reason || ""));
+            if (refused) {
+              unread++;
+              // Start at this rule, unless this tick already did: then after
+              // it, so one wallet that needs too much cannot hold up the rest.
+              if (firstUnread == null) firstUnread = before ?? row.id;
+              if (!evalRes.fire && !seen) continue; // not evaluated: its reference and time stay
+            }
             // Update last_value so the next tick has a reference — except
             // for a fired rule that ends up deferred (below): its reference
             // must stay where it was, or the next tick would see no change
@@ -261,10 +272,9 @@ async function scanRules(rawEnv, opts) {
             // Cooldown
             const now = Date.now();
             if (row.last_fired_at && now - row.last_fired_at < (row.cooldown_secs || 3600) * 1000) {
-              // The next run reads a level again, but an approval only once.
-              if (approvals) snapshot = JSON.stringify(waitingApprovals(reading));
-              const written = await writeReference();
-              if (approvals && !written?.meta.changes) approvals.hold = true;
+              // Not sent, so not dealt with: the reference stays, and a limit
+              // that is still crossed when the cooldown ends is sent then.
+              await env.HEALTH_DB.prepare("UPDATE alert_rules SET updated_at = ? WHERE id = ?").bind(now, row.id).run().catch(() => {});
               continue;
             }
 
@@ -279,7 +289,6 @@ async function scanRules(rawEnv, opts) {
             // retry cannot send twice.
             if (dispatch.deferred.length) {
               deferredRules++;
-              if (approvals) approvals.hold = true;
               console.warn(`[cron] rule ${row.id}: ${dispatch.deferred.length} channel(s) deferred before claim`);
               continue;
             }
@@ -288,7 +297,6 @@ async function scanRules(rawEnv, opts) {
                 (dispatch.nobody ? ` AND NOT ${HAS_CHANNEL}` : "") // confirmed just now: the next tick sends it
             ).bind(snapshot, Date.now(), now, row.id).run().catch(() => {});
           } catch (e) {
-            if (approvals) approvals.hold = true;
             console.warn(`[cron] rule ${row.id} failed:`, redactAddresses(e.message));
           }
         }
@@ -299,18 +307,10 @@ async function scanRules(rawEnv, opts) {
     if (capped) break;
   }
 
-  // The approvals count as read only now that every rule about them had its
-  // turn: a run that is cut off before this reads them again.
-  for (const read of shared.approvals.values()) {
-    meter.hold(-CURSOR_WRITE_D1 * read.commits.length);
-    if (!read.hold) for (const commit of read.commits) await commit();
-  }
-
-  // Capped: resume after the last rule handled. Full cycle: start over, but
-  // when the chain reads did not last for every wallet, with the first one that
-  // went without, or the same wallets would use them up in every run.
+  // A refused live read: resume there. Capped: resume after the last rule
+  // handled. Full cycle: start over.
   if (checkpoint.available) {
-    const next = capped ? lastId : shared.budget.short ? shared.readTo ?? "" : "";
+    const next = firstUnread ?? (capped ? lastId : "");
     if (next !== start) {
       if (next) {
         await advanceCheckpoint(env, CURSOR_JOB, CURSOR_PARTITION, {
@@ -339,13 +339,13 @@ async function scanRules(rawEnv, opts) {
   // A capped tick reports `aborted` (budget exhausted, carried to the next
   // tick) so the lag view shows `capped` instead of a silent success.
   return {
-    ok: true, processed, fired, deferred: deferredRules, capped,
+    ok: true, processed, fired, deferred: deferredRules, capped, live_read_refused: unread,
     ...(budgetStop ? { stopped_on: "d1_budget" } : {}), ...(timeStop ? { stopped_on: "time" } : {}),
     d1_calls: meter.used(), ...(Number.isFinite(meter.limit) ? { d1_budget: meter.limit } : {}),
     waiting,
     outcome: capped ? "aborted" : "ok",
     attempted: processed, succeeded: processed,
-    ...(capped ? { resume_after: lastId } : {}),
+    ...(firstUnread != null || capped ? { resume_after: firstUnread ?? lastId } : {}),
   };
 }
 
@@ -459,14 +459,10 @@ async function sendInTurn(env, rule, evalRes, meter, shared, results, out, at) {
         }
         // It did not answer, or has had its share: waiting for it again would
         // hold up everybody's alerts. The rule stays due for the next run,
-        // unless another channel has the alert (dispatchRule). An approval is
-        // recorded as not sent.
+        // unless another channel has the alert (dispatchRule).
         const waited = shared.waited.get(ch.destination) || 0, from = Date.now();
         if (waited >= ENDPOINT_MS) {
-          if (rule.kind === "approval_change") {
-            await logDelivery(env, rule, ch, "failed", evalRes, "endpoint_slow");
-            out.skipped.push(ch.id);
-          } else out.deferred.push({ channel: ch.id, reason: "endpoint_slow" });
+          out.deferred.push({ channel: ch.id, reason: "endpoint_slow" });
           continue;
         }
         // Re-validate at send time: the row could predate the creation-time
@@ -730,6 +726,8 @@ async function liveLendingHealth(env, wallet, budget) {
       try {
         const rows = await getCompoundV3Positions(t.chain, env, wallet);
         for (const c of rows) {
+          // A failed balance read, or a debt without a health factor.
+          if (c.readFailed || (c.borrowAmount > 0 && c.healthFactor == null)) sawUnknown = true;
           if (!c.hasPosition) continue;
           found.push({ chain: t.chain.id, protocol: "compound-v3" });
           if (typeof c.healthFactor === "number" && Number.isFinite(c.healthFactor)) {
@@ -742,9 +740,9 @@ async function liveLendingHealth(env, wallet, budget) {
     }
   }
 
-  // Found nothing AND at least one read failed: we cannot distinguish "no
-  // positions" from "couldn't look", so report unknown and cache nothing.
-  if (!found.length && sawUnknown) return { source: "unknown" };
+  // A failed read may hide a position: never cache the list as complete (it
+  // would hide that chain for hours). What was read is a partial figure.
+  if (sawUnknown) return lowest == null ? { source: "unknown" } : { source: "live", healthFactor: lowest, partial: true };
 
   if (!cached && kv) {
     await kv
@@ -789,21 +787,21 @@ async function prefetchPrices(env, rows, shared) {
 }
 
 /**
- * Approvals granted since the wallet's last scanned block, per Tier-1 chain.
+ * Reads new approvals for a wallet's rules, per Tier-1 chain, into
+ * shared.approvalScans: { from, to, base, approvals } covering (from, to].
+ *
+ * Each rule keeps, in its reference, the last block it has dealt with
+ * (`blocks`). Several rules, also of different members, can watch one wallet,
+ * and a rule in its cooldown has not reported anything yet: neither may use up
+ * an approval for another. The wallet's own cursor is only the starting point
+ * of a rule that has none.
  *
  * The first tick a wallet is seen, the cursor is set to the chain tip and
  * nothing is reported — alerting on the wallet's entire approval history the
- * moment a rule is created would be noise, not news. After that, each tick
- * scans (cursor, tip] and advances the cursor only when the scan succeeded,
- * so a failed scan retries the same range instead of skipping it.
- *
- * Returns { list, revoked, commits, hold }. The caller runs the `commits`,
- * which advance the cursors, once the rules have used the list. `readAt` on the
- * list is when it was read; undefined when no chain answered.
+ * moment a rule is created would be noise, not news. A failed scan leaves
+ * every cursor where it was, so the same range is read again.
  */
-async function fetchNewApprovals(env, wallet, shared, meter) {
-  const out = { list: [], revoked: [], commits: [], hold: false };
-  let answered = 0;
+async function readApprovals(env, wallet, shared, rules, meter) {
   for (const chain of TIER1) {
     if (meter.left() < D1_RESERVE + RULE_MIN_D1 + CHANNEL_MAX_D1 + CURSOR_READ_D1 + CURSOR_WRITE_D1) break;
     let tip = shared.blockNums.get(chain.id);
@@ -811,28 +809,52 @@ async function fetchNewApprovals(env, wallet, shared, meter) {
       tip = shared.budget.take(1) ? await getLatestBlockNumber(chain, env) : null;
       shared.blockNums.set(chain.id, tip);
     }
-    if (!tip) continue;
+    if (!tip) { if (shared.budget.left < 1) shared.budget.refused = true; continue; }
 
-    const c = await readApprovalCursor(env, chain.id, wallet);
-    const cur = c.value;
-    if (!Number.isFinite(cur) || cur <= 0) {
-      await writeApprovalCursor(env, chain.id, wallet, tip, c);
-      answered++;
-      continue;
+    const key = `${chain.id}:${wallet}`;
+    const had = shared.approvalScans.get(key); // another page of this tick
+    let c = null, base = had?.base;
+    if (base === undefined) {
+      c = await readApprovalCursor(env, chain.id, wallet);
+      base = Number.isFinite(c.value) && c.value > 0 ? c.value : tip;
+      if (base === tip && c.value !== tip) await writeApprovalCursor(env, chain.id, wallet, tip, c);
     }
-    if (tip <= cur) { answered++; continue; }
+    const from = Math.min(tip, ...rules.map((r) => ruleBlocks(r)[chain.id] ?? base));
+    if (had && had.from <= from) continue;
+    if (from >= tip) { shared.approvalScans.set(key, { from: tip, to: tip, base, approvals: [], at: Date.now() }); continue; }
     if (!shared.budget.take(1)) continue;
 
-    const res = await scanApprovalLogs(chain, env, wallet, cur + 1, tip);
-    if (!res.ok) continue; // keep the cursor; retry this range next tick
-    answered++;
-    out.list.push(...res.approvals);
-    out.revoked.push(...res.revoked);
-    out.commits.push(() => writeApprovalCursor(env, chain.id, wallet, tip, c));
-    meter.hold(CURSOR_WRITE_D1);
+    const res = await scanApprovalLogs(chain, env, wallet, from + 1, tip);
+    if (!res.ok) continue; // every cursor stays; retry this range next tick
+    shared.approvalScans.set(key, { from, to: tip, base, approvals: res.approvals, at: Date.now() });
+    // Not before every rule here has its own block: a new one whose alert could
+    // not be sent yet would start behind the approval.
+    if (c && tip > base && rules.every((r) => ruleBlocks(r)[chain.id] != null)) await writeApprovalCursor(env, chain.id, wallet, tip, c);
   }
-  out.list.readAt = answered ? Date.now() : undefined;
-  return out;
+}
+
+function ruleBlocks(row) {
+  const b = safeJson(row.last_value)?.blocks;
+  return b && typeof b === "object" ? b : {};
+}
+
+/**
+ * What one rule has not dealt with yet, and its blocks once it has. `readAt` on
+ * the list is when it was read; undefined when no chain answered.
+ */
+function approvalsFor(row, shared) {
+  const blocks = { ...ruleBlocks(row) }, approvals = [];
+  approvals.readAt = undefined;
+  for (const chain of TIER1) {
+    const scan = shared.approvalScans.get(`${chain.id}:${row.wallet_address}`);
+    if (!scan) continue;
+    const done = blocks[chain.id] ?? scan.base;
+    if (scan.from > done) continue; // not covered this tick
+    approvals.push(...scan.approvals.filter((a) => a.blockNumber == null || a.blockNumber > done));
+    blocks[chain.id] = Math.max(done, scan.to);
+    approvals.readAt = Math.max(approvals.readAt ?? 0, scan.at);
+  }
+  return { approvals, blocks };
 }
 
 // The approval-scan cursor is durable in D1 (#145): job_checkpoints, job
@@ -873,8 +895,9 @@ export async function writeApprovalCursor(env, chainId, wallet, block, prev = {}
   return ok;
 }
 
-async function fetchWalletState(env, wallet, kinds, shared) {
+async function fetchWalletState(env, wallet, kinds, shared, approvalRules = [], meter = d1Meter()) {
   const state = {
+    refused: new Set(), // kinds whose live read the fetch budget refused
     score: null, health: null,
     prices: shared.prices, protocol_events: [],
   };
@@ -891,9 +914,10 @@ async function fetchWalletState(env, wallet, kinds, shared) {
 
   if (kinds.has("health_factor") || kinds.has("liquidation_risk")) {
     const live = await liveLendingHealth(env, wallet, shared.budget);
+    if (live.source === "budget_exhausted") { state.refused.add("health_factor"); state.refused.add("liquidation_risk"); }
     if (live.source === "live") {
       state.health = live.healthFactor != null
-        ? { healthFactor: live.healthFactor, source: "live" }
+        ? { healthFactor: live.healthFactor, source: "live", ...(live.partial ? { partial: true } : {}) }
         : null; // no leveraged positions — nothing to alert on, honestly
     } else {
       const snap = src.health_factor ?? src.healthFactor;
@@ -901,6 +925,12 @@ async function fetchWalletState(env, wallet, kinds, shared) {
       console.warn(`[cron] live HF unavailable for ${walletRef(wallet)} (${live.source}); ` +
         (snap != null ? "using persisted snapshot" : "no snapshot either — rules stay quiet"));
     }
+  }
+
+  if (kinds.has("approval_change")) {
+    shared.budget.refused = false;
+    await readApprovals(env, wallet, shared, approvalRules, meter);
+    if (shared.budget.refused) state.refused.add("approval_change");
   }
 
   return state;

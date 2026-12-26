@@ -14,6 +14,7 @@ This folder covers the **implemented routes**.
 | `routes.json` | Registry of all 83 implemented routes: workflow, audience, flag, U-IDs with phone/desktop frames, tickets. |
 | `sweep-before.json` | 414 emulated loads on main `76276ffc` (before any S38 change). |
 | `sweep.json` | 791 emulated loads on `89ee1cf5` (S08N, 2026-12-23), at the seven widths of #833. `retests` lists the routes loaded again after a fix. |
+| `mobile-report.json` | The eight mobile report checks of #833 on `/dashboard/reports/` and `/pricing/`, at five phone widths in emulated Chromium. Written by `node test/pro-mobile-report.cjs --record`; `scripts/validation/ui-release-gate.mjs` reads it. |
 | `matrix.md` | Generated route coverage matrix: before and after for each route. The generator fails on an orphan or unswept route. |
 | `prompts.md` | Claude Design prompts for the interfaces with no frame and no owning session. |
 | `failures/` | One screenshot per open failure, named `route.persona.width`: the evidence for each open failure in `docs/validation/ui-release-gate.json`. |

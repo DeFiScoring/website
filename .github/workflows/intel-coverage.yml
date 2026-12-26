@@ -23,8 +23,11 @@ permissions:
   contents: read
 
 concurrency:
+  # A run that has started finishes: on a busy day every merge cancelled the one
+  # before, and most commits had no records. One runs and one waits; a newer push
+  # replaces only the waiting one, so this never uses more than one runner.
   group: intel-coverage-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   coverage:

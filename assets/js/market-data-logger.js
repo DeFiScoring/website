@@ -44,7 +44,9 @@
   }
   function setConsent(value) {
     const v = value === "on" ? "on" : "off";
-    try { localStorage.setItem(CONSENT_KEY, v); } catch (_) {}
+    try { localStorage.setItem(CONSENT_KEY, v); }
+    // A full store can refuse a write and still allow a removal: no choice is off too.
+    catch (_) { if (v === "off") try { localStorage.removeItem(CONSENT_KEY); } catch (_) {} }
     return v;
   }
 

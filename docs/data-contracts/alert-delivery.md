@@ -157,26 +157,28 @@ rule (no send without a claim) using its own claim row:
   so the next tick sees the same change and fires again; the event is not
   lost. After a recovery the reference is different, so a later event is not
   taken for the one already claimed.
-- **Approvals are read once**, behind a block cursor per wallet and chain. The
-  first `approval_change` rule of a wallet reads them, and every other one in the
-  same tick uses that reading. The cursors advance only after the last rule of
-  the tick, and not when a rule about that wallet was deferred or failed, so the
-  next tick reads the same blocks again. What a rule has already reported is then
-  recognised (`told` in its `last_value`) and not sent again. Of several events
-  for one token and spender in the blocks read, only the last one counts: an
-  approval that is granted and revoked between two ticks is not reported. An
-  approval found during the cooldown waits in the rule's `last_value`
-  (`waiting`, the newest 100) and is sent when the cooldown is over, unless it
-  has been revoked by then. Still open: a tick that stops early moves the cursors
-  of the wallets it has read, so another account's rule for the same wallet that
-  comes after the stop does not see those approvals.
+- An event during a rule's cooldown is not sent, and the reference does not
+  move: a limit still crossed when the cooldown ends is sent then.
+- An `approval_change` rule keeps in `last_value.blocks` the last block per
+  chain it has dealt with. The wallet's cursor is only the starting point of a
+  rule that has none, so rules on one wallet cannot use up each other's events;
+  it does not advance while such a rule is waiting for its first reading. The
+  rules of one page share one reading of the chain. Of several events for one
+  token and spender in the blocks read, only the last one counts: an approval
+  that is granted and revoked before the alert is sent is not reported.
+- A health factor read while one chain failed is `partial`. It can prove that a
+  "below" limit is crossed. It never counts as healthy, never moves the
+  reference, and the list of positions found is not cached.
+- Live reads have an allowance per tick (`ALERT_LIVE_BUDGET`). The next tick
+  starts at the first rule that was refused one, and `live_read_refused`
+  counts them.
 - A rule that fires while none of its channels is confirmed gets one
   `suppressed: no_verified_channel` row, and its reference and cooldown advance
   as if it had been sent. When a channel of one of its kinds is confirmed,
   `worker/lib/channel-code.js` sets that rule back to where it was before the
   event, once. The next tick then sends what still holds. For `approval_change`
-  only the cooldown ends, because they are read once: the approvals in the log
-  stay there as not sent. A tick that read the rule before the
+  only the cooldown ends, because their blocks count as dealt with: the approvals
+  in the log stay there as not sent. A tick that read the rule before the
   confirmation does not write over it.
 - The rules of a suspended account are not read, and its channels are not
   either, so an account suspended in the middle of a tick receives nothing.
@@ -195,8 +197,7 @@ rule (no send without a claim) using its own claim row:
   it. When another channel has the alert, the endpoint gets a `failed:
   endpoint_slow` row instead and the cooldown starts. Otherwise that channel
   would get the alert again whenever the reading moves around the limit, or
-  never again while its claim stands. An `approval_change` event is always
-  recorded as `failed: endpoint_slow`.
+  never again while its claim stands.
 - **Time.** A tick ends after 4 minutes, before the next one starts, and reports
   `capped` with `stopped_on: "time"`. The next one goes on from the cursor.
 - **Chain reads.** Each one has 8 seconds. One that takes longer counts as not

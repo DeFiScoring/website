@@ -126,6 +126,15 @@ built.
 - **Separation of duties** (data, `CONSTRAINTS`): a principal cannot promote
   a model they proposed, cannot grant a role to themselves and cannot revoke
   their own assignment.
+- **Session.** Staff permissions are used only from a session signed with the account's primary wallet. A session
+  from email, Google or another linked wallet holds none (403 `primary_wallet_session_required`), and a role is not
+  granted to an account without a primary wallet (409 `primary_wallet_required`).
+- **Concurrent changes.** A role change or revocation decided on a row that changed meanwhile answers 409
+  `version_conflict` and stores neither the change nor an audit row.
+- An audited change is checked once more when it is saved (`commitAudited`). If the
+  person was suspended, or lost every role and the admin flag, after the request
+  was allowed, the answer is 403 `access_ended`: nothing is stored and no outside
+  service is called. The outcome of a call already made is always recorded.
 - **Expiry** is checked on every request, so it never waits for the session to
   expire. The first request that meets an expired assignment marks it
   `expired`, with an audit row by `system:expiry`.
@@ -165,6 +174,10 @@ recorded decision.
 | `legacy` (default) | the `users.is_admin` flag, as today; role management is never available to the flag | before any role is granted |
 | `dual` | the flag **and** a role must both allow; a disagreement is denied and logged | verification period |
 | `roles` | role assignments only; the flag is not read | after cut-over |
+
+Any other value, a different case or an extra space included, refuses every
+admin action with `authz_mode_invalid`. Check a value before setting it:
+`node scripts/security-config.mjs --vars <file.json>`.
 
 Applying migration `0029` changes nobody's access. No assignment is seeded,
 and the initial mapping of today's flag holders is made by the designated

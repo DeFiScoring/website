@@ -11,7 +11,7 @@ module.exports = async function accountLoginCases(browser, base) {
   let enabled = true;
   let method = "email";
   let googleOpened = false;
-  let googleFails = false;
+  let googleFails = false, signOutFails = false;
   let dead = false; // the session ended: data calls answer 401
   let extra = {}, removals = 0, removeError = null, revokeFails = false;
   const address = "0x1111111111111111111111111111111111111111";
@@ -77,6 +77,7 @@ module.exports = async function accountLoginCases(browser, base) {
         signedIn = true;
         return reply(200, { success: true });
       case "/api/auth/logout":
+        if (signOutFails) return reply(503, { success: false, error: "sign_out_failed" });
         signedIn = false;
         return reply(200, { success: true });
       case "/api/auth/google/start":
@@ -260,6 +261,12 @@ module.exports = async function accountLoginCases(browser, base) {
     dead = false; signedIn = true;
     await page.reload();
     await settingsBecome(live);
+    // A sign-out the server could not finish says so, and can be tried again.
+    signOutFails = true;
+    await page.locator("#ds-signout-btn").click();
+    await page.getByText("Sign-out did not finish, so you are still signed in here. Try again.").waitFor();
+    await settingsBecome(live);
+    signOutFails = false;
     // Signing out reloads the page: read the buttons on the new one.
     await Promise.all([page.waitForEvent("load"), page.locator("#ds-signout-btn").click()]);
     await settingsBecome(out);
