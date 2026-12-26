@@ -172,7 +172,7 @@ export function rename(db, { subjectId, nameKind = 'ticker', value, effectiveAt 
       if (cur.valid_from > at) conflict('a later name is already recorded; out-of-order renames need a steward correction');
       if (cur.value === value) conflict('name unchanged');
       steps.push({
-        stmt: db.prepare(`UPDATE registry_names SET valid_to = ?, closed_at = ?, state = 'closed' WHERE id = ? AND valid_to IS NULL`)
+        stmt: db.prepare(`UPDATE registry_names SET valid_to = ?, closed_at = ?, state = CASE state WHEN 'disputed' THEN state ELSE 'closed' END WHERE id = ? AND valid_to IS NULL`)
           .bind(at, prov.recordedAt, cur.id),
         event: { op: 'rename', subjectId: id, table: 'registry_names', rowRef: cur.id,
           before: { value: cur.value }, after: { valid_to: at } },
@@ -203,7 +203,7 @@ export function correctName(db, { subjectId, nameKind = 'ticker', value }, prov,
     const steps = [];
     if (row.valid_to == null) {
       steps.push({
-        stmt: db.prepare(`UPDATE registry_names SET valid_to = valid_from, closed_at = ?, state = 'closed' WHERE id = ? AND valid_to IS NULL`)
+        stmt: db.prepare(`UPDATE registry_names SET valid_to = valid_from, closed_at = ?, state = CASE state WHEN 'disputed' THEN state ELSE 'closed' END WHERE id = ? AND valid_to IS NULL`)
           .bind(prov.recordedAt, row.id),
         event: { op: 'correct', subjectId: row.subject_id, table: 'registry_names', rowRef: row.id, before: { value: row.value }, after: { superseded: true } },
       });
@@ -291,7 +291,7 @@ export function delist(db, { assetId, effectiveAt }, prov, ev) {
           before: { status: row.status }, after: { status: 'delisted', effective_at: at } },
       },
       ...maps.map((m) => ({
-        stmt: db.prepare(`UPDATE registry_identifier_mappings SET valid_to = ?, closed_at = ?, state = 'closed' WHERE id = ? AND valid_to IS NULL`)
+        stmt: db.prepare(`UPDATE registry_identifier_mappings SET valid_to = ?, closed_at = ?, state = CASE state WHEN 'disputed' THEN state ELSE 'closed' END WHERE id = ? AND valid_to IS NULL`)
           .bind(Math.max(at, m.valid_from), prov.recordedAt, m.id),
         event: { op: 'delist', subjectId: row.id, table: 'registry_identifier_mappings', rowRef: m.id,
           before: { state: 'current' }, after: { state: 'closed', effective_at: at } },
@@ -369,7 +369,7 @@ export function repointRelationship(db, { kind, fromId, oldToId, newToId, effect
     const ins = insertEdge(db, kind, from, newTo, null, at, prov);
     return [
       {
-        stmt: db.prepare(`UPDATE registry_relationships SET valid_to = ?, closed_at = ?, state = 'closed'
+        stmt: db.prepare(`UPDATE registry_relationships SET valid_to = ?, closed_at = ?, state = CASE state WHEN 'disputed' THEN state ELSE 'closed' END
             WHERE id = ? AND valid_to IS NULL`).bind(at, prov.recordedAt, edge.id),
         event: { op: 'repoint-relationship', subjectId: from, table: 'registry_relationships', rowRef: String(edge.id),
           before: { kind, to_id: oldTo }, after: { kind, to_id: newTo, effective_at: at } },
@@ -485,7 +485,7 @@ export async function resolveAsset(db, id, opts = {}) {
   }
   return {
     status: endKnown ? 'resolved-historical' : 'resolved',
-    id: row.id, lifecycle: st.status, asset: row,
+    id: row.id, lifecycle: st.status, asset: R.asKnown(row, knownAt),
   };
 }
 
@@ -498,18 +498,18 @@ export async function resolveContract(db, parts, opts = {}) {
   const row = await one(db, 'SELECT * FROM registry_deployments WHERE natural_key = ? AND recorded_at <= ?', n.key, knownAt);
   if (!row || asOf < row.valid_from) return { status: 'not-found', naturalKey: n.key };
   const endKnown = row.valid_to != null && row.closed_at <= knownAt;
-  // Every status change after creation closes the row, so a closure not yet
-  // recorded at `knownAt` means the creation-time status still held then.
-  const status = endKnown || row.valid_to == null ? row.status : (row.provisional ? 'provisional' : 'active');
-  if (status === 'provisional') return { status: 'provisional', deployment: { ...row, status }, assetId: row.asset_id };
-  if (status === 'withdrawn' || (endKnown && asOf >= row.valid_to)) {
+  // The status it had at `knownAt`: withdrawn only once that was recorded.
+  const withdrawalKnown = row.status === 'withdrawn' && !(await one(db, `SELECT id FROM registry_deployments WHERE id = ? AND ${R.PUBLISHED_SQL.replace('provisional = 0 AND ', '')}`, row.id, knownAt));
+  const then = withdrawalKnown ? R.asKnown(row, knownAt) : R.deploymentAsKnown(row, knownAt);
+  if (then.status === 'provisional') return { status: 'provisional', deployment: then, assetId: row.asset_id };
+  if (withdrawalKnown || (endKnown && asOf >= row.valid_to)) {
     const next = await one(db, `SELECT to_id FROM registry_relationships WHERE from_id = ? AND kind = 'migrated_to' AND recorded_at <= ?`, row.id, knownAt);
     return {
-      status: 'tombstoned', deployment: row, assetId: row.asset_id,
-      tombstone: { reason: row.status, effective_at: row.valid_to, successor: next ? next.to_id : null },
+      status: 'tombstoned', deployment: then, assetId: row.asset_id,
+      tombstone: { reason: then.status, effective_at: row.valid_to, successor: next ? next.to_id : null },
     };
   }
-  return { status: endKnown ? 'resolved-historical' : 'resolved', deployment: row, assetId: row.asset_id };
+  return { status: endKnown ? 'resolved-historical' : 'resolved', deployment: then, assetId: row.asset_id };
 }
 
 /**
@@ -536,11 +536,11 @@ export async function nameAt(db, subjectId, nameKind, opts = {}) {
   return row ? row.value : null;
 }
 
-/** Deployments fit to publish at `asOf`: never provisional or withdrawn. */
+/** Deployments fit to publish at `asOf`, as known at `knownAt`: never provisional or known to be withdrawn. */
 export async function publishedDeployments(db, assetId, opts = {}) {
   const { asOf, knownAt } = R.times(opts);
-  return all(db, `SELECT * FROM registry_deployments WHERE asset_id = ? AND provisional = 0 AND status <> 'withdrawn'
-    AND ${R.AS_OF_SQL} ORDER BY valid_from, id`, assetId, ...R.asOfBinds(asOf, knownAt));
+  return (await all(db, `SELECT * FROM registry_deployments WHERE asset_id = ? AND ${R.PUBLISHED_SQL}
+    AND ${R.AS_OF_SQL} ORDER BY valid_from, id`, assetId, knownAt, ...R.asOfBinds(asOf, knownAt))).map((d) => R.deploymentAsKnown(d, knownAt));
 }
 
 // Re-exported so callers mint through the registry-aware path.

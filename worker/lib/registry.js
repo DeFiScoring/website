@@ -264,10 +264,10 @@ export async function closeRow(db, table, rowId, { validTo }, prov, ev) {
   const row = await db.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(rowId).first();
   if (!row) return { status: 'not-found' };
   if (row.valid_to != null) return { status: 'rejected-conflict', error: `${table} row ${rowId} is already closed` };
-  const state = CLOSE_STATE[table];
+  const state = CLOSE_STATE[table]; // a disputed row stays disputed: a read of the past must not show it as if it had held
   const subjectId = row.subject_id || row.from_id || row.asset_id || row.id;
   const stmt = db.prepare(
-    `UPDATE ${table} SET valid_to = ?, closed_at = ?${state ? ', state = ?' : ''} WHERE id = ? AND valid_to IS NULL`)
+    `UPDATE ${table} SET valid_to = ?, closed_at = ?${state ? ", state = CASE state WHEN 'disputed' THEN state ELSE ? END" : ''} WHERE id = ? AND valid_to IS NULL`)
     .bind(...[validTo, prov.recordedAt, ...(state ? [state] : []), rowId]);
   return write(db, stmt, {
     op: 'close', subjectId, table, rowRef: rowId,
@@ -285,6 +285,30 @@ export async function closeRow(db, table, rowId, { validTo }, prov, ev) {
 const AS_OF_SQL = `valid_from <= ? AND recorded_at <= ?
   AND (valid_to IS NULL OR valid_to > ? OR closed_at > ?)`;
 const asOfBinds = (asOf, knownAt) => [asOf, knownAt, asOf, knownAt];
+/**
+ * A row as this registry knew it at `knownAt`. Rows are closed in place, so a
+ * closure recorded later is already in the stored row; a read of the past must
+ * not show it. A closed name, edge or mapping was `current` until then.
+ */
+export const asKnown = (row, knownAt) => (row.closed_at != null && row.closed_at > knownAt
+  ? { ...row, valid_to: null, closed_at: null, ...(row.state === 'closed' ? { state: 'current' } : {}) } : row);
+
+/**
+ * SQL for a deployment that may be published, as known at the one time it
+ * binds. A withdrawn deployment never
+ * held (a reorganised block), so it goes as soon as that is known, and not
+ * before. When the withdrawal was recorded is in its event: `closed_at` can be
+ * the earlier date of a migration.
+ */
+const PUBLISHED_SQL = `provisional = 0 AND (status <> 'withdrawn' OR EXISTS (SELECT 1 FROM registry_events e
+  WHERE e.subject_id = registry_deployments.asset_id AND e.table_name = 'registry_deployments' AND e.row_ref = registry_deployments.id
+    AND e.op = 'withdraw-deployment' AND e.recorded_at > ?))`;
+/** A row PUBLISHED_SQL let through, with the status it had then: active until closed, deprecated until withdrawn. */
+export const deploymentAsKnown = (row, knownAt) => {
+  const r = asKnown(row, knownAt);
+  return r.closed_at == null && row.closed_at != null ? { ...r, status: r.provisional ? 'provisional' : 'active' }
+    : r.status === 'withdrawn' ? { ...r, status: 'deprecated' } : r;
+};
 const times = (o = {}) => ({
   asOf: o.asOf ?? Date.now(),
   knownAt: o.knownAt ?? Number.MAX_SAFE_INTEGER,
@@ -317,11 +341,11 @@ export async function relationshipsAsOf(db, subjectId, opts) {
     `SELECT * FROM registry_relationships WHERE (from_id = ? OR to_id = ?) AND state <> 'disputed' AND ${AS_OF_SQL}
      ORDER BY kind, from_id, to_id, id`)
     .bind(subjectId, subjectId, ...asOfBinds(asOf, knownAt)).all();
-  return { status: 'ok', relationships: results };
+  return { status: 'ok', relationships: results.map((r) => asKnown(r, knownAt)) };
 }
 
 // Building blocks for multi-row operations (worker/lib/registry-lifecycle.js).
 export const _internals = {
-  AS_OF_SQL, asOfBinds, times, eventStmt, eventExists, provValues, PROV_SQL, PROV_QS, classify,
+  AS_OF_SQL, asOfBinds, PUBLISHED_SQL, asKnown, deploymentAsKnown, times, eventStmt, eventExists, provValues, PROV_SQL, PROV_QS, classify,
   requireId, validateEvent, TOKEN_STANDARD_BY_NAMESPACE,
 };

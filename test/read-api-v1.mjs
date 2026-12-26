@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { handleV1Directory } from "../worker/handlers/v1/assets.js";
 import { DATA_STATUS, decodeCursor } from "../worker/lib/read-envelope.js";
-import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
+import { applyEvent, mintRegistryId, withdrawDeployment, resolveContract } from "../worker/lib/registry-lifecycle.js";
 import { submitRequest, stewardAction } from "../worker/lib/corrections.js";
-import { createAsset, createEntity, addRelationship, addName } from "../worker/lib/registry.js";
+import { createAsset, createEntity, addRelationship, addName, closeRow } from "../worker/lib/registry.js";
 import { recordDecision, evaluate } from "../worker/lib/inclusion.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -403,6 +403,63 @@ check("batched list items equal the per-subject detail projection, field for fie
   const marker = async (k) => (await get(db, `/api/v1/assets/${id}?known_at=${k}`)).body.data.corrections.marker;
   check("the corrections marker is the one known at known_at: none, open, then disputed",
     [await marker(t - 1), await marker(t), await marker(t + DAY)].join() === "none,correction-open,disputed", [await marker(t - 1), await marker(t), await marker(t + DAY)]);
+}
+
+/* ---------- what was recorded later does not reach a read of what was known (#149, #157) ---------- */
+{
+  const kdb = new D1(MIG), H = 3600000;
+  const id = await mintRegistryId(kdb, "asset"), E1 = await mintRegistryId(kdb, "entity"), d1 = await mintRegistryId(kdb, "deployment"), d2 = await mintRegistryId(kdb, "deployment");
+  const dep = (x, c, over = {}) => ({ id: x, assetId: id, chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: "0x" + c.repeat(20), decimals: 18, finalized: true, firstSeenRef: "b1", ...over });
+  const step = async (key, op, at, args, p = prov(at, key)) => { const r = await applyEvent(kdb, { eventKey: `ak:${key}`, op, reason: "fixture", args: { effectiveAt: at, ...args }, prov: p }); if (r.status !== "applied") throw new Error(key + JSON.stringify(r)); };
+  await step("a", "create-asset", T0, { id });
+  await step("d1", "add-deployment", T0, { deployment: dep(d1, "1a") });
+  await createEntity(kdb, { id: E1, kind: "issuer", validFrom: T0 }, prov(T0, "e"), { reason: "issuer", eventKey: "ak:e" });
+  await addRelationship(kdb, { kind: "issued_by", fromId: id, toId: E1, validFrom: T0 }, prov(T0, "r"), { reason: "issuer", eventKey: "ak:r" });
+  const at = T0 + DAY, READS = { detail: `/api/v1/assets/${id}`, list: "/api/v1/assets", contract: `/api/v1/resolve?chain=eip155:1&address=0x${"1a".repeat(20)}` };
+  const read = async (name, k = at, asOf = at) => (await get(kdb, `${READS[name]}${READS[name].includes("?") ? "&" : "?"}as_of=${asOf}&known_at=${k}`)).body;
+  const plain = (b) => { const { generated_at, ...meta } = b.meta; return JSON.stringify({ ...b, meta }); };
+  const before = {}; for (const n of Object.keys(READS)) before[n] = plain(await read(n));
+  check("as known: before anything else is recorded, the deployment is active and open", JSON.parse(before.detail).data.deployments[0].status === "active" && JSON.parse(before.detail).data.deployments[0].valid_to === null);
+  const same = async (after) => { for (const n of Object.keys(READS)) { const b = plain(await read(n)); check(`as known: ${n}, pinned on both times, has the same bytes after ${after}`, b === before[n], b); } };
+
+  // A migration, then the withdrawal of the old contract, then an issuer change and an exclusion, each recorded later.
+  await step("m", "migrate-contract", T0 + 5 * DAY, { fromDeploymentId: d1, to: dep(d2, "2b") });
+  await same("a migration recorded later");
+  const w = await withdrawDeployment(kdb, { deploymentId: d1, effectiveAt: T0 + 6 * DAY }, prov(T0 + 6 * DAY, "w"), { reason: "reorg", eventKey: "ak:w" });
+  check("(fixture) the migrated contract is withdrawn a day later", w.status === "applied", w);
+  await same("a withdrawal recorded later");
+  const edge = kdb.db.prepare("SELECT id FROM registry_relationships WHERE kind = 'issued_by'").get().id;
+  await closeRow(kdb, "registry_relationships", edge, { validTo: T0 + 7 * DAY }, prov(T0 + 7 * DAY, "c"), { reason: "issuer left", eventKey: "ak:c" });
+  await same("a relationship closed later");
+  await recordDecision(kdb, { subject: { subject_type: "asset", subject_id: id }, decided_at: T0 + 8 * DAY, override: { decision: "excluded", reason: "fixture", actor: "steward:f", expires_at: T0 + 12 * DAY } });
+  await same("a decision made later");
+
+  // Between the two: the migration is known, the withdrawal is not.
+  const mid = T0 + 5 * DAY + H, old = { chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: "0x" + "1a".repeat(20) };
+  const m = (await read("detail", mid)).data.deployments;
+  check("as known between the migration and the withdrawal: the old contract, deprecated, with its end date", m.length === 1 && m[0].id === d1 && m[0].status === "deprecated" && m[0].valid_to === new Date(T0 + 5 * DAY).toISOString(), m);
+  const c1 = await resolveContract(kdb, old, { asOf: at, knownAt: mid }), c2 = await resolveContract(kdb, old, { asOf: mid, knownAt: mid }), c3 = await resolveContract(kdb, old, { asOf: at, knownAt: T0 + 6 * DAY + 1000 });
+  check("…its address resolves for the earlier date, and is retired as deprecated for the later one", c1.status === "resolved-historical" && c1.deployment.status === "deprecated" && c2.status === "tombstoned" && c2.tombstone.reason === "deprecated" && c2.tombstone.successor === d2, [c1, c2]);
+  check("…and from the moment the withdrawal is recorded it never held, whatever the date", c3.status === "tombstoned" && c3.tombstone.reason === "withdrawn" && (await read("detail", T0 + 6 * DAY + 1000)).data.deployments.length === 0, c3);
+
+  // ?known_at= alone: a decision made after it is not shown, by any of the three routes.
+  const k = T0 + 3 * DAY, only = async (p) => (await get(kdb, `${p}?known_at=${k}`)).body.data;
+  const [dt, ls, ex] = [await only(READS.detail), await only(READS.list), await only("/api/v1/excluded")];
+  check("known_at alone: a decision made after it is unknown to the detail, the list and the queue", dt.status === "pending" && dt.inclusion === null && ls[0].status === "pending" && ls[0].inclusion === null && ex.length === 0, [dt.inclusion, ls[0].inclusion, ex]);
+  const st = async (t) => { const [a, b, c] = [(await get(kdb, `${READS.detail}?as_of=${t}`)).body.data, (await get(kdb, `${READS.list}?as_of=${t}`)).body, (await get(kdb, `/api/v1/excluded?as_of=${t}`)).body]; return [a.status, b.data[0].status, c.data.length, b.meta.coverage.excluded, b.meta.coverage.pending].join(); };
+  check("an override holds until it expires, and then the asset is undecided again on all three", await st(T0 + 12 * DAY - 1) === "excluded,excluded,1,1,0" && await st(T0 + 12 * DAY) === "pending,pending,0,0,1", [await st(T0 + 12 * DAY - 1), await st(T0 + 12 * DAY)]);
+  const now = (await get(kdb, READS.detail)).body.data;
+  check("…which the schema allows: the decision reads pending with reason not-evaluated", now.inclusion.decision === "pending" && now.inclusion.reasons.join() === "not-evaluated" && validate(def("directoryItem"), now).length === 0, [now.inclusion, validate(def("directoryItem"), now)]);
+
+  // A disputed name that is closed was never held as true: a read of the past must not bring it back.
+  const nm = (await mintRegistryId(kdb, "asset"));
+  await step("n", "create-asset", T0, { id: nm });
+  await addName(kdb, { subjectId: nm, nameKind: "ticker", value: "NEVER", validFrom: T0 }, prov(T0, "nn"), { reason: "disputed", eventKey: "ak:nn" });
+  kdb.db.prepare("UPDATE registry_names SET state = 'disputed' WHERE subject_id = ?").run(nm);
+  const rowId = kdb.db.prepare("SELECT id, state FROM registry_names WHERE subject_id = ?").get(nm);
+  await closeRow(kdb, "registry_names", rowId.id, { validTo: T0 + 2 * DAY }, prov(T0 + 2 * DAY, "nc"), { reason: "closed", eventKey: "ak:nc" });
+  check("a disputed name stays disputed when it is closed, so no earlier date shows it", rowId.state === "disputed" && (await get(kdb, `/api/v1/assets/${nm}?as_of=${at}`)).body.data.ticker === null && (await get(kdb, `/api/v1/resolve?ticker=NEVER&as_of=${at}`)).body.data.resolution === "not-found",
+    kdb.db.prepare("SELECT state FROM registry_names WHERE id = ?").get(rowId.id));
 }
 
 /* ---------- resolve by name, and by address without a chain (#157) ---------- */

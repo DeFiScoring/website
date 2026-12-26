@@ -52,6 +52,7 @@ All routes take `as_of` and `known_at` (ISO-8601 or unix ms; `known_at` defaults
   - `?name=` matches a whole display or legal name, ignoring ASCII case, of any kind of subject: asset, collection, entity or protocol. A protocol has no read by id under `/api/v1`, so its candidate has `canonical_path: null`.
   - `?address=` without a chain looks at every EVM chain. Each candidate lists its `matches[] { chain, resolution }`. The same address held by two assets is `ambiguous`; add the chain to settle it.
   - At most 50 matches are read.
+- **Nothing recorded after `known_at` shows.** A row's closing, a contract's migration or withdrawal, and an inclusion decision appear only from the time they were recorded. Until a withdrawal is recorded the deployment reads `active`, or `deprecated` with its end date if it had migrated; from then on it never held, at any `as_of`. A snapshot's `chains` and `?chain=` filter use the snapshot's own publication time.
 - **Lifecycle is dated.** `lifecycle` and `status` are those that held at `as_of`, as known at `known_at`, in the list and in the detail. An asset delisted in March reads `active` for February. The `corrections` marker follows `known_at`.
 - **Provisional deployments are never public.** Resolving one answers `not-found`.
 - **Coverage wording.** Every list reports `meta.coverage`:
