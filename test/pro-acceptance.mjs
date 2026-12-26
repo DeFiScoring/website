@@ -431,7 +431,7 @@ check("AC2 scope counts and consolidation survive all three export formats", J.w
   && C.some((r) => r.record_type === "consolidated_exposure" && r.kind === "holdings" && r.value === J.consolidated_exposure.holdings.value)
   && OUT.pdf.includes("2 included · 0 excluded · 0 unread") && OUT.pdf.includes("Consolidated assessed holdings"));
 check("AC2 input and output wallets and scenario assumptions are visible in all formats", J.flows.economic[0].accounts.gave === "Main wallet"
-  && C.some((r) => r.record_type === "flow" && r.detail.includes("gave_from=Main wallet")) && OUT.pdf.replaceAll("<br>", "|").replace(/<[^>]+>/g, "").includes("200 ast_usdc|Main wallet")
+  && C.some((r) => r.record_type === "flow" && r.detail.includes("gave_from=Main wallet")) && /200 ast_usdc(?:<\/span>)?<br>Main wallet/.test(OUT.pdf)
   && J.scenarios.find((s) => s.id === "shock_15_a").accounts.join() === "Main wallet"
   && C.some((r) => r.record_type === "scenario_assumption" && r.detail.includes("held fixed"))
   && OUT.pdf.includes("Debt and liquidation thresholds are held fixed"));
