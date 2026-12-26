@@ -194,16 +194,17 @@
     return new Promise(function (r) { requestAnimationFrame(function () { setTimeout(r, 0); }); });
   }
 
-  // Why a change was not made, in words. DefiAuth throws "link_failed:<code>",
+  // Why a change was not made, in words. DefiAuth throws it as `code`,
   // and a request that got no answer throws a TypeError.
   var REASON = {
     wallet_owned_by_another_user: "That wallet is linked to another account, so it was not linked to yours.",
     last_signin_method: "That wallet is your only way to sign in, so it was not unlinked. Add another way under Manage account first.",
+    cannot_unlink_primary_wallet: "That is your main wallet, so it cannot be unlinked.",
     recent_signin_required: "That needs a recent sign-in, so nothing was changed. Sign out, sign in again, then try within 10 minutes.",
     wallet_not_found: "That wallet is no longer linked to your account, so nothing was saved.",
   };
   function sayFailed(e, what, done) {
-    var code = String((e && e.message) || "").split(":").pop();
+    var code = String((e && (e.code || e.message)) || "");
     var status = e instanceof TypeError ? 0 : window.DefiAuth.isSessionExpired() ? 401 : 500;
     var why = window.DefiToast.whyNot({ __status: status, error: code }, what, done);
     toast(REASON[code] || why, "bad");
@@ -228,7 +229,7 @@
           " and you have " + d.current + ", so nothing was linked. " +
           (d.current_tier === "free" ? "Choose a larger plan to link more."
           : "Unlink " + (d.current > d.limit ? d.current - d.limit + 1 : "one") + " to make room" + (d.current_tier === "pro" ? ", or choose a larger plan." : ".")), "warn");
-      } else if (e && (typeof e.code === "number" || e.message === "user_rejected_signature")) {
+      } else if (e && (typeof e.code === "number" || e.code === "user_rejected_signature")) {
         // Wallets refuse with a number: declined, or another request is open.
         console.warn("[dashboard] not signed:", e);
         toast("Your wallet did not sign the request, so nothing was linked. Try again and approve it there.", "warn");
