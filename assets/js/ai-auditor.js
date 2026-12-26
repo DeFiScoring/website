@@ -87,7 +87,8 @@
 
   function setError(el, address, msg) {
     el.className = "defi-audit defi-audit--error";
-    el.innerHTML = "AI audit unavailable for " + escapeHtml(address.slice(0, 10) + "…") + ": " + escapeHtml(msg);
+    el.innerHTML = "The AI audit of " + escapeHtml(address.slice(0, 10) + "…") + " could not be loaded. This says nothing about the contract. Reload the page to try again.";
+    console.warn("[ai-auditor] " + address + " not read:", msg);
   }
 
   function render(el, data) {

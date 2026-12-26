@@ -157,7 +157,8 @@
       setVerdict(...verdictFor(data));
       renderRows(exposures);
     } catch (e) {
-      setNotice("Scan failed: " + e.message, true);
+      console.warn("[scanner] not scanned:", e);
+      setNotice("Your wallet could not be scanned just now, so we do not know what it has used. Press Rescan to try again.", true);
     }
   }
 

@@ -154,7 +154,7 @@
     const read = {};
     lastRead.set(el, read);
     if (!slug) {
-      render(el, null, { text: "This widget is missing its protocol slug.", error: true });
+      render(el, null, { text: "Votes cannot be shown here, because the page does not say for which protocol.", error: true });
       return;
     }
     try {

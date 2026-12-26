@@ -238,7 +238,8 @@
           : "This score was not added to the history.";
       }
     } catch (e) {
-      setNotice("Couldn't compute score: " + e.message, true);
+      console.warn("[health-score] not scored:", e);
+      setNotice("The score could not be computed just now. Try again in a few minutes.", true);
     }
   }
 
