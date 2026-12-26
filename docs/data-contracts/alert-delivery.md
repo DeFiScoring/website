@@ -198,6 +198,11 @@ rule (no send without a claim) using its own claim row:
   recorded as `failed: endpoint_slow`.
 - **Time.** A tick ends after 4 minutes, before the next one starts, and reports
   `capped` with `stopped_on: "time"`. The next one goes on from the cursor.
+- **Chain reads.** A tick makes about 30 (`makeBudget`). When they do not last
+  for every wallet, the rules left over keep their last reading, and the next
+  tick begins with the first of them, so that the wallets take turns. With many
+  wallets a reading is then older than five minutes. The other rules are checked
+  in every tick.
 - **D1 call budget.** `scanAlertRules(env, ctx, { d1Budget })`, or the
   optional `ALERT_SCAN_D1_BUDGET` variable (unset = unbounded, as before),
   meters every D1 call in the tick. Each page is sized to the allowance left

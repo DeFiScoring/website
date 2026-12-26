@@ -665,6 +665,31 @@ const HOUR = 3600_000;
     scans.every((s) => s.d1_calls <= s.d1_budget) && w.said().split(" ").sort().join() === "1:1,2:1", scans.map((s) => [s.d1_calls, s.processed]));
 }
 
+// 26. more wallets than one run can read from the chain take turns
+{
+  const w = await approvalWorld();
+  const wallets = Array.from({ length: 10 }, (_, i) => "0x" + (0xc0 + i).toString(16).repeat(20));
+  await w.db.prepare("DELETE FROM alert_rules").run();
+  for (const [i, wallet] of wallets.entries()) {
+    await w.db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, created_at, updated_at)
+      VALUES (?, 'u1', ?, 'approval_change', '{}', '["telegram"]', ?, ?)`).bind("w" + i, wallet, NOW, NOW).run();
+    for (const chain of ["ethereum", "arbitrum", "base", "optimism", "polygon"]) await writeApprovalCursor(w.env, chain, wallet, 100);
+  }
+  const read = new Set(), firsts = [];
+  const run = () => tick(w.env, { fetch: async (url) => {
+    const q = new URL(String(url)).searchParams;
+    if (q.get("action") === "eth_blockNumber") return Response.json({ jsonrpc: "2.0", id: 1, result: "0x" + (200 + firsts.length * 10).toString(16) });
+    const wallet = "0x" + q.get("topic1").slice(-40);
+    if (firsts.at(-1) === null) firsts[firsts.length - 1] = wallet;
+    read.add(wallet);
+    return Response.json({ status: "1", message: "OK", result: [] });
+  } });
+  const seen = [];
+  for (let i = 0; i < 4; i++) { firsts.push(null); await run(); seen.push(read.size); }
+  check("more wallets than the reads of one run last for: the next run begins with the ones that went without",
+    seen[0] < 10 && seen.at(-1) === 10 && new Set(firsts).size > 1, { seen, firsts });
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 if (failed) process.exit(1);

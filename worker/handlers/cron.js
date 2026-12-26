@@ -105,8 +105,9 @@ function makeBudget(env) {
   const n = Number(env.ALERT_LIVE_BUDGET);
   return {
     left: Number.isFinite(n) ? n : 30,
+    short: false, // whether a read had to be left out
     take(cost) {
-      if (this.left < cost) return false;
+      if (this.left < cost) { this.short = true; return false; }
       this.left -= cost;
       return true;
     },
@@ -118,7 +119,8 @@ function makeBudget(env) {
  */
 // Where the previous tick stopped, so a backlog larger than the per-run cap
 // is worked through in rotation instead of re-scanning the same first 1000
-// rules forever (#148). D1 is authoritative (job_checkpoints, migration
+// rules forever (#148). The same goes for wallets, when there are more than one
+// tick can read from the chain. D1 is authoritative (job_checkpoints, migration
 // 0016); without it every tick starts from the beginning, as before.
 const CURSOR_JOB = "alert-scan";
 const CURSOR_PARTITION = "rules";
@@ -200,6 +202,9 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
         if (meter.left() < D1_RESERVE + need) { capped = true; budgetStop = true; break; }
         if (Date.now() - tickStart >= MAX_RUN_MS) { capped = true; timeStop = true; break; }
         lastId = row.id;
+        // Before the reads for this rule: a wallet that needs more than there
+        // is left is passed as well, and cannot hold up the ones after it.
+        if (!shared.budget.short) shared.readTo = row.id;
         if (!stateByWallet.has(wallet)) {
           try {
             stateByWallet.set(wallet, await fetchWalletState(env, wallet, kindsByWallet.get(wallet), shared));
@@ -292,9 +297,11 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
     if (!read.hold) for (const commit of read.commits) await commit();
   }
 
-  // Capped: resume after the last rule handled. Full cycle: start over.
+  // Capped: resume after the last rule handled. Full cycle: start over, but
+  // when the chain reads did not last for every wallet, with the first one that
+  // went without, or the same wallets would use them up in every run.
   if (checkpoint.available) {
-    const next = capped ? lastId : "";
+    const next = capped ? lastId : shared.budget.short ? shared.readTo ?? "" : "";
     if (next !== start) {
       if (next) {
         await advanceCheckpoint(env, CURSOR_JOB, CURSOR_PARTITION, {
