@@ -76,11 +76,15 @@ export async function getSparkPosition(chain, env, wallet) {
   return readAaveStylePool(chain, env, wallet, SPARK_POOLS[chain.id], 'spark');
 }
 
+/** True when a call answered with at least n whole words. A shorter answer decodes to zeros that nobody observed. */
+const hasWords = (hex, n) => typeof hex === 'string' && hex.length >= 2 + n * 64;
+
 async function readAaveStylePool(chain, env, wallet, pool, slug) {
   if (!pool) return { protocol: slug, chain: chain.id, hasPosition: false, deployed: false };
   const data = abiEncodeSingleAddr(SEL_GET_USER_ACCOUNT_DATA, wallet);
   const r = await ethCall(chain, env, pool, data);
-  if (!r || r === '0x') return { protocol: slug, chain: chain.id, hasPosition: false, deployed: true };
+  // No answer, or one too short to hold the six words, is a failed read, not a wallet without a position.
+  if (!hasWords(r, 6)) return { protocol: slug, chain: chain.id, hasPosition: false, deployed: true, readFailed: true };
   // Returns: totalCollateralBase, totalDebtBase, availableBorrowsBase,
   //          currentLiquidationThreshold, ltv, healthFactor.
   // *Base values are in the protocol's reference asset (usually USD) at 8 decimals.
@@ -124,7 +128,8 @@ async function readAaveStylePool(chain, env, wallet, pool, slug) {
 // Without the cache a borrowing wallet would re-read getAssetInfo() for every
 // asset on every scan, which is the bulk of the subrequest cost here.
 async function cometAssetMeta(chain, env, marketAddr) {
-  const key = `comet:assets:v1:${chain.id}:${marketAddr.toLowerCase()}`;
+  // v2: a v1 entry could hold a list that was read only in part.
+  const key = `comet:assets:v2:${chain.id}:${marketAddr.toLowerCase()}`;
   if (env.DEFI_CACHE) {
     const hit = await env.DEFI_CACHE.get(key, 'json').catch(() => null);
     if (hit && Array.isArray(hit)) return hit;
@@ -140,9 +145,11 @@ async function cometAssetMeta(chain, env, marketAddr) {
 
   // AssetInfo tuple: (uint8 offset, address asset, address priceFeed,
   // uint64 scale, uint64 borrowCF, uint64 liquidateCF, uint128 supplyCap).
+  // One unread entry would hide that asset from every borrower, and the list is cached for a week.
+  if (!infos.every((hex) => hasWords(hex, 7))) return [];
+
   const assets = [];
   for (const hex of infos) {
-    if (!hex || hex === '0x') continue;
     const asset     = wordToAddress(hex, 1);
     const priceFeed = wordToAddress(hex, 2);
     const scale     = Number(abiHexWord(hex, 3));
@@ -223,6 +230,10 @@ async function getCompoundV3Collateral(chain, env, marketAddr, wallet, borrowUsd
     ethCall(chain, env, marketAddr, abiEncodeSingleAddr(SEL_COMET_GET_PRICE, a.priceFeed))
       .catch(() => null)));
 
+  // Collateral that could not be read or priced is missing from the sum, so the
+  // health factor below would be too low by an unknown amount.
+  const complete = balances.every((b) => hasWords(b, 1)) && prices.every((x) => hasWords(x, 1) && abiHexWord(x, 0) > 0n);
+
   let collateralUsd = 0;
   let riskAdjustedUsd = 0;
   const assets = [];
@@ -241,11 +252,17 @@ async function getCompoundV3Collateral(chain, env, marketAddr, wallet, borrowUsd
   const liqHex = await ethCall(chain, env, marketAddr,
     abiEncodeSingleAddr(SEL_COMET_IS_LIQUIDATABLE, wallet)).catch(() => null);
   const isLiquidatable = liqHex && liqHex !== '0x' ? abiHexWord(liqHex, 0) === 1n : null;
+  // Only the protocol's own verdict can stand on an incomplete read.
+  if (!complete) {
+    return isLiquidatable === true
+      ? { read: true, complete: false, collateralUsd: null, riskAdjustedCollateralUsd: null, healthFactor: 0.99, isLiquidatable }
+      : { read: false };
+  }
 
   let healthFactor = borrowUsd > 0 && riskAdjustedUsd > 0 ? riskAdjustedUsd / borrowUsd : null;
   if (isLiquidatable === true && (healthFactor == null || healthFactor >= 1)) healthFactor = 0.99;
 
-  return { read: true, collateralUsd, riskAdjustedCollateralUsd: riskAdjustedUsd,
+  return { read: true, complete: true, collateralUsd, riskAdjustedCollateralUsd: riskAdjustedUsd,
            healthFactor, isLiquidatable, assets };
 }
 
@@ -302,9 +319,8 @@ export async function getCompoundV3Positions(chain, env, wallet) {
       marketAddr:  m.address,
       deployed:    true,
       hasPosition: supplyRaw > 0n || borrowRaw > 0n,
-      // A balance that could not be read counts as 0 above. The alert scan
-      // must not take that for "no position".
-      ...(supplyHex && supplyHex !== '0x' && borrowHex && borrowHex !== '0x' ? {} : { readFailed: true }),
+      // A balance that did not answer counts as 0 above. That is not "no position".
+      ...(hasWords(supplyHex, 1) && hasWords(borrowHex, 1) ? {} : { readFailed: true }),
       // Token quantities are always reported; USD values only when the base
       // token's price was observed from the market's own feed.
       supplyAmount: supply,
@@ -323,7 +339,7 @@ export async function getCompoundV3Positions(chain, env, wallet) {
       riskAdjustedCollateralUsd: collateral?.read ? collateral.riskAdjustedCollateralUsd : null,
       healthFactor:             collateral?.read ? collateral.healthFactor : null,
       isLiquidatable:           collateral?.read ? collateral.isLiquidatable : null,
-      collateralRead:           borrowRaw > 0n ? !!collateral?.read : null,
+      collateralRead:           borrowRaw > 0n ? !!(collateral?.read && collateral.complete) : null,
       collateralAssets:         collateral?.read ? collateral.assets : undefined,
     };
   }));

@@ -12,6 +12,7 @@ module.exports = async function accountLoginCases(browser, base) {
   let method = "email";
   let googleOpened = false;
   let googleFails = false;
+  let dead = false; // the session ended: data calls answer 401
   let extra = {}, removals = 0, removeError = null, revokeFails = false;
   const address = "0x1111111111111111111111111111111111111111";
   await context.addInitScript(address => {
@@ -34,6 +35,7 @@ module.exports = async function accountLoginCases(browser, base) {
     const url = new URL(req.url());
     if (url.origin !== base) return route.abort();
     const reply = (status, json) => route.fulfill({ status, json });
+    if (dead && /^\/api\/(account|billing|wallets|keys|auth\/(me|identities))/.test(url.pathname)) return reply(401, { success: false, error: "unauthorized" });
     switch (url.pathname) {
       case "/api/auth/me":
         return signedIn
@@ -184,7 +186,59 @@ module.exports = async function accountLoginCases(browser, base) {
     revokeFails = false;
     await everywhere.click();
     await page.getByRole("heading", { name: "Sign in to your account" }).waitFor();
-    signedIn = false;
+    // #1043: a session that ends while the page is open. The page stops saying
+    // "signed in" and offers the sign-in methods, and signing in works from there.
+    const ended = page.getByText("Your session has ended. Nothing you saved was deleted.");
+    const exportLink = page.getByRole("link", { name: "Download profile, sign-in methods and linked wallets" });
+    const endsWith = async (act) => {
+      dead = false; signedIn = true; method = "wallet"; extra = { google: true };
+      await page.goto(base + "/account/");
+      await removeGoogle.waitFor();
+      dead = true;
+      await act();
+      await ended.waitFor();
+      assert.ok(await page.getByRole("heading", { name: "Sign in to your account" }).isVisible());
+      assert.equal(await exportLink.isVisible(), false);
+      assert.equal(await page.getByText("You are signed in.").isVisible(), false);
+      assert.ok(await page.getByRole("button", { name: "Continue with Google" }).isEnabled());
+      await page.waitForFunction(() => document.activeElement.id === "account-wallet", null, { timeout: 5000 });
+    };
+    const removalsBefore = removals;
+    await endsWith(() => removeGoogle.click());
+    assert.equal(removals, removalsBefore);
+    await endsWith(() => exportLink.click());
+    dead = false; signedIn = false; extra = {};
+    await page.getByLabel("Email address").fill("analyst@example.test");
+    await page.getByRole("button", { name: "Send sign-in code" }).click();
+    await page.getByLabel("Eight-digit code from your email").fill("00001234");
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+    await page.getByText("You are signed in.").waitFor();
+    assert.equal(await ended.isVisible(), false);
+
+    // Settings: the prompt and the two buttons follow the session (#255, #1043).
+    const settings = () => page.evaluate(() => ({
+      prompt: !document.getElementById("ds-settings-signed-out").hidden,
+      billing: !document.getElementById("ds-billing-portal-btn").disabled,
+      signout: !document.getElementById("ds-signout-btn").disabled,
+    }));
+    const settingsBecome = async (want) => {
+      await page.waitForFunction((on) => window.DefiAuth.isReady() && document.getElementById("ds-signout-btn").disabled === !on, want.signout, { timeout: 5000 }).catch(() => {});
+      assert.deepEqual(await settings(), want);
+    };
+    const live = { prompt: false, billing: true, signout: true }, out = { prompt: true, billing: false, signout: false };
+    await page.goto(base + "/dashboard/settings/");
+    await settingsBecome(live);
+    dead = true;
+    await page.locator("#ds-billing-portal-btn").click();
+    await settingsBecome(out);
+    assert.equal(await page.locator("#ds-billing-portal-btn").innerText(), "Open billing portal");
+    dead = false; signedIn = true;
+    await page.reload();
+    await settingsBecome(live);
+    // Signing out reloads the page: read the buttons on the new one.
+    await Promise.all([page.waitForEvent("load"), page.locator("#ds-signout-btn").click()]);
+    await settingsBecome(out);
+    assert.equal(signedIn, false);
     enabled = false;
     await page.goto(base + "/account/");
     await page.getByText("Google and email sign-in is currently unavailable.").waitFor();
@@ -206,6 +260,7 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.getByText("Linked sign-in methods: crypto wallet.").waitFor();
     assert.deepEqual(errors, []);
     console.log("  PASS  Email retry, walletless session, logout, Google return, research return, blocked external and look-alike returns, unavailable providers and provider-selected wallet sign-in");
+    console.log("  PASS  A session that ends mid-task is said on the account and settings pages, and signing in again works; settings buttons follow the session");
   } finally {
     await context.close();
   }

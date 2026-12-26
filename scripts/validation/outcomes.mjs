@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto';
 
-export const OUTCOMES_VERSION = '0.1.2-draft';
+export const OUTCOMES_VERSION = '0.1.3-draft';
 
 export const OUTCOME_DEFINITIONS = Object.freeze({
   peg_loss: {
@@ -79,26 +79,52 @@ export function pendingThresholds(defs = OUTCOME_DEFINITIONS) {
 
 // ── labelling ───────────────────────────────────────────────────────────────
 
+const refuse = (code, message) => { throw Object.assign(new Error(`${code}: ${message}`), { code }); };
+/** A pending threshold is null, and null compares like 0, so it would turn every sample into an event. */
+function needThresholds(values, zeroAllowed = []) {
+  for (const [k, v] of Object.entries(values)) {
+    if (typeof v !== 'number' || Number.isNaN(v) || !(v > 0 || (v === 0 && zeroAllowed.includes(k)))) refuse('threshold_not_set', `${k} is ${v}`);
+  }
+}
+/** Ratios are compared at 12 decimals: 1 - 0.995 is a little more than 0.005 in binary, and is still not above it. */
+const ratio = (x) => Number(x.toFixed(12));
+/** The series in time order, each reading once. Two readings for one time that differ have no order between them. */
+function timeline(series, field) {
+  const usable = (p) => p.status !== 'unavailable' && Number.isFinite(p[field]) && p[field] >= 0;
+  const out = [];
+  for (const p of series.map((x) => ({ ...x, usable: usable(x) })).sort((a, b) => ms(a.t) - ms(b.t))) {
+    if (!Number.isFinite(ms(p.t))) refuse('unreadable_time', String(p.t));
+    const last = out[out.length - 1];
+    if (last && ms(last.t) === ms(p.t)) {
+      if (last.usable !== p.usable || (p.usable && last[field] !== p[field])) refuse('conflicting_readings', iso(p.t));
+      continue;
+    }
+    out.push(p);
+  }
+  return out;
+}
+
 /**
  * Peg loss: |price - reference| / reference > deviation continuously for at
  * least min_duration_seconds. A breach is held between consecutive samples
  * (step interpolation); a gap in the series ends the breach.
  */
 export function labelPegLoss(series, { deviation, min_duration_seconds, reference = 1, max_gap_seconds = Infinity }) {
+  needThresholds({ deviation, min_duration_seconds, reference, max_gap_seconds }, ['deviation', 'min_duration_seconds']);
   const events = [];
   let start = null, last = null;
   const close = (endT) => {
     if (start != null && (ms(endT) - ms(start)) / 1000 >= min_duration_seconds) events.push({ type: 'peg_loss', start: iso(start), end: iso(endT) });
     start = null;
   };
-  for (const p of series) {
-    if (p.status === 'unavailable' || !Number.isFinite(p.price)) {
+  for (const p of timeline(series, 'price')) {
+    if (!p.usable) {
       if (last) close(last.t);
       last = null;
       continue;
     }
     if (last && (ms(p.t) - ms(last.t)) / 1000 > max_gap_seconds) close(last.t);
-    const breach = Math.abs(p.price - reference) / reference > deviation;
+    const breach = ratio(Math.abs(p.price - reference) / reference) > ratio(deviation);
     if (breach && start == null) start = p.t;
     if (!breach && start != null) close(p.t);
     last = p;
@@ -109,15 +135,16 @@ export function labelPegLoss(series, { deviation, min_duration_seconds, referenc
 
 /** Severe drawdown: decline from the running peak in the trailing window ≥ `decline`. One event per breach run. */
 export function labelDrawdown(series, { decline, window_seconds }) {
-  series = series.filter((p) => p.status !== 'unavailable' && Number.isFinite(p.price));
+  needThresholds({ decline, window_seconds });
+  series = timeline(series, 'price').filter((p) => p.usable);
   const events = [];
   let inEvent = null;
   for (let i = 0; i < series.length; i++) {
     const p = series[i];
     let peak = -Infinity;
     for (let j = i; j >= 0 && (ms(p.t) - ms(series[j].t)) / 1000 <= window_seconds; j--) peak = Math.max(peak, series[j].price);
-    const dd = peak > 0 ? (peak - p.price) / peak : 0;
-    if (dd >= decline) {
+    const dd = peak > 0 ? ratio((peak - p.price) / peak) : 0;
+    if (dd >= ratio(decline)) {
       if (!inEvent) inEvent = { type: 'severe_drawdown', start: iso(p.t), end: iso(p.t), max_decline: dd };
       inEvent.end = iso(p.t); inEvent.max_decline = Math.max(inEvent.max_decline, dd);
     } else if (inEvent) { events.push(inEvent); inEvent = null; }
@@ -141,15 +168,16 @@ export function labelRedemptionSuspension(evidence) {
 
 /** Liquidity shock: depth falls ≥ `drop` relative to its trailing-window maximum. Unavailable points are skipped, not zero. */
 export function labelLiquidityShock(series, { drop, window_seconds }) {
-  const pts = series.filter((p) => p.status !== 'unavailable' && Number.isFinite(p.depth));
+  needThresholds({ drop, window_seconds });
+  const pts = timeline(series, 'depth').filter((p) => p.usable);
   const events = [];
   let inEvent = null;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i];
     let max = -Infinity;
     for (let j = i; j >= 0 && (ms(p.t) - ms(pts[j].t)) / 1000 <= window_seconds; j--) max = Math.max(max, pts[j].depth);
-    const fall = max > 0 ? (max - p.depth) / max : 0;
-    if (fall >= drop) {
+    const fall = max > 0 ? ratio((max - p.depth) / max) : 0;
+    if (fall >= ratio(drop)) {
       if (!inEvent) inEvent = { type: 'liquidity_shock', start: iso(p.t), end: iso(p.t) };
       inEvent.end = iso(p.t);
     } else if (inEvent) { events.push(inEvent); inEvent = null; }
