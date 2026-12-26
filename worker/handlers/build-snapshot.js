@@ -21,9 +21,8 @@
 // without the recovery control record, which nothing binds yet (recovery-fence.js).
 //
 // Off unless RANK_SNAPSHOT_JOB_ENABLED is "1", and refused outside production
-// unless RANK_SNAPSHOT_ALLOW_NON_PRODUCTION is "1" (an isolated database). The
-// cron line goes through the integrator (#200):
-//   track("build-snapshot", (run) => runSnapshotBuild(env, { run }));
+// unless RANK_SNAPSHOT_ALLOW_NON_PRODUCTION is "1" (an isolated database).
+// Called from scheduled() in worker/index.js, every 30 minutes.
 // Contract: docs/data-contracts/snapshot-builder.md.
 
 import DECLARATION from '../../docs/data-contracts/rank-publications.json' with { type: 'json' };

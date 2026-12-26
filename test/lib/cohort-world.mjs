@@ -139,11 +139,16 @@ export async function cohortWorld({ ordinary = 125 } = {}) {
   await asset("leg-missing", { chains: ["1", "10"] }); await price("leg-missing", "900"); await supply("leg-missing", BIG); await supply("leg-missing", BIG, { chain: "1" }); is("leg-missing", "withheld", "unreconciled-representation");
   await asset("two-native", { chains: ["1", "10"] }); await price("two-native", "260"); await supply("two-native", whole(20_000_000)); await supply("two-native", whole(12_000_000), { chain: "1" }); await supply("two-native", whole(8_000_000), { chain: "10" }); ranks("two-native", "260", whole(20_000_000));
 
+  // A bridged asset with a figure per chain and none for the whole: no supply to rank, but its excluded leg is still shown.
+  await asset("bridged-no-total", { chains: ["1", "10"] }); await price("bridged-no-total", "900"); await supply("bridged-no-total", BIG, { chain: "1" }); await supply("bridged-no-total", whole(1_000_000_000), { chain: "10" });
+  await edge("bridged_from", deps["bridged-no-total@10"], deps["bridged-no-total@1"], "nototal"); is("bridged-no-total", "withheld", "no-attributable-supply");
+
   // Locked balances. `bridged` is held in two accounts; `escrow-short` is one token short.
   const escrow = (key, base, o = {}) => appendEscrow(db, { bridged_deployment_id: deps[`${key}@10`], escrow_deployment_id: deps[`${key}@1`], escrow_account: account(1),
     source_id: "src:chain", evidence_locator: `fixture:e${++n}`, observed_at: T - H, ingested_at: T - H + MIN, status: "observed", amount_base: base, decimals: 18, block_ref: "1", ...o });
   await escrow("bridged", whole(3_000_000)); await escrow("bridged", whole(2_000_000), { escrow_account: account(2) });
   await escrow("escrow-short", whole(999_999_999), { escrow_account: account(3) });
+  await escrow("bridged-no-total", whole(1_000_000_000), { escrow_account: account(4) });
   return { db, ids, deps, truth, price, supply, asset, edge, whole, escrow,
     options: { cohort_id: "fungible", size: 25, max_observation_age_s: MAX_AGE_S, sources: SOURCES, sourcePolicy: FIXTURE_POLICY, crawl: { complete: true } } };
 }

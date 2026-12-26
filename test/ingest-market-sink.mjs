@@ -18,11 +18,13 @@ import { runMarketIngest } from "../worker/handlers/ingest-market.js";
 import { jsonFeedAdapter } from "../worker/lib/sources/json-feed.js";
 import { marketAdapter, marketSink, marketRegistrations } from "../worker/lib/ingest-market-sink.js";
 import { ADAPTERS } from "../worker/lib/ingest-adapters.js";
+import { latestPrice } from "../worker/lib/observations.js";
 import { readCheckpoint } from "../worker/lib/jobs.js";
 import { registrySubjects } from "../worker/lib/ingest-subjects.js";
 import { createAsset, addMapping, closeRow } from "../worker/lib/registry.js";
 import { mintRegistryId } from "../worker/lib/registry-lifecycle.js";
 import { recordDecision } from "../worker/lib/inclusion.js";
+import { d1LedgerStore, policy as lanePolicy } from "../worker/lib/workload-isolation.js";
 import { runScheduledJob } from "../worker/lib/scheduled-run.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -342,6 +344,62 @@ const rB = await tick(dbB, reg);
   let threw = null;
   try { await registrySubjects({ prepare() { throw new Error("D1 down"); } }, P, { at: NOW }); } catch (e) { threw = e; }
   check("registry subjects: a failed read throws, so it cannot pass for an empty list", /D1 down/.test(threw?.message));
+}
+
+/* ---------- overlapping runs: which answer is the later one (#162, #114) ---------- */
+{
+  const S1 = [FX.subjects[0]], src = () => jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] });
+  const base = FX.recorded.find((r) => new URL(r.url).host === "feed-a.example" && /price/.test(r.url));
+  const answer = (price) => ({ ...base, text: JSON.stringify(JSON.parse(base.text, (k, v) => (k === "price" || k === "price_usd" || k === "usd" ? price : v))) });
+  const world = () => {
+    const db = freshDb();
+    const run = (transport, now) => tick(db, marketRegistrations([src()], { subjects: S1, allowRecorded: true, transport, evidence: memStore() }), now);
+    const chain = () => all(db, "SELECT rowid AS n, obs_id, price, supersedes, ingested_at FROM price_observations ORDER BY rowid");
+    return { db, run, chain, read: async (asOf) => (await latestPrice(db, S1[0], { asOf })).price };
+  };
+  const now2 = NOW + 60000;
+
+  // A tick that started earlier can ask later. Its answer is then the newer one.
+  const w = world();
+  await w.run(async () => answer("1.5"), NOW);
+  await w.run(async () => answer("1.75"), now2);
+  const back = await w.run(async () => answer("1.5"), NOW + 1000); // the older tick, asking only now
+  check("a later answer from an older tick is the current value, not hidden behind the one it corrects",
+    back.outcome === "ok" && w.chain().length === 3 && await w.read(now2) === "1.5" && w.chain()[2].ingested_at === now2, w.chain());
+  await w.run(async () => answer("1.5"), now2 + 1000);
+  check("…and the next run finds nothing to restate", w.chain().length === 3, w.chain());
+
+  // The database is restored while an answer is under way: row numbers start again.
+  const x = world();
+  await x.run(async () => answer("1.5"), NOW);
+  await x.run(async () => answer("1.6"), NOW + 1000);
+  await x.run(async () => answer("1.7"), NOW + 2000);
+  const [first] = x.chain();
+  const late = await x.run(async () => {
+    x.db.db.exec("PRAGMA foreign_keys = OFF"); // restored to when only the first row existed
+    for (const t of all(x.db, "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'price_observations'")) { x.db.db.exec(`DROP TRIGGER ${t.name}`); }
+    x.db.db.prepare("DELETE FROM price_observations WHERE obs_id <> ?").run(first.obs_id);
+    await x.run(async () => answer("1.9"), NOW + 4000); // a correction, in a row number used before
+    return answer("1.8");
+  }, NOW + 3000);
+  check("a run from before a restore cannot undo what was stored after it", await x.read(NOW + 9000) === "1.9" && late.partitions[0].reason === "overtaken", { late: late.partitions, rows: x.chain() });
+
+  // An overtaken page is not a storage fault, and the source is not backed off.
+  const y = world();
+  const beaten = await y.run(async () => { await y.run(async () => answer("1.75"), now2); return answer("1.5"); }, NOW);
+  check("an overtaken page says so", beaten.errorClass === "overtaken" && beaten.partitions[0].state === "sink_failed" && await y.read(now2) === "1.75", beaten);
+  check("…and is read again on the next tick", (await y.run(async () => answer("1.75"), now2 + 1000)).outcome === "ok" && y.chain().length === 1);
+
+  // What the run cost is what it asked, whether or not the source answered.
+  const cost = (r) => JSON.parse(r.detail ?? "{}");
+  const z = world(), counted = { reads: 0 };
+  const counting = { prepare: (sql) => { if (/^SELECT/.test(sql.trim()) && /price_observations/.test(sql)) counted.reads++; return z.db.prepare(sql); }, batch: (b) => z.db.batch(b) };
+  const down = await tick(counting, marketRegistrations([src()], { subjects: S1, allowRecorded: true, transport: async () => ({ status: 503, text: "" }), evidence: memStore() }), NOW);
+  check("a failed request still counts the read made before it", counted.reads === 1 && cost(down).rows_read === 1 && cost(down).rows_written === 0, { counted, down });
+  const refusedLane = { calls: 0 };
+  const lane = await quiet(() => runScheduledIngest(envFor(counting), {}, { ...marketRegistrations([src()], { subjects: S1, allowRecorded: true, transport: async () => { refusedLane.calls++; return answer("1.5"); }, evidence: memStore() }), now: NOW + 86400000,
+    admission: { store: d1LedgerStore({ HEALTH_DB: z.db }, { readCheckpoint: async () => ({ available: false }), advanceCheckpoint: async () => ({ ok: false }) }), policy: lanePolicy({ providers: { "src:feed-a": { limit: 10 } } }) } }));
+  check("a request that the lane refuses reads nothing", refusedLane.calls === 0 && counted.reads === 1 && /^lane:/.test(lane.partitions[0].reason), { lane, counted });
 }
 
 /* ---------- adapter contract shape ---------- */

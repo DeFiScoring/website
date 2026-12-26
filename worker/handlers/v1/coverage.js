@@ -5,17 +5,21 @@
 //   GET /api/v1/coverage?scope=crosswalk&as_of=&known_at=   provider crosswalk, per provider and chain (#154)
 // Returns null for any other path. Rows are immutable with their snapshot,
 // so a snapshot-addressed read is stamped with the snapshot's publication
-// time and is byte-identical on every fetch.
+// time and is byte-identical on every fetch while the source licences stay
+// the same. cap_weighted is a sum of ranked values, so it is withheld, reason
+// licence, when any source of the snapshot may not be published (#114, #195).
 // ----------------------------------------------------------------------------
 
 import { envelope, respond, errorBody, parseAsOf, ERROR_CODES } from '../../lib/read-envelope.js';
 import { coverageSeries, WORDING, CHAIN_RULE, COVERAGE_RULES_VERSION } from '../../lib/coverage.js';
 import { coverageSummary } from '../../lib/crosswalk-store.js';
+import { clearedSums, permission, sumWithheld } from './rankings.js';
 import { registryAvailable } from '../../lib/registry.js';
 import { publicationsReadable } from '../../lib/publication-fence.js';
 
 const METRICS = new Set(['entity', 'entity_catalogued', 'cap_weighted']);
 const METHODOLOGY_URL = '/methodology/capitalization/#coverage';
+const MAX_SUMS = 90; // Snapshots whose sources one request looks up; from and to reach older ones.
 const ISO = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
 
 export async function handleV1Coverage(request, env, opts = {}) {
@@ -34,7 +38,7 @@ export async function handleV1Coverage(request, env, opts = {}) {
   for (const k of ['from', 'to']) if (q.get(k) && !ISO.test(q.get(k))) return fail('invalid_parameter', `${k} must be an ISO-8601 date or time`);
   if (!snapshotId && !q.get('cohort')) return fail('invalid_parameter', 'cohort or snapshot is required');
   const db = env.HEALTH_DB;
-  let rows, header = null;
+  let rows, header = null, sums = new Set(), looked = new Set();
   try {
     if (!db) throw new Error('no database binding');
     if (snapshotId) {
@@ -48,11 +52,14 @@ export async function handleV1Coverage(request, env, opts = {}) {
       snapshotId, cohort: q.get('cohort'), chain: q.get('chain') || '*', metric,
       from: q.get('from'), to: q.get('to'),
     });
+    looked = new Set([...new Set(rows.filter((r) => r.metric === 'cap_weighted' && r.numerator != null).map((r) => r.snapshot_id))].slice(-MAX_SUMS));
+    sums = await clearedSums(db, [...looked], permission(opts, now));
   } catch (e) {
     console.error('[v1 coverage] read failed:', e?.message || e);
     return fail('registry_unavailable', 'coverage cannot be read; this is not zero coverage');
   }
-  const data = rows.map((r) => ({
+  const data = rows.map((r) => (r.metric !== 'cap_weighted' || r.numerator == null || sums.has(r.snapshot_id) ? r
+    : sumWithheld(r, looked.has(r.snapshot_id) ? 'licence' : 'licence-not-checked'))).map((r) => ({
     snapshot_id: r.snapshot_id, cohort: r.cohort_id, snapshot_at: r.snapshot_at, chain: r.chain, metric: r.metric,
     status: r.status, numerator: r.numerator, denominator: r.denominator, ratio: r.ratio, reason: r.reason,
     reference: r.metric === 'cap_weighted' ? { source: r.reference_source, as_of: r.reference_as_of, licence: r.reference_licence } : null,

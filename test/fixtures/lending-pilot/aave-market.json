@@ -8,6 +8,7 @@
  "addresses_provider": "fixture:addresses-provider:aave-v3-ethereum-core",
  "implementation": {
   "id": "pool-impl-v3.0.2",
+  "contract_version": "3.0",
   "code_hash": "fx-code-pool-v302",
   "valid_from_block": 20990000,
   "valid_to_block": 21000000

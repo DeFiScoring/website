@@ -22,6 +22,7 @@ import { SOURCE_POLICY_V1, uncalibrated } from "../worker/lib/source-policy.js";
 import { recordDecision, evaluate } from "../worker/lib/inclusion.js";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
 import { submitRequest, stewardAction } from "../worker/lib/corrections.js";
+import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -239,6 +240,19 @@ check("publish: with every record present the snapshot is stored as published", 
   const lost = await buildLost();
   check("publish: a failed coverage write is an error, and running it again stores only what is missing", lost.threw && lost.before.snaps === 1 && lost.before.rows === 0 && lost.again.result === "no-op"
     && lost.again.coverage === "applied" && lost.after.snaps === 1 && lost.after.rows === cov.metrics.length, lost);
+  // The public read (#164): nothing that is not counted goes missing between the netting kernel and the reader.
+  const answers = new Map();
+  for (const id of truth.keys()) answers.set(id, (await handleV1Rankings(new Request(`https://x.test/api/v1/assets/${id}/capitalization?snapshot=${encodeURIComponent(p1.snapshot_id)}`), { HEALTH_DB: db }, { now: () => Date.parse(NOW) }).then((r) => r.json())).data);
+  let legsSeen = 0, wrappersSeen = 0; const lost164 = [];
+  for (const [id, ev] of Object.entries(a.evidence)) {
+    const d = answers.get(id), shown = d?.representations_netted ?? [];
+    for (const e of ev.netting.excluded) { legsSeen++; if (!shown.some((x) => x.deployment_id === e.deploymentId && x.reason === e.reason && x.reason)) lost164.push([truth.get(id).key, "leg", shown]); }
+    if (shown.length !== ev.netting.excluded.length) lost164.push([truth.get(id).key, "count", shown]);
+    const of = ev.netting.representation?.of ?? null;
+    if (of) wrappersSeen++;
+    if ((d?.represents?.of ?? null) !== of || (of && d.represents.kind !== ev.netting.representation.kind)) lost164.push([truth.get(id).key, "represents", d?.represents]);
+  }
+  check(`API: every excluded leg (${legsSeen}) is listed with its reason, and every wrapper or receipt (${wrappersSeen}) names what it is counted through`, legsSeen >= 3 && wrappersSeen >= 4 && lost164.length === 0, lost164);
   check("stored snapshot verifies and equals the build", stored.hash_verified && stored.header.content_hash === b.header.content_hash);
 }
 
