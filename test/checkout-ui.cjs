@@ -272,7 +272,8 @@ const read = (page) => page.evaluate(() => {
     await ctx.close();
   }
   for (const [what, account, checkout] of [["still signed out", OUT, OUT], ["signed in for the page but not for the checkout", signedIn("free"), OUT]]) {
-    const { ctx, page, count } = await visit("/pricing/?checkout=pro", { "/api/auth/me": account, [CHECKOUT]: checkout }, { chosen: "pro" });
+    const answers = { "/api/auth/me": account, [CHECKOUT]: checkout };
+    const { ctx, page, count } = await visit("/pricing/?checkout=pro", answers, { chosen: "pro" });
     const link = page.locator("#pr-notice").getByRole("link", { name: "Sign in" });
     await link.waitFor();
     // Longer than the pause before a click's redirect.
@@ -281,6 +282,8 @@ const read = (page) => page.evaluate(() => {
     ok(`${what}: a notice with a link, and no redirect that could loop`, s.path === "/pricing/" && s.notice === "You are not signed in. Sign in to continue to Pro checkout.Sign in" && (await link.getAttribute("href")) === "/account/?next=%2Fpricing%2F%3Fcheckout%3Dpro", s);
     ok(`${what}: at most one request for a checkout`, count(CHECKOUT) <= 1, count(CHECKOUT));
     same(`${what}: the page does not name a plan next to that`, { pill: s.pill, cards: s.cards }, { pill: null, cards: OUT_CARDS });
+    // The account page sends someone who is signed in straight back, so it gets no answer here.
+    answers["/api/auth/me"] = () => new Promise(() => {});
     await link.click();
     await page.waitForURL((u) => u.pathname === "/account/");
     ok(`${what}: that link counts as the person's own choice`, (await page.evaluate(() => sessionStorage.getItem("defi.pricing.checkout"))) === "pro");
