@@ -38,8 +38,9 @@ export function configExcludes(root) {
 }
 
 // Not customer-facing, or not text: the admin console, vendored and
-// minified code, and binary-ish asset data (icon font maps, images).
-const NOT_COPY = [/^admin\//, /^assets\/js\/admin[^/]*\.js$/, /^assets\/vendor\//, /\.min\.js$/, /^assets\/type\//];
+// minified code, and binary-ish asset data (icon font maps, images). Changelog
+// notes are the parts of CHANGELOG.md, which the site build leaves out.
+const NOT_COPY = [/^_changelog\//, /^admin\//, /^assets\/js\/admin[^/]*\.js$/, /^assets\/vendor\//, /\.min\.js$/, /^assets\/type\//];
 const TEXT = /\.(md|html|yml|yaml|js|json|xml|txt)$/;
 
 /** Every published page, layout, include, data file and non-admin script. */

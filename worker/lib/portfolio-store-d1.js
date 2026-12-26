@@ -393,6 +393,32 @@ export class D1PortfolioStore {
   }
 
   /**
+   * The stored runs of a portfolio, newest as_of first (latestLookthroughRun's
+   * order), without their figures. `after` is the run_id the previous page
+   * ended on. opened_by_id: this is the run pinnedLookthroughRun() reads for
+   * its lookthrough_id; a later run with the same figures is listed as false.
+   * Owner-scoped. Returns { ok, runs, more }.
+   */
+  async listLookthroughRuns(userId, portfolioId, { limit = 50, after = null } = {}) {
+    if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
+    let from = null;
+    if (after != null) {
+      from = await this.db.prepare("SELECT id, as_of, created_at FROM portfolio_lookthrough_runs WHERE id = ? AND portfolio_id = ?").bind(after, portfolioId).first();
+      if (!from) return fail("invalid_request", 400, { field: "after" });
+    }
+    const { results } = await this.db.prepare(`SELECT r.id, r.lookthrough_id, r.as_of, r.currency, r.max_depth, r.created_at,
+        NOT EXISTS (SELECT 1 FROM portfolio_lookthrough_runs e WHERE e.portfolio_id = r.portfolio_id AND e.lookthrough_id = r.lookthrough_id
+          AND (e.created_at, e.rowid) < (r.created_at, r.rowid)) AS opened_by_id
+      FROM portfolio_lookthrough_runs r WHERE r.portfolio_id = ?${from ? " AND (r.as_of, r.created_at, r.id) < (?, ?, ?)" : ""}
+      ORDER BY r.as_of DESC, r.created_at DESC, r.id DESC LIMIT ?`)
+      .bind(portfolioId, ...(from ? [from.as_of, from.created_at, from.id] : []), limit + 1).all();
+    return { ok: true, more: results.length > limit, runs: results.slice(0, limit).map((r) => ({
+      run_id: r.id, lookthrough_id: r.lookthrough_id, as_of: r.as_of, currency: r.currency, depth: r.max_depth,
+      stored_at: new Date(r.created_at).toISOString(), opened_by_id: r.opened_by_id === 1,
+    })) };
+  }
+
+  /**
    * The stored run with this look-through id (lkt_…), or null. Owner-scoped.
    * The id covers the figures, not the date, so two runs can share it. The
    * first one stored is used: a run stored later never changes what a pin opens.

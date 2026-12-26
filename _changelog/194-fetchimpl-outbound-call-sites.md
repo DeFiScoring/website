@@ -37,3 +37,5 @@ Unreleased — Wallet and NFT responses say what kind of evidence a figure is (#
   changes.
 - A failed cache read can be told apart from a missing entry (`cacheRead`), and
   is logged without the full key.
+- `/api/score/{slug}` has `evidence_type` too: `derived` for the score, and one for each
+  input. Whether a contract's source is verified gets `null`, because no type covers it.

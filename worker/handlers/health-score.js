@@ -9,8 +9,9 @@ import { scoreAndPersistWallet, heldScore } from "./wallet-score.js";
 // writer were removed (#532, 2026-12-17): nothing called them after #173 moved
 // POST /api/health-score onto worker/lib/score.js. History reads stay here.
 
+// Null when the history could not be read, which is not "no history".
 async function fetchHistory(env, wallet, limit) {
-  if (!env.HEALTH_DB) return [];
+  if (!env.HEALTH_DB) return null;
   try {
     const r = await env.HEALTH_DB.prepare(
       "SELECT score, loan_reliability, liquidity_provision, governance, account_age, computed_at " +
@@ -18,7 +19,7 @@ async function fetchHistory(env, wallet, limit) {
     ).bind(wallet.toLowerCase(), Math.max(1, Math.min(200, limit || 30))).all();
     return (r.results || []).reverse(); // oldest → newest for charting
   } catch (e) {
-    return [];
+    return null;
   }
 }
 
@@ -27,7 +28,7 @@ async function fetchHistory(env, wallet, limit) {
 // times in one day still gets a full 7d window (rather than 7 rows of
 // today's repeats). Hard cap of 1000 rows protects D1 from a hot wallet.
 async function fetchHistoryByDays(env, wallet, days) {
-  if (!env.HEALTH_DB) return [];
+  if (!env.HEALTH_DB) return null;
   const sinceMs = Date.now() - Math.max(1, Math.min(36500, days || 7)) * 86400000;
   try {
     const r = await env.HEALTH_DB.prepare(
@@ -52,9 +53,12 @@ async function fetchHistoryByDays(env, wallet, days) {
       return { ...rest, model };
     });
   } catch (e) {
-    return [];
+    return null;
   }
 }
+
+// The score still answers without its history; the flag says the list is not known to be empty.
+const historyFields = (history) => (history ? { history } : { history: [], history_unavailable: true });
 
 export async function handleHealthScore(request, env) {
   let body;
@@ -81,7 +85,7 @@ export async function handleHealthScore(request, env) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
     if (hit) {
       const history = await fetchHistory(env, walletLower, body.history_limit || 30);
-      return json({ ...hit, history, cached: true, ...(await heldScore(env, hit)) });
+      return json({ ...hit, ...historyFields(history), cached: true, ...(await heldScore(env, hit)) });
     }
   }
 
@@ -97,7 +101,7 @@ export async function handleHealthScore(request, env) {
     cached: false,
     persisted,
   };
-  payload.history = await fetchHistory(env, walletLower, body.history_limit || 30);
+  Object.assign(payload, historyFields(await fetchHistory(env, walletLower, body.history_limit || 30)));
 
   if (env.DEFI_CACHE) {
     // A withheld or partial (#551) result is cached briefly so an outage is not
@@ -105,7 +109,7 @@ export async function handleHealthScore(request, env) {
     const ttl = payload.scored === false || payload.status === "partial"
       ? Number(env.HEALTH_ABSTAIN_TTL_SECONDS || "120")
       : Number(env.HEALTH_CACHE_TTL_SECONDS || "1800");
-    const { history, ...cacheable } = payload;
+    const { history, history_unavailable, ...cacheable } = payload;
     await env.DEFI_CACHE.put(cacheKey, JSON.stringify(cacheable), { expirationTtl: ttl });
   }
   // #820: added after the cache write, so a cached score is held or shown by
@@ -129,7 +133,10 @@ export async function handleHealthHistory(wallet, env, url, request) {
       const sub = await getSubscription(env, sess.user.id);
       tier = sub.tier || "free";
     }
-  } catch { /* fall through as free */ }
+  } catch {
+    // Unknown, not free: a paying member would be shown a cut history and told to upgrade.
+    return json({ success: false, error: "history_unavailable" }, 503);
+  }
   const tierCap = tierLimit(tier, "history.days") || 7;
   // Caller may opt for either a time window (?days=) or a row cap (?limit=).
   // Whichever they supply we clamp to the tier's history.days entitlement.
@@ -139,6 +146,7 @@ export async function handleHealthHistory(wallet, env, url, request) {
   const requestedDays = Number(url.searchParams.get("days")) || Math.min(30, tierCap);
   const days = Math.min(requestedDays, tierCap);
   const history = await fetchHistoryByDays(env, wallet.toLowerCase(), days);
+  if (!history) return json({ success: false, error: "history_unavailable" }, 503);
   return json({
     success: true,
     wallet: wallet.toLowerCase(),
