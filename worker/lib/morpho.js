@@ -107,14 +107,27 @@ export async function discoverMarkets(chain, env, wallet) {
     address: morpho,
     topic0: BORROW_TOPIC, topic2, topic0_2_opr: 'and',
   });
+  // The same logs from a node. On a plan that limits the block range it refuses, and that is a failed
+  // read like any other.
+  const askNode = async () => {
+    const [logs] = await alchemyRpcBatch(chain, env, [{ method: 'eth_getLogs', params: [{
+      fromBlock: '0x0', toBlock: 'latest', address: morpho, topics: [BORROW_TOPIC, null, topic2],
+    }] }]);
+    if (!Array.isArray(logs)) throw new Error('alchemy: no log list');
+    return logs;
+  };
   try {
-    // This call has no second provider, and it leaves with the rest of the scan, so it is the one that
-    // a per-second limit loses. A refusal is asked once more, in the next second. An outage is not.
-    const r = await ask().catch(async (e) => {
+    // This call leaves with the rest of the scan, so it is the one that a per-second limit loses. The
+    // node is asked next. If it cannot answer, a refusal is asked once more, in the next second. An
+    // outage is not.
+    const r = await ask().then((logs) => {
+      if (!Array.isArray(logs)) throw new Error('etherscan answered no log list');
+      return logs;
+    }).catch((e) => askNode().catch(async () => {
       if (!/^etherscan: /.test(e?.message || '')) throw e;
       await new Promise((done) => setTimeout(done, DISCOVERY_RETRY_MS));
       return ask();
-    });
+    }));
     if (!Array.isArray(r)) return { ok: false, ids: [], deployed: true };
     const seen = new Set();
     // Newest first: if a wallet exceeds MAX_MARKETS we want its current
