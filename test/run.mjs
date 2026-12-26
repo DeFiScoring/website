@@ -171,6 +171,11 @@ const SUITES = [
   ["source-eligibility", "source eligibility and ranking readiness on synthetic vendors (#195)"],
   ["public-storage-faults", "Stripe webhook, sign-in and public routes while one table or one write fails (#240)"],
   ["staff-storage-faults", "staff routes while one table or one write fails (#240)"],
+  ["account-storage-faults", "account routes with one table down at a time (#255)"],
+  ["member-route-matrix", "every private member route against every caller who may not use it (#822)"],
+  ["security-config", "the five owner security settings and their checker (#239)"],
+  ["telemetry-consent", "telemetry and consent (#1032)"],
+  ["approvals-checker", "approvals checker (#1032)"],
   ["model-change", "model change control: review, shadow impact report, canary, guardrail halt, promotion attribution, rollback without deploy"],
   ["overrides", "risk overrides: withhold or less favourable only, mandatory expiry and evidence, fail-closed audit, marked items"],
   ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
@@ -657,6 +662,9 @@ const SUITES = [
   ["intel-api-surface", "routes, schemas and migrations compared across revisions (#1101)"],
   ["intel-testing-verification-specialist", "testing and verification specialist: candidate tests, independent oracles, revision-pinned regression checks; admits nothing (#1126)"],
   ["intel-secure-coding-specialist", "secure-coding specialist: defensive control review and least-privilege decisions; admits nothing (#1127)"],
+  ["intel-failure-dossier", "one failure joined to its cause, repair, regression fixture and rejected solutions, synthetic (#1106)"],
+  ["intel-improvement-cycle", "improvement cycle end to end, synthetic (#1136)"],
+  ["intel-http-provider", "local HTTP provider against a process that holds no model (#1117)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its

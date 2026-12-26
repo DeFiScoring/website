@@ -6280,6 +6280,70 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "account-storage-faults",
+   "test": "test/account-storage-faults.mjs",
+   "pr": 1683,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "member-route-matrix",
+   "test": "test/member-route-matrix.mjs",
+   "pr": 1664,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "security-config",
+   "test": "test/security-config.mjs",
+   "pr": 1654,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "telemetry-consent",
+   "test": "test/telemetry-consent.mjs",
+   "pr": 1671,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "approvals-checker",
+   "test": "test/approvals-checker.mjs",
+   "pr": 1671,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-failure-dossier",
+   "test": "test/intel-failure-dossier.mjs",
+   "pr": 1418,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-improvement-cycle",
+   "test": "test/intel-improvement-cycle.mjs",
+   "pr": 1418,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "intel-http-provider",
+   "test": "test/intel-http-provider.mjs",
+   "pr": 1418,
+   "status": "main",
+   "note": "runner line applied by the integrator from the #200 queue (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "corrections-d1",
    "test": "test/corrections-d1.mjs",
    "pr": 1702,
