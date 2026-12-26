@@ -353,6 +353,14 @@ async function listPage(browser, base, vp) {
   ({ ctx, page } = await open(browser, base, vp, "/research/views/", null));
   await settledList(page);
   ok(`${vp.name} list unavailable: says screen links still work`, !!(await page.$('#sv-body [data-state="unavailable"]')) && /Screen links still open/.test(await page.textContent("#sv-body")));
+  const ways = () => page.$$eval("#sv-body a", (l) => l.map((a) => a.textContent + " " + a.getAttribute("href")).join());
+  ok(`${vp.name} list not served yet (404): says so, not that the source did not answer, and leads to the index`, /Saved views are not available yet\./.test(await page.textContent("#sv-body")) &&
+    !/did not answer|Try again/.test(await page.textContent("#sv-body")) && await ways() === "Open the asset index /research/", await page.textContent("#sv-body"));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 503, body: { error: "server_error" } })));
+  await settledList(page);
+  ok(`${vp.name} list, service down (503): did not answer, never "not available yet", and can be tried again`, /The source did not answer/.test(await page.textContent("#sv-body")) &&
+    !/not available yet|503/.test(await page.textContent("#sv-body")) && /^Try again \S+\/research\/views\/$/.test(await ways()), await page.textContent("#sv-body"));
   await ctx.close();
 }
 

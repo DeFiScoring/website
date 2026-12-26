@@ -116,8 +116,11 @@
       return;
     }
     if (!r.ok || !Array.isArray(r.body.views)) {
-      body.innerHTML = S.block("unavailable", { title: "Saved views", missing: "The saved-views service is not available right now.", rely: "Screen links still open the same filters.", action: { label: "Try again", href: root.location.href } });
-      say("Saved views unavailable.");
+      // Not served yet (404) is not an outage: trying again would not help.
+      var gone = r.status === 404;
+      body.innerHTML = S.block("unavailable", { title: "Saved views", detail: gone ? "Saved views are not available yet." : undefined, missing: gone ? undefined : "The saved-views service is not available right now.", rely: "Screen links still open the same filters.",
+        action: gone ? { label: "Open the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
+      say(gone ? "Saved views are not available yet." : "Saved views unavailable.");
       return;
     }
     state = r.body;

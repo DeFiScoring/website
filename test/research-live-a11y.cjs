@@ -89,6 +89,15 @@ async function journey(browser, base, vp) {
   await settled(page);
   ok(`${vp.name} asset on a date before any rating: says none was published, keeps the rank`, /No rating of this asset was published on or before 2026-11-02/.test(await text(page)) && /#1/.test(await text(page)));
   await sound(o, vp, "asset, past date");
+  // The answer names the rating published later, so the page leads to it.
+  const later = page.locator('.ra-rating a');
+  ok(`${vp.name} asset on a date before any rating: the most recent one is offered with its date`, (await later.count()) === 1 && (await later.textContent()) === "Open the most recent rating, dated " + world.riskDay, await later.allTextContents());
+  await later.focus(); await page.keyboard.press("Enter");
+  await page.waitForSelector(".ra-big", { timeout: 10000 }).catch(() => {});
+  ok(`${vp.name} asset on a date before any rating: the link opens that rating`, page.url().includes("snapshot=" + world.riskSnapshot) && !!(await page.$(".ra-big")), page.url());
+  await page.goto(base + "/research/asset/?id=" + world.unrated);
+  await settled(page);
+  ok(`${vp.name} asset never rated: no rating is offered`, /No rating of this asset is in force/.test(await text(page, ".ra-rating")) && !(await page.$(".ra-rating a")));
   await o.ctx.close();
 }
 

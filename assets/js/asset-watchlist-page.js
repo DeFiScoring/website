@@ -133,9 +133,11 @@
     if (!r.ok || !r.body || !Array.isArray(r.body.lists)) {
       state = null;
       banners.innerHTML = "";
-      body.innerHTML = S.block("unavailable", { title: "Asset watchlists", missing: r.status === 0 || r.status === 404 ? "The watchlist service is not available yet." : "The watchlist service did not answer (" + r.status + ").",
-        rely: "Public research is not affected. Nothing is stored in this browser instead.", action: { label: "Try again", href: root.location.href } });
-      say("Asset watchlists unavailable.");
+      // Not served yet (404) is not an outage: trying again would not help.
+      var gone = r.status === 404;
+      body.innerHTML = S.block("unavailable", { title: "Asset watchlists", detail: gone ? "Asset watchlists are not available yet." : undefined, missing: gone ? undefined : r.ok ? "The watchlist service answered without your lists." : "The watchlist service did not answer.",
+        rely: "Public research is not affected. Nothing is stored in this browser instead.", action: gone ? { label: "Open the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
+      say(gone ? "Asset watchlists are not available yet." : "Asset watchlists unavailable.");
       return;
     }
     state = r.body;

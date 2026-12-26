@@ -48,8 +48,10 @@ const base = { subject_type: "asset", asset_id: "ast_x", snapshot_id: "ds-demo-2
 const rated = { ...base, value: 35, band: "moderate", status: "rated", model_version: "asset-2026.12-demo" };
 const t1 = C.text(rated, { name: "Aurelia" });
 check("rated text: subject, value, band, as-of, model, horizon, link, methodology",
-  /^asset rating of Aurelia: 35\/100 severity, Moderate risk; as of 2026-12-01; model asset-2026\.12-demo; 30-day horizon; \/research\/rating\/\?id=ast_x&snapshot=ds-demo-2026-12-01; methodology \/methodology\/#asset-risk$/.test(t1), t1);
+  /^Asset rating of Aurelia: 35\/100 severity, Moderate risk; as of 2026-12-01; model asset-2026\.12-demo; 30-day horizon; \/research\/rating\/\?id=ast_x&snapshot=ds-demo-2026-12-01; methodology \/methodology\/#asset-risk$/.test(t1), t1);
 const h1 = C.html(rated, { name: "Aurelia" });
+check("the text on screen is the copied text up to its links, and starts with a capital for every subject type",
+  h1.includes('<span class="defi-cite__full">' + t1.split("; /research/")[0] + "</span>") && /^NFT collection rating: 35/.test(C.text({ ...rated, subject_type: "nft_collection" })) && /^Asset rating: 35/.test(C.text({ ...rated, subject_type: undefined })), [h1, t1]);
 check("rated html: data-citation with subject, as-of, model attributes",
   /data-citation data-subject="asset" data-as-of="2026-12-01T00:00:00Z" data-model="asset-2026.12-demo"/.test(h1), h1);
 check("rated html: summary is subject · band · date (the 390px form)", /<summary>.*asset<\/span> · Moderate risk · <time datetime="2026-12-01T00:00:00Z">2026-12-01<\/time>/.test(h1), h1);

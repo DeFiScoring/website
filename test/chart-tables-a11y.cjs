@@ -409,6 +409,17 @@ async function research(browser, base, vp, [slug, api, ids], mode) {
     if (mode === "drawn") {
       ok(`${at}: no horizontal scrolling`, (await H.horizontalOverflow(page)) <= 0);
       if (api) {
+        // Refresh draws the record anew, its button included.
+        const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+        await refresh.evaluate((b) => { b.dataset.old = "1"; b.focus(); });
+        for (const press of ["first", "second"]) {
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(() => !document.querySelector("[data-old]"), null, { timeout: 5000 }).catch(() => {});
+          await page.waitForTimeout(50);
+          const now = await page.evaluate(() => { const a = document.activeElement, old = !!document.querySelector("[data-old]"); if (a.id) a.dataset.old = "1"; return { old, id: a.id, text: a.textContent.trim() }; });
+          ok(`${at}: Refresh by keyboard, ${press} press: a new button, and it has the focus`, !now.old && /-refresh-btn$/.test(now.id) && now.text === "Refresh", now);
+        }
+        ok(`${at}: Refresh is announced`, await page.waitForFunction(() => / is shown\.$/.test([...document.querySelectorAll("[data-defi-live]")].map((e) => e.textContent).join("|")), null, { timeout: 3000 }).then(() => true, () => false));
         await load("2026-10-02");
         const t = await readTable(page, ids[0]);
         const c = await page.evaluate((id) => window.__charts[id], ids[0]);

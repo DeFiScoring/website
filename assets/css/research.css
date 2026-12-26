@@ -110,6 +110,21 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
 .rc-table tbody th { position: sticky; left: 0; background: var(--ds-bg); z-index: 1; min-width: 8em; max-width: 11em; font-weight: 600; }
 .rc-table thead th:first-child { position: sticky; left: 0; background: var(--ds-bg); z-index: 2; }
 .rc-table .num { font-variant-numeric: tabular-nums; }
+/* A narrow frame shows the measures and as many whole assets as fit, two on a
+   phone; scrolling sideways stops at whole assets, and a line says there are more. */
+.rc-fit { container-type: inline-size; }
+.rc-more { display: none; margin: 0 0 6px; }
+@container (max-width: 700px) {
+  .rc-fit .rc-wrap { --rc-first: 7.8em; --rc-fit: 4; font-size: 12px; scroll-snap-type: x mandatory; scroll-padding-left: var(--rc-first); }
+  .rc-fit .rc-table { font-size: 12px; }
+  .rc-fit .rc-table caption { position: sticky; left: 0; max-width: calc(100cqw - 2px); box-sizing: border-box; }
+  .rc-fit :is(.rc-table th, .rc-table td) { box-sizing: border-box; padding: 8px 6px; width: calc((100cqw - 2px - var(--rc-first)) / var(--rc-fit)); min-width: calc((100cqw - 2px - var(--rc-first)) / var(--rc-fit)); }
+  .rc-fit .rc-table tr > :first-child { width: var(--rc-first); min-width: var(--rc-first); max-width: var(--rc-first); }
+  .rc-fit .rc-table thead th[data-subject] { scroll-snap-align: start; }
+}
+@container (max-width: 590px) { .rc-fit .rc-wrap { --rc-fit: 3; } .rc-fit[data-assets="4"] .rc-more { display: block; } }
+@container (max-width: 465px) { .rc-fit .rc-wrap { --rc-fit: 2; } .rc-fit[data-assets="3"] .rc-more { display: block; } }
+@container (max-width: 335px) { .rc-fit .rc-wrap { --rc-fit: 1; } .rc-fit[data-assets="2"] .rc-more { display: block; } }
 .rc-differs { display: block; font-size: 11px; font-weight: 400; color: var(--tok-status-warn); }
 .rc-remove { font: inherit; font-size: 12px; background: none; color: var(--ds-text-dim); border: 1px solid var(--ds-border-hi); border-radius: 6px; padding: 2px 8px; cursor: pointer; margin-top: 4px; }
 
@@ -217,6 +232,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
   .rs-page .defi-state__action a, .rs-page .defi-access__action a, #research-rating p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .rs-crumbs a { display: inline-block; padding: 5px 0; }
   .rs-nav > * { padding: 12px 0; }
+  .vw-menu > summary { min-height: 44px; min-width: 44px; padding: 11px 12px; }
   .rl-list > li > a:first-child { display: block; margin: -12px 0; padding: 14px 0; }
 }
 

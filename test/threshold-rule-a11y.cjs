@@ -43,6 +43,8 @@ function stub(o) {
     const req = route.request(), method = req.method(), body = req.postData() ? JSON.parse(req.postData()) : null;
     st.calls.push({ method, path: u.pathname + u.search, body });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
+    // The one switch covers alerts and watchlists: both are there, or both answer 404.
+    if (u.pathname === "/api/v1/watchlists/assets") return o.lists === "cut" ? route.abort("connectionreset") : json(o.lists || 200, o.lists ? { error: "stubbed" } : { lists: [] });
     if (!u.pathname.startsWith("/api/v1/alerts")) return json(404, { error: "stubbed" });
     if (o.status) return json(o.status, o.body);
     const key = method + " " + u.pathname, id = u.pathname.split("/").pop(), r = st.rules.rules.find((x) => x.id === id);
@@ -99,6 +101,15 @@ async function states(browser, base, vp) {
     /one of your asset watchlists and choose “Create a threshold alert”/.test(await page.textContent("#tr-body")), await page.textContent("#tr-body"));
   ok(`${vp.name} no subject: announced`, await announced(page, /^Nothing chosen to watch\.$/));
   await ctx.close();
+  // Signed out or without an answer the watchlists still are the way on. Where
+  // they are not served yet they are not: the page says so and offers the index.
+  for (const lists of [401, 503, "cut", 404]) {
+    ({ ctx, page } = await open(browser, base, vp, "/research/alerts/rule/", stub({ lists })));
+    const off = lists === 404, said = await page.textContent("#tr-body"), ways = await page.$$eval("#tr-body a", (l) => l.map((a) => a.getAttribute("href")).join());
+    ok(`${vp.name} no subject, watchlists answer ${lists}: one way on, and it exists`, ways === (off ? "/research/" : "/research/watchlists/") && !!(await page.$('#tr-body [data-state="empty"]')) &&
+      /asset watchlists are not available yet/.test(said) === off && /choose “Create a threshold alert”/.test(said) === !off && await announced(page, /^Nothing chosen to watch\.$/), [ways, said]);
+    await ctx.close();
+  }
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ status: 503, body: { error: "server_error" } })));
   ok(`${vp.name} service error: says that it did not answer, never "not available yet", and prints no status number`, !!(await page.$('#tr-body [data-state="unavailable"]')) && /The alert service did not answer/.test(await page.textContent("#tr-body")) &&

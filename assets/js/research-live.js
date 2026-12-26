@@ -348,16 +348,20 @@
 
     async function asset(id, asOf, snapshotId) {
       if (!ID_RE.test(id || "")) return unknown(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
-      if (asOf && !DAY_RE.test(asOf)) return gone("'" + asOf + "' is not a date (YYYY-MM-DD).");
+      if (asOf && !DAY_RE.test(asOf)) return gone("'" + asOf + "' is not a date (YYYY-MM-DD).", { lacks: "date" });
       // A link to one snapshot: a rating and its reissue carry the same date.
       var one = snapshotId ? await evidence(id, { snapshot: snapshotId }) : null;
-      if (one && !one.ok && (one.error.kind === "not_found" || one.error.kind === "invalid")) return gone("No rating of this asset was published in snapshot " + snapshotId + ".", { snapshots: others(one.error).map(function (s) { return day(s.as_of); }) });
+      if (one && !one.ok && (one.error.kind === "not_found" || one.error.kind === "invalid")) return gone("No rating of this asset was published in snapshot " + snapshotId + ".", { lacks: "snapshot", snapshots: others(one.error).map(function (s) { return day(s.as_of); }) });
       if (one && one.ok) asOf = asOf || day(one.data.snapshot.as_of);
       var q = { as_of: endOf(asOf) };
       var got = await Promise.all([api.asset(id, q), api.capitalization(id, q), one || evidence(id, q), api.capitalizationHistory(id, { limit: 500 }), history(id)]);
       var rec = got[0], ev = got[2], hist = got[3], line = got[4];
       if (!rec.ok) {
-        if (rec.error.kind === "not_found" || rec.error.kind === "invalid") return unknown(id, asOf ? "No asset with identifier " + id + " was recorded on or before " + asOf + "." : "No asset with identifier " + id + " is recorded.");
+        if (rec.error.kind === "not_found" || rec.error.kind === "invalid") {
+          // The answer does not say whether the asset was recorded later.
+          var gap = await unknown(id, asOf ? "No asset with identifier " + id + " was recorded on or before " + asOf + "." : "No asset with identifier " + id + " is recorded.");
+          return asOf ? Object.assign(gap, { lacks: "record" }) : gap;
+        }
         return down("The asset service", rec.error);
       }
       var a = record(rec.data);
@@ -383,7 +387,7 @@
       var dates = uniq((hist.ok ? hist.data.map(function (p) { return day(p.snapshot_at); }) : []).concat(ev.ok ? [day(snap.as_of)] : [])).sort().reverse();
       return { ok: true, demo: false, asset: a, snapshot: snap, snapshots: dates, currency_unknown: !!ev.currency_unknown, not_in_force: ev.not_in_force || null,
         latest: !asOf || ((!dates.length || asOf >= dates[0]) && !(ev.ok && ev.data.superseded_by) && !ev.currency_unknown && !ev.not_in_force),
-        timeline: line, superseded_by: ev.ok ? ev.data.superseded_by || null : null, downloads: downloads };
+        timeline: line, superseded_by: ev.ok ? ev.data.superseded_by || null : null, latest_rating: ev.ok ? null : others(ev.error)[0] || null, downloads: downloads };
     }
 
     // ---- Rating record (#220) ---------------------------------------------------

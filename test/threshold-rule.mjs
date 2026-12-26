@@ -150,7 +150,7 @@ check("replay: an unknown event shows no code, and the answer is escaped", /an e
 
 // ── Client rules ─────────────────────────────────────────────────────────
 check("no metric is hard-coded in the client (options come from the catalogue)", !/rating\.value|market_liquidity|"coverage"\s*:/.test(src), null);
-check("calls only /api/v1/alerts… with the session, no key", [...src.matchAll(/"(\/api\/[^"]*)"/g)].every((m) => m[1].startsWith("/api/v1/alerts")) && /credentials: "include"/.test(src) && !/x-api-key/i.test(src), null);
+check("calls only /api/v1/alerts…, and the watchlists to know whether they are there, with the session, no key", [...src.matchAll(/"(\/api\/[^"]*)"/g)].every((m) => m[1].startsWith("/api/v1/alerts") || m[1] === "/api/v1/watchlists/assets") && (src.match(/"\/api\/v1\/watchlists/g) || []).length === 1 && /api\("GET", "", null, "\/api\/v1\/watchlists\/assets"\)/.test(src) && /credentials: "include"/.test(src) && !/x-api-key/i.test(src), null);
 check("replay is labelled as past data, not a prediction", /Replay of past data, not a prediction/.test(src) && /Past values do not tell you what will happen next/.test(src), null);
 check("no claim of prediction or advice beyond the negations", !(src.replace(/not a prediction|not advice or forecasts|do not tell you what will happen next/g, "").match(/\b(predict|forecast|guarantee|recommend)/i)), null);
 check("fixture: portfolio has no live metric (the 'metric unavailable' state)", F.metrics.portfolio.length === 0, null);

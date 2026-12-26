@@ -50,7 +50,7 @@ async function comparable(browser, base, vp) {
   const sev = await page.$$eval('#rc-table tbody tr', (trs) => trs.find((tr) => /Overall risk severity/.test(tr.querySelector("th").innerText)).innerText);
   ok(`${vp.name} AUR+HLC: severity row shows unit, direction, band text`, /higher = more risk/.test(sev) && /18/.test(sev) && /Low risk/.test(sev), sev);
   ok(`${vp.name} AUR+HLC: demo labelled`, !!(await page.$('#rc-banners [data-state="demo"]')));
-  ok(`${vp.name} AUR+HLC: table region is focusable and named by its caption`, await page.$eval(".rc-wrap", (w) => w.tabIndex === 0 && w.getAttribute("aria-labelledby") === w.querySelector("caption").id));
+  ok(`${vp.name} AUR+HLC: table region is named by its caption, and a Tab stop exactly while it scrolls`, await page.$eval(".rc-wrap", (w) => (w.tabIndex === 0) === (w.scrollWidth > w.clientWidth) && w.getAttribute("aria-labelledby") === w.querySelector("caption").id));
   ok(`${vp.name} AUR+HLC: column headers and row headers scoped`, await page.$$eval("#rc-table th", (ths) => ths.every((th) => th.getAttribute("scope") === "col" || th.getAttribute("scope") === "row")));
   ok(`${vp.name} AUR+HLC: no winner language`, await noWinner(page));
   ok(`${vp.name} AUR+HLC: no horizontal page scroll`, await fits(page, vp));
@@ -199,12 +199,74 @@ async function edges(browser, base, vp) {
   let release;
   const gate = new Promise((r) => { release = r; });
   o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}`, { glob: "**/assets/fixtures/research/assets/*", handler: async (r) => { await gate; return r.continue(); } });
-  await o.page.waitForSelector('#rc-body[aria-busy="true"] [data-state="loading"]', { timeout: 5000 });
-  ok(`${vp.name} loading: busy with a loading block, no table yet`, !(await o.page.$("#rc-table")));
+  await o.page.waitForSelector('#rc-banners[aria-busy="true"] [data-state="loading"]', { timeout: 5000 });
+  ok(`${vp.name} loading: busy with a loading block, no table yet`, !(await o.page.$("#rc-table")) && !!(await o.page.$('#rc-body[aria-busy="true"]:empty')));
   release();
   await settled(o.page);
   ok(`${vp.name} loading → loaded, announced`, !!(await o.page.$("#rc-table")) && await H.heard(o.page, "research-compare", /2 assets compared\. All comparability checks passed\./));
   await o.ctx.close();
+}
+
+// On a narrow screen whole assets are shown, never part of a value: as many as
+// fit, and after scrolling sideways the next ones, beside the measures.
+async function narrow(browser, base) {
+  const all = [ID.AUR, ID.BSL, ID.KUSD, ID.FLX];
+  for (const [width, fit] of [[390, 2], [320, 1]]) for (const n of [2, 3, 4]) {
+    const at = `${width}px, ${n} assets`;
+    const { ctx, page } = await open(browser, base, { width, height: 844 }, `/research/compare/?ids=${all.slice(0, n).join(",")}`);
+    await settled(page);
+    // Every text of a cell that is at least partly on screen lies within the frame
+    // and is not covered by the first column.
+    const look = () => page.evaluate(() => {
+      const w = document.querySelector(".rc-wrap"), b = w.getBoundingClientRect(), pin = w.querySelector("tbody th").getBoundingClientRect().right;
+      const cut = [], seen = new Set(), over = [];
+      for (const c of w.querySelectorAll("tr > *")) {
+        const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT), first = c.cellIndex === 0;
+        for (let t; (t = walk.nextNode());) {
+          if (!t.data.trim() || t.parentElement.closest(".defi-sr-only, details:not([open]) > :not(summary)")) continue;
+          const r = document.createRange(); r.selectNodeContents(t);
+          for (const x of r.getClientRects()) {
+            if (x.right <= pin + 1 && !first || x.left >= b.right - 1) continue; // wholly to the side
+            if (x.left < (first ? b.left : pin) - 1 || x.right > b.right + 1) cut.push(t.data.trim().slice(0, 30));
+            else if (!first && c.parentNode.rowIndex === 0) seen.add(c.dataset.subject);
+          }
+        }
+        const box = c.getBoundingClientRect(); if ([...c.querySelectorAll("*")].some((e) => e.offsetParent && !e.closest(".defi-sr-only") && e.getBoundingClientRect().right > box.right + 1)) over.push(c.textContent.trim().slice(0, 30));
+      }
+      return { cut, over, seen: [...seen], more: w.scrollWidth > w.clientWidth, x: Math.round(w.scrollLeft) };
+    });
+    const seen = new Set(); let s = await look(), stops = 0, whole = true; const cuts = [];
+    ok(`${at}: ${Math.min(n, fit)} whole at first`, s.seen.length === Math.min(n, fit), s);
+    ok(`${at}: says that there is more to the side exactly when there is`, s.more === (n > fit) && await page.locator(".rc-more").isVisible() === s.more, s);
+    await page.focus("#rc-pick");
+    for (;;) {
+      s.seen.forEach((i) => seen.add(i));
+      if (s.cut.length || s.over.length) { whole = false; cuts.push(s); }
+      if (stops++ > 6 || seen.size === n) break;
+      // By hand and by key alike the frame comes to rest at a whole asset.
+      const before = s.x;
+      await page.evaluate(() => { const w = document.querySelector(".rc-wrap"); w.scrollBy({ left: 60, behavior: "smooth" }); });
+      await page.waitForFunction((x) => { const w = document.querySelector(".rc-wrap"), at = w.scrollLeft; const still = window.__x === at; window.__x = at; return still && at > x + 1; }, before, { polling: 150, timeout: 5000 }).catch(() => {});
+      s = await look();
+    }
+    ok(`${at}: every asset can be brought into view whole, and no value is cut on the way`, whole && seen.size === n, { seen: [...seen], cuts });
+    ok(`${at}: the page itself does not scroll sideways`, await fits(page, { width }));
+    await ctx.close();
+  }
+}
+
+// Nothing already on screen moves when the answer lands, however late.
+async function still(browser, base) {
+  for (const n of [2, 4]) {
+    const { ctx, page } = await H.newPage(browser, base, { width: 390, height: 844 });
+    await page.addInitScript(H.recordMoves);
+    await ctx.route("**/assets/fixtures/research/**", async (r) => { await new Promise((d) => setTimeout(d, 150)); return r.continue(); });
+    await page.goto(base + `/research/compare/?ids=${[ID.AUR, ID.BSL, ID.KUSD, ID.FLX].slice(0, n).join(",")}`);
+    await settled(page);
+    const m = await H.moves(page);
+    ok(`390px, ${n} assets, late answers: nothing on the page moves`, m.length === 0, m);
+    await ctx.close();
+  }
 }
 
 (async () => {
@@ -219,6 +281,9 @@ async function edges(browser, base, vp) {
       await notLikeForLike(browser, base, vp);
       await edges(browser, base, vp);
     }
+    console.log("\nnarrow screens");
+    await narrow(browser, base);
+    await still(browser, base);
   } finally {
     await browser.close();
     server.close();
