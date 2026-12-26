@@ -1,6 +1,8 @@
 // Risk R15/R16 (#783, #784): Pro report sections for the treasury schedule and performance attribution.
 import { allocate, localInstant } from "../worker/lib/risk/cash-allocator.js";
 import { returns, pathFromReturns, rollForward } from "../worker/lib/risk/performance-ledger.js";
+import "./lib/net-guard.mjs";
+import { reportSectionRouteChecks } from "./lib/report-section-route-checks.mjs";
 import { sectionAccess, freePreview, treasurySection, performanceSection, correctSection, rowsCsv, exportSection, addToSnapshot } from "../worker/lib/risk/pro-report-sections.js";
 import { buildReportRecord, verifyStored } from "../worker/lib/report-record.js";
 
@@ -21,6 +23,11 @@ const ev = [{ id: "ev_test_1", as_of: "2026-12-10T06:00:00Z" }];
   check("missing permission (no session) → 401", sectionAccess({ session: null, report, now }).status === 401);
   check("expired entitlement → 402 entitlement_expired", sectionAccess({ session: { ...pro, entitlement_expires_at: "2026-12-01T00:00:00Z" }, report, now, evidence: ev }).reason === "entitlement_expired");
   check("cross-tenant report → 404, the same as missing", sectionAccess({ session: pro, report: { id: "x", tenant_id: "t_other" }, now }).status === 404);
+  const no = (o, reason) => { const r = sectionAccess({ session: pro, report, now, evidence: ev, ...o }); return !r.allowed && r.reason === reason; };
+  check("an expiry date that cannot be read counts as expired", no({ session: { ...pro, entitlement_expires_at: "never" } }, "entitlement_expired") && no({ session: { ...pro, entitlement_expires_at: "" } }, "entitlement_expired"));
+  check("evidence with no date, an unreadable date or a date after now is stale", [{ id: "e" }, { id: "e", as_of: "x" }, { id: "e", as_of: "2027-01-01T00:00:00Z" }].every((e) => no({ evidence: [e] }, "stale_evidence")));
+  check("no readable clock: no access, whatever the expiry date", no({ now: "x" }, "clock_unavailable") && no({ now: undefined, evidence: [] }, "clock_unavailable"));
+  check("a report with no tenant on record reads as missing", no({ report: { id: "r" }, session: { ...pro, tenant_id: undefined } }, "not_found"));
   const st = sectionAccess({ session: pro, report, now, evidence: [{ id: "ev_old", as_of: "2026-12-08T00:00:00Z" }] });
   check("stale evidence blocks with its id", st.status === 409 && st.stale[0] === "ev_old");
 }
@@ -105,6 +112,7 @@ const cutoffs = { payroll: { utc: input.bills[0].due_at, local: "2026-12-01 17:0
   check("section CSV keeps negative decimals numeric (-82 is not prefixed)", lines[1].endsWith(",-82"), csv);
   check("section CSV quotes a bare carriage return", csv.includes('"a\rb"'), csv);
 }
+await reportSectionRouteChecks(check);
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

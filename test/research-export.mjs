@@ -256,6 +256,17 @@ console.log(failed ? `\n${failed} check(s) failed` : "\nall research export chec
     all.every((r, i) => json.rows[i].rank === (r.rank == null ? "" : String(r.rank)) && json.rows[i].cap_usd === (r.cap_usd ?? "") &&
       json.rows[i].rating_value === (r.rating.value == null ? "" : String(r.rating.value)) && json.rows[i].model_version === r.rating.model_version));
   const min = json.rows.find((r) => r.symbol === "MIN"), flx = json.rows.find((r) => r.symbol === "FLX"), tbl = json.rows.find((r) => r.symbol === "TBL26");
+  {
+    const cc = { state: "active", codes: ["confirmed_exploit", "broken_backing"], text: "critical condition recorded: confirmed_exploit, broken_backing" };
+    const withCc = a.rows.map((r, i) => (i === 0 ? { ...r, critical_condition: cc } : i === 1 ? { ...r, rating: { ...r.rating, critical_condition: cc } } : r));
+    const c = parseCSV(X.cohortCSV(a, withCc)).slice(1), j = JSON.parse(X.cohortJSON(a, withCc)).rows;
+    check("#525 cohort export: a recorded condition is on the row in both formats, wherever the row carries it",
+      [0, 1].every((i) => c[i][col("critical_condition_state")] === "active" && c[i][col("critical_condition_codes")] === "confirmed_exploit broken_backing" &&
+        j[i].critical_condition_codes === "confirmed_exploit broken_backing" && j[i].critical_condition_text === cc.text), [c[0], j[1]]);
+    const bare = JSON.parse(X.cohortJSON(a, a.rows.map((r) => ({ ...r, critical_condition: undefined })))).rows;
+    check("#525 cohort export: a row without the field says not_reported, never that nothing is recorded",
+      bare.every((r) => r.critical_condition_state === "not_reported" && r.critical_condition_codes === ""), bare[0]);
+  }
   check("cohort export: an unranked row exports its rank status and reason, no rank and no capitalization number",
     min.rank === "" && min.rank_status === "unranked" && min.rank_reason === "missing_circulating_supply" && min.cap_usd === "" && min.cap_unit === "" && min.cap_status === "unavailable", min);
   check("cohort export: withheld and partial ratings export status and reason, no value, no band",
@@ -293,6 +304,31 @@ console.log(failed ? `\n${failed} check(s) failed` : "\nall research export chec
       plain.rating.critical_condition.state === "not_reported";
   }
   check("#525: rated, partial and withheld exports carry the condition codes in JSON and CSV, and nothing else changes",
+    ["rated", "partially_assessed", "withheld"].every((k) => seen[k] === true), seen);
+}
+
+// #184: every override the published item carries is in both formats, with its reason code and expiry.
+{
+  const markers = [
+    { override_id: "ovr_test_cap", kind: "cap_dimension", reason_code: "incident_unresolved", expires_at: "2026-12-20T00:00:00.000Z", dimension_key: "custody", min_severity: 60 },
+    { override_id: "ovr_test_hold", kind: "withhold", reason_code: "source_dispute", expires_at: "2026-12-10T00:00:00.000Z" },
+  ];
+  const seen = {};
+  for (const f of files) {
+    const d = read("assets/" + f);
+    const ans = await SRC.asset(d.asset.asset_id, Object.keys(d.snapshots)[0]);
+    if (!ans.snapshot) continue;
+    const g = ans.snapshot.rating.status; if (seen[g]) continue;
+    const at = (overrides) => X.build({ ...ans, snapshot: { ...ans.snapshot, overrides } }, register);
+    const x = at(markers), cells = parseCSV(X.toCSV(x)), c = (k) => cells[0].indexOf(k);
+    const cell = (item, field) => cells.find((r) => r[c("item")] === item && r[c("field")] === field)?.[c("value")];
+    seen[g] = x.rating.overrides.state === "applied" && x.rating.overrides.items.length === 2 && cell("overall", "override_state") === "applied" &&
+      markers.every((m) => ["kind", "reason_code", "expires_at"].every((k) => cell(m.override_id, k) === m[k])) &&
+      cell("ovr_test_cap", "dimension") === "custody" && cell("ovr_test_cap", "min_severity") === "60" && cell("ovr_test_hold", "min_severity") === undefined &&
+      at([]).rating.overrides.state === "none" && X.build(ans, register).rating.overrides.state === "not_reported" &&
+      cells.slice(1).every((r) => r[c("snapshot_id")] === ans.snapshot.snapshot_id);
+  }
+  check("#184: rated, partial and withheld exports carry each override's id, kind, reason code and expiry in JSON and CSV; none and not reported stay apart",
     ["rated", "partially_assessed", "withheld"].every((k) => seen[k] === true), seen);
 }
 

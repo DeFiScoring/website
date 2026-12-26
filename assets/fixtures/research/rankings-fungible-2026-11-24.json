@@ -5,14 +5,14 @@
   "as_of": "2026-11-24T00:00:00Z",
   "demo": true,
   "universe_count": 30,
-  "universe_note": "Top 30 fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets",
+  "universe_note": "Top 30 fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets. Real-world assets have their own list",
   "catalogue_count": 1214,
-  "tie_policy": "Equal capitalization shares a rank; the next rank is skipped (1, 2, 2, 4).",
+  "tie_policy": "Ranks are distinct; equal capitalization is ordered by asset ID, ascending (1, 2, 3, 4).",
   "tie_policy_url": "/methodology/#ranking",
   "coverage": {
    "entities_rated": 28,
    "entities_total": 30,
-   "cap_weighted": "0.981",
+   "cap_weighted": "0.990",
    "note": "Rated share of the universe by count and by capitalization, as published with the snapshot"
   },
   "model_version": "asset-2026.11-demo",
@@ -26,6 +26,9 @@
    "symbol": "AUR",
    "classes": [
     "native"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "400416000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -54,6 +57,9 @@
    "classes": [
     "native"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "93508000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 2,
@@ -80,6 +86,9 @@
    "symbol": "KUSD",
    "classes": [
     "stablecoin"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "69112500000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -108,6 +117,9 @@
    "classes": [
     "stablecoin"
    ],
+   "chains": [
+    "eip155:990002"
+   ],
    "cap_usd": "32883000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 4,
@@ -134,6 +146,9 @@
    "symbol": "HLC",
    "classes": [
     "native"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "21049000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -163,6 +178,9 @@
     "bridged",
     "native"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "13774000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 6,
@@ -189,6 +207,9 @@
    "symbol": "ORY",
    "classes": [
     "native"
+   ],
+   "chains": [
+    "eip155:990002"
    ],
    "cap_usd": "9506000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -218,6 +239,9 @@
     "rwa",
     "stablecoin"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "7226500000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 8,
@@ -246,6 +270,9 @@
    "classes": [
     "defi-token"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "5917000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 9,
@@ -267,38 +294,14 @@
    "cap_status": "observed"
   },
   {
-   "asset_id": "ast_z0m0rjcae9tfq1yy11x65esn73",
-   "name": "Quillon",
-   "symbol": "QLN",
-   "classes": [
-    "native"
-   ],
-   "cap_usd": "5141000000",
-   "cap_as_of": "2026-11-24T00:00:00Z",
-   "rank": 10,
-   "rank_status": "tied",
-   "rank_reason": null,
-   "rating": {
-    "value": 41,
-    "band": "elevated",
-    "direction": "higher_is_more_risk",
-    "horizon": "P30D",
-    "model_version": "asset-2026.11-demo",
-    "snapshot_id": "ds-demo-2026-11-24",
-    "as_of": "2026-11-24T00:00:00Z",
-    "confidence": "medium",
-    "coverage": "0.84",
-    "status": "rated",
-    "withheld_reason": null
-   },
-   "cap_status": "observed"
-  },
-  {
    "asset_id": "ast_tsrff77n7r0stckps83k7py6yr",
    "name": "Sable Staked AUR",
    "symbol": "sAUR",
    "classes": [
     "liquid-staking"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "5141000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -321,11 +324,44 @@
    "cap_status": "observed"
   },
   {
+   "asset_id": "ast_z0m0rjcae9tfq1yy11x65esn73",
+   "name": "Quillon",
+   "symbol": "QLN",
+   "classes": [
+    "native"
+   ],
+   "chains": [
+    "eip155:990001"
+   ],
+   "cap_usd": "5141000000",
+   "cap_as_of": "2026-11-24T00:00:00Z",
+   "rank": 11,
+   "rank_status": "tied",
+   "rank_reason": null,
+   "rating": {
+    "value": 41,
+    "band": "elevated",
+    "direction": "higher_is_more_risk",
+    "horizon": "P30D",
+    "model_version": "asset-2026.11-demo",
+    "snapshot_id": "ds-demo-2026-11-24",
+    "as_of": "2026-11-24T00:00:00Z",
+    "confidence": "medium",
+    "coverage": "0.84",
+    "status": "rated",
+    "withheld_reason": null
+   },
+   "cap_status": "observed"
+  },
+  {
    "asset_id": "ast_d1eec5h85awppx8ahsm9zha2bm",
    "name": "Verdant Dollar",
    "symbol": "VDUSD",
    "classes": [
     "stablecoin"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "4733600000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -354,6 +390,9 @@
    "classes": [
     "exchange-token"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "4277700000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 13,
@@ -380,6 +419,9 @@
    "symbol": "KEL",
    "classes": [
     "defi-token"
+   ],
+   "chains": [
+    "eip155:990002"
    ],
    "cap_usd": "3850900000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -408,6 +450,9 @@
    "classes": [
     "defi-token"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "3414400000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 15,
@@ -435,6 +480,9 @@
    "classes": [
     "native"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "3016700000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 16,
@@ -456,19 +504,22 @@
    "cap_status": "observed"
   },
   {
-   "asset_id": "ast_69zq730gekkjv2ynmn4a2j9812",
-   "name": "Arbor Gold Note",
-   "symbol": "AGN",
+   "asset_id": "ast_9s1czv034gq6e8tx1rs9sc8pp1",
+   "name": "Argil Exchange",
+   "symbol": "ARG",
    "classes": [
-    "rwa"
+    "exchange-token"
    ],
-   "cap_usd": "2677200000",
+   "chains": [
+    "eip155:990001"
+   ],
+   "cap_usd": "2570500000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 17,
    "rank_status": "ranked",
    "rank_reason": null,
    "rating": {
-    "value": 33,
+    "value": 36,
     "band": "moderate",
     "direction": "higher_is_more_risk",
     "horizon": "P30D",
@@ -488,6 +539,9 @@
    "symbol": "NMB",
    "classes": [
     "native"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "2415300000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -510,19 +564,22 @@
    "cap_status": "observed"
   },
   {
-   "asset_id": "ast_a1yh55k12dnxyswj5d35xx6wkr",
-   "name": "Tidewater Credit",
-   "symbol": "TWC",
+   "asset_id": "ast_1x3sp79hrwb248bqd28ryx9974",
+   "name": "Tallow Market",
+   "symbol": "TLM",
    "classes": [
-    "rwa"
+    "defi-token"
    ],
-   "cap_usd": "2134000000",
+   "chains": [
+    "eip155:990001"
+   ],
+   "cap_usd": "2037000000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 19,
    "rank_status": "ranked",
    "rank_reason": null,
    "rating": {
-    "value": 61,
+    "value": 62,
     "band": "high",
     "direction": "higher_is_more_risk",
     "horizon": "P30D",
@@ -542,6 +599,9 @@
    "symbol": "GSM",
    "classes": [
     "native"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "1920600000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -570,6 +630,9 @@
    "classes": [
     "defi-token"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "1707200000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 21,
@@ -596,6 +659,9 @@
    "symbol": "MEUR",
    "classes": [
     "stablecoin"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "1484100000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -624,6 +690,9 @@
    "classes": [
     "native"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "1348300000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 23,
@@ -650,6 +719,9 @@
    "symbol": "hRST",
    "classes": [
     "liquid-staking"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "1202800000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -678,6 +750,9 @@
    "classes": [
     "native"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "1047600000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 25,
@@ -704,6 +779,9 @@
    "symbol": "PLV",
    "classes": [
     "defi-token"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "931200000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -732,6 +810,9 @@
    "classes": [
     "native"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "843900000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 27,
@@ -753,20 +834,22 @@
    "cap_status": "observed"
   },
   {
-   "asset_id": "ast_yqh0j1r524cp8qwffsfmnfta1j",
-   "name": "Saltmarsh Yield",
-   "symbol": "SMY",
+   "asset_id": "ast_mm3z7t8tpxh7htv8qtjgx7g44a",
+   "name": "Siltstone Yield",
+   "symbol": "SLT",
    "classes": [
-    "defi-token",
-    "rwa"
+    "defi-token"
    ],
-   "cap_usd": "766300000",
+   "chains": [
+    "eip155:990001"
+   ],
+   "cap_usd": "737200000",
    "cap_as_of": "2026-11-24T00:00:00Z",
    "rank": 28,
    "rank_status": "ranked",
    "rank_reason": null,
    "rating": {
-    "value": 72,
+    "value": 70,
     "band": "high",
     "direction": "higher_is_more_risk",
     "horizon": "P30D",
@@ -774,7 +857,7 @@
     "snapshot_id": "ds-demo-2026-11-24",
     "as_of": "2026-11-24T00:00:00Z",
     "confidence": "low",
-    "coverage": "0.61",
+    "coverage": "0.63",
     "status": "rated",
     "withheld_reason": null
    },
@@ -786,6 +869,9 @@
    "symbol": "uBSL",
    "classes": [
     "bridged"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "698400000",
    "cap_as_of": "2026-11-24T00:00:00Z",
@@ -813,6 +899,9 @@
    "symbol": "MIN",
    "classes": [
     "defi-token"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": null,
    "cap_as_of": "2026-11-24T00:00:00Z",

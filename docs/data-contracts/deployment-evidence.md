@@ -129,7 +129,7 @@ Machine-readable as `FIELD_SPECS`. The test checks that every field below appear
 - Only observations recorded and observed at or before `as_of` are visible.
 - Each source's latest visible observation is its current view.
 - `unknown`: no visible observation (`not_assessed`), or every source reports `unknown`. A source reporting `unknown` never turns another source's `none` into a value or the reverse.
-- `conflicting`: two sources' current views differ (`none` against a value, or two different values). Both sources are listed.
+- `conflicting`: two sources' current views differ (`none` against a value, or two different values). Both sources are listed. One source that gives two different readings with the same times is also conflicting (`source_disagrees_with_itself`).
 - An observation with `closes_prior: true` (a #508 control event, section 5a) closes every visible observation of that fact observed before it, from any source. The earlier views are kept; as of a date before the event they still stand.
 - `stale`: the newest informative observation is older than `max_age_ms`. The last state is kept beside it. With `max_age_ms` unset (`null`, the only value until baseline measurement), freshness is `unknown` and the state is never `stale`.
 - `none` or `value` otherwise.

@@ -127,6 +127,18 @@ const PRECEDENCE = ["subject_tombstoned", "subject_excluded", "subject_model_mis
   "below_onboarding_threshold", "required_dimension_insufficient", "sources_in_conflict", "input_stale"];
 const bandOf = (s, bands) => bands.find((b) => s >= b.floor)?.key ?? null;
 
+/* Hysteresis from the published rule (methodology section 6): the band changes only once the value is
+ * more than `hysteresis` points past the edge of the band it was in. Written without the Worker's code. */
+function heldBand(s, prev, P) {
+  const now = bandOf(s, P.bands), h = P.hysteresis || 0;
+  if (!prev || !h || prev === now) return now;
+  const i = P.bands.findIndex((b) => b.key === prev);
+  if (i < 0) return now;
+  const low = P.bands[i].floor, high = i === 0 ? P.severity_scale.max : P.bands[i - 1].floor - 1;
+  const past = s > high ? s - high : low - s;
+  return past > h ? now : prev;
+}
+
 function decideOwn(inputs, dims, P) {
   const now = Date.parse(inputs.now);
   const reasons = new Set();
@@ -157,7 +169,7 @@ function decideOwn(inputs, dims, P) {
   }
   if (P.aggregation.method !== "worst_of") return { state: "withheld", reasons: ["class_model_not_ready"], overall: null, dimensions: shown };
   const s = Math.max(...shown.map((d) => d.severity));
-  const band = bandOf(s, P.bands);
+  const band = heldBand(s, inputs.prev_band, P);
   return { state: "rated", reasons: [], overall: { band, direction: P.direction, horizon: P.horizon, label: LABEL[band], severity: s }, dimensions: shown };
 }
 
@@ -197,6 +209,18 @@ for (const [name, k] of [["missing input", "withheld_missing_input"], ["stale in
   const missing = mine.dimensions.filter((d) => d.state !== "assessed").map((d) => `${d.key}:${d.state}`);
   check(`withheld (${name}): the oracle reproduces the published state, reasons and dimensions`, same(mine, published(exp)), { mine, published: published(exp) });
   check(`withheld (${name}): the oracle's missing inputs equal the packet's (${e.missing_inputs.join(", ")})`, same(missing, e.missing_inputs), { missing, packet: e.missing_inputs });
+}
+
+// ── 2b. hysteresis (#250): the oracle's own rule on hand-worked cases ───────
+{
+  const P0 = { ...X.rated_protocol_token.export.model.params, severity_scale: { min: 0, max: 100 }, hysteresis: 5,
+    bands: [["severe", 80], ["high", 60], ["elevated", 40], ["moderate", 20], ["low", 0]].map(([key, floor]) => ({ key, floor })) };
+  // [severity, previous band, published band]: the last held value and the first released one, both ways.
+  const cases = [[59, "high", "high"], [55, "high", "high"], [54, "high", "elevated"], [64, "elevated", "elevated"], [65, "elevated", "high"], [84, "high", "high"], [85, "high", "severe"],
+    [59, null, "elevated"], [10, "severe", "low"], [100, "low", "severe"], [60, "high", "high"]];
+  const bad = cases.filter(([s, prev, want]) => heldBand(s, prev, P0) !== want);
+  check("hysteresis: the oracle's reading of the published rule gives the hand-worked band at every last-held and first-released value", !bad.length, bad);
+  check("hysteresis 0: the previous band never matters", cases.every(([s, prev]) => heldBand(s, prev, { ...P0, hysteresis: 0 }) === bandOf(s, P0.bands)));
 }
 
 // ── 3. what the oracle cannot do ────────────────────────────────────────────

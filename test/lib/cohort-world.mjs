@@ -12,7 +12,7 @@ import { applyEvent, mintRegistryId } from "../../worker/lib/registry-lifecycle.
 import { addRelationship } from "../../worker/lib/registry.js";
 import { assertLabel } from "../../worker/lib/classification.js";
 import { recordDecision, evaluate } from "../../worker/lib/inclusion.js";
-import { appendPrice, appendSupply } from "../../worker/lib/observations.js";
+import { appendEscrow, appendPrice, appendSupply } from "../../worker/lib/observations.js";
 import { SOURCE_POLICY_V1 } from "../../worker/lib/source-policy.js";
 
 export const MIN = 60000, H = 60 * MIN, DAY = 24 * H;
@@ -33,6 +33,8 @@ export const SOURCES = [
 ];
 
 export const prov = (t, k) => ({ sourceRef: "steward", observedAt: t, recordedAt: t, recordedBy: "steward:fixture", evidenceLocator: `fixture:cohort-world#${k}`, evidenceHash: null });
+/** A CAIP-10 account on chain 1, made of one repeated byte. */
+export const account = (n) => `eip155:1:0x${String(n).padStart(2, "0").repeat(20)}`;
 export const S = (id) => ({ subject_type: "asset", subject_id: id });
 const ok = (r, what) => { if (!["applied", "recorded"].includes(r.status ?? r.result)) throw new Error(`${what}: ${JSON.stringify(r)}`); return r; };
 
@@ -49,15 +51,15 @@ export async function cohortWorld({ ordinary = 125 } = {}) {
     deps[key] = id;
     return id;
   };
-  const asset = async (key, { chains = ["1"], decision = {}, decide = true } = {}) => {
+  const asset = async (key, { chains = ["1"], decision = {}, decide = true, labels = ["protocol_token"] } = {}) => {
     const id = await mintRegistryId(db, "asset", { random: seeded(`ast:${key}`) });
     ids[key] = id;
     ok(await applyEvent(db, { eventKey: `cw:ast:${key}`, op: "create-asset", reason: "fixture", args: { id, effectiveAt: T0 }, prov: prov(T0, key) }), key);
     for (const c of chains) await deployment(chains.length > 1 ? `${key}@${c}` : key, id, c);
-    ok(await assertLabel(db, { subjectId: id, label: "protocol_token", primary: true, effectiveAt: T0 }, prov(T0, `l:${key}`), { reason: "fixture", eventKey: `cw:l:${key}` }), key);
+    for (const [i, label] of labels.entries()) ok(await assertLabel(db, { subjectId: id, label, primary: i === 0, effectiveAt: T0 }, prov(T0, `l${i || ""}:${key}`), { reason: "fixture", eventKey: `cw:l${i || ""}:${key}` }), key);
     if (decide) {
-      ok(await recordDecision(db, { subject: S(id), decided_at: T - 2 * DAY, decided_by: "job:fixture", class: "protocol_token", chains: chains.map((c) => `eip155:${c}`),
-        result: evaluate({ identity: "resolved", class: "protocol_token", independent_sources: 3, supply_attributable: true, data_age_s: 60, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token", ...decision }) }), key);
+      ok(await recordDecision(db, { subject: S(id), decided_at: T - 2 * DAY, decided_by: "job:fixture", class: labels[0], chains: chains.map((c) => `eip155:${c}`),
+        result: evaluate({ identity: "resolved", class: labels[0], independent_sources: 3, supply_attributable: true, data_age_s: 60, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token", ...decision }) }), key);
     }
     return id;
   };
@@ -111,9 +113,15 @@ export async function cohortWorld({ ordinary = 125 } = {}) {
   await price("restated", "289.5", { observed_at: T - 6 * MIN, supersedes: wrong.obs_id }); await supply("restated", whole(20_000_000)); ranks("restated", "289.5", whole(20_000_000));
   await asset("tie-a"); await asset("tie-b"); for (const k of ["tie-a", "tie-b"]) { await price(k, "280"); await supply(k, whole(20_000_000)); ranks(k, "280", whole(20_000_000)); }
 
+  // Real-world assets have their own cohorts (#171). The primary class decides.
+  await big("rwa", { labels: ["rwa"] }); is("rwa", "excluded", "separate-rwa-cohort");
+  await asset("rwa-no-price", { labels: ["rwa"] }); await supply("rwa-no-price", BIG); is("rwa-no-price", "excluded", "separate-rwa-cohort");
+  await asset("rwa-stablecoin", { labels: ["stablecoin", "rwa"] }); await price("rwa-stablecoin", "1.0004"); await supply("rwa-stablecoin", whole(5_300_000_000)); ranks("rwa-stablecoin", "1.0004", whole(5_300_000_000));
+
   // One value, several representations (#164).
   await asset("wrapper"); await price("wrapper", "310.5"); await supply("wrapper", whole(19_000_000)); await edge("wraps", ids.wrapper, ids["future-price"], "wrap"); is("wrapper", "excluded", "duplicate-representation");
   await big("receipt"); await edge("receipt_of", ids.receipt, ids.duplicated, "receipt"); is("receipt", "excluded", "duplicate-representation");
+  await big("rwa-receipt"); await edge("receipt_of", ids["rwa-receipt"], ids.rwa, "rwa-receipt"); is("rwa-receipt", "excluded", "duplicate-representation");
   await big("wraps-delisted"); await edge("wraps", ids["wraps-delisted"], ids.delisted, "wrapsd"); is("wraps-delisted", "withheld", "unreconciled-representation");
   // Two deployments. The bridged leg is backed by escrow; the whole-asset figure is gross.
   await asset("bridged", { chains: ["1", "10"] }); await price("bridged", "270"); await supply("bridged", whole(25_000_000));
@@ -125,8 +133,11 @@ export async function cohortWorld({ ordinary = 125 } = {}) {
   await asset("leg-missing", { chains: ["1", "10"] }); await price("leg-missing", "900"); await supply("leg-missing", BIG); await supply("leg-missing", BIG, { chain: "1" }); is("leg-missing", "withheld", "unreconciled-representation");
   await asset("two-native", { chains: ["1", "10"] }); await price("two-native", "260"); await supply("two-native", whole(20_000_000)); await supply("two-native", whole(12_000_000), { chain: "1" }); await supply("two-native", whole(8_000_000), { chain: "10" }); ranks("two-native", "260", whole(20_000_000));
 
-  const escrow = (key, amount) => ({ deployment_id: deps[key], amount_base: whole(amount), decimals: 18, observed_at: T - H });
-  const escrows = [escrow("bridged@10", 5_000_000), escrow("escrow-short@10", 999_999_999)];
-  return { db, ids, deps, truth, price, supply, asset, edge, whole, escrows,
-    options: { cohort_id: "fungible", size: 25, max_observation_age_s: MAX_AGE_S, sources: SOURCES, sourcePolicy: FIXTURE_POLICY, escrows, crawl: { complete: true } } };
+  // Locked balances. `bridged` is held in two accounts; `escrow-short` is one token short.
+  const escrow = (key, base, o = {}) => appendEscrow(db, { bridged_deployment_id: deps[`${key}@10`], escrow_deployment_id: deps[`${key}@1`], escrow_account: account(1),
+    source_id: "src:chain", evidence_locator: `fixture:e${++n}`, observed_at: T - H, ingested_at: T - H + MIN, status: "observed", amount_base: base, decimals: 18, block_ref: "1", ...o });
+  await escrow("bridged", whole(3_000_000)); await escrow("bridged", whole(2_000_000), { escrow_account: account(2) });
+  await escrow("escrow-short", whole(999_999_999), { escrow_account: account(3) });
+  return { db, ids, deps, truth, price, supply, asset, edge, whole, escrow,
+    options: { cohort_id: "fungible", size: 25, max_observation_age_s: MAX_AGE_S, sources: SOURCES, sourcePolicy: FIXTURE_POLICY, crawl: { complete: true } } };
 }

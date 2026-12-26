@@ -1,0 +1,1195 @@
+{
+  "schema": "network-qualification/1",
+  "issue": 785,
+  "pilot": 712,
+  "note": "Generated from the inputs below. It admits nothing and records no live measurement.",
+  "inputs": {
+    "admission": "docs/decisions/cloudflare-network-admission.json",
+    "gates": "docs/decisions/gateway-eligibility.json",
+    "methods": "docs/decisions/gateway-method-matrix.json",
+    "fixture": "docs/decisions/gateway-qualification-fixture.json",
+    "registry": "migrations/0017_provider_registry.sql",
+    "packet": "docs/decisions/source-activation-packet.json",
+    "admission_revision": "2026-12-23.1"
+  },
+  "summary": {
+    "networks": 25,
+    "admitted": 0,
+    "candidate_only": 1,
+    "blocked": 24,
+    "identity_complete": 3,
+    "fixture_evidence": 1,
+    "live_evidence": 0
+  },
+  "networks": [
+    {
+      "slug": "ethereum",
+      "network": "Ethereum",
+      "family": "evm-l1",
+      "decision": "candidate-only",
+      "reason": "candidate_not_admitted",
+      "effective_source": "fixture",
+      "identity": {
+        "chain_id": {
+          "value": 1,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": "0xd4e56740f876aef8c010b86a40d5f56745a118d0906a34e69aec8c0db1cb8fa3",
+          "status": "recorded"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": "finalized block tag; checkpoint policy per docs/data-contracts/finality-and-checkpoints.md",
+          "status": "recorded",
+          "note": "rule approved by the owner (D07); lag not measured yet"
+        },
+        "policy": "approved_not_registered"
+      },
+      "registry_chain": "ethereum",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "fixture",
+        "record": "docs/decisions/gateway-qualification-fixture.json"
+      },
+      "live_methods": {
+        "test": 0,
+        "mainnet": 0,
+        "of": 12
+      },
+      "open_gates": [
+        "account_region_eligibility",
+        "upstream_dependencies",
+        "subscription_terms",
+        "grant_terms",
+        "archive_routing",
+        "rate_response_limits",
+        "support",
+        "recovery",
+        "availability_sla",
+        "rights.private_review",
+        "rights.exported_report",
+        "rights.public_rating",
+        "rights.institutional_api",
+        "rights.connected_assistant",
+        "test_access"
+      ],
+      "missing": [
+        "finality_policy_row",
+        "gateway_gates",
+        "test_network_measurement",
+        "mainnet_measurement",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "Admission requires C2 gates passed with reviewer and expiry, C3 qualification on chain 1 recorded, and owner sign-off."
+    },
+    {
+      "slug": "arbitrum-one",
+      "network": "Arbitrum One",
+      "family": "arbitrum-nitro",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 42161,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "arbitrum",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "base",
+      "network": "Base",
+      "family": "op-stack",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 8453,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "base",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "bnb-smart-chain",
+      "network": "BNB Smart Chain",
+      "family": "bsc",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 56,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "bnb",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "solana",
+      "network": "Solana",
+      "family": "solana",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "cluster identity: genesis hash"
+        },
+        "genesis": {
+          "value": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+          "status": "recorded"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "polygon-pos",
+      "network": "Polygon PoS",
+      "family": "polygon-pos",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 137,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "polygon",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "op-mainnet",
+      "network": "OP Mainnet",
+      "family": "op-stack",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 10,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "optimism",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "avalanche-c-chain",
+      "network": "Avalanche C-Chain",
+      "family": "avalanche",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 43114,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "avalanche",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "sui",
+      "network": "Sui",
+      "family": "sui",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "chain identifier"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "network_identity",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "aptos",
+      "network": "Aptos",
+      "family": "aptos",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 1,
+          "status": "recorded",
+          "note": "Aptos mainnet chain id"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "bitcoin",
+      "network": "Bitcoin",
+      "family": "bitcoin",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "no numeric chain id; identity is the genesis block"
+        },
+        "genesis": {
+          "value": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+          "status": "recorded"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "cosmos-hub",
+      "network": "Cosmos Hub",
+      "family": "cosmos-sdk",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": "cosmoshub-4",
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "ton",
+      "network": "TON",
+      "family": "ton",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "workchain and zerostate"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "network_identity",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "tron",
+      "network": "TRON",
+      "family": "tron",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "network_identity",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "hyperliquid",
+      "network": "Hyperliquid",
+      "family": "hyperliquid",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "HyperCore and HyperEVM are separate identities"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "network_identity",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "plasma",
+      "network": "Plasma",
+      "family": "evm-l1",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "network_identity",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "monad",
+      "network": "Monad",
+      "family": "monad",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "network_identity",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "x-layer",
+      "network": "X Layer",
+      "family": "evm-l2",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "network_identity",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "gnosis",
+      "network": "Gnosis",
+      "family": "evm-l1",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 100,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "gnosis",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "mantle",
+      "network": "Mantle",
+      "family": "evm-l2",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 5000,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "unichain",
+      "network": "Unichain",
+      "family": "op-stack",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 130,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "linea",
+      "network": "Linea",
+      "family": "evm-l2",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 59144,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "linea",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "scroll",
+      "network": "Scroll",
+      "family": "evm-l2",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 534352,
+          "status": "recorded"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": "scroll",
+      "adapter": "worker/lib/chain/adapters/https-rpc.js",
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "stellar",
+      "network": "Stellar",
+      "family": "stellar",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": "Public Global Stellar Network ; September 2015",
+          "status": "recorded",
+          "note": "network passphrase"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    },
+    {
+      "slug": "xrp-ledger",
+      "network": "XRP Ledger",
+      "family": "xrpl",
+      "decision": "blocked",
+      "reason": "no_cloudflare_native_source",
+      "effective_source": "none",
+      "identity": {
+        "chain_id": {
+          "value": 0,
+          "status": "recorded",
+          "note": "network id"
+        },
+        "genesis": {
+          "value": null,
+          "status": "unverified",
+          "note": "to be pinned at qualification"
+        }
+      },
+      "finality": {
+        "rule": {
+          "value": null,
+          "status": "unverified",
+          "note": "not assessed while no Cloudflare-native source exists"
+        },
+        "policy": "not_approved"
+      },
+      "registry_chain": null,
+      "adapter": null,
+      "evidence": {
+        "kind": "none",
+        "record": null
+      },
+      "live_methods": null,
+      "open_gates": [],
+      "missing": [
+        "cloudflare_native_source",
+        "genesis_or_equivalent",
+        "finality_rule",
+        "approved_finality_policy",
+        "adapter",
+        "archive_depth",
+        "source_rights",
+        "source_cost"
+      ],
+      "reopen_condition": "A Cloudflare-native source for this network is separately approved and passes the C2 eligibility gates and the C3 read qualification."
+    }
+  ],
+  "registry_only": [
+    {
+      "id": "zksync",
+      "network_id": "eip155:324",
+      "note": "seeded in the registry; no admission decision, so not a candidate"
+    }
+  ]
+}

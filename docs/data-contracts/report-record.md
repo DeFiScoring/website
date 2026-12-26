@@ -7,8 +7,9 @@ Record schema `report-record/1`.
 renderers are `worker/lib/report-render.js` (tests: `test/report-render.mjs`,
 see "Rendering"). Regeneration from stored inputs is
 `worker/lib/report-regenerate.js` (tests: `test/report-regenerate.mjs`, see
-"Regenerating from stored inputs"). The `reports` table, the `/api/v1/reports*` routes, the
-exports page, and retention and storage (#114) are not part of this slice.
+"Regenerating from stored inputs"). The table and the `/api/v1/reports*` routes exist and are switched off (see
+"Storage and routes"). The exports page, the source that supplies published
+snapshots and the retention period (owner, #114) are still open.
 
 ## What a record is
 
@@ -26,7 +27,7 @@ values, and `snapshot_schema` stores the snapshot's own `schema_version`.
 | `type` | required `inputs` |
 |---|---|
 | `asset`, `comparison`, `portfolio_exposure` | `snapshot_ids`, `model_versions`, `registry_version` |
-| `lookthrough` | `lookthrough_id` (#230), `registry_version`, `price_snapshot_id` |
+| `lookthrough` | `lookthrough_id` (#230), `registry_version`, `price_snapshot_id`; `run_id` too when made from a stored run, and a record without it cannot be rebuilt |
 | `scenario_run` | `run_id` (#231), `template_id`, `template_version`, `parameters`, `snapshot_ids`, `registry_version` |
 | `incident` | `incident_id`, `snapshot_ids`, `model_versions` |
 
@@ -128,6 +129,42 @@ Checks:
   out of any format, and `formatParity(record)` requires all four to agree
   with the record, value for value.
 
+## Storage and routes (`migrations/0072_report_records.sql`)
+
+Handler: `worker/handlers/report-records.js`. Storage: `worker/lib/report-records-d1.js`.
+Tests: `test/report-records-route.mjs`. Everything is off until three things exist:
+
+| Needed | Set by | Until then |
+|---|---|---|
+| `REPORT_RECORDS_ENABLED` = `"true"` | owner, after migration 0072 | the dispatcher's `404`, and no table is read |
+| `REPORT_RETENTION_DAYS`, a whole number from 1 to 9999 | owner (#114) | `503 retention_not_set`: nothing is saved |
+| `PORTFOLIO_RISK_API_ENABLED` | owner | `503 source_unavailable` for `lookthrough` and `scenario_run`, which read the member's own stored runs |
+| a source for the other types (`opts.reportSources`) | engineering, once snapshots are published (#217) | `503 source_unavailable` |
+
+| Route | Answer |
+|---|---|
+| `POST /api/v1/reports` `{request_key, type, subject {type, id}, as_of?, run_id?, accept_withheld?}` | `201 {id, content_hash, inputs, created_at, expires_at}`; a retry with the same key is `200` with the same report. The page names what to report on. Any figure it sends is refused (`400 unknown_field`). |
+| `GET /api/v1/reports` | the caller's reports, newest first (see `reviewer-api.md`, "Export history") |
+| `GET /api/v1/reports/{id}` | metadata and status, no figures |
+| `GET /api/v1/reports/{id}/download?format=` | the file, rendered from the stored copy after it is checked against its hash |
+| `POST /api/v1/reports/{id}/verify` `{format?, artifact?}` | rebuilds the report from its stored inputs: `{matches, stored_hash, regenerated_hash, stored_intact, differences[], formats}`. A downloaded copy can be sent back as `artifact`. |
+| `DELETE /api/v1/reports/{id}` | removes the content; the id stays, so the owner sees `410 deleted` |
+| `GET /api/v1/reports/verify?id=&hash=` | public: `{known, created_at}`. An unknown id and a wrong hash give the same answer. It is under the read limit of the other public v1 routes. |
+
+- **Status is never guessed.** When no source can say whether the inputs are still
+  current, the status is `unavailable`.
+- **Another member's report** is the same `404` as one that does not exist.
+- **Withheld subjects** need `accept_withheld: true`; the report then gives the reason.
+- **Expiry** is fixed when the report is made. A report past its date is no longer
+  read, listed or confirmed. `purgeReportRecords(env)` then removes the content; its
+  cron line is requested on #200.
+- **The database refuses** any edit of a stored report, and any edit or removal of
+  its history while the report row exists. The history is one hash chain per report.
+  Deletion and its history entry are one batch.
+- **Limits** (engineering defaults, not plan allowances): 200 live reports per
+  account, 512 KB per snapshot.
+- **Account export** has `stored_reports`; account deletion removes both tables.
+
 ## Regenerating from stored inputs (`worker/lib/report-regenerate.js`)
 
 `regenerateSnapshot(record, deps)` rebuilds the typed snapshot from the
@@ -139,6 +176,7 @@ lookup goes through `deps`, and no clock, fetch or storage is read.
 | `deps` | what it returns |
 |---|---|
 | `loadSnapshot(id)` | the stored published snapshot with that id, or `null`. Asset: the research-source answer `{ asset, snapshot, superseded_by }`. Portfolio: `{ kind: "holdings", wallet, holdings }` or `{ kind: "module", key, result }` |
+| `loadRun(run_id)` | the stored look-through run, or `{ scenario, lookthrough }` for a scenario run, or `null` |
 | `loadRegister(version)` | the licence register stored under that `register_version`, or `null` |
 | `exportBuilder` | research-export (`assets/js/research-export.js`), whose `build(answer, register)` makes the asset snapshot |
 | `portfolioBuilder` | the #120 RWA report library (`assets/js/rwa-report-snapshot.js`), whose `buildSnapshot` makes the portfolio snapshot |
@@ -147,7 +185,16 @@ lookup goes through `deps`, and no clock, fetch or storage is read.
 |---|---|---|
 | `asset` | `build(loadSnapshot(snapshot_ids[0]), loadRegister(registry_version))`; exactly one snapshot id | `research-export/1` (research-export's object with `schema_version` added) |
 | `portfolio_exposure` | `buildSnapshot({ wallet, generated_at: created_at, modules, holdings })` from the cited holdings and module snapshots | `rwa-report/1` |
+| `lookthrough` | `lookThrough()` over the positions and relationships the run stored; the id it gives must be the stored one | `lookthrough-report/1` |
+| `scenario_run` | the stress-lab engine over that look-through, with the request read back from the run; every figure must equal the stored run | `scenario-report/1` |
 | anything else | none yet | answers `unsupported_kind` |
+
+A scenario report is asked for with `run_id`; a look-through report takes the run that stood at
+`as_of` (a date is the start of that day, as on the portfolio page), or the newest. A run that
+used a concentration threshold which nothing crossed does not record that threshold, so it cannot
+be rebuilt: the answer is `input_mismatch`, and no report is made. A run without a price snapshot
+answers `inputs_incomplete`. Nothing records yet whether a price was corrected later, so the
+status of both types is `unavailable`, never `current`.
 
 Typed answers instead of a snapshot (`{ ok: false, error, … }`):
 - `input_missing` with `input` (`snapshot_ids`, `model_versions` or
@@ -179,3 +226,7 @@ This is the computation behind `POST /api/v1/reports/{id}/verify` →
 `{ matches, regenerated_hash, differences[] }`. The route, the `reports`
 table that holds the record and its artifacts, and the stores behind `deps`
 are not part of this slice.
+
+## Page
+
+`/dashboard/exports/` (`assets/js/pro/exports-app.js`) uses only the routes above. It is not linked while `REPORT_RECORDS_ENABLED` is off, and says so when opened. It shows a changelog link only when the path stays on this site, and "Status not checked" when no source could answer. Test: `test/exports-page.cjs` (Chromium against the real dispatcher).

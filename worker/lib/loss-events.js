@@ -359,6 +359,16 @@ export function lossRange(record) {
 }
 
 /**
+ * The latest review of a subject known at `t`. A review without its dates, or dated after `t`,
+ * is no review: it could never expire. Of two on the same date, the one that expires first counts.
+ */
+function latestReview(reviews, subject_id, t) {
+  return (reviews || []).filter((v) => v?.subject_id === subject_id && isDate(v.recorded_at) && ms(v.recorded_at) <= t
+    && isDate(v.reviewed_at) && ms(v.reviewed_at) <= t && isDate(v.review_by))
+    .sort((a, b) => ms(b.reviewed_at) - ms(a.reviewed_at) || ms(a.review_by) - ms(b.review_by) || String(a.reviewer).localeCompare(String(b.reviewer)))[0] ?? null;
+}
+
+/**
  * Status of one subject as of a date:
  *   events_found         at least one non-retracted event names the subject
  *   none_recorded_as_of  no event, and a review covering as_of exists; the
@@ -371,8 +381,7 @@ export function lossRange(record) {
 export function subjectStatus(records, reviews, subject_id, { as_of, roles = SUBJECT_ROLES } = {}) {
   const t = ms(as_of);
   const { found, retracted } = eventsForSubject(records, subject_id, { as_of, roles });
-  const visibleReviews = (reviews || []).filter((v) => v.subject_id === subject_id && isDate(v.recorded_at) && ms(v.recorded_at) <= t);
-  const latest = visibleReviews.reduce((a, b) => (!a || ms(b.reviewed_at) > ms(a.reviewed_at) ? b : a), null);
+  const latest = latestReview(reviews, subject_id, t);
   const review = latest ? { reviewed_at: latest.reviewed_at, review_by: latest.review_by, reviewer: latest.reviewer } : null;
   const event_ids = found.map((r) => r.event_id);
   const retracted_ids = retracted.map((r) => r.event_id);
@@ -392,9 +401,8 @@ export function coverage(reviews, cohortSubjects, { as_of } = {}) {
   const cohort = [...new Set(cohortSubjects || [])].sort();
   const current = new Set(), stale = new Set();
   for (const s of cohort) {
-    const vs = (reviews || []).filter((v) => v.subject_id === s && isDate(v.recorded_at) && ms(v.recorded_at) <= t);
-    if (!vs.length) continue;
-    const latest = vs.reduce((a, b) => (ms(b.reviewed_at) > ms(a.reviewed_at) ? b : a));
+    const latest = latestReview(reviews, s, t);
+    if (!latest) continue;
     (ms(latest.review_by) >= t ? current : stale).add(s);
   }
   return {

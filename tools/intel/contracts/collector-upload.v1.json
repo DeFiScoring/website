@@ -81,6 +81,7 @@
     "producer": "intel-collector",
     "batch_schema_version": 1,
     "max_batch_bytes": "INT-014 LIMITS.maxBatchBytes (tools/intel/lib/validate.js), the size the ingest Worker accepts by default",
+    "max_artifact_bytes": 16777216,
     "records_from": "entries whose name ends in .jsonl, validated with INT-007 validateArtifact()",
     "record_envelope": "tools/intel/lib/ci-envelope.js: record_type is the INT-007 kind, schema_version its major version, record_id its id; null fields are omitted (INT-014 has no null) and restored by fromEnvelope()",
     "split": "over INT-014 LIMITS.maxRecords or maxBatchBytes: several batches with ids <batch_id>.<n>of<total>, split deterministically; an identical record in two entries is sent once",

@@ -22,11 +22,15 @@ export const REASONS = Object.freeze([
   "unknown_network",
   "test_namespace_not_production",
   "bridge_event_not_destination_coverage",
+  "routing_revision_missing",
   "routing_revision_unsigned",
   "routing_revision_obsolete",
   "no_cloudflare_native_source",
   "excluded_source_mode",
   "candidate_not_admitted",
+  "ambiguous_network_record",
+  "decision_not_admitted",
+  "native_source_not_approved",
   "admitted",
 ]);
 
@@ -52,12 +56,20 @@ export function validateAdmission(doc) {
   if (prod.length !== PRODUCTION_DECISION_COUNT) bad("production_count", prod.length);
   const slugs = new Set();
   const names = new Set();
+  const chains = new Set();
+  const plain = (v) => String(v ?? "").trim().toLowerCase();
   for (const r of prod) {
     const id = r?.slug ?? "?";
     for (const f of REQUIRED_FIELDS) if (!(f in (r ?? {}))) bad("field_missing", `${id}.${f}`);
-    if (slugs.has(r.slug)) bad("duplicate_slug", r.slug);
-    if (names.has(r.network)) bad("duplicate_network", r.network);
-    slugs.add(r.slug); names.add(r.network);
+    // Compared as plain text: "ethereum " beside "ethereum" is one network twice.
+    if (slugs.has(plain(r.slug))) bad("duplicate_slug", r.slug);
+    if (names.has(plain(r.network))) bad("duplicate_network", r.network);
+    slugs.add(plain(r.slug)); names.add(plain(r.network));
+    if (r.slug !== plain(r.slug)) bad("slug_not_plain", r.slug);
+    if (EVM_FAMILIES.includes(r.family) && Number.isInteger(r.chain_id?.value)) {
+      if (chains.has(r.chain_id.value)) bad("duplicate_chain_id", `${id}:${r.chain_id.value}`);
+      chains.add(r.chain_id.value);
+    }
     if (!DECISIONS.includes(r.decision)) bad("decision_unknown", `${id}:${r.decision}`);
     if (STRICT_EXCLUSIONS.includes(r.source_mode)) bad("excluded_source_mode", `${id}:${r.source_mode}`);
     if (!r.requested_source || !r.effective_source || !REASONS.includes(r.reason)) bad("decision_trace_incomplete", id);
@@ -82,7 +94,11 @@ export function validateAdmission(doc) {
   const fams = new Map((doc?.node_families ?? []).map((f) => [f.family, f]));
   for (const r of prod) if (!fams.has(r.family)) bad("node_family_missing", `${r.slug}:${r.family}`);
   for (const f of fams.values()) {
-    for (const k of NODE_FAMILY_FIELDS) if (!f[k] || !("value" in f[k])) bad("node_family_field_missing", `${f.family}.${k}`);
+    for (const k of NODE_FAMILY_FIELDS) {
+      if (!f[k] || !("value" in f[k])) bad("node_family_field_missing", `${f.family}.${k}`);
+      // "Not applicable" is a dated decision that holds only while the node cannot be hosted, never a figure.
+      else if (f[k].status === "not_applicable" && (f[k].value !== null || !f[k].decided_on || f.cloudflare_hosting !== "unsupported")) bad("not_applicable_unfounded", `${f.family}.${k}`);
+    }
     if (f.cloudflare_hosting !== "unsupported") bad("node_hosting_not_excluded", f.family);
     for (const l of f.vendor_links ?? []) if (!/^https:\/\//.test(l.url ?? "") || !("checked_on" in l)) bad("vendor_link_shape", f.family);
   }
@@ -115,8 +131,11 @@ export function decideSource(doc, { mode = "default", network, event = null, rev
 
   const testNs = (doc.test_namespaces ?? []).find((t) => matches(t, network));
   if (testNs) return out("cloudflare_native", "none", "test_namespace_not_production", false, false, testNs.slug);
-  const rec = (doc.production ?? []).find((r) => matches(r, network));
+  const found = (doc.production ?? []).filter((r) => matches(r, network));
+  const rec = found[0];
   if (!rec) return out("cloudflare_native", "none", "unknown_network");
+  // Two records for one network do not say which one stands.
+  if (found.length > 1) return out("cloudflare_native", "none", "ambiguous_network_record", false, false, rec.slug);
   const own = (requested, effective, reason, live = false) => out(requested, effective, reason, live, live, rec.slug);
 
   if (event?.kind === "bridge_deposit" || event?.kind === "bridge_withdrawal") {
@@ -129,6 +148,11 @@ export function decideSource(doc, { mode = "default", network, event = null, rev
   if (STRICT_EXCLUSIONS.includes(rec.source_mode)) return own(rec.requested_source, "none", "excluded_source_mode");
   if (rec.decision === "blocked") return own(rec.requested_source, "none", "no_cloudflare_native_source");
   if (rec.decision === "candidate-only") return own(rec.requested_source, "fixture", "candidate_not_admitted");
+  // Only the word "admitted" admits: refused, pending, misspelt or absent does not.
+  if (rec.decision !== "admitted") return own(rec.requested_source, "none", "decision_not_admitted");
+  if (rec.slug !== "ethereum" && !approvedNativeSource(rec)) return own(rec.requested_source, "none", "native_source_not_approved");
+  // Live reads need a signed, current revision; its absence is not consent.
+  if (!revision) return own(rec.requested_source, "none", "routing_revision_missing");
   return own(rec.requested_source, rec.source_mode, "admitted", true);
 }
 
@@ -146,6 +170,7 @@ function matches(r, network) {
 
 const cell = (v) => {
   if (v == null) return "—";
+  if (typeof v === "object" && v.status === "not_applicable") return "not applicable";
   if (typeof v === "object" && "value" in v) return v.value == null ? `unverified${v.note ? ` (${v.note})` : ""}` : `${v.value}${v.note ? ` (${v.note})` : ""}`;
   if (Array.isArray(v)) return v.length ? v.map((x) => `\`${x}\``).join(", ") : "none";
   return String(v);
@@ -184,7 +209,7 @@ export function renderAdmissionView(doc) {
   L.push("| Namespace | Network | Chain ID | Purpose |", "|---|---|---|---|");
   for (const t of doc.test_namespaces) L.push(`| ${t.namespace} | ${esc(t.network)} | ${esc(cell(t.chain_id))} | ${esc(t.purpose)} |`);
   L.push("", "## Node families", "");
-  L.push("Running any of these clients is node hosting, which the strict policy excludes on Cloudflare. Vendor figures are recorded only with a dated link; `unverified` means no reviewer has dated one yet.", "");
+  L.push("Running any of these clients is node hosting, which the strict policy excludes on Cloudflare. Vendor figures are recorded only with a dated link; `unverified` means no reviewer has dated one yet, and `not applicable` is the owner's decision D04 for clients that cannot be hosted here.", "");
   L.push("| Family | Clients | RAM | Persistent disk | Peer transport | Resync | Operator | Vendor links |");
   L.push("|---|---|---|---|---|---|---|---|");
   for (const f of doc.node_families) {

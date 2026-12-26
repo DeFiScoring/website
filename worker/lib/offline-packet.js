@@ -14,7 +14,7 @@
 // ----------------------------------------------------------------------------
 
 import { hashOf } from './pi-hash.js';
-import { scopeKey } from './loan-health.js';
+import { scopeKey, uniqueClaims } from './loan-health.js';
 
 export const PACKET_SCHEMA = 'ds-offline-packet/2';
 export const NOT_RECALLABLE = 'Copies already exported cannot be recalled or updated by DeFi Scoring.';
@@ -27,12 +27,9 @@ const FORBIDDEN = /token|secret|password|api[_-]?key|bearer|session|cookie/i;
 export function buildPacket({ book, rev, positions, valuation, returnPeriods, latest_revision, now }, policy, prefs = {}) {
   if (policy?.export !== 'allowed') return { ok: false, code: 'export_denied_by_policy' };
   const includeAddresses = prefs.include_addresses === true && policy.addresses === 'allowed';
-  const seen = new Set();
   const loanInputs = [];
-  for (const position of positions) {
-    // Match the portfolio calculation's first observation per claim.
-    if (seen.has(position.claim_id)) continue;
-    seen.add(position.claim_id);
+  // The same rows the portfolio calculation counts.
+  for (const position of uniqueClaims(positions).positions) {
     loanInputs.push({ scope: scopeKey(position), side: position.side, asset: position.asset_id,
       value_usd: position.value_usd, ...(position.threshold != null ? { threshold: position.threshold } : {}) });
   }
@@ -45,7 +42,7 @@ export function buildPacket({ book, rev, positions, valuation, returnPeriods, la
     book: { alias: book.alias },
     revision: rev.revision, cutoff: rev.cutoff, method: { id: rev.method.id, version: rev.method.version },
     correction_at_export: rev.revision === latest_revision ? { status: 'current_at_export' } : { status: 'superseded_at_export', superseded_by: latest_revision },
-    units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-up', threshold: 'ratio',
+    units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-even; below 1 never shows as 1', threshold: 'ratio',
       linked_return_pct: 'percent, 4 dp, half-up' },
     scope_aliases: [...new Set(positions.map((p) => p.account_id))],
     holdings: rev.holdings.map((h) => ({ id: h.id, alias: h.alias, asset: h.asset, value_usd: h.value_usd, supported: h.supported, ...(h.reason ? { reason: h.reason } : {}) })),

@@ -229,8 +229,9 @@ const matrix = JSON.parse(fs.readFileSync(matrixPath, "utf8"));
   check("the matrix lists every allowlisted read method", READ_METHODS.every((m) => matrix.methods.some((r) => r.method === m)), READ_METHODS);
   check("the matrix fixture column equals what this run observed", matrix.methods.every((r) => r.fixture === observed[r.method]),
     matrix.methods.filter((r) => r.fixture !== observed[r.method]).map((r) => [r.method, r.fixture, observed[r.method]]));
-  check("methods outside the allowlist (receipts, proofs, traces) are refused before sending",
+  check("methods outside the allowlist (proofs, traces) are refused before sending",
     matrix.methods.filter((r) => !READ_METHODS.includes(r.method)).every((r) => r.fixture === "refused_by_allowlist") && typeof adapter.sendRaw === "undefined");
+  check("owner decision D08: receipts are allowlisted, eth_getProof is not", READ_METHODS.includes("eth_getTransactionReceipt") && !READ_METHODS.includes("eth_getProof"));
   check("every test and mainnet cell is unverified with no evidence (no live run has happened)",
     matrix.methods.every((r) => r.test === "unverified" && r.mainnet === "unverified" && r.test_evidence === null && r.mainnet_evidence === null));
 }
@@ -280,6 +281,71 @@ async function qualificationRecord() {
     rec.network.genesis_known && rec.head.latest_minus_finalized === 64 && rec.lookbacks[129] === "incomplete_history"
       && rec.log_splits_at_800[801] === 2 && rec.errors.http_429.attempts === 4 && rec.response_bytes.latest_block > 0 && rec.observed_at === rec.observed_at, rec);
   check("the record says it is a fixture, not a live measurement", rec.kind === "fixture" && /Not a measurement/.test(rec.note));
+}
+
+// ---- identity binding, header checks and paging (fail closed) ----
+{
+  const sep = rig({ network: "sepolia" });
+  const mislabelled = await createStrictReader({ adapter: sep.adapter, network: "ethereum", sleep: async () => {} }).pinnedRead("getBalanceAt", { address: ADDR, block: 10 });
+  check("an adapter configured for Sepolia never answers as chain 1", !mislabelled.ok && mislabelled.failure_class === "wrong_network" && mislabelled.attempts === 1 && mislabelled.value === undefined, mislabelled);
+  const { identifyNetwork, ...anonymous } = rig().adapter;
+  const anon = await createStrictReader({ adapter: anonymous, network: "ethereum", sleep: async () => {} }).read("getHead", { tag: "latest" });
+  check("an adapter that cannot name its network is refused", !!identifyNetwork && !anon.ok && anon.failure_class === "wrong_network", anon);
+  for (const network of ["constructor", "toString", "__proto__"]) {
+    let threw = false; try { createStrictReader({ adapter: rig().adapter, network }); } catch { threw = true; }
+    check(`the inherited name ${network} is not a network`, threw);
+  }
+  let opThrew = false; try { await rig().reader.read("constructor", {}); } catch (e) { opThrew = /unknown operation/.test(e.message); }
+  check("an inherited name is not an operation", opThrew);
+}
+{
+  const { adapter, gw } = rig();
+  const withBlock = (f) => createStrictReader({ adapter: { ...adapter, getBlock: async (req) => { const r = await adapter.getBlock(req); return r.ok ? { ...r, value: f(r.value) } : r; } }, network: "ethereum", sleep: async () => {} });
+  const at = { address: ADDR, block: gw.head - 10 };
+  const noHash = await withBlock(({ hash, ...v }) => v).pinnedRead("getBalanceAt", at);
+  check("a header without a hash cannot pin a read", !noHash.ok && noHash.failure_class === "malformed", noHash);
+  for (const hash of ["", null, 7]) {
+    const r = await withBlock((v) => ({ ...v, hash })).pinnedRead("getBalanceAt", at);
+    check(`a header hash of ${JSON.stringify(hash)} cannot pin a read`, !r.ok && r.failure_class === "malformed" && r.value === undefined, r);
+  }
+  const other = await withBlock((v) => ({ ...v, number: v.number - 1 })).pinnedRead("getBalanceAt", at);
+  check("a header for another height cannot pin a read", !other.ok && other.failure_class === "malformed", other);
+  for (const hash of [undefined, ""]) {
+    const r = await createStrictReader({ network: "ethereum", sleep: async () => {}, adapter: { ...adapter, getBlock: async ({ block }) => ({ ok: true, value: { number: block, hash } }), getLogs: async () => ({ ok: true, value: [] }) } })
+      .getLogsPaged({ fromBlock: 0, toBlock: 9 }, { maxRange: 10 });
+    check(`an empty log range under a header hash of ${JSON.stringify(hash)} is not a complete answer`, !r.ok && r.failure_class === "malformed", r);
+  }
+  const tag = await rig().reader.pinnedRead("getBalanceAt", { address: ADDR, block: "latest" });
+  check("a pinned read needs a height, not a tag", !tag.ok && tag.failure_class === "malformed", tag);
+  // An adapter that would answer anything: the height must be refused before it is asked.
+  let asked = 0;
+  const lax = createStrictReader({ network: "ethereum", sleep: async () => {}, adapter: { ...adapter, getBlock: async ({ block }) => { asked += 1; return { ok: true, value: { number: block, hash: "0x1" } }; } } });
+  for (const block of [-1, 1.5, "10", undefined]) await lax.pinnedRead("getBalanceAt", { address: ADDR, block });
+  check("a height that is not a whole number is refused before any request", asked === 0, asked);
+}
+{
+  const H = (n, b = "a") => "0x" + (b + n.toString(16)).padStart(64, "0");
+  const world = ({ failAt = Infinity, forkAfter = Infinity, log = (n) => ({ blockNumber: n, blockHash: H(n) }) } = {}) => {
+    let pages = 0;
+    const branch = () => (pages >= forkAfter ? "b" : "a");
+    return createStrictReader({ network: "ethereum", sleep: async () => {}, adapter: {
+      identifyNetwork: async () => ({ ok: true, value: { networkId: "eip155:1" } }),
+      getBlock: async ({ block }) => ({ ok: true, value: { number: block, hash: H(block, branch()) } }),
+      getLogs: async ({ fromBlock }) => (++pages >= failAt ? { ok: false, error: { code: "malformed" } } : { ok: true, value: [log(fromBlock), log(fromBlock)] }),
+    } });
+  };
+  const q = [{ fromBlock: 0, toBlock: 29 }, { maxRange: 10 }];
+  const ok = await world().getLogsPaged(...q);
+  check("three pages of one history are returned", ok.ok && ok.pages === 3 && ok.value.length === 6, ok);
+  const partial = await world({ failAt: 3 }).getLogsPaged(...q);
+  check("a failed page reports the pages read, not the logs read", !partial.ok && partial.partial && partial.pages === 2, partial);
+  const moved = await world({ forkAfter: 2 }).getLogsPaged(...q);
+  check("a reorg between pages refuses the whole range and names both hashes", !moved.ok && moved.failure_class === "hash_disagreement" && moved.pinned.before !== moved.pinned.after && moved.value === undefined, moved);
+  const outside = await world({ log: () => ({ blockNumber: 5, blockHash: H(5) }) }).getLogsPaged(...q);
+  check("a log from outside the page is refused", !outside.ok && outside.failure_class === "malformed" && outside.pages === 1, outside);
+  let k = 0;
+  const split = await world({ log: (n) => ({ blockNumber: n, blockHash: H(n, "ab"[k++ % 2]) }) }).getLogsPaged(...q);
+  check("two hashes for one block are refused", !split.ok && split.failure_class === "hash_disagreement", split);
 }
 
 const failed = results.filter((x) => !x).length;

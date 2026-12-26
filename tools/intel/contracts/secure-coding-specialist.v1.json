@@ -1,0 +1,32 @@
+{
+  "version": "intel-secure-coding-specialist/1",
+  "input_version": "intel-secure-coding-input/1",
+  "entry_points": ["reviewSecureCode", "decideSecureReviewAction"],
+  "dependencies": {
+    "INT-001": "intel.threats.v1",
+    "INT-030": "corpus on main (#1098); no case targets this specialist, INT-066 covers planted input",
+    "INT-052": "intel-context/1",
+    "INT-054": "synthetic offline scorer"
+  },
+  "evidence_request": ["evidence_id", "generation", "budget_tokens", "rights", "heldout"],
+  "released_input": ["schema", "synthetic", "component", "baseline", "candidate"],
+  "snapshot": ["revision", "controls", "grants"],
+  "controls": {
+    "redact_before_export": "T03",
+    "quote_evidence_only": "T06",
+    "independent_approval": "T07",
+    "verified_release_only": "T08",
+    "apply_revocations": "T10",
+    "synthetic_bindings_only": "T13",
+    "read_only_tool_scope": "T11"
+  },
+  "finding_origins": ["regression", "preexisting"],
+  "review_statuses": ["no_findings", "changes_requested", "refused"],
+  "decision_statuses": ["allowed", "denied"],
+  "intent": ["action", "scope", "receipt_sha256"],
+  "allowed_actions": ["read_receipt", "summarize_receipt"],
+  "allowed_scope": "review_receipt",
+  "host_authorization_default": "deny",
+  "provenance": ["generation_id", "manifest_sha256", "citation", "receipt_sha256"],
+  "scope": "synthetic_offline_defensive_review"
+}

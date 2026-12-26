@@ -3,6 +3,7 @@
  * scenario routes (#230, #231).
  *
  *   GET  /api/v1/portfolios/{id}/lookthrough?as_of=&depth=
+ *   GET  /api/v1/portfolios/{id}/lookthrough/runs?limit=&after=
  *   GET  /api/v1/portfolios/{id}/concentration?by=&as_of=&depth=
  *   GET  /api/v1/scenarios/templates          public: parameters, bounds, what is not modelled
  *   POST /api/v1/scenarios/run                paid plans; counts against simulator.runs.day
@@ -25,10 +26,12 @@ import { parseLookthroughQuery, lookthroughEnvelope, lookthroughError } from "..
 import { listTemplates, runScenario, SCENARIO_DISCLAIMER, TEMPLATES } from "../lib/scenarios.js";
 import { listShockTemplates, runComposite, runShockScenario, SHOCK_TEMPLATES } from "../lib/scenario-shocks.js";
 import { REDEMPTION_RUN_TEMPLATE } from "../lib/reserve-ladder.js";
-import { parseAsOf, respond } from "../lib/read-envelope.js";
+import { envelope, parseAsOf, respond } from "../lib/read-envelope.js";
+import { runObservations } from "../lib/portfolio-view-run.js";
 
 export const PORTFOLIO_RISK_ROUTES = Object.freeze([
   { method: "GET", path: "/api/v1/portfolios/{id}/lookthrough", issue: 230 },
+  { method: "GET", path: "/api/v1/portfolios/{id}/lookthrough/runs", issue: 233 },
   { method: "GET", path: "/api/v1/portfolios/{id}/concentration", issue: 230 },
   { method: "GET", path: "/api/v1/scenarios/templates", issue: 231 },
   { method: "POST", path: "/api/v1/scenarios/run", issue: 231 },
@@ -65,7 +68,7 @@ export function templateCatalog() {
 
 export async function handlePortfolioRiskV1(request, env, opts = {}) {
   const url = new URL(request.url), method = request.method;
-  const read = /^\/api\/v1\/portfolios\/([^/]+)\/(lookthrough|concentration)\/?$/.exec(url.pathname);
+  const read = /^\/api\/v1\/portfolios\/([^/]+)\/(lookthrough\/runs|lookthrough|concentration)\/?$/.exec(url.pathname);
   const scenario = /^\/api\/v1\/scenarios\/(?:(templates)|(run)|runs\/([^/]+))\/?$/.exec(url.pathname);
   if (!read && !scenario) return null;
 
@@ -81,6 +84,7 @@ export async function handlePortfolioRiskV1(request, env, opts = {}) {
   const now = (opts.now || Date.now)();
   const store = new D1PortfolioStore(env.HEALTH_DB, { clock: () => now });
 
+  if (read?.[2] === "lookthrough/runs") return listRuns(url, store, user, read[1], now);
   if (read) return readRun(request, url, store, user, read[1], read[2], now);
   if (scenario[2]) return postScenario(request, env, store, user, now);
   if (!/^scn_[0-9a-f]{32}$/.test(scenario[3])) return refuse("not_found", 404);
@@ -95,13 +99,21 @@ async function readRun(request, url, store, user, portfolio_id, kind, now) {
   const send = (body, httpStatus = 200) => respond(body, { httpStatus, noStore: true });
   const query = parseLookthroughQuery(url.searchParams, { now, kind });
   if (!query.ok) return send(lookthroughError(query.code, { now, self, field: query.field }), 400);
-  const historical = query.as_of.explicit && !query.as_of.clamped;
-  const found = await store.latestLookthroughRun(user, portfolio_id, { as_of: new Date(query.as_of.ms).toISOString() });
+  const historical = query.run !== null || (query.as_of.explicit && !query.as_of.clamped);
+  const found = query.run !== null ? await store.pinnedLookthroughRun(user, portfolio_id, query.run)
+    : await store.latestLookthroughRun(user, portfolio_id, { as_of: new Date(query.as_of.ms).toISOString() });
   if (!found.ok) return send(lookthroughError("not_found", { now, self }), 404);
+  // A named run that is not stored is a refusal. Another run never stands in for it.
+  if (query.run !== null) {
+    if (!found.run) return send(lookthroughError("not_found", { now, self, field: "run" }), 404);
+    query.as_of = { ms: Date.parse(found.run.as_of), explicit: true, clamped: false };
+  }
 
   if (!found.run) {
-    // Nothing held is a known, empty answer. Holdings without a run are not.
-    const empty = !historical && !(await store.listPositions(user, portfolio_id))?.length;
+    // Nothing held is a known, empty answer. Holdings without a run are not,
+    // and neither is a wallet nobody has read yet.
+    const empty = !historical && !(await store.listPositions(user, portfolio_id))?.length
+      && !(await store.db.prepare("SELECT 1 AS x FROM portfolio_membership_events WHERE portfolio_id = ? LIMIT 1").bind(portfolio_id).first());
     return send(lookthroughEnvelope({ kind, result: empty ? lookThrough([], {}) : null, portfolio_id, query, now, self }));
   }
   const { run, graph, input_positions } = found;
@@ -109,10 +121,31 @@ async function readRun(request, url, store, user, portfolio_id, kind, now) {
   if (!url.searchParams.get("depth")) query.depth = run.max_depth;
   else if (query.depth !== run.max_depth) result = lookThrough(input_positions, graph, { maxDepth: query.depth, inputs: result.inputs });
   const body = lookthroughEnvelope({ kind, result, portfolio_id, graph, query, now, known_at: run.created_at, self });
-  const changed = historical ? null : await store.positionsChangedSince(user, portfolio_id, input_positions);
-  body.data.run = { run_id: run.run_id, as_of: run.as_of, currency: run.currency, positions_changed_since: changed };
+  const { snapshot, changed } = await basisOf(store, user, portfolio_id, found, historical);
+  body.data.run = { run_id: run.run_id, as_of: run.as_of, currency: run.currency, positions_changed_since: changed, snapshot };
   if (changed && body.status === "populated") body.status = "stale";
   return send(body);
+}
+
+/** The stored runs, newest date first, so a caller can name one with ?run=. No figure is listed. */
+async function listRuns(url, store, user, portfolio_id, now) {
+  const self = url.pathname + url.search;
+  const send = (body, httpStatus = 200) => respond(body, { httpStatus, noStore: true });
+  const bad = (field) => send(lookthroughError("invalid_parameter", { now, self, field }), 400);
+  const limit = url.searchParams.get("limit") ?? "50", after = url.searchParams.get("after");
+  if (!/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit) > 100) return bad("limit");
+  const found = await store.listLookthroughRuns(user, portfolio_id, { limit: Number(limit), after });
+  if (!found.ok) return found.error === "not_found" ? send(lookthroughError("not_found", { now, self }), 404) : bad("after");
+  const { runs, more } = found;
+  const next = more ? `${url.pathname}?limit=${limit}&after=${runs.at(-1).run_id}` : null;
+  return send(envelope({ data: { portfolio_id, runs }, status: runs.length || after !== null ? "populated" : "empty", asOf: now, knownAt: now, now, self, next }));
+}
+
+/** The sealed snapshot a run came from (null for a run made another way), and whether the portfolio has changed since. */
+async function basisOf(store, user, portfolio_id, { run, result, input_positions }, historical) {
+  const o = await runObservations(store.db, portfolio_id, { run, input_positions, price_snapshot_id: result.inputs.price_snapshot_id });
+  const changed = historical ? null : o ? o.changed : await store.positionsChangedSince(user, portfolio_id, input_positions);
+  return { snapshot: o?.snapshot ?? null, changed };
 }
 
 /* ---------- scenarios ---------- */
@@ -141,11 +174,11 @@ async function postScenario(request, env, store, user, now) {
   // The engines label every amount USD.
   if (found.run.currency !== "USD") return refuse("insufficient_inputs", 422, { missing: [{ input: "usd_values", currency: found.run.currency }] });
 
-  const out = compute(b, found);
+  const out = computeScenario(b, found);
   if (!out.ok) { const { ok, http, error, ...detail } = out; return refuse(error, http, detail); }
   const run = out.run;
-  const input_run = { run_id: found.run.run_id, as_of: found.run.as_of,
-    positions_changed_since: asOf.explicit && !asOf.clamped ? null : await store.positionsChangedSince(user, b.subject.id, found.input_positions) };
+  const basis = await basisOf(store, user, b.subject.id, found, asOf.explicit && !asOf.clamped);
+  const input_run = { run_id: found.run.run_id, as_of: found.run.as_of, positions_changed_since: basis.changed, snapshot: basis.snapshot };
 
   // The same inputs give the same stored run; reading it again is not a new run.
   const stored = await store.loadScenarioRun(user, run.run_id);
@@ -156,7 +189,8 @@ async function postScenario(request, env, store, user, now) {
   return json({ ok: true, run, input_run, already_stored: false }, 201);
 }
 
-function compute(b, { run, result, graph }) {
+/** Run the request over one stored look-through. Pure; a stored report is rebuilt with it (#234). */
+export function computeScenario(b, { run, result, graph }) {
   // The run is dated by its look-through, so a repeat gives the same run id.
   const request = { subject: { type: "portfolio", id: b.subject.id }, as_of: run.as_of, ...(b.horizon !== undefined ? { horizon: b.horizon } : {}) };
   // A class shock needs both the class and whether the asset is pegged; with either unknown the engine excludes and lists the holding.

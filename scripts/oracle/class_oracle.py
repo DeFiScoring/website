@@ -77,11 +77,13 @@ def exit_cost_order_book(a):
         return {"state": "insufficient", "reason": "depth_required"}
     book = sorted(((q(b["price"]), q(b["size"])) for b in bids if finite_num(b.get("price")) and finite_num(b.get("size")) and b["price"] > 0 and b["size"] > 0),
                   key=lambda x: -x[0])
+    if book and book[0][0] > q(mid):
+        return {"state": "insufficient", "reason": "bid_above_mid"}
     depth = sum((s for _, s in book), F(0))
     steps = []
     for n in a["ladder"]:
         want = q(n) / q(mid)
-        if want > depth:
+        if want > depth * (1 + F(1, 10**12)):  # a double cannot tell a smaller excess from rounding
             steps.append({"notional": n, "state": "insufficient_depth", "filled_fraction": float(depth / want)})
             continue
         left, proceeds = want, F(0)
@@ -116,9 +118,9 @@ def exit_cost_constant_product(a):
 
 def realized_volatility(a):
     p, ppy = a["prices"], a.get("periods_per_year")
-    if not isinstance(p, list) or len(p) < 3 or any((not finite_num(x)) or x <= 0 for x in p) or not finite_num(ppy):
+    if not isinstance(p, list) or len(p) < 3 or any((not finite_num(x)) or x <= 0 for x in p) or not finite_num(ppy) or ppy <= 0:
         return {"state": "insufficient"}
-    r = [math.log(p[i] / p[i - 1]) for i in range(1, len(p))]
+    r = [math.log(p[i]) - math.log(p[i - 1]) for i in range(1, len(p))]
     m = math.fsum(r) / len(r)
     var = math.fsum((x - m) ** 2 for x in r) / (len(r) - 1)
     return {"state": "assessed", "realized_volatility": math.sqrt(var) * math.sqrt(ppy), "returns": len(r)}
@@ -142,7 +144,7 @@ def max_drawdown(a):
 
 def max_peg_deviation(a):
     p, ref = a["prices"], a.get("reference_value")
-    if not p or not finite_num(ref) or ref <= 0:
+    if not p or not finite_num(ref) or ref <= 0 or any((not finite_num(v)) or v < 0 for v in p):
         return {"state": "insufficient"}
     return {"state": "assessed", "max_peg_deviation": float(max(abs(q(v) / q(ref) - 1) for v in p))}
 
@@ -158,7 +160,11 @@ def top_n_share(a):
     holders = {}
     for b in bal:
         amt = b.get("amount")
-        if not (finite_num(amt) and amt > 0) or b["address"] in ex:
+        if b["address"] in ex:
+            continue
+        if not finite_num(amt) or amt < 0:
+            return {"state": "insufficient", "reason": "balance_unreadable"}
+        if amt == 0:
             continue
         if b["address"] in holders and holders[b["address"]] != q(amt):
             return {"state": "insufficient", "reason": "conflicting_balances_for_one_holder"}
@@ -181,6 +187,9 @@ def reserve_evidence(a):
         return {"state": "insufficient"}
     latest = max(ms(x["date"]) for x in dated)
     age = F(as_of - latest, DAY_MS)
+    newest = [x for x in dated if ms(x["date"]) == latest]
+    if age <= q(abst) and any(x.get(k) != newest[0].get(k) for x in newest for k in ("type", "period_end", "scope")):
+        return {"state": "conflicting"}
     return {"state": "stale" if age > q(abst) else "assessed", "age_days": float(age), "confidence_lowered": age > q(conf)}
 
 
@@ -189,7 +198,11 @@ def collateral_feature(a):
     if not finite_num(thr):
         return {"state": "parameters_unset"}
     lo, hi = ms(a["window"]["start"]), ms(a["window"]["end"])
-    pts = [p for p in a.get("series") or [] if lo <= ms(p["t"]) <= hi]
+    rows = a.get("series") or []
+    # A row that cannot be read could be the breach (#189), so no minimum is stated.
+    if any(not p.get("t") or not finite_num(p.get("ratio")) or p["ratio"] <= 0 for p in rows):
+        return {"state": "insufficient"}
+    pts = [p for p in rows if lo <= ms(p["t"]) <= hi]
     if not pts:
         return {"state": "insufficient"}
     breaches = sorted((ms(p["t"]), p["t"]) for p in pts if q(p["ratio"]) < q(thr))

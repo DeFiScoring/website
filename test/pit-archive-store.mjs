@@ -175,6 +175,19 @@ const later = (h) => new Date(Date.parse(AS_OF) + h * 3600e3).toISOString();
   for (const sql of ["UPDATE pit_snapshot_inputs SET content_hash = 'x'", "DELETE FROM pit_snapshot_inputs", "INSERT OR REPLACE INTO pit_snapshot_inputs SELECT * FROM pit_snapshot_inputs"]) check(`links are append-only: ${sql.split(" ").slice(0, 3).join(" ")}`, /append-only/.test(await refusal(() => db.db.exec(sql))));
 }
 {
+  // A correction of an earlier snapshot goes the same way: its inputs, its kind and the snapshot in one batch.
+  const db = await world();
+  await openArchive(db, { ...ROLE, at: T0 });
+  const first = await publish(db, AS_OF, { archive });
+  const fix = { revision_of: first.snapshot_id, revision_reason: "synthetic correction", revision: { revision_kind: "data_correction", actor_role: "model_owner" } };
+  const links = (id) => db.db.prepare("SELECT COUNT(*) AS n FROM pit_snapshot_inputs WHERE snapshot_id = ?").get(id).n;
+  const bare = await publish(db, later(1), fix);
+  check("open: a correction without an archive fails, and no kind is stored for it", bare.state === "failed" && bare.problems.includes("archive_required") && count(db, "risk_snapshot_revision_kinds") === 0, bare);
+  const done = await publish(db, later(2), { ...fix, archive });
+  check("open: a correction with an archive publishes with its kind and all its inputs, and the first one keeps its own",
+    done.state === "published" && done.snapshot_id !== first.snapshot_id && count(db, "risk_snapshot_revision_kinds") === 1 && links(first.snapshot_id) > 0 && links(done.snapshot_id) === links(first.snapshot_id), done);
+}
+{
   const db = await world({ status: "insufficient" });
   await openArchive(db, { ...ROLE, at: T0 });
   const p = await publish(db, AS_OF, { archive });

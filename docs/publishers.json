@@ -26,7 +26,7 @@
       "workflow": ".github/workflows/deploy.yml",
       "jobs": ["upload"],
       "trigger": "push to main; workflow_dispatch from main (verify_only dispatch re-checks without uploading)",
-      "publishes": "Worker `defiscoring` (API, crons) together with the Jekyll `_site` as its static assets, via `wrangler deploy --config wrangler.release.jsonc`",
+      "publishes": "Worker `defiscoring` (API, crons) together with `_site` (scripts/build-site.mjs --target worker) as its static assets, via `wrangler deploy --config wrangler.release.jsonc`",
       "serves": ["defiscoring.com", "www.defiscoring.com"],
       "identity": "Stamped: `/health` `release` = RELEASE_SHA (full commit), `/release.json` `sha` = the same commit; Cloudflare deployment message `deploy.yml <sha> run <id>/<attempt>`; release-record artifact and ledger entry per run",
       "role": "primary",
@@ -40,9 +40,9 @@
           { "date": "2026-12-14", "source": "deploy run 49398245653", "statement": "df2de95d: wrangler reported version e965f02b at 21:40:41Z; verify PASS worker-release and site-release at 21:40:55Z" }
         ]
       },
-      "retirement_gate": "Not retired. Only its static half (the Worker's `assets` binding and Jekyll `build.command`) is retired, at docs/pages-migration.md step R2, after the Cloudflare Pages cutover and a rehearsed failback",
+      "retirement_gate": "Not retired. Only its static half (the Worker's `assets` binding and its site `build.command`) is retired, at docs/pages-migration.md step R2b, after the Cloudflare Pages cutover and a rehearsed failback",
       "rollback_owner": "repository owner (Cloudflare dashboard Deployments, or `wrangler rollback <version-id>`; docs/release-publisher.md §6)",
-      "owner_action": "Move CLOUDFLARE_API_TOKEN into the `production` environment, restrict it to main, protect main (#78); set D1_SCHEMA_READY_THROUGH after migrating (#126)",
+      "owner_action": "Move CLOUDFLARE_API_TOKEN into the `production` environment, restrict it to main, protect main (#78); commit release/d1-evidence.json through a reviewed pull request after migrating (#550)",
       "issues": [548, 78, 126, 132]
     },
     {
@@ -156,7 +156,7 @@
           { "date": "2026-12-14", "source": "attest run 49351321624 ledger", "statement": "rollback target on record: 2bef7707 / version 0ede4a2d; no rollback is recorded in the ledger" }
         ]
       },
-      "retirement_gate": "Never retired; after docs/pages-migration.md step R2 it covers the API Worker only",
+      "retirement_gate": "Never retired; after docs/pages-migration.md step R2b it covers the API Worker only",
       "rollback_owner": "repository owner",
       "owner_action": "Rollback rehearsal on the staging pair (docs/pages-migration.md, not yet done)",
       "issues": [553, 570]

@@ -106,6 +106,10 @@ const rec = built.record;
   const lkt = buildReportRecord({ type: "lookthrough", subject: { type: "portfolio", id: "pf_1" }, created_at: CREATED,
     inputs: { lookthrough_id: "lkt_0123", registry_version: "reg-1", price_snapshot_id: "snap_a" },
     snapshot: { schema_version: "lookthrough/1" } }, { random: rand });
+  const lktInputs = { lookthrough_id: "lkt_0123", registry_version: "reg-1", price_snapshot_id: "snap_a" };
+  const made = (type, inputs) => buildReportRecord({ type, subject: { type: "portfolio", id: "pf_1" }, created_at: CREATED, inputs, snapshot: { schema_version: "x/1" } }, { random: rand });
+  check("a look-through may also name its stored run; no other extra input is taken", made("lookthrough", { ...lktInputs, run_id: "ltr_1" }).ok
+    && made("lookthrough", { ...lktInputs, extra: "x" }).error === "invalid_request" && made("asset", { ...INPUTS, run_id: "ltr_1" }).error === "invalid_request");
   check("scenario-run (#231 run_id, template, parameters) and look-through (#230 lookthrough_id) records build",
     scen.ok && lkt.ok && scen.record.inputs.template_version === 1, [scen, lkt]);
 }

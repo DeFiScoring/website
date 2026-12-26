@@ -25,6 +25,7 @@ const scenarios = fs.readdirSync(dir).filter((f) => !f.startsWith("topology") &&
 let fetched = 0;
 globalThis.fetch = async () => { fetched++; throw new Error("network disabled"); };
 
+import { HASHED, tinyAdapter, tinyHa } from "./lib/tiny-chain.mjs";
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -311,7 +312,7 @@ const baseLive = (seed) => {
   const { co, fixtureNodes, chain } = baseLive("stale-promote");
   for (const id of ["a1", "a2", "b1"]) await co.connect(id);
   fixtureNodes.get("node-b").ep.stallAt(chain.head.number);
-  chain.advance(8); chain.finalize(chain.finalizedNumber + 8);
+  for (let k = 0; k < 4; k++) { chain.advance(2); chain.finalize(chain.finalizedNumber + 2); for (const id of ["a1", "a2", "b1"]) co.heartbeat(id); }
   await co.disconnect("a2"); await co.disconnect("a1");
   check("a stale standby is never promoted: serving none, standby_stale and no_eligible_instance recorded",
     co.route.serving === null && co.events.some((e) => e.type === "standby_stale" && e.instance === "b1") && co.events.at(-1).type === "no_eligible_instance", co.events.slice(-3));
@@ -335,6 +336,94 @@ check("the controller uses no wall clock, randomness, network or test fixtures",
   check("an unknown drainRequires level is refused at construction (topology data is validated, not guessed)", /drainRequires/.test(msg || ""), msg);
 }
 check("no network request was attempted", fetched === 0, fetched);
+
+// ---- state that changes while a node answers, leases and refused changes ----
+{
+  const up = async (o) => { const w = tinyHa(createHaController, o); await w.co.connect("i1"); await w.co.connect("i2"); return w; };
+  const gated = () => { let open; const g = new Promise((r) => { open = r; }); return { open, read: async (_a, _k, b) => { await g; return { ok: true, value: 1, block: { number: b, hash: "a" + b } }; } }; };
+  {
+    const { co } = await up(), a = co.dispatch("k"), b = co.dispatch("k");
+    const rs = await Promise.all([co.deliver(a.id), co.deliver(b.id)]);
+    check("two concurrent deliveries of one read: one accepted, one duplicate", co.acceptCount.get("k@5") === 1 && rs.filter((r) => r.ok).length === 1 && rs.some((r) => r.reason === "duplicate"), rs);
+  }
+  for (const [name, act, reason] of [
+    ["route moved", async (w) => { await w.co.disconnect("i1"); }, "fenced_epoch"],
+    ["credential revoked elsewhere", async (w) => { w.revoked.add("c1"); }, "credential_revoked"],
+    ["lease ended", async (w) => { w.set(31); }, "lease_expired"],
+  ]) {
+    const g = gated(), w = await up({ read: g.read }), d = w.co.dispatch("k"), p = w.co.deliver(d.id);
+    await act(w); g.open();
+    const r = await p;
+    check(`${name} while the node answers: the reply is refused (${reason})`, !r.ok && r.reason === reason && w.co.observations.size === 0, r);
+  }
+  {
+    const w = await up({ read: async (_a, _k, b) => ({ ok: true, value: 9, block: { number: b, hash: "zz" + b } }) }), d = w.co.dispatch("k");
+    w.checkpoint.number = 6; w.checkpoint.hash = "a6";
+    const r = await w.co.deliver(d.id);
+    check("a reply from another fork is refused after the checkpoint has moved on", !r.ok && r.reason === "checkpoint_hash_mismatch", r);
+  }
+  {
+    const { co } = await up(), e0 = co.route.epoch, old = co.dispatch("k");
+    await co.connect("i1");
+    const late = await co.deliver(old.id), r = await co.read("k");
+    check("the serving instance reconnects: new epoch, the old session's reply is fenced, reads go on", co.route.serving === "i1" && co.route.epoch > e0 && !late.ok && r.ok, { late, r });
+  }
+  {
+    const w = await up(); w.set(30);
+    const at = await w.co.read("k"); w.set(31);
+    const past = await w.co.read("k2");
+    check("lease: reads are served up to its last second and not after, before any tick", at.ok && !past.ok, { at: at.ok, past });
+    w.co.heartbeat("i1");
+    check("lease: a heartbeat after it ended does not revive it", !(await w.co.read("k3")).ok);
+    await w.co.tick(); await w.co.connect("i2");
+    check("lease: a new session serves again", (await w.co.read("k4")).ok && w.co.route.serving === "i2", w.co.route);
+  }
+  {
+    const w = await up(); w.set(20); w.co.heartbeat("i1"); w.set(40);
+    await w.co.disconnect("i1");
+    check("lease: an instance whose lease ended is not promoted", w.co.route.serving === null, w.co.route);
+  }
+  {
+    // The candidate is revoked while its node is being asked how fresh it is.
+    let w; const slow = { ...tinyAdapter({ c: HASHED(20), f: 19 }, "n2") }, head = slow.getHead;
+    slow.getHead = async (q) => { if (w?.arm) w.revoked.add("c2"); return head(q); };
+    w = await up({ adapters: { n2: slow } }); w.arm = true;
+    await w.co.disconnect("i1");
+    check("promotion: a candidate revoked during its freshness check is not promoted", w.co.route.serving === null && w.co.events.some((e) => e.type === "standby_lost"), w.co.route);
+  }
+  {
+    // i1 is lost. The only standby, i2, is behind and slow to say so; meanwhile i1 comes back.
+    let release, hold = false;
+    const slow = tinyAdapter({ c: HASHED(20), f: 0 }, "n2"), head = slow.getHead;
+    slow.getHead = async (q) => { if (hold) await new Promise((r) => { release = r; }); return head(q); };
+    const w = await up({ adapters: { n2: slow } });
+    hold = true;
+    const losing = w.co.disconnect("i1");
+    await Promise.resolve();
+    const back = await w.co.connect("i1");
+    const epoch = w.co.route.epoch;
+    release(); await losing;
+    check("promotion: a slow, stale standby does not remove the instance that took over meanwhile",
+      back.ok && w.co.route.serving === "i1" && w.co.route.epoch === epoch && w.co.events.some((e) => e.type === "promotion_superseded") && (await w.co.read("k")).ok, w.co.route);
+  }
+  {
+    const { co } = await up(); await co.restore(co.snapshot());
+    const epoch = co.route.epoch, r = await co.failback("i1");
+    check("failback is refused while routing is disabled, and the route is unchanged", !r.ok && r.reason === "routing_disabled" && co.route.serving === null && co.route.epoch === epoch, r);
+  }
+  {
+    let w; const n1 = { ...tinyAdapter({ c: HASHED(20), f: 19 }, "n1") }, block = n1.getBlock;
+    n1.getBlock = async (q) => { if (w?.arm) w.revoked.add("c1"); return block(q); };
+    w = await up({ adapters: { n1 } }); await w.co.disconnect("i1"); await w.co.connect("i1"); w.arm = true;
+    const r = await w.co.failback("i1");
+    check("failback: an instance revoked during the evidence check does not get the route", !r.ok && r.reason === "changed_during_check" && w.co.route.serving === "i2", { r, route: w.co.route });
+  }
+  {
+    const { co } = await up(), before = JSON.stringify(co.route);
+    const e = await co.restore({ preferred: "i2", instances: [{ id: "gone", version: 3 }] }).then(() => null, (x) => String(x));
+    check("restore naming an unknown instance is refused before anything changes", /unknown instances: gone/.test(e) && JSON.stringify(co.route) === before, { e, route: co.route });
+  }
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed (${scenarios.length} scenarios)`);

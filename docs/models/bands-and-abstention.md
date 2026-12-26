@@ -26,7 +26,9 @@ Band keys and labels are fixed. Boundaries are a parameter of each model version
 
 ## 3. Hysteresis
 
-`hysteresis` (points, ≥ 0) is a model parameter. A subject with a previous band moves to an adjacent band only once its severity is at least `hysteresis` points inside the new band, past the boundary it crossed; otherwise it keeps its previous band. `hysteresis = 0` is plain lookup. Alerts consume this (#116).
+`hysteresis` (points, ≥ 0) is a model parameter. A subject with a previous band moves to an adjacent band only once its severity is at least `hysteresis` points inside the new band, past the boundary it crossed; otherwise it keeps its previous band. `hysteresis = 0` is plain lookup.
+
+The publication job (#179) takes the previous band from the cohort's latest published snapshot before the run's as-of, and only when the same model version rated the subject there. After a withheld day, a first publication, a promotion or a rollback, the band comes from the table alone. The item records the band it was held against (`decision_inputs.prev_band`, shown to readers as `previous_band`), so reconstruction needs no other snapshot. The severity is always published as computed. The stored evaluation keeps the band the table gives, because it depends only on the version and its features. Alerts consume this (#116).
 
 ## 4. Onboarding thresholds
 
@@ -41,7 +43,7 @@ Admission of a subject to the rated universe. This is not advice on whether anyo
 | `min_history_days` | Minimum observation history | not set |
 | `effective_from` | Date the thresholds take effect | not set |
 
-Values are set after baseline measurement (#247) and published with their effective date. **While any is unset, the class is `class_model_not_ready`**: nothing is rated on invented thresholds. Thresholds are part of the model version's parameter document, so changing one creates a new version (#176, #185).
+Values are set after baseline measurement (#247) and published with their effective date. **While any is unset, the class is `class_model_not_ready`**: nothing is rated on invented thresholds. A threshold that is set but cannot be applied (text where a number belongs, a share above 1, an unreadable date) is refused at registration (`onboarding_value_invalid:<key>`), and a class that carries one is `class_model_not_ready`. Thresholds are part of the model version's parameter document, so changing one creates a new version (#176, #185).
 
 ## 5. Abstention reason codes
 
@@ -56,12 +58,12 @@ Stable codes, in precedence order. The first that applies is the primary reason;
 | `subject_tombstoned` | Subject merged, migrated or removed | no |
 | `subject_excluded` | Subject matches a class-card exclusion (#186) | no |
 | `subject_model_mismatch` | Version does not declare this subject type or class | no |
-| `override_withholding` | Active, unexpired override withholds (#184) | no |
+| `override_withholding` | Active override withholds until its expiry has passed (#184); an expiry that cannot be read has not passed | no |
 | `class_model_not_ready` | No active, gate-passed version; thresholds unset or not yet effective; parameter document invalid | yes, if assessed |
-| `below_onboarding_threshold` | Fails a set onboarding threshold | yes, if assessed |
+| `below_onboarding_threshold` | Fails a set onboarding threshold, or the coverage, source count or history is not a number the threshold can apply to | yes, if assessed |
 | `required_dimension_insufficient` | A required dimension is missing or unusable | yes, if assessed |
-| `sources_in_conflict` | A required dimension has unresolved source conflict | yes, if assessed |
-| `input_stale` | A required input is older than `max_input_age_days`, or an assessed required dimension carries no parseable `as_of` (an undated input cannot be checked, so it is never read as fresh) | yes, if assessed |
+| `sources_in_conflict` | A required dimension has unresolved source conflict, or is given twice | yes, if assessed |
+| `input_stale` | A required input is older than `max_input_age_days`, or an assessed required dimension carries no parseable `as_of` (an undated input cannot be checked, so it is never read as fresh) or one later than the decision (it could not have been an input) | yes, if assessed |
 
 ## 6. Publication states
 
@@ -79,7 +81,7 @@ Rules:
 
 ## 7. The absent-score label
 
-One label everywhere: **Not scored**. It is the label the wallet score already uses (`worker/lib/bands.js` `UNKNOWN_BAND`). `methodology.md` and the browser strings that said "Unscored" now say "Not scored". The legacy wallet API value `score_band: "unscored"` is unchanged (#180).
+One label everywhere: **Not scored**. It is the label the wallet score already uses (`worker/lib/bands.js` `UNKNOWN_BAND`). `methodology.md` and the browser strings that said "Unscored" now say "Not scored". The RWA panels, the protocol scanner and the Pro score display, which said "Not rated" or "No score", now say it too, and `test/quantity.mjs` fails when a script shows another label. The legacy wallet API value `score_band: "unscored"` is unchanged (#180).
 
 ## 8. Version and history
 

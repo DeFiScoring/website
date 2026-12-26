@@ -112,12 +112,14 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 | Environment `production` | GitHub environment | `deploy.yml` `upload` | present; branch rule **missing** as of 12-13 | Owner 12-13: no reviewers, no wait timer, "No restriction"; 21 of the last 100 repository deployments used it at the first read; 22 counting the 21:39:51Z deployment of df2de95d |
 | Protection of `main` | branch rule / ruleset | merge gate | **missing** | API 2026-12-14: `protected: false`, no rulesets |
 | `D1_SCHEMA_READY_THROUGH` | repository variable | `deploy.yml` `candidate` | **missing** | candidate job 12-14 21:39:46Z: "repository variable D1_SCHEMA_READY_THROUGH is empty", 34 files unchecked |
+| `D1_EVIDENCE_MAX_AGE_HOURS` | repository variable | `deploy.yml` `candidate`, `upload` | optional | #550, added 2026-12-24: maximum age of `release/d1-evidence.json` in hours; 168 (7 days) when unset (owner, 2026-12-24) |
 | `ATTEST_HEARTBEAT_URL` | repository secret (owner-provisioned) | `attest.yml` scheduled `attest` job, heartbeat step after the evidence upload | **missing** (not yet set; added after this record's reads) | external completion heartbeat for the scheduled attestation (#573). The step reference arrived with #681; the owner chose the service on 2026-12-15 and provisioning is pending (`docs/release-evidence.md`, "External completion heartbeat"). With the secret unset, `scripts/attest-heartbeat.mjs` prints a setup-pending warning. The URL is a credential: secret only, never in comments or logs |
 | Token scope ("Edit Cloudflare Workers", one account) | token property | upload | UNKNOWN | not readable from a repository; owner confirms in Cloudflare |
 | `HEALTH_DB` → D1 `defi_health` | Worker binding | Worker | present | upload log 12-14 21:40:40Z lists it |
 | `PROFILE_CACHE`, `DEFI_CACHE` | KV bindings | Worker | present | same log (namespace ids withheld) |
 | `AI` | Workers AI binding | Worker | present | same log |
 | `ASSETS` → `_site` | static assets | Worker | present | same log |
+| `CF_VERSION_METADATA` | version metadata binding | Worker `/health` | added to `wrangler.jsonc` 2026-12-23 (#585), after this record's reads; present from the next deploy | the Worker's own version id; nothing to provision |
 | Routes `defiscoring.com/*`, `www.defiscoring.com/*` | Worker routes | Worker | present | same log, "Deployed defiscoring triggers" |
 | 4 crons (`17 3 * * *`, `*/5`, `*/15`, `*/30`) | triggers | Worker | present | same log |
 | `workers.dev` alias (`defiscoring.<account>.workers.dev`) | `workers_dev: true` | — | present; it is the **production** Worker, not staging | `wrangler.jsonc`; same log |

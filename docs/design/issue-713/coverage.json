@@ -7,6 +7,12 @@
   "phone_only": 0,
   "partial": 4,
   "gap": 0,
+  "not_recorded": {
+   "back": 0,
+   "empty": 0,
+   "failure": 0,
+   "recovery": 0
+  },
   "no_phone_frame": 0,
   "no_desktop_frame": 0,
   "tested_with_people_or_devices": 0
@@ -23,6 +29,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass1/Coverage",
     "pass1/DeskOverview",
@@ -42,6 +54,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass1/DeskOverview",
     "pass1/Home320",
@@ -51,7 +69,9 @@
     "pass3/T26Status",
     "pass5/P01",
     "pass5/P01_1440",
-    "pass5/P01_320"
+    "pass5/P01_320",
+    "pass5/P03",
+    "pass5/P03_1440"
    ]
   },
   "718": {
@@ -65,6 +85,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass1/DeskOverview",
     "pass1/More",
@@ -91,6 +117,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass1/DeskOverview",
     "pass1/Evidence",
@@ -116,6 +148,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass1/DeskOverview",
     "pass1/Stress",
@@ -138,13 +176,21 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass1/Alerts",
     "pass1/Evidence",
     "pass3/K4AWatchDesk",
     "pass3/K4AWatchPhone",
+    "pass3/T26Status",
     "pass5/P05",
     "pass5/P05_1440",
+    "pass5/P06",
     "pass5/P06_1440"
    ]
   },
@@ -159,6 +205,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass1/DeskOverview",
     "pass1/Evidence",
@@ -168,6 +220,8 @@
     "pass3/K4AWatchPhone",
     "pass3/T26Methods",
     "pass3/T26Status",
+    "pass5/P03",
+    "pass5/P03_1440",
     "pass5/P06",
     "pass5/P06_1440"
    ]
@@ -183,11 +237,18 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass2/AdvisorDesk",
     "pass2/Main",
     "pass3/K4CReviewPhone",
     "pass3/K4CSetupDesk",
+    "pass3/V19Desk",
     "pass4/A07Desk",
     "pass4/A07Phone"
    ]
@@ -203,6 +264,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass1/Report",
     "pass3/K4BPrint",
@@ -227,6 +294,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass2/PlansDesk",
     "pass2/PlansPhone",
@@ -246,12 +319,19 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass2/DevDesk",
     "pass2/Embed",
     "pass3/G22Embed",
     "pass3/G22Phone",
     "pass3/K4CPlansDevPhone",
+    "pass3/T26Methods",
     "pass4/D10Phone"
    ]
   },
@@ -266,6 +346,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass2/Connections",
     "pass2/ConnectionsChat",
@@ -285,6 +371,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/K4DResearchDesk",
     "pass3/R13Desk",
@@ -302,6 +394,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/W14Desk",
     "pass3/W14Phone"
@@ -318,6 +416,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/P15Contract",
     "pass3/P15Desk",
@@ -335,6 +439,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/C16Depeg",
     "pass3/C16Desk",
@@ -352,6 +462,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/F18Desk",
     "pass3/F18Phone",
@@ -372,6 +488,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/F18Desk",
     "pass3/F18Import",
@@ -391,6 +513,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/K4CReviewPhone",
     "pass3/V19Desk",
@@ -410,6 +538,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/I20Desk",
     "pass3/I20Phone",
@@ -428,6 +562,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/B21Desk",
     "pass3/B21Phone",
@@ -445,6 +585,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/G22Desk",
     "pass3/G22Embed",
@@ -464,6 +610,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/A23Desk",
     "pass3/A23Phone",
@@ -482,6 +634,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/K4DOpsPhone",
     "pass3/O24Desk",
@@ -500,6 +658,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/M25Admin",
     "pass3/M25Phone",
@@ -519,6 +683,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/M25Admin",
     "pass3/M25Phone",
@@ -539,6 +709,12 @@
    "no_phone": [],
    "no_desktop": [],
    "tested": 0,
+   "not_recorded": {
+    "back": [],
+    "empty": [],
+    "failure": [],
+    "recovery": []
+   },
    "boards": [
     "pass3/Q12Defects",
     "pass3/Q12Handoff",
@@ -568,6 +744,10 @@
    "desktop": [
     "pass5/P01_1440"
    ],
+   "back": "Not applicable: Landing is the first public screen; no earlier screen",
+   "empty": "Not applicable: Fixed public page; it has no user data that could be empty",
+   "failure": "Landing failed to render; not a risk event, not a zero",
+   "recovery": "Retry reloads the landing and gives the time and reading date",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -583,11 +763,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Main"
+    "pass1/Main",
+    "pass5/P03"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Not applicable: Sample book is a fixed fixture of three positions",
+   "failure": "Sample view failed; last good reading kept with its date",
+   "recovery": "Retry reloads the sample and states the time and reading date",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -610,6 +796,10 @@
    "desktop": [
     "pass5/P01_1440"
    ],
+   "back": "Explore sample portfolio returns from a result to the landing",
+   "empty": "Address has no Aave V3 Core positions; observed, not zero",
+   "failure": "Invalid address, checks paused, or no connection",
+   "recovery": "Try again reconnects and states when it loaded",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -630,6 +820,10 @@
    "desktop": [
     "pass3/T26Status"
    ],
+   "back": "Header link back to the journey hub",
+   "empty": "Not applicable: Fixed list: 1 supported and 24 unsupported networks",
+   "failure": "Network list could not be checked; last list kept with its date",
+   "recovery": "Try again reloads the network list and states when",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -654,6 +848,10 @@
     "pass5/P02_1440",
     "pass3/K4AWatchDesk"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No book, position or watched address yet",
+   "failure": "Connection lost while adding an address; nothing sent",
+   "recovery": "Try again reconnects; getting started returns with scope kept",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -674,6 +872,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Header link to the hub, or explore without signing in",
+   "empty": "Not applicable: Email code is always offered, so options are never empty",
+   "failure": "Code does not match, sign-in paused, or no connection",
+   "recovery": "Use a recovery code or reconnect, with the result stated",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -689,11 +891,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/PhoneNav"
+    "pass1/PhoneNav",
+    "pass5/P02"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P02_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Link opens a view with no book, position or address yet",
+   "failure": "Link not permitted for this role; no details shown",
+   "recovery": "Return to Overview, or Retry with the same filters kept",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -714,6 +922,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Tab bar or side navigation; hub link on the wallet boards",
+   "empty": "No linked wallets; a public address can be watched instead",
+   "failure": "Ownership proof refused, or the wallet is already linked",
+   "recovery": "Open the linked wallet or enter another address; nothing added",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -729,11 +941,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Overview"
+    "pass1/Overview",
+    "pass5/P03"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440"
    ],
+   "back": "Overview is a top-level tab; tab bar on phone, side rail on desktop",
+   "empty": "No positions or watched addresses yet; not a zero exposure",
+   "failure": "View failed to render; last good reading dated 12:00:00 UTC",
+   "recovery": "Retry loads the view and says when it was retried",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -761,6 +979,10 @@
     "pass3/K4AWatchDesk",
     "pass5/P02_1440"
    ],
+   "back": "Tab bar on phone, side rail on desktop; watch form has Cancel",
+   "empty": "No watched addresses yet; add one, nothing counted as zero",
+   "failure": "Invalid address, or connection lost while adding; entry is kept",
+   "recovery": "Correct the address and watch it, or Try again after a lost connection",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -776,11 +998,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Overview"
+    "pass1/Overview",
+    "pass5/P03"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440"
    ],
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "No positions in the book; no total is drawn and it is not zero",
+   "failure": "Totals paused when stale; no totals when the view fails",
+   "recovery": "Retry reloads the summary with totals dated 12:00:00 UTC",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -796,11 +1024,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Overview"
+    "pass1/Overview",
+    "pass5/P03"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440"
    ],
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "Nothing in the review queue; data gaps stay listed",
+   "failure": "Queue row goes stale with its last dated reading, or view fails",
+   "recovery": "Retry loads the queues again and gives the time",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -824,6 +1058,10 @@
     "pass5/P03_1440",
     "pass3/K4AWatchDesk"
    ],
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "Nothing measured to sort; unmeasured rows never sorted as zero",
+   "failure": "Current buffer hidden when stale; list withheld if the view fails",
+   "recovery": "Retry loads the list and its sort control again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -848,6 +1086,10 @@
     "pass5/P03_1440",
     "pass3/K4AWatchDesk"
    ],
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "No change since your last look; same reading, nothing to attribute",
+   "failure": "Change cannot be computed or compared; cause and time are given",
+   "recovery": "Retry loads the change summary again and gives the time",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -863,11 +1105,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Stress"
+    "pass1/Stress",
+    "pass5/P04"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P04_1440"
    ],
+   "back": "Tab bar on phone, side rail on desktop; phone also has a back arrow",
+   "empty": "No open position in this book, so no loan or collateral to show",
+   "failure": "Collateral withheld when its price is missing; or the view fails",
+   "recovery": "Retry reloads the detail; Reset inputs restores the priced values",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -883,11 +1131,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Stress"
+    "pass1/Stress",
+    "pass5/P04"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P04_1440"
    ],
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "No open position, so no health factor or LTV; not a zero",
+   "failure": "Input not usable or price missing; HF and LTV are withheld",
+   "recovery": "Reset inputs restores HF 1.25 and LTV 64.00%",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -908,6 +1162,10 @@
    "desktop": [
     "pass3/F18Desk"
    ],
+   "back": "Back to Position from the scenario book",
+   "empty": "Book has no holdings, so there is nothing to shock; blank, not 0",
+   "failure": "A price read failed; scenario uses known values and says so",
+   "recovery": "Retry the price read; the holding is valued again with a time",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -929,6 +1187,10 @@
     "pass1/DeskOverview",
     "pass3/K4AStressDesk"
    ],
+   "back": "Watchlist link to K4AWatchDesk; Journey hub",
+   "empty": "No-debt scenario: HF not defined; P-03 unsupported, not computed",
+   "failure": "P-02 unavailable (no numbers); invalid input; stale at 12:02 hides the comparison",
+   "recovery": "Reset; 'Show dated comparison from 12:00:00 UTC' labelled Historical; choose P-01",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -952,6 +1214,10 @@
     "pass5/P04_1440",
     "pass3/K4AStressDesk"
    ],
+   "back": "Tab bar on phone, side rail on desktop",
+   "empty": "No open position; separate from a position with no debt",
+   "failure": "Unusable debt value is refused, not read as zero debt",
+   "recovery": "Reset inputs restores the $8,000 debt and HF 1.25",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -973,6 +1239,10 @@
    "desktop": [
     "pass5/P05_1440"
    ],
+   "back": "Phone tab bar, desktop left rail; Overview is one press away",
+   "empty": "No alert rules and no incidents yet; P-02 and P-03 not monitored",
+   "failure": "View failed to load, offline, or readings interrupted",
+   "recovery": "Retry or Try again reloads alerts and says so",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -994,6 +1264,10 @@
    "desktop": [
     "pass5/P05_1440"
    ],
+   "back": "Inbox tab on phone; tab bar or left rail to other areas",
+   "empty": "No alert rules yet, with Create a rule",
+   "failure": "Rule cannot be evaluated when an input is missing; not shown as clear",
+   "recovery": "Try again reloads the rule form; the entered threshold is kept",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1015,6 +1289,10 @@
    "desktop": [
     "pass3/K4AWatchDesk"
    ],
+   "back": "Discard restores the saved settings; back chevron to Main.dc.html",
+   "empty": "Inbox only, no delivery, per severity; email shown as not available in research mode; webhook Proposed",
+   "failure": "Quiet hours start equals end: warning, Save disabled; simulated save failure keeps the edits",
+   "recovery": "Change a time or turn quiet hours off; Retry save; Discard",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1036,6 +1314,10 @@
    "desktop": [
     "pass5/P05_1440"
    ],
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No incidents yet, and that is not the same as no risk",
+   "failure": "Inbox failed to load, or monitoring interrupted",
+   "recovery": "Retry reloads the inbox and states the result",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1058,6 +1340,10 @@
     "pass5/P05_1440",
     "pass3/K4AWatchDesk"
    ],
+   "back": "Inbox tab on phone; inbox beside the timeline and rail on desktop",
+   "empty": "No incidents yet",
+   "failure": "Incident view failed to load; not a risk event, not zero",
+   "recovery": "Retry reopens the incident with its full timeline",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1075,12 +1361,18 @@
    "phone": [
     "pass1/Alerts",
     "pass1/Evidence",
-    "pass5/P05"
+    "pass5/P05",
+    "pass5/P06"
    ],
    "desktop": [
     "pass5/P05_1440",
-    "pass5/P06_1440"
+    "pass5/P06_1440",
+    "pass3/T26Status"
    ],
+   "back": "Inbox tab, tab bar or left rail",
+   "empty": "No corrections to this record",
+   "failure": "EX-103 withdrawn because its block was replaced",
+   "recovery": "Follow the replacement opens EX-104",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1104,6 +1396,10 @@
     "pass5/P05_1440",
     "pass3/K4AWatchDesk"
    ],
+   "back": "Inbox tab, tab bar or left rail; Cancel closes reassign",
+   "empty": "No incidents yet, so nothing to acknowledge",
+   "failure": "Escalation stops with no backup after Reviewer 1; INC-7 stays open",
+   "recovery": "Owner acknowledges after escalation stopped; result is timed",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1128,6 +1424,10 @@
     "pass3/K4AStressDesk",
     "pass5/P06_1440"
    ],
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No scale term matches the search; Clear search restores the list",
+   "failure": "Scores view failed to load; not a zero",
+   "recovery": "Retry reloads the page with both scale definitions",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1151,6 +1451,10 @@
     "pass5/P06_1440",
     "pass3/K4AWatchDesk"
    ],
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No evidence record for this position, so nothing to compare",
+   "failure": "Comparison withheld: the two readings used different models",
+   "recovery": "Re-run both readings with hf-demo.1, then compare",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1166,11 +1470,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Evidence"
+    "pass1/Evidence",
+    "pass5/P06"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P06_1440"
    ],
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No evidence record for this position",
+   "failure": "A required input could not be read, or the view failed to load",
+   "recovery": "Retry reloads the evidence record with its date",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1193,6 +1503,10 @@
     "pass5/P06_1440",
     "pass3/T26Status"
    ],
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No corrections to this record",
+   "failure": "Corrections could not be loaded; never shown as normal",
+   "recovery": "Retry reloads the record with its correction row",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1208,11 +1522,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass1/Evidence"
+    "pass1/Evidence",
+    "pass5/P03",
+    "pass5/P06"
    ],
    "desktop": [
-    "pass1/DeskOverview"
+    "pass1/DeskOverview",
+    "pass5/P03_1440",
+    "pass5/P06_1440"
    ],
+   "back": "Tab bar on phone, left rail on desktop",
+   "empty": "No evidence record; the score stays withheld",
+   "failure": "Insufficient coverage: required input missing, score withheld",
+   "recovery": "Check again for the missing price; result dated, value withheld",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1228,11 +1550,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Main"
+    "pass2/Main",
+    "pass4/A07Phone"
    ],
    "desktop": [
-    "pass2/AdvisorDesk"
+    "pass2/AdvisorDesk",
+    "pass4/A07Desk"
    ],
+   "back": "Hub link in the workspace header",
+   "empty": "No client books yet; create a client alias to start one",
+   "failure": "Client books did not load; no book is shown as active",
+   "recovery": "Try again reloads the client books and states the time",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1254,6 +1582,10 @@
     "pass2/AdvisorDesk",
     "pass3/K4CSetupDesk"
    ],
+   "back": "Header links to hub and pass 2 AdvisorDesk",
+   "empty": "No edits: save disabled with a hint",
+   "failure": "Save fails (503) with edits kept and old version in force; conflict (Reviewer 3 saved first); consent expired blocks editing; viewer read-only",
+   "recovery": "Retry with MQ-0040; reload and reapply; renewal request CRQ-020",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1269,11 +1601,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Main"
+    "pass2/Main",
+    "pass4/A07Phone"
    ],
    "desktop": [
-    "pass2/AdvisorDesk"
+    "pass2/AdvisorDesk",
+    "pass4/A07Desk"
    ],
+   "back": "Stay on Book North, or the Hub link",
+   "empty": "No active book, so there is nothing to switch to",
+   "failure": "Switched to a book with expired consent; positions hidden",
+   "recovery": "Switch to Book North restores an allowed book",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1296,6 +1634,10 @@
     "pass2/AdvisorDesk",
     "pass4/A07Desk"
    ],
+   "back": "Hub link in the workspace header",
+   "empty": "Nothing is assigned in this book",
+   "failure": "Assignments did not load; owners are not shown",
+   "recovery": "Try again reloads the assignment queue",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1311,11 +1653,19 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Main"
+    "pass2/Main",
+    "pass4/A07Phone",
+    "pass3/K4CReviewPhone"
    ],
    "desktop": [
-    "pass2/AdvisorDesk"
+    "pass2/AdvisorDesk",
+    "pass4/A07Desk",
+    "pass3/V19Desk"
    ],
+   "back": "Hub link, or Back to the journey hub",
+   "empty": "Nothing is waiting for review",
+   "failure": "Queue unavailable; no out-of-date order is shown",
+   "recovery": "Retry loads the queue again with its 4 items",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1331,11 +1681,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Main"
+    "pass2/Main",
+    "pass4/A07Phone"
    ],
    "desktop": [
-    "pass2/AdvisorDesk"
+    "pass2/AdvisorDesk",
+    "pass4/A07Desk"
    ],
+   "back": "Hub link; Back to the hub when access is refused",
+   "empty": "No report has been issued to this viewer yet",
+   "failure": "No access to this report; its existence is not revealed",
+   "recovery": "Ask for access, with a stated result",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1360,6 +1716,10 @@
     "pass3/S17Dossier",
     "pass5/P08_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No reports or drafts yet; export toolkit still available",
+   "failure": "Server render failed; nothing issued, draft kept",
+   "recovery": "Retry render completes; the draft was not changed",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1383,6 +1743,10 @@
     "pass5/P08_1440",
     "pass3/K4BTemplates"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No house templates saved yet; built-in ones are listed",
+   "failure": "House templates did not load (TPL-503); built-ins still work",
+   "recovery": "Retry loading house templates; draft unchanged",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1405,6 +1769,10 @@
    "desktop": [
     "pass5/P08_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No sections chosen; turn one on to see the report",
+   "failure": "No connection; nothing sent, what you entered is kept",
+   "recovery": "Try again reopens the editor with the draft unchanged",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1429,6 +1797,10 @@
     "pass5/P08_1440",
     "pass3/K4BTemplates"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Not applicable: Every report has a client ID, so there is always a field to redact",
+   "failure": "One field could not be classified; it is withheld",
+   "recovery": "Keep the note withheld; the client copy is cleared to continue",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1451,6 +1823,10 @@
    "desktop": [
     "pass5/P08_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Nothing to preview: every section is off",
+   "failure": "Render failed; nothing issued and the draft is kept",
+   "recovery": "Retry render restores the preview at the same frozen time",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1475,6 +1851,10 @@
     "pass3/K4BPrint",
     "pass5/P08_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "Nothing to print: every section is off in this draft",
+   "failure": "Print layout failed (RND-500); the draft is saved",
+   "recovery": "Retry render: rendered on attempt 2, same frozen version",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1499,6 +1879,10 @@
    "desktop": [
     "pass5/P08_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No sections chosen; the files still list all 3 positions",
+   "failure": "The file was not made; nothing was saved or uploaded",
+   "recovery": "Make the file again; same frozen draft, stated result",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1522,6 +1906,10 @@
     "pass5/P08_1440",
     "pass3/K4BPrint"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No coverage exceptions: every position was assessed",
+   "failure": "Render failed; the packet was not issued",
+   "recovery": "Retry render, then issue the exceptions-only report",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1546,6 +1934,10 @@
     "pass3/K4BTemplates",
     "pass5/P08_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No consent recorded, so no archive can be requested",
+   "failure": "Consent withdrawn or expired; no new archive",
+   "recovery": "Record new consent; the consent gate is met again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1571,6 +1963,10 @@
     "pass3/K4BPrint",
     "pass5/P08_1440"
    ],
+   "back": "Tab bar on phone, side navigation on desktop",
+   "empty": "No render job or attempts yet",
+   "failure": "Job RJ-31 failed, attempt 1 of 3; the draft is saved",
+   "recovery": "Retry render succeeds; after 3 failures, hand to a reviewer",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1591,6 +1987,10 @@
    "desktop": [
     "pass2/PlansDesk"
    ],
+   "back": "Hub link; links to B21Phone and pass 2 PlansDesk",
+   "empty": "Inapplicable: a current plan (Pro) always exists",
+   "failure": "Simulated timeout: plan unchanged; retry reuses PC-REQ-0091",
+   "recovery": "Retry without a second request; Member asks the Owner",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1611,6 +2011,10 @@
    "desktop": [
     "pass2/PlansDesk"
    ],
+   "back": "Tab bar or side navigation; the pass 2 phone board has a back link",
+   "empty": "No plans listed; current plan and access unchanged",
+   "failure": "Plans page failed to load; no plan facts shown",
+   "recovery": "Retry reloads the page and states the time it recovered",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1626,11 +2030,17 @@
    "status": "Partial",
    "test": "Untested",
    "phone": [
-    "pass2/PlansPhone"
+    "pass2/PlansPhone",
+    "pass5/P09"
    ],
    "desktop": [
-    "pass2/PlansDesk"
+    "pass2/PlansDesk",
+    "pass5/P09_1440"
    ],
+   "back": "Tab bar or side navigation; the pass 2 phone board has a back link",
+   "empty": "No plan features listed; unset ones say [NOT SET]",
+   "failure": "Plans page failed to load; no entitlement is shown or guessed",
+   "recovery": "Retry reloads the feature rows and states the time",
    "unresolved": [],
    "open": [
     "partial",
@@ -1654,6 +2064,10 @@
     "pass2/PlansDesk",
     "pass5/P09_1440"
    ],
+   "back": "Tab bar or side navigation; the preview can be hidden again",
+   "empty": "Nothing over the Pro limits, so the downgrade removes nothing",
+   "failure": "Plans page failed to load; no downgrade impact is shown",
+   "recovery": "Retry reloads the page; the downgrade preview can be opened again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1676,6 +2090,10 @@
     "pass2/PlansDesk",
     "pass5/P09_1440"
    ],
+   "back": "Tab bar or side navigation",
+   "empty": "No API requests used yet this month: a counted 0",
+   "failure": "Usage could not be loaded: Unavailable, not 0; limit still applies",
+   "recovery": "Retry loading usage; the figure returns with its load time",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1697,6 +2115,10 @@
    "desktop": [
     "pass2/DevDesk"
    ],
+   "back": "Header links: Plans, Hub",
+   "empty": "No request yet; create a key first (401 without one)",
+   "failure": "Request refused: 429, 422 or 503, with null and never 0",
+   "recovery": "After a 429, wait 30 s and retry; the 200 response is shown",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1719,6 +2141,10 @@
    "desktop": [
     "pass2/DevDesk"
    ],
+   "back": "Header links: Plans, Hub",
+   "empty": "No sandbox key yet; create a read-only key",
+   "failure": "Key revoked: calls fail at once with 401",
+   "recovery": "Create a new key; the old one stays revoked",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1739,6 +2165,10 @@
    "desktop": [
     "pass2/DevDesk"
    ],
+   "back": "Hub link; DevDesk link",
+   "empty": "Inapplicable: a key always has ratings:read",
+   "failure": "Missing evidence:read gives 403 on GET /v2/evidence",
+   "recovery": "Add the scope on desktop (reissues the key)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1760,6 +2190,10 @@
    "desktop": [
     "pass2/DevDesk"
    ],
+   "back": "Header links: Plans, Hub",
+   "empty": "No response yet; send a request or create a key",
+   "failure": "422, 429 and 503 each give a reason and value null, never 0",
+   "recovery": "Retry after a 429 gives a 200; a 503 can be checked again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1781,8 +2215,13 @@
    "desktop": [
     "pass2/DevDesk",
     "pass2/Embed",
-    "pass3/G22Embed"
+    "pass3/G22Embed",
+    "pass3/T26Methods"
    ],
+   "back": "Header links: Hub on phone; Portal and Hub on desktop",
+   "empty": "Not applicable: A method link is a fixed reference beside a rating, not a list",
+   "failure": "The link has no model card; nothing is invented in its place",
+   "recovery": "Open the model index, or report the broken link",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1798,11 +2237,17 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass2/Embed"
+    "pass2/Embed",
+    "pass3/K4CPlansDevPhone"
    ],
    "desktop": [
-    "pass2/Embed"
+    "pass2/Embed",
+    "pass3/G22Embed"
    ],
+   "back": "Header links: Hub on phone; Portal and Hub on desktop",
+   "empty": "No value to show: Unavailable with the reason, not 0",
+   "failure": "Retracted or stale: the value is withheld and dated",
+   "recovery": "The corrected value replaces the retracted one and names both records",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1825,6 +2270,10 @@
     "pass4/M11Desk",
     "pass3/K4CSetupDesk"
    ],
+   "back": "Header links to the hub or workspace",
+   "empty": "Nothing connected yet: choose client, scope and end date",
+   "failure": "The ChatGPT grant ended, or external sharing is off",
+   "recovery": "Start a new grant with a fresh preview; nothing carries over",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1845,6 +2294,10 @@
    "desktop": [
     "pass3/K4CSetupDesk"
    ],
+   "back": "Header links to hub and pass 2 Connections",
+   "empty": "Not granted: 401 grant_required",
+   "failure": "Same grant states as U087",
+   "recovery": "Same as U087",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1865,6 +2318,10 @@
    "desktop": [
     "pass3/K4CSetupDesk"
    ],
+   "back": "Header links",
+   "empty": "Not granted",
+   "failure": "Same grant states as U087",
+   "recovery": "Same as U087",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1886,6 +2343,10 @@
    "desktop": [
     "pass4/M11Desk"
    ],
+   "back": "Cancel · issue nothing; returns to setup with choices kept",
+   "empty": "Nothing would leave: external sharing is off",
+   "failure": "Approval got no reply: no grant issued and nothing shared",
+   "recovery": "Retry approval; one grant is made and its end date is shown",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1905,8 +2366,13 @@
     "pass4/M11Phone"
    ],
    "desktop": [
-    "pass4/M11Desk"
+    "pass4/M11Desk",
+    "pass3/K4CSetupDesk"
    ],
+   "back": "Keep it cancels the revoke; header link to the grant or hub",
+   "empty": "No reads yet; nothing has left DeFi Scoring",
+   "failure": "Offline: cannot revoke; the grant is unchanged and dated",
+   "recovery": "Reconnect: the grant list is current again and revoke is available",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1929,6 +2395,10 @@
     "pass4/M11Desk",
     "pass3/K4CSetupDesk"
    ],
+   "back": "Header links to the hub or workspace",
+   "empty": "Not applicable: The setting is always either on or off",
+   "failure": "Internal only was not saved; the previous setting still applies",
+   "recovery": "Retry the change; the saved setting and time are shown",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -1952,6 +2422,10 @@
     "pass3/Q12Defects",
     "pass3/Q12Handoff"
    ],
+   "back": "Every Q12 phone board links to Main.dc.html; the desktop pages link to each other and to the hub",
+   "empty": "Q12Defects filter empty state: 'No defect matches these filters. That is not evidence the canvas is defect-free.'",
+   "failure": "D09, D10 and D13 were found by static review (non-modal sheets, a fake alertdialog, 40 px targets) and fixed in pass 3 files. D18 lists 32 nowrap rules that need a 200% render check",
+   "recovery": "AT7 gives the keyboard-only and 200% zoom script to run",
    "unresolved": [],
    "open": [
     "partial",
@@ -1976,6 +2450,10 @@
     "pass3/Q12Defects",
     "pass3/Q12Handoff"
    ],
+   "back": "Main.dc.html from each phone board",
+   "empty": "Not applicable: there is no data list",
+   "failure": "D12 safe areas: pass 1 and 2 bottom bars have no env(safe-area-inset-bottom). A23Phone and G22Phone were fixed in pass 3",
+   "recovery": "Run AT8 and AT9 on iOS Safari and Android Chrome",
    "unresolved": [],
    "open": [
     "partial",
@@ -1999,6 +2477,10 @@
     "pass3/Q12Defects",
     "pass3/Q12Handoff"
    ],
+   "back": "Q12Defects ↔ Q12Handoff ↔ Main.dc.html",
+   "empty": "The defect filter empty state is shown with a caveat",
+   "failure": "Computed contrast: the #3A3A3A control border is 1.74:1 (D11); seven boards lack the prototype label (D08); links have no focus style (D17)",
+   "recovery": "The #737373 control-border token (4.18:1 on #0A0A0A, 3.89:1 on #141414) is used on the Q12 boards. Pass 3 aria-modal and safe-area fixes were republished. Pass 1 and 2 fixes go to handoff",
    "unresolved": [],
    "open": [
     "partial",
@@ -2021,6 +2503,10 @@
    "desktop": [
     "pass3/Q12Handoff"
    ],
+   "back": "Q12Handoff → Q12Defects or Main.dc.html",
+   "empty": "Not applicable: fixed list",
+   "failure": "Failure variants (ValueWithState withheld, StatusBadge stale and unavailable, ExportMenu print disabled) are listed in the detail and work live on Q12Report390 and Q12Oracle430",
+   "recovery": "ReportActionBar (D01) and BottomSheet (D09) carry the fixes",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2041,6 +2527,10 @@
    "desktop": [
     "pass3/R13Desk"
    ],
+   "back": "Hub link (phone header) / Journey hub (desktop header); detail and compare return to the index with filters kept",
+   "empty": "No matches: names the search and filters, says the cohort still has 25 and unsupported subjects stay listed; primary Clear search and filters",
+   "failure": "Source failed: banner, no values and no zeros, request id rq-13-0042 (desktop); Stale 12:02: live prices, caps and ranks withheld; Flag off: calm notice, 404 + noindex, nav entry hidden",
+   "recovery": "Retry → Recovered at 12:00:31 UTC; Stale → Open dated 12:00:00 snapshot → Check again; Flag off → Back to the journey hub / Methodology and status",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2061,6 +2551,10 @@
    "desktop": [
     "pass3/R13Desk"
    ],
+   "back": "Panel collapses in place (phone); always visible on desktop",
+   "empty": "Not applicable: fixed 25; the breakdown always sums to 25 (12 ranked, 5 supply not measured, 3 no current price, 4 unsupported chains, 1 delisted)",
+   "failure": "Failed read: \"25 listed · no values\" on both boards; Stale: 0 ranked / 15 no current price, still totalling 25",
+   "recovery": "Retry / dated snapshot restores the counts",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2081,6 +2575,10 @@
    "desktop": [
     "pass3/R13Desk"
    ],
+   "back": "Clear search and filters; chips back to All",
+   "empty": "No matches message with filter description and primary Clear action",
+   "failure": "Filters stay usable on a failed read but values stay unavailable",
+   "recovery": "Clear search and filters",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2101,6 +2599,10 @@
    "desktop": [
     "pass3/R13Desk"
    ],
+   "back": "Back to index · filters kept; remove buttons in the tray",
+   "empty": "Fewer than 2 peers: \"Pick 2 to 4 subjects of the same asset class\"",
+   "failure": "Class mismatch refused with a reason; 5th peer refused; issuer-reported supply, unsupported chain, different peg, delisted or missing observations named in the verdict and not compared",
+   "recovery": "Remove a peer or change the as-of",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2121,6 +2623,10 @@
    "desktop": [
     "pass3/R13Desk"
    ],
+   "back": "Select another subject / as-of",
+   "empty": "Missing observation (sUSD-B 31 Oct) shown as Missing, breaks the chart line, never drawn as zero",
+   "failure": "Corrected value (sVLT-D 30 Nov, corrected 2 Dec) labelled; stale withholds 15 Dec only, month-ends stay visible",
+   "recovery": "The correction label explains the retraction; dated history stays visible when stale",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2142,6 +2648,10 @@
     "pass3/R13Desk",
     "pass3/K4DResearchDesk"
    ],
+   "back": "'Open in the index at this as-of' (R13Desk); journey hub",
+   "empty": "No saved comparisons yet, with a pointer to compare 2 to 4 peers in the index",
+   "failure": "Sync unreachable since 12:00:20: list and edits kept on this device and tagged 'On this device only'. Stale 12:02: SC-1 shown as a dated 12:00:00 snapshot. Another account's private link reveals nothing to Member 3. Name validation: empty, over 60, duplicate",
+   "recovery": "Try again resyncs at 12:00:31 and uploads local edits. Signed out: saved on device only, sign in to sync. Undo delete",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2162,6 +2672,10 @@
    "desktop": [
     "pass3/R13Desk"
    ],
+   "back": "Back to index",
+   "empty": "No current price, market cap or rank; history rows dated and marked delisted",
+   "failure": "Not an error page or a live quote; delisting source placeholder [DELISTING SOURCE]",
+   "recovery": "Compare with sGOV-A at 31 Oct 2026 (last month-end before delisting)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2182,6 +2696,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html on phone; Journey hub link on desktop",
+   "empty": "Empty new address: Not scored, no onchain history (observed), not a zero score",
+   "failure": "Source failure: every pillar Unavailable and Not scored, nothing counted as 50 or 0. Missing governance: strict shows Insufficient coverage, legacy neutral 50 (562) shown only as the existing behaviour",
+   "recovery": "Retry the read leads to Recovered (block 24,000,012): Portfolio Health was not re-read, so the score stays withheld; a stale score is withheld until a newer block",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2202,6 +2720,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "Valid unknown address or 0x...0e11: No Ethereum history found (observed), not scored",
+   "failure": "Invalid format message; non-Ethereum address reads unsupported; source failure shows nothing as zero",
+   "recovery": "Retry from the banner; correct the address and scan again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2222,6 +2744,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "No allowances found (observed) for the new address; export says nothing to export",
+   "failure": "Allowances unavailable, not counted as zero; unsupported rebasing token rTK-9 reads Unavailable",
+   "recovery": "Retry the read; revoke is replaced by an explanation plus a local CSV export",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2242,6 +2768,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "No history found for 0x0000...0e11 (observed)",
+   "failure": "History unavailable (source did not respond); partial history gap row with block range 19,960,800–20,018,399; stale P-01 row marked not current",
+   "recovery": "Retry leads to Recovered; backfill the gap range",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2262,6 +2792,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "Liquidations filter shows only the historical P-00 event; the empty address shows none",
+   "failure": "Source failure shows no events and no zero; partial history makes counts lower bounds",
+   "recovery": "Retry the read",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2282,6 +2816,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "Real zero: GV-1 answered 0 votes, sub-score 30, wallet credit 551 (comparison table)",
+   "failure": "GV-1 not answering since 11:20:00: Unavailable, strict score withheld, legacy neutral 50 (562) shown only as the existing behaviour",
+   "recovery": "Source answers and the strict score returns",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2302,6 +2840,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "New address: no first transaction observed, not scored",
+   "failure": "Source failure: age Unavailable",
+   "recovery": "Retry the read",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2322,6 +2864,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "No allowances for the empty address",
+   "failure": "Unsupported token rTK-9 reads Unavailable; a denied revoke shows an alert that nothing was signed or sent",
+   "recovery": "Own wallet app (outside the prototype); local CSV export",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2342,6 +2888,10 @@
    "desktop": [
     "pass3/W14Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "A watch-only address needs no ownership proof",
+   "failure": "Denied: Confirm ownership for W-3 needs a signature this prototype never requests; nothing sent",
+   "recovery": "W-3 stays watched as a public address",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2363,6 +2913,10 @@
     "pass3/P15Desk",
     "pass3/P15Contract"
    ],
+   "back": "Journey hub link; P15Contract \"Back to protocol research\"",
+   "empty": "The protocol filter always matches at least one audit; where no audit covers current code the cell says so (e.g. \"None · AU-22 reviewed v2.1 only\") rather than staying blank; AU-27 has no recorded scope and reads as unknown",
+   "failure": "Source failed: audit scope, date and age stay listed, and coverage of the current code reads as not confirmed; Unknown proxy: AU-22 shown as not covering the current code; Audits unavailable: coverage unknown, never \"no audit\"",
+   "recovery": "Retry on the banner; unknown proxy goes to analyst review [OWNER], with no rating published",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2383,6 +2937,10 @@
    "desktop": [
     "pass3/P15Desk"
    ],
+   "back": "Tabs or list switch in place; Journey hub",
+   "empty": "Unpriced reserve sUSD-E shown apart, \"not in USD totals\", never as 0",
+   "failure": "Source failed: live facts and P-01 impact unavailable, score withheld; Oracles differ: score withheld, both readings kept, totals shown as a range; Frozen reserve recorded with block and time, not a breach",
+   "recovery": "Retry → recovered 12:00:31; Stale → Check again (still nothing newer)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2403,6 +2961,10 @@
    "desktop": [
     "pass3/P15Desk"
    ],
+   "back": "Tabs / list",
+   "empty": "No incidents: names [INCIDENT SOURCES] and says this is not proof of none",
+   "failure": "Contradictory TVL ($48,209,820 vs $41,700,000, 13.50% apart) shown with both sources, no blended figure; model dex-demo.0 not approved so no score",
+   "recovery": "Analyst review [OWNER]; model approval through the registry",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2423,6 +2985,10 @@
    "desktop": [
     "pass3/P15Desk"
    ],
+   "back": "Tabs / list",
+   "empty": "Queue wait time placeholder [QUEUE TIME]; utilization not applicable",
+   "failure": "Model lst-demo.0 not approved: no score; unknown proxy flagged with block and time",
+   "recovery": "Contract triage on phone / contract detail on desktop for the version intervals",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2443,6 +3009,10 @@
    "desktop": [
     "pass3/P15Contract"
    ],
+   "back": "Back to protocol research",
+   "empty": "Unsupported Base pool listed with nothing read, so exposure is not dropped",
+   "failure": "Source failed: versions and oracle hidden, audits kept, export disabled with an explanation; the phone list and detail show \"Unavailable · contract read failed\"",
+   "recovery": "Retry → recovered",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2464,6 +3034,10 @@
     "pass3/P15Contract",
     "pass3/P15Desk"
    ],
+   "back": "Contract list / protocol research",
+   "empty": "Immutable DX-1 says no upgrade path",
+   "failure": "The change is traced to the lending reserve, DX-1, P-01 and P-02. Bytecode matches no known version from block 23,999,880 (11:36:00 UTC); version shown as Unknown, never as the previous version; no queued upgrade found in records read",
+   "recovery": "Analyst review [OWNER]; no rating and no P-01 result published",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2485,6 +3059,10 @@
     "pass3/P15Desk",
     "pass3/P15Contract"
    ],
+   "back": "Back to protocol research",
+   "empty": "DEX: upgrades not applicable (immutable); fee-switch timelock unknown, not read",
+   "failure": "P-02 impact unavailable (price missing since 11:58:00 UTC); P-03 not computed (Base); P-01 dated when stale and unavailable when the read fails; Access denied: positions hidden with one message whether or not they exist",
+   "recovery": "Impact recalculates when the read returns; local CSV export (simulated)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2505,6 +3083,10 @@
    "desktop": [
     "pass3/P15Desk"
    ],
+   "back": "Tabs",
+   "empty": "No incidents: names [INCIDENT SOURCES]; not evidence of none",
+   "failure": "Records are dated documents and stay shown on a failed live read",
+   "recovery": "Not applicable: records do not depend on the live read",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2526,6 +3108,10 @@
     "pass3/P15Desk",
     "pass3/P15Contract"
    ],
+   "back": "Back to protocol research",
+   "empty": "Utilization \"Not applicable\" for DEX and LST; oracle fallback [NOT SET]",
+   "failure": "Stale: USD values and utilization withheld (now also per reserve); failed: unavailable",
+   "recovery": "Check again / Retry",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2546,6 +3132,10 @@
    "desktop": [
     "pass3/C16Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "365-day window Unavailable (only 288 days of history, not extrapolated)",
+   "failure": "Stale: live price withheld; windows stay dated",
+   "recovery": "Newer block (Recovered)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2566,6 +3156,10 @@
    "desktop": [
     "pass3/C16Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "USD 250,000 depth Unavailable on both supported pools",
+   "failure": "DX-2 depth read failed: Unavailable at every size, never 0%, and no default haircut",
+   "recovery": "Retry the DX-2 read leads to Recovered",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2586,6 +3180,10 @@
    "desktop": [
     "pass3/C16Desk"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "Not applicable: parameters are always present in the fixture",
+   "failure": "Stale: current LTV withheld (64.00% at 12:00:00, dated)",
+   "recovery": "Newer block",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2606,6 +3204,10 @@
    "desktop": [
     "pass3/C16Depeg"
    ],
+   "back": "Back arrow or Journey hub link to Main.dc.html; links between C16Desk and C16Depeg",
+   "empty": "sUSD-B: no open incident, all sources between 0.9900 and 1.0100",
+   "failure": "DX-6 read failed: under peg unconfirmed with one source, not reported as at peg; stale: time under peg at least 19 min",
+   "recovery": "Retry the DX-6 read leads to Recovered (12:02:30 readings)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2627,6 +3229,10 @@
     "pass3/C16Depeg",
     "pass3/C16Desk"
    ],
+   "back": "Journey hub link to Main.dc.html",
+   "empty": "sUSD-B: sources agree within 0.04%",
+   "failure": "OF-1 no valid answer since 11:58:00: Unavailable, last value historical only; P-02 owes sUSD-E, also priced by OF-1, so its HF is unavailable and it cannot be shocked",
+   "recovery": "OF-1 answers at 12:02:30 (Recovered on C16Depeg)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2647,6 +3253,10 @@
    "desktop": [
     "pass3/C16Depeg"
    ],
+   "back": "Journey hub link to Main.dc.html",
+   "empty": "Not applicable: three legs in the fixture",
+   "failure": "Remote leg unknown (Base not read); BR-13 disputed with [DISPUTE WINDOW END]",
+   "recovery": "Window closes and the outcome is observed on Ethereum",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2668,6 +3278,10 @@
     "pass3/C16Desk",
     "pass3/C16Depeg"
    ],
+   "back": "Back arrow to Main.dc.html; Journey hub link on desktop",
+   "empty": "No shock selected: HF 1.25 unchanged, with a prompt",
+   "failure": "Stale: tests labelled historical on frozen EX-104 inputs; save denied for the Viewer role (role label follows)",
+   "recovery": "Newer block; an Analyst saves",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2688,6 +3302,10 @@
    "desktop": [
     "pass3/C16Depeg"
    ],
+   "back": "Journey hub link to Main.dc.html",
+   "empty": "Not applicable: one vault in the fixture",
+   "failure": "Look-through value Unavailable while sUSD-G has no oracle price, whichever stablecoin is selected; ST-2 on Base unsupported and not counted",
+   "recovery": "OF-1 answers (Recovered): look-through becomes computable for 85% once evidence is recorded; no figure is shown",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2708,6 +3326,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Back returns to the same client and period; Journey hub",
+   "empty": "RWA-TB2 has no documents: no score, no figure, and subject sections blank",
+   "failure": "Legacy score field Unavailable; no overall score while 2 of 7 inputs are disputed or expired",
+   "recovery": "Register in-date documents; human review closes the dispute",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2729,6 +3351,10 @@
     "pass3/S17Dossier",
     "pass3/K4DResearchDesk"
    ],
+   "back": "Header links to the RWA-TB1 dossier, the research index, the dossier on phone and the journey hub",
+   "empty": "No question yet: the answer pane says so and Ask is disabled. RWA-TB2 with no documents gives 'Nothing to cite' and no estimate",
+   "failure": "CS-14 Unavailable since 11:40:00: reserve coverage is not computed (Unavailable, not 0). Stale 12:02:00: the current supply is withheld and the 12:00:00 value is named as dated history. Legal, investment or buy questions are declined. Member 3 sees the LO-1 ID and date only. Signed out: sign in to ask",
+   "recovery": "Try again reads CS-14 at 12:03:10. Hand off to Reviewer 1 or Reviewer 2 (HO-2). Sign in and return",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2751,6 +3377,10 @@
     "pass3/S17Dossier",
     "pass3/F18Desk"
    ],
+   "back": "F18Desk links back to the dossier at C-017 · 1–15 Dec",
+   "empty": "Book South C-022 holds no RWA-TB1: 'none recorded', not a zero read",
+   "failure": "P-03, H-3 and the unpriced debt of P-02 kept outside the 17,024.46 denominator",
+   "recovery": "Values return when sources answer",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2771,6 +3401,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Deep link back to the same client and period",
+   "empty": "Empty register for RWA-TB2; no claims shown",
+   "failure": "Claims are kept apart from onchain facts; the offchain redemption delay is no longer listed as an onchain fact",
+   "recovery": "Last human review date shown; next review [NOT SET]",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2791,6 +3425,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Same client and period",
+   "empty": "No documents: nothing computed",
+   "failure": "CU-2 statement unreadable: Unavailable, coverage not computed; stale supply at 12:02",
+   "recovery": "Retry the CU-2 read leads to the recovered state; the dispute stays open",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2811,6 +3449,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Same client and period",
+   "empty": "Empty register",
+   "failure": "LO-1 expired 1 Dec 2026: no conclusion. Member role: contents restricted, while ID, dates and expiry stay listed (phone and desktop)",
+   "recovery": "Ask the book owner for access (R-207); register a new dated document",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2831,6 +3473,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Same client and period",
+   "empty": "Empty register: no terms, no calendar",
+   "failure": "Observed +1 business day delay on the last 3 redemptions (from cash settlement records)",
+   "recovery": "Calendar shows the dates if the delay repeats; holiday calendar [NOT SET]",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2851,6 +3497,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Same client and period",
+   "empty": "Empty register",
+   "failure": "Self-published NAV; DX-3 too thin (6 trades) to replace it; stale onchain read at 12:02",
+   "recovery": "Next block read",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2871,6 +3521,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Same client and period",
+   "empty": "Empty register",
+   "failure": "Risk adjustment not computed: method [NOT SET]",
+   "recovery": "Owner sets the method",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2891,6 +3545,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Filter resets on scenario change; back via the deep link",
+   "empty": "0 documents for RWA-TB2; 'No document matches this filter'",
+   "failure": "CS-14 unavailable, OC-1 stale, LO-1 restricted for Member",
+   "recovery": "Retry, next block read, request access",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2912,6 +3570,10 @@
     "pass3/S17Dossier",
     "pass3/K4DResearchDesk"
    ],
+   "back": "RWA-TB1 dossier link in the header; journey hub",
+   "empty": "RWA-TB2 has no registered documents, so a review cannot start and nothing is scored",
+   "failure": "CS-14 Unavailable blocks checking, submit and sign-off. The preparer cannot sign off their own review. Next review must be after 15 Dec 2026, with a warning past the PoR-11 expiry on 31 Dec. Member 3 sees state and dates only. Signed out sees nothing",
+   "recovery": "Try again reads CS-14 at 12:03:10. Return with comment sends it back to Analyst 2 to resubmit. Reset the prototype review",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2932,6 +3594,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Same client and period",
+   "empty": "Empty register: calendar section blank",
+   "failure": "Observed delay column in gold with text",
+   "recovery": "Holiday calendar [NOT SET] noted",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2952,6 +3618,10 @@
    "desktop": [
     "pass3/S17Nft"
    ],
+   "back": "Back to the RWA dossier in the client and period it was opened from, and the Journey hub",
+   "empty": "NC-4 with no sales: not estimated, not zero (desktop)",
+   "failure": "MS-1 listings unavailable, stale at 12:02 (phone depth withheld too), thin-market abstention, NC-3 unsupported",
+   "recovery": "Retry the MS-1 read leads to the recovered state (desktop)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2972,6 +3642,10 @@
    "desktop": [
     "pass3/S17Nft"
    ],
+   "back": "Collection selection retained",
+   "empty": "Item never sold: value not estimated (desktop)",
+   "failure": "Provenance gap of 37 days, holder unknown",
+   "recovery": "Shown as broken, not assumed",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -2992,6 +3666,10 @@
    "desktop": [
     "pass3/S17Dossier"
    ],
+   "back": "Same client and period",
+   "empty": "Empty register: section blank",
+   "failure": "LO-1 expired; reserves disputed; PoR-11 expires in 16 days",
+   "recovery": "Renewal owner Reviewer 2 · date [NOT SET]; dispute owner Reviewer 1",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3012,6 +3690,10 @@
    "desktop": [
     "pass3/F18Desk"
    ],
+   "back": "Back arrow to Main on phone; Journey hub link on desktop",
+   "empty": "Book East · C-030 with no holdings: blank totals, not USD 0, with Add holdings",
+   "failure": "OF-3 price unavailable: H-2 Unavailable and a smaller denominator flagged; stale at 12:02 withholds P-01, P-02 and H-2",
+   "recovery": "Retry the OF-3 read leads to the recovered state at 12:01:40; stale waits for the next block",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3034,6 +3716,10 @@
    "desktop": [
     "pass3/F18Import"
    ],
+   "back": "Journey hub and phone exposure links",
+   "empty": "Book East empty state links to Add holdings",
+   "failure": "Validation: empty, comma decimal, negative, future date, duplicate of P-01",
+   "recovery": "Undo removes H-1",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3056,6 +3742,10 @@
    "desktop": [
     "pass3/F18Import"
    ],
+   "back": "'Back to mapping' from the review step",
+   "empty": "Header-only file: nothing to import",
+   "failure": "Unreadable file; missing Unit or As-of columns; column clash",
+   "recovery": "Re-export as CSV; add columns; remap",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3078,6 +3768,10 @@
    "desktop": [
     "pass3/F18Import"
    ],
+   "back": "Back to mapping",
+   "empty": "Empty file state; Import disabled when no row is selected",
+   "failure": "Rows 5 and 6 invalid; duplicates; wrapper overlap; unmatched",
+   "recovery": "Undo IMP-1 restores the prior book; review the file again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3098,6 +3792,10 @@
    "desktop": [
     "pass3/F18Desk"
    ],
+   "back": "Group selection retained in state",
+   "empty": "Empty book",
+   "failure": "Stale: wrapper value withheld",
+   "recovery": "Next block read",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3118,6 +3816,10 @@
    "desktop": [
     "pass3/F18Desk"
    ],
+   "back": "Tab retained",
+   "empty": "Empty book: policy applies once exposure exists",
+   "failure": "Oracle limit breached on known values (red with text and icon); not evaluated when stale; denominator artefact flagged in gold",
+   "recovery": "Owner assignment; IP-v4 draft submitted for review; denied for Viewer",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3138,6 +3840,10 @@
    "desktop": [
     "pass3/F18Desk"
    ],
+   "back": "Selected scenario retained",
+   "empty": "Results hidden until inputs are valid",
+   "failure": "Invalid input message; stale uses labelled dated inputs; Viewer cannot save",
+   "recovery": "Fix input; save a new version",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3159,6 +3865,10 @@
     "pass3/F18Desk",
     "pass3/F18Import"
    ],
+   "back": "Same page",
+   "empty": "Empty book",
+   "failure": "P-02 debt unpriced, P-03 excluded (Base), H-3 unmatched, plus stale or unavailable items",
+   "recovery": "Next step and owner per item",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3180,6 +3890,10 @@
    "desktop": [
     "pass3/V19Desk"
    ],
+   "back": "Queue list (selection kept), Journey hub",
+   "empty": "Empty queue with today's disposition counts and a link to the library",
+   "failure": "Queue unavailable; conflict when another reviewer acted first; blocked item (consent expired) cannot be approved",
+   "recovery": "Retry; Reload item (draft comment kept); request changes on, escalate or reject the blocked item",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3201,6 +3915,10 @@
    "desktop": [
     "pass3/V19Desk"
    ],
+   "back": "Cancel closes the form",
+   "empty": "Send disabled until a comment is entered",
+   "failure": "Conflict when the item moved; preparer role disabled with reason",
+   "recovery": "Reload item; reassign to a reviewer",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3221,6 +3939,10 @@
    "desktop": [
     "pass3/V19Desk"
    ],
+   "back": "Link to export library to see the signed manifest",
+   "empty": "'Nothing to approve' for an item with unavailable evidence",
+   "failure": "Self-approval blocked; assigned to someone else; conflict; stale 12:02:00 keeps 'as of 12:00:00 UTC'",
+   "recovery": "Assign Reviewer 1 or Reviewer 3; reload",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3242,6 +3964,10 @@
    "desktop": [
     "pass3/V19Library"
    ],
+   "back": "Tabs / export list",
+   "empty": "Draft: 'Replay available after approval' (disabled)",
+   "failure": "Incomplete reproduction for R-117 (P-02 archive missing, values not filled)",
+   "recovery": "Signed report remains the record; gap recorded",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3262,6 +3988,10 @@
    "desktop": [
     "pass3/V19Library"
    ],
+   "back": "Tabs / scenario switcher",
+   "empty": "Draft not signed: nothing to verify",
+   "failure": "Unavailable key (R-116, KEY-2025-B), altered forwarded copy, valid but superseded (d1)",
+   "recovery": "Load archived public key; use the library copy; open d2",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3283,6 +4013,10 @@
    "desktop": [
     "pass3/V19Library"
    ],
+   "back": "Clear search and filters; export list",
+   "empty": "No exports match, with the query (or 'these filters') and Clear",
+   "failure": "Library unavailable (no stale list); client viewer denied",
+   "recovery": "Retry; recipient view link",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3303,6 +4037,10 @@
    "desktop": [
     "pass3/V19Library"
    ],
+   "back": "Hub link; links to desktop boards",
+   "empty": "Expired or withdrawn link shows no report content",
+   "failure": "Expired, withdrawn, offline (no local copy), saved copy of superseded d1",
+   "recovery": "Request a new link (Reviewer 1 decides); retry connection; open d2",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3324,6 +4062,10 @@
     "pass3/V19Library",
     "pass3/V19Desk"
    ],
+   "back": "Tabs; queue list; phone switcher",
+   "empty": "'Only one version exists. Nothing to compare.'",
+   "failure": "Recipient opens a saved PDF of superseded d1",
+   "recovery": "Open current version R-118 d2; d1 link withdrawn 12:01:30 and kept in history",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3344,6 +4086,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Settings section list; Journey hub; Billing links to B21Desk, API keys to G22Desk",
+   "empty": "No linked wallets: watch a public address from Overview, no proof of ownership",
+   "failure": "Base wallet unsupported in research mode, kept and not scored; client viewer gets 'Not available to client viewers'",
+   "recovery": "Unlink is a platform-only change, queued when offline; viewer pointed to shared reports",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3364,6 +4110,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Settings list / Hub; phone header Hub link",
+   "empty": "Fresh sign-in with nothing interrupted starts at Overview",
+   "failure": "Locked after 5 codes; offline sign-in",
+   "recovery": "Recovery code or Owner reset; Try again; sign out other sessions",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3384,6 +4134,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Settings section list; Journey hub",
+   "empty": "Client viewer sees only their own storage and sharing receipts",
+   "failure": "Withdrawal made offline is labelled 'Queued offline'",
+   "recovery": "Sync when online; grant again later",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3404,6 +4158,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Scenario switcher; 'Not now, continue'",
+   "empty": "No passkey on device: sign in with a code first",
+   "failure": "Invalid or used recovery code; locked after 5 attempts",
+   "recovery": "Owner reset after [RECOVERY DELAY]; recovery code, then 'Continue to add a passkey'",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3424,6 +4182,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Returned screen links to V19Desk; denied path links to V19Phone",
+   "empty": "No interrupted screen: start at Overview",
+   "failure": "Role changed while away: no return, reason shown",
+   "recovery": "Local draft kept, sync or delete (deletion reflected on later screens); open shared reports",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3444,6 +4206,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Settings list",
+   "empty": "USD source currency, no conversion",
+   "failure": "GBP rate stale, CHF unavailable: not converted, USD shown with reason",
+   "recovery": "Keep USD; retry later",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3464,6 +4230,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Settings list",
+   "empty": "Pending invite list (one pending client viewer)",
+   "failure": "5 of 5 seats in use or invited refuses invite; invalid address; Member role disabled",
+   "recovery": "Revoke a member or change plan, then one invite succeeds and the count rises",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3485,6 +4255,10 @@
     "pass3/I20Desk",
     "pass3/V19Desk"
    ],
+   "back": "Finish access review; Settings list",
+   "empty": "Access review not started: last reviewed 1 Dec 2026",
+   "failure": "Denied role (Analyst), client viewer hidden sections, role changed on phone return",
+   "recovery": "Ask the Owner; revoke with confirm; Keep access (kept after review ends)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3505,6 +4279,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Settings list",
+   "empty": "Viewer sees only storage and sharing receipts",
+   "failure": "Withdrawal while offline is queued",
+   "recovery": "Sync when online; download receipt to the device",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3525,6 +4303,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Settings list",
+   "empty": "Idle until requested",
+   "failure": "Offline: needs a connection (disabled with reason)",
+   "recovery": "Reconnect; save locally",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3545,6 +4327,10 @@
    "desktop": [
     "pass3/I20Desk"
    ],
+   "back": "Settings list",
+   "empty": "Send disabled until text is entered; delete disabled until acknowledged",
+   "failure": "Offline: correction queued (shown in sync bar), deletion needs a connection",
+   "recovery": "Request IDs CQ-12 and DR-07 to follow up",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3565,6 +4351,10 @@
    "desktop": [
     "pass3/B21Desk"
    ],
+   "back": "Phone Hub link and scenario chips; desktop stage list and Phone/Hub links",
+   "empty": "No plan: what is still available without a plan, plus the trial form; no plan or price assumed",
+   "failure": "Phone: live validation of an empty alias or non-numeric address count, with Send disabled. Desktop exception path: submit timed out (described in text, not clickable)",
+   "recovery": "Retry reuses key trq-5b81 and returns TR-0142, never a duplicate. The phone shows 'A repeat send returns TR-0142'.",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3585,6 +4375,10 @@
    "desktop": [
     "pass3/B21Desk"
    ],
+   "back": "Scenario chips / stage list",
+   "empty": "Verification pending: nothing billed, no seat assignable",
+   "failure": "Exception 'More information needed': ENT-SYN-0101 mismatch (simulated), with the failed item named",
+   "recovery": "Buyer replies with a corrected reference; review restarts with the history kept",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3605,6 +4399,10 @@
    "desktop": [
     "pass3/B21Desk"
    ],
+   "back": "Section headings and stage list",
+   "empty": "Sending the contract review stays disabled until all 7 items are reviewed; 'n of 7 reviewed' is shown",
+   "failure": "RFQ send timeout (simulated); quote expired exception; field validation",
+   "recovery": "Retry reuses rfq-7c21 with the fields locked, so the same body goes out, and returns RFQ-0207. An expired quote prefills a new request and Q-0193 stays in the history.",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3625,6 +4423,10 @@
    "desktop": [
     "pass3/B21Desk"
    ],
+   "back": "Stage list",
+   "empty": "Free seats read 'Free seat · Available under EC-0193'",
+   "failure": "Inviting a 4th person shows a gold capacity warning and never queues silently; the analyst view shows no seats, plan or contract details",
+   "recovery": "Free a seat, or request more through a quote change ([PRORATION RULE])",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3645,6 +4447,10 @@
    "desktop": [
     "pass3/B21Desk"
    ],
+   "back": "Stage list / scenario chips",
+   "empty": "INV-2027-0002 reads 'Not issued · not $0'",
+   "failure": "Payment issue: overdue 15 days. Error BILL-503 shows Unavailable, never Free, Cancelled or $0. Reported, not confirmed.",
+   "recovery": "Tell billing the payment was sent, once (key pay-9e41, case BC-0311); a person confirms it",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3665,6 +4471,10 @@
    "desktop": [
     "pass3/B21Desk"
    ],
+   "back": "Scenario chips / stage list",
+   "empty": "No decision: the contract ends and Cancellation shows the data-retention impact",
+   "failure": "Scope reduced: each lowered capacity or dropped network is listed before review",
+   "recovery": "Request a renewal quote (RFQ-0247 on the phone, idempotent; the section 7 form on desktop)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3685,6 +4495,10 @@
    "desktop": [
     "pass3/B21Desk"
    ],
+   "back": "Scenario chips / stage list",
+   "empty": "Cancellation withdrawn: nothing stopped or deleted",
+   "failure": "Suspended is read-only with 'Monitoring interrupted'; payment not matched; after the end date",
+   "recovery": "Undo before 31 Dec 2027. After manual confirmation the workspace is restored and the gap from 1 Mar 00:00 to 3 Mar 09:12 UTC stays dated. After the end date, a new quote; records within [RETENTION TERM] can be restored.",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3706,6 +4520,10 @@
     "pass3/B21Desk",
     "pass3/G22Desk"
    ],
+   "back": "Section headings; link from B21Desk to G22Desk and back via Hub",
+   "empty": "Strict tenant: external AI and webhook destinations disabled, with the reason",
+   "failure": "The API refuses a webhook destination with 403 tenant_policy; the G22Desk event controls and fixture test are disabled for the strict tenant",
+   "recovery": "A contract change approved by a second admin (simulated); there is no in-page toggle",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3726,6 +4544,10 @@
    "desktop": [
     "pass3/G22Desk"
    ],
+   "back": "Page scroll; header links to the phone, embeds and Hub",
+   "empty": "Production: no batch jobs, because batch:run is not in contract PC-04",
+   "failure": "BJ-0007 partial: 1 of 3 computable (P-02 unavailable, P-03 unsupported, both null and not 0); BJ-0006 paused at quota; submit timeout",
+   "recovery": "Retry with Idempotency-Key bj-req-0008 returns BJ-0008; a paused job resumes at the quota reset and keeps finished rows",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3746,6 +4568,10 @@
    "desktop": [
     "pass3/G22Desk"
    ],
+   "back": "Page scroll",
+   "empty": "Retirement: 'No date set'",
+   "failure": "A breaking change needs a new major path; legacy /api stays frozen",
+   "recovery": "Deprecation and Sunset headers, then 410, after [NOTICE PERIOD]",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3766,6 +4592,10 @@
    "desktop": [
     "pass3/G22Desk"
    ],
+   "back": "Scenario chips / page scroll",
+   "empty": "No keys: calls get 401 missing_key; create a read-only key (full value shown once)",
+   "failure": "Revoked key: 401 key_revoked. Revoke needs confirmation: inline on the phone, two presses on desktop.",
+   "recovery": "New key with a 24-hour sample grace overlap ([OVERLAP RULE]); a revoked key is not restorable, so create a new one",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3786,6 +4616,10 @@
    "desktop": [
     "pass3/G22Desk"
    ],
+   "back": "Environment switch / scenario chips",
+   "empty": "Sandbox: 412 of 1,000 fixture requests, below the alert marks",
+   "failure": "Hard stop: 429 quota_exhausted until 1 Jan 2027 00:00 UTC. Usage unavailable (USG-503) is shown as unknown, not 0. Stale as of 11:40.",
+   "recovery": "Quota change request QC-0012 (idempotent), the monthly reset, retry or refresh",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3806,6 +4640,10 @@
    "desktop": [
     "pass3/G22Desk"
    ],
+   "back": "Page scroll",
+   "empty": "A 'No pending quota change' row until QC-0012 is requested",
+   "failure": "'History fails to load' lever: History unavailable (HIST-503), with a note that this does not mean nothing changed",
+   "recovery": "Clear the lever (retry); a QC-0012 row appears after a request",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3826,6 +4664,10 @@
    "desktop": [
     "pass3/G22Desk"
    ],
+   "back": "Scenario chips / page scroll",
+   "empty": "Production: no deliveries, because webhooks are not in PC-04. Strict tenant: no deliveries by tenant policy. Pull GET /v2/events is proposed.",
+   "failure": "evt_sbx_0412 got 503 on 3 attempts; until it arrives, the partner app may show the retracted EX-103 as current",
+   "recovery": "Manual retry resends the same event and Idempotency-Key with a new delivery ID and signature time, and gets 200. The duplicate evt_sbx_0411 is explained for dedupe.",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3846,6 +4688,10 @@
    "desktop": [
     "pass3/G22Embed"
    ],
+   "back": "Hub link; G22Embed link",
+   "empty": "Inapplicable",
+   "failure": "12:00:40 retracted, 12:02:00 stale withheld, P-02 unavailable",
+   "recovery": "Corrected EX-104 at 12:00:41; next check 12:05:00",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3867,6 +4713,10 @@
     "pass3/G22Desk",
     "pass3/G22Embed"
    ],
+   "back": "Page scroll / environment switch",
+   "empty": "Production embed: 'display grant not in contract'",
+   "failure": "403 display_not_granted on the production embed preview",
+   "recovery": "Contract change through the account team (not in the page)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3889,6 +4739,10 @@
     "pass3/A23Desk",
     "pass3/A23RouteDesk"
    ],
+   "back": "Hub link on both boards; phone and desktop link to each other",
+   "empty": "With book reading off, the answer shows 'Public ratings only' with no P-01 figure and no estimate",
+   "failure": "Inference unavailable: engine figures only, no generated text in its place",
+   "recovery": "Retry explanation; Allow book reading again (R-43)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3911,6 +4765,10 @@
     "pass3/A23Desk",
     "pass3/A23RouteDesk"
    ],
+   "back": "Hub link; phone and desktop link to each other",
+   "empty": "Desktop 'Start a new session' state: no questions, nothing read, no figure",
+   "failure": "A contradictory AI sentence is withheld (internal) or flagged (external client)",
+   "recovery": "Challenge the claim; reviewed correction CN-7 keeps the old sentence in history",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3931,6 +4789,10 @@
    "desktop": [
     "pass3/A23Desk"
    ],
+   "back": "Back on each step (off on the first); Edit from the summary returns to that step",
+   "empty": "All questions skipped still gives a summary with 'Skipped · default' values",
+   "failure": "Book reading left off leads to a public-ratings-only answer, not an estimate",
+   "recovery": "Edit any answer or consent from the summary; Allow book reading",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3951,6 +4813,10 @@
    "desktop": [
     "pass3/A23Desk"
    ],
+   "back": "Close on the sheet; select another claim on desktop",
+   "empty": "The evidence gap claim names what is missing (P-02 has had no price since 11:58:00), not zero; desktop shows 'Nothing cited yet'",
+   "failure": "After 12:02:00 EX-104 Live use shows Stale, dated use only",
+   "recovery": "Check again at 12:02:30; Challenge creates CH-31, reviewed by a person",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3971,6 +4837,10 @@
    "desktop": [
     "pass3/A23Desk"
    ],
+   "back": "Scenario chips or the session list return to research answers",
+   "empty": "Not applicable: the boundary always shows when a pick, eligibility or transaction is asked",
+   "failure": "No project pick, eligibility decision or transaction advice is generated; the boundary card says so",
+   "recovery": "Ask a person (HR-23)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -3991,6 +4861,10 @@
    "desktop": [
     "pass3/A23Desk"
    ],
+   "back": "Cancel the request before review; return to the answer",
+   "empty": "No handoff yet: a status line and an 'Open question 6' action",
+   "failure": "Returned by Reviewer 1 with a note; cancelled before review",
+   "recovery": "Send again (new version), or ask again after a cancel (HR-24 on phone); the requester cannot approve",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4011,6 +4885,10 @@
    "desktop": [
     "pass3/A23Desk"
    ],
+   "back": "Same page",
+   "empty": "Phone advice before a handoff shows no log; desktop starts from the scripted session lines",
+   "failure": "Cancelled, returned and withdrawn events are logged, never erased",
+   "recovery": "New actions append new timestamped lines with versions",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4031,6 +4909,10 @@
    "desktop": [
     "pass3/A23Desk"
    ],
+   "back": "Same page",
+   "empty": "Not applicable: the disclosure always shows",
+   "failure": "External-client mode: labels change to client-generated, and mismatches are flagged rather than withheld",
+   "recovery": "Switch processing mode (desktop) or the Processing location prop",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4051,6 +4933,10 @@
    "desktop": [
     "pass3/O24Desk"
    ],
+   "back": "The Not found card links to the journey hub",
+   "empty": "Not applicable: scoped staff get Not found for /ops/sources/ by design",
+   "failure": "Without the operator role the console answers Not found and gives no hint that it exists",
+   "recovery": "Keep using the existing Health tab (Platform health, application checks)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4071,6 +4957,10 @@
    "desktop": [
     "pass3/O24Desk"
    ],
+   "back": "Hub link; desktop and phone link to each other",
+   "empty": "No match: 'No network matches…' with Show all 27",
+   "failure": "Blocked network: values Not read (not zero), no live switch, reason stated",
+   "recovery": "See Ethereum's gate record GATE-ETH-01; admission only through a documented gate outside the console",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4091,6 +4981,10 @@
    "desktop": [
     "pass3/O24Desk"
    ],
+   "back": "Open the policy panel on desktop (O24Desk); source triage on phone (O24Phone); hub",
+   "empty": "Not applicable: a signed policy always exists",
+   "failure": "Policy store read failed: no values shown, and the last signed revision 14 keeps being enforced. Stale 12:02: the 120 s limit is reached and live results are suppressed (AL-1). Non-operators: the section is not listed",
+   "recovery": "Try the read again → recovered at 12:00:31",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4111,6 +5005,10 @@
    "desktop": [
     "pass3/O24Desk"
    ],
+   "back": "Same page",
+   "empty": "Normal clock: 20 s lag, within the limit, no alert",
+   "failure": "Stalled: no block since 12:00:18, lag reaches 120 s at 12:02:00, results suppressed",
+   "recovery": "Resumed 12:03:30; restored 12:21:40, when EX-104 is finalized",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4132,6 +5030,10 @@
     "pass3/O24Desk",
     "pass3/O24Incident"
    ],
+   "back": "Links between the three boards",
+   "empty": "'None known' (normal) vs 'Not yet known: nothing is arriving' (stalled), which is not the same as no gap",
+   "failure": "24,000,001 to 24,000,016 (16 blocks) missing",
+   "recovery": "Bounded replay; a partial replay names the remainder",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4152,6 +5054,10 @@
    "desktop": [
     "pass3/O24Desk"
    ],
+   "back": "Same page; the phone links to desktop",
+   "empty": "Not applicable: the fixture has exactly one reorg",
+   "failure": "Depth 1 at 24,000,000; EX-103 retracted 12:00:40, superseded by EX-104",
+   "recovery": "Mark the investigation reviewed (operator); the auditor sees the button off with the reason",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4172,6 +5078,10 @@
    "desktop": [
     "pass3/O24Desk"
    ],
+   "back": "Same page",
+   "empty": "Each group shows 'not reviewed' or the review time; at the restored clock all are reviewed at 12:12:05",
+   "failure": "DL-01 chain ID 11155111, DL-02 config rev 13, DL-03 missing observed_at; none published",
+   "recovery": "Mark reviewed (messages stay held); requeue and discard are not designed",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4193,6 +5103,10 @@
     "pass3/O24Desk",
     "pass3/O24Incident"
    ],
+   "back": "Links back to O24Desk and the hub",
+   "empty": "No backfill needed (normal clock); nothing to backfill while stalled",
+   "failure": "Inline range errors; a checksum mismatch discards all replayed blocks",
+   "recovery": "Fix the range; replay the remainder or replay again; roll back to frozen",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4214,6 +5128,10 @@
     "pass3/O24Desk",
     "pass3/O24Incident"
    ],
+   "back": "Open the reviewed flow on desktop (O24Incident); hub",
+   "empty": "Nothing planned after RR-08: it says none, which is not a passed result",
+   "failure": "Read failed: nothing shown in place of the values. Non-operators do not see the section",
+   "recovery": "Try the read again. The rehearsal button is disabled ('desktop only'), with its reason: a second person and the full incident view",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4234,6 +5152,10 @@
    "desktop": [
     "pass3/O24Desk"
    ],
+   "back": "Same page",
+   "empty": "Offline phone shows 'Unknown, not healthy'",
+   "failure": "Stalled: no new writes since 12:00:18",
+   "recovery": "Writes resume 12:03:30; backfill wrote 16 blocks at 12:07:20",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4255,6 +5177,10 @@
     "pass3/O24Incident",
     "pass3/O24Desk"
    ],
+   "back": "Nav links to O24Desk, O24Phone and the hub",
+   "empty": "Start: 'Alert AL-1 has been open since 12:02:00 UTC; no incident has been opened yet.'",
+   "failure": "Declined request; self-approval refused; auditor read-only; no role gets Not found",
+   "recovery": "Request again; roll back to frozen; staged restoration A, B, C",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4275,6 +5201,10 @@
    "desktop": [
     "pass3/M25Admin"
    ],
+   "back": "All views (phone); tab rail (desktop)",
+   "empty": "No accounts match; clear search",
+   "failure": "Users unavailable: no rows, nothing counted as zero",
+   "recovery": "Try again; full value only with an active grant",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4295,6 +5225,10 @@
    "desktop": [
     "pass3/M25Admin"
    ],
+   "back": "All views / tab rail",
+   "empty": "No subscriptions for this filter",
+   "failure": "Unavailable; Support gets an explicit 403 (AUD-5521)",
+   "recovery": "Ticket-backed 30-minute grant TG-31: request, second-person approval, expiry, request again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4315,6 +5249,10 @@
    "desktop": [
     "pass3/M25Admin"
    ],
+   "back": "All views / tab rail",
+   "empty": "No open alert cases, explicitly not a statement that the book is safe",
+   "failure": "Unavailable state; Financial admin gets a 403",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4335,6 +5273,10 @@
    "desktop": [
     "pass3/M25Admin"
    ],
+   "back": "All views / tab rail",
+   "empty": "No consented leads; non-consented conversations are not stored or counted",
+   "failure": "Unavailable state; roles without access get a 403",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4355,6 +5297,10 @@
    "desktop": [
     "pass3/M25Admin"
    ],
+   "back": "All views / tab rail",
+   "empty": "Nothing due for deletion",
+   "failure": "Unavailable; non-auditor roles get a 403",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4375,6 +5321,10 @@
    "desktop": [
     "pass3/M25Admin"
    ],
+   "back": "All views / tab rail",
+   "empty": "No entries for this filter; not 'nothing happened'",
+   "failure": "Unavailable; non-auditors get a 403",
+   "recovery": "Try again / widen the range",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4395,6 +5345,10 @@
    "desktop": [
     "pass3/M25Registry"
    ],
+   "back": "Related-board nav to Administration and hub; phone All views",
+   "empty": "Phone Empty scenario: no candidates, only the active model",
+   "failure": "Registry unavailable; hf-demo.1 keeps serving; Support gets a 403",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4415,6 +5369,10 @@
    "desktop": [
     "pass3/M25Registry"
    ],
+   "back": "Version list / related nav",
+   "empty": "Not applicable: every registered model has at least one run",
+   "failure": "Registry unavailable",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4435,6 +5393,10 @@
    "desktop": [
     "pass3/M25Registry"
    ],
+   "back": "Version list",
+   "empty": "Not applicable for registered models",
+   "failure": "Registry unavailable",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4455,6 +5417,10 @@
    "desktop": [
     "pass3/M25Registry"
    ],
+   "back": "Version list",
+   "empty": "Not applicable: the exception rules always exist",
+   "failure": "Registry unavailable",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4470,11 +5436,16 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass3/M25Phone"
+    "pass3/M25Phone",
+    "pass3/M25Review"
    ],
    "desktop": [
     "pass3/M25Registry"
    ],
+   "back": "Related nav",
+   "empty": "Not applicable: PR-14 always exists in the fixture",
+   "failure": "Proposer cannot approve (reason shown); registry unavailable",
+   "recovery": "A different publisher approves; logged AUD-5531",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4495,6 +5466,10 @@
    "desktop": [
     "pass3/M25Registry"
    ],
+   "back": "Related nav",
+   "empty": "Nothing to roll back while PR-14 is pending",
+   "failure": "Registry unavailable",
+   "recovery": "Two-person rollback proposal RB-3",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4515,6 +5490,10 @@
    "desktop": [
     "pass3/M25Usage"
    ],
+   "back": "Related nav; phone All views",
+   "empty": "Phone Empty scenario: no usage today",
+   "failure": "Metering unavailable: unknown, not zero; Support gets a 403",
+   "recovery": "Try again; limit changes drafted for review (CC-5)",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4535,6 +5514,10 @@
    "desktop": [
     "pass3/M25Admin"
    ],
+   "back": "Not applicable: same page",
+   "empty": "Not applicable: every role has at least one view",
+   "failure": "Denied states per role",
+   "recovery": "Ticket-backed grant, or ask a role holder",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4555,6 +5538,10 @@
    "desktop": [
     "pass3/M25Admin"
    ],
+   "back": "Tab rail",
+   "empty": "No entries for this filter",
+   "failure": "Unavailable",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4575,6 +5562,10 @@
    "desktop": [
     "pass3/T26Help"
    ],
+   "back": "Phone state switcher / Trust and help; desktop related nav to hub",
+   "empty": "Blank form; sending empty text shows a linked field message and sends nothing",
+   "failure": "Offline when sending: 'Not sent', text kept and echoed",
+   "recovery": "Try sending again → SUP-231; Report another issue",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4595,6 +5586,10 @@
    "desktop": [
     "pass3/T26Status"
    ],
+   "back": "Related nav to help and hub; phone Trust and help",
+   "empty": "No open incident",
+   "failure": "Status feed down: 'cannot check', never 'normal'",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4615,6 +5610,10 @@
    "desktop": [
     "pass3/T26Status"
    ],
+   "back": "Status components",
+   "empty": "No open incident at 12:00:18",
+   "failure": "Feed down",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4634,9 +5633,14 @@
     "pass3/T26Phone"
    ],
    "desktop": [
+    "pass3/T26Methods",
     "pass3/T26Status",
     "pass3/T26Help"
    ],
+   "back": "All models · Hub",
+   "empty": "Missing card: says so, opens the index",
+   "failure": "Offline (saved index, dated) or index did not load",
+   "recovery": "Try again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4657,6 +5661,10 @@
    "desktop": [
     "pass3/T26Help"
    ],
+   "back": "Help center; phone state switcher",
+   "empty": "No article matches, so it points to the form",
+   "failure": "Report not sent offline",
+   "recovery": "Try sending again",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4677,6 +5685,10 @@
    "desktop": [
     "pass3/T26Help"
    ],
+   "back": "Policy toggles",
+   "empty": "Text [NOT SET]",
+   "failure": "Not applicable: static page",
+   "recovery": "Not applicable: static page",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4697,6 +5709,10 @@
    "desktop": [
     "pass3/T26Help"
    ],
+   "back": "Policy toggles",
+   "empty": "Collection text [NOT SET]",
+   "failure": "Not applicable: static page",
+   "recovery": "Not applicable: static page",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4717,6 +5733,10 @@
    "desktop": [
     "pass3/T26Help"
    ],
+   "back": "Policy toggles",
+   "empty": "Known issues listed (B-1 to B-4 with fixes, none tested)",
+   "failure": "Not applicable: static page",
+   "recovery": "Report a barrier via the form",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4740,6 +5760,10 @@
     "pass3/M25Admin",
     "pass3/T26Status"
    ],
+   "back": "Overview / hub",
+   "empty": "Not applicable: each state is itself the failure screen",
+   "failure": "404, offline, 403, quota, degraded; admin 403 and expired grant",
+   "recovery": "One safe action per state; offline second retry recovers; grant request for admin 403",
    "unresolved": [],
    "open": [
     "untested with people or devices"
@@ -4760,6 +5784,10 @@
    "desktop": [
     "pass3/T26Status"
    ],
+   "back": "Status page; phone state switcher",
+   "empty": "No corrections at 12:00:18",
+   "failure": "Feed down",
+   "recovery": "Re-open or export again",
    "unresolved": [],
    "open": [
     "untested with people or devices"

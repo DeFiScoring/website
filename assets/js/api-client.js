@@ -14,19 +14,16 @@
  *   { ok: false, error: { kind, code, httpStatus, message, retryable, retryAfter }, demo }
  *
  * error.kind (typed; screens switch on it, never on HTTP numbers):
- *   not_found     404 whose body is the API's not_found error (a 404 that is
- *                 not the API's own answer is "http", not a missing subject)
+ *   not_found     404 with the API's not_found error (any other 404 is "http")
  *   invalid       400 invalid_id / invalid_parameter / invalid_cursor / invalid_as_of
  *   rate_limited  429 (retryAfter in seconds when the server sent one)
  *   unavailable   503 / registry_unavailable / any 5xx
  *   timeout       no answer within timeoutMs (default 15 s)
  *   aborted       the caller's signal fired (a newer request replaced it)
  *   network       fetch rejected (offline, DNS, CORS)
- *   schema        the body is not the v1 envelope, or the accessor's data
- *                 shape check failed (HTML error page, truncated JSON, a
- *                 field renamed upstream): never rendered as data
- *   unserved      the route is not served by this deployment yet; no request
- *                 is made (see PENDING below)
+ *   schema        not the v1 envelope, or the accessor's shape check failed:
+ *                 never rendered as data
+ *   unserved      not served yet, so no request is made (see PENDING)
  *   no_fixture    fixture mode and no fixture is registered for the request
  *   http          any other non-2xx
  *
@@ -55,6 +52,11 @@
     "/api/v1/assets/{id}/capitalization",
     "/api/v1/assets/{id}/capitalization/history",
     "/api/v1/assets/{id}/evidence",
+    "/api/v1/assets/{id}/peers",
+    "/api/v1/compare",
+    "/api/v1/ratings",
+    "/api/v1/assets/{id}/timeline",
+    "/api/v1/methodology/changes",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
@@ -79,20 +81,14 @@
     "/api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct",
   ];
 
-  // Routes research screens were designed against (#217–#220) that no
-  // handler serves yet. Requesting one answers { kind: "unserved" } without a
-  // network call, so a page shows "not available yet" instead of a 404 that
-  // reads as "this asset does not exist". Each leaves this list when its
-  // owner ships it and adds it to ROUTES above.
+  // Planned routes that no handler serves yet. Asking for one answers
+  // { kind: "unserved" } without a request, so no page reads its 404 as "this
+  // asset does not exist". Move it to ROUTES when it ships.
   var PENDING = {
-    "/api/v1/assets/{id}/timeline": "asset history timeline (#218, S08)",
-    "/api/v1/assets/{id}/peers": "peer groups (#219)",
-    "/api/v1/compare": "comparison with server comparability flags (#219)",
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
-    "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
-    "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518; library worker/lib/dependency-view.js, route S03)",
-    "/api/v1/dependencies/shared": "shared dependencies (issue 518; library worker/lib/dependency-view.js, route S03)",
+    "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518)",
+    "/api/v1/dependencies/shared": "shared dependencies (issue 518)",
   };
 
   var KIND_BY_CODE = {
@@ -289,6 +285,16 @@
       capitalizationHistory: accessor("/api/v1/assets/{id}/capitalization/history", ["id"], null),
       corrections: accessor("/api/v1/assets/{id}/corrections", ["id"], isRec),
       correctionsLog: accessor("/api/v1/corrections", [], null),
+      peers: accessor("/api/v1/assets/{id}/peers", ["id"], function (d) {
+        return isObj(d) && Array.isArray(d.peers) && Array.isArray(d.others) && (d.status === "no_peer_group" || isObj(d.peer_group)) ? null : "no peer list in the body";
+      }),
+      compare: accessor("/api/v1/compare", [], function (d) {
+        return isObj(d) && Array.isArray(d.subjects) && isObj(d.comparability) && typeof d.comparability.comparable === "boolean" && Array.isArray(d.comparability.checks) ? null : "no comparison verdict in the body";
+      }),
+      ratings: accessor("/api/v1/ratings", [], isArr),
+      timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], function (d) {
+        return isObj(d) && Array.isArray(d.events) && isObj(d.coverage) && Array.isArray(d.coverage.gaps) ? null : "no event list in the body";
+      }),
       coverage: accessor("/api/v1/coverage", [], null),
       resolve: accessor("/api/v1/resolve", [], null),
       excluded: accessor("/api/v1/excluded", [], isArr),
@@ -302,11 +308,8 @@
       coverageHistory: accessor("/api/v1/coverage/history", [], isRec),
       revisions: accessor("/api/v1/revisions", [], isRec),
       // Pending routes: answer "unserved" until their owners ship them.
-      timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], null),
-      peers: accessor("/api/v1/assets/{id}/peers", ["id"], null),
-      compare: accessor("/api/v1/compare", [], null),
       rating: accessor("/api/v1/ratings/{snapshot_id}", ["snapshot_id"], null),
-      methodologyChanges: accessor("/api/v1/methodology/changes", [], null),
+      methodologyChanges: accessor("/api/v1/methodology/changes", [], function (d) { return isObj(d) && Array.isArray(d.entries) ? null : "no entry list in the body"; }),
       licences: accessor("/api/v1/licences", [], null),
       dependencies: accessor("/api/v1/subjects/{type}/{id}/dependencies", ["type", "id"], isRec),
       sharedDependencies: accessor("/api/v1/dependencies/shared", [], isRec),
@@ -331,7 +334,7 @@
     // route on an old deployment) is not evidence the subject is missing.
     if (httpStatus === 404 && code !== "not_found") kind = "http";
     var ra = hdr("retry-after");
-    return fail(kind, { code: code, httpStatus: httpStatus, message: msg || "HTTP " + httpStatus,
+    return fail(kind, { code: code, httpStatus: httpStatus, details: code ? body.data.error : null, message: msg || "HTTP " + httpStatus,
       retryAfter: ra && /^\d+$/.test(ra) ? Number(ra) : null });
   }
 

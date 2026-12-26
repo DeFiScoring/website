@@ -7,7 +7,8 @@ Module `worker/lib/risk/pro-report-sections.js` (`pro-report-section/1`); tests 
   - 401 with no session;
   - 404 for a cross-tenant report (the same as a missing one);
   - 402 `upgrade_required` for free users (preview only) and 402 `entitlement_expired` for an expired entitlement;
-  - 409 `stale_evidence` with the stale IDs, when evidence is older than 24 h by default.
+  - 409 `stale_evidence` with the stale IDs, when evidence is older than 24 h by default, dated after now, or has no readable date;
+  - 503 `clock_unavailable` when the time of the check cannot be read. An unreadable expiry date counts as expired.
   - `freePreview` states the value and never grants export.
 - `treasurySection(allocation, ctx)` writes one row per bill: amount, covered, shortfall and its range, status, UTC and local cutoff, settlement zone, sources, policy version and scenario label. The section also carries evidence IDs and exclusions. `settled_display` is true only for `covered_settled`, so an unresolved receipt is never shown as settled. A scenario section is marked `is_scenario`.
 - `performanceSection(parts)` writes opening, flows, closing, `investor_pnl` (money denominator) and `strategy_return_twr` (time-weighted). It also records LP outstanding, withheld reasons, suspended rankings, benchmark and FX versions, and a no-guarantee disclaimer.
@@ -19,3 +20,24 @@ Module `worker/lib/risk/pro-report-sections.js` (`pro-report-section/1`); tests 
 ## Residual additions (S15, 2026-12-16)
 
 Treasury rows carry the obligation's `due_at`, and `cutoff_utc` comes from the allocator's dated obligation; a contradicting `ctx.cutoffs` entry throws. In the performance bridge, external flow kinds (contribution, deposit, withdrawal, transfer_in, transfer_out, external_flow) must equal the ledger's contributed − opening, or `flows_do_not_reconcile` is added to `withheld`. Opening + external + investment lines must equal closing, or `bridge_does_not_reconcile` is added. When the caller states no investment lines, an `investment_result` line is added; `reconciles` records the outcome.
+
+## Server route (2026-12-24)
+
+`POST /api/v1/report-sections?format=json|csv` (`worker/handlers/report-sections.js`). It answers only when `REPORT_SECTIONS_ENABLED` is `"true"`, which it is not. Otherwise the path is the ordinary 404. The caller states their bills, balances and flows. The server checks access, calculates and freezes. Nothing is stored, and nothing moves money.
+
+| Kind | Required fields | Optional |
+| --- | --- | --- |
+| `treasury_schedule` | `as_of`, `evidence`, `policy_version`, `settlement_tz`, `currency`, `sources`, `bills` | `resources`, `priority`, `scenarios`, `corrects` |
+| `performance_attribution` | `as_of`, `evidence`, `window`, `reporting_ccy`, `benchmark_version`, `fx_version`, `opening`, `periods` | `lp`, `exclusions`, `rankings_suspended`, `corrects` |
+
+- **Input:** amounts are decimal strings, never numbers. Instants carry an offset. An unknown amount or a missing mark is written as `null`; leaving the field out is refused. A field the contract does not list is refused and named, so a calculated figure cannot be sent in.
+- **Cutoff:** `as_of` is not after now, evidence is not dated after `as_of`, and a performance window has ended by `as_of`. At least one evidence item is needed.
+- **Answers:** 200 with `basis: "stated_by_caller"` and the section, or the same rows as CSV with the hash in `x-section-hash`. The label is there because no figure was checked against an account or a chain.
+- **Refusals:** 401 with no session. 402 `upgrade_required` or `entitlement_expired`, with a preview that holds no amount. 409 `stale_evidence`. 400 with the `field` that is wrong. 413 over 128 KB. 503 when the subscription cannot be read.
+- **Retry:** the same request gives the same section and hash.
+- **Correction:** `corrects` takes the hash of the earlier section. The new section names it in `revises`. The server does not know whether that hash was ever issued, because it keeps none.
+- **Print and PDF:** the page passes the returned section to `treasuryAttachment` or `performanceAttachment`, like any other.
+
+**Before turning it on:** merge #1477. Until then the allocator counts a claim pledged to two facilities twice, lets an unreviewed claim back a facility, and reads an unknown amount as zero in both bounds.
+
+Not here: adding a section to a stored report (#234), which needs its table and a source for its other sections.

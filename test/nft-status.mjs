@@ -218,6 +218,23 @@ async function nfts(qs, env) {
 }
 
 Date.now = realNow;
+// --- evidence type beside each source (#194) ------------------------------------------
+{
+  reset(); clock += 3600e3;
+  const env = freshEnv();
+  behaviour["reservoir.tools"] = () => J({ collections: [COL(), COL({ id: "0x" + "d".repeat(40), floorAskPrice: null })] });
+  const [first] = await getAllNftCollections(env, W, [ETH]);
+  const types = (r) => JSON.stringify([r.evidence_type, r.collections.map((c) => [c.source, c.evidence_type, c.floorEth, c.floor_evidence_type, c.floor_sub_kind])]);
+  check("each NFT row says who holds it comes from an index, and a known floor is a marketplace ask",
+    types(first) === JSON.stringify(["chain_index", [["reservoir", "chain_index", 0.5, "marketplace", "listed_ask"], ["reservoir", "chain_index", null, null, null]]]), types(first));
+  const stored = JSON.parse([...env.DEFI_CACHE.m.values()][0].v);
+  const [again] = await getAllNftCollections(env, W, [ETH]);
+  check("an entry cached without the field gets it when served", again.cached === true && types(again) === types(first) && !("evidence_type" in stored.collections[0]), [again.cached, types(again)]);
+  reset();
+  const [none] = await getAllNftCollections(freshEnv(), W, [ETH]);
+  check("an unavailable chain has no evidence type", none.status === "unavailable" && none.evidence_type === null && none.collections === null, none);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

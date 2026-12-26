@@ -7,9 +7,10 @@
 // fractions and given two roundings:
 //   - protocol: Aave V3 style, base currency at 8 decimals, threshold in basis
 //     points (percentMul, half up) and the health factor in WAD (wadDiv, half up)
-//   - display: two places, half even
+//   - display: two places, half even; a health factor below 1 shows at most
+//     0.99, because that position can already be liquidated
 // The position's relation to the threshold (below / at / above) is decided
-// from the exact values, never from a rounded one, so three positions that all
+// from the exact values, never from a rounded one, so two positions that both
 // display 1.00 still classify differently.
 //
 // Shocks to price, debt and threshold are independent. Observed, hypothetical
@@ -17,14 +18,16 @@
 // or credit decision is inferred. Unknown or stale inputs, zero debt, zero
 // collateral, several reserves and duplicate inputs each have an explicit
 // outcome; nothing divides by zero and nothing falls back to a neutral value.
-import { add, cmp, div, isDecimal, isZero, mul, normalize, round, sub, sum } from "./decimal.js";
+import { add, cmp, div, divBelowOne, isDecimal, isZero, mul, normalize, round, sub, sum } from "./decimal.js";
 
-export const METHODOLOGY_VERSION = "position-math/1.0.0";
+export const METHODOLOGY_VERSION = "position-math/1.1.0";
 export const BASES = Object.freeze(["observed", "hypothetical", "historical"]);
 export const OUTCOMES = Object.freeze(["computed", "unknown_price", "stale_input", "duplicate_input", "invalid_input", "no_position"]);
 const WAD = 10n ** 18n;
 const BASE_DECIMALS = 8;
 const PERCENT = 10_000n;
+
+const isBps = (v) => Number.isInteger(v) && v >= 0 && v <= 10_000;
 
 // ---- exact fractions over BigInt ----
 const pow10 = (n) => 10n ** BigInt(n);
@@ -49,6 +52,10 @@ export function fixed(decimal, places) {
   return places ? `${i}.${f.padEnd(places, "0")}` : i;
 }
 
+// Rounded once, from the exact ratio. Rounding to 8 places first and to 2
+// afterwards showed a health factor of 1.01499999999 as 1.02.
+const percent = (a, b) => fixed(div(mul(a, "100"), b, 2), 2);
+
 /** Aave V3 PercentageMath.percentMul: (value × bps + 5000) / 10000. */
 export function percentMul(value, bps) { return (value * bps + PERCENT / 2n) / PERCENT; }
 /** Aave V3 WadRayMath.wadDiv: (a × WAD + b/2) / b. */
@@ -69,7 +76,11 @@ export function toBase(decimal) {
 export function positionMeasures({ legs = [], shocks = {}, basis = "observed", as_of = null } = {}) {
   const base = { methodology_version: METHODOLOGY_VERSION, basis, as_of, shocks: { ...shocks } };
   if (!BASES.includes(basis)) return { ...base, outcome: "invalid_input", reason: "basis" };
-  if ((shocks.collateral_pct || shocks.debt_pct || shocks.lt_bps) && basis === "observed") return { ...base, outcome: "invalid_input", reason: "shocked_result_must_be_hypothetical" };
+  // A threshold shock of 0 is a shock: test for presence, not truth.
+  const shocked = ["collateral_pct", "debt_pct", "lt_bps"].filter((k) => shocks[k] != null && shocks[k] !== "");
+  if (shocked.length && basis === "observed") return { ...base, outcome: "invalid_input", reason: "shocked_result_must_be_hypothetical" };
+  for (const k of ["collateral_pct", "debt_pct"]) if (shocked.includes(k) && !isDecimal(shocks[k])) return { ...base, outcome: "invalid_input", reason: `shock_${k}` };
+  if (shocked.includes("lt_bps") && !isBps(shocks.lt_bps)) return { ...base, outcome: "invalid_input", reason: "lt_bps_shock" };
   const ids = new Set();
   for (const l of legs) {
     if (ids.has(l.id)) return { ...base, outcome: "duplicate_input", leg: l.id };
@@ -77,8 +88,9 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
     if (!["collateral", "debt"].includes(l.side) || !isDecimal(l.amount) || cmp(l.amount, "0") < 0) return { ...base, outcome: "invalid_input", leg: l.id };
     if (l.price_status === "unknown" || l.price == null) return { ...base, outcome: "unknown_price", leg: l.id };
     if (l.price_status === "stale") return { ...base, outcome: "stale_input", leg: l.id };
+    if (l.price_status !== "observed") return { ...base, outcome: "invalid_input", reason: "price_status", leg: l.id };
     if (!isDecimal(l.price) || cmp(l.price, "0") <= 0) return { ...base, outcome: "invalid_input", leg: l.id };
-    if (l.side === "collateral" && !(Number.isInteger(l.lt_bps) && l.lt_bps >= 0 && l.lt_bps <= 10_000)) return { ...base, outcome: "invalid_input", leg: l.id };
+    if (l.side === "collateral" && !isBps(l.lt_bps)) return { ...base, outcome: "invalid_input", leg: l.id };
   }
   if (!legs.length) return { ...base, outcome: "no_position" };
   const cShock = shocks.collateral_pct ? add("1", div(shocks.collateral_pct, "100", 18)) : "1";
@@ -88,8 +100,11 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
   const per_leg = legs.map((l) => {
     const shock = l.side === "collateral" ? cShock : dShock;
     const value = mul(mul(l.amount, l.price), shock);
-    const eligible = l.side === "collateral" && l.collateral_enabled !== false;
     const lt = l.side === "collateral" ? (shocks.lt_bps ?? l.lt_bps) : null;
+    // Aave V3 leaves collateral with a zero threshold out of every total. Counted
+    // in, it would pull the truncated average threshold to 0 and report a
+    // healthy position as liquidatable, and it would understate the LTV.
+    const eligible = l.side === "collateral" && l.collateral_enabled !== false && lt !== 0;
     return {
       id: l.id, side: l.side, amount: l.amount, price: l.price, price_status: l.price_status, shock,
       value: normalize(value), eligible, lt_bps: lt,
@@ -106,10 +121,10 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
   };
   out.weighted_threshold = isZero(eligible_collateral)
     ? { defined: false, reason: "no_eligible_collateral" }
-    : { defined: true, exact: fracString(ratio(weighted_collateral, eligible_collateral)), display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 8), "100"), 2) };
+    : { defined: true, exact: fracString(ratio(weighted_collateral, eligible_collateral)), display_pct: percent(weighted_collateral, eligible_collateral) };
   out.ltv = isZero(eligible_collateral)
     ? { defined: false, reason: "no_eligible_collateral" }
-    : { defined: true, exact: fracString(ratio(debt, eligible_collateral)), display_pct: fixed(mul(div(debt, eligible_collateral, 8), "100"), 2) };
+    : { defined: true, exact: fracString(ratio(debt, eligible_collateral)), display_pct: percent(debt, eligible_collateral) };
   if (isZero(debt)) {
     out.health_factor = { defined: false, reason: "no_debt" };
     out.relation = "no_debt";
@@ -120,11 +135,14 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
     const dBase = per_leg.filter((l) => l.side === "debt").reduce((a, l) => a + toBase(l.value), 0n);
     const wBase = per_leg.filter((l) => l.eligible).reduce((a, l) => a + toBase(l.value) * BigInt(l.lt_bps), 0n);
     const avgLt = cBase === 0n ? 0n : wBase / cBase;          // Aave: avgLiquidationThreshold = Σ(value×lt) / Σvalue, truncated
-    const wad = wadDiv(percentMul(cBase, avgLt), dBase);
+    // Debt under one base unit truncates to zero there. The exact value above
+    // still stands; the protocol-rounded one does not exist.
+    const wad = dBase === 0n ? null : wadDiv(percentMul(cBase, avgLt), dBase);
     out.health_factor = {
       defined: true, exact: fracString(hf),
-      protocol_wad: wad.toString(), protocol_avg_lt_bps: Number(avgLt),
-      display: fixed(div(weighted_collateral, debt, 8), 2),
+      protocol_wad: wad === null ? null : wad.toString(), protocol_avg_lt_bps: Number(avgLt),
+      ...(wad === null ? { protocol_reason: "debt_below_base_unit" } : {}),
+      display: fixed(divBelowOne(weighted_collateral, debt, 2), 2),
     };
     const c = cmp(weighted_collateral, debt);
     out.relation = c < 0 ? "below" : c === 0 ? "at" : "above";

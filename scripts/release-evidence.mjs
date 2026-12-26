@@ -63,13 +63,17 @@
 //    is read. A hold, an unusable file, or a verdict about another revision
 //    than the one served is a finding, and ends the report with exit 1.
 //
+// 8. Whether `main` is still protected as agreed (#549): with --branch-policy,
+//    what the GitHub API reports for the branch is compared with
+//    docs/branch-policy.json. Read-only; it changes no setting.
+//
 //   node scripts/release-evidence.mjs collect --repo o/n [--workflow deploy.yml] [--branch main]
 //        [--limit 50] --dir records --report fetch-report.json
 //   node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
 //        --fetch-report fetch-report.json [--base https://…] [--repo o/n] [--out evidence.json]
 //        [--max-age-hours 2] [--max-skew-minutes 5] [--history 30] [--fail-on code,code]
 //        [--run-id <the run the report is in; default $GITHUB_RUN_ID>] [--second-publisher]
-//        [--ranking-journey <verdict.json>]
+//        [--branch-policy] [--ranking-journey <verdict.json>]
 //   node scripts/release-evidence.mjs schedule --repo o/n [--workflow attest.yml] [--branch main]
 //        [--fail-on overdue,gap,unknown,not-observed] [--max-gap-intervals 3] [--every-hours 1] [--out schedule.json]
 //
@@ -84,6 +88,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { consecutiveUnverified, publicationOrder, recordKey, timeMs } from "./release-record.mjs";
 import { readWorker } from "./attest.mjs";
+import { compare as compareBranchPolicy, readPolicy } from "./branch-policy.mjs";
 
 export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "mismatched", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
 export const KNOWN_GAPS = new Set(["absent", "expired"]);
@@ -208,9 +213,13 @@ export const RECORD_SOURCES = {
 
 // api(path) → { status, headers, json?, body? } | { error }
 // download(artifact) → { status, headers, bytes } | { error }
-export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, at = new Date().toISOString() }) {
+// Were the records behind the newest runs found too? A report written before
+// `older` existed says nothing about it and keeps its former meaning.
+export const olderKnown = (report) => !report?.older || ["ok", "not-needed"].includes(report.older.state);
+
+export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, olderLimit = 20, olderMax = 100, at = new Date().toISOString() }) {
   const source = RECORD_SOURCES[workflow] ?? { component: null, artifact: "release-record", file: "release-record.json" };
-  const report = { schema: 1, repo, workflow, component: source.component, branch, collected_at: at, listing: null, listing_detail: null, runs: [], counts: {} };
+  const report = { schema: 1, repo, workflow, component: source.component, branch, collected_at: at, listing: null, listing_detail: null, older: null, runs: [], counts: {} };
   const records = [];
   const list = await api(`/repos/${repo}/actions/workflows/${workflow}/runs?branch=${encodeURIComponent(branch)}&per_page=${limit}`);
   report.listing = classifyHttp(list);
@@ -218,41 +227,80 @@ export async function collectRecords({ api, download, repo, workflow = "deploy.y
     report.listing_detail = list.error ?? `HTTP ${list.status}`;
     return { report: finishCounts(report), records };
   }
-  for (const run of list.json?.workflow_runs ?? []) {
+  const listed = list.json?.workflow_runs ?? [];
+  const read = async (run, known = null) => {
     const row = { run_id: run.id, run_attempt: run.run_attempt ?? null, head_sha: run.head_sha, event: run.event,
                   conclusion: run.conclusion ?? run.status ?? null, created_at: run.created_at, updated_at: run.updated_at ?? null, state: null, detail: null };
     report.runs.push(row);
-    const arts = (await api(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`)) ?? { error: "API returned nothing" };
+    const arts = known ? { status: 200, json: { artifacts: known } } : (await api(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`)) ?? { error: "API returned nothing" };
     const ac = classifyHttp(arts);
-    if (ac !== "ok") { row.state = ac === "expired" ? "fetch-failed" : ac; row.detail = arts.error ?? `artifact list: HTTP ${arts.status}`; continue; }
+    if (ac !== "ok") { row.state = ac === "expired" ? "fetch-failed" : ac; row.detail = arts.error ?? `artifact list: HTTP ${arts.status}`; return; }
     const named = (arts.json?.artifacts ?? []).filter((a) => a.name === source.artifact)
       .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
-    if (!named.length) { row.state = "absent"; row.detail = `the run uploaded no ${source.artifact} artifact`; continue; }
+    if (!named.length) { row.state = "absent"; row.detail = `the run uploaded no ${source.artifact} artifact`; return; }
     const live = named.find((a) => !a.expired);
-    if (!live) { row.state = "expired"; row.detail = `expired at ${named[0].expires_at ?? "unknown"}`; row.artifact_id = named[0].id; continue; }
+    if (!live) { row.state = "expired"; row.detail = `expired at ${named[0].expires_at ?? "unknown"}`; row.artifact_id = named[0].id; return; }
     row.artifact_id = live.id; row.expires_at = live.expires_at ?? null;
     const d = (await download(live)) ?? { error: "downloader returned nothing" };
     const dc = classifyHttp(d);
-    if (dc !== "ok") { row.state = dc; row.detail = d.error ?? `download: HTTP ${d.status}`; continue; }
+    if (dc !== "ok") { row.state = dc; row.detail = d.error ?? `download: HTTP ${d.status}`; return; }
     let rec = null;
     try {
       const raw = d.json ?? JSON.parse(String(readZipEntry(d.bytes, source.file) ?? ""));
       rec = raw && raw.schema === 1 && raw.commit && raw.end_state ? raw : null;
       if (!rec) row.detail = `${source.file} is not a schema-1 record`;
     } catch (e) { row.detail = e.message; }
-    if (!rec) { row.state = "unreadable"; continue; }
+    if (!rec) { row.state = "unreadable"; return; }
     // Not this run's record (#585): left out of the ledger, and a read failure.
     const differs = recordMismatch(run, rec, { component: source.component });
     if (differs.length) {
       const shown = (d, v) => (v == null ? "none" : d.field === "commit" ? String(v).slice(0, 12) : String(v));
       row.state = "mismatched"; row.mismatch = differs.map((d) => d.field);
       row.detail = differs.map((d) => `${d.field}: listed ${shown(d, d.listed)}, record says ${shown(d, d.record)}`).join("; ");
-      continue;
+      return;
     }
     row.state = "present"; row.end_state = rec.end_state;
     records.push(rec);
-  }
+  };
+  for (const run of listed) await read(run);
+  report.older = listed.length < limit ? { state: "not-needed", unread: [] } : await olderRecords();
   return { report: finishCounts(report), records };
+
+  // A full window hides older runs, and cancelled runs fill it: on 2026-12-25
+  // 49 of 50 deploys were superseded, and the run that published production
+  // was outside (#585). Artifacts are listed by name across all runs, so the
+  // older records are found without reading every cancelled run. The newest
+  // `olderLimit` are read, and then as many as it takes to reach a verified
+  // release: a refused or superseded deploy leaves a record too, so a long hold
+  // would push the release in production past any fixed number. `olderMax` ends
+  // the search; the records not read are named in `unread`, by commit.
+  async function olderRecords() {
+    const seen = new Set(listed.map((r) => r.id)), byRun = new Map();
+    for (let page = 1; ; page++) {
+      const res = (await api(`/repos/${repo}/actions/artifacts?name=${encodeURIComponent(source.artifact)}&per_page=100&page=${page}`)) ?? { error: "API returned nothing" };
+      const state = classifyHttp(res);
+      if (state !== "ok") return { state, detail: res.error ?? `artifacts by name: HTTP ${res.status}`, unread: [] };
+      const got = res.json?.artifacts ?? [];
+      for (const a of got) {
+        const w = a.workflow_run;
+        if (!w || seen.has(w.id) || w.head_branch !== branch) continue;
+        if (!byRun.has(w.id)) byRun.set(w.id, []);
+        byRun.get(w.id).push(a);
+      }
+      if (got.length < 100) break;
+      if (page === 20) return { state: "too-many", detail: "more than 2000 records by that name", unread: [] };
+    }
+    const unread = []; let taken = 0;
+    for (const [id, arts] of [...byRun].sort(([a], [b]) => b - a)) {
+      if (taken >= olderMax || (taken >= olderLimit && records.some((r) => r.end_state === "published-verified"))) { unread.push({ run_id: id, head_sha: arts[0].workflow_run.head_sha ?? null }); continue; }
+      const one = (await api(`/repos/${repo}/actions/runs/${id}`)) ?? { error: "API returned nothing" };
+      const state = classifyHttp(one);
+      if (state !== "ok") return { state, detail: `run ${id}: ${one.error ?? `HTTP ${one.status}`}`, unread: [] };
+      if (one.json?.path !== `.github/workflows/${workflow}`) continue;   // another workflow's artifact of the same name
+      taken++; await read(one.json, arts);
+    }
+    return { state: "ok", unread };
+  }
 }
 function finishCounts(report) {
   report.counts = Object.fromEntries(FETCH_STATES.map((s) => [s, report.runs.filter((r) => r.state === s).length]));
@@ -379,6 +427,21 @@ export async function readSecondPublisher({ api, repo, commits = [], ledger = nu
   return { reads };
 }
 
+// ---------------------------------------------------------------- branch policy (#549)
+// The two reads scripts/branch-policy.mjs compares with the recorded policy.
+// `rules/branches/{b}` needs no more than read access. A failed read is passed
+// on as an error body, which `compare` reports as `unknown`, never as matching.
+export async function readBranchPolicy({ api, repo, policy, branch = policy?.branch ?? "main" }) {
+  const read = async (p) => {
+    const r = (await api(p)) ?? { error: "API returned nothing" };
+    if (classifyHttp(r) === "ok" && r.json != null) return r.json;
+    return { status: String(r.status ?? "no answer"), message: r.error ?? (classifyHttp(r) === "ok" ? "the answer is not JSON" : `HTTP ${r.status}`) };
+  };
+  const b = encodeURIComponent(branch);
+  const [branchJson, rules] = await Promise.all([read(`/repos/${repo}/branches/${b}`), read(`/repos/${repo}/rules/branches/${b}?per_page=100`)]);
+  return { branch, findings: compareBranchPolicy({ policy, branch: branchJson, rules }) };
+}
+
 // ---------------------------------------------------------------- workflow observations
 const hoursBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 3600e3;
 const tenth = (h) => Math.round(h * 10) / 10;
@@ -407,9 +470,15 @@ const newestFirst = (a, b) => String(b.created_at).localeCompare(String(a.create
 // `schedule-unknown`, since a run the list cannot place in time may be one
 // that fired or one that did not. A `now` that is not a time leaves nothing to
 // count against: `observed: null`, with the reason.
+//
+// An hourly run is one GitHub's schedule started, or one the outside scheduler
+// started with `hourly: true` (#573): attest.yml gives that run this title. A
+// manual run has another title and is never counted.
+export const HOURLY_TITLE = "Hourly attestation (outside scheduler)";
+export const isHourlyRun = (r) => r?.event === "schedule" || (r?.event === "workflow_dispatch" && r.display_title === HOURLY_TITLE);
 export function observeSchedule(runs = [], { branch = "main", now = new Date().toISOString(), expectEveryHours = 1, currentRunId = null, maxGapIntervals = 3, maxSkewMinutes = 5 } = {}) {
   const nowMs = isoTimeMs(now);
-  const onBranch = runs.filter((r) => r.event === "schedule" && r.head_branch === branch);
+  const onBranch = runs.filter((r) => isHourlyRun(r) && r.head_branch === branch);
   if (nowMs == null) return { observed: null, branch, total_runs: runs.length, scheduled_runs: onBranch.length, invalid_runs: [],
     reason: `the report time ${JSON.stringify(now ?? null)} is not a time, so the scheduled runs cannot be placed against it` };
   const skewMs = (Number.isFinite(maxSkewMinutes) && maxSkewMinutes >= 0 ? maxSkewMinutes : 0) * 60e3;
@@ -429,6 +498,7 @@ export function observeSchedule(runs = [], { branch = "main", now = new Date().t
   const out = { observed: !!last, branch, total_runs: runs.length, scheduled_runs: sched.length,
                 last_run_at: last?.created_at ?? null, last_conclusion: last?.conclusion ?? null,
                 last_run_url: last?.html_url ?? null, runs_last_24h: day.length,
+                outside_runs_last_24h: day.filter((r) => r.event !== "schedule").length,
                 expected_last_24h: Math.floor(windowHours / expectEveryHours), invalid_runs: invalid };
   if (!last) {
     out.reason = invalid.length
@@ -478,7 +548,13 @@ export async function listScheduledRuns({ api, repo, workflow = "attest.yml", br
     return { listing: "ok", listing_detail: null, runs: r.json.workflow_runs };
   };
   const sched = await read(`branch=${encodeURIComponent(branch)}&event=schedule&per_page=${limit}`);
-  if (sched.listing !== "ok" || sched.runs.length) return { workflow, branch, ...sched };
+  if (sched.listing !== "ok") return { workflow, branch, ...sched };
+  // The runs the outside scheduler started. If they cannot be read, the counts
+  // would be too low, so the whole list is unread.
+  const manual = await read(`branch=${encodeURIComponent(branch)}&event=workflow_dispatch&per_page=${limit}`);
+  if (manual.listing !== "ok") return { workflow, branch, ...manual };
+  const runs = [...sched.runs, ...manual.runs.filter((r) => r.event === "workflow_dispatch" && isHourlyRun(r))];
+  if (runs.length) return { workflow, branch, ...sched, runs };
   return { workflow, branch, ...(await read(`per_page=${limit}`)) };
 }
 const shownValue = (v) => (typeof v === "string" ? JSON.stringify(v) : String(v));
@@ -528,7 +604,7 @@ export function scheduleObservation(listed, opts = {}) {
 // download(artifact) → { status, headers, bytes } | { error }
 export async function collectAttestations({ api, download, repo, runs = [], branch = "main", currentRunId = null, limit = 30 }) {
   const out = { schema: 1, artifact: "attestation", runs: [], stopped: "end" };
-  const done = runs.filter((r) => r.event === "schedule" && r.head_branch === branch && isCompleted(r) && String(r.id ?? "") !== String(currentRunId ?? "")).sort(newestFirst);
+  const done = runs.filter((r) => isHourlyRun(r) && r.head_branch === branch && isCompleted(r) && String(r.id ?? "") !== String(currentRunId ?? "")).sort(newestFirst);
   for (const run of done) {
     if (out.runs.length >= limit) { out.stopped = "limit"; break; }
     const row = { run_id: run.id, run_attempt: run.run_attempt ?? null, created_at: run.created_at, conclusion: run.conclusion ?? null,
@@ -623,7 +699,7 @@ export function rankingJourneyFindings(verdict, { servedRevision = null } = {}) 
 // The verdict is `verified` only when the release production serves is itself
 // verified (#584); a confirmed rollback target never stands in for that.
 export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null, workerId = null,
-                                schedule = null, history = null, legacy = null, secondPublisher = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5,
+                                schedule = null, history = null, legacy = null, secondPublisher = null, branchPolicy = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5,
                                 maxConsecutiveUnreachable = 3, maxConsecutiveUnverified = 2, displacementWindowMinutes = 30,
                                 staticPublisher = "worker", pagesFetchReport = null, rankingJourney = undefined }) {
   const findings = [];
@@ -704,10 +780,11 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     runs: runs.length, counts,
     known_gaps: runs.filter((r) => KNOWN_GAPS.has(r.state)).length,
     read_failures: failed.length,
-    complete: !!fetchReport && fetchReport.listing === "ok" && failed.length === 0,
+    complete: !!fetchReport && fetchReport.listing === "ok" && failed.length === 0 && olderKnown(fetchReport),
   };
   if (!fetchReport) add("records-not-collected", "unknown", "no fetch report: the ledger's inputs are unknown");
   else if (fetchReport.listing !== "ok") add(`records-listing-${fetchReport.listing}`, "unknown", `deploy runs could not be listed (${fetchReport.listing_detail ?? fetchReport.listing}); an empty ledger here means unread, not no releases`);
+  else if (!olderKnown(fetchReport)) add(`records-older-${fetchReport.older.state}`, "unknown", `the newest ${runs.length} deploy runs were read, but older release records could not be listed (${fetchReport.older.detail ?? fetchReport.older.state})`);
   // A mismatched record names what differs from its listed run (#585).
   for (const s of READ_FAILURES) if (counts[s]) add(`records-${s}`, "unknown", s === "mismatched"
     ? `${counts[s]} deploy run(s) whose release-record is not that run's, left out of the ledger: ${runs.filter((r) => r.state === s).map((r) => `run ${r.run_id} (${r.detail ?? "no detail"})`).join("; ")}`
@@ -1076,6 +1153,14 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     }
   }
 
+  // The protection of main (#549). A difference from the recorded policy is
+  // `attention`; a setting that could not be read is `unknown`.
+  for (const f of branchPolicy?.findings ?? []) {
+    const detail = f.detail == null ? "" : ` (${typeof f.detail === "string" ? f.detail : JSON.stringify(f.detail)})`;
+    if (f.level === "attention") add("branch-policy-differs", "attention", `${branchPolicy.branch}: ${f.code}${detail}: the live settings differ from docs/branch-policy.json`);
+    else add("branch-policy-unread", "unknown", `${branchPolicy.branch}: ${f.code}${detail}: whether the settings match docs/branch-policy.json is not known`);
+  }
+
   if (legacy && !legacy.quiet) add("legacy-pages-building", "attention", `pages-build-deployment ran ${legacy.runs_last_30d} time(s) in 30 days, last ${legacy.last_run_at} (${legacy.last_conclusion})`);
 
   findings.push(...rankingJourneyFindings(rankingJourney, { servedRevision: production.worker }));
@@ -1087,6 +1172,7 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   return { schema: 1, generated_at: now, verdict, production, worker_identity: workerId, static_identity: staticId, publisher: serving,
            serving_version: servingVersion, static_publisher: staticPublisher, static_release: staticRelease, records: coverage, rollback, uncertain_uploads: uncertain, schedule, observations, smoke,
            second_publisher: secondPublisher ? { reads: (secondPublisher.reads ?? []).map((r) => ({ commit: r.commit, state: r.state, detail: r.detail ?? null, builds: (r.builds ?? []).length })), builds: publisherBuilds } : null,
+           branch_policy: branchPolicy,
            displacements: displaced.map(({ entry: e, o, other }) => ({ run_id: e.run_id ?? null, commit: e.commit, version_id: e.version_id ?? null, published_at: e.published_at,
              observed_at: o.at, observed_run_id: o.run_id, observed_state: o.state, observed_commit: other ?? null, offset_minutes: o.observation?.offset_minutes ?? null })),
            legacy_pages: legacy, ...(rankingJourney === undefined ? {} : { ranking_journey: rankingJourney }), findings };
@@ -1120,7 +1206,7 @@ function scheduleCell(s) {
   if (s.observed === null) return "unknown (the report time is not a time)";
   if (!s.observed) return `not observed${s.invalid_runs?.length ? `; ${s.invalid_runs.length} run(s) with an unusable time` : ""}`;
   return `last completed ${s.last_completed_at ? `${s.last_completed_at} (${s.last_completed_conclusion})` : "none"}, `
-    + `${s.runs_last_24h}/${s.expected_last_24h} in ${s.window_hours} h, longest gap ${s.longest_gap_hours} h${s.overdue ? ", overdue" : ""}`
+    + `${s.runs_last_24h}/${s.expected_last_24h} in ${s.window_hours} h, longest gap ${s.longest_gap_hours} h${s.overdue ? ", overdue" : ""}${s.outside_runs_last_24h ? ` (${s.outside_runs_last_24h} started by the outside scheduler)` : ""}`
     + `${s.invalid_runs?.length ? `; ${s.invalid_runs.length} run(s) with an unusable time` : ""}`;
 }
 // The second-publisher row (#548): not read, a read that failed, or the
@@ -1133,6 +1219,12 @@ function secondPublisherCell(p) {
   parts.push(p.builds.length ? `${p.builds.length} production build(s): ${p.builds.map((b) => `${b.version_id ? `\`${b.version_id}\`` : "no version id"} at ${b.completed_at ?? b.status ?? "—"} (displaced: ${b.displaced ?? "unknown"})`).join(", ")}`
     : unread.length ? "no build on the commits read" : "none");
   return parts.join("; ");
+}
+// The branch-policy row (#549): "matches" only when both reads worked and nothing differs.
+function branchPolicyCell(p) {
+  if (!p) return "not read";
+  if (!p.findings.length) return `\`${p.branch}\` matches the recorded policy`;
+  return p.findings.map((f) => `${f.level === "attention" ? "differs" : "unknown"}: ${f.code}`).join("; ");
 }
 function observationsCell(o) {
   if (!o) return "—";
@@ -1170,6 +1262,7 @@ export function summaryMarkdown(e) {
     `| Observations | ${observationsCell(e.observations)} |`,
     `| Smoke streak | ${e.smoke ? `${e.smoke.consecutive_unverified} published-unverified in a row (${e.smoke.records_read} record(s) read)` : "—"} |`,
     `| Second publisher | ${secondPublisherCell(e.second_publisher)} |`,
+    `| Branch policy | ${branchPolicyCell(e.branch_policy)} |`,
     `| Legacy GitHub Pages | ${e.legacy_pages ? (e.legacy_pages.quiet ? "quiet" : `building: ${e.legacy_pages.runs_last_30d} run(s) in 30 d, last ${e.legacy_pages.last_run_at}`) : "—"} |`,
     `| Ranking journey | ${rankingJourneyCell(e)} |`,
     "", ...e.findings.map((f) => `- **${f.severity}** \`${f.code}\`: ${f.message}`), "",
@@ -1268,7 +1361,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const attestation = readJson(arg("--attestation"));
     const records = arg("--dir") && fs.existsSync(arg("--dir"))
       ? fs.readdirSync(arg("--dir")).filter((f) => f.endsWith(".json")).map((f) => readJson(path.join(arg("--dir"), f))).filter(Boolean) : [];
-    let staticId = null, workerId = null, schedule = null, history = null, legacy = null, secondPublisher = null;
+    let staticId = null, workerId = null, schedule = null, history = null, legacy = null, secondPublisher = null, branchPolicy = null;
     // --second-publisher (#548): read the check runs of the served commits and
     // of main's head for another publisher's builds. Needs --repo, and
     // `checks: read` where the token's permissions are listed.
@@ -1276,6 +1369,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!repo) { console.error("usage: release-evidence.mjs report … --second-publisher needs --repo <o/n>"); process.exit(2); }
       secondPublisher = await readSecondPublisher({ api: ghApi(), repo, ledger,
         commits: [attestation?.worker?.sha, attestation?.site?.sha, attestation?.main] });
+    }
+    // --branch-policy (#549): compare the protection of main with the policy.
+    if (process.argv.includes("--branch-policy")) {
+      if (!repo) { console.error("usage: release-evidence.mjs report … --branch-policy needs --repo <o/n>"); process.exit(2); }
+      branchPolicy = await readBranchPolicy({ api: ghApi(), repo, policy: readPolicy(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")) });
     }
     if (arg("--base")) {
       const probe = await probeServed({ base: arg("--base") });
@@ -1314,7 +1412,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.error("usage: release-evidence.mjs report … [--ranking-journey <verdict.json>]"); process.exit(2);
     }
     const rankingJourney = journeyArg === null ? undefined : readJson(journeyArg);
-    const ev = buildEvidence({ attestation, ledger, fetchReport, records, staticId, workerId, schedule, history, legacy, secondPublisher,
+    const ev = buildEvidence({ attestation, ledger, fetchReport, records, staticId, workerId, schedule, history, legacy, secondPublisher, branchPolicy,
                                maxAgeHours, maxSkewMinutes, staticPublisher, pagesFetchReport, rankingJourney });
     const md = summaryMarkdown(ev);
     console.log(md);

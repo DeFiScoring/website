@@ -111,7 +111,7 @@ const saved = await save();
   check("fixture run stored", saved.ok, saved);
   const lt = await call("GET", LT), d = lt.body.data;
   check("look-through: valued 1790.2495, one unpriced, partial", lt.status === 200 && d.totals.valued === "1790.2495" && d.totals.unpriced === 1 && lt.body.status === "partial", d.totals);
-  check("the run states its date, currency and that holdings are unchanged", eq(d.run, { run_id: saved.run_id, as_of: AS_OF, currency: "USD", positions_changed_since: false }), d.run);
+  check("the run states its date, currency and that holdings are unchanged", eq(d.run, { run_id: saved.run_id, as_of: AS_OF, currency: "USD", positions_changed_since: false, snapshot: null }), d.run);
   check("account data is never cached", lt.headers.get("cache-control") === "no-store");
   const by = async (k) => (await call("GET", CC + "?by=" + k)).body.data.rows;
   const row = (rows, k) => rows.find((r) => r.key === k);
@@ -132,6 +132,52 @@ const saved = await save();
   check("one millisecond earlier there is no run: unavailable, not the later one", early.status === "unavailable" && !early.data.run, early.data);
   const past = await at("2026-06-03T00:00:00Z");
   check("a historical read is flagged and does not compare with today's holdings", past.data.flags.includes("historical") && past.data.run.positions_changed_since === null, past.data.run);
+
+  /* one named run (#233) */
+  const lkt = saved.lookthrough_id;
+  // Same figures on a later date: the same look-through id, another run. Then different holdings' values: another id.
+  clock += 1000;
+  const twin = await save({ as_of: "2026-06-05T00:00:00Z" });
+  const newer = await save({ as_of: "2026-06-06T00:00:00Z", price_snapshot_id: "snap_2" });
+  const pin = await call("GET", LT + "?run=" + lkt), pinC = await call("GET", CC + "?by=issuer&run=" + lkt);
+  check("a named run is read as stored, dated by the run, although newer runs exist", twin.lookthrough_id === lkt && twin.run_id !== saved.run_id && newer.lookthrough_id !== lkt
+    && pin.status === 200 && pin.body.data.lookthrough_id === lkt && pin.body.data.run.run_id === saved.run_id && Date.parse(pin.body.meta.as_of) === Date.parse(AS_OF) && pin.body.data.flags.includes("historical")
+    && pin.body.data.run.positions_changed_since === null && pinC.body.data.run.run_id === saved.run_id && pinC.body.data.rows.length > 0, [pin.body.meta, pin.body.data.run, twin.run_id]);
+  check("without a name the newest run is still the one read", (await call("GET", LT)).body.data.run.run_id === newer.run_id);
+  const absent = await call("GET", LT + "?run=lkt_" + "0".repeat(32));
+  check("a run that is not stored is 404 naming the run, with no figure from another one", absent.status === 404 && absent.body.data.error.field === "run" && !JSON.stringify(absent.body).includes("1790"), absent.body);
+  check("another account's portfolio answers the same with a real run id as with none", (await call("GET", LT + "?run=" + lkt, undefined, { sid: "ses_b" })).body.data.error.field === undefined
+    && (await call("GET", LT + "?run=" + lkt, undefined, { sid: "ses_b" })).status === 404 && (await call("GET", `/portfolios/${EMPTY}/lookthrough?run=${lkt}`)).status === 404);
+  const f = async (x) => { const r = await call("GET", LT + x); return [r.status, r.body.data.error?.field]; };
+  check("a malformed run, or a run with a date or depth, is 400 with the field", eq([await f("?run=latest"), await f("?run="), await f(`?run=${lkt}&as_of=2026-06-02`), await f(`?run=${lkt}&depth=1`)],
+    [[400, "run"], [400, "run"], [400, "as_of"], [400, "depth"]]));
+
+  /* the list of stored runs (#233) */
+  const RUNS = LT + "/runs", list = async (q = "", o) => call("GET", RUNS + q, undefined, o);
+  const all = await list(), rows = all.body.data.runs;
+  check("the runs are listed newest date first, with the date each is of", all.status === 200 && all.body.status === "populated" && all.headers.get("cache-control") === "no-store"
+    && eq(rows.map((r) => [r.run_id, r.as_of]), [[newer.run_id, "2026-06-06T00:00:00.000Z"], [twin.run_id, "2026-06-05T00:00:00.000Z"], [saved.run_id, AS_OF]]) && all.body.links.next === null, all.body);
+  check("of two runs with one look-through id, the one ?run= opens is marked", eq(rows.map((r) => r.opened_by_id), [true, false, true]) && pin.body.data.run.run_id === saved.run_id, rows);
+  check("a listed run holds no figure, holder or position", eq(Object.keys(rows[0]).sort(), ["as_of", "currency", "depth", "lookthrough_id", "opened_by_id", "run_id", "stored_at"]));
+  const walked = [];
+  for (let next = RUNS + "?limit=1", n = 0; next && n < 5; n++) { const p = (await call("GET", next)).body; walked.push(...p.data.runs.map((r) => r.run_id)); next = p.links.next?.replace("/api/v1", ""); }
+  check("following next one row at a time gives every run once, in order", eq(walked, rows.map((r) => r.run_id)), walked);
+  // Same as_of and stored in the same millisecond: only the run id orders them.
+  const ties = [await save({ as_of: "2026-06-07T00:00:00Z", price_snapshot_id: "snap_3" }), await save({ as_of: "2026-06-07T00:00:00Z", price_snapshot_id: "snap_4" })].map((r) => r.run_id).sort().reverse();
+  const t1 = (await list("?limit=1")).body, t2 = (await call("GET", t1.links.next.replace("/api/v1", ""))).body;
+  check("runs of the same moment are neither skipped nor repeated between pages, and the first is the one the live read uses", eq([t1.data.runs[0].run_id, t2.data.runs[0].run_id], ties)
+    && (await call("GET", LT)).body.data.run.run_id === ties[0], [ties, t1.data.runs, t2.data.runs]);
+  sql("DELETE FROM portfolio_lookthrough_runs WHERE id IN (?, ?)", ...ties);
+  const none = (await call("GET", `/portfolios/${EMPTY}/lookthrough/runs`)).body;
+  check("a portfolio with no stored run lists none, and says empty", none.status === "empty" && eq(none.data.runs, []), none);
+  check("another account's portfolio and an unknown one are the same 404; no session is 401", (await list("", { sid: "ses_b" })).status === 404
+    && (await call("GET", `/portfolios/${id("prt", "z")}/lookthrough/runs`)).status === 404 && (await list("", { sid: null })).status === 401);
+  const field = async (path) => { const r = await call("GET", path); return [r.status, r.body.data.error?.field]; };
+  check("a bad limit, and an after that is not a run of this portfolio, are 400 with the field", eq([await field(RUNS + "?limit=0"), await field(RUNS + "?limit=101"), await field(RUNS + "?limit=x"),
+    await field(RUNS + "?after=nope"), await field(`/portfolios/${EMPTY}/lookthrough/runs?after=${saved.run_id}`)], [[400, "limit"], [400, "limit"], [400, "limit"], [400, "after"], [400, "after"]]));
+  check("the list is read only, and off by default", (await call("POST", RUNS, {})).status === 405 && (await list("", { env: {} })).status === 404);
+
+  sql("DELETE FROM portfolio_lookthrough_runs WHERE id IN (?, ?)", twin.run_id, newer.run_id);
 
   const dump = JSON.stringify(["portfolio_lookthrough_runs", "portfolio_exposures"].map((t) => db.db.prepare(`SELECT * FROM ${t}`).all()));
   check("stored runs hold no holder, raw reference, label or unrelated registry node", !/SECRET|NOT-REACHED/.test(dump));

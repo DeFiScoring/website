@@ -48,12 +48,13 @@ const HEALTHY = {
   warnings: ["ingest: firing and succeeding but the backlog is growing — 1 due, oldest 31 h overdue.", "<img src=x onerror=window.__xss=1>"],
   channels: [], sanctions: {}, jobs: { scores_last_24h: 3, active_alert_rules: 1, deliveries_last_24h: 0 },
   review_queue: { correction_request: { open: 1, claimed: 2, resolved: 3, dismissed: 0, overdue: 1, oldest_active_age_ms: 40 * MIN } },
+  feed_monitor: { enabled: true, last_run_at: "2026-12-10T00:58:00Z", sources: [{ source_id: "synthetic_feed", state: "failing", reasons: ["consecutive_failures:3:timeout"] }, { source_id: "<b>x</b>", state: "ok", reasons: [] }] },
   job_queues: [
-    row("retention-prune", "idle"),
+    row("retention-prune", "idle", { slots: { counts: { satisfied: 1, open: 1 } } }),
     row("sanctions-refresh", "not_firing", { last_invocation_at: NOW - 80 * HOUR, last_success_at: NOW - 80 * HOUR }),
-    row("alert-scan", "failing", { recent_runs: [{ status: "failed" }, { status: "failed" }, { status: "failed" }] }),
+    row("alert-scan", "failing", { slots: { counts: { satisfied: 20, missing: 1, failed: 3 } }, recent_runs: [{ status: "failed" }, { status: "failed" }, { status: "failed" }] }),
     row("rescore", "capped", { never_attempted: 0, retrying: 0, depth: 12, oldest_due_age_ms: 40 * MIN, in_progress: 1, recent_runs: [{ status: "aborted" }] }),
-    row("ingest", "lagging", { depth: 1, parked: 1, never_attempted: 2, retrying: 1, oldest_due_age_ms: 31 * HOUR, queue_detail: { by_state: { exhausted: 1 } } }),
+    row("ingest", "lagging", { slots: null, depth: 1, parked: 1, never_attempted: 2, retrying: 1, oldest_due_age_ms: 31 * HOUR, queue_detail: { by_state: { exhausted: 1 } } }),
     row("<b>evil</b>", "<i>x</i>", { recent_runs: [{ status: "<script>window.__xss=2</script>" }] }),
   ],
 };
@@ -91,6 +92,8 @@ try {
     check("staff health shows research counts and age in a labelled table",
       (await page.locator("#review-queue-metrics tbody tr").innerText()).trim().split(/\s*\t\s*/).join("|") ===
         "correction request|1|2|3|0|1|40 min");
+    const feed = await page.$$eval("#feed-monitor tbody tr", (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim()).join("|")));
+    check("the source monitor lists each source with its state and reason (#201)", feed.join() === "synthetic_feed|failing|consecutive_failures:3:timeout,<b>x</b>|ok|—", feed);
     const rows = await page.$$eval("#job-queues-table tbody tr", (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.trim())));
     const byJob = Object.fromEntries(rows.map((r) => [r[0], r]));
     check("one row per job in job_queues", rows.length === HEALTHY.job_queues.length, rows.map((r) => r[0]));
@@ -107,6 +110,9 @@ try {
       byJob["alert-scan"]?.[6] === "—" && byJob["alert-scan"]?.[7] === "—", byJob["alert-scan"]);
     check("last run, last success and recent outcomes are shown",
       byJob["alert-scan"]?.[10] === "failed · failed · failed" && /2026-12-10 00:55Z/.test(byJob["retention-prune"]?.[8] || ""), byJob["alert-scan"]);
+    check("missed and failed slots of the last 24 h are shown; the open slot is not counted; no slot data shows — (#753)",
+      byJob["alert-scan"]?.[11] === "1 / 3 of 24" && byJob["retention-prune"]?.[11] === "0 / 0 of 1"
+        && byJob["ingest"]?.[11] === "—" && byJob["rescore"]?.[11] === "—", rows.map((r) => [r[0], r[11]]));
     const xss = await page.evaluate(() => window.__xss ?? null);
     const injected = await page.$$eval("#health-body b, #health-body i, #health-body script, #health-body img", (n) => n.length);
     check("server text is escaped: no element or script is created from job names, states, outcomes or warnings",
@@ -137,6 +143,12 @@ try {
       /Queue state is unavailable/.test(text) && !(await page.$("#job-queues-table")), text.slice(-200));
     check("an unavailable review queue shows an explicit message",
       /Review queue metrics are unavailable/.test(text) && !(await page.$("#review-queue-metrics")));
+    await ctx.close();
+  }
+  {
+    const { ctx, page, errors } = await open(browser, { ...HEALTHY, channels: [{ channel: "telegram", configured: true, status: "unknown", detail: "Configured, but the delivery history could not be read.", last_7d: null }] }, { width: 1280, height: 900 });
+    const text = await page.textContent("#health-body");
+    check("a channel whose history could not be read shows as unknown, with no counts", /telegramUNKNOWNConfigured, but the delivery history could not be read\.——/.test(text) && errors.length === 0, [text.slice(0, 400), errors]);
     await ctx.close();
   }
 } finally {

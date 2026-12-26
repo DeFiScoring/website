@@ -8,7 +8,7 @@
 // ----------------------------------------------------------------------------
 
 import { USAGE_SAMPLE as S } from "./usage-sample.js";
-import { rightsRows, quoteRows, acceptanceState, expiresIn, receiptRows, statementView, parseCeiling, recurringActions, reasonText, moneyText, STATE_TABLE } from "./usage-view.js";
+import { rightsRows, quoteRows, acceptanceState, expiresIn, receiptRows, statementView, parseCeiling, recurringActions, reasonText, moneyText, usdOf, STATE_TABLE } from "./usage-view.js";
 import { esc } from "./export.js";
 import { walletCapacity } from "./wallet-capacity.js";
 
@@ -22,28 +22,66 @@ const SCENARIOS = {
   none: "Zero hosted balance: included calculation only",
   expired: "Price expired",
   viewer: "Signed in as a report viewer, not the payer",
+  revoked: "Billing grant withdrawn",
   paused: "Weekly review paused by a plan change",
+  "review-price": "Weekly review paused after a price change",
+  "review-denied": "Weekly review permission withdrawn",
+  "review-evidence": "Weekly review missing billing evidence",
+  loading: "Statement loading",
   unavailable: "Usage data unavailable",
+};
+const PAYERS = {
+  north: { name: "Book North owner", books: { north: "Book North", archive: "Personal archive" } },
+  studio: { name: "Studio payer", books: { studio: "Shared Studio book" } },
 };
 const sel = $("#pu-scenario");
 sel.innerHTML = Object.entries(SCENARIOS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
 const qs = new URLSearchParams(location.search);
 const scenario = Object.hasOwn(SCENARIOS, qs.get("scenario")) ? qs.get("scenario") : "default";
+const payerId = Object.hasOwn(PAYERS, qs.get("payer")) ? qs.get("payer") : "north";
+const payer = PAYERS[payerId];
+const bookId = Object.hasOwn(payer.books, qs.get("book")) ? qs.get("book") : Object.keys(payer.books)[0];
+const access = scenario === "revoked" ? "revoked" : scenario === "viewer" || payerId === "studio" ? "viewer"
+  : scenario === "unavailable" || scenario === "loading" ? scenario : bookId === "archive" ? "empty" : "ready";
+const billingExampleAvailable = access === "ready";
+
+function changeScope(values) {
+  const url = new URL(location.href);
+  for (const [name, value] of Object.entries(values)) {
+    if (value === null) url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+  }
+  url.hash = "";
+  location.assign(url);
+}
+
+const payerSelect = $("#pu-payer"), bookSelect = $("#pu-book-choice");
+payerSelect.innerHTML = Object.entries(PAYERS).map(([id, item]) => `<option value="${id}">${esc(item.name)}</option>`).join("");
+bookSelect.innerHTML = Object.entries(payer.books).map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join("");
+payerSelect.value = payerId;
+bookSelect.value = bookId;
+payerSelect.addEventListener("change", () => changeScope({ payer: payerSelect.value, book: null }));
+bookSelect.addEventListener("change", () => changeScope({ book: bookSelect.value }));
 sel.value = scenario;
-sel.addEventListener("change", () => {
-  const p = new URLSearchParams(location.search);
-  if (sel.value === "default") p.delete("scenario"); else p.set("scenario", sel.value);
-  location.search = p.toString();
-});
+sel.addEventListener("change", () => changeScope({ scenario: sel.value === "default" ? null : sel.value }));
 
 const CLOCK = Date.parse(S.clock);
 let quote = scenario === "tight" ? S.tight : scenario === "none" ? S.none : S.quote;
 let quoteAccepted = false;
+let editedCeiling = null;
 const now = scenario === "expired" ? Date.parse(S.quote.expires_at) : CLOCK;
-const billingExampleAvailable = scenario !== "viewer" && scenario !== "unavailable";
 
-$("#pu-notice").textContent = `${S.label}. Simulated clock ${S.clock.replace("T", " ").replace(".000Z", " UTC")}. Price book ${S.price_book.revision}: ${S.price_book.note}`;
-$("#pu-book").textContent = scenario === "viewer" ? "Book North · report viewer · December 2026." : "Book North · payer: Book North owner · December 2026.";
+$("#pu-notice").textContent = "Usage sample with simulated data. No charges, payments or model calls.";
+const role = access === "revoked" ? "billing grant withdrawn" : access === "viewer" ? "report viewer" : `payer: ${payer.name}`;
+$("#pu-book").textContent = `${payer.books[bookId]} · ${role} · December 2026.`;
+if (access === "revoked" || access === "viewer") {
+  const message = $("#pu-scope-status");
+  message.textContent = reasonText(access === "revoked" ? "grant_revoked" : "not_payer");
+  message.hidden = false;
+}
+$("#pu-quote-link").hidden = !billingExampleAvailable;
+$("#pu-history-link").hidden = !billingExampleAvailable && access !== "empty";
+$("#pu-rec-link").hidden = !billingExampleAvailable;
 
 /* ---------------- plan rights ---------------- */
 const accounts = { free: "Free", pro: "Pro", plus: "Plus", organization: "Organization (Enterprise)", expired: "Expired", restricted: "Restricted" };
@@ -79,7 +117,7 @@ function renderRights() {
     : !reportsEnabled && kind !== "restricted" ? "The solo Pro reports preview is disabled. The existing Plus and Organization PDF benefit still appears in pricing."
     : reasonText(personal.reason);
   const reports = $("#pu-plan-reports");
-  if (reports) reports.hidden = scenario === "viewer" || (!personal.allowed && kind !== "expired");
+  if (reports) reports.hidden = access === "viewer" || access === "revoked" || (!personal.allowed && kind !== "expired");
   $("#pu-invoice-boundary").textContent = plan.invoice.checkout_dependency === "unresolved"
     ? "Checkout is unresolved. The monthly plan, legacy allowance, API request quota and hosted usage have separate lines. Provider payments are disabled."
     : reasonText(S.collection);
@@ -138,34 +176,56 @@ capacityForm.addEventListener("submit", (event) => {
 renderWalletOptions();
 
 /* ---------------- quote and explicit acceptance ---------------- */
+function allowance() {
+  const left = BigInt(quote.remaining_allowance.nano);
+  if (editedCeiling === null) return left;
+  const unspent = editedCeiling > BigInt(S.ceiling.used) ? editedCeiling - BigInt(S.ceiling.used) : 0n;
+  return unspent < left ? unspent : left;
+}
+
+function smallerOffer() {
+  if (quote === S.smaller.quote || quote === S.tight.smaller_quote) return null;
+  const candidate = quote.smaller_quote ?? (editedCeiling !== null && quote === S.quote ? S.smaller.quote : null);
+  return candidate && BigInt(candidate.maximum.nano) <= allowance() ? candidate : null;
+}
+
 function renderQuote() {
-  const est = moneyText(quote.estimate), max = moneyText(quote.maximum), left = moneyText(quote.remaining_allowance);
+  const est = moneyText(quote.estimate), max = moneyText(quote.maximum), left = `USD ${usdOf(allowance())}`;
+  const smaller = smallerOffer();
+  const blocked = quote.sufficient === false || BigInt(quote.maximum.nano) > allowance();
+  const lines = quoteRows(quote);
+  const modelRates = [...new Map(lines.map((line) => [line.model, line.rates]))];
+  const totals = quote.lines.reduce((sum, line) => ({ in: sum.in + line.estimated_tokens.input, out: sum.out + line.estimated_tokens.output }), { in: 0, out: 0 });
   $("#pu-quote-sum").innerHTML = [
     ["Estimated cost", `${est.text}${est.note ? ` (${est.note})` : ""}`],
     ["Hard maximum", `<span class="pu-big">${esc(max.text)}</span>${max.note ? ` (${esc(max.note)})` : ""}`],
     ["Price valid for", esc(expiresIn(quote, now))],
-    ["AI allowance left this month", esc(left.text)],
+    ["Expires (UTC)", `<time datetime="${esc(quote.expires_at)}">${esc(quote.expires_at.slice(0, 16).replace("T", " "))}</time>`],
+    ["AI allowance left this month", esc(left)],
+    ["Estimated tokens", `${totals.in.toLocaleString("en-US")} in, ${totals.out.toLocaleString("en-US")} out`],
+    ...modelRates.map(([model, rates]) => [model, esc(rates)]),
     ["Price book", esc(quote.rate_revision)],
   ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("");
-  $("#pu-quote-lines tbody").innerHTML = quoteRows(quote).map((l) =>
+  $("#pu-quote-lines tbody").innerHTML = lines.map((l) =>
     `<tr><th scope="row" data-label="Task">${esc(l.task)}</th><td data-label="Model">${esc(l.model)}</td><td data-label="Rates">${esc(l.rates)}</td><td data-label="Estimated tokens">${esc(l.estimate_tokens)}</td><td data-label="Maximum tokens">${esc(l.max_tokens)}</td><td data-label="Estimate">${esc(l.estimate.text)}${l.estimate.note ? ` <span class="pu-note">(${esc(l.estimate.note)})</span>` : ""}</td><td data-label="Maximum">${esc(l.maximum.text)}</td></tr>`).join("");
   $("#pu-accept-label").textContent = `I accept a charge of up to ${max.text} for this run. I am charged only for what it uses, and the rest is released.`;
   const warn = $("#pu-quote-warn");
   warn.hidden = true;
-  if (quote.sufficient === false) {
+  if (blocked) {
     warn.hidden = false;
-    warn.textContent = quote.smaller_quote
-      ? `This run could cost up to ${max.text}, more than the ${left.text} you have left this month. A smaller run without the shared editor fits: up to USD ${quote.smaller_quote.maximum.usd}. Or use the included calculation.`
-      : `You have ${left.text} of AI allowance left this month, not enough for any hosted run. The included calculation still works and costs nothing.`;
+    warn.textContent = smaller
+      ? `This run could cost up to ${max.text}, more than the ${left} you have left this month. A smaller run without the shared editor fits: up to USD ${smaller.maximum.usd}. Or use the included calculation.`
+      : `You have ${left} of AI allowance left this month. The included calculation still works and costs nothing.`;
   }
-  $("#pu-requote").hidden = scenario !== "expired";
-  $("#pu-smaller").hidden = !(quote.sufficient === false && quote.smaller_quote);
-  if (quote.smaller_quote) $("#pu-smaller").textContent = `Use the smaller price (up to USD ${quote.smaller_quote.maximum.usd})`;
+  $("#pu-requote").hidden = now < Date.parse(quote.expires_at);
+  $("#pu-smaller").hidden = !blocked || !smaller;
+  if (smaller) $("#pu-smaller").textContent = `Use the smaller price (up to USD ${smaller.maximum.usd})`;
   updateAccept();
 }
 function currentAcceptance() {
   if (!billingExampleAvailable) return { can: false, reason: "not_payer" };
   if (quoteAccepted) return { can: false, reason: "already_accepted" };
+  if (BigInt(quote.maximum.nano) > allowance()) return { can: false, reason: "insufficient_allowance" };
   const decision = acceptanceState(quote, { ticked: $("#pu-accept-tick").checked, now });
   if (decision.reason === "quote_expired" || decision.reason === "insufficient_allowance") return decision;
   return $("#pu-hosted-opt-in").checked ? decision : { can: false, reason: "separate_opt_in_required" };
@@ -190,21 +250,19 @@ $("#pu-accept").addEventListener("click", () => {
   }
   quoteAccepted = true;
   updateAccept();
-  if (quote !== S.quote) {
-    // Only the full run has a contract-produced receipt in this sample; never show another run's receipt.
-    $("#pu-quote-status").textContent = `Accepted: up to ${moneyText(quote.maximum).text} would be held for this run. This sample has a receipt only for the full run (default state).`;
-    say("Price accepted.");
-    return;
-  }
-  const r = S.receipt;
-  $("#pu-quote-status").textContent = `Accepted: up to ${moneyText(quote.maximum).text} was held, run ${S.hold.job_id}. The run finished: ${moneyText(r.billable_total).text} charged, ${moneyText(r.unused_hold).text} released.`;
-  renderReceipt();
-  $("#pu-rcpt-h").focus();
+  const selected = quote === S.smaller.quote ? S.smaller : quote === S.renewed.quote ? S.renewed : { receipt: S.receipt, job_id: S.hold.job_id };
+  const r = selected.receipt;
+  $("#pu-quote-status").textContent = `Sample accepted: up to ${moneyText(quote.maximum).text} was held, run ${selected.job_id}. The run finished: ${moneyText(r.billable_total).text} charged, ${moneyText(r.unused_hold).text} released.`;
+  renderReceipt(r);
+  $("#pu-rcpt").scrollIntoView({ block: "start" });
+  $("#pu-rcpt-h").focus({ preventScroll: true });
   say("Price accepted. Receipt shown.");
 });
 $("#pu-smaller").addEventListener("click", () => {
   // The smaller quote is its own price, produced by the contracts; it still needs its own explicit acceptance.
-  quote = quote.smaller_quote;
+  const smaller = smallerOffer();
+  if (!smaller || quoteAccepted) return;
+  quote = S.smaller.quote;
   $("#pu-accept-tick").checked = false;
   renderQuote();
   $("#pu-quote-status").textContent = `Smaller price shown: up to USD ${quote.maximum.usd}, without the shared editor. Tick the box to accept it.`;
@@ -214,32 +272,46 @@ $("#pu-smaller").addEventListener("click", () => {
 });
 $("#pu-included").addEventListener("click", () => {
   $("#pu-quote-status").textContent = "Included calculation chosen: the deterministic result is used, with no model call and no charge.";
+  $("#pu-included-report").hidden = false;
   say("Included calculation chosen. No charge.");
 });
 $("#pu-requote").addEventListener("click", () => {
-  $("#pu-quote-status").textContent = "A new price would be calculated now. In this sample, return to the default state to see a current price.";
+  if (quoteAccepted) return;
+  quote = S.renewed.quote;
+  $("#pu-accept-tick").checked = false;
+  renderQuote();
+  $("#pu-quote-status").textContent = "Fresh sample quote ready. Review its maximum and confirm it again.";
+  $("#pu-quote-h").focus();
 });
 
-function renderReceipt() {
-  const r = S.receipt;
+function renderReceipt(r) {
+  const billed = moneyText(r.billable_total);
   $("#pu-rcpt").hidden = false;
   $("#pu-rcpt-sum").innerHTML = [
-    ["Charged", moneyText(r.billable_total).text], ["Released from the hold", moneyText(r.unused_hold).text],
+    ["Charged", `${billed.text}${billed.note ? ` (${billed.note})` : ""}`], ["Released from the hold", moneyText(r.unused_hold).text],
     ["Accepted maximum", moneyText(r.quote_maximum).text], ["Price book used", r.final_price_version],
   ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   $("#pu-rcpt-lines tbody").innerHTML = receiptRows(r).map((l) =>
-    `<tr><th scope="row" data-label="Part">${esc(l.part)}</th><td data-label="Amount">${esc(l.amount.text)}${l.amount.note ? ` <span class="pu-note">(${esc(l.amount.note)})</span>` : ""}</td><td data-label="Note">${esc(l.note)}</td></tr>`).join("");
+    `<tr><th scope="row" data-label="Part">${esc(l.part)}</th><td data-label="Input tokens">${esc(l.input)}</td><td data-label="Output tokens">${esc(l.output)}</td><td data-label="Billed">${esc(l.amount.text)}${l.amount.note ? ` <span class="pu-note">(${esc(l.amount.note)})</span>` : ""}</td><td data-label="Note">${esc(l.note)}</td></tr>`).join("");
 }
 
 /* ---------------- statement ---------------- */
 function unavailable(id, what) {
-  $(id).innerHTML = `<p class="pr-warn">${esc(what)} could not be loaded. It is unknown, not zero. Limits keep their last confirmed settings.</p><button type="button" class="pr-btn" data-retry>Try again</button>`;
-  $(id).querySelector("[data-retry]").addEventListener("click", () => say("Still unavailable in this sample state. Choose another state to continue."));
+  $(id).innerHTML = `<p class="pr-warn">${esc(what)} could not be loaded. Amounts are unknown, not zero.</p><button type="button" class="pr-btn" data-retry>Retry with sample data</button>`;
+  $(id).querySelector("[data-retry]").addEventListener("click", () => changeScope({ scenario: "loading" }));
 }
 function renderStatement() {
   $("#pu-period").textContent = "December 2026";
-  if (scenario === "unavailable") return unavailable("#pu-stm", "Your statement");
-  const v = statementView(scenario === "viewer" ? S.viewer_statement : S.statement);
+  if (access === "unavailable") return unavailable("#pu-stm", "Your statement");
+  if (access === "loading") {
+    $("#pu-stm").innerHTML = '<p class="pr-muted" role="status">Loading the sample statement. Amounts are unavailable while it loads.</p><div class="pr-actions"><button class="pr-btn" id="pu-load-complete" type="button">Show sample statement</button><button class="pr-btn" id="pu-load-cancel" type="button">Cancel loading</button></div>';
+    $("#pu-load-complete").addEventListener("click", () => changeScope({ scenario: null }));
+    $("#pu-load-cancel").addEventListener("click", () => changeScope({ scenario: "unavailable" }));
+    return;
+  }
+  if (access === "empty") { $("#pu-stm").textContent = "No statement for this book in December 2026."; return; }
+  if (access === "revoked") { $("#pu-stm").textContent = reasonText("grant_revoked"); return; }
+  const v = statementView(access === "viewer" ? S.viewer_statement : S.statement);
   if (!v.ok) { $("#pu-stm").innerHTML = `<p class="pr-muted">${esc(v.message)} You can still open and export the reports shared with you.</p>`; return; }
   $("#pu-stm").innerHTML =
     `<div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-stm-lines"><caption class="sr-only">Statement lines</caption><thead><tr><th scope="col">Line</th><th scope="col">Amount</th><th scope="col">Note</th></tr></thead><tbody>` +
@@ -256,46 +328,91 @@ function renderStatement() {
   });
 }
 
+function renderHistory() {
+  const panel = $("#pu-history"), content = $("#pu-history-content");
+  panel.hidden = false;
+  if (access === "empty") { content.textContent = "No hosted AI runs in this book for December 2026."; return; }
+  const state = { refunded: "Settled with reversal", settled: "Settled", released: "Canceled before dispatch", uncertain: "Pending reconciliation" };
+  const rows = S.history.map((run) => {
+    const amount = run.state === "uncertain" ? `USD ${usdOf(run.maximum)} held · pending reconciliation` : `USD ${usdOf(run.captured)} billed`;
+    return `<tr><th scope="row">${esc(run.id)}</th><td data-label="Date (UTC)">${esc(run.at.slice(0, 10))}</td><td data-label="Status">${esc(state[run.state] ?? run.state)}</td><td data-label="Amount">${esc(amount)}</td></tr>`;
+  }).join("");
+  content.innerHTML = `<div class="pr-table-wrap"><table class="pr-table pu-cards"><caption class="sr-only">Hosted AI runs in the selected book</caption><thead><tr><th scope="col">Run</th><th scope="col">Date (UTC)</th><th scope="col">Status</th><th scope="col">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <button class="pr-btn" type="button" id="pu-duplicate">Replay the sample request</button><p class="pr-muted" id="pu-duplicate-status" role="status"></p>`;
+  $("#pu-duplicate").addEventListener("click", () => {
+    if (S.duplicate_request.replay) $("#pu-duplicate-status").textContent = `The original run ${S.duplicate_request.job_id} was returned. No new run or charge.`;
+  });
+}
+
 /* ---------------- personal ceiling ---------------- */
 function renderCeiling() {
-  if (scenario === "unavailable") { $("#pu-ceil-form").hidden = true; return unavailable("#pu-ceil-sum", "Your ceiling and usage"); }
-  if (scenario === "viewer") { $("#pu-ceil-form").hidden = true; $("#pu-ceil-sum").innerHTML = `<p class="pr-muted">${esc(reasonText("not_payer"))}</p>`; return; }
+  $("#pu-ceil-form").hidden = !billingExampleAvailable;
+  if (!billingExampleAvailable) {
+    $("#pu-ceil-sum").textContent = access === "viewer" ? reasonText("not_payer") : access === "revoked" ? reasonText("grant_revoked") : "Ceiling details are unavailable for this selection.";
+    return;
+  }
   const c = S.ceiling;
+  const limit = usdOf(editedCeiling ?? c.nano);
   $("#pu-ceil-sum").innerHTML = [
-    ["Ceiling", moneyText({ usd: usdText(c.nano) }).text], ["Held or charged this month", moneyText({ usd: usdText(c.used) }).text],
-    ["A new run of up to USD " + c.probe.max_usd, reasonText(c.probe.result)],
+    ["Ceiling", `USD ${limit}`], ["Held or charged this month", `USD ${usdOf(c.used)}`],
+    ["Payer limit", `USD ${usdOf(c.payer_limit)}`], ["Book limit", `USD ${usdOf(c.book_limit)}`],
+    ...(editedCeiling === null ? [["A new run of up to USD " + c.probe.max_usd, reasonText(c.probe.result)]] : []),
   ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
-  $("#pu-ceil-input").value = usdText(c.nano);
+  $("#pu-ceil-input").value = limit;
 }
-function usdText(n) { const b = BigInt(n); const s = (b / 1_000_000_000n) + "." + (b % 1_000_000_000n).toString().padStart(9, "0"); return s.replace(/0+$/, "").replace(/\.$/, ".0"); }
 $("#pu-ceil-form").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!billingExampleAvailable) return;
   const r = parseCeiling($("#pu-ceil-input").value, S.ceiling.used);
   const msg = $("#pu-ceil-msg"), input = $("#pu-ceil-input");
   if (!r.ok) { msg.textContent = r.message; input.setAttribute("aria-invalid", "true"); input.focus(); return; }
   input.removeAttribute("aria-invalid");
+  editedCeiling = BigInt(r.nano);
+  $("#pu-accept-tick").checked = false;
+  renderCeiling();
+  renderQuote();
   msg.textContent = `Ceiling set to USD ${r.usd} in this sample only. It applies to runs you accept from now on; runs already accepted are kept.${r.note ? " " + r.note : ""}`;
 });
 
 /* ---------------- recurring review ---------------- */
-const rec = { status: scenario === "paused" ? "paused" : "active", paused_reason: scenario === "paused" ? S.recurring.paused_example.reason : null };
+const reviewPause = {
+  paused: S.recurring.paused_example.reason,
+  "review-price": S.recurring.price_paused,
+  "review-denied": S.recurring.permission_paused,
+  "review-evidence": S.recurring.evidence_paused,
+}[scenario] ?? null;
+const rec = { status: reviewPause ? "paused" : "active", paused_reason: reviewPause, terms: S.recurring.consent };
 function renderRecurring() {
-  const c = S.recurring.consent;
+  const c = rec.terms;
+  const active = rec.status === "active";
+  const next = S.recurring.next;
+  const eligible = S.recurring.next_affordable;
   $("#pu-rec-sum").innerHTML = [
-    ["Schedule", `Every ${c.weekday} at ${c.local_time}, ${c.timezone}, until ${c.end_date}`],
-    ["Models", c.models.map((m) => m.replace("@cf/openai/", "")).join(", ")],
+    ["Book and payer", `${c.book} · ${c.payer}`],
     ["Maximum per review", `USD ${c.max_per_run}`],
     ["Separate monthly AI ceiling", `USD ${c.monthly_ceiling}`],
-    ["Used this month", `USD ${S.recurring.ceiling_used}`],
-    ["Next review", rec.status === "active" && S.recurring.next ? S.recurring.next.local : "None while not active"],
+    ["Held or billed this month", `USD ${S.recurring.ceiling_used}`],
+    ["Next scheduled check", active && next ? next.local : "None while not active"],
+    ["Next eligible review", active && eligible ? `${eligible.local} · subject to budget and access` : "None while not active"],
+  ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  $("#pu-rec-preview").innerHTML = [
+    ["Recurrence", `Every ${c.weekday} at ${c.local_time} ${c.timezone}`],
+    ["End date (local)", c.end_date],
+    ["Scheduled occurrences in December", c.maximum_occurrences],
+    ["Reviews at the full maximum that fit the ceiling", c.full_price_reviews],
+    ["Models", c.models.map((m) => m.replace("@cf/openai/", "")).join(", ")],
+    ["Allowed data", c.data_categories.join(", ")],
+    ["Price book", c.rate_revision],
   ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   $("#pu-rec-hist tbody").innerHTML = S.recurring.ticks.map((t) => {
-    const ai = t.action === "reserved" ? "Ran within its maximum" : t.action === "ai_skipped" ? `Skipped: ${reasonText(t.reason)} Alerts and the draft continued.` : reasonText(t.reason);
-    return `<tr><th scope="row" data-label="Week">${esc(t.period || t.at.slice(0, 10))}</th><td data-label="AI section">${esc(ai)}</td><td data-label="Charged">${t.action === "reserved" ? "Up to USD " + esc(c.max_per_run) : "USD 0 (not billable)"}</td></tr>`;
+    const ai = t.action === "reserved" ? "Hold reserved" : t.action === "ai_skipped" ? `Skipped: ${reasonText(t.reason)}${t.alerts === "continued" ? " Included alerts continued." : ""}` : reasonText(t.reason);
+    const draft = t.draft && !t.draft.issued && !t.draft.sent ? "Unissued · unsent" : "Unavailable";
+    return `<tr><th scope="row" data-label="Week">${esc(t.period || t.at.slice(0, 10))}</th><td data-label="AI section">${esc(ai)}</td><td data-label="Amount">${t.action === "reserved" ? "USD " + esc(S.recurring.consent.max_per_run) + " held" : "USD 0 (not billable)"}</td><td data-label="Draft">${esc(draft)}</td></tr>`;
   }).join("");
   const status = $("#pu-rec-status");
   status.className = "pr-state pr-state--" + (rec.status === "active" ? "good" : rec.status === "paused" ? "warn" : "unknown");
-  status.textContent = rec.status === "active" ? "Active" : rec.status === "paused" ? `Paused. ${reasonText(rec.paused_reason === "user" ? null : rec.paused_reason)}`.trim() : "Cancelled. No further reviews will run or be charged.";
+  status.textContent = rec.status === "active" ? "Active" : rec.status === "paused"
+    ? (rec.paused_reason === "user" ? "Paused by you." : reasonText(rec.paused_reason)) : "Cancelled. No further reviews will run or be charged.";
   const label = { pause: "Pause", resume: "Resume", reconfirm: "Review and confirm again", cancel: "Cancel the weekly review" };
   $("#pu-rec-actions").innerHTML = recurringActions(rec.status, rec.paused_reason).map((a) => `<button type="button" class="pr-btn${a === "reconfirm" ? " pr-btn--primary" : ""}" data-act="${a}">${esc(label[a])}</button>`).join("");
 }
@@ -304,11 +421,16 @@ $("#pu-rec-actions").addEventListener("click", (e) => {
   if (!a) return;
   if (a === "pause") { rec.status = "paused"; rec.paused_reason = "user"; done("Weekly review paused. Nothing runs or is charged while paused."); }
   else if (a === "resume") { rec.status = "active"; rec.paused_reason = null; done("Weekly review resumed."); }
-  else if (a === "reconfirm") confirmDialog({
-    title: "Confirm the weekly review again",
-    body: `It was ${reasonText(rec.paused_reason).toLowerCase().replace(/\.$/, "")}. It will run every ${S.recurring.consent.weekday} at ${S.recurring.consent.local_time} for up to USD ${S.recurring.consent.max_per_run} a review, within a separate monthly AI ceiling of USD ${S.recurring.consent.monthly_ceiling}.`,
-    ok: "Confirm and resume", then: () => { rec.status = "active"; rec.paused_reason = null; done("Confirmed again. Weekly review resumed."); },
-  });
+  else if (a === "reconfirm") {
+    const changed = rec.paused_reason === "price_changed";
+    const terms = changed ? { ...rec.terms, ...S.recurring.proposed } : rec.terms;
+    confirmDialog({
+      title: changed ? "Review the new weekly price" : "Confirm the weekly review again",
+      body: `The ${terms.book} review will run every ${terms.weekday} at ${terms.local_time} ${terms.timezone} for up to USD ${terms.max_per_run} a review, within a separate monthly AI ceiling of USD ${terms.monthly_ceiling}. Payer: ${terms.payer}. It ends ${terms.end_date}. Models: ${terms.models.map((model) => model.replace("@cf/openai/", "")).join(", ")}. Data: ${terms.data_categories.join(", ")}. Price book ${terms.rate_revision}.`,
+      ok: changed ? "Accept new limits and resume" : "Confirm and resume",
+      then: () => { rec.terms = terms; rec.status = "active"; rec.paused_reason = null; done("Confirmed again. Weekly review resumed."); },
+    });
+  }
   else if (a === "cancel") confirmDialog({
     title: "Cancel the weekly review?",
     body: "No further reviews will run or be charged. Past reviews, drafts and their receipts stay available.",
@@ -333,7 +455,8 @@ function confirmDialog({ title, body, ok, then }) {
 }
 $("#pu-dlg-ok").addEventListener("click", () => { dlg.close(); const f = onOk; onOk = null; f && f(); });
 $("#pu-dlg-cancel").addEventListener("click", () => dlg.close());
-dlg.addEventListener("close", () => { if (onOk) { onOk = null; opener?.focus?.(); } });
+// "close" arrives late: if the dialog is open again by then, its new action stays.
+dlg.addEventListener("close", () => { if (onOk && !dlg.open) { onOk = null; opener?.focus?.(); } });
 
 /* ---------------- state table ---------------- */
 $("#pu-states tbody").innerHTML = STATE_TABLE.map((r) => `<tr><th scope="row" data-label="State">${esc(r.state)}</th><td data-label="Shown as">${esc(r.shown)}</td><td data-label="In totals">${esc(r.total)}</td></tr>`).join("");
@@ -341,9 +464,9 @@ $("#pu-states tbody").innerHTML = STATE_TABLE.map((r) => `<tr><th scope="row" da
 renderStatement();
 renderCeiling();
 if (billingExampleAvailable) {
+  $("#pu-hosted").hidden = false;
+  $("#pu-recurring").hidden = false;
   renderQuote();
   renderRecurring();
-} else {
-  $("#pu-hosted").hidden = true;
-  $("#pu-recurring").hidden = true;
 }
+if (billingExampleAvailable || access === "empty") renderHistory();

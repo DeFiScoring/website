@@ -279,6 +279,15 @@ check("subject reviews validate; reviewer, dates and searched sources required",
   check("schema: reviews need searched sources", !ins("external_loss_event_reviews", { subject_id: AST_C, taxonomy_version: "1", reviewer: "a", reviewed_at: "x", review_by: "y", sources_searched: "[]", recorded_at: 1, recorded_by: "t" }));
 }
 
+// ── a review that cannot expire is no review ────────────────────────────────
+{
+  const as_of = "2026-12-01T00:00:00Z", st = (l) => subjectStatus([], l, AST_C, { as_of }).state;
+  for (const [name, o] of [["without a review-by date", { review_by: null }], ["with an unreadable review-by date", { review_by: "later" }], ["without its own date", { reviewed_at: null }], ["dated after the question", { reviewed_at: "2027-01-01T00:00:00Z", review_by: "2027-06-01" }]])
+    check(`a review ${name} does not count`, st([review(AST_C, o)]) === "not_reviewed", st([review(AST_C, o)]));
+  const short = review(AST_C, { review_by: "2026-11-01" });
+  check("two reviews of the same date: the one that expires first counts, in either order", st([short, review(AST_C)]) === "review_stale" && st([review(AST_C), short]) === "review_stale");
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

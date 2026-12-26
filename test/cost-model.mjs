@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { add, cmp, mul, sum } from "../worker/lib/decimal.js";
-import { MONTHS, PROFILES, monthCost, projection, reconcile, storageWorkload, unitCost, usageAt } from "../worker/lib/cost-model.js";
+import { METERED_UNITS, MONTHS, PROFILES, monthCost, projection, reconcile, storageWorkload, unitCost, usageAt } from "../worker/lib/cost-model.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (f) => JSON.parse(fs.readFileSync(path.join(root, f), "utf8"));
@@ -22,7 +22,7 @@ function check(name, cond, detail) {
 const profile = (id) => doc.profiles.find((p) => p.id === id);
 // A fully priced synthetic price sheet for arithmetic checks (never published as real).
 const synthetic = {
-  plan: { base_fee_usd_per_month: 5 },
+  plan: { base_fee_usd_per_month: 5, read_on: "2026-12-16" },
   units: { worker_requests: { usd_per_million: 1, included_per_month: 1000000, source_url: "synthetic", read_on: "2026-12-16" } },
 };
 const simple = { id: "initial", monthly_growth: "0", usage: { worker_requests: "3000000" } };
@@ -54,12 +54,33 @@ check("the profile file holds synthetic usage only (no amount, account or bill f
   check("no float creeps in: every amount is a decimal string", g.months.every((m) => typeof m.gross === "string" && typeof m.net === "string"));
 }
 
+// ---- usage a profile does not state is unknown, not zero ----
+{
+  const all = Object.fromEntries(METERED_UNITS.map((u) => [u, "0"])), sheet = { plan: { base_fee_usd_per_month: "5", read_on: "2026-12-16" }, units: {} };
+  const run = (usage, replay_usage) => projection({ prices: sheet, profile: { id: "initial", usage, replay_usage }, grant: null, fx: null });
+  const stated = run(all), { r2_storage_gb: _gone, ...rest } = all, partial = run(rest);
+  check("every meter stated as 0: the total is exact", !stated.total_is_lower_bound && stated.unstated_units.length === 0 && stated.months[0].lines.r2_storage_gb.cost === "0");
+  check("a meter left out is named, its line is null and the total is a lower bound",
+    partial.total_is_lower_bound && partial.months[0].gross_is_lower_bound && partial.unstated_units.join() === "r2_storage_gb" && partial.months[0].lines.r2_storage_gb.cost === null && reconcile(partial).length === 0, partial.unstated_units);
+  check("a meter stated only as replay usage is stated", run(rest, { r2_storage_gb: "0" }).unstated_units.length === 0);
+  check("the category that holds an unstated meter is a lower bound too, per month, year and total; the others are exact",
+    [partial.months[0].categories, partial.years[0].categories, partial.total.categories].every((c) => c.storage.lower_bound && c.storage.unstated.join() === "r2_storage_gb" && !c.api.lower_bound && !c.platform.lower_bound), partial.total.categories);
+  const feeless = [{ units: {} }, { plan: { base_fee_usd_per_month: 5 }, units: {} }, { plan: { read_on: "2026-12-16" }, units: {} }].map((prices) => projection({ prices, profile: { id: "initial", usage: all }, grant: null, fx: null }));
+  check("a plan fee that is missing or undated is named and makes the total a lower bound; it is not $0", feeless.every((p) => p.total_is_lower_bound && p.unknown_units.join() === "plan_base_fee" && p.total.categories.platform.lower_bound && reconcile(p).length === 0), feeless[0].total);
+  const free = projection({ prices: { plan: { base_fee_usd_per_month: 0, read_on: "2026-12-16" }, units: {} }, profile: { id: "initial", usage: all }, grant: null, fx: null });
+  check("a stated fee of 0 is exact", !free.total_is_lower_bound && free.total.gross === "0");
+  check("the committed profiles state no storage, CPU or log usage, and say so", PROFILES.every((id) => ["d1_storage_gb", "r2_storage_gb", "worker_cpu_ms", "logs_events"].every((u) => projection({ prices, profile: profile(id), grant: null, fx: null }).unstated_units.includes(u))));
+}
+
 // ---- per-unit meters (storage GB-month, transfer GB) ----
 {
   const sheet = { units: { r2_storage_gb: { usd_per_unit: "0.015", included_per_month: 10, source_url: "synthetic", read_on: "2026-12-16" } } };
   const store = { id: "initial", monthly_growth: "0", usage: { r2_storage_gb: "110" } };
   const m = monthCost({ prices: sheet, profile: store, month: 1 });
   check("storage is priced per GB-month: (110 − 10 included) × $0.015 = 1.5 (not divided by a million)", m.lines.r2_storage_gb.cost === "1.5" && m.gross === "1.5", m.lines.r2_storage_gb);
+  const part = { units: { r2_storage_gb: { usd_per_unit: "0.015", included_per_month: 0, source_url: "synthetic", read_on: "2026-12-16" } } };
+  const small = (usage, monthly_growth = "0", month = 1) => monthCost({ prices: part, profile: { id: "initial", monthly_growth, usage: { r2_storage_gb: usage } }, month }).lines.r2_storage_gb;
+  check("a fraction of a GB-month is billed: 0.9 × $0.015 = 0.0135, and it grows", small("0.9").cost === "0.0135" && small("0.9", "0.1", 2).usage === "0.99", [small("0.9"), small("0.9", "0.1", 2)]);
   check("a per-unit meter's unit cost is per unit: 100 GB × $0.015 = 1.5", unitCost(sheet, { r2_storage_gb: 100 }).usd === "1.5", unitCost(sheet, { r2_storage_gb: 100 }));
   const ambiguous = { units: { r2_storage_gb: { usd_per_million: "0.015", source_url: "synthetic", read_on: "2026-12-16" } } };
   const a = monthCost({ prices: ambiguous, profile: store, month: 1 });
@@ -121,6 +142,15 @@ for (const id of PROFILES) {
   check("measurements at each scale are not_measured until the isolated run (#80/#203)",
     Object.values(doc.measurements).every((v) => PROFILES.every((p) => v[p] === "not_measured")));
   check("pause and shard thresholds are proposals with a rollback condition", doc.thresholds.status === "proposed" && doc.thresholds.rollback_when.length > 0);
+}
+
+// ---- impossible inputs ----
+{
+  const plan = { plan: prices.plan, units: { rpc_calls: { usd_per_million: "1", read_on: "2026-01-01", source_url: "https://example.com" } } };
+  const run = (o) => { try { return projection({ prices: plan, profile: { id: "initial", usage: {}, ...o.profile }, grant: o.grant }); } catch (e) { return String(e.message); } };
+  const spent = run({ grant: { amount_usd: "100", expires_after_month: 0 } });
+  check("a grant that expired before month 1 gives no credit and is reported unused", spent.total?.credit === "0" && spent.grant.unused_at_expiry === "100", spent.grant ?? spent);
+  check("negative usage is refused, also where replay usage would cancel it", run({ profile: { usage: { rpc_calls: "-5000000" }, replay_usage: { rpc_calls: "5000000" } } }) === "negative_usage:rpc_calls" && run({ profile: { replay_usage: { rpc_calls: "-1" } } }) === "negative_usage:rpc_calls");
 }
 
 const failed = results.filter((x) => !x).length;

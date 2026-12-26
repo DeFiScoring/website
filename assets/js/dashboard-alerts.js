@@ -35,6 +35,7 @@
     quiet_period: "held for your quiet hours", rate_limited: "channel rate limit reached", no_verified_channel: "no verified channel",
     send_error: "send failed, will retry", max_attempts: "gave up after the last retry",
     outcome_unknown: "delivery could not be confirmed; not resent automatically", already_delivered: "already delivered",
+    confirmed_delivered: "confirmed by our support team", confirmed_not_delivered: "did not arrive",
     digest: "sent in a digest", digest_overflow: "counted in a digest summary (the digest was capped)", grouped: "sent with related alerts",
   };
   var TONE_COLOR = { success: "var(--defi-good)", error: "var(--defi-bad)", warning: "var(--defi-warn)", pending: "var(--defi-warn)", muted: "var(--defi-muted, #8a8f98)" };
@@ -412,6 +413,14 @@
     return JSON.stringify(params);
   }
 
+  // Two places. A reading below 1, or below the rule's own limit, never shows
+  // as that limit: 0.997 is "0.99", because the loan can already be liquidated.
+  function healthText(hf, limit) {
+    var text = hf.toFixed(2);
+    var crosses = [1, limit].some(function (l) { return typeof l === "number" && hf < l && Number(text) >= l; });
+    return crosses ? (Math.floor(hf * 100) / 100).toFixed(2) : text;
+  }
+
   // What the evaluator last actually read, per kind, from `last_value`.
   //
   // The cron writes this on EVERY tick whether or not the rule fires
@@ -425,7 +434,7 @@
   function describeReading(kind, snap) {
     if (!snap || typeof snap !== "object") return null;
     if (kind === "health_factor" || kind === "liquidation_risk") {
-      return typeof snap.hf === "number" ? "HF " + snap.hf.toFixed(2) : null;
+      return typeof snap.hf === "number" ? "HF " + healthText(snap.hf, snap.threshold) : null;
     }
     if (kind === "price") {
       return typeof snap.price === "number"

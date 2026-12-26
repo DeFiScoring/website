@@ -30,7 +30,9 @@ A condition is part of an override record ([overrides.md](overrides.md)), not a 
 - `condition_evidence_ref`, which must be one of the override's own `evidence_refs`;
 - `conditions_version`, written by the library.
 
-The library refuses `condition_code_unknown:<code>`, `condition_evidence_type_cannot_confirm` and `condition_evidence_ref_not_cited`. The schema (migration 0048) refuses the same with one trigger for the code and type, and one that requires all four fields together and a cited reference.
+The library refuses `condition_code_unknown:<code>`, `condition_evidence_type_cannot_confirm` and `condition_evidence_ref_not_cited`. It also refuses `condition_evidence_type_mismatch` when the evidence store holds the reference under another type, or under none: declaring a stored computation as `chain_state` does not make it one.
+
+The schema (migration 0048) is a second, wider check. One trigger refuses a code or an evidence type outside the vocabulary, and one requires all four fields together and a cited reference. It does not check that the type is one of *that code's* confirming types: only the library does.
 
 Where migration 0048 is not applied, `createOverride` refuses an override that names a condition with `condition_storage_unavailable` and writes nothing. It never stores the override without its condition. An override without a condition keeps the id and record hash it had before conditions existed.
 
@@ -49,6 +51,7 @@ A condition held by a `cap_dimension` override on a non-compensating dimension c
 - **Per-item summary.** `conditionSummary(markers, as_of)` returns the state, codes and text for an item. Every public snapshot item (`getSnapshot`, `getItem`) carries it as `critical_condition`, derived at read time from the stored markers and the item's as-of; it is not part of `item_json` or `item_hash`.
 - **Citation.** `DefiCitation` (`assets/js/rating-citation.js`) names a recorded condition beside the rating, outside the collapsed citation, for every rating state. Absence is quoted with its date in the full citation. A record without the field says nothing.
 - **Research export.** `rating.critical_condition` in JSON and `critical_condition_*` rows in CSV. A snapshot that does not carry the field exports `not_reported`.
+- **Cohort export.** The ranking table's CSV and JSON carry `critical_condition_state`, `critical_condition_codes` and `critical_condition_text` on every row, so a rating never leaves the page without the condition beside it. A row without the field exports `not_reported`.
 - **Legacy protocol score.** `GET /api/score/{slug}` gains one key, `critical_condition`, when the slug has a registry mapping (#159). It lists the conditions in force at the time of the answer. The score and band do not change. If the overrides cannot be read, the key is left out.
 - **History.** `overrideHistory` entries carry the condition code when the override started and when it expired or was revoked.
 
@@ -64,7 +67,7 @@ A condition held by a `cap_dimension` override on a non-compensating dimension c
 ## Not yet done
 
 - The vocabulary is a draft. People still have to review it against the class cards.
-- The ranking and watchlist payloads, and the ranking export, do not carry the field, so those citations say nothing about conditions.
+- The ranking API (`/api/v1/rankings`) serves no rating, and the asset watchlist has no API route yet. There is nothing to attach a condition to, so those citations say nothing about conditions. Whoever adds a rating to either payload adds `critical_condition` beside it; the pages already read that field.
 - Automatic detection is out of scope (#188–#191, #201).
 
 History: 2026-12-14, vocabulary `1-draft` and the override condition fields (#525). 2026-12-14, `critical_condition` on public snapshot items, read time. 2026-12-23, storage (migration 0048), citation, research export and the legacy protocol score.

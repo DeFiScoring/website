@@ -173,8 +173,8 @@ check("attest.yml uses only the external heartbeat secret in its completion step
     && !has(secretSteps[0].with, "secrets.") && !String(secretSteps[0].run || "").includes("secrets.")
     && [...TEXT["attest.yml"].matchAll(/secrets\.([A-Z_]+)/g)].every((m) => m[1] === "ATTEST_HEARTBEAT_URL");
 })());
-check("tests.yml jekyll-build and deploy.yml build state an empty Cloudflare token (the dry-run works without one)",
-  W["tests.yml"].jobs["jekyll-build"].env?.CLOUDFLARE_API_TOKEN === "" && W["deploy.yml"].jobs.build.env?.CLOUDFLARE_API_TOKEN === "");
+check("tests.yml site-build and deploy.yml build state an empty Cloudflare token (the dry-run works without one)",
+  W["tests.yml"].jobs["site-build"].env?.CLOUDFLARE_API_TOKEN === "" && W["deploy.yml"].jobs.build.env?.CLOUDFLARE_API_TOKEN === "");
 
 // ---------------------------------------------------------------- 4. main-only production
 const ctx = (values, failed = false) => ({ failed, lookup: (p) => { if (p in values) return values[p]; if (/^(inputs|vars)\./.test(p)) return null; throw new Error(`no value for ${p}`); } });
@@ -270,6 +270,40 @@ function aggregateOk(f, name) {
   const [id, x] = agg, needs = [].concat(x.needs || []).sort(), others = all.map(([j]) => j).filter((j) => j !== id).sort();
   return [JSON.stringify(needs) === JSON.stringify(others) && /^always\(\)/.test(String(x.if).trim()) && !x.environment && !has(x, "secrets."), { id, needs, others, if: x.if }];
 }
+// A cancelled run's always() jobs still wait for a runner. In a shared group they
+// hold up the newer run: on 2026-12-25, 43 runs waited that way (#571).
+{
+  const pr = (ref, run, more = {}) => ctx({ "github.event_name": "pull_request", "github.ref": ref, "github.run_id": run, "inputs.scope": "all", ...more });
+  const at = (cc, c) => (cc?.group ? safe(() => String(cc.group).replace(/\$\{\{.*?\}\}/g, (x) => evaluate(x, c))) : undefined);
+  const A = "refs/pull/1/merge", B = "refs/pull/2/merge";
+  const audit = (w) => {
+    const bad = [];
+    if (w["ci.yml"].concurrency) bad.push("ci.yml has a workflow group");
+    if (w["security-quality.yml"].concurrency) bad.push("security-quality.yml has a workflow group");
+    const t = w["tests.yml"].concurrency, main = { "github.event_name": "push" };
+    if (at(t, pr(A, "1")) === at(t, pr(A, "2"))) bad.push("tests.yml: two runs of one pull request share a group");
+    if (at(t, pr("refs/heads/main", "1", main)) !== at(t, pr("refs/heads/main", "2", main))) bad.push("tests.yml: a newer push to main no longer cancels");
+    const names = new Map();
+    for (const f of ["tests.yml", "security-quality.yml"]) for (const [id, j] of Object.entries(w[f].jobs)) {
+      if (/always\(\)/.test(String(j.if))) { if (j.concurrency) bad.push(`${f} ${id}: a summary job has a group`); continue; }
+      const one = at(j.concurrency, pr(A, "1"));
+      if (typeof one !== "string" || one !== at(j.concurrency, pr(A, "2")) || one === at(j.concurrency, pr(B, "1")) || j.concurrency["cancel-in-progress"] !== true) bad.push(`${f} ${id}: a newer push does not cancel it`);
+      if (names.has(one)) bad.push(`${f} ${id}: shares ${one} with ${names.get(one)}`);
+      names.set(one, id);
+    }
+    const site = w["tests.yml"].jobs["site-build"].concurrency, dep = { ...main, "inputs.scope": "site" };
+    if (at(site, pr("refs/heads/main", "1", dep)) === at(site, pr("refs/heads/main", "2", dep))) bad.push("a newer push cancels a deploy's browser job");
+    return bad;
+  };
+  const now = audit(W);
+  check("superseded pull request runs: the work is cancelled job by job, and no summary job holds up the newer run", now.length === 0, now);
+  const edit = (f) => { const w = structuredClone(W); f(w); return audit(w).length > 0; };
+  check("superseded pull request runs: a workflow group, a job without a group, one that never cancels, or a shared deploy group is noticed", [
+    (w) => { w["ci.yml"].concurrency = { group: "ci-${{ github.ref }}", "cancel-in-progress": true }; }, (w) => { w["tests.yml"].concurrency.group = "tests-${{ github.ref }}"; },
+    (w) => { delete w["tests.yml"].jobs["worker-tests"].concurrency; }, (w) => { w["security-quality.yml"].jobs["source-quality"].concurrency["cancel-in-progress"] = false; },
+    (w) => { w["tests.yml"].jobs["site-build"].concurrency.group = "site-build-${{ github.ref }}"; }, (w) => { w["tests.yml"].jobs.required.concurrency = { group: "x-${{ github.ref }}" }; },
+  ].every(edit));
+}
 await knownGap("aggregate:tests.yml", "tests.yml: \"Tests result\" runs always() and needs every other job, and fails unless all succeeded", async () => {
   const [ok, d] = aggregateOk("tests.yml", "Tests result");
   if (!ok) return [false, d];
@@ -286,6 +320,25 @@ await knownGap("aggregate:pages.yml", "pages.yml: \"Pages result\" runs always()
   const s = W["pages.yml"].jobs[d.id].steps.find((x) => x.run);
   return [/node scripts\/pages-outcome\.mjs --event "\$GITHUB_EVENT_NAME"/.test(s.run) && s.env?.NEEDS === "${{ toJSON(needs) }}", s];
 });
+
+// #572: the Pages build, and its comparison with the Worker's _site/, reach CI
+// verdict through tests.yml, in a step that can fail the job.
+{
+  const covers = (steps) => {
+    const i = steps.findIndex((x) => /node scripts\/parity\.mjs/.test(x.run || "")), s = steps[i];
+    const dry = steps.findIndex((x) => /check-dryrun\.mjs --run/.test(x.run || ""));
+    return !!s && dry >= 0 && dry < i && !s.if && !s["continue-on-error"] && !/\|\|/.test(s.run) &&
+      [/node scripts\/build-site\.mjs --target pages --out "\$RUNNER_TEMP\/pages-dist"/, /node scripts\/publish-manifest\.mjs --dir "\$RUNNER_TEMP\/pages-dist" --target pages/,
+        /node scripts\/parity\.mjs --old _site --new "\$RUNNER_TEMP\/pages-dist"/].every((c) => c.test(s.run));
+  };
+  const steps = W["tests.yml"].jobs["site-build"].steps, at = steps.findIndex((x) => /parity\.mjs/.test(x.run || ""));
+  check("tests.yml: the Pages build, its publish list and parity run in the browser job, inside CI verdict (#572)", covers(steps), steps[at]);
+  const edit = (f) => { const c = structuredClone(steps); f(c); return covers(c); };
+  check("…and the check refuses the step when it is removed, soft-failed, conditional or loses a command",
+    [(c) => c.splice(at, 1), (c) => { c[at]["continue-on-error"] = true; }, (c) => { c[at].if = "github.event_name == 'push'"; },
+      (c) => { c[at].run = c[at].run.replace(/node scripts\/build-site\.mjs[^\n]*/, "true"); },
+      (c) => { c[at].run = c[at].run.replaceAll('"$RUNNER_TEMP/pages-dist"', "dist"); }, (c) => { c[at].run += " || true"; }].every((f) => !edit(f)));
+}
 
 // ---------------------------------------------------------------- 7. head guards, executed
 const A = "a".repeat(40), B = "b".repeat(40);

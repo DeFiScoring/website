@@ -33,9 +33,13 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": true
   },
-  // Build the Jekyll site into ./_site (the assets.directory above).
+  // Build the static site into ./_site (the assets.directory above) with the
+  // Node build's worker target: the Pages build minus the Pages router
+  // (_worker.js), which must not sit in a Worker's assets (#79; Jekyll and
+  // Ruby are retired).
   //
-  // This used to be `bundle exec jekyll build 2>/dev/null || true`. Both
+  // The Jekyll command this replaces was once
+  // `bundle exec jekyll build 2>/dev/null || true`. Both
   // halves discarded the outcome: stderr went to /dev/null and `|| true`
   // swallowed a non-zero exit. A failed site build therefore looked like a
   // success, `_site` was never written, and the deploy died several steps
@@ -47,10 +51,15 @@
   // scripts/publish-manifest.json (#555), for every publisher that builds
   // from this config, Workers Builds included.
   "build": {
-    "command": "bundle exec jekyll build && node scripts/release-assets.mjs check-publish --site _site"
+    "command": "node scripts/build-site.mjs --target worker --out _site && node scripts/release-assets.mjs check-publish --site _site"
   },
   "ai": {
     "binding": "AI"
+  },
+  // The Worker's own version id, reported on /health as `version` (#585).
+  // Read-only metadata from the platform: it reaches no resource.
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA"
   },
   "kv_namespaces": [
     {

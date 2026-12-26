@@ -55,8 +55,20 @@ async function runOp(db, ev, prov, build) {
       ...st.event, reason: ev.reason, eventKey: i === 0 ? ev.eventKey : `${ev.eventKey}#${i}`,
     }, prov));
   });
+  if (ev.plan) return { status: 'ready', statements: stmts, touches: touchedIds(steps) };
   try { await db.batch(stmts); } catch (e) { return R.classify(e); }
   return { status: OP_RESULT.applied };
+}
+
+// Every registry id an operation's events name: subjects, rows, both ends of an edge, successors.
+function touchedIds(steps) {
+  const ids = new Set();
+  for (const { event: e } of steps) {
+    for (const v of [e.subjectId, e.rowRef, ...Object.values(e.before || {}), ...Object.values(e.after || {})]) {
+      if (typeof v === 'string' && /^[a-z]{3}_[0-9a-z]{26}$/.test(v)) ids.add(v);
+    }
+  }
+  return ids;
 }
 
 const REPOINTABLE = Object.freeze(['issued_by', 'custodied_by']);
@@ -361,6 +373,21 @@ export function applyEvent(db, e) {
   const fn = OPERATIONS[e.op];
   if (!fn) throw new RegistryError('BAD_OP', `unknown lifecycle op ${e.op}`);
   return fn(db, e.args, e.prov, { reason: e.reason, eventKey: e.eventKey });
+}
+
+/** The operations planEvent() can prepare: all of them except the #150/#154 mapping write. */
+export const PLANNABLE = Object.freeze(Object.keys(OPERATIONS).filter((op) => op !== 'add-mapping'));
+
+/**
+ * The same checks as applyEvent(), without writing: the caller commits
+ * `statements` in a batch of its own, so the change can land together with the
+ * decision and the audit row that caused it (#158). Returns
+ *   { status: 'ready', statements, touches }   touches: every registry id named
+ *   { status: 'no-op' | 'rejected-conflict' | 'rejected-missing-evidence', … }
+ */
+export async function planEvent(db, e) {
+  if (!PLANNABLE.includes(e?.op)) throw new RegistryError('BAD_OP', `cannot prepare lifecycle op ${e?.op}`);
+  return OPERATIONS[e.op](db, e.args, e.prov, { reason: e.reason, eventKey: e.eventKey, plan: true });
 }
 
 // ---------------------------------------------------------------------------

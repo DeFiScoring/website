@@ -34,11 +34,11 @@ const MAX = 30 * DAY; // fixture bound; the governance maximum is set under #117
 const db = new D1(path.join(root, "migrations"));
 
 // Synthetic stored evidence the overrides cite (evidence store manifest, 0032).
-const EV = "sha256:" + "a1".repeat(32), EV_EXPIRED = "sha256:" + "b2".repeat(32);
+const EV = "sha256:" + "a1".repeat(32), EV_CHAIN = "sha256:" + "f6".repeat(32), EV_EXPIRED = "sha256:" + "b2".repeat(32);
 async function seedEvidence(db) {
-  for (const [ref, state] of [[EV, "stored"], [EV_EXPIRED, "expired"]]) {
+  for (const [ref, state, type = "issuer_disclosure"] of [[EV, "stored"], [EV_CHAIN, "stored", "chain_state"], [EV_EXPIRED, "expired"]]) {
     await db.prepare(`INSERT INTO evidence_objects (ref, key, cls, size, state, evidence_type, ingested_at, tombstone_rule, tombstone_reason, expired_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-      .bind(ref, "evidence/" + ref, "evidence", 10, state, "issuer_disclosure", T(0), state === "expired" ? "retention" : null, state === "expired" ? "synthetic" : null, state === "expired" ? T(0) : null).run();
+      .bind(ref, "evidence/" + ref, "evidence", 10, state, type, T(0), state === "expired" ? "retention" : null, state === "expired" ? "synthetic" : null, state === "expired" ? T(0) : null).run();
   }
 }
 async function setupModel(db) {
@@ -291,7 +291,8 @@ const re1 = await rerun(1);
 check("S05-N42: re-running the day-1 cutoff after the withhold expired still applies it (it was in force then) and yields the original snapshot",
   re1.snapshot_id === s1.snapshot.snapshot_id && re1.created === false, re1);
 const revErr = await err(() => runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: SUBJECTS,
-  as_of: T(3, 12), published_at: T(5, 2), evaluators: EVAL, contextFor, revision_of: s3.snapshot.snapshot_id, revision_reason: "no input changed (synthetic)" }));
+  as_of: T(3, 12), published_at: T(5, 2), evaluators: EVAL, contextFor, revision_of: s3.snapshot.snapshot_id, revision_reason: "no input changed (synthetic)",
+  revision: { revision_kind: "data_correction", actor_role: "data_steward" } }));
 check("S05-N43: a revision whose content equals the original is refused, and the original is not marked superseded",
   revErr?.code === "revision_without_change" && !(await getSnapshot(db, s3.snapshot.snapshot_id)).snapshot.superseded, { code: revErr?.code, msg: revErr?.message });
 const s4 = await publish(4);
@@ -386,6 +387,21 @@ check("#525: a code outside the vocabulary cannot be stored (library)", override
 check("#525: an evidence type that cannot confirm the condition is refused", overrideProblems(base(cond({ condition_evidence_type: "derived" })), { max_seconds: MAX }).includes("condition_evidence_type_cannot_confirm"));
 check("#525: the confirming evidence must be one of the override's cited references", overrideProblems(base(cond({ condition_evidence_ref: "evidence:other" })), { max_seconds: MAX }).includes("condition_evidence_ref_not_cited"));
 
+{
+  // The declared type must be the type the store holds the evidence under.
+  const d = new D1(path.join(root, "migrations"));
+  await seedEvidence(d);
+  const put = (ref, type) => d.prepare("INSERT INTO evidence_objects (ref, key, cls, size, state, evidence_type, ingested_at) VALUES (?,?,?,?,?,?,?)").bind(ref, "evidence/" + ref, "evidence", 10, "stored", type, T(0)).run();
+  const DERIVED = "sha256:" + "d4".repeat(32), UNTYPED = "sha256:" + "e5".repeat(32);
+  await put(DERIVED, "derived"); await put(UNTYPED, null);
+  const store = (ref, type) => err(() => createOverride(d, base({ ...SUBJECTS[20], evidence_refs: [ref], ...cond({ condition_evidence_ref: ref, condition_evidence_type: type }) }), { max_seconds: MAX, at: T(0) }));
+  const [derived, untyped, other] = [await store(DERIVED, "chain_state"), await store(UNTYPED, "issuer_disclosure"), await store(EV, "chain_state")];
+  check("#525: evidence stored under another type, or none, cannot be declared as a confirming type; nothing is written",
+    [derived, untyped, other].every((e) => e?.code === "override_invalid" && /condition_evidence_type_mismatch/.test(e.message)) &&
+    !(await d.prepare("SELECT 1 FROM risk_overrides").first()), [derived, untyped, other].map((e) => e?.message));
+  check("#525: the same override with its evidence's stored type is recorded", (await store(EV, "issuer_disclosure")) == null && !!(await d.prepare("SELECT 1 FROM risk_overrides").first()));
+}
+
 // Before migration 0048 a condition is refused, never silently dropped.
 const before48 = fs.mkdtempSync(path.join(os.tmpdir(), "overrides-before-0048-"));
 for (const f of fs.readdirSync(path.join(root, "migrations")).filter((f) => f !== "0048_override_conditions.sql")) fs.copyFileSync(path.join(root, "migrations", f), path.join(before48, f));
@@ -416,10 +432,11 @@ const plan = [
 ];
 const codes = ["impaired_redemption", "broken_backing", "confirmed_exploit"];
 const types = ["issuer_disclosure", "issuer_disclosure", "chain_state"];
+plan[2].evidence_refs = [EV_CHAIN]; // each condition cites evidence stored under its own type
 const idsA = [], idsB = [];
 for (let i = 0; i < plan.length; i++) {
   idsA.push((await createOverride(dA, plan[i], { max_seconds: MAX, at: T(0) })).override_id);
-  idsB.push((await createOverride(dB, { ...plan[i], ...cond({ condition_code: codes[i], condition_evidence_type: types[i] }) }, { max_seconds: MAX, at: T(0) })).override_id);
+  idsB.push((await createOverride(dB, { ...plan[i], ...cond({ condition_code: codes[i], condition_evidence_type: types[i], condition_evidence_ref: plan[i].evidence_refs[0] }) }, { max_seconds: MAX, at: T(0) })).override_id);
 }
 const recordNoCond = { subject_type: plan[0].subject_type, subject_id: plan[0].subject_id, kind: plan[0].kind, dimension_key: "peg", min_severity: 0, reason_code: plan[0].reason_code,
   reason_text: plan[0].reason_text, evidence_refs: plan[0].evidence_refs, actor_role: plan[0].actor_role, approval_ref: plan[0].approval_ref, starts_at: plan[0].starts_at,

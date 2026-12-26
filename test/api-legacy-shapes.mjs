@@ -20,10 +20,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { CONSOLE_READ_ROUTES, handleAdminConsoleRead } from "../worker/handlers/admin/console-read.js";
 import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { formatAlertWebhook } from "../worker/lib/alerts.js";
+import { band as protocolBand } from "../worker/lib/protocol-score.js";
+import { bandForScore } from "../worker/lib/score.js";
 import { SCORE_MIN, SCORE_MAX, BAND_META } from "../worker/lib/bands.js";
 import { installStubs, EMPTY_WALLET, unexpected } from "./fixtures/legacy-api-stubs.mjs";
 
@@ -47,19 +50,20 @@ function shape(v) {
   if (t === "array") return v.length ? [shape(v[0])] : [];
   return t;
 }
-/** Every golden key must exist with the same type. Extra keys are additive and allowed. A golden "null" matches any type. */
+/** Every golden key must exist with the same type. Extra keys are additive and allowed. A golden "null" matches any type;
+ * a key that had a value and is now null is a change, because a caller reading it breaks. */
 function regressions(gold, real, at = "") {
   const out = [];
   if (typeof gold === "string") {
-    if (gold !== "null" && real !== "null" && gold !== real) out.push(`${at || "(root)"}: was ${gold}, now ${typeof real === "string" ? real : jsonType(real)}`);
+    if (gold !== "null" && gold !== real) out.push(`${at || "(root)"}: was ${gold}, now ${typeof real === "string" ? real : jsonType(real)}`);
     return out;
   }
   if (Array.isArray(gold)) {
-    if (!Array.isArray(real)) { if (real !== "null") out.push(`${at}: was array`); return out; }
+    if (!Array.isArray(real)) { out.push(`${at}: was array`); return out; }
     if (gold.length && real.length) out.push(...regressions(gold[0], real[0], `${at}[0]`));
     return out;
   }
-  if (typeof real !== "object" || Array.isArray(real)) { if (real !== "null") out.push(`${at}: was object`); return out; }
+  if (typeof real !== "object" || Array.isArray(real)) { out.push(`${at}: was object`); return out; }
   for (const k of Object.keys(gold)) {
     const p = at ? `${at}.${k}` : k;
     if (!(k in real)) out.push(`missing ${p}`);
@@ -78,6 +82,14 @@ const env = { HEALTH_DB: new D1(path.join(root, "migrations")), DEFI_CACHE: new 
 await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
   .bind(STORED, 742, JSON.stringify({ coverage: 0.8, model: "2026.11" }), Date.UTC(2026, 7, 20)).run();
 
+// One stored row on each side of every band floor, and both ends of the scale (#180).
+const BOUNDARY = { 300: "poor", 579: "poor", 580: "fair", 659: "fair", 660: "good", 719: "good", 720: "excellent", 850: "excellent" };
+const boundaryWallet = (score) => "0x" + String(score).padStart(40, "0");
+for (const score of Object.keys(BOUNDARY)) {
+  await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")
+    .bind(boundaryWallet(score), Number(score), JSON.stringify({ coverage: 0.8, model: "2026.11" }), Date.UTC(2026, 7, 20)).run();
+}
+
 const CASES = [
   { id: "wallet_scored", method: "GET", target: `/api/wallet-score?address=${WALLET}` },
   { id: "wallet_scored_alias", method: "GET", target: `/api/wallet-score?wallet=${WALLET}` },
@@ -89,11 +101,18 @@ const CASES = [
   { id: "health_history", method: "GET", target: `/api/health-score/${STORED}/history?limit=5` },
   { id: "badge_stored", method: "GET", target: `/badge/${STORED}.svg`, bytes: true },
   { id: "badge_unknown", method: "GET", target: "/badge/0x00000000000000000000000000000000000000d4.svg", bytes: true },
+  { id: "health_score_post", method: "POST", target: "/api/health-score", json: { wallet: WALLET } },
+  { id: "protocol_upstream_down", method: "GET", target: "/api/score/upstream-down" },
+  { id: "protocol_withheld", method: "GET", target: "/api/score/name-only" },
+  { id: "health_history_invalid", method: "GET", target: "/api/health-score/0x1234/history" },
+  { id: "health_score_post_invalid", method: "POST", target: "/api/health-score", json: { wallet: "0x1234" } },
+  { id: "health_score_post_empty", method: "POST", target: "/api/health-score", json: {} },
+  ...Object.keys(BOUNDARY).map((score) => ({ id: `badge_at_${score}`, method: "GET", target: `/badge/${boundaryWallet(score)}.svg`, bytes: true })),
   { id: "card_stored", method: "GET", target: `/card/${STORED}.svg`, bytes: true },
 ];
 const observed = {};
 for (const c of CASES) {
-  const res = await worker.fetch(new Request(ORIGIN + c.target, { method: c.method, headers: { "CF-Connecting-IP": `203.0.113.${CASES.indexOf(c) + 1}` } }), env, { waitUntil() {} });
+  const res = await worker.fetch(new Request(ORIGIN + c.target, { method: c.method, headers: { "CF-Connecting-IP": `203.0.113.${CASES.indexOf(c) + 1}`, ...(c.json ? { "Content-Type": "application/json" } : {}) }, ...(c.json ? { body: JSON.stringify(c.json) } : {}) }), env, { waitUntil() {} });
   const text = await res.text();
   if (c.bytes) {
     observed[c.id] = { status: res.status, content_type: res.headers.get("content-type"), sha256: crypto.createHash("sha256").update(text).digest("hex") };
@@ -130,6 +149,14 @@ for (const [id, g] of Object.entries(golden)) {
   check(`${id}: no legacy key removed, renamed or retyped`, r.length === 0, r);
   added.push(...additions(g.shape, o.shape).map((k) => `${id}:${k}`));
 }
+{
+  // The comparison itself: each kind of change to a recorded shape is found, and an added key is not one.
+  const g = golden.health_score_post.shape, edit = (f) => { const c = structuredClone(g); f(c); return regressions(g, c).length; };
+  const found = { removed: edit((c) => { delete c.score; }), renamed: edit((c) => { c.points = c.score; delete c.score; }), retyped: edit((c) => { c.score = "string"; }),
+    nulled: edit((c) => { c.score = "null"; }), nulled_object: edit((c) => { c.pillars = "null"; }), nulled_list: edit((c) => { c.history = "null"; }) };
+  check("a removed, renamed, retyped or nulled legacy key is found; an added key is allowed",
+    Object.values(found).every((n) => n > 0) && edit((c) => { c.extra = "string"; }) === 0 && edit(() => {}) === 0, found);
+}
 if (added.length) console.log(`note  additive keys present (allowed): ${added.join(", ")}`);
 
 // ── scales and band keys ──────────────────────────────────────────────────
@@ -143,6 +170,14 @@ check("the wallet scale bounds are still 300 and 850", SCORE_MIN === 300 && SCOR
 check("the wallet band keys are still excellent/good/fair/poor (+unscored)", [...WALLET_BANDS].sort().join() === "excellent,fair,good,poor,unscored", [...WALLET_BANDS]);
 const p = observed.protocol_scored.body;
 check("protocol score is 0–100 with a green/yellow/red band", Number.isFinite(p.score) && p.score >= 0 && p.score <= 100 && ["green", "yellow", "red"].includes(p.band), { score: p.score, band: p.band });
+{
+  // The published cut-offs and keys (methodology.md §3.5), written out here: a renamed key or a moved floor is a contract change.
+  const want = (s) => (s >= 80 ? "green" : s >= 50 ? "yellow" : "red");
+  const wrong = Array.from({ length: 101 }, (_, s) => s).filter((s) => protocolBand(s) !== want(s));
+  check("every protocol score from 0 to 100 keeps its published band", wrong.length === 0, wrong.slice(0, 5).map((s) => [s, protocolBand(s)]));
+  const wallet = Object.entries(BOUNDARY).filter(([s, key]) => bandForScore(Number(s)) !== key);
+  check("a wallet score on either side of every band floor keeps its published band", wallet.length === 0, wallet);
+}
 check("webhook score_change keeps wallet-point units", observed.webhook_score_change.body.snapshot.score === 702 && observed.webhook_score_change.body.snapshot.delta === 52);
 
 // ── no asset severity on an unversioned path ───────────────────────────────
@@ -157,6 +192,34 @@ const walk = (v, at, id) => {
 };
 for (const [id, o] of Object.entries(observed)) if (o.body) walk(o.body, "", id);
 check("no legacy response carries an asset-severity field", leaks.length === 0, leaks);
+// Every unversioned path the router names (#180), not only the golden cases:
+// signed out, by GET and by POST. The static check below covers what a
+// signed-out caller cannot reach.
+{
+  const src = fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
+  const routes = new Map();
+  for (const m of src.matchAll(/url\.pathname\s*(===|\.startsWith\()\s*["'](\/[^"']*)["']/g)) routes.set(m[2], m[1] === "===" ? "exact" : "prefix");
+  const unversioned = [...routes].filter(([p]) => p !== "/api/" && p !== "/api/v1" && !p.startsWith("/api/v1/"));
+  const mentions = (src.match(/url\.pathname\s*(===|\.startsWith\(|\.match\(|\.test\(|\.includes\()/g) || []).length;
+  const literal = (src.match(/url\.pathname\s*(===|\.startsWith\()\s*["']\//g) || []).length;
+  check("every path test in the router is a literal this scan can read", mentions === literal, { mentions, literal });
+  const before = leaks.length, silent = [];
+  let n = 0;
+  for (const [p, kind] of unversioned) for (const method of ["GET", "POST"]) {
+    const target = kind === "prefix" ? p + (/score\//.test(p) && !/health/.test(p) ? "aave-v3" : STORED) : p;
+    let res;
+    try {
+      res = await worker.fetch(new Request(ORIGIN + target, { method, headers: { "CF-Connecting-IP": `198.51.100.${(n++ % 250) + 1}`, "Content-Type": "application/json" }, ...(method === "POST" ? { body: "{}" } : {}) }), env, { waitUntil() {} });
+    } catch (e) { silent.push(`${method} ${target}: ${e.message}`); continue; }
+    const text = await res.text();
+    try { walk(JSON.parse(text), "", `${method} ${target}`); } catch { /* not JSON: no field to carry */ }
+  }
+  check(`no unversioned route returns an asset-severity value (${unversioned.length} paths read from the router, GET and POST)`, unversioned.length > 60 && leaks.length === before, leaks.slice(before));
+  check("every one of those requests was answered", silent.length === 0, silent);
+  const probe = []; const keep = leaks.length;
+  walk({ data: [{ quantity: "risk_severity", band: "x" }] }, "", "probe"); probe.push(...leaks.splice(keep));
+  check("the leak scan sees a nested severity field", probe.length === 1, probe);
+}
 // The reverse (#180): no pinned /api/v1 payload carries the legacy wallet
 // scale or bands — no `score_band`, no 300..850 integer under a `score` key,
 // no green/yellow/red band value, no safety/health score field.
@@ -182,7 +245,16 @@ check("no legacy response carries an asset-severity field", leaks.length === 0, 
 }
 
 // Static: the modules that compute or serve asset risk are reachable from the router only under /api/v1/.
-const ASSET_MODULES = ["lib/asset-bands.js", "lib/snapshot.js", "handlers/snapshots.js", "lib/model-change.js", "lib/overrides.js", "lib/class-gate.js", "lib/lineage.js"];
+// The list is read from the tree: the band and class modules, and everything that imports one of them directly.
+const workerFiles = fs.readdirSync(path.join(root, "worker"), { recursive: true }).filter((f) => f.endsWith(".js"));
+const SEEDS = workerFiles.filter((f) => /^lib\/(asset-bands|snapshot|risk-cohort|class-[a-z-]+)\.js$/.test(f));
+const importsSeed = (f) => [...fs.readFileSync(path.join(root, "worker", f), "utf8").matchAll(/from\s*['"](\.[^'"]+)['"]/g)]
+  .some((m) => SEEDS.includes(path.relative(path.join(root, "worker"), path.resolve(path.join(root, "worker", path.dirname(f)), m[1]))));
+// lib/risk/ holds demo and report libraries that share only the band table; they are not a rating source.
+const ASSET_MODULES = [...new Set([...SEEDS, "lib/overrides.js", "lib/lineage.js", ...workerFiles.filter((f) => !f.startsWith("lib/risk/") && f !== "index.js" && !f.startsWith("handlers/v1/") && importsSeed(f))])];
+check(`the asset-risk module list is read from the tree (${ASSET_MODULES.length}) and holds the seven named before`,
+  ["lib/asset-bands.js", "lib/snapshot.js", "handlers/snapshots.js", "lib/model-change.js", "lib/overrides.js", "lib/class-gate.js", "lib/lineage.js"].every((m) => ASSET_MODULES.includes(m)) &&
+  workerFiles.filter((f) => /^lib\/class-/.test(f)).every((m) => ASSET_MODULES.includes(m)), ASSET_MODULES);
 const graph = new Map();
 const importsOf = (file) => {
   if (graph.has(file)) return graph.get(file);
@@ -198,9 +270,12 @@ const assetAbs = new Set(ASSET_MODULES.map((m) => path.join(root, "worker", m)))
 // other), so the asset-risk modules its handlers reach (#222 evidence) are checked
 // like a direct import: by the guard on its dispatch below.
 const V1_ENTRY = path.join(root, "worker/handlers/v1/index.js");
+// The staff console shows model versions and restated snapshots (#244). Its own
+// dispatch is checked below: only under /api/admin/, read-only, off by default.
+const CONSOLE_ENTRY = path.join(root, "worker/handlers/admin/console-read.js");
 const viaLegacy = [];
 for (const dep of importsOf(indexFile)) {
-  if (assetAbs.has(dep) || dep === V1_ENTRY) continue; // a direct import is checked by its dispatch below
+  if (assetAbs.has(dep) || dep === V1_ENTRY || dep === CONSOLE_ENTRY) continue; // a direct import is checked by its dispatch below
   const seen = new Set(), stack = [dep];
   while (stack.length) {
     const f = stack.pop();
@@ -211,6 +286,15 @@ for (const dep of importsOf(indexFile)) {
   }
 }
 check("no legacy handler imports asset-risk code", viaLegacy.length === 0, viaLegacy);
+{
+  const lines0 = (src, re) => src.split("\n").flatMap((l, i, all) => (re.test(l) ? [{ line: i + 1, before: all[i - 1] }] : []));
+  const calls = lines0(indexSrc, /\bhandleAdminConsoleRead\(/), keys = Object.keys(CONSOLE_READ_ROUTES);
+  check("the staff console is dispatched once, under /api/admin/ only, and answers only paths there",
+    calls.length === 1 && calls[0].before.includes('url.pathname.startsWith("/api/admin/")') && keys.length > 0 && keys.every((k) => k.startsWith("/api/admin/")), calls);
+  const off = await handleAdminConsoleRead(new Request("https://x.example/api/admin/models"), {}, new URL("https://x.example/api/admin/models"));
+  const legacy = await handleAdminConsoleRead(new Request("https://x.example/api/health-score"), { ADMIN_CONSOLE_READS_ENABLED: "true" }, new URL("https://x.example/api/health-score"));
+  check("it answers nothing while switched off, and never a legacy path", off === null && legacy === null, [off, legacy]);
+}
 const direct = [...indexSrc.matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/gm)]
   .filter((m) => assetAbs.has(path.resolve(path.dirname(indexFile), m[2])) || path.resolve(path.dirname(indexFile), m[2]) === V1_ENTRY)
   .flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean));

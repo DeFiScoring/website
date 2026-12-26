@@ -5,3 +5,6 @@
 - A missing or failing mandatory gate blocks its level and every level above, and `promote()` moves one level at a time.
 - The levels are a provisional proposal pending the qualification tracker. On a provisional contract a passing level is only `measured`, and promotion is refused. No model is qualified.
 - `tools/intel/contracts/qualification-targets.v1.json` records the tracker's own L0–L5 definitions and gate targets, for reference only. The provisional levels above do not match them; `docs/intel/qualification-targets.md` lists the differences and the open decisions.
+- Evidence times must be real UTC timestamps, and evaluator independence ignores case and surrounding spaces.
+- `docs/intel/qualification-register.md` records what each capability may be used for, its limits and its blockers. Nothing is qualified.
+- Longitudinal windows must be distinct measured runs that do not overlap. Promotion is bound to the contract, the subject and the time of the assessment. A listed operator cannot approve an attestation.

@@ -139,14 +139,17 @@ export function createPlatformSession({ endpoint, platformKey, credentialState, 
     nonces.use("p:" + platformNonce);
     const ch = { t: "challenge", sessionId, platformNonce, ts: clock() };
     ch.sig = await sign(platformKey, payload.challenge(ch, endpoint.id, connectorNonce));
+    if (state !== "connecting") return;            // ended while signing
     out(ch);
   }
 
   async function onAuth(m) {
     if (state !== "connecting" || !platformNonce || m.sessionId !== sessionId) { event("auth_refused", { reason: "unexpected_auth" }); return end("disconnected", "unexpected_auth"); }
     if (!Number.isFinite(m.ts) || Math.abs(clock() - m.ts) > L.clockSkewMs) { event("auth_refused", { reason: "clock_skew" }); return end("disconnected", "clock_skew"); }
-    const ok = await verify(endpoint.publicKey, m.sig, payload.auth(m, endpoint.id, connectorNonce, platformNonce));
-    platformNonce = null;  // single use, whatever the outcome
+    const nonce = platformNonce;
+    platformNonce = null;  // single use, whatever the outcome, and before the first wait
+    const ok = await verify(endpoint.publicKey, m.sig, payload.auth(m, endpoint.id, connectorNonce, nonce));
+    if (state !== "connecting") return;            // timed out, closed or revoked meanwhile: an ended session stays ended
     if (!ok) { event("auth_refused", { reason: "bad_signature" }); return end("disconnected", "bad_signature"); }
     if (credentialState(endpoint.id) !== "active") { event("auth_refused", { reason: "credential_not_active" }); return end("revoked", "credential_not_active"); }
     state = "authenticated";
@@ -164,6 +167,8 @@ export function createPlatformSession({ endpoint, platformKey, credentialState, 
   function onResponse(m) {
     const p = pending.get(m.cid);
     if (!p) { event("late_or_unknown_response"); return; }  // timed out or never asked: ignored
+    // A credential revoked while the read was out: the answer is discarded with the session.
+    if (credentialState(endpoint.id) !== "active") return end("revoked", "credential_revoked");
     pending.delete(m.cid); clearTimeout(p.timer);
     const env = m.envelope;
     if (!env || typeof env !== "object" || typeof env.ok !== "boolean") return p.resolve({ ok: false, error: { code: "malformed", detail: "envelope" } });

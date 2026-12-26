@@ -20,11 +20,13 @@
  *
  * Feature keys are the collector outputs named in docs/models/evidence-manifest.json (#182).
  */
+import { applyContradictions } from './evidence.js';
 import { evaluateProtocolToken } from './class-protocol-token.js';
 import { decide } from './asset-bands.js';
 import { canonicalJson, paramsHash } from './model-registry.js';
 import { lineageChain } from './lineage.js';
 import { applyOverrides, overrideExportFields } from './overrides.js';
+import { exclusionFacts } from './class-gate.js';
 import { FEATURE_CONTRACTS } from './risk-features.js';
 import { withholdingBasis, withholdingReason } from './snapshot.js';
 import { evaluationDeliveries } from './pit-archive-store.js';
@@ -189,6 +191,7 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
     // Overrides in force at publication (#184, #525): the stored markers, which the recompute re-applies,
     // and the marker, reason code, expiry and condition fields every export row carries.
     overrides, ...overrideExportFields({ as_of: row.as_of, overrides }),
+    ...(stored.counterevidence ? { counterevidence: stored.counterevidence } : {}),
     model: { family_id: v.family_id, version: v.version, class_label: v.class_label, card_ref: v.card_ref, params: JSON.parse(v.params_json) },
     features: chain ? chain.features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_id,
       // Evidence behind each value (#183): which observations, from which source, when, and why an input did not count.
@@ -204,12 +207,14 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
  * counted; sources is the number of distinct sources counted. `history_days`
  * is not derived from evidence yet and must be supplied; null never passes the
  * onboarding threshold. The record travels with the context for the packet.
+ * `evaluation` is the class module's result for the subject: it says whether an
+ * exclusion on the card applies (#186). Without it the subject is excluded.
  */
-export function coverageContext(record, { class_label, history_days = null }) {
+export function coverageContext(record, { class_label, history_days = null, evaluation = null }) {
   const states = Object.values(record?.factors || {});
   const present = states.filter((x) => x === 'present').length;
   return { class: class_label, coverage: states.length ? present / states.length : 0, sources: (record?.counted_sources || []).length, history_days,
-    coverage_record: record || null };
+    facts: exclusionFacts(evaluation), coverage_record: record || null };
 }
 
 /**
@@ -242,7 +247,7 @@ export function recomputeFromExport(exp, evaluator) {
       reason: 'withheld_before_evaluation', basis: 'export_withholding', missing_inputs: [], recomputed: rec };
   }
   // A cap_dimension override in force at publication is re-applied from its marker, as reconstruct() does.
-  const dims = applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
+  const dims = applyContradictions(applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims, exp.counterevidence);
   const inputs = { ...exp.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })) };
   const r = decide(inputs, exp.model.params);
   const rec = { state: r.state, overall: r.overall, dimensions: r.dimensions, reasons: r.reasons };
