@@ -272,6 +272,8 @@ Labels never depend on colour, and an outage never reads as a zero.
 | Stale | index, detail or cap | "Stale" badge + "as of" date; banner names the budget |
 | Unavailable | all | "The rankings service did not answer … No ranks or ratings are shown rather than guessed." + last complete snapshot |
 | Not found | detail | "Asset not found" + back to the index; a ticker is not an identifier. A name or ticker in the link adds "Search the index for "{text}"" |
+| No snapshot | detail (the asset exists) | "No snapshot on or before {date}", "Date not understood" or "Snapshot not found" + "Open the most recent snapshot". Live, an asset with no record at that date: "No record on or before {date}" + "Look it up without a date" |
+| Rating newer than the date | detail | "No rating of this asset was published on or before {date}." + "Open the most recent rating, dated {date}", only when the answer names one |
 | Withheld | detail or compare | "Not scored" + "Withheld by a reviewer while evidence is checked"; no number anywhere |
 | Demo | index, detail | "Demo data · Invented assets and figures, not market data. Nothing here is a live rating." ("Invented asset" on the detail page.) Always in view; Details: the date of the sample data set |
 | Demo | the other pages | "Demo data · Invented assets and figures from the research demo fixture, not market data." |

@@ -264,14 +264,14 @@
       if (e.status === 404) return notFound(id, "No asset with identifier " + id + " in this dataset.");
       return unread("The asset record", e);
     }
-    if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
+    if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", lacks: "date", asset: d.asset, message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
     var r = resolveSnapshot(d, asOf);
     if (snapshotId) {
       r.date = r.dates.filter(function (x) { return d.snapshots[x].snapshot_id === snapshotId; })[0] || null;
-      if (!r.date) return { ok: false, reason: "not-found", message: "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + ".", snapshots: r.dates };
+      if (!r.date) return { ok: false, reason: "not-found", lacks: "snapshot", asset: d.asset, message: "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + ".", snapshots: r.dates };
     }
     if (asOf && !r.date && r.dates.length) {
-      return { ok: false, reason: "not-found", message: "No snapshot of this asset was published on or before " + asOf + ".", snapshots: r.dates };
+      return { ok: false, reason: "not-found", lacks: "day", asset: d.asset, message: "No snapshot of " + d.asset.name + " was published on or before " + asOf + ".", snapshots: r.dates };
     }
     // The next newer snapshot, if any: the one that superseded this one.
     var i = r.date ? r.dates.indexOf(r.date) : -1, newer = i > 0 ? d.snapshots[r.dates[i - 1]] : null;

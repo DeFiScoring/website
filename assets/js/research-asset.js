@@ -105,6 +105,14 @@
     return t == null ? null : esc(t);
   }
 
+  // An evidence title that is a figure, with or without its name ("Depth:
+  // 5200000 USD"), reads as the dimensions table writes it. Anything else, a
+  // sentence or a value of another form, stays as published.
+  function evTitle(t) {
+    var m = /^([^:]*: )?(\d+(?:\.\d+)?) (USD|%)$/.exec(t || "");
+    return esc(m ? (m[1] || "") + fmtValueText(m[2], m[3]) : t);
+  }
+
   // ---- Facts ------------------------------------------------------------------
   function dl(cls, rows) {
     return '<dl class="' + cls + '">' + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>";
@@ -151,9 +159,12 @@
   function rating(snap, ans) {
     var g = snap.rating;
     if (!hasRecord(snap)) {
+      // The answer lists the ratings that were published: the newest is one press away.
+      var other = g.status === "not_published" && ans.latest_rating;
       return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' +
         S.block(g.status === "unreadable" ? "unavailable" : "empty", { title: "Rating", detail: g.status === "unreadable" ? undefined : g.message,
-          missing: g.status === "unreadable" ? g.message : undefined, rely: "The registry and capitalization figures on this page do not depend on it." }) + "</section>";
+          missing: g.status === "unreadable" ? g.message : undefined, rely: "The registry and capitalization figures on this page do not depend on it.",
+          action: other ? { label: "Open the most recent rating, dated " + day(other.as_of), href: selfHref({ as_of: day(other.as_of), snapshot: other.snapshot_id }) } : null }) + "</section>";
     }
     var a = ans.asset, permalink = location.origin + "/research/asset/?id=" + encodeURIComponent(a.asset_id) + "&as_of=" + day(snap.as_of) + "&snapshot=" + encodeURIComponent(snap.snapshot_id);
     var days = /^(\d+) days?$/.exec(horizon(g.horizon)), sub = function (t) { return '<span class="rs-sub">' + t + "</span>"; };
@@ -275,7 +286,7 @@
       rows: items,
       rowAttrs: function (e) { return { id: e.id, tabindex: "-1" }; },
       columns: [
-        { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return esc(e.summary) + '<span class="rs-sub rs-id"' + idText(e.id) + "</span>"; } },
+        { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return evTitle(e.summary) + '<span class="rs-sub rs-id"' + idText(e.id) + "</span>"; } },
         { key: "type", label: "Type", cell: function (e) { return esc(label(EV_TYPE, e.type, "Other source")); } },
         { key: "source", label: "Source", cell: function (e) { return esc(e.source) + (e.doc_url ? ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a>' : ""); } },
         { key: "observed_at", label: "Observed", cell: function (e) { return when(e.observed_at); } },
@@ -421,6 +432,12 @@
       (ans.not_in_force === "none" ? " No rating of this asset is in force." : ans.not_in_force ? " The current rating was set back to an earlier one." : "") + "</span>";
   }
 
+  // What was not found: the asset, or what the link asks of an asset that exists.
+  function missingTitle(ans, asOf) {
+    return ans.reason !== "not-found" ? "Asset unavailable" : ans.lacks === "day" ? "No snapshot on or before " + asOf : ans.lacks === "record" ? "No record on or before " + asOf
+      : ans.lacks === "date" ? "Date not understood" : ans.lacks === "snapshot" ? "Snapshot not found" : "Asset not found";
+  }
+
   var tlFilter = null, last = null, dimsSpec = null;
   var seq = 0; // the newest load; an answer for an older address is dropped
   async function load() {
@@ -437,10 +454,13 @@
     var ans = await SRC.asset(id, asOf, named);
     if (my !== seq) return false; // a newer load owns the page
     S.render($("ra-banners"));
-    view.toggleAttribute("data-not-found", ans.reason === "not-found"); // nor a registry record under it (research-asset.css)
+    // No registry record under an asset that is not there (research-asset.css). One
+    // that exists keeps it: only the snapshot asked for is missing.
+    view.toggleAttribute("data-not-found", ans.reason === "not-found" && !(ans.asset && ans.lacks));
+    view.toggleAttribute("data-no-snapshot", !!(ans.asset && ans.lacks));
     if (!ans.ok) {
       body.removeAttribute("aria-busy");
-      setTitle(ans.reason === "not-found" ? "Asset not found" : "Asset unavailable");
+      setTitle(missingTitle(ans, asOf));
       // A name or ticker typed where an identifier belongs can be searched for. The
       // index does not search a whole identifier it lacks, nor a contract address.
       var typed = ans.reason === "not-found" && ans.resolver && id && !/^((ast|col)_[0-9a-z]{26}|0x[0-9a-f]+)$/i.test(id);
@@ -448,6 +468,7 @@
         detail: ans.reason === "not-found" ? ans.message : undefined, missing: ans.reason === "not-found" ? null : ans.message,
         rely: ans.reason === "not-found" ? null : "No rating is shown rather than guessed.",
         action: ans.reason !== "not-found" ? { label: "Try again", href: location.href }
+          : ans.lacks === "record" ? { label: "Look it up without a date", href: selfHref({ as_of: null }) }
           : ans.snapshots ? { label: "Open the most recent snapshot", href: selfHref({ as_of: null }) }
           : typed ? { label: 'Search the index for "' + id + '"', href: ans.resolver } : { label: "Back to the index", href: "/research/" } });
       // The block takes one action.
