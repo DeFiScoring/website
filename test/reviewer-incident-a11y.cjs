@@ -143,7 +143,17 @@ async function flow(browser, base, vp) {
   ok(`${vp.name} loaded: one h1, sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#ri-body h2", (l) => l.map((h) => h.id))).join() === "ri-attr-h,ri-act-h,ri-hist-h");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
   const cells = await tableCells(page, "#ri-body .pf-table");
-  ok(`${vp.name} attribution tables: every figure on screen beside its cause`, cells.tables === 2 && cells.cells >= 8 && !cells.problems.length, cells);
+  ok(`${vp.name} attribution tables: every figure on screen beside its cause; the five columns by dimension are cards on a small screen`, cells.tables === 2 && cells.stacked === (vp.width <= 760 ? 1 : 0) && cells.cells >= 8 && !cells.problems.length, cells);
+  if (vp.width < 500) {
+    // The longest names of the asset model, one of them without figures.
+    const inc = acknowledged(), dims = inc.attribution.by_dimension;
+    dims[0].dimension = "holder_concentration"; dims[1].dimension = "market_liquidity";
+    dims[2] = { dimension: "contract_upgrade", status: "unavailable", reason: "dimension missing in one snapshot or re-run" };
+    const n = await open(browser, base, { width: 320, height: 700 }, stub({ inc }));
+    const narrow = await tableCells(n.page, "#ri-body .pf-table"), lines = await n.page.$$eval("#ri-dims tbody tr", (l) => l.map((tr) => new Set([...tr.querySelectorAll("td")].map((c) => Math.round(c.getBoundingClientRect().top))).size));
+    ok("320px attribution: long names and every figure on screen, the figures of a dimension on one line, no sideways page scroll", narrow.tables === 2 && narrow.stacked === 1 && !narrow.problems.length && lines.join() === "1,1,1" && (await H.horizontalOverflow(n.page)) <= 0, [narrow, lines]);
+    await n.ctx.close();
+  }
   const pale = await lowContrast(page, ["#ri-body .ri-note", "#ri-body .ri-when", "#ri-body .pf-facts dt"]);
   ok(`${vp.name} text contrast: notes and dates at least 4.5:1`, !pale.length, pale);
 

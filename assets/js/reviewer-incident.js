@@ -111,7 +111,7 @@
     return { key: key, label: label, className: "pf-num", cell: function (r) { return esc(signed(r[key])); } };
   }
   function table(t) {
-    return root.DefiTable.html(Object.assign({ plain: true, complete: true }, t, { caption: { text: t.caption }, region: { className: "ri-scroll", label: t.label }, tableAttrs: t.status ? { "data-attribution": t.status } : null }));
+    return root.DefiTable.html(Object.assign({ plain: true, complete: true }, t, { caption: { text: t.caption }, region: { className: t.region || "ri-scroll", label: t.label }, tableAttrs: t.status ? { "data-attribution": t.status } : null }));
   }
   function rated(s) { return s && s.rating != null ? s.rating : "not recorded"; }
   function snapshot(s) { return s && s.snapshot_id ? s.snapshot_id + " (model " + (s.model_version || "not recorded") + ")" : "not recorded"; }
@@ -139,7 +139,8 @@
     }
     var dims = a.by_dimension || [];
     if (dims.length) {
-      h += table({ id: "ri-dims", className: "pf-table", label: "Attribution by dimension", caption: "By dimension", rows: dims,
+      // Five columns do not fit on a phone; there each dimension is a card.
+      h += table({ id: "ri-dims", className: "pf-table", region: "pf-scroll", label: "Attribution by dimension", caption: "By dimension", rows: dims,
         rowAttrs: function (d) { return { "data-dimension": d.dimension }; },
         span: function (d) { return d.status === "unavailable" ? "Not attributed" + esc(because(d.reason)) : null; },
         columns: [{ key: "dimension", label: "Dimension", rowHeader: true, cell: function (d) { return esc(named(d.dimension)); } }, deltaCol("total_delta", "Total"), deltaCol("model_delta", "Model"),

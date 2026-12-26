@@ -112,7 +112,7 @@ async function report(browser, base, vp) {
   ok(`${vp.name} one h1; sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#rr-body h2", (l) => l.map((h) => h.id))).join() === "rr-in-h,rr-snap-h,rr-ver-h");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
   const held = await tableCells(page, "#rr-body .pf-table");
-  ok(`${vp.name} holdings: every value and status on screen beside its asset`, held.tables === 1 && held.cells === 12 && !held.problems.length, held);
+  ok(`${vp.name} holdings: every value and status on screen beside its asset`, held.tables === 1 && held.stacked === (vp.width <= 760 ? 1 : 0) && held.cells === 12 && !held.problems.length, held);
   const pale = await lowContrast(page, ["#rr-body .ri-note", "#rr-body .pf-facts dt"]);
   ok(`${vp.name} text contrast: notes at least 4.5:1`, !pale.length, pale);
   // The download is the stored record.
@@ -124,7 +124,18 @@ async function report(browser, base, vp) {
   await page.waitForSelector('[data-regen-result="differs"]');
   ok(`${vp.name} regenerate: differences listed, announced`, /\/holdings\/total_usd/.test(await page.textContent("#rr-regen")) && (await heard(page, "reviewer-report", /1 difference/)));
   const diff = await tableCells(page, "#rr-regen .pf-table");
-  ok(`${vp.name} regenerate: stored and regenerated values on screen, the hashes wrap`, diff.tables === 1 && !diff.problems.length && (await H.horizontalOverflow(page)) <= 0, [diff, await H.horizontalOverflow(page)]);
+  ok(`${vp.name} regenerate: stored and regenerated values on screen, the hashes wrap`, diff.tables === 1 && diff.stacked === (vp.width <= 760 ? 1 : 0) && !diff.problems.length && (await H.horizontalOverflow(page)) <= 0, [diff, await H.horizontalOverflow(page)]);
+  if (vp.width < 500) {
+    const long = clone(OWN), drift = clone(P.regenerate_drift.body);
+    long.report.snapshot.holdings.rows[0].asset = "ethereum:0x" + "11".repeat(20);
+    drift.differences.push({ path: "/holdings/rows/0/priced_from_snapshot", stored: { price: "1.0002", source: "snap_a" }, regenerated: null });
+    const n = await open(browser, base, { width: 320, height: 700 }, stub({ body: long, regen: { status: 200, body: drift } }), rurl(RID), "rr-body");
+    await n.page.click("[data-regen]");
+    await n.page.waitForSelector('[data-regen-result="differs"]');
+    const narrow = await tableCells(n.page, "#rr-body .pf-table");
+    ok("320px report: a long asset name, the holdings and the differences all on screen, no sideways page scroll", narrow.tables === 2 && narrow.stacked === 2 && !narrow.problems.length && (await H.horizontalOverflow(n.page)) <= 0, narrow);
+    await n.ctx.close();
+  }
   ok(`${vp.name} read-only reads: one GET, one POST regenerate`, st.calls.filter((c) => c.startsWith("POST")).length === 1);
   ok(`${vp.name} no browser storage written`, (await page.evaluate(() => localStorage.length + sessionStorage.length)) === 0);
   await ctx.close();

@@ -54,7 +54,7 @@
 .pf-rules { list-style: none; padding: 0; }
 .pf-rules li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0; }
 .pf-rules-wrap:empty { display: none; }
-/* Phones and 200% zoom: every row of the exposure and import tables is a card.
+/* Phones and 200% zoom: every row of the exposure, import and wide review tables is a card.
    Each value sits under its own column name, so nothing is off screen beside
    the name it belongs to. A field takes a whole line when its text needs one,
    and a figure never breaks. */
@@ -68,7 +68,7 @@
   .pf-scroll > .pf-table .pf-num { max-width: 100%; white-space: normal; overflow-wrap: break-word; }
   .pf-scroll > .pf-table td:empty { display: none; }
   .pf-scroll > .pf-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; }
-  .pf-scroll > .pf-table tr:has(> td[colspan]) { padding: 0; border: 0; }
+  .pf-scroll > .pf-table tr:has(> td[colspan]:first-child) { padding: 0; border: 0; }
 }
 
 /* ---- portfolio import preview (#224/#229) ---- */
@@ -91,6 +91,8 @@
 /* ---- reviewer incident (#225) ---- */
 .ri-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
 .ri-scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+/* The four figures of a dimension share one line of its card. */
+@media (max-width: 760px) { #ri-dims td { flex-basis: auto; } }
 .ri-change { font-size: 1.05rem; }
 .ri-note { color: var(--ds-text-dim); font-size: .875rem; }
 .ri-error { color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }

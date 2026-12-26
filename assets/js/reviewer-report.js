@@ -99,17 +99,18 @@
   function holdings(snap) {
     var hd = (snap && snap.holdings) || null;
     if (!hd) return "";
-    var t = '<div class="ri-scroll" role="region" tabindex="0" aria-label="Holdings in the report"><table class="pf-table"><caption>Holdings as issued' + (snap.status === "partial" ? " (partial)" : "") + "</caption>" +
+    // On a phone each row is a card and prints its column names from data-label.
+    var t = '<div class="pf-scroll" role="region" tabindex="0" aria-label="Holdings in the report"><table class="pf-table"><caption>Holdings as issued' + (snap.status === "partial" ? " (partial)" : "") + "</caption>" +
       '<thead><tr><th scope="col">Asset</th><th scope="col" class="pf-num">Value</th><th scope="col">Status</th></tr></thead><tbody>';
     (hd.rows || []).forEach(function (r) {
       var more = r.reason && words(ROW_REASON, r.reason);
-      t += '<tr data-row-status="' + esc(r.status) + '"><th scope="row">' + esc(r.asset) + '</th><td class="pf-num">' +
-        (r.value_usd == null ? '<span class="pf-none">no value</span>' : esc(money(r.value_usd) || r.value_usd)) + "</td><td>" +
+      t += '<tr data-row-status="' + esc(r.status) + '"><th scope="row" data-label="Asset">' + esc(r.asset) + '</th><td class="pf-num" data-label="Value">' +
+        (r.value_usd == null ? '<span class="pf-none">no value</span>' : esc(money(r.value_usd) || r.value_usd)) + '</td><td data-label="Status">' +
         esc(words(ROW_STATUS, r.status) || "Status not recognised") + (more ? " (" + esc(more) + ")" : "") + "</td></tr>";
     });
     // A scan that failed has no total and no rows: that is not "every holding priced".
     var none = hd.total_usd == null;
-    t += '</tbody><tfoot><tr><th scope="row">Priced total</th><td class="pf-num" data-total="' + esc(hd.total_usd) + '">' + (none ? '<span class="pf-none">no value</span>' : esc(money(hd.total_usd) || hd.total_usd)) + "</td><td>" +
+    t += '</tbody><tfoot><tr><th scope="row" data-label="Asset">Priced total</th><td class="pf-num" data-label="Value" data-total="' + esc(hd.total_usd) + '">' + (none ? '<span class="pf-none">no value</span>' : esc(money(hd.total_usd) || hd.total_usd)) + '</td><td data-label="Status">' +
       (none ? "No total could be worked out when the report was issued" : hd.unpriced_count ? esc(hd.unpriced_count) + " unpriced left out" : "every holding priced") + "</td></tr></tfoot></table></div>";
     return t;
   }
@@ -152,8 +153,8 @@
     if (b.matches) return '<p data-regen-result="match">Regenerated from the same inputs: identical (hash ' + esc(b.regenerated_hash) + ").</p>";
     var d = b.differences || [];
     return '<p class="ri-error" data-regen-result="differs">Regenerated from the same inputs: <strong>' + esc(d.length) + (d.length === 1 ? " difference" : " differences") + "</strong>" + (b.truncated ? " (list truncated)" : "") + ".</p>" +
-      '<div class="ri-scroll" role="region" tabindex="0" aria-label="Differences"><table class="pf-table"><caption>Differences</caption><thead><tr><th scope="col">Field</th><th scope="col">Stored</th><th scope="col">Regenerated</th></tr></thead><tbody>' +
-      d.map(function (x) { return '<tr><th scope="row"><code>' + esc(x.path) + "</code></th><td>" + esc(JSON.stringify(x.stored)) + "</td><td>" + esc(JSON.stringify(x.regenerated)) + "</td></tr>"; }).join("") +
+      '<div class="pf-scroll" role="region" tabindex="0" aria-label="Differences"><table class="pf-table"><caption>Differences</caption><thead><tr><th scope="col">Field</th><th scope="col">Stored</th><th scope="col">Regenerated</th></tr></thead><tbody>' +
+      d.map(function (x) { return '<tr><th scope="row" data-label="Field"><code>' + esc(x.path) + '</code></th><td data-label="Stored">' + esc(JSON.stringify(x.stored)) + '</td><td data-label="Regenerated">' + esc(JSON.stringify(x.regenerated)) + "</td></tr>"; }).join("") +
       "</tbody></table></div><p class=\"ri-note\">Stored hash " + esc(b.stored_hash) + "; regenerated " + esc(b.regenerated_hash) + ".</p>";
   }
 
