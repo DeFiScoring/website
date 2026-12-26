@@ -253,3 +253,16 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 
 /* An unnamed asset is titled by its identifier, which has no break points. */
 .rs-page h1 { overflow-wrap: anywhere; }
+
+/* One line that opens (state-line, and any other summary laid out like it). */
+.defi-line { display: block; padding: 7px 12px; }
+.defi-line > summary, div.defi-line { display: flex; align-items: flex-start; gap: 10px; min-height: 24px; }
+.defi-line > summary { cursor: pointer; list-style: none; }
+.defi-line > summary::-webkit-details-marker { display: none; }
+.defi-line > summary:focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 2px; }
+.defi-line .defi-state__icon { width: 20px; height: 20px; font-size: 11px; margin-top: 1px; }
+.defi-line__text { flex: 1 1 auto; min-width: 0; padding-top: 2px; }
+.defi-line__more { color: var(--defi-accent); white-space: nowrap; }
+.defi-line__more::after { content: " \25BE"; }
+.defi-line[open] > summary .defi-line__more::after { content: " \25B4"; }
+.defi-line__rest { padding: 4px 0 4px 30px; }
