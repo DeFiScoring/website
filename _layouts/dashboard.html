@@ -67,15 +67,20 @@
   </header>
   <div class="defi-shell">
     {% include dashboard/sidebar.html %}
-    <main id="defi-main" class="defi-main" tabindex="-1">
-      {%- include subject-search.html %}
-      {% include dashboard/wallet-bar.html %}
-      <div class="defi-content">
-        {{ content }}
-      </div>
-      {% include dashboard/intel-consent.html %}
+    <div class="defi-column">
+      <main id="defi-main" class="defi-main" tabindex="-1">
+        {%- include subject-search.html %}
+        {% include dashboard/wallet-bar.html %}
+        <div class="defi-content">
+          {%- if page.dashboard_subtitle %}
+          <p class="defi-subtitle">{{ page.dashboard_subtitle }}</p>
+          {%- endif %}
+          {{ content }}
+        </div>
+        {% include dashboard/intel-consent.html %}
+      </main>
       {% include site-footer.html %}
-    </main>
+    </div>
     {% include dashboard/pro-shell.html %}
   </div>
   <script>
@@ -140,9 +145,9 @@
     })();
   </script>
   {%- comment -%}
-    The sticky top bar is anything from 78 to 270px tall, depending on the page,
-    the plan and the width, and grows when the session loads. Measured here so
-    that dashboard.css can keep focused controls clear of it.
+    The sticky top bar takes one or two rows, depending on the page, the plan
+    and the width, and can grow when the session loads. Measured here so that
+    dashboard.css can keep focused controls clear of it.
   {%- endcomment %}
   <script>
     (function () {
@@ -214,7 +219,7 @@
   <script src="{{ '/assets/js/defi-onchain.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/dashboard.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/quota-widget.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
-  <script src="{{ '/assets/js/fiat-pref.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
+  {% if page.dashboard_section == 'home' or page.dashboard_section == 'portfolio' %}<script src="{{ '/assets/js/fiat-pref.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>{% endif %}
   {% if page.dashboard_section == 'score' %}<script src="{{ '/assets/js/score-lookup.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>{% endif %}
   {% if page.dashboard_section == 'score' %}<script src="{{ '/assets/js/dashboard-score.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/score-breakdown.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>{% endif %}

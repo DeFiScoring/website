@@ -115,7 +115,7 @@
 /* Inside the dashboard, `.defi-content` already has its own padding, and the
    footer should hug the edges. Reset the default 60px top margin so the
    footer sits flush below the consent banner. */
-.defi-main .df-footer { margin-top: 0; }
+.defi-column .df-footer { margin-top: 0; }
 
 /* Tablet: collapse the brand block above the four columns. */
 @media (max-width: 960px) {

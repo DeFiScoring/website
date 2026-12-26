@@ -220,19 +220,3 @@
   border-radius: 2px;
   transition: width 0.3s ease, background-color 0.3s ease;
 }
-
-/* Inline rename pencil button next to each wallet in the picker */
-.defi-wallet-item__rename {
-  background: transparent;
-  border: 0;
-  color: #7c8a9b;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: 14px;
-  line-height: 1;
-}
-.defi-wallet-item__rename:hover {
-  color: var(--tok-accent);
-  background: rgba(0, 245, 255, 0.08);
-}

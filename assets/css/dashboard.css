@@ -203,17 +203,19 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-card--stat .defi-card__label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--defi-text-dim); font-weight: 600; }
 .defi-card--stat .defi-card__big   { font-size: 32px; font-weight: 700; margin-top: 6px; color: var(--defi-text); }
 
-.defi-main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--defi-market-strip-h); transition: padding-bottom .25s ease; }
+/* The page and the site footer under it, beside the sidebar. */
+.defi-column { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--defi-market-strip-h); transition: padding-bottom .25s ease; }
+.defi-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .defi-topbar {
   display: flex; align-items: center; justify-content: space-between;
   flex-wrap: wrap; gap: 12px;
-  padding: 22px 32px; border-bottom: 1px solid var(--defi-border);
+  padding: 16px 32px; border-bottom: 1px solid var(--defi-border);
   background: rgba(10, 10, 10, 0.6); backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   position: sticky; top: 0; z-index: 10;
 }
 .defi-topbar__title h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.defi-topbar__title p { margin: 4px 0 0; color: var(--defi-text-dim); font-size: 13px; }
+.defi-subtitle { margin: 0 0 20px; max-width: 80ch; color: var(--defi-text-dim); font-size: 14px; line-height: 1.5; }
 /* With less room than this for the title, the account controls move under it.
    Squeezed beside them it became a column of words and the sticky bar covered
    most of a small laptop screen. */
@@ -225,6 +227,9 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 @media (max-width: 700px) { .defi-breadcrumb { font-size: 10px; } }
 .defi-topbar__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
 .defi-topbar__buttons { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.defi-topbar__buttons:not(:has(> :not([hidden]))) { display: none; } /* an empty row on a phone */
+.defi-topbar__buttons .defi-btn { min-height: 44px; }
+.defi-topbar__actions .defi-fiat-pref__select { width: auto; min-height: 44px; }
 .defi-wallet-status {
   font-size: 12px; padding: 6px 12px; border-radius: 999px;
   border: 1px solid var(--defi-border); background: var(--defi-card);
@@ -699,13 +704,12 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   }
   .defi-topbar__title { flex: 0 0 auto; }
   .defi-topbar__title h1 { font-size: 18px; }
-  .defi-topbar__title p  { font-size: 12px; }
-  .defi-topbar__actions { width: 100%; gap: 8px; }
+  .defi-subtitle { margin-bottom: 16px; font-size: 13px; }
+  .defi-topbar__actions { position: relative; width: 100%; gap: 8px; }
   .defi-topbar__actions .defi-tier-pill { margin-right: 0; }
-  .defi-topbar__actions .defi-fiat-pref__select { min-height: 32px; }
-  /* Takes the rest of its row, so that its menu, which hangs from the right
-     edge, stays on the screen. */
-  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; }
+  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; position: static; }
+  /* As wide as the bar and under all of it: the button can be anywhere in the row. */
+  .defi-topbar__actions .defi-wallet-picker__menu { left: 0; width: auto; max-width: none; max-height: none; }
   .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
   .defi-topbar__gas {
     width: 100%;
@@ -717,7 +721,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-topbar__buttons {
     display: flex;
     gap: 8px;
-    width: 100%;
+    flex: 1 1 auto;
   }
   .defi-topbar__buttons .defi-btn {
     flex: 1 1 0;
@@ -834,7 +838,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-sidebar__chevron svg { width: 14px; height: 14px; }
 .defi-sidebar__group[open] > summary > .defi-sidebar__chevron { transform: rotate(180deg); }
 
-/* ---------- Sidebar footer: chain selector + gas pill ---------- */
+/* ---------- Sidebar footer: gas pill and what the scores read ---------- */
 .defi-sidebar__footer { display: flex; flex-direction: column; gap: 10px; }
 /* The three chains and the unit need more than one line at some widths and text
    sizes, and the pill has to hold them. */

@@ -60,9 +60,9 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     }
     ok("fixed bar never covers keyboard focus", covered === null, covered);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const lastBottom = await page.evaluate(() => { const els = [...document.querySelectorAll("#defi-main > *")]; return Math.max(...els.map((e) => e.getBoundingClientRect().bottom)); });
-    const padded = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#defi-main")).paddingBottom));
-    ok("fixed bar never covers content (main has matching bottom padding)", padded >= bar.height && lastBottom <= bar.y + padded, { padded, bar: bar.height });
+    const lastBottom = await page.evaluate(() => { const els = [...document.querySelectorAll("#defi-main > *, .defi-column > *")]; return Math.max(...els.map((e) => e.getBoundingClientRect().bottom)); });
+    const padded = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".defi-column")).paddingBottom));
+    ok("fixed bar never covers content (its column has matching bottom padding)", padded >= bar.height && lastBottom <= bar.y + padded, { padded, bar: bar.height });
     await ctx.close();
     for (const w of [320, 360, 390, 430, 768, 1440]) {
       const r = await open("/dashboard/reports/", w, 900);

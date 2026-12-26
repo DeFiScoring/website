@@ -3,7 +3,8 @@
   sets pro_shell: true (off by default; with it off every legacy entry path
   is unchanged). Five primary destinations mirror assets/js/pro/shell.js
   PRIMARY; Reports also needs pro_reports. Below 1024px it is a fixed bar and
-  #defi-main gets matching bottom padding so it never covers content or focus.
+  the column beside the sidebar gets matching bottom padding, so it never
+  covers content or focus.
 {%- endcomment -%}
 {%- if site.pro_shell -%}
 <nav class="pro-shell" aria-label="Primary">
@@ -27,7 +28,7 @@
     .pro-shell a[aria-current="page"]{color:#00f5ff;font-weight:700}
     .pro-shell a:focus-visible{outline:3px solid #ffd166;outline-offset:-3px}
     .pro-shell i,.pro-shell svg{width:20px;height:20px}
-    #defi-main{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+    .defi-column{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
     html{scroll-padding-bottom:80px}
   }
 </style>

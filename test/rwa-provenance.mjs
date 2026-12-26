@@ -306,7 +306,7 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
       if (!m) noBanner.push(f); else if (!manifest?.modules?.[m[1]]) badKey.push(`${f}: ${m[1]}`);
       if (!/<script[^>]+src="[^"]*\/assets\/js\/rwa-provenance\.js/.test(h)) noScript.push(f);
       // The topbar renders dashboard_subtitle as the <p> after the page's <h1>.
-      const subtitle = (h.match(/<\/h1>\s*<p>([\s\S]*?)<\/p>/) || [])[1];
+      const subtitle = (h.match(/<div class="defi-content">\s*<p class="defi-subtitle">([\s\S]*?)<\/p>/) || [])[1];
       if (subtitle === undefined) noSubtitle.push(f);
       else if (/\bverifies\b|\bwe verify\b|\bverified by us\b/i.test(subtitle)) claimsVerify.push(f);
     }

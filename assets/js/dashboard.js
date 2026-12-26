@@ -48,13 +48,13 @@
       status.classList.remove("defi-wallet-status--disconnected");
       status.classList.add("defi-wallet-status--connected");
       connectBtn.textContent = "Disconnect";
-      if (scanBtn) scanBtn.disabled = false;
+      if (scanBtn) scanBtn.hidden = false;
     } else {
       status.textContent = "Not connected";
       status.classList.add("defi-wallet-status--disconnected");
       status.classList.remove("defi-wallet-status--connected");
       connectBtn.textContent = "Connect Wallet";
-      if (scanBtn) scanBtn.disabled = true;
+      if (scanBtn) scanBtn.hidden = true;
     }
   }
 
