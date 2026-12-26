@@ -261,6 +261,18 @@ function latestKnown(archive, t) {
 }
 
 /**
+ * Build an archive from entries read back from storage (0079). Each entry's
+ * hash is recomputed, so a row changed in storage is refused, not read.
+ */
+export function archiveFromStored(entries) {
+  return buildArchive(entries.map((e) => {
+    const { ingested_at, content_hash, ...rest } = e;
+    if (contentHash({ format: ARCHIVE_FORMAT, ...rest }) !== content_hash) fail("stored_entry_changed", "a stored entry does not match its hash", { content_hash });
+    return Object.freeze({ ...e });
+  }));
+}
+
+/**
  * The read guard. Every as-of read goes through this; with `onRead` the
  * walk-forward harness (#248) records which entries a fold touched.
  */
