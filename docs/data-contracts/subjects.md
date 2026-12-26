@@ -125,6 +125,7 @@ Any table that stores a score, severity, rank, capitalization, TVL or confidence
 | `risk_snapshots` | header | per-subject rows live in `risk_snapshot_items`, which carries the subject columns |
 | `registry_labels` | not a score | `confidence` is how sure an identifier label is, not a quantity |
 | `registry_identifier_mappings` | not a score | `confidence` is how sure a provider-id mapping is, not a quantity |
+| `registry_attributions` | not a score | `confidence` is how sure an operator or entity attribution is, not a quantity |
 <!-- END GENERATED: schema_rule -->
 
 A grandfathered table is listed in the inventory. The test fails if it is missing from there, or if it no longer exists.

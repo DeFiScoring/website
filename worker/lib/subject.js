@@ -310,6 +310,7 @@ export const SCHEMA_RULE = Object.freeze({
   not_scores: Object.freeze({
     registry_labels: '`confidence` is how sure an identifier label is, not a quantity',
     registry_identifier_mappings: '`confidence` is how sure a provider-id mapping is, not a quantity',
+    registry_attributions: '`confidence` is how sure an operator or entity attribution is, not a quantity',
   }),
 });
 

@@ -575,6 +575,14 @@
    "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
   },
   {
+   "slot": "0068",
+   "file": "0068_registry_attributions.sql",
+   "status": "main",
+   "owner_issue": 513,
+   "note": "claimed by DFS-20261223-S06 on #200 (issuecomment-7998351184); registry_attributions, registry_attribution_events and registry_entity_roles; public network participants only, no customer wallet; 0065 to 0067 are claimed by S05 and S07; additive",
+   "sha256": "2ddb6f97605f6a8ce5fb042ecce668815717b194d9830c7cbcb3d892f63d05fd"
+   },
+   {
    "slot": "0069",
    "file": "0069_portfolio_views.sql",
    "status": "main",
@@ -1692,6 +1700,24 @@
    "status": "implemented"
   },
   {
+   "name": "registry_attributions",
+   "owner_issue": 513,
+   "migration": "0068",
+   "status": "implemented"
+  },
+  {
+   "name": "registry_attribution_events",
+   "owner_issue": 513,
+   "migration": "0068",
+   "status": "implemented"
+  },
+  {
+   "name": "registry_entity_roles",
+   "owner_issue": 513,
+   "migration": "0068",
+    "status": "implemented"
+   },
+   {
    "name": "portfolio_view_jobs",
    "owner_issue": 847,
    "migration": "0069",
