@@ -351,14 +351,14 @@
   // The trend note carries two meanings: "nothing yet" (plain .defi-empty)
   // and "could not draw" (the shared unavailable state, #138), so a failed
   // chart never looks like an empty history.
-  function trendNote(note, state, text) {
+  function trendNote(note, state, text, rely) {
     if (!note) return;
     note.style.display = "";
     if (state && window.DefiStatus) {
       note.classList.remove("defi-empty");
       note.setAttribute("data-state", state);
       window.DefiStatus.render(note, state, { title: "Score trend", detail: text,
-        rely: "Your score history is unaffected; the table has the same values." });
+        rely: rely || "Your score history is unaffected; the table has the same values." });
     } else {
       note.classList.add("defi-empty");
       note.removeAttribute("data-state");
@@ -385,6 +385,10 @@
     }
     if (!history || history.length === 0) {
       canvas.style.display = "none";
+      if (meta && meta.unread) {
+        trendNote(note, "unavailable", "Your score history could not be read. Try again later.", "Your score above does not depend on it.");
+        return;
+      }
       trendNote(note, null, "Historical score trend will appear here once the scoring backend has snapshotted this wallet over time.");
       return;
     }
@@ -649,7 +653,7 @@
       // this catch and re-rendered with score.history, which mapWalletScore
       // hard-codes to [], producing "no snapshots yet" for a wallet with years
       // of them. Only a failed FETCH is allowed to fall back.
-      let hist = null, histMeta = null;
+      let hist = null, histMeta = { unread: true };
       try {
         const base = (window.DEFI_RISK_WORKER_URL || "").replace(/\/$/, "");
         const histResp = await fetch(base + "/api/health-score/" + encodeURIComponent(wallet) + "/history?days=365",
