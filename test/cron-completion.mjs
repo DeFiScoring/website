@@ -112,6 +112,28 @@ try {
   const runs = await rowsOf("retention-prune");
   check("retention-prune history: exactly one row per tick, outcomes ok → failed → ok",
     JSON.stringify(runs.map((r) => r.outcome)) === JSON.stringify(["ok", "failed", "ok"]), runs);
+
+  /* ---------- 5. ingestion throws; alert scanning and re-scoring do not notice (#162) ---------- */
+  // All three crons in one invocation window, once with ingestion off and once
+  // with it on and throwing. The other jobs must do the same work both times.
+  const worldAt = async (extra) => {
+    const e = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV({ now: () => clock }), RELEASE_SHA: "test-sha", ENVIRONMENT: "production", ...extra };
+    const pending = [], q = { log: console.log, warn: console.warn, error: console.error };
+    console.log = console.warn = console.error = () => {};
+    let escaped = null;
+    try {
+      const env2 = Object.defineProperty(e, "INGEST_SOURCES", { get() { throw new Error("forced ingestion failure"); }, enumerable: false });
+      for (const cron of ["*/30 * * * *", "*/5 * * * *", "*/15 * * * *"]) await worker.scheduled({ cron, scheduledTime: clock }, env2, { waitUntil(p) { pending.push(p); } });
+      await Promise.all(pending);
+    } catch (err) { escaped = err; } finally { Object.assign(console, q); }
+    const rows = (await e.HEALTH_DB.prepare("SELECT job, outcome, items_attempted a, items_succeeded s, items_failed f, error_class, detail FROM job_runs ORDER BY job").all()).results;
+    return { escaped, ingest: rows.filter((r) => r.job === "ingest"), others: rows.filter((r) => r.job !== "ingest") };
+  };
+  const calm = await worldAt({}), broken = await worldAt({ INGEST_ENABLED: "1" });
+  check("forced ingestion failure (#162): recorded as one failed run with its cause, and nothing escapes the dispatcher",
+    calm.ingest[0].outcome === "skipped" && broken.ingest.length === 1 && broken.ingest[0].outcome === "failed" && /forced ingestion failure/.test(broken.ingest[0].detail) && !broken.escaped, broken.ingest);
+  check("…alert scanning and re-scoring still run, with the same outcome and counts as without it",
+    broken.others.map((r) => r.job).join() === "alert-scan,rescore" && broken.others.every((r) => r.outcome !== "failed") && JSON.stringify(broken.others) === JSON.stringify(calm.others), { calm: calm.others, broken: broken.others });
 } finally {
   Date.now = realNow;
 }

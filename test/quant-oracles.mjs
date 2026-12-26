@@ -237,6 +237,12 @@ property("shock: sales never exceed the asset's depth, and debt = sold + shortfa
   check("shock: a negative price, debt or size, or a threshold over 1, is excluded", ["price", "debt_usd", "collateral_units"].every((k) => C.jointShock([{ ...p, [k]: "-1" }], {}).exclusions.length === 1) && C.jointShock([{ ...p, threshold: "1.2" }], {}).exclusions.length === 1);
   const none = C.jointShock([p], { depth: { x: null } });
   check("shock: depth that was not read stays unknown", none.rows[0].shortfall_usd === null && none.depth_remaining.x === null, none);
+  // d is a safe position whose debt grows past its collateral under the shock.
+  const d = { ...p, price: "150", debt_asset_id: "e" }, unnamed = { ...d, debt_asset_id: undefined }, e = { debt_shock: { e: "0.5" }, depth: { x: "100" } };
+  check("shock: a debt whose asset is not stated is excluded under a debt shock, not called safe", C.jointShock([d], e).rows[0].driver !== "none" && [unnamed, { ...d, debt_asset_id: null }, { ...d, debt_asset_id: "" }].every((x) => {
+    const r = C.jointShock([x], e); return r.rows.length === 0 && /debt_asset_id/.test(r.exclusions[0]?.reason) && r.depth_remaining.x === "100.00"; }), C.jointShock([unnamed], e));
+  check("shock: the same for a price shock and an unstated collateral asset", /asset_id/.test(C.jointShock([{ ...d, asset_id: undefined }], { price_shock: { x: "-0.5" } }).exclusions[0]?.reason));
+  check("shock: an unstated debt asset does not matter without a debt shock or without a debt", [[unnamed, {}], [unnamed, { debt_shock: { e: "0" } }], [{ ...unnamed, debt_usd: "0" }, e]].every(([x, o]) => { const r = C.jointShock([x], o); return r.exclusions.length === 0 && r.rows[0].driver === "none"; }));
   check("shock: depth of zero is a known zero", C.jointShock([p], { depth: { x: "0" } }).rows[0].shortfall_usd === "90.00");
 }
 {

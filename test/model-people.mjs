@@ -61,6 +61,17 @@ check("the database refuses a promotion that names no person", /needs a promoter
 const two = await Promise.all([code(() => ship(v2, cyd, T(2))), code(() => ship(v2, bob, T(2, 1)))]);
 check("another person promotes; a second promotion at the same moment leaves nothing behind", two.filter((x) => x === null).length === 1 && n("model_promotions", v2) === 1 && db.db.prepare("SELECT COUNT(*) AS n FROM model_version_people WHERE act = 'promote'").get().n === 1, two);
 
+/* ---------- the first version of a class has no review and no promotion before the cutover ---------- */
+{
+  const first = "solo-risk:1.0.0", STEP = "INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES (?,?,'active','model_publisher','x',?)";
+  await registerFamily(db, { family_id: "solo-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(2));
+  const { version_id } = await registerVersion(db, { family_id: "solo-risk", version: "1.0.0", class_label: CLS, subject_types: ["asset"], params: PARAMS, author_role: "risk_research", author_ref: ann, card_ref: "docs/models/cards/stablecoin.md" }, T(2));
+  for (const s of ["shadow", "canary"]) await transition(db, version_id, s, { actor_role: "model_publisher", reason: "first version", at: T(2), gate: () => [] });
+  check("the author may not activate a first version without a promotion", await code(() => transition(db, version_id, "active", { actor_role: "model_publisher", reason: "first version", at: T(2), gate: () => [] })) === "change_control_required"
+    && db.db.prepare("SELECT state FROM model_versions WHERE version_id = ?").get(version_id).state === "canary", first);
+  check("the database refuses it too", /needs a promoter who is not its author/.test(raw(STEP, version_id, "canary", T(2, 1)) || ""));
+}
+
 /* ---------- versions without a person, and what is public ---------- */
 const v3 = await version("1.2.0", 50, undefined, T(3));
 check("a version without an author keeps the role checks", await code(() => reviewChange(db, { version_id: v3, previous_version_id: v2, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "risk_research", reason: "x", at: T(3, 1) })) === "self_approval");

@@ -35,3 +35,9 @@ CREATE TRIGGER IF NOT EXISTS model_promotions_person BEFORE INSERT ON model_prom
 WHEN EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author')
  AND NOT EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'promote' AND at = NEW.at)
 BEGIN SELECT RAISE(ABORT, 'model_promotions: this version needs a promoter who is not its author'); END;
+-- Every other way to make such a version active, the first one of a family
+-- included. A rollback restores a version that was promoted before.
+CREATE TRIGGER IF NOT EXISTS model_transitions_person BEFORE INSERT ON model_transitions
+WHEN NEW.to_state = 'active' AND EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author')
+ AND NOT EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'promote')
+BEGIN SELECT RAISE(ABORT, 'model_transitions: this version needs a promoter who is not its author'); END;

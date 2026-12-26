@@ -338,7 +338,7 @@ export function evaluateRwa(d, P, { as_of }) {
       nav_age_days, reviewed_at: rv.reviewed_at || null, next_review_at: rv.next_review_at || null,
       evidence_ids: ev.map((e) => e.id),
       // NAV-derived size is shown only while the NAV it comes from is current (S05-033) and undisputed (#190).
-      size: Object.fromEntries(SIZE_FIELDS.map((k) => [k, k === 'nav_total' && nav_total_withheld ? null : d.size?.[k] ?? null])),
+      size: Object.fromEntries(SIZE_FIELDS.map((k) => [k, (k === 'nav_total' && nav_total_withheld) || (typeof d.size?.[k] === 'number' && !Number.isFinite(d.size[k])) ? null : d.size?.[k] ?? null])),
       nav_total_withheld,
     },
   };

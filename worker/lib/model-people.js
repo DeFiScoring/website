@@ -31,6 +31,12 @@ export function authorStatement(db, version_id, author_ref, at) {
   return [insert(db, version_id, 'author', author_ref, at)];
 }
 
+/** The recorded author, { person_ref }, or null; also null before migration 0088. */
+export async function authorOf(db, version_id) {
+  const known = await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'model_version_people'").first();
+  return known ? db.prepare("SELECT person_ref FROM model_version_people WHERE version_id = ? AND act = 'author'").bind(version_id).first() : null;
+}
+
 /**
  * The statement that goes before a review or a promotion, in the same batch.
  * [] for a version that was registered without a person, which then may not be
@@ -38,8 +44,7 @@ export function authorStatement(db, version_id, author_ref, at) {
  */
 export async function deciderStatement(db, version_id, act, person_ref, at) {
   if (person_ref != null && !REF.test(person_ref)) throw new ModelPersonError('bad_person_ref');
-  const known = await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'model_version_people'").first();
-  const author = known && await db.prepare("SELECT person_ref FROM model_version_people WHERE version_id = ? AND act = 'author'").bind(version_id).first();
+  const author = await authorOf(db, version_id);
   if (!author) {
     if (person_ref != null) throw new ModelPersonError('author_unknown');
     return [];
