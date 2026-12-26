@@ -856,9 +856,10 @@ async function dispatch(request, env, peekedAddr) {
     //   GET /badge/{0x…}.svg
     // Sourced from the latest persisted health_scores row; never triggers
     // a fresh scan. Same domain we already serve assets from, so it
-    // unfurls correctly in Discord/Slack/etc.
+    // unfurls correctly in Discord/Slack/etc. /badge/ itself is the page that
+    // builds the embed code, so it goes to the static site.
     // -----------------------------------------------------------------------
-    if (request.method === "GET" && url.pathname.startsWith("/badge/")) {
+    if (request.method === "GET" && url.pathname.startsWith("/badge/") && url.pathname !== "/badge/") {
       return handleScoreBadge(request, env, url.pathname.slice("/badge/".length));
     }
 

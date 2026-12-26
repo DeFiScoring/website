@@ -31,18 +31,15 @@ const API_PREFIXES = ["/api/", "/onchain/", "/badge/", "/card/", "/share/"];
 const API_EXACT = new Set(["/health", "/api"]);
 // Static pages that sit at the root of an API prefix.
 //   /api/    the API documentation page
-//   /badge/  the "Embed your DeFi Score" page — see DEVIATIONS
+//   /badge/  the "Embed your DeFi Score" page
 //   /api/migration/  the legacy-scale migration notes linked from /api/ (#1035)
-// The API Worker lets the two /api/ pages through as well (worker/index.js).
+// The API Worker lets all three through as well (worker/index.js).
 // test/pages-router.mjs fails if a built page under an API prefix is missing here.
 const STATIC_EXACT = new Set(["/api/", "/api/migration/", "/badge/"]);
 // Read-only dynamic resources where HEAD is answered as a body-less GET.
 const HEAD_AS_GET = ["/badge/", "/card/", "/share/"];
 
 export const DEVIATIONS = {
-  "GET /badge/":
-    "Production returns a 400 SVG here: the badge handler claims every path under /badge/, " +
-    "so the static embed page has been unreachable at its own URL. Pages serves the page.",
   "GET <unknown path>":
     "Production serves the home page with 200 for any unknown path (single-page-application " +
     "not_found_handling). Pages serves 404.html with a real 404 status.",

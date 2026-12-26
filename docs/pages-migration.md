@@ -270,7 +270,6 @@ fail the row.
 
 | Request | Today (Worker) | Pages |
 |---|---|---|
-| `GET /badge/` | **400 SVG** — the badge handler claims all of `/badge/`, so the embed page was unreachable | the embed page |
 | unknown page | home page, **200** (SPA fallback) | `404.html`, **404** |
 | `HEAD /badge/<addr>.svg`, `/card/*`, `/share/*` | HTML fallback (why the old smoke test failed) | GET's status and headers, empty body |
 | `/SECRETS.md`, `/threat_model.md`, `/AUDIT.md`, `/CHANGELOG.md`, `/docs/*`, `/package.json` | not published (`_config.yml` excludes them and `release-assets.mjs check-publish` refuses a `_site` holding them); the Worker answers **404** `text/plain`, not the home page, once its `isInternalPath()` guard is deployed (#555) | not published, `404.html` |

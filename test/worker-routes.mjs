@@ -129,16 +129,17 @@ check("every path tested in dispatch() is covered by a sample", uncovered.length
 // ---- fallthrough ----
 const miss = await drive(body, "GET", "/api/no-such-route");
 check("an unlisted /api path is the entry file's 404", miss.called.length === 0 && miss.res.status === 404, miss);
-// Pages built under /api/ go to the static site; any other method, and any
+// Pages built under /api/ and /badge/ go to the static site; any other method, and any
 // path beside them, stays with the API.
 const fall = [];
 for (const [method, p, want] of [["GET", "/api/", "page"], ["HEAD", "/api/", "page"], ["GET", "/api/migration/", "page"], ["HEAD", "/api/migration/", "page"],
+  ["GET", "/badge/", "page"], ["HEAD", "/badge/", "page"],
   ["POST", "/api/", 404], ["POST", "/api/migration/", 404], ["GET", "/api/migration", 404], ["GET", "/api/migration/x", 404], ["GET", "/api/migration.md", 404]]) {
   const { called, res } = await drive(body, method, p, { ASSETS: { fetch: async () => new Response("page", { headers: { "x-static": "1" } }) } });
   const got = res.headers && res.headers.get("x-static") ? "page" : res.status;
   if (called.length || got !== want) fall.push({ method, p, want, got, called });
 }
-check("the API reference and the migration notes are served as pages, for GET and HEAD only", fall.length === 0, fall);
+check("the API reference, the migration notes and the badge page are served as pages, for GET and HEAD only", fall.length === 0, fall);
 
 // ---- what is still in the entry file (end state of #532: none) ----
 const left = [...new Set(table.routes.filter((r) => r.handler && r.module === ENTRY).map((r) => r.handler))].sort();
