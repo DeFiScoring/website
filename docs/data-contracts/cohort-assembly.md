@@ -1,6 +1,6 @@
 # Cohort assembly and the publication gate
 
-Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.1.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
+Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.1.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.2.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
 
 The scheduled job that calls them is `worker/handlers/build-snapshot.js`: see [snapshot-builder.md](snapshot-builder.md). It is off by default and has no cron entry yet. There is no route and no migration.
 
@@ -9,7 +9,7 @@ The scheduled job that calls them is `worker/handlers/build-snapshot.js`: see [s
 1. `readUniverse(db, { at, knownAt })` reads the registry, inclusion decisions, observations and open disputes. It decides nothing and runs a fixed number of statements.
 2. `assembleCohort(universe, options)` is pure. It applies the source policy, the netting rules and the selection, and returns the declared input of `buildSnapshot`.
 3. `buildSnapshot` ranks and hashes.
-4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`. Pass `archive` to write the immutable copy first; without an `ok` answer nothing is published. The job always passes it, and a restatement must too. It then stores the snapshot's coverage rows (#167). `records.coverage.references` holds the reference totals; without one, the capitalization share stays `not-available`. If the coverage write fails, the call throws. Run the same publication again: the snapshot is a no-op and only the missing rows are written.
+4. `publishSnapshot(db, built, records, { now, control })` evaluates the gate and writes only if it allows. `control` is the recovery record ([recovery-fence.md](recovery-fence.md)); without one that is open, it refuses. To correct a published snapshot, pass `restates` and `note`. Pass `archive` to write the immutable copy first; without an `ok` answer nothing is published. The job always passes it, and a restatement must too. It then stores the snapshot's coverage rows (#167). `records.coverage.references` holds the reference totals; without one, the capitalization share stays `not-available`. If the coverage write fails, the call throws. Run the same publication again: the snapshot is a no-op and only the missing rows are written.
 
 No other Worker module may import `persistSnapshot` or `restateSnapshot`. The test enforces this.
 

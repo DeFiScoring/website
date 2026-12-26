@@ -4,7 +4,7 @@ import { expectedSlots, slotCoverage, SLOT_STATE } from "../worker/lib/reliabili
 import { dedupeEligibility, reconcile as reconcileCounts, reportedLevel, OUTCOME } from "../worker/lib/reliability/coverage-reconcile.js";
 import { replayBudget, WINDOW_STATE } from "../worker/lib/reliability/slo-budget.js";
 import { decide, VERDICT, AUTHORITY_STATE } from "../worker/lib/reliability/publication-authority.js";
-import { revalidateManifest, makeFence, admitWrite, publishGate, EVIDENCE_STATE } from "../worker/lib/reliability/restore-fencing.js";
+import { createControlRecord, acquireLease, quiesce, drain, rotate, reconcile, fencedPublication, publicationGaps, admits, servable } from "../worker/lib/recovery-fence.js";
 import { classify, applyMessage, converge, DISPOSITION, QUARANTINE_REASON } from "../worker/lib/reliability/version-compat.js";
 import { dispatch, reconcile as reconcileSends, STATUS, REASON, DEFAULT_POLICY, retryMessages } from "../worker/lib/alert-delivery.js";
 import { D1AlertStore } from "../worker/lib/alert-store-d1.js";
@@ -84,22 +84,30 @@ const H = 3600_000;
 
 // ---- 13–14. #755 restored timelines and R2 reconciliation ------------------------------------------
 {
-  const now = "2026-12-16T00:00:00Z";
-  const bucket = new Map([["e1", { bytes: "x", sha256: "h1" }], ["e2", { bytes: "y", sha256: "h2-changed" }]]);
-  const manifest = { entries: [{ key: "e1", sha256: "h1" }, { key: "e2", sha256: "h2" }, { key: "e3", sha256: "h3" }, { key: "e4", sha256: "h4", expires_at: "2026-12-01T00:00:00Z" }] };
-  const m = revalidateManifest(manifest, bucket, now);
-  check("14: missing, divergent and expired evidence close publication with distinct reasons", m.publication === "closed" && m.reasons.map((r) => r.reason).sort().join() === "divergent,expired,missing", m.reasons);
-  check("14: reconciliation never overwrites or deletes", m.overwrite_conflicting === false && m.destroy_unreferenced === false && bucket.get("e2").sha256 === "h2-changed", null);
-  const fence = makeFence(7);
-  check("13: an old writer's row (generation 6) cannot be admitted", admitWrite(fence, { generation: 6 }).reason === "fenced_stale_generation", null);
-  check("13: a foreign newer generation (8, aborted restore) is not admitted either", admitWrite(fence, { generation: 8 }).reason === "fenced_unknown_generation", null);
-  const okManifest = revalidateManifest({ entries: [{ key: "e1", sha256: "h1" }] }, bucket, now);
-  const row = { id: "row-1", generation: 7, evidence: ["e1"] };
-  check("13–14: a row at the fence generation with revalidated evidence may publish", publishGate({ fence, row, manifestCheck: okManifest }).publish === true, null);
-  check("14: a row before evidence reconciliation cannot publish", publishGate({ fence, row, manifestCheck: m }).reasons.includes("evidence_not_reconciled"), null);
-  check("14: a row citing evidence outside the revalidated set cannot publish", publishGate({ fence, row: { ...row, evidence: ["e1", "e9"] }, manifestCheck: okManifest }).reasons.includes("row_evidence_not_revalidated"), null);
-  check("13: a restored row superseded after the restore point is stale and cannot publish", publishGate({ fence, row, manifestCheck: okManifest, ledger: [{ row_id: "row-1", kind: "superseded" }] }).reasons.includes("stale_superseded_after_restore_point"), null);
-  check("13: a carried-over row from generation 6 cannot publish", publishGate({ fence, row: { ...row, generation: 6 }, manifestCheck: okManifest }).reasons.includes("row_from_other_generation"), null);
+  const at = "2026-12-16T00:00:00Z";
+  const state = { e1: "ok", e2: "tampered", e3: "missing", e4: "expired" };
+  const run = (refs, over = {}) => reconcile({ rows: refs.map((ref) => ({ ref, generation: 6 })), restoredRefs: refs, currentGeneration: 7, inventory: { complete: true },
+    release: { generation: 6, refs }, publications: { lost: [], stale: [], unexplained: [], unknown: [] }, verify: async (ref) => state[ref], at, ...over });
+  const m = await run(["e1", "e2", "e3", "e4"]);
+  check("14: missing and altered evidence close publication with distinct reasons; expired is reported, not damage",
+    !m.ok && m.problems.map((p) => p.kind).join() === "evidence_tampered,evidence_missing" && m.outcomes.expired === 1, m);
+  check("14: matching evidence passes", (await run(["e1"])).ok);
+  check("14: a publication check that was not made does not pass", (await run(["e1"], { publications: undefined })).problems.map((p) => p.kind).join() === "publications_not_checked");
+
+  const control = createControlRecord({ generation: 6 });
+  const old = (await acquireLease(control, "old", { now: at })).lease;
+  const publish = (ref, key) => fencedPublication(control, { ref, key, now: at }, async () => ({ public: true, value: ref }));
+  await publish("snapshot:a", "k");
+  await publish("snapshot:a-corrected", "k");
+  await quiesce(control, { by: "o", at });
+  await drain(control, { decide: async () => "cancel", at });
+  await rotate(control, { restoreId: "r", at });
+  check("13: an old writer (generation 6) cannot commit", (await control.begin({ lease: old, ref: "e9", kind: "write" })).error === "stale_generation");
+  check("13: a foreign newer generation (8, aborted restore) is not admitted either", !(await admits(createControlRecord({ generation: 7 }), { generation: 8 })) && !servable({ ref: "x", generation: 8 }, { restoredRefs: [], currentGeneration: 7 }));
+  check("13: nothing is published while the restore is being checked", (await publish("snapshot:b", "k2")).error === "not_open:reconciling");
+  const gaps = await publicationGaps(control, { rows: [{ ref: "snapshot:a", key: "k" }], restoredRefs: ["snapshot:a"] });
+  check("13: a restored snapshot corrected after the restore point is named, with the correction the restore lost", JSON.stringify(gaps.lost) === JSON.stringify([{ ref: "snapshot:a-corrected", key: "k", replaced_by: ["snapshot:a"] }]), gaps);
+  check("13: a snapshot nobody has on record is unexplained", (await publicationGaps(control, { rows: [{ ref: "snapshot:z", key: "k" }], restoredRefs: [] })).unexplained.join() === "snapshot:z");
 }
 
 // ---- 15–16. #756 mixed versions during retries; correction order after rollback --------------------

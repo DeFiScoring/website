@@ -11,6 +11,7 @@ The job builds the rank snapshot of a declared time from stored rows and publish
 | Needed | Who |
 |---|---|
 | R2 binding `EVIDENCE_BUCKET` (#80) | Owner |
+| Durable Object binding `RECOVERY_CONTROL`, initialised once ([recovery-fence.md](recovery-fence.md), #755). Without it the job waits with `restoration-fence` | Owner |
 | A calibrated source policy (#161) | Owner |
 | A declared cohort, source register, thresholds and records, in [rank-publications.json](rank-publications.json) | Owner, by reviewed pull request |
 | `RANK_SNAPSHOT_JOB_ENABLED = "1"` | Owner |

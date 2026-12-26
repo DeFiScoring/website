@@ -17,7 +17,8 @@
 //
 // Nothing is published while the crawl is incomplete for the declared time;
 // the last published snapshot stays current, and the result gives its age.
-// Nothing is published without its immutable copy (snapshot-archive.js).
+// Nothing is published without its immutable copy (snapshot-archive.js), nor
+// without the recovery control record, which nothing binds yet (recovery-fence.js).
 //
 // Off unless RANK_SNAPSHOT_JOB_ENABLED is "1", and refused outside production
 // unless RANK_SNAPSHOT_ALLOW_NON_PRODUCTION is "1" (an isolated database).
@@ -31,6 +32,7 @@ import { buildSnapshot } from '../lib/rank-snapshot.js';
 import { publishSnapshot, NUMERIC_GATES, UNSET_NUMERIC_GATES } from '../lib/publication-gate.js';
 import { archiveSnapshot, findSnapshotArchive } from '../lib/snapshot-archive.js';
 import { evidenceStoreFromEnv } from '../lib/evidence-runtime.js';
+import { recoveryControlFromEnv } from '../do/recovery-control-do.js';
 import { readCheckpoint } from '../lib/jobs.js';
 import { INGEST_JOB } from './ingest.js';
 
@@ -144,7 +146,7 @@ async function buildOne(env, cohort, at, ctx, repairs = null) {
   const publish = () => publishSnapshot(db, built, {
     coverage: assembled.coverage, register: ctx.register, gates: cohort.gates ?? UNSET_NUMERIC_GATES,
     reconstruction: records.reconstruction ?? null, approval: records.approval ?? null,
-  }, { now: iso(now), archive: (b) => archiveSnapshot(store, assembled.input, b, { now: iso(now) }) });
+  }, { now: iso(now), control: ctx.control, archive: (b) => archiveSnapshot(store, assembled.input, b, { now: iso(now) }) });
   let r;
   try { r = await publish(); } catch (e) {
     // Another tick may have published the same content between the read and
@@ -189,7 +191,7 @@ function detailOf(cohorts) {
 }
 
 /**
- * One tick. opts: { run, now, declaration, register, store, sourcePolicy }.
+ * One tick. opts: { run, now, declaration, register, store, sourcePolicy, control }.
  * Returns what runScheduledJob records, and `cohorts` with every result.
  * Waiting for a crawl or for records is a normal outcome, not a failure.
  */
@@ -205,6 +207,7 @@ export async function runSnapshotBuild(env, opts = {}) {
   const ctx = {
     db: env.HEALTH_DB, now: opts.now ?? Date.now(), declaration, register: opts.register ?? LICENCES,
     store: opts.store !== undefined ? opts.store : evidenceStoreFromEnv(env), sourcePolicy: opts.sourcePolicy,
+    control: opts.control !== undefined ? opts.control : recoveryControlFromEnv(env),
   };
   const cohorts = [];
   for (const cohort of declaration.cohorts) {
