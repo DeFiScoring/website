@@ -12,7 +12,8 @@
 //   POST /api/v2/reports/consents                    give one: { scope, book_id?, text_digest }
 //   DELETE /api/v2/reports/consents/{scope}[?book=]  withdraw one scope; the others stay
 //   GET  /api/v2/reports/{artifact}/files/{format}   recipient retrieval: token in `Authorization: Bearer`, no-store
-//   GET  /api/v2/reports/{artifact}/history          recipient history view
+//   GET  /api/v2/reports/{artifact}/history          recipient history view, with what is needed to check the file
+//                                                    The token alone decides which copy is read; the shared page sends "shared" as {artifact}.
 //
 // Personal Pro reports need only the capabilities route: they are built,
 // saved and exported in the browser. Every other route is behind its own
@@ -143,6 +144,14 @@ async function handleConsents(request, env, { user, parts, url, now }) {
   return json({ error: "not_found" }, 404);
 }
 
+/** Public halves of the issuing keys: retired ones from configuration, the current one from its private half. */
+export function issuerKeys(env) {
+  const keys = {};
+  try { for (const [id, hex] of Object.entries(JSON.parse(env.PRO_REPORTS_PUBLIC_KEYS || "{}"))) if (/^[0-9a-f]{64}$/.test(hex)) keys[id] = hex; } catch { /* unreadable: those keys stay unknown */ }
+  if (/^[0-9a-f]{64}$/.test(env.PRO_REPORTS_SIGNING_KEY || "") && env.PRO_REPORTS_SIGNING_KEY_ID) keys[env.PRO_REPORTS_SIGNING_KEY_ID] = ed25519Signer(env.PRO_REPORTS_SIGNING_KEY, env.PRO_REPORTS_SIGNING_KEY_ID).publicKeyHex;
+  return keys;
+}
+
 /**
  * deps (tests): { session(request, env) → { user } | Response, now(), r2, queue }
  * In production `session` is requireSession from worker/lib/auth.js, injected
@@ -160,8 +169,8 @@ export async function handleReportsV2(request, env, deps) {
     const auth = request.headers.get("authorization") || "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : null;
     if (parts[1] === "history") {
-      const r = await history(env.HEALTH_DB, { token, now });
-      return json(r.body, r.status);
+      const r = await history(env.HEALTH_DB, { token, now, keyring: issuerKeys(env) });
+      return json(r.body, r.status, r.headers);
     }
     const r = await retrieve(env.HEALTH_DB, reportStore(deps.r2 || env.PRO_REPORTS_R2), { token, format: parts[2], if_none_match: request.headers.get("if-none-match"), now });
     if (r.status === 200) return new Response(r.body, { status: 200, headers: r.headers });

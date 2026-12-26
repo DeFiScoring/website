@@ -1,6 +1,6 @@
 # Data contract: quantities, units, labels, direction and horizon
 
-Version: 1.2.0
+Version: 1.3.0
 Status: draft for review by risk research and product (#174). Machine form: [`worker/lib/quantity.js`](../../worker/lib/quantity.js). JSON Schema: [`schemas/quantity.schema.json`](schemas/quantity.schema.json). Tests: [`test/quantity.mjs`](../../test/quantity.mjs). Subjects: [`subjects.md`](subjects.md).
 
 The product publishes several numbers that look alike and mean different things. This contract gives each one exactly one **quantity**. Each quantity has its own field name, unit, label vocabulary, direction and horizon rule. No value in this document changes any number the API serves today.
@@ -45,7 +45,7 @@ Decided on 22 December 2026, in full in [`subjects.md`](subjects.md#owner-decisi
 
 [`schemas/quantity.schema.json`](schemas/quantity.schema.json) (JSON Schema 2020-12) describes one quantity value. It has one branch per quantity and state, and one `not_applicable` branch. On a present severity, `direction` (const `higher_is_more_risk`) and `horizon` (pattern) are required. `test/quantity.mjs` runs every accept and reject fixture through both the schema and `validateQuantity`, and requires the two to agree.
 
-The schema cannot express the rules that compare two fields of one value. It lists them under `x-validator-only`: a coverage `observed` no greater than `required`, and a `missing` list whose length is `required − observed`. For those, the validator rejects a value that the schema accepts, and the test checks that this happens only for those fixtures.
+The schema cannot express the rules that compare two fields of one value. It lists them under `x-validator-only`: a coverage `observed` no greater than `required`, a `missing` list whose length is `required − observed` and that names each input once, and a value that is 1 or 0 only when the counts say so. For those, the validator rejects a value that the schema accepts, and the test checks that this happens only for those fixtures.
 
 ## Must not be compared with
 
@@ -95,12 +95,17 @@ Each number is assigned exactly one quantity. "Conforms" says whether today's fi
 
 One name everywhere: **Protocol Safety Score**, 0–100, **higher means safer**, point in time. `api.md` and `methodology.md` use that name and state the direction; `test/quantity.mjs` pins it and fails if "risk score" is used for it again.
 
+## Browser scorers
+
+[`browser-scorers.json`](browser-scorers.json) lists every browser module that turns a number into a grade, tier, band or colour, with its scale, direction, quantity and registered model (#523). `node scripts/browser-scorers.mjs --check` compares it with the code.
+
 ## Out of scope
 
 Band cut-offs and abstention codes for asset risk (#178); legacy endpoint shapes (#180); visual treatment (#108); withholding the RWA number (#121); calibration of any level to outcomes (#118, #249). A severity level is an ordinal description, not a probability.
 
 ## History
 
+- 1.3.0: a coverage names each missing input once, and its value is 1 only when every required input was observed and 0 only when none was. A weighted value between those ends may still differ from `observed ÷ required`. An `as_of` is a day that exists, and a horizon is longer than zero.
 - 1.2.0: `risk_severity` and `market_size` accept a `portfolio` subject, as two separate values (owner decision of 22 December 2026, #156).
 - 1.1.0: each quantity gains `unit` and `horizon_rule`. `direction` is required on every present value of a directional quantity, not only on severity. The wallet index accepts `horizon: point_in_time` and no other horizon, matching this document and the model registry. A market size amount may be an exact decimal string. Subject types are the full #156 list, with `deployment` and `nft_collection` bound and `portfolio` pending. Adds the opt-in subject cross-check, the JSON Schema, generated tables, a wider inventory, and the size-and-severity migration scan.
 - 1.0.0: first version (#174).
