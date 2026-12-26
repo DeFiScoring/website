@@ -340,7 +340,9 @@
           return [caps[i], await api.capitalizationHistory(id, { limit: 500, cohort: RWA_COHORTS[i] })];
         }
       }
-      if (caps.every(function (c) { return !c.ok && c.error.kind === "invalid"; })) return [{ ok: false, unlisted: true }, first[1]];
+      // No list has been published (an answer without a rank status), or this API
+      // does not know them yet. The asset's place among tokens is not its rank.
+      if (caps.every(function (c) { return c.ok ? !c.data.rank_status : c.error.kind === "invalid"; })) return [{ ok: false, unlisted: true }, first[1]];
       return caps.filter(function (c) { return !c.ok && c.error.kind !== "not_found"; }).map(function (c) { return [c, first[1]]; })[0] || first;
     }
 
