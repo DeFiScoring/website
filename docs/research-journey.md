@@ -243,7 +243,7 @@ at 1280px and 390px, except that each index row has one more control at 390px ("
 
 | Screen | Order |
 |---|---|
-| Index | breadcrumb → heading → notices and snapshot line (each opens) → search, Search, Clear filters → cohort, snapshot, class, chain, band, status (at 390px behind Filters) → saved views → link to how ratings work (not at 390px) → table caption → sort buttons → each row: asset link, compare box, watch, rating citation, rating details → pager → downloads → compare tray |
+| Index | breadcrumb → heading → notices and snapshot line (each opens) → search, Search, Clear filters → cohort, snapshot, class, chain, band, status (at 390px behind Filters) → saved views → link to how ratings work (not at 390px) → table caption → sort buttons → each row: asset link, compare box, watch, rating citation (opens), rating record, methodology → pager → downloads → compare tray |
 | Asset | breadcrumb → heading → sample-data notice (opens) → snapshot → **Rating** (About this rating, citation, rating record, methodology) → watch → **What drives this rating** (table, each driver links to its evidence) → **Evidence** (table) → **Peers** (each with its rating and a compare link) → **Export this snapshot** → **Timeline** → **Registry record** (only once the registry is live) |
 | Comparison | breadcrumb → heading → saved views → comparability checks and warnings → asset picker → table (each asset: link, watch, remove; then its rating) → link to this view |
 
