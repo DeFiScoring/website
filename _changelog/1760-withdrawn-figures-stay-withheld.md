@@ -1,4 +1,4 @@
-## Unreleased — A figure whose licence or model was withdrawn no longer comes back (#1759, #754, #751, #195)
+## Unreleased — A figure whose licence or model was withdrawn no longer comes back (#1760, #754, #751, #195)
 
 - The rebuilt chain of a published rating showed every input value and storage
   key, whatever the source's licence said. It now follows the licence in force:
