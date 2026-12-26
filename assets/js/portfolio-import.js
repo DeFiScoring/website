@@ -174,7 +174,7 @@
     if (b.error === "invalid_row" || b.error === "unsupported_chain") {
       return '<div class="pi-error" role="alert" data-refusal="' + esc(b.error) + '"><p><strong>Nothing was imported.</strong> ' + esc((b.rows || []).length) + " row" + ((b.rows || []).length === 1 ? " needs" : "s need") + " fixing in the file:</p></div>" +
         '<div class="pf-scroll" role="region" tabindex="0" aria-label="Rows to fix"><table class="pf-table"><caption>Rows to fix</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Problem</th></tr></thead><tbody>' +
-        (b.rows || []).map(function (x) { return '<tr data-row-error="' + esc(x.row) + '"><th scope="row" data-label="Row">' + esc(x.row) + "</th>" + cell("Column", x.field === "row" ? "whole row" : esc(x.field)) + cell("Problem", esc(problem(x)), " data-wide") + "</tr>"; }).join("") + "</tbody></table></div>";
+        (b.rows || []).map(function (x) { var why = problem(x); return '<tr data-row-error="' + esc(x.row) + '"><th scope="row" data-label="Row">' + esc(x.row) + "</th>" + cell("Column", x.field === "row" ? "Whole row" : esc(x.field)) + cell("Problem", esc(why.charAt(0).toUpperCase() + why.slice(1)), " data-wide") + "</tr>"; }).join("") + "</tbody></table></div>";
     }
     if (b.error === "invalid_format") return '<div class="pi-error" role="alert" data-refusal="invalid_format"><p><strong>The file could not be read.</strong> ' +
       esc(b.reason === "unknown_columns" ? "Unknown column" + ((b.columns || []).length === 1 ? "" : "s") + ": " + (b.columns || []).join(", ") + ". Allowed: asset_id, chain, contract, symbol, quantity, label, as_of." :

@@ -63,8 +63,8 @@ ok("addDec: exact, mixed scales, trailing zeros trimmed", I.addDec(["1000", "0.2
 
 // Refusals.
 const ir = text(I.refusal({ status: 400, body: C.invalid_row.result }));
-ok("invalid rows: nothing imported, each row, column and problem", /Nothing was imported\. 4 rows need fixing/.test(ir) && /1 quantity quantity is negative/.test(ir) && /2 quantity quantity is not a plain decimal/.test(ir) && /3 asset_id no asset id, contract or symbol/.test(ir) && /4 contract contract is not a valid address/.test(ir), ir);
-ok("unsupported chain: named per row", /this chain is not supported yet/.test(text(I.refusal({ status: 422, body: C.unsupported_chain.result }))));
+ok("invalid rows: nothing imported, each row, column and problem", /Nothing was imported\. 4 rows need fixing/.test(ir) && /1 quantity Quantity is negative/.test(ir) && /2 quantity Quantity is not a plain decimal/.test(ir) && /3 asset_id No asset id, contract or symbol/.test(ir) && /4 contract Contract is not a valid address/.test(ir), ir);
+ok("unsupported chain: named per row", / This chain is not supported yet$/.test(text(I.refusal({ status: 422, body: C.unsupported_chain.result }))));
 ok("invalid format: unknown columns listed with the allowed ones", /Unknown column: ticker\. Allowed: asset_id/.test(text(I.refusal({ status: 400, body: C.invalid_format.result }))));
 ok("too large: the limit in KB, and what to do", /The limit is 512 KB\. Nothing was imported\. Split it into smaller files and import them one after another\./.test(text(I.refusal({ status: 413, body: C.file_too_large.result }))));
 ok("too large: only the limit the service names is stated", /too large\. The limit is 200 rows\. Nothing/.test(text(I.refusal({ status: 413, body: { ok: false, error: "file_too_large", max_rows: 200, rows: 201 } }))) &&
@@ -86,8 +86,8 @@ const inSource = [...parser.matchAll(/rowErr\("\w+", (?:[^"\n]*? \? )?"([a-z0-9_
 ok("codes: the rows above make the parser send every code it has", inSource.length >= 12 && inSource.every((c) => sent.has(c)), [...new Set(inSource)].filter((c) => !sent.has(c)));
 warned.length = 0;
 const problems = [...bad.rows, ...wide.rows].map((x) => text(I.refusal({ status: 400, body: { ok: false, error: "invalid_row", rows: [x] } })).split("Problem ")[1]);
-ok("codes: every row problem is a phrase, none printed as a code", !warned.length && problems.every((p) => p && ![...sent].some((c) => /_/.test(c) && p.includes(c)) && !/cannot be used/.test(p)), problems);
-ok("codes: a number that is not text is explained for the quantity only", problems.some((p) => /^3 quantity quantity must be written as text so no digits are lost$/.test(p)) && problems.some((p) => /^4 label must be written as text, in quotes$/.test(p)) && problems.some((p) => /^1 whole row the row is not a set of named values$/.test(p)), problems);
+ok("codes: every row problem is a phrase with a capital, none printed as a code", !warned.length && problems.every((p) => /^\d+ (Whole row|[a-z_]+) [A-Z]/.test(p) && ![...sent].some((c) => /_/.test(c) && p.includes(c)) && !/cannot be used/.test(p)), problems);
+ok("codes: a number that is not text is explained for the quantity only", problems.some((p) => /^3 quantity Quantity must be written as text so no digits are lost$/.test(p)) && problems.some((p) => /^4 label Must be written as text, in quotes$/.test(p)) && problems.some((p) => /^1 Whole row The row is not a set of named values$/.test(p)), problems);
 const reasons = [...new Set([...parser.matchAll(/reason: "([a-z_]+)"/g)].map((x) => x[1]))];
 const formats = reasons.map((reason) => text(I.refusal({ status: 400, body: { ok: false, error: "invalid_format", reason, columns: ["ticker"] } })));
 ok("codes: every reason a file cannot be read is a sentence", reasons.length >= 8 && !warned.length && formats.every((f) => /^The file could not be read\. [A-Z].+\. Nothing was imported\.$/.test(f)) && new Set(formats).size === reasons.length, formats);
@@ -100,7 +100,7 @@ ok("codes: every reason a preview is not confirmed is a sentence", confirmCodes.
 ok("no answer to a confirm is not called a failure: it may have been imported", [0, 500, 503].every((status) => /^We cannot tell whether this was imported\./.test(text(I.notImported({ status, body: {} })))));
 const odd = text(I.refusal({ status: 400, body: { ok: false, error: "invalid_row", rows: [{ row: 1, field: "quantity", code: "new_rule" }] } }) + I.refusal({ status: 400, body: { ok: false, error: "invalid_format", reason: "new_format" } }) +
   I.refusal({ status: 409, body: { ok: false, error: "new_refusal" } }) + I.notImported({ status: 409, body: { ok: false, error: "new_conflict" } }));
-ok("a code without words gets a true general sentence, named in the console only", /this value cannot be used/.test(odd) && /in a form we can read/.test(odd) && /could not use this request/.test(odd) && /did not accept it/.test(odd) && !/new_|new (rule|format|refusal|conflict)/.test(odd) &&
+ok("a code without words gets a true general sentence, named in the console only", / This value cannot be used/.test(odd) && /in a form we can read/.test(odd) && /could not use this request/.test(odd) && /did not accept it/.test(odd) && !/new_|new (rule|format|refusal|conflict)/.test(odd) &&
   ["new_rule", "new_format", "new_refusal", "new_conflict"].every((c) => warned.some((w) => w.endsWith(c))), [odd, warned]);
 ok("client limits equal the route's, which are inside the parser's own: size and rows", I.MAX_BYTES === IMPORT_LIMITS.max_bytes && I.MAX_ROWS === IMPORT_LIMITS.max_rows && I.MAX_BYTES <= DEFAULT_LIMITS.max_bytes && I.MAX_ROWS <= DEFAULT_LIMITS.max_rows, [I.MAX_BYTES, I.MAX_ROWS, IMPORT_LIMITS]);
 const shell = readFileSync(path.join(ROOT, "research/portfolio/import/index.html"), "utf8");

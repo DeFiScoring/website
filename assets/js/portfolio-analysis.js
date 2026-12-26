@@ -296,8 +296,8 @@
   function indexLine(k, ix) {
     if (!ix) return '<p class="pf-index" data-index="none">No concentration index is given for this table.</p>';
     var u = ROW[k] || ["row", "rows"];
-    return '<p class="pf-index" data-index="' + esc(ix.value) + '">Concentration index (' + esc(ix.name) + "): " + esc(round(ix.value, 3)) + ". " +
-      (ix.name === "HHI" ? "1 means everything is in one " + u[0] + "; near 0 means it is spread evenly over many " + u[1] : esc(ix.formula)) +
+    return '<p class="pf-index" data-index="' + esc(ix.value) + '">Concentration index (' + esc(ix.name) + "): " + esc(round(ix.value, 3)) +
+      (ix.name === "HHI" ? ", where 1 means everything is in one " + u[0] + " and near 0 means it is spread evenly over many " + u[1] : ". " + esc(ix.formula)) +
       ". Value we cannot look through" + (k === "underlying" ? "" : ", or whose " + u[0] + " is not known,") + " is left out: " + esc(pct(ix.excluded_share)) + " of the priced subtotal.</p>";
   }
 

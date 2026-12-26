@@ -89,13 +89,13 @@ for (const [k, d] of Object.entries(G.concentration)) {
   ok(`concentration ${k}: every row shown with its routes`, d.rows.every((r) => block.includes('data-row="' + r.key + '"')) && (block.match(/<details class="pf-paths">/g) || []).length === d.rows.length);
   ok(`concentration ${k}: index or 'no index' stated`, d.index ? block.includes('data-index="' + d.index.value + '"') : /No concentration index/.test(block));
   const [one, many] = { underlying: ["asset", "assets"], issuer: ["issuer", "issuers"], chain: ["chain", "chains"] }[k] || [];
-  if (d.index) ok(`concentration ${k}: the index says what 1 and 0 mean, with the payload's own figures`, text(block).includes(`Concentration index (HHI): ${P.round(d.index.value, 3)}. ` +
-    `1 means everything is in one ${one}; near 0 means it is spread evenly over many ${many}. Value we cannot look through${k === "underlying" ? "" : `, or whose ${one} is not known,`} is left out: ${P.pct(d.index.excluded_share)} of the priced subtotal.`), text(block).slice(-420));
+  if (d.index) ok(`concentration ${k}: the index says what 1 and 0 mean, with the payload's own figures`, text(block).includes(`Concentration index (HHI): ${P.round(d.index.value, 3)}, ` +
+    `where 1 means everything is in one ${one} and near 0 means it is spread evenly over many ${many}. Value we cannot look through${k === "underlying" ? "" : `, or whose ${one} is not known,`} is left out: ${P.pct(d.index.excluded_share)} of the priced subtotal.`), text(block).slice(-420));
 }
 ok("concentration: no field name of the payload is printed", !/share_of_valued|identified rows|excluded and reported/.test(T), (T.match(/.{40}(share_of_valued|identified rows).{40}/) || [])[0]);
 const cc = clone(G); cc.concentration.class = clone(cc.concentration.issuer); cc.concentration.custodian = clone(cc.concentration.chain); cc.concentration.class.index.excluded_share = "0.142167062113";
-ok("concentration: asset class and custodian tables name their own unit, and what is left out", /everything is in one asset class; near 0 means it is spread evenly over many asset classes\. Value we cannot look through, or whose asset class is not known, is left out: 14\.2% of/.test(text(P.render(cc))) &&
-  /everything is in one custodian; /.test(text(P.render(cc))));
+ok("concentration: asset class and custodian tables name their own unit, and what is left out", /everything is in one asset class and near 0 means it is spread evenly over many asset classes\. Value we cannot look through, or whose asset class is not known, is left out: 14\.2% of/.test(text(P.render(cc))) &&
+  /everything is in one custodian and near 0 /.test(text(P.render(cc))));
 const other = clone(G); Object.assign(other.concentration.chain.index, { name: "Top-1", formula: "largest share" });
 ok("concentration: another index is not explained as if it were the HHI", /Concentration index \(Top-1\): 0\.756\. largest share\. Value we cannot look through/.test(text(P.render(other))));
 
