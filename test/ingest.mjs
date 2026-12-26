@@ -147,7 +147,7 @@ const runs = async (env) => (await env.HEALTH_DB.prepare("SELECT job, outcome, e
   const env = envOf({ INGEST_ENABLED: "0" });
   await fire(env, "*/30 * * * *");
   const r = await runs(env);
-  check("the */30 branch records one ingest run, skipped while disabled", r.length === 1 && r[0].job === "ingest" && r[0].outcome === "skipped", r);
+  check("the */30 branch records one ingest run and one build-snapshot run, both skipped while disabled", r.length === 2 && r.map((x) => x.job).sort().join() === "build-snapshot,ingest" && r.every((x) => x.outcome === "skipped"), r);
   const pre = await runScheduledIngest(envOf({ ENVIRONMENT: "preview" }), null, { sources: src("p1"), now: T });
   check("a non-production deployment refuses to ingest", pre.skipped === "non_production" && requested.length === 0, pre);
   // #144: a missing name is not evidence of production. wrangler.jsonc sets none, so any deployment of it is refused.

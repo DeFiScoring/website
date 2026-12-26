@@ -38,9 +38,10 @@ check(`${scans.length} full scans, all on the list. Otherwise add a condition, a
 check(`${list.unjudged} statements are only complete at run time. Write table names and conditions out in the SQL`, unjudged.length === list.unjudged,
   { found: unjudged.length, listed: list.unjudged, statements: unjudged.map((u) => u.sql.slice(0, 110)) });
 
-/* ---------- negatives ---------- */
+/* ---------- negatives, against a list that fits the code, so that one new scan fails one check ---------- */
+const fits = Object.entries(Object.groupBy(scans, (s) => s.table)).map(([table, rows]) => ({ table, statements: rows.length, reason: "as found", issue: "#1732" }));
 const planned = async (source) => judge(db, collectSql(await bundleSource(source)));
-const withSeed = async (sql) => { const s = await planned(`export default (db) => db.prepare(${JSON.stringify(sql)}).all();`); return compare([...scans, ...s.scans], list.tables); };
+const withSeed = async (sql) => { const s = await planned(`export default (db) => db.prepare(${JSON.stringify(sql)}).all();`); return compare([...scans, ...s.scans], fits); };
 const unlisted = await withSeed("SELECT * FROM portfolios WHERE name = ?");
 check("a seeded scan of a table that is not listed fails", unlisted.length === 1 && unlisted[0].startsWith("portfolios:"), unlisted);
 const more = await withSeed("DELETE FROM intel_events WHERE defi_score < ?");
@@ -54,11 +55,11 @@ check("a limit after a condition or a sort is still a scan",
 const hidden = await planned("export default (db, t) => db.prepare(`SELECT * FROM ${t} WHERE a = ?`).all();");
 check("a table name put in at run time counts as not judged, never as passed", hidden.unjudged.length === 1 && hidden.scans.length === 0, hidden);
 
-const fixed = compare(scans.filter((s) => s.table !== "sessions"), list.tables);
+const fixed = compare(scans.filter((s) => s.table !== "sessions"), fits);
 check("an entry that no longer matches a statement fails", fixed.length === 1 && /^sessions: .*remove the entry/.test(fixed[0]), fixed);
-const fewer = compare(scans.slice(0, -1), list.tables);
+const fewer = compare(scans.slice(1), fits);
 check("an entry that allows more than the code has fails", fewer.length === 1, fewer);
-const bare = compare(scans, list.tables.map((e, i) => (i ? e : { ...e, reason: "", issue: "later" })));
+const bare = compare(scans, fits.map((e, i) => (i ? e : { ...e, reason: "", issue: "later" })));
 check("an entry without a reason and an issue number fails", bare.length === 1 && /needs a reason/.test(bare[0]), bare);
 
 const passed = results.filter(Boolean).length;

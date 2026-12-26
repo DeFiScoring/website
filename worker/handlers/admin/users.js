@@ -11,6 +11,7 @@
  */
 
 import { requirePermission, requirePrincipal, checkActions, recordAudited, readReason, readStepUpGrant } from "../../lib/admin.js";
+import { endPrincipalAccess } from "../../lib/roles.js";
 import { checkStepUp } from "../../lib/step-up.js";
 import { AuditError, auditErrorResponse, redactText } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
@@ -157,7 +158,8 @@ export async function handleAdminUserPatch(request, env, userId) {
   if (updates.length) {
     stmts.push(db.prepare(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`).bind(...binds, userId));
     // If suspending, also kill all active sessions for this user.
-    if (body.suspended === true) stmts.push(db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId));
+    // Its confirmations end too: one made before must not serve after the suspension is lifted.
+    if (body.suspended === true) stmts.push(...endPrincipalAccess(db, userId));
   }
   if (noteText) {
     stmts.push(db.prepare(
