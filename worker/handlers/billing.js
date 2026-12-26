@@ -41,7 +41,7 @@ export function handleBillingConfig(request, env) {
  * metadata: an unpaid or paused subscription goes on until it is canceled, while
  * one that was never paid for does not, so that person may try again. Without a
  * subscription id the row is the Free plan from sign-up or a plan set by hand. */
-function hasLiveSubscription(sub) {
+export function hasLiveSubscription(sub) {
   if (!sub?.stripe_subscription_id) return false;
   // Ended, even if Stripe's deleted event never arrived (as in lib/tiers.js).
   if (sub.cancel_at_period_end && sub.current_period_end && sub.current_period_end < Date.now()) return false;
