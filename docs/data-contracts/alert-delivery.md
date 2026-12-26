@@ -155,6 +155,13 @@ rule (no send without a claim) using its own claim row:
   so the next tick sees the same change and fires again; the event is not
   lost. (Exception, not yet handled: `approval_change` rules read past a
   per-wallet block cursor that has already advanced.)
+- A rule that fires while none of its channels is confirmed gets one
+  `suppressed: no_verified_channel` row, and its reference and cooldown advance
+  as if it had been sent. When a channel of one of its kinds is confirmed,
+  `worker/lib/channel-code.js` sets that rule back to where it was before the
+  event, once. The next tick then sends what still holds. For `approval_change`
+  only the cooldown ends, because of the exception above: the approvals found
+  before stay in the log as not sent.
 - The rules of a suspended account are not read, and its channels are not
   either, so an account suspended in the middle of a tick receives nothing.
   `waiting` does not count them. They are checked again when the suspension

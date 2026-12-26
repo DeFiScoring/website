@@ -36,8 +36,10 @@ function check(name, cond, detail) {
 /* ---------- the clock, the logs and what must not get out ---------- */
 
 const realNow = Date.now;
-let ahead = 0;
-Date.now = () => realNow() + ahead;
+let ahead = 0, stopped = null;
+Date.now = () => stopped ?? realNow() + ahead;
+/** Does `work` while the clock stands still at `time`. */
+const at = async (time, work) => { stopped = time; try { return await work(); } finally { stopped = null; } };
 
 const logged = [];
 for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = (...a) => logged.push(a.map((x) => (x instanceof Error ? x.stack : typeof x === "string" ? x : JSON.stringify(x))).join(" "));
@@ -135,6 +137,9 @@ function handle(env, id, wallet, cookie) {
   };
 }
 const stored = (env, id) => env.HEALTH_DB.db.prepare("SELECT is_verified, verified_at, verification_token, destination FROM alert_channels WHERE id = ?").get(id);
+const counts = (env) => env.HEALTH_DB.db.prepare("SELECT count FROM auth_email_throttles ORDER BY count").all().map((r) => r.count).join();
+// Asking for a code adds 1 for the try, and 2 more (account and address) when the code goes out.
+const counted = (env) => env.HEALTH_DB.db.prepare("SELECT TOTAL(count) AS n FROM auth_email_throttles").get().n;
 const last = () => outbox[outbox.length - 1];
 const wrong = (code) => String((Number(code) + 1) % 100000000).padStart(8, "0");
 const only = (r, keys) => Object.keys(r.json).sort().join() === keys.slice().sort().join();
@@ -199,7 +204,7 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
     /^v1\.\d{13}\.5\.[0-9a-f]{64}$/.test(row.verification_token) && !row.verification_token.includes(code) && row.is_verified === 0, row);
 
   // A rule that fires while the channel is not confirmed.
-  const rule = await me.call("POST", "/api/alerts/rules", { wallet_address: me.wallet, kind: "health_factor", params: { threshold: 1.5, direction: "below" }, channels: [kind], cooldown_secs: 60 });
+  const rule = await me.call("POST", "/api/alerts/rules", { wallet_address: me.wallet, kind: "health_factor", params: { threshold: 1.5, direction: "below" }, channels: [kind] });
   await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)").bind(me.wallet, 690, JSON.stringify({ health_factor: 1.05 }), Date.now()).run();
   const n = outbox.length;
   const early = await scanAlertRules(env, { waitUntil() {} });
@@ -216,11 +221,11 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
     done.status === 200 && done.json.success === true && done.json.confirmed === true && only(done, ["success", "confirmed"]) && after.is_verified === 1 && after.verified_at > 0 && after.code_expires_at === null, { done: done.json, after });
   check(`${kind}: nothing of the code is kept`, stored(env, id).verification_token === null, stored(env, id));
 
-  // The next event of the same rule.
-  await env.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = 1, last_value = NULL").run();
+  // The health factor has not moved since, and the rule's cooldown of an hour has only begun.
   const late = await scanAlertRules(env, { waitUntil() {} });
   const alert = last();
-  check(`${kind}: once it is confirmed the alert arrives at that address`,
+  await scanAlertRules(env, { waitUntil() {} });
+  check(`${kind}: once it is confirmed the next run sends the alert to that address, once`,
     late.fired === 1 && outbox.length === n + 1 && alert.kind === kind && alert.to === destination
       && /health factor/i.test(kind === "email" ? alert.text : kind === "telegram" ? alert.json.text : alert.json.summary || JSON.stringify(alert.json).replace(/_/g, " ")), alert);
   if (kind === "webhook") check("webhook: an alert keeps its own event name", alert.headers["x-defiscoring-event"] === "alert.fired" && alert.json.event === "alert.fired", alert.headers);
@@ -267,14 +272,15 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   ahead += 30 * MIN + 1000;
   const expired = await me.enter(id, codeIn(last()));
   check("after 30 minutes the right code is answered 410", expired.status === 410 && expired.json.error === "code_expired" && stored(env, id).is_verified === 0, expired.json);
-  await me.again(id);
-  ahead += 30 * MIN - 5000;
-  const inTime = await me.enter(id, codeIn(last()));
-  const at = stored(env, id).verified_at;
-  check("just before that it confirms the channel", inTime.status === 200 && at > 0, inTime.json);
-  ahead += 1000;
+  const end = (await me.again(id)).json.code_expires_at, final = codeIn(last());
+  const sharp = await at(end, () => me.enter(id, final));
+  check("so is a code that is entered at the end time the answer named", sharp.status === 410 && stored(env, id).is_verified === 0, sharp.json);
+  const inTime = await at(end - 1, () => me.enter(id, final));
+  const since = stored(env, id).verified_at;
+  check("just before that it confirms the channel", inTime.status === 200 && since === end - 1, inTime.json);
+  ahead += 31 * MIN;
   const repeat = await me.enter(id, codeIn(last())), n = outbox.length, more = await me.again(id);
-  check("a confirmed channel is answered 200 again, without a change", repeat.status === 200 && repeat.json.confirmed === true && stored(env, id).verified_at === at, repeat.json);
+  check("a confirmed channel is answered 200 again, without a change", repeat.status === 200 && repeat.json.confirmed === true && stored(env, id).verified_at === since, repeat.json);
   check("and asking for a code says that it is confirmed and sends nothing", more.status === 200 && more.json.confirmed === true && !("code_sent" in more.json) && outbox.length === n && stored(env, id).is_verified === 1, more.json);
 }
 
@@ -320,6 +326,19 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
     await env.HEALTH_DB.prepare("UPDATE alert_channels SET is_verified = 0, verification_token = ? WHERE id = ?").bind(open, sixth).run();
   }
   check("of two codes asked for at once exactly one is valid", both.every((r) => r.json.code_sent) && results.sort().join() === "200,422", { both: both.map((r) => r.json), results });
+
+  // The channel is confirmed, or removed, while another code for it is prepared.
+  for (const [what, address, then, want] of [
+    ["the code before it is entered", "seven@example.test", (id, code) => me.enter(id, code), [200, { success: true, confirmed: true }]],
+    ["the channel is removed", "eight@example.test", (id) => me.remove(id), [404, { success: false, error: "channel_not_found" }]],
+  ]) {
+    ahead += 11 * MIN;
+    const id = (await me.add("email", address)).json.id, code = codeIn(last()), sent = outbox.length, used = counted(env);
+    end = justBefore(env, /SET verification_token/, () => then(id, code));
+    const late = await me.again(id);
+    check(`a new code is asked for just as ${what}: the answer says so, and no code is sent or counted`,
+      end() && late.status === want[0] && JSON.stringify(late.json) === JSON.stringify(want[1]) && outbox.length === sent && counted(env) === used + 1, { late: late.json, used, now: counted(env) });
+  }
 }
 
 /* ============================================================
@@ -341,6 +360,16 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check("a new code cancels the old one at once and brings five attempts", newest !== codeA && old.status === 422 && old.json.attempts_left === 4, old.json);
   const right = [await me.enter(a, newest), await me.enter(b, codeB), await other.enter(c, codeC)];
   check("each code confirms its own channel", right.every((r) => r.status === 200), right.map((r) => r.json));
+
+  // What is stored for one channel is of no use on another, not even with the same destination.
+  const d = (await me.add("telegram", "515151")).json.id, codeD = codeIn(last());
+  const sql = (q, ...values) => env.HEALTH_DB.db.prepare(q).run(...values);
+  sql("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, verification_token, created_at) SELECT 'twin', user_id, kind, destination, 0, verification_token, created_at FROM alert_channels WHERE id = ?", d);
+  const twin = await me.enter("twin", codeD);
+  sql("DELETE FROM alert_channels WHERE id = 'twin'");
+  sql("UPDATE alert_channels SET user_id = ? WHERE id = ?", other.id, d);
+  const moved = await other.enter(d, codeD);
+  check("a stored code that is copied to another channel, or to another account, does not fit there", twin.status === 422 && moved.status === 422, [twin.json, moved.json]);
 }
 
 /* ============================================================
@@ -348,15 +377,14 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
  * ============================================================ */
 {
   const env = makeEnv(), me = await person(env), other = await person(env);
-  const counts = () => env.HEALTH_DB.db.prepare("SELECT count FROM auth_email_throttles ORDER BY count").all().map((r) => r.count).join();
   for (let i = 0; i < 3; i++) await me.remove((await me.add("email", i % 2 ? "Reader@EXAMPLE.test" : "reader@example.test")).json.id);
-  const n = outbox.length, before = counts();
+  const n = outbox.length, before = counts(env);
   const refused = await me.add("email", MAIL);
   const wait = Number(refused.headers.get("retry-after"));
   check("a fourth code to one address in ten minutes is refused, also when the channel was removed and added again",
     refused.status === 429 && refused.json.error === "too_many_codes" && only(refused, ["success", "error", "retry_after_s"]), refused.json);
   check("the answer says when to try again", wait === refused.json.retry_after_s && wait > 0 && wait <= 600, { wait, body: refused.json });
-  check("nothing is stored, sent or counted for it", (await me.list()).channels.length === 0 && outbox.length === n && counts() === before, { before, after: counts() });
+  check("nothing is stored, sent or counted for it", (await me.list()).channels.length === 0 && outbox.length === n && counts(env) === before, { before, after: counts(env) });
   check("the limit protects the address from other accounts too", (await other.add("email", MAIL)).status === 429);
   check("sign-in codes to the same address have their own count",
     (await request(env, null, "POST", "/api/auth/email/start", { email: MAIL })).status === 202);
@@ -374,6 +402,20 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check("another account is not held up by that", (await other.add("telegram", "515151")).json.code_sent === true);
   ahead += 10 * MIN + 1000;
   check("ten minutes later both limits are open again", (await me.add("email", MAIL)).json.code_sent === true);
+
+  // A message that fails after its ten minutes are over.
+  const third = await person(env), id = (await third.add("webhook", HOOK)).json.id, sent = [];
+  let fail, waiting;
+  const under = new Promise((r) => { waiting = r; });
+  mode.webhook = () => { mode.webhook = null; waiting(); return new Promise((r) => { fail = () => r(new Response("", { status: 500 })); }); };
+  const slow = third.again(id);
+  await under;
+  ahead += 10 * MIN + 1000;
+  for (let i = 0; i < 3; i++) sent.push((await third.again(id)).status);
+  fail();
+  check("a message that fails later than that does not make room for a fourth code in the next ten minutes",
+    (await slow).status === 502 && sent.join() === "200,200,200" && (await third.again(id)).status === 429, sent);
+  reset();
 }
 
 /* ============================================================
@@ -446,6 +488,26 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   for (let i = 0; i < 32; i++) statuses.push((await me.again(ids.webhook)).status);
   reset();
   check("thirty failing tries in ten minutes, then 429", statuses.filter((s) => s === 502).length === 30 && statuses.slice(30).join() === "429,429" && requests - outside === 30, { statuses, requests: requests - outside });
+
+  // Another code is asked for while the message is on its way, arrives, and then the first message fails.
+  ahead += 11 * MIN;
+  let newer;
+  mode.webhook = async () => { mode.webhook = null; await me.again(ids.webhook); newer = codeIn(last()); return new Response("", { status: 500 }); };
+  const older = await me.again(ids.webhook);
+  reset();
+  check("a message that fails late does not take away the newer code that has arrived", older.status === 502 && (await me.enter(ids.webhook, newer)).status === 200, older.json);
+
+  // The database does not take the channel, or its code.
+  await me.add("telegram", "616161"); // so that every counter is in this ten minutes
+  const refuse = () => { throw new Error("D1_ERROR: synthetic"); };
+  const listed = (await me.list()).channels.length, used = counted(env), n = outbox.length;
+  let end = justBefore(env, /INSERT INTO alert_channels/, refuse);
+  const lost = await me.add("email", "lost@example.test");
+  check("a channel that could not be stored gets no code, and none is counted",
+    end() && lost.status === 500 && outbox.length === n && counted(env) === used + 1 && (await me.list()).channels.length === listed, { lost: lost.json, used, now: counted(env) });
+  end = justBefore(env, /SET verification_token/, refuse);
+  const unstored = await me.add("email", "lost@example.test");
+  check("a code that could not be stored is not sent", end() && unstored.json.code_sent === false && unstored.json.reason === "not_sent" && outbox.length === n && counted(env) === used + 2, unstored.json);
 }
 
 /* ============================================================
@@ -487,6 +549,12 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
     added.status === 200 && added.json.confirmed === true && added.json.confirmed_by === "sign_in" && only(added, ["success", "id", "confirmed", "confirmed_by"]), added.json);
   check("no code is sent, stored or counted for it", outbox.length === n && row.is_verified === 1 && row.verified_at > 0 && row.verification_token === null && buckets() === before, row);
   check("and it becomes the contact address", me.contact() === "Me.Signed@example.test", me.contact());
+  // The same, for an address that was added before the account signed in with it.
+  await env.HEALTH_DB.prepare("UPDATE alert_channels SET is_verified = 0, verified_at = NULL, verification_token = 'v1.1.5.x' WHERE id = ?").bind(added.json.id).run();
+  const waiting = await me.add("email", "Me.Signed@example.test");
+  check("also when it is in the list already and waits for a code",
+    waiting.json.id === added.json.id && waiting.json.confirmed === true && waiting.json.confirmed_by === "sign_in" && waiting.json.already_added === true && outbox.length === n
+      && stored(env, added.json.id).is_verified === 1 && stored(env, added.json.id).verification_token === null, waiting.json);
   const spelled = await me.add("email", "me.signed@example.test");
   check("another spelling before the @ can be another mailbox, so it needs a code", spelled.json.confirmed === false && spelled.json.code_sent === true, spelled.json);
 
@@ -531,6 +599,31 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   await env.HEALTH_DB.prepare("UPDATE subscriptions SET tier = 'pro' WHERE user_id = ?").bind(plus.id).run();
   check("nor to a webhook below its plan", (await plus.again(w)).json.required_tier === "plus");
 
+  // One channel per destination, and no more channels than the plan has.
+  const two = await person(env, { tier: "pro" }), row = (r) => [r.status, r.json];
+  const one = await two.add("email", "one@example.test", LABEL), sent = outbox.length, used = counted(env);
+  const twice = await two.add("email", "one@EXAMPLE.test");
+  check("adding a destination again, as after an answer that got lost, gives the channel that is there and until when its code is valid",
+    twice.status === 200 && twice.json.id === one.json.id && twice.json.already_added === true && twice.json.confirmed === false && twice.json.code_expires_at === one.json.code_expires_at
+      && only(twice, ["success", "id", "already_added", "confirmed", "code_expires_at"]), twice.json);
+  check("and stores, sends and counts nothing", (await two.list()).channels.length === 1 && outbox.length === sent && counted(env) === used, [outbox.length - sent, counted(env) - used]);
+  const roomy = await person(env);
+  let between = null, end = justBefore(env, /INSERT INTO alert_channels/, async () => { between = await roomy.add("telegram", "717171"); });
+  const same = await roomy.add("telegram", "717171");
+  check("the same destination twice at the same time is one channel with one code",
+    end() && same.json.already_added === true && same.json.id === between.json.id && between.json.code_sent === true && (await roomy.list()).channels.length === 1 && outbox.length === sent + 1, [row(same), row(between)]);
+  end = justBefore(env, /INSERT INTO alert_channels/, async () => { between = await two.add("email", "last@example.test"); });
+  const over = await two.add("email", "over@example.test");
+  check("two channels at the same time do not go over the plan's limit: the second is refused, stored nowhere and not sent a code",
+    end() && between.status === 200 && over.status === 402 && over.json.error === "channel_limit_reached" && over.json.limit === 2 && over.json.current === 2
+      && (await two.list()).channels.length === 2 && outbox.length === sent + 2 && last().to === "last@example.test", [row(over), row(between)]);
+  check("a destination that is there already is no reason to say that the plan is full", (await two.add("email", "last@example.test")).json.already_added === true);
+  const again = await plus.call("POST", "/api/alerts/rules", { wallet_address: plus.wallet, kind: "approval_change", params: {}, channels: ["email", "telegram", "email"] });
+  const kinds = async () => (await plus.call("GET", "/api/alerts/rules")).json.rules.find((r) => r.id === again.json.id).channels.join();
+  const made = await kinds();
+  await plus.call("PUT", "/api/alerts/rules/" + again.json.id, { channels: ["webhook", "webhook"] });
+  check("a rule names each kind of channel once", made === "email,telegram" && (await kinds()) === "webhook", [made, await kinds()]);
+
   // Workers limits the database calls and outside requests of one request.
   const count = async (work) => {
     const prepare = env.HEALTH_DB.prepare; let statements = 0; const from = requests;
@@ -549,7 +642,93 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
 }
 
 /* ============================================================
- * 10. Nothing secret gets out
+ * 10. Rules that fired before the channel was confirmed
+ * ============================================================ */
+{
+  const env = makeEnv(), sql = (q, ...a) => env.HEALTH_DB.db.prepare(q).run(...a);
+  const reading = (who, score, hf = 2) => sql("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)", who.wallet, score, JSON.stringify({ health_factor: hf }), Date.now());
+  const rule = async (who, kind, params, channels = ["email"]) => (await who.call("POST", "/api/alerts/rules", { wallet_address: who.wallet, kind, params, channels })).json.id;
+  const state = (id) => { const r = env.HEALTH_DB.db.prepare("SELECT last_value, last_fired_at FROM alert_rules WHERE id = ?").get(id); return { ...JSON.parse(r.last_value), last_fired_at: r.last_fired_at }; };
+  /** The next scheduled run, five minutes later, and what it sent. */
+  const run = async () => { ahead += 5 * MIN; const n = outbox.length; await scanAlertRules(env, { waitUntil() {} }); return outbox.slice(n); };
+  /** Adds a channel, lets `meanwhile` happen and confirms it. */
+  const confirm = async (who, kind, destination, meanwhile = () => {}) => {
+    const { json: { id } } = await who.add(kind, destination), code = codeIn(last());
+    await meanwhile();
+    return [id, (await who.enter(id, code)).status];
+  };
+
+  // A score rule compares with the reading before it, a risk rule repeats while it holds.
+  const me = await person(env), other = await person(env);
+  const mine = { score: await rule(me, "score_change", { delta: 30, direction: "down" }), risk: await rule(me, "liquidation_risk", { threshold: 1.1 }), chat: await rule(me, "liquidation_risk", { threshold: 1.1 }, ["telegram"]) };
+  const theirs = await rule(other, "score_change", { delta: 30, direction: "down" });
+  for (const who of [me, other]) reading(who, 740);
+  await run();
+  for (const who of [me, other]) reading(who, 690, 1.05);
+  let before;
+  await confirm(me, "email", MAIL, async () => { await run(); before = [state(theirs), state(mine.chat)]; });
+  check("a confirmed channel changes nothing for rules of another kind of channel, or of other people",
+    before.every((s) => s.last_fired_at > 0) && JSON.stringify([state(theirs), state(mine.chat)]) === JSON.stringify(before), [before, state(theirs), state(mine.chat)]);
+  const sent = await run();
+  check("a score that fell before the address was confirmed is reported after it, with the score from before",
+    sent.filter((m) => m.to === MAIL && /^Score change/.test(m.text) && m.text.includes("740") && m.text.includes("690")).length === 1, sent.map((m) => [m.to, m.text]));
+  check("a liquidation risk is reported at once too, not only when the cooldown has passed", sent.filter((m) => /^\S+ Liquidation risk/.test(m.text)).length === 1, sent.map((m) => m.text));
+  check("each is sent once, and nothing else is", sent.length === 2 && (await run()).length === 0, sent.length);
+  sql("UPDATE alert_rules SET channels_json = '[\"email\",\"telegram\"]' WHERE id = ?", mine.risk);
+  before = state(mine.risk);
+  await confirm(me, "telegram", "919191");
+  check("nor for a rule whose alert has been sent, when it gets another channel", before.hf === 1.05 && JSON.stringify(state(mine.risk)) === JSON.stringify(before) && state(mine.chat).last_fired_at === null, [before, state(mine.risk), state(mine.chat)]);
+
+  // What no longer holds is not sent, and one event is taken back once.
+  await confirm(other, "email", "other@example.test", () => reading(other, 736));
+  const calm = await run();
+  check("a score that is back by the time the address is confirmed is not reported", calm.every((m) => m.to !== "other@example.test") && state(theirs).score === 736, [calm.map((m) => m.to), state(theirs)]);
+  sql("UPDATE alert_rules SET channels_json = '[\"email\",\"telegram\"]' WHERE id = ?", theirs);
+  await confirm(other, "telegram", "818181");
+  check("another channel confirmed later does not bring the old event back", state(theirs).score === 736 && state(theirs).last_fired_at === null, state(theirs));
+
+  // A new address in place of one that has had alerts.
+  const mover = await person(env), low = await rule(mover, "health_factor", { threshold: 1.5, direction: "below" });
+  const [old] = await confirm(mover, "email", "old@example.test");
+  reading(mover, 700, 1.4);
+  const first = await run(), firstAt = env.HEALTH_DB.db.prepare("SELECT fired_at FROM alert_deliveries WHERE rule_id = ?").get(low).fired_at;
+  reading(mover, 700, 1.9);
+  await run();
+  await mover.remove(old);
+  ahead += 60 * MIN;
+  await confirm(mover, "email", "new@example.test", async () => { reading(mover, 700, 1.3); await run(); });
+  check("the rule then says when it last fired before that", state(low).last_fired_at === firstAt, [state(low), firstAt]);
+  const next = await run();
+  check("a health factor that fell while a new address waited for its code is sent to the new address",
+    first.map((m) => m.to).join() === "old@example.test" && next.map((m) => m.to).join() === "new@example.test", [first, next].map((l) => l.map((m) => m.to)));
+
+  // New approvals are read once: the scan has moved on, so only the cooldown ends.
+  const approver = await person(env), approval = await rule(approver, "approval_change", {});
+  const value = JSON.stringify({ approvals: ["ethereum:0x22:0x33"], new: [{ risk: "high" }] });
+  sql("UPDATE alert_rules SET last_fired_at = ?, last_value = ? WHERE id = ?", Date.now(), value, approval);
+  sql("INSERT INTO alert_deliveries (id, rule_id, user_id, fired_at, status, payload_json, error_message) VALUES ('early', ?, ?, ?, 'suppressed', ?, 'no_verified_channel')", approval, approver.id, Date.now(), JSON.stringify({ kind: "approval_change", snapshot: JSON.parse(value) }));
+  await confirm(approver, "email", "approver@example.test");
+  check("an approval rule is ready for the next approval, and keeps those it knows", state(approval).last_fired_at === null && state(approval).approvals.length === 1, state(approval));
+
+  // The address of the sign-in is confirmed without a code, and that counts as well.
+  const signed = await person(env), risk = await rule(signed, "liquidation_risk", { threshold: 1.1 });
+  sql("INSERT INTO account_identities (provider, subject, user_id) VALUES ('email', 'signed@example.test', ?)", signed.id);
+  reading(signed, 700, 1.05);
+  await run();
+  const held = state(risk).last_fired_at;
+  await signed.add("email", "signed@example.test");
+  check("the address of the sign-in does the same when it is added", held > 0 && (await run()).map((m) => m.to).join() === "signed@example.test", held);
+
+  // The database fails at just that step.
+  const unlucky = await person(env), missed = await rule(unlucky, "liquidation_risk", { threshold: 1.1 });
+  reading(unlucky, 700, 1.05);
+  let end;
+  const [, status] = await confirm(unlucky, "email", "unlucky@example.test", async () => { await run(); end = justBefore(env, /UPDATE alert_rules SET/, () => { throw new Error("D1_ERROR: synthetic"); }); });
+  check("when the rules cannot be set back the channel is confirmed all the same", end() && status === 200 && state(missed).last_fired_at > 0 && logged.some((l) => /could not be set back/.test(l)), status);
+}
+
+/* ============================================================
+ * 11. Nothing secret gets out
  * ============================================================ */
 {
   const said = { answers: answers.join("\n"), logs: logged.join("\n") };

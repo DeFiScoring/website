@@ -9,7 +9,9 @@
  *   POST   /api/alerts/channels            → add an email, telegram, or
  *                                            webhook channel and send a code
  *                                            to it (webhook = Plus+; returns
- *                                            its signing secret once)
+ *                                            its signing secret once). For a
+ *                                            destination that is there already
+ *                                            it returns that channel
  *   POST   /api/alerts/channels/{id}/code  → send another code
  *   POST   /api/alerts/channels/{id}/verify → confirm the channel with { code }
  *   DELETE /api/alerts/channels/{id}       → remove a channel
@@ -23,7 +25,7 @@ import { whatFired } from "../lib/alerts.js";
 import { validateWebhookUrl } from "../lib/webhook.js";
 import { mailbox } from "../lib/one-time-code.js";
 import {
-  channelUnavailable, codeOpenUntil, confirmChannel, findChannel, saveContactEmail, sendCode, takeCodeSlot,
+  afterConfirming, channelUnavailable, codeOpenUntil, confirmChannel, findChannel, sendCode, takeCodeSlot,
 } from "../lib/channel-code.js";
 import { CHAINS_BY_ID } from "../lib/chains.js";
 import { allWithOptionalColumns } from "../lib/schema-window.js";
@@ -163,7 +165,7 @@ export async function handleAlertRuleCreate(request, env) {
   ).bind(
     id, auth.user.id, wallet_address.toLowerCase(), kind,
     JSON.stringify(params || {}),
-    JSON.stringify(channels),
+    JSON.stringify([...new Set(channels)]),
     is_active === false ? 0 : 1,
     Math.max(60, Math.min(86400, parseInt(cooldown_secs, 10) || 3600)),
     now, now,
@@ -188,7 +190,7 @@ export async function handleAlertRuleUpdate(request, env, id) {
   if (body.is_active === true && !(await linked(env, auth.user.id, rule.wallet_address))) return json({ success: false, error: "wallet_not_linked_to_user" }, 403);
   if (body.params)         { updates.push("params_json = ?");   binds.push(JSON.stringify(body.params)); }
   if (body.channels)       {
-    updates.push("channels_json = ?"); binds.push(JSON.stringify(body.channels));
+    updates.push("channels_json = ?"); binds.push(JSON.stringify([...new Set(body.channels)]));
   }
   if (typeof body.is_active === "boolean") { updates.push("is_active = ?"); binds.push(body.is_active ? 1 : 0); }
   if (Number.isFinite(body.cooldown_secs)) {
@@ -254,6 +256,27 @@ export async function handleAlertChannelsList(request, env) {
 
 const tooManyCodes = (wait) => json({ success: false, error: "too_many_codes", retry_after_s: wait }, 429, { "retry-after": String(wait) });
 
+// An account has one channel per destination, so that an alert goes there once.
+// Adding it again, also because the first answer got lost, changes nothing and
+// sends nothing. Only the sign-in address may still be waiting for a code that
+// it does not need. null when the destination is new.
+async function alreadyAdded(env, { user_id, kind, destination }, proven) {
+  const channel = await env.HEALTH_DB.prepare(
+    `SELECT id, user_id, kind, destination, is_verified, verification_token FROM alert_channels
+     WHERE user_id = ? AND kind = ? AND destination = ? ORDER BY is_verified DESC, created_at LIMIT 1`
+  ).bind(user_id, kind, destination).first();
+  if (!channel) return null;
+  const res = { success: true, id: channel.id, already_added: true, confirmed: Boolean(channel.is_verified || proven) };
+  if (!res.confirmed) res.code_expires_at = codeOpenUntil(channel.verification_token);
+  if (!channel.is_verified && proven) {
+    await env.HEALTH_DB.prepare("UPDATE alert_channels SET is_verified = 1, verified_at = ?, verification_token = NULL WHERE id = ? AND is_verified = 0")
+      .bind(Date.now(), channel.id).run();
+    await afterConfirming(env, channel);
+    res.confirmed_by = "sign_in";
+  }
+  return json(res);
+}
+
 export async function handleAlertChannelCreate(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
@@ -292,19 +315,21 @@ export async function handleAlertChannelCreate(request, env) {
   const unavailable = channelUnavailable(env, kind);
   if (unavailable) return json({ success: false, error: unavailable }, 503);
 
+  const proven = kind === "email" && dest === await signInEmail(env, auth.user.id);
+  const known = await alreadyAdded(env, { user_id: auth.user.id, kind, destination: dest }, proven);
+  if (known) return known;
+
   // Quota
   const cap = tierLimit(sub.tier, "alerts.channels");
   const { count } = await env.HEALTH_DB.prepare(
     "SELECT COUNT(*) as count FROM alert_channels WHERE user_id = ?"
   ).bind(auth.user.id).first();
-  if (count >= cap) {
-    return json({
-      success: false, error: "channel_limit_reached",
-      current: count, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/",
-    }, 402);
-  }
+  const full = (current) => json({
+    success: false, error: "channel_limit_reached",
+    current, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/",
+  }, 402);
+  if (count >= cap) return full(count);
 
-  const proven = kind === "email" && dest === await signInEmail(env, auth.user.id);
   const channel = {
     id: newId(), user_id: auth.user.id, kind, destination: dest,
     // Webhook channels get a signing secret; email/telegram have no MAC to
@@ -317,20 +342,26 @@ export async function handleAlertChannelCreate(request, env) {
   if (slot && !slot.ok) return tooManyCodes(slot.retry_after_s);
 
   const now = Date.now();
+  let added = false;
   try {
-    await env.HEALTH_DB.prepare(
+    // Several requests at once can all get this far, so the limit and the
+    // destination are checked again in the statement that adds the row.
+    const res = await env.HEALTH_DB.prepare(
       `INSERT INTO alert_channels (id, user_id, kind, destination, label, is_verified, secret, created_at, verified_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(channel.id, channel.user_id, kind, dest, label || null, channel.is_verified, channel.secret, now, proven ? now : null).run();
-  } catch (e) {
-    await slot?.giveBack().catch(() => {}); // no channel, so no code went out
-    throw e;
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+       WHERE (SELECT COUNT(*) FROM alert_channels WHERE user_id = ?2) < ?10
+         AND NOT EXISTS (SELECT 1 FROM alert_channels WHERE user_id = ?2 AND kind = ?3 AND destination = ?4)`
+    ).bind(channel.id, channel.user_id, kind, dest, label || null, channel.is_verified, channel.secret, now, proven ? now : null, cap).run();
+    added = res.meta.changes === 1;
+  } finally {
+    if (!added) await slot?.giveBack().catch(() => {}); // no channel, so no code went out
   }
+  if (!added) return await alreadyAdded(env, channel, proven) || full(cap);
 
   const res = { success: true, id: channel.id, confirmed: proven };
   if (proven) {
     res.confirmed_by = "sign_in";
-    await saveContactEmail(env, channel);
+    await afterConfirming(env, channel);
   } else {
     // The channel stays when its code could not be sent: another one can be asked for.
     Object.assign(res, await sendCode(env, channel, slot));
@@ -363,9 +394,11 @@ export async function handleAlertChannelCode(request, env, id) {
   if (!slot.ok) return tooManyCodes(slot.retry_after_s);
 
   const sent = await sendCode(env, channel, slot);
-  return sent.code_sent
-    ? json({ success: true, confirmed: false, ...sent })
-    : json({ success: false, error: "code_not_sent", ...sent }, 502);
+  if (sent.code_sent) return json({ success: true, confirmed: false, ...sent });
+  // Confirmed with the code before this one, or removed, at the same moment.
+  if (sent.reason === "confirmed") return json({ success: true, confirmed: true });
+  if (sent.reason === "channel_not_found") return json({ success: false, error: "channel_not_found" }, 404);
+  return json({ success: false, error: "code_not_sent", ...sent }, 502);
 }
 
 export async function handleAlertChannelVerify(request, env, id) {

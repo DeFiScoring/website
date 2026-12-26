@@ -100,28 +100,32 @@ export async function takeCodeSlot(env, { user_id, kind, destination }) {
  *   { code_sent: false, reason, endpoint_status?, bot? }, and then no code is
  *   open and none was counted.
  * Reasons: not_sent, telegram_start_required, webhook_refused (with
- * endpoint_status), webhook_redirect, webhook_timeout, webhook_unreachable.
+ * endpoint_status), webhook_redirect, webhook_timeout, webhook_unreachable, and
+ * confirmed or channel_not_found when another request got there first.
  */
 export async function sendCode(env, channel, slot) {
   const code = randomCode();
   const until = Date.now() + CODE_MS;
   const digest = digestOf(env, channel, code);
-  const stored = await store(env, channel, pack({ until, left: ATTEMPTS, digest })).catch(() => false);
-  const failure = stored ? await deliver(env, channel, code, until) : { reason: "not_sent" };
+  const refused = await store(env, channel, pack({ until, left: ATTEMPTS, digest })).catch(() => "not_sent");
+  const failure = refused ? { reason: refused } : await deliver(env, channel, code, until);
   if (!failure) return { code_sent: true, code_expires_at: until };
-  if (stored) await withdraw(env, channel, digest).catch(() => {});
+  if (!refused) await withdraw(env, channel, digest).catch(() => {});
   await slot.giveBack().catch(() => {});
   console.warn("[alerts] channel code not sent:", channel.kind, failure.reason, failure.endpoint_status || "");
   return { code_sent: false, ...failure };
 }
 
+// null when the code is in the row, or why it is not.
 async function store(env, channel, value) {
   let row = channel;
-  for (let round = 0; round < ROUNDS && row && !row.is_verified; round++) {
-    if (await replaceValue(env, row, value)) return true;
+  for (let round = 0; round < ROUNDS; round++) {
+    if (!row) return "channel_not_found";
+    if (row.is_verified) return "confirmed";
+    if (await replaceValue(env, row, value)) return null;
     row = await findChannel(env, channel.user_id, channel.id);
   }
-  return false;
+  return "not_sent";
 }
 
 // Takes back a code that did not arrive, whatever attempts were made on it
@@ -217,11 +221,42 @@ function codeWebhook(code, until) {
 
 /* ---------- confirming ---------- */
 
-/** The first confirmed address becomes the account's contact address, which billing fills in for the customer. */
-export async function saveContactEmail(env, channel) {
+/** What goes with it, however the channel was confirmed. */
+export async function afterConfirming(env, channel) {
+  await saveContactEmail(env, channel);
+  await rearmRules(env, channel);
+}
+
+// The first confirmed address becomes the account's contact address, which billing fills in for the customer.
+async function saveContactEmail(env, channel) {
   if (channel.kind !== "email") return;
   await env.HEALTH_DB.prepare("UPDATE users SET email = ? WHERE id = ? AND (email IS NULL OR email = '')")
     .bind(channel.destination, channel.user_id).run().catch(() => {});
+}
+
+// A rule that fires while no channel of its kinds is confirmed uses up its event:
+// the scheduled run (handlers/cron.js) sends nothing, stores the reading and
+// starts the cooldown. Once a channel is confirmed, such a rule is set back to
+// where it was before the event, and the next run sends what still holds. A
+// level then counts as newly crossed, and a score is compared with the one
+// before the change. For approvals only the cooldown ends: what was found
+// earlier is not read again, and the log keeps it as not sent.
+//
+// This is done once per event. The cooldown that is running must be that
+// event's own, and an earlier one is at least 60 seconds older, the shortest
+// cooldown a rule can have.
+async function rearmRules(env, channel) {
+  await env.HEALTH_DB.prepare(
+    `UPDATE alert_rules SET
+       last_fired_at = (SELECT MAX(fired_at) FROM alert_deliveries WHERE rule_id = alert_rules.id AND error_message IS NOT 'no_verified_channel'),
+       last_value = CASE alert_rules.kind
+         WHEN 'score_change' THEN json_object('score', json_extract(event.payload_json, '$.snapshot.previous'))
+         WHEN 'approval_change' THEN alert_rules.last_value END
+     FROM alert_deliveries AS event
+     WHERE alert_rules.user_id = ?1 AND EXISTS (SELECT 1 FROM json_each(alert_rules.channels_json) WHERE value = ?2)
+       AND event.id = (SELECT id FROM alert_deliveries WHERE rule_id = alert_rules.id ORDER BY fired_at DESC LIMIT 1)
+       AND event.error_message = 'no_verified_channel' AND alert_rules.last_fired_at > event.fired_at - 60000`
+  ).bind(channel.user_id, channel.kind).run().catch(() => console.warn("[alerts] rules that fired before a channel was confirmed could not be set back"));
 }
 
 /**
@@ -251,7 +286,7 @@ export async function confirmChannel(env, userId, id, code) {
        WHERE id = ? AND user_id = ? AND is_verified = 0 AND verification_token = ?`
     ).bind(Date.now(), id, userId, channel.verification_token).run();
     if (res.meta.changes === 1) {
-      await saveContactEmail(env, channel);
+      await afterConfirming(env, channel);
       return { status: 200 };
     }
   }
