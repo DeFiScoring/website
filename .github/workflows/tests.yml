@@ -177,6 +177,11 @@ jobs:
           CI_INTEL_JSONL: ${{ runner.temp }}/ci-intel.jsonl
         run: npm test
 
+      # A list in the job summary (#1733). The suite holds the reasons.
+      - name: Worker modules nothing deployed imports
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/wiring-report.mjs >> "$GITHUB_STEP_SUMMARY"
+
       # Uploads the INT-007 JSONL records whatever the suite's outcome. It adds
       # no check and cannot fail the job (continue-on-error). On a pull request
       # the records are untrusted input; the collector (INT-011, #1079)
