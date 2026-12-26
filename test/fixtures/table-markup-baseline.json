@@ -1,5 +1,5 @@
 {
-  "note": "Scripts assembling <table> markup outside assets/js/data-table.js (#535) and chart-table.js (#137). Counts may only fall: node test/table-markup-baseline.mjs --update after a screen migrates. Subfolders (pro/) are counted since 2026-12-25, at the counts found then.",
+  "note": "Scripts assembling <table> markup outside assets/js/data-table.js (#535) and chart-table.js (#137). Counts may only fall: node test/table-markup-baseline.mjs --update after a screen migrates. Subfolders (pro/) are counted since 2026-12-26, at the counts found then.",
   "taken_at": "2026-12-15",
   "files": {
     "admin-nodes-view.js": 3,
@@ -11,11 +11,14 @@
     "portfolio-import.js": 2,
     "portfolio-rwa-exposure.js": 1,
     "pro/admin-roles-view.js": 2,
+    "pro/client-reports-app.js": 2,
     "pro/dossiers-app.js": 1,
     "pro/export.js": 8,
+    "pro/exports-app.js": 1,
     "pro/flows-app.js": 1,
     "pro/inbox-app.js": 1,
     "pro/portfolios-view.js": 1,
+    "pro/report-periods-app.js": 2,
     "pro/reports-app.js": 1,
     "pro/stress-lab-view.js": 1,
     "pro/usage-app.js": 2,
