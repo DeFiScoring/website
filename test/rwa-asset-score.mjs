@@ -202,8 +202,10 @@ const answer = (positions, chain) => ({ success: true, fiat: "USD", updatedAt: "
 {
   const S = await load({ feed: [], report: true, page: at("wallet", ADDR), portfolio: answer([token(BUIDL, "BUIDL", 900), token(EURS, "EURS", null)]), provider: holdsBuidl });
   const asked = S.requests.filter((r) => r.url.startsWith("/api/"));
-  check("signed in: one read of the wallet's portfolio, without cookies, for the tracked chains in USD", asked.length === 1 &&
-    asked[0].url === `/api/portfolio?wallet=${ADDR}&fiat=USD&chains=ethereum` && asked[0].credentials === "omit", asked);
+  check("signed in: one read of the wallet's portfolio, for the tracked chains in USD, with the session as on the other pages", asked.length === 1 &&
+    asked[0].url === `/api/portfolio?wallet=${ADDR}&fiat=USD&chains=ethereum` && asked[0].credentials === "same-origin", asked);
+  const others = S.requests.filter((r) => !r.url.startsWith("/api/"));
+  check("the feed and the records are read without cookies", others.length === 2 && others.every((r) => r.credentials === "omit"), others);
   check("signed in: tokens listed with their value, the unpriced one marked", /data-holding="BUIDL"[\s\S]*?\$900/.test(S.html) &&
     /data-holding="EURS"[\s\S]*?data-state="unpriced"/.test(S.html) && S.api.walletScan.wallet === ADDR, plain(S.html).slice(500, 1000));
   check("signed in: values reach the report, an unpriced row keeps none", S.published.holdings.wallet === ADDR && S.published.holdings.status === "observed" &&

@@ -498,8 +498,9 @@
 
   // `reason` is for the console and the report, never for the page.
   function failure(reason, status) { return Object.assign(new Error(reason), { reason, status: status || 0 }); }
-  async function readJson(url, fresh, name) {
-    const init = { credentials: "omit" };
+  // Our own API is asked the way the other pages ask it, the feed without cookies.
+  async function readJson(url, fresh, name, credentials = "omit") {
+    const init = { credentials };
     if (fresh) init.cache = "reload";
     if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) init.signal = AbortSignal.timeout(READ_TIMEOUT_MS);
     let res, body;
@@ -546,7 +547,7 @@
     let scan;
     try {
       scan = holdingsFromPortfolio(await readJson(API_BASE + "/api/portfolio?wallet=" + encodeURIComponent(page.wallet) +
-        "&fiat=USD&chains=" + TRACKED_CHAINS.join(","), fresh, "portfolio"));
+        "&fiat=USD&chains=" + TRACKED_CHAINS.join(","), fresh, "portfolio", "same-origin"));
     } catch (err) {
       scan = notRead(err.status === 429 ? "rate_limited" : err.reason || "portfolio_malformed", PORTFOLIO_SOURCE);
     }
