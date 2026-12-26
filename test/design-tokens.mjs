@@ -156,7 +156,7 @@ check("fixture: a new file with literals is reported", DT.compareLiterals({ "new
   // A stylesheet no page, script or other stylesheet names is published dead weight, and its literals are noise in the ratchet.
   const walk = (d) => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => e.name === "node_modules" || e.name.startsWith(".") ? [] : e.isDirectory() ? walk(path.posix.join(d, e.name)) : [path.posix.join(d, e.name)]);
   const sheets = walk("assets/css").filter((f) => f.endsWith(".css"));
-  const users = ["_layouts", "_includes", "assets/js", "assets/css", ...fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && /^(dashboard|research|pricing|methodology|trust|admin)$/.test(e.name)).map((e) => e.name)]
+  const users = ["_layouts", "_includes", "assets/js", "assets/css", ...fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && /^(account|dashboard|research|pricing|methodology|trust|admin)$/.test(e.name)).map((e) => e.name)]
     .flatMap(walk).concat(fs.readdirSync(root).filter((f) => f.endsWith(".html"))).filter((f) => /\.(html|js|css)$/.test(f));
   const unused = (list, text) => list.filter((f) => !users.some((u) => u !== f && text(u).includes(path.posix.basename(f))));
   const cache = new Map(), text = (f) => cache.get(f) ?? cache.set(f, read(f)).get(f);

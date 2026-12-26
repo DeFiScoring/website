@@ -1,3 +1,157 @@
+/* The reading pages: legal texts, API reference and methodology, the ones with
+   class="legal-page". _layouts/default.html loads this file for them only. */
+
+/* Shared prose styles. Pages keep only page-specific extras (pillars,
+   endpoints, callouts) in their own <style> blocks. */
+.legal-page {
+  max-width: 860px;
+  margin: 0 auto;
+}
+.legal-page h1 {
+  font-size: clamp(28px, 3.4vw, 40px);
+  margin: 0 0 8px;
+  color: var(--ds-text);
+}
+.legal-page .legal-meta,
+.legal-page .meta {
+  color: var(--ds-text-muted);
+  font-size: 13px;
+  margin-bottom: 32px;
+}
+.legal-page h2 {
+  margin-top: 36px;
+  font-size: 22px;
+  color: var(--ds-text);
+}
+.legal-page h3 {
+  margin-top: 22px;
+  font-size: 17px;
+  color: var(--ds-text);
+}
+.legal-page p,
+.legal-page li {
+  color: var(--ds-text-dim);
+  font-size: 15px;
+  line-height: 1.7;
+}
+.legal-page ul { padding-left: 22px; }
+.legal-page strong { color: var(--ds-text); }
+.legal-page table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 18px 0;
+  font-size: 14px;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  overflow: hidden;
+}
+.legal-page th,
+.legal-page td {
+  padding: 11px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--ds-border);
+  color: var(--ds-text-dim);
+}
+.legal-page th {
+  color: var(--ds-text);
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.legal-page pre {
+  background: var(--ds-bg-2);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-sm);
+  padding: 16px 18px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ds-text);
+  font-family: var(--ds-font-mono);
+}
+.legal-page pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+}
+.legal-page .callout {
+  background: var(--ds-gold-soft);
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: var(--ds-radius-sm);
+  padding: 14px 18px;
+  color: #f5e4c5;
+  margin: 18px 0;
+  font-size: 14px;
+}
+.legal-page .callout p:last-child { margin-bottom: 0; }
+.legal-page .callout strong { color: var(--ds-gold); }
+
+/* Methodology extras */
+.pillar-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  margin: 18px 0 4px;
+}
+.pillar {
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+  padding: 16px;
+}
+.pillar h4 { margin: 0 0 4px; font-size: 14px; color: var(--ds-text); }
+.pillar p { margin: 0; font-size: 13px; color: var(--ds-text-dim); }
+.pillar .weight {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--ds-cyan);
+  font-family: var(--ds-font-mono);
+}
+.formula {
+  background: var(--ds-cyan-soft);
+  border: 1px solid rgba(0, 245, 255, 0.3);
+  border-radius: var(--ds-radius-sm);
+  padding: 16px 18px;
+  font-family: var(--ds-font-mono);
+  font-size: 14px;
+  color: var(--ds-text);
+  margin: 18px 0;
+}
+.band-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+/* API docs extras */
+.endpoint {
+  display: inline-block;
+  font-family: var(--ds-font-mono);
+  background: var(--ds-cyan-soft);
+  border: 1px solid rgba(0, 245, 255, 0.3);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 13px;
+  color: var(--ds-text);
+}
+.method-get {
+  display: inline-block;
+  background: var(--ds-green);
+  color: #03110a;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-right: 6px;
+  letter-spacing: .04em;
+}
+
 /* Wide tables and code blocks on the reading pages (.legal-page). At 390px and
    at 200% text they scroll inside a box of their own instead of widening the
    document (#139). scripts/build-site.mjs writes the box and its name. */

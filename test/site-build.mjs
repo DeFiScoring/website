@@ -6,6 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { Liquid } from "liquidjs";
 import { build, renderMarkdown, releaseIdentity, checkPublishManifest, outputProblem, mergeConfig, loadConfig, cliOptions } from "../scripts/build-site.mjs";
 import { compare, normalise, REQUIRED_ROUTES } from "../scripts/parity.mjs";
 
@@ -377,6 +378,31 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     const html = read(f), names = [...html.matchAll(/<div class="mh-scroll[^"]*" role="region" tabindex="0" aria-label="([^"]+)">\n<table>/g)].map((m) => m[1]);
     check(`${f}: every table is in a box, and no two boxes share a name`, names.length > 0 && names.length === (html.match(/<table/g) || []).length && new Set(names).size === names.length, names);
   }
+
+  // ---- what a page loads only when it has a use for it
+  // Every dashboard page used to load the score pill and the AI review of a
+  // contract, and the home page the styles of the legal and account pages.
+  const everyPage = fs.readdirSync(DIST, { recursive: true }).filter((f) => f.endsWith(".html") && !f.startsWith("prototype")).map((f) => [f, read(f)]);
+  for (const [what, uses, file] of [
+    ["the protocol score pill", /\sdata-protocol="/, "js/risk-badge.js"],
+    ["the AI review of a contract", /\sdata-(audit="|auto-audit)/, "js/ai-auditor.js"],
+    ["the reading pages' styles", /class="legal-page"/, "css/reading.css"],
+    ["the account pages' styles", /class="(account|privacy)-page"/, "css/account.css"],
+  ]) {
+    const wrong = everyPage.filter(([, html]) => uses.test(html) !== html.includes(`/assets/${file}`)).map(([f]) => f);
+    check(`${file}: loaded by exactly the pages that use ${what}`, wrong.length === 0, wrong);
+  }
+  const dashLayout = new Liquid();
+  dashLayout.registerFilter("relative_url", (x) => x);
+  const optional = fs.readFileSync(new URL("../_layouts/dashboard.html", import.meta.url), "utf8").split("\n").filter((l) => /risk-badge\.js|ai-auditor\.js/.test(l)).join("\n");
+  const loads = (content) => (dashLayout.parseAndRenderSync(optional, { content }).match(/[\w-]+\.js/g) || []).join();
+  check("the dashboard layout loads each script as soon as a page has an element for it, and not for a look-alike",
+    loads('<i data-protocol="aave-v3"></i>') === "risk-badge.js" && loads('<div data-audit="0x1"></div>') === "ai-auditor.js" &&
+    loads("<div data-auto-audit></div>") === "ai-auditor.js" && loads('<p data-audit-count></p><p data-protocols="2"></p>') === "",
+    optional);
+  const accountCss = read("assets/css/account.css");
+  check("reduced motion still stops the privacy switch: its rule follows the one it overrides",
+    accountCss.lastIndexOf(".switch-slider::before { transition: none; }") > accountCss.lastIndexOf("transition: transform .2s") && !read("assets/css/landing.css").includes("switch-slider"));
 
   // ---- markdown: kramdown-compatible anchors that in-page links rely on
   const apiPage = read("api/index.html");

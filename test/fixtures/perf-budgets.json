@@ -293,35 +293,35 @@
         "requests": 37,
         "script_bytes": 275456,
         "style_bytes": 91136,
-        "total_bytes": 425984,
+        "total_bytes": 401408,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
         "style_bytes": 91136,
-        "total_bytes": 425984,
+        "total_bytes": 401408,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 37,
         "script_bytes": 275456,
         "style_bytes": 91136,
-        "total_bytes": 425984,
+        "total_bytes": 401408,
         "cls": 0.18
       },
       "390px/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
         "style_bytes": 91136,
-        "total_bytes": 425984,
+        "total_bytes": 401408,
         "cls": 0.18
       },
       "390px-slow4g-cpu4x/complete": {
         "requests": 37,
         "script_bytes": 275456,
         "style_bytes": 91136,
-        "total_bytes": 425984,
+        "total_bytes": 401408,
         "cls": 0.1,
         "fcp_ms": 2300,
         "lcp_ms": 3900,
@@ -332,7 +332,7 @@
         "requests": 37,
         "script_bytes": 275456,
         "style_bytes": 91136,
-        "total_bytes": 425984,
+        "total_bytes": 401408,
         "cls": 0.1,
         "fcp_ms": 2300,
         "lcp_ms": 3900,
@@ -386,8 +386,8 @@
     },
     {
       "date": "2026-12-25",
-      "cells": "dashboard-home: style_bytes and total_bytes, all profiles and states",
-      "reason": "Every dashboard page now loads assets/js/toast.js (2,944 bytes), the one message box that replaces a page's own copies, and dashboard.css and wallet-picker.css carry its look, the rules that turn wide tables into cards and the alert rules' switch (4,364 bytes). Measured 86,673 style bytes and 407,783 (complete) and 407,811 (unavailable) total bytes; before, 82,309, 398,488 and 398,516. Script bytes (273,856) and requests (37) stay within their budgets. Style: max x 1.05, rounded up to a whole KiB. Total: 416 KiB, 4.5 % over the maximum.",
+      "cells": "dashboard-home: style_bytes, all profiles and states",
+      "reason": "dashboard.css and wallet-picker.css carry the look of the shared message box (assets/js/toast.js), the rules that turn wide tables into cards, the alert rules' switch and the phone order of Home. Measured 88,533 style bytes; before, 82,309. Max x 1.05 would be 91 KiB; 89 KiB holds. The total stays at 392 KiB (395,978 measured): the scripts of the protocol score pill and of the AI contract review (20,396 bytes) now load only on pages with an element for them.",
       "ref": "#537"
     }
   ]
