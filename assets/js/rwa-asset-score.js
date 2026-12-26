@@ -937,9 +937,9 @@
 
   // ---------------- refresh by hand -------------------------------------
   /**
-   * Refresh and Try again in `container`, and Scan in the account bar. The new
-   * answer replaces the button that was pressed, so the reader is kept in the
-   * part of the page (data-part) it was in, and hears `said()` once it is there.
+   * Refresh and Try again in `container`. The new answer replaces the button
+   * that was pressed, so the reader is kept in the part of the page (data-part)
+   * it was in, and hears `said()` once it is there.
    * Also used by portfolio-rwa-exposure.js.
    */
   function bindRefresh(container, refresh, said) {
@@ -947,9 +947,9 @@
     async function again(pressed) {
       if (busy) return;
       busy = true;
-      const part = pressed && pressed.closest("[data-part]");
-      const label = pressed || (container.querySelector && container.querySelector("[data-rwa-refresh]"));
-      if (label) { label.setAttribute("aria-disabled", "true"); label.textContent = "Refreshing…"; }
+      const part = pressed.closest("[data-part]");
+      pressed.setAttribute("aria-disabled", "true");
+      pressed.textContent = "Refreshing…";
       try { await refresh(); } finally { busy = false; }
       const here = document.activeElement;
       if (part && (!here || here === document.body)) {
@@ -965,8 +965,6 @@
       const pressed = e.target && e.target.closest ? e.target.closest("[data-rwa-refresh]") : null;
       if (pressed) again(pressed);
     });
-    // The same module also runs unseen on pages that only need its result.
-    document.addEventListener("defi:scan", () => { if (container.offsetParent !== null) again(null); });
   }
 
   // ---------------- bootstrap -------------------------------------------
