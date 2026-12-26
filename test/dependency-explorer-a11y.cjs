@@ -64,9 +64,10 @@ function stub(o = {}) {
   };
   return st;
 }
+// state.js writes the spoken message one frame after the content, so settled means both are there.
 const settled = (page) => page.waitForFunction(() => {
-  const el = document.getElementById("dx-body");
-  return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]');
+  const el = document.getElementById("dx-body"), said = document.querySelector("#dependency-explorer [data-defi-live]");
+  return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]') && said && said.textContent;
 }, null, { timeout: 10000 });
 const live = (page) => page.evaluate(() => (document.querySelector("#dependency-explorer [data-defi-live]") || {}).textContent || "");
 
