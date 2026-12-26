@@ -14,9 +14,8 @@
  *     cooldown_secs, last_fired_at, last_value
  *   }
  *
- * NOTE: every kind below is accepted at rule creation. UNSUPPORTED_KINDS in
- * handlers/alerts.js is empty since the cron gained a live price feed and the
- * approval scanner; a future kind added before its data source ships goes there.
+ * NOTE: protocol_event has an evaluator but no data source yet, so
+ * UNSUPPORTED_KINDS in handlers/alerts.js refuses it at rule creation.
  *
  * Edge memory here is the single previous snapshot in `last_value`. A tick
  * with no data overwrites it, and there is no hysteresis or coverage-loss
@@ -164,29 +163,46 @@ function evalScoreChange(params, state, previous) {
   };
 }
 
+/** Which approval it is: a later one for the same token and spender replaces it. */
+export const approvalPair = (a) => `${a.chain || "ethereum"}:${(a.token || "").toLowerCase()}:${(a.spender || "").toLowerCase()}`;
+/** Which event it was. */
+export const approvalKey = (a) => `${approvalPair(a)}:${a.blockNumber ?? ""}`;
+
+// An approval is read from the chain once. Besides `approvals`, what was read
+// now, the snapshot therefore keeps
+//   new      what the alert is about
+//   waiting  what was found while the rule was cooling down (waitingApprovals)
+//   told     what this rule has reported and the run has read again, because
+//            the reading had to be kept for another rule (handlers/cron.js)
 function evalApprovalChange(params, state, previous) {
   const current = state?.approvals || [];
   if (!Array.isArray(current)) return notReady("missing_approvals");
 
-  const fingerprint = (a) => `${a.chain || "ethereum"}:${(a.token || "").toLowerCase()}:${(a.spender || "").toLowerCase()}`;
-  const currentSet = new Set(current.map(fingerprint));
-  const previousSet = new Set((previous?.approvals || []).map(fingerprint));
+  const told = new Set([...(previous.told || []), ...(previous.new || []).map(approvalKey)]);
+  const again = current.map(approvalKey).filter((key) => told.has(key));
+  const snapshot = { approvals: current.map(approvalPair), ...(again.length ? { told: again } : {}) };
 
-  const added = current.filter((a) => !previousSet.has(fingerprint(a)));
-  if (!added.length) {
-    return { fire: false, reason: "no_new_approvals", snapshot: { approvals: current.map(fingerprint) } };
-  }
+  const gone = new Set(state.revoked || []);
+  const open = new Map((previous.waiting || []).filter((a) => !gone.has(approvalPair(a))).map((a) => [approvalPair(a), a]));
+  for (const a of current) open.set(approvalPair(a), a);
+  const added = [...open.values()].filter((a) => !told.has(approvalKey(a)));
+  if (!added.length) return { fire: false, reason: "no_new_approvals", snapshot };
   // Filter unlimited / risky-spender additions. The scanner (T8) tags these
   // with `risk: 'high' | 'medium' | 'low'`; we surface high+medium by default.
   const noteworthy = added.filter((a) => !params.ignore_known_safe || a.risk !== "low");
-  if (!noteworthy.length) {
-    return { fire: false, reason: "all_added_are_safe", snapshot: { approvals: current.map(fingerprint) } };
-  }
+  if (!noteworthy.length) return { fire: false, reason: "all_added_are_safe", snapshot };
   return {
     fire: true,
     reason: `${noteworthy.length}_new_approval(s)`,
-    snapshot: { approvals: current.map(fingerprint), new: noteworthy },
+    snapshot: { ...snapshot, new: noteworthy },
   };
+}
+
+const MAX_WAITING = 100; // any token contract can write such events, so the list has an end
+
+/** The snapshot of an approval rule that fired in its cooldown: the approvals wait for its end. */
+export function waitingApprovals({ new: found, ...snapshot }) {
+  return { ...snapshot, waiting: found.slice(-MAX_WAITING) };
 }
 
 function evalLiquidationRisk(params, state) {
@@ -236,7 +252,8 @@ const LISTED = 5; // approvals or events named one by one
 
 const shortAddress = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const isNumber = (n) => typeof n === "number" && Number.isFinite(n);
-const number = (n, digits = 8, least = 0) => n.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
+// Without `digits` a limit is shown as it was typed; a reading brings its own.
+const number = (n, digits = 20, least = 0) => n.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
 const dollars = (n, digits) => `$${number(n, digits, n % 1 ? 2 : 0)}`;
 
 // How many decimals a reading needs beside its limit: rounded, but never so

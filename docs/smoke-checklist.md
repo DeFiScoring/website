@@ -108,10 +108,10 @@ regressed.
 
 `/dashboard/alerts/`:
 
-- `webhook` appears in the channel `<select>`, `protocol_event` in the
-  rule-kind `<select>`.
-- On a below-Plus account the webhook row is **visible and locked**, not
-  hidden — the capability should be visible before it is bought.
+- **Webhook (Plus)** appears in the list of channel types on every plan. On Pro,
+  adding one says that webhooks are part of the Plus plan, and adds nothing.
+- The list of triggers has no protocol events: nothing feeds them yet, and the
+  API refuses such a rule.
 - Create a rule with the health factor `1,3`; the message and the row name
   1.3. A price of `1,800` is refused at its field.
 - The table renders `last_value`, when that was read ("last reading"), and the

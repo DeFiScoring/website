@@ -199,6 +199,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     const form = fs.readFileSync(new URL("../dashboard/alerts.html", import.meta.url), "utf8");
     const fed = !/protocol_events:\s*\[\]/.test(cron) || /protocolEventsForAlerts\s*\(/.test(cron);
     check("the alerts form offers protocol_event only once the scan feeds it", fed || !/<option value="protocol_event"/.test(form));
+    const promised = ["api.md", "pricing/index.html", "dashboard/alerts.html", "assets/js/onboarding-rule.js"]
+      .filter((f) => /protocol[- ]events?\b/i.test(fs.readFileSync(new URL("../" + f, import.meta.url), "utf8").replace(/<!--[^]*?-->/g, "")));
+    check("and no page or document for readers promises it before that", fed || !promised.length, promised);
   }
 
   const ok = await call("POST", "/api/alerts/rules", {
@@ -565,7 +568,12 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     logs = [
       { address: TOKEN9, topics: [TOPIC, pad(w), pad(SPENDER)], data: "0x" + "f".repeat(64), blockNumber: "0x100005" },
       // A revocation in the same range must not alert — it is good news.
-      { address: TOKEN9, topics: [TOPIC, pad(w), pad(SPENDER)], data: "0x" + "0".repeat(64), blockNumber: "0x100006" },
+      { address: TOKEN9, topics: [TOPIC, pad(w), pad("0x" + "dd".repeat(20))], data: "0x" + "0".repeat(64), blockNumber: "0x100006" },
+      // Nor must an approval that is gone again by the end of the range…
+      { address: TOKEN9, topics: [TOPIC, pad(w), pad("0x" + "ee".repeat(20))], data: "0x" + "f".repeat(64), blockNumber: "0x100007" },
+      { address: TOKEN9, topics: [TOPIC, pad(w), pad("0x" + "ee".repeat(20))], data: "0x" + "0".repeat(64), blockNumber: "0x100008" },
+      // …and one that is given again counts once, as it stands at the end.
+      { address: TOKEN9, topics: [TOPIC, pad(w), pad(SPENDER)], data: "0x" + "0".repeat(63) + "5", blockNumber: "0x100009" },
     ];
     const t2 = await scanAlertRules(env9, { waitUntil() {} });
     check("new unlimited approval fires", t2.fired === 1, t2);
@@ -573,7 +581,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
       "SELECT last_value FROM alert_rules WHERE id = ?").bind(rule9.json.id).first();
     const snap = JSON.parse(lv?.last_value || "{}");
     check("snapshot carries exactly the one risky grant (revocation filtered)",
-      Array.isArray(snap?.new) && snap.new.length === 1 && snap.new[0].risk === "high", snap);
+      Array.isArray(snap?.new) && snap.new.length === 1 && snap.new[0].spender === SPENDER, snap);
+    check("an approval given twice is reported once, with its last amount",
+      snap.new?.[0].blockNumber === 0x100009 && snap.new[0].unlimited === false && snap.new[0].risk === "medium", snap);
 
     tip += 16;
     logs = [];

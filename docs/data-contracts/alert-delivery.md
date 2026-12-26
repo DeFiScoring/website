@@ -136,9 +136,10 @@ rule (no send without a claim) using its own claim row:
 
 - Before each channel's network call it inserts an `alert_deliveries` row in
   `sending`, with `claimed_at` and `event_id = <rule>:<cooldown anchor>`. The
-  primary key is `claimKey(rule, channel)`: `alc_` + sha256 of (rule id, channel
-  id, the `last_fired_at` and the `last_value` the tick read). Overlapping ticks and retries compute
-  the same key, so only one INSERT can win.
+  primary key is `claimKey(rule, channel, approvals)`: `alc_` + sha256 of (rule
+  id, channel id, the `last_fired_at` and the `last_value` the tick read, and for
+  `approval_change` the approvals the alert is about). Overlapping ticks and
+  retries compute the same key, so only one INSERT can win.
 - When the insert fails, or the key is held by a claim in `sending`, that
   channel is **deferred**. Nothing is sent, and the rule's `last_fired_at`
   (its cooldown) does not advance, so the rule stays due. Other channels and
@@ -154,17 +155,28 @@ rule (no send without a claim) using its own claim row:
   `sending`.
 - A fired rule that is deferred keeps its previous `last_value` reference,
   so the next tick sees the same change and fires again; the event is not
-  lost. (Exception, not yet handled: `approval_change` rules read past a
-  per-wallet block cursor that has already advanced.) After a recovery the
-  reference is different, so a later event is not taken for the one already
-  claimed.
+  lost. After a recovery the reference is different, so a later event is not
+  taken for the one already claimed.
+- **Approvals are read once**, behind a block cursor per wallet and chain. The
+  first `approval_change` rule of a wallet reads them, and every other one in the
+  same tick uses that reading. The cursors advance only after the last rule of
+  the tick, and not when a rule about that wallet was deferred or failed, so the
+  next tick reads the same blocks again. What a rule has already reported is then
+  recognised (`told` in its `last_value`) and not sent again. Of several events
+  for one token and spender in the blocks read, only the last one counts: an
+  approval that is granted and revoked between two ticks is not reported. An
+  approval found during the cooldown waits in the rule's `last_value`
+  (`waiting`, the newest 100) and is sent when the cooldown is over, unless it
+  has been revoked by then. Still open: a tick that stops early moves the cursors
+  of the wallets it has read, so another account's rule for the same wallet that
+  comes after the stop does not see those approvals.
 - A rule that fires while none of its channels is confirmed gets one
   `suppressed: no_verified_channel` row, and its reference and cooldown advance
   as if it had been sent. When a channel of one of its kinds is confirmed,
   `worker/lib/channel-code.js` sets that rule back to where it was before the
   event, once. The next tick then sends what still holds. For `approval_change`
-  only the cooldown ends, because of the exception above: the approvals found
-  before stay in the log as not sent. A tick that read the rule before the
+  only the cooldown ends, because they are read once: the approvals in the log
+  stay there as not sent. A tick that read the rule before the
   confirmation does not write over it.
 - The rules of a suspended account are not read, and its channels are not
   either, so an account suspended in the middle of a tick receives nothing.
@@ -174,15 +186,25 @@ rule (no send without a claim) using its own claim row:
   (`onPlanSql` in `worker/lib/tiers.js`, which gives the same answer as
   `getSubscription`). Its rules and channels are kept and go on when there is a
   plan again. A webhook needs Plus: below it the channel gets a `suppressed:
-  webhook_not_in_plan` row and no request.
+  webhook_not_in_plan` row and no request. A rule that reached nobody because of
+  that is set back in the same way when another of its channels is confirmed.
 - **Endpoints that answer late.** The channels of one rule are sent to side by
   side, five at a time, and a webhook has 5 seconds to answer. An endpoint that
   did not, or that has taken 20 seconds of the tick in all, gets nothing more in
-  that tick. Its other rules are deferred, so the next tick tries them. An
-  `approval_change` event is recorded as `failed: endpoint_slow` instead,
-  because of the exception above.
+  that tick. A rule that reached nobody else is deferred, so the next tick tries
+  it. When another channel has the alert, the endpoint gets a `failed:
+  endpoint_slow` row instead and the cooldown starts. Otherwise that channel
+  would get the alert again whenever the reading moves around the limit, or
+  never again while its claim stands. An `approval_change` event is always
+  recorded as `failed: endpoint_slow`.
 - **Time.** A tick ends after 4 minutes, before the next one starts, and reports
   `capped` with `stopped_on: "time"`. The next one goes on from the cursor.
+- **Chain reads.** Each one has 8 seconds. One that takes longer counts as not
+  read. A tick makes about 30 (`makeBudget`). When they do not last
+  for every wallet, the rules left over keep their last reading, and the next
+  tick begins with the first of them, so that the wallets take turns. With many
+  wallets a reading is then older than five minutes. The other rules are checked
+  in every tick.
 - **D1 call budget.** `scanAlertRules(env, ctx, { d1Budget })`, or the
   optional `ALERT_SCAN_D1_BUDGET` variable (unset = unbounded, as before),
   meters every D1 call in the tick. Each page is sized to the allowance left

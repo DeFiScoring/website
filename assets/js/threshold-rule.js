@@ -47,6 +47,16 @@
     return { ok: !Object.keys(e).length, errors: e };
   }
 
+  // A channel can have no label. The service never says where one leads, so it
+  // is then called by its kind, with a number when there are more of that kind.
+  function named(channels) {
+    var KIND = { email: "Email", telegram: "Telegram", webhook: "Webhook" };
+    return channels.map(function (c) {
+      var same = channels.filter(function (x) { return !x.label && x.kind === c.kind; }), name = KIND[c.kind] || "Channel";
+      return Object.assign({}, c, { label: c.label || (same.length > 1 ? name + " " + (same.indexOf(c) + 1) : name) });
+    });
+  }
+
   // The plain-language sentence shown before saving.
   function preview(r, m, subjectName, channels) {
     if (!m || !validate(r, m).ok) return "";
@@ -203,7 +213,7 @@
       return;
     }
     ctx.rules = rr.body.rules || [];
-    ctx.channels = rr.body.channels || [];
+    ctx.channels = named(rr.body.channels || []);
     ctx.quota = rr.body.quota || null;
     ctx.metrics = (mr.body.metrics || []).filter(function (x) { return x.live !== false; });
     if (subject.type === "asset" && SRC) {

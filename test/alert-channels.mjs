@@ -442,8 +442,20 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   const down = await failing("email", 503);
   check("asking again: 502 with the reason", down.status === 502 && down.json.error === "code_not_sent" && down.json.reason === "not_sent" && only(down, ["success", "error", "code_sent", "reason"]), down.json);
   check("a new code that did not arrive leaves none valid, not even the one before", (await me.enter(ids.email, valid)).status === 410);
-  const thrown = await failing("email", "throw");
-  check("email: no answer from the mail service is the same", thrown.status === 502 && thrown.json.reason === "not_sent", thrown.json);
+  // Taken by the provider, and then no answer: the message is on its way.
+  for (const [kind, to] of [["email", "slow@example.test"], ["telegram", "434343"]]) {
+    ahead += 11 * MIN;
+    for (const [what, error] of [["answers too late", () => new DOMException("The operation was aborted due to timeout", "TimeoutError")], ["loses the connection", () => new TypeError("network connection lost")]]) {
+      mode[kind] = (message) => { outbox.push(message); throw error(); };
+      const r = await me.add(kind, to), id = r.json.id;
+      check(`${kind}: when the provider ${what} the code counts as sent, and works`, r.json.code_sent === true && r.json.code_expires_at > 0 && (await me.enter(id, codeIn(last()))).status === 200, r.json);
+      await me.remove(id);
+    }
+    const third = await me.add(kind, to), n = outbox.length;
+    check(`${kind}: and it is counted, so a fourth message does not go there`, third.json.code_sent === true && (await me.again(third.json.id)).status === 429 && outbox.length === n, third.json);
+    reset();
+    await me.remove(third.json.id);
+  }
 
   mode.telegram = 400;
   const chat = await me.add("telegram", "424242");
@@ -472,6 +484,10 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check("webhook: an endpoint that cannot be reached", gone.json.reason === "webhook_unreachable" && !("endpoint_status" in gone.json), gone.json);
   const slow = await failing("webhook", () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); });
   check("webhook: an endpoint that does not answer in time", slow.json.reason === "webhook_timeout", slow.json);
+  // The URL can be a stranger's, and it may have got those two events.
+  const counting = [await failing("webhook", 500), await failing("webhook", "throw"), await failing("webhook", 500)].map((r) => r.status);
+  check("webhook: an event without an answer is counted, one that was refused is not", counting.join() === "502,502,429", counting);
+  ahead += 11 * MIN;
   const seconds = [...(PAGE + API).matchAll(/within (\d+) seconds/g)].map((m) => Number(m[1]));
   check("webhook: the page and api.md name the time it has", seconds.length === 3 && seconds.every((s) => s * 1000 === TIMEOUT_MS), seconds);
 
@@ -508,6 +524,27 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   end = justBefore(env, /SET verification_token/, refuse);
   const unstored = await me.add("email", "lost@example.test");
   check("a code that could not be stored is not sent", end() && unstored.json.code_sent === false && unstored.json.reason === "not_sent" && outbox.length === n && counted(env) === used + 2, unstored.json);
+}
+
+{
+  // The database fails while a code that did not arrive is taken back.
+  const env = makeEnv(), me = await person(env), refuse = () => { throw new Error("D1_ERROR: synthetic"); };
+  mode.email = 503;
+  let end = justBefore(env, /SELECT id, user_id, kind, destination, secret/, refuse);
+  const added = await me.add("email", MAIL);
+  check("a code that did not arrive and cannot be taken back is still answered as not sent", end() && added.status === 200 && added.json.code_sent === false && added.json.reason === "not_sent", added.json);
+  end = justBefore(env, /SET count = count - 1/, refuse);
+  const again = await me.again(added.json.id);
+  check("and so is one that cannot be uncounted", end() && again.status === 502 && again.json.error === "code_not_sent", again.json);
+  reset();
+
+  // Half of the ten minutes later the wait is half as long.
+  for (let i = 0; i < 2; i++) await me.again(added.json.id);
+  ahead += 5 * MIN;
+  const wait = (await me.again(added.json.id)).json.retry_after_s;
+  check("the wait that is named is what is left of the ten minutes", wait > 200 && wait <= 300, wait);
+  ahead += 26 * MIN;
+  check("a code whose time is over is not listed as one that can be entered", (await me.channel(added.json.id)).code_expires_at === null && stored(env, added.json.id).verification_token !== null);
 }
 
 /* ============================================================
@@ -620,6 +657,12 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check("two channels at the same time do not go over the plan's limit: the second is refused, stored nowhere and not sent a code",
     end() && between.status === 200 && over.status === 402 && over.json.error === "channel_limit_reached" && over.json.limit === 2 && over.json.current === 2
       && (await two.list()).channels.length === 2 && outbox.length === sent + 2 && last().to === "last@example.test", [row(over), row(between)]);
+  const add = () => two.call("POST", "/api/alerts/rules", { wallet_address: two.wallet, kind: "approval_change", params: {}, channels: ["email"] });
+  for (let i = 0; i < 9; i++) await add();
+  end = justBefore(env, /INSERT INTO alert_rules/, async () => { between = await add(); });
+  const eleventh = await add(), count10 = (await two.call("GET", "/api/alerts/rules")).json.rules.length;
+  check("nor do two rules at the same time: the second is refused with the number there is",
+    end() && between.status === 200 && eleventh.status === 402 && eleventh.json.error === "alert_limit_reached" && eleventh.json.limit === 10 && eleventh.json.current === 10 && count10 === 10, [row(eleventh), row(between), count10]);
   check("a destination that is there already is no reason to say that the plan is full", (await two.add("email", "last@example.test")).json.already_added === true);
   const again = await plus.call("POST", "/api/alerts/rules", { wallet_address: plus.wallet, kind: "approval_change", params: {}, channels: ["email", "telegram", "email"] });
   const kinds = async () => (await plus.call("GET", "/api/alerts/rules")).json.rules.find((r) => r.id === again.json.id).channels.join();
@@ -753,6 +796,31 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   const held = state(risk).last_fired_at;
   await signed.add("email", "signed@example.test");
   check("the address of the sign-in does the same when it is added", held > 0 && (await run()).map((m) => m.to).join() === "signed@example.test", held);
+
+  // The same address was in the list and waited for a code when it signed in.
+  const joined = await person(env), waits = await rule(joined, "liquidation_risk", { threshold: 1.1 });
+  await joined.add("email", "joined@example.test");
+  reading(joined, 700, 1.05);
+  await run();
+  sql("INSERT INTO account_identities (provider, subject, user_id) VALUES ('email', 'joined@example.test', ?)", joined.id);
+  const known = await joined.add("email", "joined@example.test");
+  check("and when it was in the list already: the alert is sent, and it becomes the contact address",
+    known.json.already_added === true && known.json.confirmed_by === "sign_in" && (await run()).map((m) => m.to).join() === "joined@example.test" && joined.contact() === "joined@example.test" && state(waits).last_fired_at > 0, [known.json, joined.contact()]);
+
+  // A webhook that is left from Plus: on Pro nothing is sent there either.
+  for (const [name, others, want] of [["held back", [], true], ["sent by Telegram", ["telegram"], false]]) {
+    const down = await person(env), kinds = ["webhook", "email", ...others], to = name.replace(/ /g, "") + "@example.test";
+    await confirm(down, "webhook", HOOK + "/" + down.id);
+    for (const kind of others) await confirm(down, kind, "717" + down.id.slice(1));
+    sql("UPDATE subscriptions SET tier = 'pro' WHERE user_id = ?", down.id);
+    await rule(down, "liquidation_risk", { threshold: 1.1 }, kinds);
+    reading(down, 700, 1.05);
+    let missed;
+    await confirm(down, "email", to, async () => { missed = await run(); });
+    const now = await run(), after = await run();
+    check(`webhook without Plus, and the alert ${name}: once the address is confirmed it is ${want ? "sent there, once" : "not sent a second time"}`,
+      missed.length === others.length && now.map((m) => m.to).join() === (want ? to : "") && after.length === 0, [missed.length, now.map((m) => m.to), after.length]);
+  }
 
   // The database fails at just that step.
   const unlucky = await person(env), missed = await rule(unlucky, "liquidation_risk", { threshold: 1.1 });

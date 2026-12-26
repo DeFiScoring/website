@@ -19,9 +19,11 @@ sitemap: false
     <a href="/pricing/" class="defi-btn defi-btn--primary" style="text-decoration:none">Upgrade →</a>
   </div>
   <!-- For someone who had a paid plan: worker/handlers/cron.js sends nothing without one. -->
-  <p id="alerts-plan-ended" style="display:none;margin:8px 0 0;font-size:13px">
-    Your paid plan has ended, so your alerts are paused. Your rules and channels are kept below. They start again when
-    you have a paid plan, and you can remove them at any time.
+  <p id="alerts-plan-ended" tabindex="-1" style="display:none;margin:8px 0 0;font-size:13px">
+    <span id="alerts-plan-canceled">Your paid plan has ended, so your alerts are paused. Your rules and channels are kept
+    below. They start again when you have a paid plan, and you can remove them at any time.</span>
+    <span id="alerts-plan-unpaid" hidden>Your last payment did not go through, so your alerts are paused. Your rules and
+    channels are kept below. They start again once your payment is updated, and you can remove them at any time.</span>
   </p>
   <p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:13px">
     The Free tier includes the score and history. Upgrade to Pro ($15/mo) to receive
@@ -118,9 +120,9 @@ sitemap: false
       <button type="button" id="rule-new-btn" class="defi-btn defi-btn--ghost" data-needs-plan>+ Add rule</button>
     </div>
     <p class="defi-card__delta" style="margin:0 0 12px;font-size:12px;color:var(--defi-text-dim)" data-needs-plan>
-      Rules are evaluated on a 5-minute schedule; watched wallets are re-scored every 15.
-      <strong>Now</strong> is the last value we could read, and "last reading" says when that was. A rule can be on
-      and match and still send nothing while it is cooling down.
+      Rules are evaluated on a 5-minute schedule. The score of a wallet is usually worked out again once a day, and
+      when you scan it. <strong>Now</strong> is the last value we could read, and "last reading" says when that was.
+      After an alert a rule is quiet for its cooldown time, even while its reading is still past the threshold.
     </p>
     <div id="rules-loading" class="defi-empty" role="status">Loading your alert rules…</div>
     <div id="rules-error" class="defi-empty" role="status" style="display:none"></div>
@@ -155,7 +157,8 @@ sitemap: false
       </div>
       <div class="defi-form-group" style="flex:1.4;min-width:200px;display:none" id="rule-token-group">
         <label for="rule-token">Token contract</label>
-        <input class="defi-input" id="rule-token" placeholder="0x…" pattern="0x[0-9a-fA-F]{40}">
+        <p class="defi-field-error" id="rule-token-error" role="alert"></p>
+        <input class="defi-input" id="rule-token" placeholder="0x…" aria-describedby="rule-token-error">
       </div>
       <div class="defi-form-group" style="flex:1;min-width:140px" id="rule-threshold-group">
         <label for="rule-threshold" id="rule-threshold-label">Threshold</label>
@@ -186,7 +189,7 @@ sitemap: false
     <div id="deliveries-loading" class="defi-empty" role="status">Loading your recent triggers…</div>
     <div id="deliveries-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="deliveries-empty" class="defi-empty" style="display:none">
-      No alert deliveries yet. <span data-needs-plan>When a rule fires, you'll see the audit log here.</span>
+      No alerts yet. <span data-needs-plan>When a rule is triggered, you see it here.</span>
     </div>
     <div id="deliveries-list"></div>
   </div>
