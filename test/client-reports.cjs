@@ -445,6 +445,20 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await enter(kp, "#rp-skip", "This period was skipped.", "#rp-remind-h");
   ok("keyboard: the reminder is set, paused, resumed, removed and skipped, each announced with focus kept", await kp.locator("#rp-due").isHidden());
 
+  // A template the person saved on this device (#777) is offered too; only its sections would be sent.
+  {
+    const st = memoryStorage(), rows = [], own = ["summary", "scenarios", "coverage", "methodology"];
+    createLibrary({ storage: { getItem: (k) => st.getItem(k), setItem: (k, v) => { st.setItem(k, v); rows.push([k, v]); } }, accountId: PERSON }).saveTemplate({ name: "My <b>stress</b> view", template_id: "blank", layout: { sections: own, notes_enabled: false }, currency: "EUR" });
+    const t = await person(PERSON, "/dashboard/report-periods/", { storage: rows });
+    await t.page.waitForSelector("#rp-consent, #rp-tpl");
+    const consent = t.page.locator("#rp-consent"); if (await consent.count()) await consent.click();
+    await t.page.waitForSelector("#rp-tpl");
+    const got = await t.page.$$eval("#rp-tpl option", (l) => l.map((o) => [o.value, o.textContent]).filter(([v]) => v.startsWith("layout/")));
+    ok("a template saved on this device can be chosen for a schedule, by its name, with only its sections as the value", JSON.stringify(got) === JSON.stringify([[`layout/1:${own.join(",")}`, "Your template “My <b>stress</b> view”"]]), got);
+    if (await t.page.locator("#rp-revoke").count()) { await t.page.click("#rp-revoke"); await seen(t.page, "Permission withdrawn", "#pro-live, [role=status], #rp-server"); }
+    await t.ctx.close();
+  }
+
   // Failed requests: first the answer to one request is lost, then the whole connection.
   await enter(kp, "#rp-consent", "Permission given.", "#rp-server-h");
   await tabTo(kp, "#rp-scad"); await kp.keyboard.press("ArrowDown"); await kp.keyboard.press("ArrowDown"); await kp.keyboard.press("ArrowUp"); await kp.keyboard.press("ArrowUp"); await kp.keyboard.press("ArrowUp");
@@ -508,6 +522,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   ok("the draft is built on the device from the period's figures, template and book, and saved as a draft",
     built?.status === "draft" && built.input.cutoff === inside && built.book_id === "bk_w_first" && built.layout.sections.join() === ORDER.join() && built.input.notes.length === 0 && built.layout.settings.period === due.key && await inner(kp, "#pr-comp-h") === `Your own layout · ${due.key}`, built && { ...built, input: built.input.cutoff });
   ok("…it says where the figures come from, takes focus, and sends or approves nothing", new RegExp(`figures of ${inside.slice(0, 10)}.*Nothing was approved or sent`).test(await inner(kp, "#pr-save-status")) && await at(kp) === "#pr-comp-h" && calls.slice(mark).every((c) => c.method === "GET") && !kp.url().includes("scheduled"), calls.slice(mark));
+  ok("figures of a closed period open as a dated historical report, never as a current one", built?.input.mode === "historical" && /Historical/.test(await inner(kp, "#pro-preview .pr-mode")), await inner(kp, "#pro-preview"));
   ok("390 px: the opened draft fits the width", (await H.horizontalOverflow(kp)) <= 0);
   await shot(kp, "scheduled-draft-390");
   const link = `/dashboard/reports/?scheduled=${DR}`;

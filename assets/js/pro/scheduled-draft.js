@@ -71,11 +71,12 @@ export function figuresFor(drafts, prepared) {
   return { inside: newest(rows.filter((d) => at(d) > start && at(d) <= end)), other: newest(rows.filter((d) => !(at(d) > start && at(d) <= end))) };
 }
 
-/** Figures and their exclusions carry over with their own date. Notes, approval and history of the earlier report do not. */
+/** Figures of a closed period make a dated historical report, never a current one.
+ *  Figures and their exclusions carry over with their own date. Notes, approval and history of the earlier report do not. */
 export function buildScheduled(prepared, source, { inside }) {
   const t = templateOf(prepared.template_id);
   if (!t) return null;
-  const input = { ...JSON.parse(JSON.stringify(source.input)), notes: [], parent_revision: null };
+  const input = { ...JSON.parse(JSON.stringify(source.input)), notes: [], parent_revision: null, ...(inside && { mode: "historical" }) };
   const draft = draftFromView({ source: "schedule", route: "/dashboard/report-periods/", book_id: input.book_id, cutoff: input.cutoff, selected: source.scope?.subjects || [], excluded: source.scope?.excluded || [] },
     { template: t.id, name: `${t.label} · ${inside ? prepared.period_key : input.cutoff.slice(0, 10)}` });
   return { ...draft, template_id: t.id, input, layout: { sections: t.own ? t.sections.slice() : withScenarios(t.sections.slice(), input), notes_enabled: t.sections.includes("notes"), ...(inside && { settings: { period: prepared.period_key } }) } };

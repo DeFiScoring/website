@@ -244,7 +244,8 @@
     {
       "id": "n2",
       "text": "Recipient note: figures as of the cutoff.",
-      "visibility": "recipient"
+      "visibility": "recipient",
+      "kind": "commentary"
     }
   ],
   "redactions": [
@@ -268,6 +269,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:5f376ac029abc97a460e2025d8d6013c6611fca76652c41f754bd9ee1f03bc40"
+    "content_digest": "sha256:e2b70a70f8be00b343deb0736d8d35d7a332bad2dd723cac03e30ec2b43123fe"
   }
 }

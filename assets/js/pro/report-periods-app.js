@@ -125,11 +125,13 @@ const choice = { cadence: "monthly", template: "personal_risk_review" };
 /** Section orders of saved reports that differ from the built-in templates: [layout id, label]. */
 function ownLayouts() {
   const known = new Set(TEMPLATES.map((t) => layoutId(t.sections))), out = [];
-  for (const d of drafts) {
+  // The person's own templates first, then the orders of saved reports. A schedule keeps only the sections.
+  const saved = lib.templates().templates.map((t) => [t, `Your template “${t.name}”`]);
+  for (const [d, text] of [...saved, ...drafts.map((d) => [d, `Section order of “${d.name}”`])]) {
     const key = layoutId(layoutOf(d));
     if (!key || known.has(key) || out.length === 10) continue;
     known.add(key);
-    out.push([key, `Section order of “${d.name}”`]);
+    out.push([key, text]);
   }
   return out;
 }
@@ -166,7 +168,7 @@ async function renderServer(message = "", focus = [], done = "") {
       ${draftLinks(x)}${x.state === "cancelled" ? "" : `<div class="pr-actions">${x.state === "active" ? `<button type="button" class="pr-btn" data-act="pause">Pause</button>${t && !skipped ? `<button type="button" class="pr-btn" data-act="skip" data-period="${esc(t.key)}">Skip ${esc(t.key)}</button>` : ""}` : `<button type="button" class="pr-btn" data-act="resume">Resume</button>`}<button type="button" class="pr-btn" data-act="cancel">Cancel schedule</button></div>`}</li>`; }).join("")}</ul>
     ${consent ? `<label class="pr-label" for="rp-scad">How often</label><select class="pr-input" id="rp-scad">${cadences(choice.cadence)}</select>
       <label class="pr-label" for="rp-tpl">Template</label><select class="pr-input" id="rp-tpl" aria-describedby="rp-tpl-d">${options([...TEMPLATES.map((t) => [t.id, t.label]), ...ownLayouts()], choice.template)}</select>
-      <p class="pr-muted" id="rp-tpl-d">A section order from a saved report is sent without the report, its name or its figures.</p><p class="pr-muted">Time zone: ${esc(zone)}</p><button type="button" class="pr-btn pr-btn--primary" id="rp-add">Add schedule</button>` : ""}`);
+      <p class="pr-muted" id="rp-tpl-d">From your own template or a saved report only the order of sections is sent, without its name, settings or figures.</p><p class="pr-muted">Time zone: ${esc(zone)}</p><button type="button" class="pr-btn pr-btn--primary" id="rp-add">Add schedule</button>` : ""}`);
   $("#rp-again")?.addEventListener("click", reload);
   const act = async (btn, method, path, body, done) => {
     btn.disabled = true;

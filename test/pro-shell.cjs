@@ -189,6 +189,21 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         !/sample/i.test(comp.split("\n").find((l) => /Cutoff/.test(l)) || "sample") && /2026-12-16/.test(comp) && !/from=/.test(r.page.url()), comp.slice(0, 300));
       ok("reports: the hand-off is read once", await r.page.evaluate(() => sessionStorage.getItem("defiscoring.pro.handoff")) === null);
       ok("reports: the wallet address is not on the page", !comp.toLowerCase().includes(W));
+      // #777: the holdings are days old. The dated mode or a refresh through the portfolio page is needed.
+      {
+        const P = await r.ctx.newPage(), tap = (name) => P.getByRole("button", { name, exact: true }).click();
+        await P.goto(base + from809); await P.locator("#port-report-link").click(); await P.waitForSelector("#pr-comp-h");
+        await tap("Preview report"); await tap("Save draft");
+        ok("refresh: old holdings are not previewed as current", await P.locator("#pr-doc").count() === 0 && await P.locator("#pr-hist").count() === 1);
+        PORT.updatedAt = new Date().toISOString(); PORT.positions[0].value_usd = 4100.5;
+        await tap("Refresh into a new report"); await P.waitForURL(/\/dashboard\/portfolio\//);
+        await P.locator("#port-report-link").waitFor({ state: "visible" });
+        ok("refresh: the portfolio page says what its button now does", /Refresh your report from this portfolio/.test(await P.locator("#port-report-link").innerText()));
+        await P.locator("#port-report-link").click(); await P.waitForSelector("#pr-refreshed"); await tap("Preview report");
+        await P.waitForFunction(() => /4100\.50 USD/.test(document.querySelector("#pr-doc")?.contentDocument?.body?.innerText || ""));
+        ok("refresh: a new report with the newer figure names the earlier revision; the earlier one is still in the library", /Previous revision sha256:/.test(await P.locator("#pro-preview").innerText()) && await P.evaluate(() => Object.keys(localStorage).filter((k) => /:draft:/.test(k)).length) === 1);
+        await P.close();
+      }
       // #809: Back from the draft returns to the permitted route with its filter.
       await r.page.goBack();
       await r.page.waitForURL((u) => u.pathname === "/dashboard/portfolio/", { timeout: 10000 }).catch(() => {});
@@ -221,6 +236,9 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pi-to-report").click()]);
       await P.waitForSelector("#pr-comp-h", { timeout: 5000 }).catch(() => null);
       ok("inbox → reports: comparison arrives as a draft, ?from= dropped", (await P.locator("#pr-comp-h").count()) === 1 && !/from=/.test(P.url()), P.url());
+      if (!await P.locator("#pr-doc").count()) await P.locator("#pr-preview-btn").click();
+      await P.waitForSelector("#pr-doc", { timeout: 5000 }).catch(() => null);
+      ok("inbox → reports: the sample previews at once, labelled simulated at its own date", /Simulated sample dated 2026-12-10/.test(await P.locator("#pro-preview").innerText()));
       await r.ctx.close();
     }
     {
@@ -417,7 +435,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const P = r.page;
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-proto-report").click()]);
       const doc = await previewDoc(P);
-      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 2026-12-10T00:00:00Z/.test(doc) && /Proposed — not in effect/.test(doc) && !/from=/.test(P.url()));
+      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 2026-12-10T00:00:00Z/.test(doc) && /Proposed — not in effect/.test(doc) && /Simulated sample dated 2026-12-10/.test(doc) && !/from=/.test(P.url()));
       await r.ctx.close();
     }
     {
@@ -554,7 +572,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("#852 deep link restores wallet and date filters", (await P.locator("#pf-wallet").inputValue()) === "wal_b" && (await P.locator("#pf-from").inputValue()) === "2026-11-10");
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=flows/), P.locator("#pf-report").click()]);
       const doc = await previewDoc(P);
-      ok("#852 flows → report: units, fees, omissions and membership version are in the section", /Wallet flows traced to receipts/.test(doc) && /token units/.test(doc) && /membership version 4/.test(doc) && /incomplete: Base/.test(doc), doc.slice(0, 300));
+      ok("#852 flows → report: units, fees, omissions and membership version are in the section", /Wallet flows traced to receipts/.test(doc) && /token units/.test(doc) && /membership version 4/.test(doc) && /incomplete: Base/.test(doc) && /Simulated sample dated 2026-11-30/.test(doc), doc.slice(0, 300));
       await P.goBack();
       await P.waitForURL((u) => u.pathname === "/dashboard/flows/", { timeout: 10000 }).catch(() => {});
       ok("#852 Back from the report returns to the same filtered view", await P.evaluate(() => location.pathname + location.search) === route, P.url());
