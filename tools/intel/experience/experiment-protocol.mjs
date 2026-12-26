@@ -27,6 +27,7 @@
  * proposed.
  */
 import { createHash } from "node:crypto";
+import { sameActor as same } from "../lib/identity.mjs";
 
 export const PROTOCOL_SCHEMA = "intel.experiment-protocol/1";
 export const STATUSES = Object.freeze(["proposed", "approved_design", "withdrawn"]);
@@ -48,7 +49,6 @@ const CTRL = /[\u0000-\u001f\u007f-\u009f]/;
 const str = (v, max = 2000) => typeof v === "string" && v.length > 0 && v.length <= max && !CTRL.test(v);
 const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o) && Object.getPrototypeOf(o) === Object.prototype;
 const num0 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
-const same = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { return null; } };
 const digestOk = (v) => typeof v === "string" && DIG.test(v);
 const nameOk = (v) => str(v, 80) && v.trim().length > 0;

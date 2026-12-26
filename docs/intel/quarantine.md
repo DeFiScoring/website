@@ -100,14 +100,10 @@ quarantine re-reads the rows: an equal row is an idempotent success
 (`provenance_created: false`), a different `workflow` or `collector` is
 `provenance_conflict`, and no row at all is `store_error`.
 
-Intended D1 shape (the schema itself belongs to INT-019, DeFiScoring/website#1087;
-this change adds no migration). `commit` maps to a `commit_sha` column.
-
-| Table | Columns |
-| --- | --- |
-| `quarantine_objects` | `digest` (PK), `key` (unique), `size`, `contract_version`, `created_at` |
-| `quarantine_provenance` | `provenance_id` (PK), `digest`, `repository`, `commit_sha`, `workflow`, `run_id`, `run_attempt`, `artifact`, `collector`, `declared_digest`, `contract_version`, `recorded_at`; unique on the row tuple |
-| `quarantine_incidents` | `kind`, `digest`, `key`, `detail`, `recorded_at` |
+The D1 tables are `ei_quarantine_objects`, `ei_quarantine_provenance` and
+`ei_quarantine_incidents` (migration `0004_intel_pipeline_state.sql`), all
+append-only. `commit` maps to a `commit_sha` column. `d1Manifest()` in
+`tools/intel/lib/d1-stores.mjs` is the adapter.
 
 The manifest adapter interface is `getObjectRow(digest)`, `putObjectRow(row)`,
 `listProvenance(digest)`, `insertProvenance(row)`, `recordIncident(row)`.
@@ -238,10 +234,8 @@ not incidents. A failing `recordIncident` does not change the result.
 
 ## Limitations
 
-- In-memory adapters only. The R2 adapter (`r2Objects`) is a thin shape mapping;
-  whether the R2 binding honours `onlyIf: { etagDoesNotMatch: "*" }` on `put`
-  must be confirmed in the Worker integration (INT-013, DeFiScoring/website#1081).
-  The module's read-back verification catches an adapter that does not.
+- Tested on the in-memory and D1 manifests, and on R2 in local workerd, which
+  honours `onlyIf: { etagDoesNotMatch: "*" }`. Not tested against remote R2.
 - A create followed by a failed manifest write leaves an object without a row
   (`unregistered` on read) until the same upload is retried, which completes
   the row. Reconciliation is part of admission/queue work.

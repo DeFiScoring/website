@@ -49,18 +49,27 @@ function firstFailure(order) {
   }
 }
 // file → the earlier files it cannot be applied without, including what
-// those need. Found by leaving earlier files out one at a time, latest
-// first; a file something kept already needs is not tried. Then the earlier
-// files that cannot be applied after it are added (below).
+// those need. Found by leaving earlier files out, latest first: a whole block
+// at once, and in halves when the file cannot be applied without the block, so
+// the many files nothing needs cost a few databases, not one each. A file that
+// something kept outside the block needs is not tried. Then the earlier files
+// that cannot be applied after it are added (below).
 function prerequisites() {
   const needs = {};
   for (const f of files) {
     let kept = files.slice(0, files.indexOf(f));
-    for (const e of [...kept].reverse()) {
-      if (kept.some((x) => needs[x].includes(e))) continue;
-      const without = kept.filter((x) => x !== e);
+    const leaveOut = (block) => {
+      const out = new Set(block.filter((e) => !kept.some((x) => !block.includes(x) && needs[x].includes(e))));
+      if (!out.size) return;
+      const without = kept.filter((x) => !out.has(x));
       if (!firstFailure([...without, f])) kept = without;
-    }
+      const rest = block.filter((e) => kept.includes(e));
+      if (block.length === 1 || !rest.length) return;
+      const half = Math.floor(rest.length / 2);
+      leaveOut(rest.slice(half));
+      if (half) leaveOut(rest.slice(0, half).filter((e) => kept.includes(e)));
+    };
+    if (kept.length) leaveOut(kept);
     needs[f] = kept;
   }
   // An earlier file can also be needed first because it cannot be applied
@@ -427,6 +436,16 @@ try {
     db.close();
     const guarded = /pragma_index_list\(m\.name\)[^]*substr\(m\.name, 1, 4\) <> '_cf_'/.test(DUMP_SQL.objects);
     return [guarded && rows.length === 1 && rows[0].tbl === "t", { guarded, rows }];
+  });
+
+  // The same refusal hits pragma_table_info() in the columns query
+  // (production, 2026-12-25): without the guard no evidence can be taken.
+  await attempt("dump: the columns query skips D1's internal _cf_* tables (D1 refuses pragma_table_info on them)", async () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE _cf_KV (key TEXT PRIMARY KEY, value BLOB); CREATE TABLE t (id TEXT PRIMARY KEY);");
+    const rows = db.prepare(DUMP_SQL.columns).all();
+    db.close();
+    return [rows.length === 1 && rows[0].tbl === "t", rows];
   });
 
   await attempt("summary: drift says nothing was changed and names each difference", async () => {

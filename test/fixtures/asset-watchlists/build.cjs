@@ -24,7 +24,7 @@ function build(fixDir) {
     const all = files.map((f) => read("assets/" + f)).filter((d) => d.asset.symbol === sym);
     return pick ? all.find(pick) : all[0];
   };
-  const rows = read("rankings-fungible-2026-12-01.json").rows;
+  const rows = ["fungible", "rwa"].flatMap((c) => read(`rankings-${c}-2026-12-01.json`).rows);
   const row = (id) => rows.find((r) => r.asset_id === id);
   const at = (d, date) => d.snapshots[date] && d.snapshots[date].rating;
   const brief = (g) => g && { value: g.value, band: g.band, status: g.status, snapshot_id: g.snapshot_id, as_of: g.as_of, model_version: g.model_version };

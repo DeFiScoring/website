@@ -26,6 +26,7 @@ import { scoringBudgetExhausted } from '../lib/scoring-fetch.js';
 import { walletSubject } from '../lib/subject.js';
 import { walletAdditive } from '../lib/legacy-additive.js';
 import { scoreFreshness } from '../lib/score-freshness.js';
+import { currentScoreHold } from '../lib/public-status.js';
 
 // The unit the score is computed in. Not a preference — a property of the
 // model. pillarPortfolioHealth buckets portfolio size against fixed dollar
@@ -80,7 +81,14 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
   // #146: `as_of` (the time the score describes, its own `timestamp`) and
   // `freshness` (the wallet_score budget's label for it), scored or not.
   // Added to the served body only, never to the stored row.
-  return jsonRes(walletAdditive({ ...result, ...scoreFreshness(result.timestamp) }), 200, baseHeaders);
+  return jsonRes(walletAdditive({ ...result, ...scoreFreshness(result.timestamp), ...(await heldScore(env, result)) }), 200, baseHeaders);
+}
+
+/** #820: tells a page not to present this score as current while a price feed is stopped. Adds nothing otherwise. */
+export async function heldScore(env, result) {
+  if (result.scored === false) return {};
+  const hold = await currentScoreHold(env, { live: true });
+  return hold ? { current_score_hold: { reason: 'price_feed_stopped', last_verified_at: hold.last_verified_at } } : {};
 }
 
 /**

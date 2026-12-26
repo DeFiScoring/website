@@ -9,7 +9,9 @@ test/research-index.mjs checks the output.
 """
 import json, hashlib, os
 from decimal import Decimal
-OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","assets","fixtures","research")+os.sep
+# RESEARCH_FIXTURES_OUT writes somewhere else, so a test can compare.
+OUT=os.environ.get("RESEARCH_FIXTURES_OUT") or os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","assets","fixtures","research")
+OUT=OUT+os.sep
 ALPH="0123456789abcdefghjkmnpqrstvwxyz"
 def aid(prefix, seed):
     h=hashlib.sha256(seed.encode()).digest()
@@ -20,6 +22,12 @@ def aid(prefix, seed):
 MODEL="asset-2026.12-demo"
 # name, symbol, classes, cap (string or None), severity|None, band, confidence, coverage, status, reason, extra
 BANDS=[(80,"severe"),(60,"high"),(40,"elevated"),(20,"moderate"),(0,"low")]
+# Repeated-byte addresses, so no reader or scanner takes one for a real contract.
+_ADDR={}
+def demo_address(name): return "0x"+format(0x11+_ADDR.setdefault(name,len(_ADDR)),"02x")*20
+# Three assets sit on a second demo chain, so the chain filter has two options.
+SECOND_CHAIN={"Meridian Dollar","Orrery","Kelvin Labs"}
+def chain_of(name): return 990002 if name in SECOND_CHAIN else 990001
 def band(v):
     for f,b in BANDS:
         if v>=f: return b
@@ -41,8 +49,10 @@ rows_spec=[
  ("Cobalt Lending","CBL",["defi-token"],"3520000000",44,"medium",0.83),
  ("Pellucid","PLD",["native"],"3110000000",39,"medium",0.85),
  ("Arbor Gold Note","AGN",["rwa"],"2760000000",33,"medium",0.79),
+ ("Argil Exchange","ARG",["exchange-token"],"2650000000",36,"medium",0.79),
  ("Nimbus","NMB",["native"],"2490000000",49,"medium",0.81),
  ("Tidewater Credit","TWC",["rwa"],"2200000000",61,"low",0.66),
+ ("Tallow Market","TLM",["defi-token"],"2100000000",62,"low",0.66),
  ("Gossamer","GSM",["native"],"1980000000",46,"medium",0.8),
  ("Corvid Oracle","CVO",["defi-token"],"1760000000",55,"medium",0.77),
  ("Marrow Euro","MEUR",["stablecoin"],"1530000000",30,"high",0.89),
@@ -53,15 +63,33 @@ rows_spec=[
  ("Plover DEX","PLV",["defi-token"],"960000000",59,"medium",0.76),
  ("Rookery","RKY",["native"],"870000000",67,"low",0.69),
  ("Saltmarsh Yield","SMY",["defi-token","rwa"],"790000000",72,"low",0.61),
+ ("Siltstone Yield","SLT",["defi-token"],"760000000",70,"low",0.63),
  ("Umbra Wrapped BSL","uBSL",["bridged"],"720000000",54,"medium",0.75),
 ]
+# Owner decision, 2026-12-23 (#161, #171): an asset whose primary class is rwa is
+# ranked only among real-world assets, by its value at the issuer's NAV, never
+# against market prices. A stablecoin that also carries the rwa label (TBL26)
+# stays in the general list, as worker/lib/classification.js orders classes.
+RWA=[r for r in rows_spec if "rwa" in r[2] and "stablecoin" not in r[2]]
+rows_spec=[r for r in rows_spec if r not in RWA]
+# What a cohort is ordered by, when that is not a market capitalization.
+NAV={"key":"rwa_nav_value","label":"Value at issuer NAV (USD)","short":"Value at issuer NAV","noun":"value at issuer NAV",
+     "note":"Supply × issuer NAV per token, not market cap"}
+INDICATIVE={"key":"indicative_value","label":"Indicative value (USD)","short":"Indicative value","noun":"indicative value",
+     "note":"Indicative (floor × eligible supply), not market cap"}
+def coverage(rows, unit="capitalization"):
+    rated=[r for r in rows if r["rating"]["status"]=="rated"]
+    total=sum(int(r["cap_usd"]) for r in rows if r["cap_usd"])
+    share=Decimal(sum(int(r["cap_usd"]) for r in rated if r["cap_usd"]))/Decimal(total)
+    return {"entities_rated":len(rated),"entities_total":len(rows),"cap_weighted":format(share.quantize(Decimal("0.001")),"f"),
+            "note":"Rated share of the universe by count and by "+unit+", as published with the snapshot"}
 AS_OF="2026-12-01T00:00:00Z"
 SNAP="ds-demo-2026-12-01"
 def build(as_of, snap, spec, overrides, model=MODEL):
     rows=[]
     for (name,sym,cls,cap,sev,conf,cov) in spec:
         a=aid("ast", name)
-        r={"asset_id":a,"name":name,"symbol":sym,"classes":cls,"cap_usd":cap,"cap_as_of":as_of,
+        r={"asset_id":a,"name":name,"symbol":sym,"classes":cls,"chains":[f"eip155:{chain_of(name)}"],"cap_usd":cap,"cap_as_of":as_of,
            "rank":None,"rank_status":"ranked","rank_reason":None,
            "rating":{"value":sev,"band":band(sev) if sev is not None else None,"direction":"higher_is_more_risk",
                      "horizon":"P30D","model_version":model,"snapshot_id":snap,"as_of":as_of,
@@ -94,31 +122,41 @@ OV={
  "FLX":{"rating":{"status":"withheld","withheld_reason":"override_withholding","band":None,"value":None}},
  "MIN":{"rank_reason":"missing_circulating_supply","rating":{"status":"withheld","withheld_reason":"below_onboarding_threshold"}},
  "TWC":{"cap_as_of":"2026-11-27T00:00:00Z","stale":True,"rating":{"as_of":"2026-11-27T00:00:00Z"}},
+ "TLM":{"cap_as_of":"2026-11-27T00:00:00Z","stale":True,"rating":{"as_of":"2026-11-27T00:00:00Z"}},
  "BSL":{"rating":{"model_version":"asset-2026.11-demo"}},
 }
 rows=build(AS_OF,SNAP,rows_spec,OV)
-for r in rows:
+rwa=build(AS_OF,SNAP,RWA,OV)
+for r in rows+rwa:
     if r.get("stale"): r.pop("stale"); r["cap_status"]="stale"
     else: r["cap_status"]="observed" if r["cap_usd"] is not None else "unavailable"
-rated=sum(1 for r in rows if r["rating"]["status"]=="rated")
 snap={"id":SNAP,"cohort":"fungible","as_of":AS_OF,"demo":True,
-      "universe_count":30,"universe_note":"Top 30 fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets",
+      "universe_count":len(rows),"universe_note":f"Top {len(rows)} fungible assets by circulating capitalization in the demo catalogue of 1,214 fungible assets. Real-world assets have their own list",
       "catalogue_count":1214,
       "tie_policy":"Ranks are distinct; equal capitalization is ordered by asset ID, ascending (1, 2, 3, 4).",
       "tie_policy_url":"/methodology/#ranking",
-      "coverage":{"entities_rated":rated,"entities_total":30,"cap_weighted":"0.962","note":"Rated share of the universe by count and by capitalization, as published with the snapshot"},
+      "coverage":coverage(rows),
       "model_version":MODEL,"freshness_budget_hours":24,
       "corrections":[{"date":"2026-12-03","asset_id":aid("ast","Kelvin Bridged AUR"),"note":"KEL bridge exposure corrected from 14% to 11% after reconciliation; rating unchanged."}]}
 json.dump({"snapshot":snap,"rows":rows},open(OUT+"rankings-fungible-2026-12-01.json","w"),indent=1)
 # historical snapshot one week earlier: fewer rows changed
 AS2="2026-11-24T00:00:00Z"; SN2="ds-demo-2026-11-24"
-spec2=[(n,s,c,(str(int(int(cap)*0.97)) if cap else None),sev,conf,cov) for (n,s,c,cap,sev,conf,cov) in rows_spec]
+older=lambda spec: [(n,s,c,(str(int(int(cap)*0.97)) if cap else None),sev,conf,cov) for (n,s,c,cap,sev,conf,cov) in spec]
+spec2=older(rows_spec)
 MODEL_OLD="asset-2026.11-demo"
 rows2=build(AS2,SN2,spec2,{"FLX":{"rating":{"value":64,"band":"high","status":"rated"}},"MIN":OV["MIN"],"TBL26":OV["TBL26"],
   "AUR":{"rating":{"value":21,"band":"moderate"}},"Kelvin Bridged AUR":{"rating":{"value":41,"band":"elevated"}}},MODEL_OLD)
-for r in rows2: r["cap_status"]="observed" if r["cap_usd"] else "unavailable"
-snap2=dict(snap); snap2.update({"id":SN2,"as_of":AS2,"model_version":MODEL_OLD,"coverage":{"entities_rated":sum(1 for r in rows2 if r["rating"]["status"]=="rated"),"entities_total":30,"cap_weighted":"0.981","note":snap["coverage"]["note"]},"corrections":[]})
+rwa2=build(AS2,SN2,older(RWA),{},MODEL_OLD)
+for r in rows2+rwa2: r["cap_status"]="observed" if r["cap_usd"] else "unavailable"
+snap2=dict(snap); snap2.update({"id":SN2,"as_of":AS2,"model_version":MODEL_OLD,"coverage":coverage(rows2),"corrections":[]})
 json.dump({"snapshot":snap2,"rows":rows2},open(OUT+"rankings-fungible-2026-11-24.json","w"),indent=1)
+# real-world asset cohort
+for date,base,rs in (("2026-12-01",snap,rwa),("2026-11-24",snap2,rwa2)):
+    s=dict(base); s.update({"cohort":"rwa","measure":NAV,"universe_count":len(rs),"catalogue_count":len(rs),
+      "universe_note":f"All {len(rs)} real-world assets in the demo catalogue, by value at the issuer's NAV",
+      "tie_policy":"Ranks are distinct; equal value is ordered by asset ID, ascending (1, 2, 3, 4).",
+      "coverage":coverage(rs,"value"),"corrections":[]})
+    json.dump({"snapshot":s,"rows":rs},open(OUT+"rankings-rwa-"+date+".json","w"),indent=1)
 # nft cohort
 nft=[("Glyph Garden","GLYPH",["nft"],"184000000",58,"medium",0.7),("Lantern Keys","LKEY",["nft"],"92000000",49,"medium",0.72),
      ("Moth Archive","MOTH",["nft"],"41000000",66,"low",0.6),("Quartz Wardens","QWD",["nft"],"18500000",71,"low",0.55)]
@@ -126,12 +164,13 @@ rows3=build(AS_OF,"ds-demo-2026-12-01",nft,{"GLYPH":{"cap_as_of":"2026-11-28T00:
 for r in rows3:
     r["asset_id"]=aid("col",r["name"]); r["cap_status"]="stale" if r["symbol"]=="GLYPH" else "observed"
     if r["symbol"]=="GLYPH": r["rating"].update({"status":"partially_assessed","withheld_reason":"input_stale","value":None,"band":None})
-snap3=dict(snap); snap3.update({"cohort":"nft","universe_count":4,"catalogue_count":4,"universe_note":"All 4 NFT collections in the demo catalogue, by floor-price capitalization",
-   "coverage":{"entities_rated":3,"entities_total":4,"cap_weighted":"0.454","note":snap["coverage"]["note"]},"corrections":[]})
+snap3=dict(snap); snap3.update({"cohort":"nft","measure":INDICATIVE,"tie_policy":"Ranks are distinct; equal value is ordered by asset ID, ascending (1, 2, 3, 4).","universe_count":4,"catalogue_count":4,"universe_note":"All 4 NFT collections in the demo catalogue, by indicative value (floor price × eligible supply)",
+   "coverage":coverage(rows3,"indicative value"),"corrections":[]})
 json.dump({"snapshot":snap3,"rows":rows3},open(OUT+"rankings-nft-2026-12-01.json","w"),indent=1)
 man={"note":"Synthetic demo fixtures. Invented assets and figures; not market data. Shaped like GET /api/v1/rankings/{cohort} (#217).",
      "cohorts":[{"id":"fungible","label":"Fungible tokens","snapshots":["2026-12-01","2026-11-24"]},
-                {"id":"nft","label":"NFT collections","snapshots":["2026-12-01"]}]}
+                {"id":"rwa","label":"Real-world assets","snapshots":["2026-12-01","2026-11-24"]},
+                {"id":"nft","label":"NFT collections (indicative value)","snapshots":["2026-12-01"]}]}
 json.dump(man,open(OUT+"index.json","w"),indent=1)
 print("wrote", OUT)
 
@@ -174,7 +213,9 @@ def feature_values(sevs):
 # from, so an export can be recomputed: cap = price x circulating supply. A
 # fixed demo supply of 1,000,000,000 units keeps the price an exact decimal.
 SUPPLY=Decimal(1000000000)
+RWA_IDS={r["asset_id"] for r in rwa}
 def cap_inputs(row):
+    nav=row["asset_id"] in RWA_IDS
     if row["cap_usd"] is None:
         why=row.get("rank_reason") or "missing_circulating_supply"
         gap=lambda unit,src: {"value":None,"unit":unit,"source":src,"status":"unavailable","reason":why,"observed_at":None}
@@ -184,9 +225,9 @@ def cap_inputs(row):
     price=(Decimal(row["cap_usd"])/SUPPLY).normalize()
     obs={"status":st,"observed_at":row["cap_as_of"]}
     if st!="observed": obs["reason"]="budget_exceeded"
-    return {"price":dict(value=format(price,"f"),unit="USD per unit",source="Demo price feed",**obs),
+    return {"price":dict(value=format(price,"f"),unit="USD per unit",source="Demo issuer filings" if nav else "Demo price feed",**obs),
             "circulating_supply":dict(value=str(SUPPLY),unit=row["symbol"]+" units",source="Demo supply registry",**obs),
-            "formula":"cap_usd = price_usd x circulating_supply"}
+            "formula":"rwa_nav_value_usd = nav_per_token_usd x circulating_supply" if nav else "cap_usd = price_usd x circulating_supply"}
 def detail_snapshot(row, as_of, snap_id, model, sevs, weights, key):
     g=row["rating"]; day=as_of[:10]
     ev=[]; dims=[]
@@ -204,6 +245,7 @@ def detail_snapshot(row, as_of, snap_id, model, sevs, weights, key):
           "cap_usd":row["cap_usd"],"cap_as_of":row["cap_as_of"],"cap_status":row.get("cap_status","observed"),
           "cap_inputs":cap_inputs(row),
           "rating":g,"dimensions":dims,"evidence":ev}
+    if row["asset_id"] in RWA_IDS: snap["measure"]=NAV
     return snap
 def tweak(key, snap, day):
     dims={d["key"]:d for d in snap["dimensions"]}
@@ -249,9 +291,9 @@ def ev(tid, typ, at, summary, snap_id=None, model=None, attribution=None, record
     if amends: e["amends"]=amends
     return e
 os.makedirs(OUT+"assets",exist_ok=True)
-hist_by_id={r["asset_id"]:r for r in rows2}
+hist_by_id={r["asset_id"]:r for r in rows2+rwa2}
 details={}
-for r in rows:
+for r in rows+rwa:
     key=r["symbol"] if r["symbol"]!="KEL" else r["name"]
     v=r["rating"]["value"]
     s_new=SPECIAL_SEVS.get(key,(None,None))[0] or (sev_split(v) if v is not None else [50,50,50,50])
@@ -282,7 +324,7 @@ for r in rows:
         tl.append(ev(f"tl_{p}_04","rating_published",AS_OF,summ,SNAP,MODEL,att if h else None,
                      evidence_ids=[x["id"] for x in snaps["2026-12-01"]["evidence"]]))
     else:
-        tl.append(ev(f"tl_{p}_04","rating_withheld",AS_OF,"Overall rating withheld: "+(r["rating"]["withheld_reason"] or ""),SNAP,MODEL,None))
+        tl.append(ev(f"tl_{p}_04","rating_withheld",AS_OF,"Overall rating withheld by a reviewer while evidence is checked" if r["rating"]["withheld_reason"]=="override_withholding" else "Overall rating withheld: "+(r["rating"]["withheld_reason"] or ""),SNAP,MODEL,None))
     if key=="AUR" and h: tl.append(ev(f"tl_{p}_05","band_changed",AS_OF,"Band Moderate → Low (model-driven)",SNAP,MODEL,att))
     if key=="Kelvin Bridged AUR":
         tl.append(ev(f"tl_{p}_06","correction","2026-12-03T00:00:00Z","Bridge exposure corrected from 14% to 11% after reconciliation; rating unchanged.",SNAP,MODEL,None,amends=f"tl_{p}_04"))
@@ -294,7 +336,7 @@ for r in rows:
     if key=="MIN": tl=[]
     tl.sort(key=lambda e:(e["occurred_at"],e["id"]))
     asset={"asset_id":r["asset_id"],"name":r["name"],"symbol":r["symbol"],"classes":r["classes"],"subject_type":"asset",
-           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":"eip155:990001/erc20:0x"+hashlib.sha256(r["name"].encode()).hexdigest()[:40],"chain":"Demo chain 990001"}],
+           "deployments":[{"deployment_id":aid("dep",r["name"]),"natural_key":f"eip155:{chain_of(r['name'])}/erc20:"+demo_address(r["name"]),"chain":f"Demo chain {chain_of(r['name'])}"}],
            "issuer":{"entity_id":aid("ent",r["name"]),"name":r["name"]+" Demo Issuer"} if "rwa" in r["classes"] or "stablecoin" in r["classes"] else None,
            "relationships":[],"lifecycle":{"status":"active"}}
     if key=="Kelvin Bridged AUR":
@@ -324,7 +366,7 @@ PEER_GROUPS=[
   "definition":"Token representing a claim on short-dated debt or credit","members":["TBL26","AGN","TWC"]},
 ]
 by_sym={}
-for r in rows:
+for r in rows+rwa:
     if r["symbol"]!="KEL": by_sym[r["symbol"]]=r["asset_id"]
 groups=[]
 for g in PEER_GROUPS:
@@ -347,26 +389,28 @@ json.dump(licences,open(OUT+"licences.json","w"),indent=1)
 # published snapshot has an entry dated on or before its first snapshot
 # (test/rating-citation.mjs checks this against the snapshots).
 kel_b=next(r for r in rows if r["name"]=="Kelvin Bridged AUR")["asset_id"]
-twc=next(r for r in rows if r["symbol"]=="TWC")["asset_id"]
+twc=next(r for r in rwa if r["symbol"]=="TWC")["asset_id"]
 changelog={"note":"Synthetic demo changelog; not #112 transition records.","entries":[
  {"id":"cl-2026-11-20-model-asset-2026-11","date":"2026-11-20","type":"model","title":"Demo asset model asset-2026.11-demo",
   "summary":"First demo asset model: four dimensions (market liquidity, custody and control, holder concentration, contract and upgrade risk), weighted mean, severity 0-100 where higher means more risk.",
-  "effect":"First demo ratings, published from the 2026-11-24 snapshot.","model_versions":["asset-2026.11-demo"],"cohorts":["fungible"],
+  "effect":"First demo ratings, published from the 2026-11-24 snapshot.","model_versions":["asset-2026.11-demo"],"cohorts":["fungible","rwa"],
   "transition_id":None,"asset_ids":[]},
- {"id":"cl-2026-11-27-data-tidewater-nav","date":"2026-11-27","type":"data-source","title":"Issuer NAV filings read weekly",
+ {"id":"cl-2026-11-27-data-tidewater-nav","date":"2026-11-27","type":"data-source","title":"Issuer net asset value (NAV) filings read weekly",
   "summary":"Issuer NAV filings are now read weekly. The freshness budget for NAV stays at two days, so a filing older than that is shown as stale.",
-  "effect":"Tidewater Credit's custody input is stale in the 2026-12-01 snapshot.","model_versions":[],"cohorts":["fungible"],
+  "effect":"Tidewater Credit's custody input is stale in the 2026-12-01 snapshot.","model_versions":[],"cohorts":["rwa"],
   "transition_id":None,"asset_ids":[twc]},
  {"id":"cl-2026-11-28-model-asset-2026-12","date":"2026-11-28","type":"model","title":"Demo asset model asset-2026.12-demo",
-  "summary":"Weights move from 0.2/0.2/0.4/0.2 to 0.3/0.3/0.2/0.2: market liquidity and custody count more, holder concentration less.",
-  "effect":"Bands can move without any input changing. Aurelia moved from Moderate to Low on identical inputs.","model_versions":["asset-2026.12-demo"],"cohorts":["fungible"],
+  "summary":"Dimension weights change: market liquidity 0.2 to 0.3, custody and control 0.2 to 0.3, holder concentration 0.4 to 0.2, contract and upgrade 0.2 unchanged.",
+  "effect":"Bands can move without any input changing. Aurelia moved from Moderate to Low on identical inputs.","model_versions":["asset-2026.12-demo"],"cohorts":["fungible","rwa"],
   "transition_id":"tr-demo-2026-12","asset_ids":[]},
  {"id":"cl-2026-12-03-correction-kelvin-bridged","date":"2026-12-03","type":"correction","title":"Kelvin Bridged AUR: bridge exposure corrected",
   "summary":"Bridge exposure in the 2026-12-01 snapshot was corrected from 14% to 11% after reconciliation. The published rating is unchanged and kept as published.",
   "effect":"No rating change.","model_versions":["asset-2026.12-demo"],"cohorts":["fungible"],
   "transition_id":None,"asset_ids":[kel_b],"snapshot_id":"ds-demo-2026-12-01"}]}
-for e in changelog["entries"]: e["url"]="/research/changelog/#"+e["id"]
-json.dump(changelog,open(OUT+"changelog.json","w"),indent=1)
+for e in changelog["entries"]:
+    e["url"]="/research/changelog/#"+e["id"]
+    if e["asset_ids"]: e["asset_labels"]={r["asset_id"]:f"{r['name']} ({r['symbol']})" for r in rows+rwa if r["asset_id"] in e["asset_ids"]}
+with open(OUT+"changelog.json","w") as f: json.dump(changelog,f,indent=1); f.write("\n")
 feed={"version":"https://jsonfeed.org/version/1.1","title":"DeFi Scoring methodology changelog (demo)",
       "home_page_url":"/research/changelog/","feed_url":"/assets/fixtures/research/changelog-feed.json",
       "description":"Synthetic demo entries. Not market data.","items":[

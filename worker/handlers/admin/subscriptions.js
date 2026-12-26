@@ -13,6 +13,7 @@
  * webhook-synced rows. Cancel + refund both call live Stripe.
  */
 
+import { syncPlanMembership } from "../../lib/plan-membership-sync.js";
 import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse, requireReason as requireReasonOrThrow } from "../../lib/audit.js";
 import {
@@ -108,6 +109,7 @@ export async function handleAdminSubCancel(request, env, userId) {
     }, [db.prepare(
       "UPDATE subscriptions SET cancel_at_period_end = ?, status = ?, updated_at = ? WHERE user_id = ?"
     ).bind(atPeriodEnd ? 1 : 0, atPeriodEnd ? "active" : "canceled", Date.now(), userId)]).catch(() => null);
+    if (done) await syncPlanMembership(env, userId);
 
     return json({ success: true, stripe: { id: result.id, status: result.status }, ...(done ? {} : { audit: "intent_only" }) });
   });
@@ -202,6 +204,7 @@ export async function handleAdminSubPatch(request, env, userId) {
     }, [env.HEALTH_DB.prepare(
       "UPDATE subscriptions SET tier = ?, metadata = ?, updated_at = ? WHERE user_id = ?"
     ).bind(body.tier, JSON.stringify(meta), Date.now(), userId)]);
+    await syncPlanMembership(env, userId);
     return json({ success: true, tier: body.tier });
   });
 }

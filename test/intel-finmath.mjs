@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as F from "../tools/intel/lib/finmath.js";
+import * as N from "../tools/intel/lib/numref.js";
 import * as prodDecimal from "../worker/lib/decimal.js";
 import { roundHalfEven as capRoundHalfEven } from "../worker/lib/cap-math.js";
 import * as tailRisk from "../scripts/validation/tail-risk.mjs";
@@ -69,7 +70,20 @@ check("every error code is reachable from a fixture or documented", F.ERROR_CODE
 {
   const shifted = [1e9 + 4, 1e9 + 7, 1e9 + 13, 1e9 + 16];
   check("variance: shift-invariant at 1e9 offset (naive E[x^2]-E[x]^2 fails here)", F.variance(shifted) === 30, F.variance(shifted));
+  // Values so close to their mean that its rounding error is as large as the spread.
+  const tight = [85893556484.55124, 85893556484.55261, 85893556484.55254], want = N.ratToNumber(N.varianceRef(tight, 1));
+  check("variance: the rounding error of the mean is taken out", close(F.variance(tight), want, { rel: 1e-12 }) && F.variance([1e16, 1e16 + 2]) === 2 && F.variance([1, 1 + 2 ** -52]) === 2 ** -105, [F.variance(tight), want]);
+  const rnd = (() => { let a = 20261225; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+  let off = 0;
+  for (let i = 0; i < 400; i++) {
+    const base = 10 ** Math.floor(rnd() * 14), xs = Array.from({ length: 2 + Math.floor(rnd() * 8) }, () => base + Math.floor(rnd() * 8) * base * 2 ** -50);
+    const w = N.ratToNumber(N.varianceRef(xs, 1)), g = F.variance(xs);
+    if (w === 0 ? g !== 0 : Math.abs(g / w - 1) > 1e-12) off++;
+  }
+  check("variance: 400 samples a few steps apart agree with the exact fraction", off === 0, off);
+  check("ES: an alpha too small for its denominator to be a double still gives the average loss", [1.234567890123e-300, 1e-310, 5e-324].every((a) => close(F.historicalEs([1, 2, 3, -4], a), -0.5, { rel: 1e-15 })));
   check("variance: population ddof=0", F.variance([1, 2, 3, 4], { ddof: 0 }) === 1.25);
+  check("stddev of tiny values does not underflow to zero", Math.abs(F.stddev([1e-200, 2e-200]) / 7.0710678118654752e-201 - 1) < 1e-15 && F.stddev([5e-324, 5e-324]) === 0 && F.stddev([0, 0]) === 0);
   check("stddev = sqrt(variance)", F.stddev([2, 4, 4, 4, 5, 5, 7, 9], { ddof: 0 }) === 2);
 }
 // #decimal
@@ -279,6 +293,41 @@ check("every error code is reachable from a fixture or documented", F.ERROR_CODE
   check("normal ES > normal VaR for sigma > 0", F.normalEs({ mu: 0, sigma: 1, alpha: 0.99 }) > F.normalVar({ mu: 0, sigma: 1, alpha: 0.99 }));
 }
 
+/* ---------- extreme inputs: a finite answer or a named refusal ---------- */
+{
+  const M = Number.MAX_VALUE, T = Number.MIN_VALUE;
+  check("normCdf: 0 and 1 at the ends of the double range", F.normCdf(-M) === 0 && F.normCdf(M) === 1 && F.normSf(M) === 0);
+  check("normCdf: no step where the tail is cut to zero", F.normCdf(-40) === 0 && F.normCdf(-38.4) > 0 && F.normCdf(-38.4) < 1e-320);
+  check("hazardFromPd: overflow is refused", codeOf(() => F.hazardFromPd(0.5, T)) === "non_finite");
+  check("normalVar and normalEs: overflow is refused", codeOf(() => F.normalVar({ mu: -M, sigma: M, alpha: 0.99 })) === "non_finite" && codeOf(() => F.normalEs({ mu: -M, sigma: M, alpha: 0.99 })) === "non_finite");
+  check("quantile type7: a gap wider than the double range interpolates", F.quantile([-M, M], 0.5, "type7") === 0 && close(F.quantile([-M, M], 0.75, "type7"), M / 2, { rel: 1e-15 }));
+  check("a hole in an array is refused, not skipped", codeOf(() => F.quantile([1, , 3], 0.5, "type1")) === "invalid_number" && codeOf(() => F.sum([1, , 3])) === "invalid_number"); // eslint-disable-line no-sparse-arrays
+  const low = [], high = [];
+  for (const c of [0.1, 0.3, 0.7, 1.1, 1 / 3]) for (let n = 1; n <= 60; n++) for (let a = 1; a < 100; a += 4) {
+    const xs = Array(n).fill(-c), v = F.historicalVar(xs, a / 100), e = F.historicalEs(xs, a / 100);
+    if (e < v) low.push([c, n, a]); if (e > c) high.push([c, n, a]);
+  }
+  check("ES is never below VaR or above the worst loss, even by one rounding step (7,500 equal-loss samples)", low.length === 0 && high.length === 0, [low.slice(0, 3), high.slice(0, 3)]);
+  const calls = [];
+  const V = [-M, -1, -T, 0, T, 0.5, 1, M];
+  const tryAll = (name, f) => { let r; try { r = f(); } catch (e) { if (!(e instanceof F.FinMathError)) calls.push([name, String(e)]); return; } for (const x of [r].flat()) if (!Number.isFinite(x)) calls.push([name, String(x)]); };
+  for (const a of V) {
+    for (const f of ["normPdf", "normCdf", "normSf", "normInv"]) tryAll(f, () => F[f](a));
+    for (const b of V) {
+      for (const f of ["safeDivide", "pdHorizon", "hazardFromPd", "pdFromHazard"]) tryAll(`${f}(${a},${b})`, () => F[f](a, b));
+      tryAll(`variance(${a},${b})`, () => F.variance([a, b])); tryAll(`mean(${a},${b})`, () => F.mean([a, b]));
+      for (const p of [0.01, 0.5, 0.99]) {
+        tryAll(`q7(${a},${b},${p})`, () => F.quantile([a, b], p, "type7"));
+        tryAll(`normalVar(${a},${b})`, () => F.normalVar({ mu: a, sigma: b, alpha: p })); tryAll(`normalEs(${a},${b})`, () => F.normalEs({ mu: a, sigma: b, alpha: p }));
+        tryAll(`hVar(${a},${b})`, () => F.historicalVar([a, b], p)); tryAll(`hEs(${a},${b})`, () => F.historicalEs([a, b], p));
+        tryAll(`vas(${a},${b})`, () => F.vasicekConditionalPd(a, b, p));
+        tryAll(`ecl(${a},${b})`, () => F.ecl12m({ pd12: p, lgd: p, ead: a, eir: b })); tryAll(`life(${a},${b})`, () => F.eclLifetime({ marginalPd: [p], lgd: p, ead: [a], eir: b }));
+      }
+    }
+  }
+  check("extreme grid: every call returns finite numbers or raises FinMathError", calls.length === 0, calls.slice(0, 6));
+}
+
 /* ---------- methodology registry, contract, isolation ---------- */
 {
   const ids = Object.keys(F.METHODS);
@@ -289,6 +338,9 @@ check("every error code is reachable from a fixture or documented", F.ERROR_CODE
   check("pending methods refuse to run (methodology_pending)", p.every((id) => codeOf(() => F.pending[id]()) === "methodology_pending"));
   check("requireQualified: qualified passes, pending and unknown refuse", F.requireQualified("var_historical").status === "qualified" && codeOf(() => F.requireQualified("var_monte_carlo")) === "methodology_pending" && codeOf(() => F.requireQualified("nope")) === "unknown_method");
   check("registry is frozen", Object.isFrozen(F.METHODS) && Object.isFrozen(F.pending));
+  try { F.METHODS.var_monte_carlo.status = "qualified"; } catch { /* frozen */ }
+  check("a caller cannot promote a pending method", codeOf(() => F.requireQualified("var_monte_carlo")) === "methodology_pending" && ids.every((id) => Object.isFrozen(F.METHODS[id]) && Object.values(F.METHODS[id]).every((v) => Object.isFrozen(v))));
+  check("requireQualified: names from Object.prototype are unknown methods", codeOf(() => F.requireQualified("constructor")) === "unknown_method" && codeOf(() => F.requireQualified("__proto__")) === "unknown_method");
   const evidence = [...new Set(q.flatMap((id) => F.METHODS[id].evidence.map((e) => e.split("#")[0])))];
   const missing = evidence.filter((f) => !fs.existsSync(path.join(root, f)));
   check("registry: evidence files exist, except the INT-044 comparison that lands with #1112", missing.every((f) => f === "test/intel-numref.mjs"), missing);

@@ -27,6 +27,8 @@ export function installStubs() { globalThis.fetch = async (input, init) => {
   const isHost = (h) => host === h || host.endsWith("." + h);
   const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
   if (u.startsWith("https://api.llama.fi/protocol/")) {
+    if (u.endsWith("/upstream-down")) return J({ message: "synthetic outage" }, 503);
+    if (u.endsWith("/name-only")) return J({ name: "Name Only" });
     return u.endsWith("/aave-v3") ? J(llamaProtocol) : J({ message: "Protocol not found" }, 404);
   }
   if (u.startsWith("https://api.etherscan.io/v2/api")) {

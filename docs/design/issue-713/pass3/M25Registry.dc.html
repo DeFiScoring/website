@@ -25,7 +25,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Journey hub</a>
       <a href="M25Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Phone: restricted admin</a>
       <a href="M25Admin.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Administration and audit log</a>
-      <a href="M25Usage.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Usage and cost</a>
+      <a href="{{ usageHref }}" style="min-height: 44px; display: inline-flex; align-items: center">Usage and cost</a>
       <a href="T26Status.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Public methodology versions</a>
     </nav>
     <header style="display: flex; flex-direction: column; gap: 6px">
@@ -342,7 +342,7 @@ class Component extends DCLogic {
       else this.setState({ rb: 'approved', msg: '', rbOut: 'RB-3 approved by ' + pname(role) + '. hf-demo.1 is active again; hf-demo.2 is retired and kept. Logged as AUD-5535.' });
     };
     return {
-      roles, scens, denied, failing, allowed: !denied, ok: !denied && !failing, retry: () => this.setState({ retried: true }, this.at('ml')),
+      roles, scens, usageHref: 'M25Usage.dc.html?role=' + (st.role.startsWith('pub') ? 'publisher' : st.role), denied, failing, allowed: !denied, ok: !denied && !failing, retry: () => this.setState({ retried: true }, this.at('ml')),
       roleName: (R.find(r => r[0] === role) || R[0])[1], hasMsg: !!st.msg, msg: st.msg,
       models, cur: { id: st.model, state: c.state, sFg: fgOf(c.state), lead: c.lead, cohortImpact: isActive1 ? (active === 'hf-demo.1' ? (rolled ? 'This is the active model again after RB-3.' : 'This is the active model.') : 'Retired after PR-14 and kept so EX-104 can be reconstructed.') : c.ci },
       secs, secLineage: st.sec === 'lineage', secSubjects: st.sec === 'subjects', secValidation: st.sec === 'validation', secExceptions: st.sec === 'exceptions', secImpact: st.sec === 'impact',

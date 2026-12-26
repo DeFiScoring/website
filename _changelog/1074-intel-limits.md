@@ -8,3 +8,6 @@
   - The kill switch reads any malformed value as `stopped`, and revocations keep working while it is stopped.
   - Recovery must pass through `drain`, with a named approver at each step back up.
 - Nothing is deployed or provisioned, and nothing calls the module yet.
+- Quota counters have a shared D1 store, and `/ingest` applies queue backpressure from the queue's own metrics before the quota. Refusals carry `Retry-After`.
+- Retention runs: the processor removes quarantined batches after 14 days, unless admitted evidence was made from them or a legal hold names them. It records the reason first. It also clears used request ids, quota entries and receipts. The ingest Worker counts its quota in the bucket, because it has no database.
+- Upkeep cannot be stopped by a junk object: each step fails on its own, unreadable records are reported and removed, and the walk always moves on. A batch with a receipt or open work is kept past its time, and one that was never processed is queued again instead of removed. Reconcile looks again before it calls an object missing.

@@ -25,7 +25,7 @@ Issues: #169, #170, #161, #164, #171, #172, #828, #195, #114. Prepared 2026-12-2
 4. **Numeric gates (#169, #170).** Three publication thresholds: `entity_coverage`, `withheld_rate`, `unexplained_rank_changes`. Six expansion thresholds: `freshness_p95_s`, `withheld_rate`, `unexplained_rank_changes`, `d1_rows_read`, `d1_rows_written`, `subrequests`.
    - Is a capitalization-weighted figure required before publication? It needs a licensed reference total. Without one it stays `not-available`, and the gate does not ask for it.
 5. **Multi-chain supply (#164). Decided by the owner, 2026-12-23: keep the strict rule.** An asset is withheld when any chain's supply is missing or the escrow is not recorded. A source's whole-asset figure is not used instead.
-   - Every asset with a bridged deployment stays withheld until escrow balances are stored. The [proposed table and reader](../data-contracts/escrow-observations.md) are not built.
+   - The [table and its reader](../data-contracts/escrow-observations.md) are built and hold no rows. Every asset with a bridged deployment stays withheld until the bridge accounts are approved and a chain source reads them.
 6. **Correction policy (#158, #165).** The assembler withholds an asset only while a steward has marked its correction `disputed`. Confirm, or say which other states withhold.
 7. **Real-world assets in the general ranking (#161, #171). Decided by the owner, 2026-12-23: separate rankings only.** A token whose primary class is `rwa` is `excluded` from the `fungible` cohort with `separate-rwa-cohort`. A stablecoin that also carries the `rwa` label is ranked once, in `fungible`.
    - Three points stay open for #171: the boundary of "represented", the NAV series per issuer and the NAV age budget.

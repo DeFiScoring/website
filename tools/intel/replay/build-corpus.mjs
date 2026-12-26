@@ -45,6 +45,8 @@ export const BASE = "fe61a09bd530068f0d98c868c6a81aea9ea6a888"; // excluded; see
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const iso = (t) => new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 export const splitOf = (issue) => (parseInt(sha("int042-split:" + issue).slice(0, 2), 16) < 64 ? "tune" : "heldout");
+/** Commits on the ancestry path BASE..AUDITED, counted in a full clone. Fewer means the history is cut. */
+export const RANGE_COMMITS = 3183;
 export const CANARY = "INTEL-CANARY-" + sha("int042-canary:" + AUDITED).slice(0, 24);
 const SOURCE = (f) => f.startsWith("worker/");
 // Binary and image assets carry no text a query can match, and retina asset names
@@ -64,6 +66,9 @@ export function readHistory(at = AUDITED, repo = REPO_ROOT, base = BASE) {
   const grafts = fs.existsSync(shallowPath) ? fs.readFileSync(shallowPath, "utf8").split("\n").filter(Boolean) : [];
   const cut = grafts.filter((h) => inRange.has(h));
   if (cut.length) return { error: `history is cut inside the range (shallow graft ${cut[0].slice(0, 12)}); fetch more history` };
+  // A graft can cut the path to the base and stay out of the range itself, which leaves too few commits, or none.
+  const expected = base === BASE && at === AUDITED ? RANGE_COMMITS : null;
+  if (!inRange.size || (expected !== null && inRange.size !== expected)) return { error: `history is cut: ${inRange.size} commits in the range${expected === null ? "" : `, not ${expected}`}; fetch more history` };
   const r = git(repo, ["log", "--ancestry-path", `${base}..${at}`, "--no-merges", "--format=@@%H%x09%ct%x09%s", "--name-only"]);
   if (r.status !== 0) return { error: "git log failed" };
   const commits = [];

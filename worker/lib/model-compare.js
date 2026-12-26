@@ -144,6 +144,7 @@ export function tailMeasure(samples, metric = 'conditional_tail', q = 0.05) {
  */
 export function jointShock(positions, { price_shock = {}, debt_shock = {}, depth = {} } = {}) {
   const usable = (v) => { const d = dec(v); return d === null || d < 0n ? null : d; };
+  const moves = (shock) => Object.values(shock).some((v) => dec(v) !== 0n);
   const left = Object.fromEntries(Object.entries(depth).map(([k, v]) => [k, usable(v)]));
   const rows = [];
   // A position that cannot be valued is excluded with its reason: it never
@@ -151,6 +152,10 @@ export function jointShock(positions, { price_shock = {}, debt_shock = {}, depth
   const exclusions = [];
   for (const p of [...positions].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const missing = ['price', 'collateral_units', 'debt_usd', 'threshold'].filter((f) => usable(p[f]) === null || (f === 'threshold' && dec(p[f]) > S));
+    // A shock names an asset. A position that does not say which asset it holds
+    // or owes cannot be matched to it, which is not the same as being unmoved.
+    if (moves(price_shock) && !p.asset_id) missing.push('asset_id');
+    if (moves(debt_shock) && !p.debt_asset_id && usable(p.debt_usd) !== 0n) missing.push('debt_asset_id');
     const pShock = dec(price_shock[p.asset_id] ?? '0'), dShock = dec(debt_shock[p.debt_asset_id] ?? '0');
     // A value cannot fall by more than all of itself.
     if (pShock === null || dShock === null || pShock < -S || dShock < -S) missing.push('shock');

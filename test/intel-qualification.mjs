@@ -132,6 +132,11 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("evidence: an invalid assessment clock refuses freshness checks", reject("benchmark_accuracy", B, "malformed_evidence", { now: "invalid-time" }));
   check("independence: evaluator equal to operator → evaluator_not_independent", reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: "operator-a" }), "evaluator_not_independent"));
   check("independence: changing case or padding does not make an evaluator independent", ["Operator-A", " operator-a "].every((evaluator) => reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator }), "evaluator_not_independent")));
+  // The subject under any of its names, and names that only look like someone else's.
+  const [kind, rest] = SUBJECT.includes(":") ? [SUBJECT.split(":")[0], SUBJECT.slice(SUBJECT.indexOf(":") + 1)] : ["model", SUBJECT];
+  for (const evaluator of [SUBJECT, SUBJECT.toUpperCase(), rest, rest.replace(/@.*/, ""), `${kind}:${rest.replace(/@.*/, "")}@another`, "operator\u2010a", "\u043eperator-a", "operator-a\u200b", "operator-a@v2", "agent:operator-a", "Evaluation Team"]) {
+    check(`independence: evaluator ${JSON.stringify(evaluator)} is refused`, reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator }), "evaluator_not_independent"));
+  }
   check("independence: an operator cannot approve an attestation under another spelling", evaluateGate(gate("licence_qualified"), ev("licence_qualified", { approved: true, approved_by: "OPERATOR-A", reference: "#1" }), { contract: ACCEPTED, subject: SUBJECT, now: NOW, datasets, operators: [] }).reason === "not_approved");
   check("independence: evaluator equal to a listed operator or the subject → evaluator_not_independent", reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: "operator-z", operator: "someone" }), "evaluator_not_independent", { operators: ["operator-a", "operator-z"] }) && reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: SUBJECT }), "evaluator_not_independent"));
   check("held-out: missing dataset → heldout_missing", reject("benchmark_accuracy", seal({ ...B, digest: undefined, heldout: undefined }), "heldout_missing"));
@@ -147,6 +152,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("windows: one run relabelled with other dates is not another window", is(w(win(0, 60), win(1, 60, { run_digest: "0".repeat(64) }), win(2, 60)), "rejected", "windows_not_distinct"));
   check("windows: overlapping windows are refused in any order", is(w(win(2, 60), win(1, 60, { ended_at: "2026-11-24T01:00:00Z" }), win(0, 60)), "rejected", "windows_not_distinct"));
   check("windows: windows that only touch are distinct", w(win(0, 60, { ended_at: "2026-11-17T00:00:00Z" }), win(1, 60), win(2, 60)).status === "pass");
+  check("windows: a missing or non-object window is refused, never thrown", [null, undefined, "x", 3].every((x) => { try { return is(w(win(0, 60), x, win(2, 60)), "rejected", "malformed_evidence"); } catch { return false; } }));
   check("windows: a mock window is refused", is(w(win(0, 60), win(1, 60, { source_kind: "mock" }), win(2, 60)), "rejected", "mock_evidence"));
   check("windows: stale and future windows are refused", is(w(win(0, 60, { started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-02T00:00:00Z" }), win(1, 60), win(2, 60)), "rejected", "stale_evidence")
     && is(w(win(0, 60), win(1, 60), win(2, 60, { ended_at: "2026-12-20T00:00:00Z" })), "rejected", "future_evidence"));
@@ -157,7 +163,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
 // ---------------- INT-066 negative tests as a mandatory gate ----------------
 {
   const reportFor = (tests, overrides = {}) => negativeReport({ subject: SUBJECT, produced_at: NOW, tests, ...overrides });
-  const withReport = (report) => run({ ...PASSING, negative_tests: ev("negative_tests", { report }) });
+  const withReport = (report) => run({ ...PASSING, negative_tests: ev("negative_tests", { measured_at: NOW, report }) });
   const verdict = (report) => g(withReport(report), "negative_tests");
   const first = mandatoryTests[0];
   const second = mandatoryTests[1];

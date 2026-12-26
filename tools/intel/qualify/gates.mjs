@@ -15,6 +15,7 @@
 
 import crypto from "node:crypto";
 import { utcMs } from "../lib/utc-time.mjs";
+import { isActor as identity, isSubject, sameActor as same } from "../lib/identity.mjs";
 
 export const ASSESSMENT_SCHEMA = "intel.qualification-assessment.v1";
 export const NEGATIVE_SCHEMA = "intel.negative-tests.v1";
@@ -59,9 +60,6 @@ function timestampRejection(value, assessmentTime, maxAgeDays) {
   return null;
 }
 
-const identity = (x) => typeof x === "string" && x.trim() !== "";
-const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
-
 /** Common evidence checks. Returns a rejection reason or null. */
 function rejectEvidence(gate, e, ctx) {
   if (!e || typeof e !== "object") return "malformed_evidence";
@@ -74,9 +72,9 @@ function rejectEvidence(gate, e, ctx) {
   const time = timestampRejection(e.measured_at, ctx.now, ev.max_age_days);
   if (time) return time;
   // The party who measured must be neither the operator of the subject nor the subject itself.
-  // Identities are compared without case, as INT-067 does.
+  // The subject counts under any of its names (lib/identity.mjs).
   if (!identity(e.evaluator) || !identity(e.operator)
-    || [e.operator, ctx.subject, ...(ctx.operators ?? [])].some((x) => same(x, e.evaluator))) return "evaluator_not_independent";
+    || isSubject(e.evaluator, ctx.subject) || [e.operator, ...(ctx.operators ?? [])].some((x) => same(x, e.evaluator))) return "evaluator_not_independent";
   if (gate.heldout_required) {
     const h = e.heldout;
     if (!h || typeof h.dataset_digest !== "string") return "heldout_missing";
@@ -119,7 +117,7 @@ export function evaluateGate(gate, e, ctx) {
       return wilson(k, n)[1] <= gate.max ? out("pass", "passed", m) : out("fail", "above_maximum", m);
     }
     case "attestation":
-      return e.approved === true && identity(e.approved_by) && !same(e.approved_by, e.operator) && !same(e.approved_by, ctx.subject)
+      return e.approved === true && identity(e.approved_by) && !same(e.approved_by, e.operator) && !isSubject(e.approved_by, ctx.subject)
         && !(ctx.operators ?? []).some((x) => same(x, e.approved_by)) && typeof e.reference === "string" && e.reference
         ? out("pass", "passed") : out("fail", "not_approved");
     case "negative_suite": {
@@ -133,6 +131,7 @@ export function evaluateGate(gate, e, ctx) {
       if (rep.subject !== ctx.subject) return out("rejected", "wrong_subject");
       const time = timestampRejection(rep.produced_at, ctx.now, ctx.contract.evidence.max_age_days);
       if (time) return out("rejected", time === "malformed_evidence" ? "report_schema" : time);
+      if (utcMs(rep.produced_at) > utcMs(e.measured_at)) return out("rejected", "future_evidence"); // evidence cannot hold what came later
       const results = readNegativeResults(rep.tests, required);
       if (!results) return out("rejected", "report_schema");
       // Policy provides the minimum inventory. Supplemental mandatory results
@@ -147,6 +146,7 @@ export function evaluateGate(gate, e, ctx) {
     }
     case "windows": {
       const w = Array.isArray(e.windows) ? e.windows : [];
+      if (!w.every((x) => x && typeof x === "object")) return out("rejected", "malformed_evidence");
       const per = w.map((x) => ({ ...measured(x.successes, x.n), ok: Number.isInteger(x.n) && x.n >= gate.min_n && wilson(x.successes, x.n)?.[0] >= gate.threshold }));
       const m = { windows: per, min_windows: gate.min_windows, threshold: gate.threshold, min_n: gate.min_n };
       // Each window is its own measured run over its own time, inside the evidence age limit.
@@ -157,6 +157,7 @@ export function evaluateGate(gate, e, ctx) {
         if (!ev.accepted_source_kinds.includes(x.source_kind)) return out("rejected", ev.rejected_source_kinds.includes(x.source_kind) ? "mock_evidence" : "unknown_source_kind", m);
         const time = timestampRejection(x.ended_at, ctx.now, ev.max_age_days);
         if (time) return out("rejected", time, m);
+        if (to > utcMs(e.measured_at)) return out("rejected", "future_evidence", m);
         spans.push([from, to]); runs.add(x.run_digest);
       }
       spans.sort((a, b) => a[0] - b[0]);

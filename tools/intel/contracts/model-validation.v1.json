@@ -5,7 +5,7 @@
   "status": "proposed",
   "schemas": {
     "methodology": "intel.methodology-version/1",
-    "leakage": "intel.leakage-scan/2",
+    "leakage": "intel.leakage-scan/3",
     "drift": "intel.drift-scan/2",
     "report": "intel.validation-report/2",
     "gate": "intel.qualification-gate/2",
@@ -106,6 +106,7 @@
       "window_after_eval": "critical",
       "window_embargo": "high",
       "record_look_ahead": "high",
+      "record_outside_window": "high",
       "answer_key_in_corpus": "critical",
       "input_invalid": "critical"
     },
@@ -160,6 +161,7 @@
       "admission_incomplete",
       "signature_missing",
       "signature_invalid",
+      "signature_predates_report",
       "signature_key_untrusted",
       "signer_role_mismatch",
       "signature_key_revoked",
@@ -286,6 +288,7 @@
       "ref",
       "status",
       "statement",
+      "subject",
       "artifact_hash",
       "measured",
       "executed_at",
@@ -762,6 +765,11 @@
         },
         "statement": {
           "type": "string"
+        },
+        "subject": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "id of the methodology version this evidence measured; required when executed and must equal the report's methodology id"
         },
         "artifact_hash": {
           "type": "string",

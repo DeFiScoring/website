@@ -1,0 +1,46 @@
+---
+layout: default
+title: Model and coverage history
+permalink: /methodology/history/
+description: When each DeFi Scoring model version was in use, how many subjects each published snapshot covered, and every published value that was later changed.
+---
+{%- comment -%}
+  #252. Renders /api/v1/models/history, /coverage/history and /revisions through
+  assets/js/model-history.js. Computes nothing and stores nothing.
+{%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+
+<div class="rs-page" data-defi-view id="model-history">
+  <nav class="rs-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/methodology/">Methodology</a> <span aria-hidden="true">›</span> <span aria-current="page">History</span></nav>
+  <h1>Model and coverage history</h1>
+  <p class="rs-lede">Which model version was in use when, how many subjects each published snapshot covered, and every published value that was later changed. These are records of what was published, not a forecast.</p>
+  <form id="mh-form" class="rs-filters" method="get" action="/methodology/history/">
+    <div class="rs-field"><label for="mh-family">Model</label><select id="mh-family" name="family">
+      <option value="wallet-credit">Wallet score</option>
+      <option value="protocol-safety">Protocol safety score</option>
+      <option value="wallet-health-legacy">Wallet health score (legacy)</option>
+      <option value="rwa-asset-heuristic">RWA asset score (legacy)</option>
+      <option value="native-crypto-risk">Native crypto risk</option>
+      <option value="protocol-token-risk">Protocol token risk</option>
+      <option value="stablecoin-risk">Stablecoin risk</option>
+      <option value="rwa-risk">RWA risk</option>
+      <option value="derivative-position-risk">Derivative position risk</option>
+      <option value="nft-collection-risk">NFT collection risk</option></select></div>
+    <div class="rs-field"><label for="mh-cohort">Cohort</label><select id="mh-cohort" name="cohort">
+      <option value="fungible">Fungible assets</option><option value="nft">NFT collections</option><option value="rwa">RWA</option></select></div>
+    <div class="rs-field rs-field--actions"><button class="rs-btn" type="submit">Show</button></div>
+  </form>
+  <section aria-labelledby="mh-model-h"><h2 id="mh-model-h">Model history</h2><div id="mh-model-body" aria-busy="true"></div></section>
+  <section aria-labelledby="mh-coverage-h"><h2 id="mh-coverage-h">Coverage history</h2>
+    <p>How many subjects each snapshot rated, withheld or excluded. A date on which publication failed shows unknown counts, not zero.</p><div id="mh-coverage-body" aria-busy="true"></div></section>
+  <section aria-labelledby="mh-revision-h"><h2 id="mh-revision-h">Revisions</h2>
+    <p>Each changed value, with the value it replaced and the reason.</p><div id="mh-revision-body" aria-busy="true"></div></section>
+  <p><a href="/methodology/validation/">Validation results</a> · <a href="/methodology/models/">All models</a></p>
+  <noscript><p>This page needs JavaScript. The same records are served by <code>/api/v1/models/history</code>, <code>/api/v1/coverage/history</code> and <code>/api/v1/revisions</code>.</p></noscript>
+</div>
+
+<script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/api-client.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/data-table.js' | relative_url }}" defer></script>
+<script src="{{ '/assets/js/model-history.js' | relative_url }}" defer></script>

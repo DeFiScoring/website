@@ -33,6 +33,10 @@ A version created after the recorded governance cutover (`model_governance_cutov
 - **Legacy versions** (created before the cutover) are exempt. They get a tier and a review-by date through a reviewed, recorded back-fill script. Their values stay pending until the owner sets them.
 - **Where it is enforced:**
   - `reviewGateFor(db, gateFor(db), { cutover_at })` adds the check to `model-registry.js` `transition()` on the edge out of canary.
+  - Once the cutover is recorded, `transition()` refuses to make a gated version active (`change_control_required`), whatever gate it is given. `promote()` is then the only path, so every rule in it applies and every activation has a changelog entry, the first version of a class included. Raw SQL is not covered.
+  - The same refusal covers a family registered with `outside_gate`. Only the registered legacy models (`LEGACY_MODELS`) may still go from draft to active, at their first registration.
+  - `registerVersion()` refuses a version dated before the cutover once the cutover is recorded (`registration_backdated`). Versions older than the cutover are exempt from the review and the validation, so an earlier date would be a way around both. If the cutover is recorded ahead of time, the limit is the time it was recorded.
+  - Not covered: `rollback()` restores the replaced version after checking only its class-gate artifacts. It does not ask whether that version has a validation, or whether the validation has since failed or expired. A refusal there would keep a halted model active, so the rule is left to the owner (#527).
   - `model-change.js` `promote()` calls `activationMissing` once a cutover row exists in `model_governance_cutover`. With no cutover recorded the rule is not yet in force and promotion behaves as before; the owner turns it on by recording the cutover.
 - **Card template:** the template and `class-gate.js` `CARD_HEADINGS` are owned elsewhere. The new heading is requested there. Until then, this module checks the section itself.
 
@@ -42,12 +46,12 @@ Indicators are computed at each publication from stored rows only (`risk_snapsho
 
 | Indicator | Definition | Window |
 | --- | --- | --- |
-| `band_distribution_shift` | Total variation distance between the rated band distributions of this snapshot and the previous one. | `previous..current` |
+| `band_distribution_shift` | Total variation distance between the rated band distributions of this snapshot and the previous one. The previous side is the same asset class, under whichever version served it; other classes in the snapshot are left out. | `previous..current` |
 | `band_change_share` | Subjects rated in both snapshots whose band changed ÷ subjects rated in both. | `previous..current` |
 | `abstention_rate:<reason>` | Non-rated items whose first reason is `<reason>` ÷ items. | `current` |
 | `coverage` | Rated items ÷ items. | `current` |
 | `stale_or_conflicting_input_share` | Features linked to the snapshot's evaluations with status `stale` or `conflicting` ÷ linked features. | `current` |
-| `feature_shift:<key>` | Two-sample Kolmogorov–Smirnov statistic between the feature's values in the reference window and those linked to this snapshot. It takes no parameters. | `from..to|current` |
+| `feature_shift:<key>` | Two-sample Kolmogorov–Smirnov statistic between the feature's values in the reference window and those linked to this snapshot. It takes no parameters. The reference is what was known when the window closed: a later correction does not change it. | `from..to|current` |
 
 ### States
 
@@ -62,7 +66,7 @@ There is no "pass" state.
 
 ### Limits
 
-Every limit is to be set after baseline measurement. A limit is `{ max | min, source }`, and the owner records it after measurement. The values in `test/model-monitoring.mjs` are fixture values only, labelled as such.
+Every limit is to be set after baseline measurement. A limit is `{ max | min, source }`, and the owner records it after measurement. A value is compared with its limit exactly, without rounding; a value equal to the limit is within it. The values in `test/model-monitoring.mjs` are fixture values only, labelled as such.
 
 ### Breach behaviour
 
@@ -76,7 +80,8 @@ A breach becomes a review-queue create request (S14, `worker/lib/review-queue.js
 - **One item per breach.** The cause is the indicator and the version, so a breach that persists over several publications stays one open item. The item names the first breached window. A rerun of the same publication creates nothing.
 - **Review-by overdue** uses the existing `model_card_review_due` type, with `cause_ref` `<version_id>@<review_by>`.
 - **Delivery:** requests go to an injected sink (`{ submit(request) → { created, item } }`). `reviewQueueSink(items, createItem, now)` wraps S14's own `createItem`, so the queue's dedupe applies.
-- **Pending type:** `model_monitoring_breach` is not in `ITEM_TYPES` yet. It is requested from S14, and until then the queue refuses it.
+- **Queue type:** `model_monitoring_breach` is in `ITEM_TYPES`. Who may act on it is the role rule passed to the queue, as for every type.
+- **The step:** `monitorPublication(db, { snapshot_id, limits, sink, at })` does all of this for every model version in a published snapshot. `publishMonitored` in `model-change.js` publishes and then runs it. A monitoring failure is returned as `monitoring_error`; the snapshot stands, and the step can be run again. No scheduled job publishes asset ratings yet, so nothing calls it in production.
 - **No automatic change:** a breach never changes a rating, band, snapshot or registry state. The test compares every snapshot hash and registry state before and after.
 
 ## Public model history (#252)

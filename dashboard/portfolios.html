@@ -1,0 +1,80 @@
+---
+layout: dashboard
+title: Portfolios – DeFi Scoring
+permalink: /dashboard/portfolios/
+dashboard_section: portfolios
+dashboard_title: Portfolios
+dashboard_subtitle: Group several wallets and see what each snapshot covers.
+description: "Group linked and watched wallets into portfolios."
+sitemap: false
+noindex: true
+---
+{% if site.portfolios_page %}
+<!-- Portfolios (#845). Behind the `portfolios_page` flag; the routes need the
+     Worker's PORTFOLIO_API_ENABLED. Adding a wallet to watch needs no
+     connection and no signature. -->
+{% include dashboard/pro-styles.html %}
+<style>
+  #pf-root [hidden]{display:none}
+  .pf-pick{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+  .pf-pick input{width:20px;height:20px;flex:none}
+  .pf-pick input:focus-visible,#pf-root [tabindex="-1"]:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .pf-addr{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .pf-set{border:0;padding:0;margin:8px 0 0;min-width:0}.pf-set legend{padding:0}
+  .pf-row{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));align-items:end}
+  .pr-btn[aria-disabled="true"]{opacity:.6;cursor:not-allowed}
+  .pr-input[aria-invalid="true"]{border-color:#ff9a9a}
+  #pf-root h2,#pf-root h3{scroll-margin-top:140px}
+</style>
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw" id="pf-root">
+  <div id="pf-state" aria-busy="true"><p data-state="loading">Loading your portfolios…</p></div>
+  <div id="pf-main" class="pw" hidden>
+    <section class="pr-card" aria-labelledby="pf-book-h">
+      <h2 class="pr-h" id="pf-book-h" tabindex="-1">Portfolio</h2>
+      <div id="pf-open"><label class="pr-label" for="pf-pick">Open portfolio</label><select class="pr-input" id="pf-pick"></select></div>
+      <p class="pr-muted" id="pf-capacity"></p>
+      <div id="pf-review"></div>
+      <p id="pf-msg" role="status" hidden></p>
+      <div id="pf-confirm" role="group" aria-labelledby="pf-confirm-h" hidden></div>
+      <div id="pf-members"></div>
+      <div class="pr-actions"><button type="button" class="pr-btn" data-act="undo" hidden>Undo last change</button><button type="button" class="pr-btn" data-act="delete">Delete portfolio</button></div>
+    </section>
+    <section class="pr-card" id="pf-add-card" aria-labelledby="pf-add-h">
+      <h2 class="pr-h" id="pf-add-h">Add wallets to this portfolio</h2>
+      <p class="pr-muted">This does not change which wallet is active, and it moves no funds.</p>
+      <label class="pr-label" for="pf-chain">Network</label><select class="pr-input" id="pf-chain"></select>
+      <fieldset class="pf-set"><legend class="pr-label">Wallets on your account</legend><div id="pf-choices"></div></fieldset>
+      <button type="button" class="pr-btn pr-btn--primary" data-act="add">Add ticked wallets</button>
+      <form id="pf-watch" novalidate>
+        <label class="pr-label" for="pf-address">Or watch another address. No connection or signature is needed.</label>
+        <input class="pr-input" id="pf-address" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="0x…" aria-describedby="pf-address-err">
+        <p class="pr-warn" id="pf-address-err" role="alert" hidden></p>
+        <button type="submit" class="pr-btn">Watch and add</button>
+      </form>
+      <p><a id="pf-import" href="{{ '/research/portfolio/import/' | relative_url }}">Import holdings from a CSV or JSON file</a></p>
+    </section>
+    <section class="pr-card" id="pf-snap-card" aria-labelledby="pf-snaps-h">
+      <h2 class="pr-h" id="pf-snaps-h">Snapshots</h2>
+      <p class="pr-muted">A snapshot fixes one cutoff time for every wallet, price and exchange rate.</p>
+      <button type="button" class="pr-btn pr-btn--primary" data-act="snapshot">Request a snapshot now</button>
+      <div id="pf-snaps"></div><div id="pf-snap"></div>
+    </section>
+    <section class="pr-card" aria-labelledby="pf-new-h">
+      <h2 class="pr-h" id="pf-new-h">New portfolio</h2>
+      <form id="pf-new" class="pf-row" novalidate>
+        <div><label class="pr-label" for="pf-name">Name</label><input class="pr-input" id="pf-name" maxlength="100" autocomplete="off" aria-describedby="pf-name-err"></div>
+        <div><button type="submit" class="pr-btn">Create portfolio</button></div>
+      </form>
+      <p class="pr-warn" id="pf-name-err" role="alert" hidden></p>
+    </section>
+  </div>
+</div>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/portfolios-app.js' | relative_url }}"></script>
+{% else %}
+<section aria-labelledby="pf-off">
+  <h2 id="pf-off">Portfolios are not available yet</h2>
+  <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
+</section>
+{% endif %}

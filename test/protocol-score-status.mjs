@@ -20,7 +20,7 @@ import {
   STATUS, STATUSES, STATUS_VERSION, statusValue, isStatus, findVocabularyViolations, fromWalletReason,
 } from "../worker/lib/data-status.js";
 import {
-  readLlamaInputs, contractInputs, composeProtocolScore, COMPONENT_WEIGHTS, MIN_COVERAGE,
+  readLlamaInputs, scoreComponents, contractInputs, composeProtocolScore, COMPONENT_WEIGHTS, MIN_COVERAGE,
 } from "../worker/lib/protocol-score.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,7 +31,7 @@ function check(name, cond, detail) {
 }
 
 // --- clock + TTL-aware KV ----------------------------------------------------
-let clock = Date.parse("2026-12-09T12:00:00Z");
+let clock = Math.floor(Date.now() / 60000) * 60000; // starts at the reading: a fixed past date would make every history an old one
 class TtlKV {
   constructor() { this.m = new Map(); this.puts = []; }
   async get(k, type) {
@@ -173,7 +173,7 @@ for (const bad of [[], "x", null, 7]) {
   // observed input to the year 58920.
   const now = new Date(clock), s0 = sec();
   const withLast = (date) => ({ name: "x", audits: "2", currentChainTvls: { Ethereum: 5 },
-    tvl: [{ date: s0 - DAY, totalLiquidityUSD: 5 }, { date, totalLiquidityUSD: 6 }] });
+    tvl: [{ date: s0 - 7 * DAY, totalLiquidityUSD: 5 }, { date, totalLiquidityUSD: 6 }] });
   for (const [name, date] of [["9e13", 9e13], ["1e20", 1e20], ["one past the Date range", 8.64e12 + 1], ["microseconds", s0 * 1e6],
     ["milliseconds", s0 * 1e3], ["two days ahead", s0 + 2 * DAY], ["a string", "2026-12-09"], ["zero", 0], ["negative", -DAY]]) {
     let r = null, err = null;
@@ -185,6 +185,20 @@ for (const bad of [[], "x", null, 7]) {
   const kept = readLlamaInputs(withLast(s0 - 3600), { now }).inputs.tvl_change_7d_pct;
   check("model: a readable seconds date is kept as the as_of of the 7-day change",
     kept.as_of === new Date((s0 - 3600) * 1000).toISOString() && kept.value === 20, kept);
+
+  // #119: two history points are a 7-day change only if they are seven days apart and recent.
+  const pair = (from, to) => readLlamaInputs({ name: "x", audits: "2", mcap: 5, currentChainTvls: { Ethereum: 5 },
+    tvl: [{ date: s0 - from, totalLiquidityUSD: 5 }, { date: s0 - to, totalLiquidityUSD: 5 }] }, { now });
+  for (const [name, from, to, reason] of [
+    ["one day apart", DAY, 0, "tvl_history_too_short"], ["one second under six days apart", 6 * DAY - 1, 0, "tvl_history_too_short"],
+    ["six days apart", 6 * DAY, 0, undefined], ["seven days apart", 7 * DAY, 0, undefined], ["eight days apart", 8 * DAY, 0, undefined],
+    ["one second over eight days apart", 8 * DAY + 1, 0, "tvl_history_has_gaps"],
+    ["seven days apart, ending seven days ago", 14 * DAY, 7 * DAY, undefined], ["seven days apart, ending a second earlier", 14 * DAY + 1, 7 * DAY + 1, "tvl_history_ended"],
+    ["seven days apart, ending 400 days ago", 407 * DAY, 400 * DAY, "tvl_history_ended"], ["in reverse order", 0, 7 * DAY, "tvl_history_too_short"]]) {
+    const { inputs } = pair(from, to), chg = inputs.tvl_change_7d_pct, c = scoreComponents({ ...inputs, ...contractInputs({ primary: null }) }).tvl_stability;
+    check(`model: two flat history points ${name}: ${reason ? `no 7-day change (${reason}) and no points` : "an observed 7-day change of 0"}`,
+      reason ? chg.status === "insufficient" && chg.value === null && chg.reason === reason && c.points === null : chg.status === "observed_zero" && c.points === 50, [chg, c]);
+  }
 }
 
 // --- 3. handler fixtures ---------------------------------------------------------------
@@ -387,6 +401,22 @@ check("request errors unchanged: unknown protocol 404", (await get("not-a-fixtur
   const el2 = await badgeFor(partial);
   check("badge: partial score shows n/a for an unobserved pillar and says partial",
     /Security n\/a/.test(el2.title) && /partial data/.test(el2.title), el2.title);
+}
+
+// #194: the types are added when the answer is served, never to a stored entry.
+{
+  const { withScoreEvidenceTypes } = await import("../worker/lib/evidence-labels.js");
+  const { TYPE_NAMES } = await import("../worker/lib/evidence.js");
+  const inputs = { ...readLlamaInputs({ currentChainTvls: { Ethereum: 5 }, audits: "2", mcap: 9 }).inputs, ...contractInputs({ primary: { chainId: 1, address: "0x" + "a1".repeat(20) }, ageDays: 4, source: { verified: true, proxy: false } }) };
+  const stored = Object.freeze({ score: 80, source: "defillama+etherscan", inputs: Object.freeze(inputs) });
+  const out = withScoreEvidenceTypes(stored), t = Object.fromEntries(Object.entries(out.inputs).map(([k, v]) => [k, v.evidence_type]));
+  check("evidence types: a score is derived, and each input says what was read (#194)", out.evidence_type === "derived" && JSON.stringify(t) === JSON.stringify({
+    tvl_usd: "protocol_aggregate", tvl_change_7d_pct: "protocol_aggregate", audit_count: "protocol_aggregate", mcap_usd: "protocol_aggregate", contract_age_days: "chain_index", contract_source: null }), t);
+  check("evidence types: every label is in the taxonomy", [out.evidence_type, ...Object.values(t)].every((x) => x === null || TYPE_NAMES.includes(x)), t);
+  check("evidence types: the stored entry is not changed", !("evidence_type" in stored) && Object.values(stored.inputs).every((v) => !("evidence_type" in v)));
+  check("evidence types: a withheld score has none", withScoreEvidenceTypes({ score: null, source: "defillama", inputs }).evidence_type === null);
+  const none = { score: null, status: "unavailable" };
+  check("evidence types: an answer without a source is served as it is", withScoreEvidenceTypes(none) === none);
 }
 
 const failed = results.filter((r) => !r.ok).length;

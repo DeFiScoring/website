@@ -15,7 +15,7 @@
 //   traced?: boolean (false = trace coverage missing) }
 
 import { dec, str, strExact } from './loan-health.js';
-import { hashOf } from './pi-hash.js';
+import { hashOf, opaqueRef } from './pi-hash.js';
 
 const normalizedTx = (m) => /^0x[0-9a-f]+$/i.test(m.tx_hash) ? m.tx_hash.toLowerCase() : m.tx_hash;
 const key = (m) => `${m.chain}:${normalizedTx(m)}:${m.event_index}`;
@@ -57,7 +57,7 @@ function arrival(m) {
   return sent === null || got === null || got < 0n || got > sent ? null : { got, lost: sent - got };
 }
 
-export function reconcile({ members, movements, branch }) {
+export function reconcile({ members, movements, branch, include_account_attribution = false }) {
   // Membership is matched case-insensitively: a checksummed address is the same wallet.
   const book = new Set([...members].map((a) => String(a).toLowerCase()));
   const inBook = (a) => book.has(String(a).toLowerCase());
@@ -174,9 +174,16 @@ export function reconcile({ members, movements, branch }) {
       const own = [...userIn, ...userOut].filter((l) => l.asset_id === asset_id);
       return { asset_id, amount: own.length === 1 ? own[0].amount : strExact(v < 0n ? -v : v) };
     };
+    // The one wallet behind a side, or null when several moved that asset: the first is not credited for all.
+    const walletOf = (asset_id) => {
+      const refs = new Set([...userIn.map((l) => [l, l.from]), ...userOut.map((l) => [l, l.to])].filter(([l]) => l.asset_id === asset_id)
+        .map(([l, a]) => opaqueRef('acct', `${l.chain}:${String(a).toLowerCase()}`)));
+      return refs.size === 1 ? [...refs][0] : null;
+    };
     const poolInputs = legs.filter((l) => !inBook(l.to) && l.asset_id).reduce((s, l) => s + (dec(l.amount) ?? 0n), 0n);
     out.economic.push({
       route_id, kind: 'swap', gave: side(gave[0]), received: side(received[0]),
+      ...(include_account_attribution ? { accounts: { gave: walletOf(gave[0][0]), received: walletOf(received[0][0]) } } : {}),
       hops: legs.length, pool_leg_inputs_total: str(poolInputs, 2), note: 'pool-leg totals are venue activity, not member volume',
       // Source evidence (#852): every receipt the transaction was derived from, in event order.
       evidence: legs.slice().sort((x, y) => x.event_index - y.event_index).map(key),

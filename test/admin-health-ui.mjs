@@ -145,6 +145,12 @@ try {
       /Review queue metrics are unavailable/.test(text) && !(await page.$("#review-queue-metrics")));
     await ctx.close();
   }
+  {
+    const { ctx, page, errors } = await open(browser, { ...HEALTHY, channels: [{ channel: "telegram", configured: true, status: "unknown", detail: "Configured, but the delivery history could not be read.", last_7d: null }] }, { width: 1280, height: 900 });
+    const text = await page.textContent("#health-body");
+    check("a channel whose history could not be read shows as unknown, with no counts", /telegramUNKNOWNConfigured, but the delivery history could not be read\.——/.test(text) && errors.length === 0, [text.slice(0, 400), errors]);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
 }

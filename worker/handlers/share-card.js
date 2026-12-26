@@ -27,7 +27,7 @@
  */
 
 import { bandMeta, rangeLabel, fractionOf, markSvg } from "../lib/bands.js";
-import { readLatestScore, UNAVAILABLE_HEADERS } from "./badge.js";
+import { readLatestScore, scoreDate, HELD_HEADERS, UNAVAILABLE_HEADERS } from "./badge.js";
 
 const W = 1200;
 const H = 630;
@@ -53,7 +53,10 @@ function asOf(ms) {
  * The card, as a pure function of the data. No env, no I/O — so it is testable
  * without a database and swappable for a raster renderer later.
  */
-export function cardSvg({ address, score, coverage, computedAt, model, unavailable = false }) {
+export function cardSvg({ address, score, coverage, computedAt, model, unavailable = false, held = false }) {
+  // `held` (#820): a score exists but a feed it depends on is confirmed
+  // stopped, so the card gives its date and no number.
+  if (held) score = null;
   // `unavailable`: the stored score could not be read. Drawn like the card
   // with no score, but it must not say "Not scored" — that is a statement
   // about the wallet, and nothing was learned about the wallet (#591).
@@ -126,7 +129,7 @@ export function cardSvg({ address, score, coverage, computedAt, model, unavailab
   const alt = has
     ? `DeFi Scoring credit score ${score} out of 850, ${band.label}` +
       `${pct == null ? "" : `, ${pct}% coverage`}, wallet ${shortAddr(address)}`
-    : `DeFi Scoring credit score card, wallet ${shortAddr(address)} ${unavailable ? "score unavailable" : "not scored"}`;
+    : `DeFi Scoring credit score card, wallet ${shortAddr(address)} ${held ? `score paused, last scored ${scoreDate(computedAt)}` : unavailable ? "score unavailable" : "not scored"}`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeXml(alt)}">${has ? "" : `\n  <title>${escapeXml(alt)}</title>`}
   <defs>
@@ -157,7 +160,7 @@ export function cardSvg({ address, score, coverage, computedAt, model, unavailab
         (~y=273), where it reads as a crest above the score. */
     markSvg(band, cx, 232, 30)}
   <text x="${cx}" y="${cy + 22}" text-anchor="middle" font-family="Inter,Helvetica,Arial,sans-serif" font-size="110" font-weight="800" fill="${has ? band.color : "#7c8a9b"}">${has ? score : "—"}</text>
-  <text x="${cx}" y="${cy + 66}" text-anchor="middle" font-family="Inter,Helvetica,Arial,sans-serif" font-size="26" font-weight="600" fill="#9ca3af">${escapeXml(unavailable ? "Unavailable" : band.label)}</text>
+  <text x="${cx}" y="${cy + 66}" text-anchor="middle" font-family="Inter,Helvetica,Arial,sans-serif" font-size="26" font-weight="600" fill="#9ca3af">${escapeXml(held ? "Paused" : unavailable ? "Unavailable" : band.label)}</text>
   <text x="${cx}" y="${cy + 150}" text-anchor="middle" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18" fill="#7a7a8c">300 — 850</text>
 
   <text x="620" y="250" font-family="Inter,Helvetica,Arial,sans-serif" font-size="40" font-weight="700" fill="#e5e7eb">On-chain credit score</text>
@@ -175,7 +178,8 @@ export function cardSvg({ address, score, coverage, computedAt, model, unavailab
   <text x="640" y="410" font-family="Inter,Helvetica,Arial,sans-serif" font-size="20" font-weight="600" fill="#facc15">${escapeXml(label)}</text>`;
   })() : ""}
 
-  ${date ? `<text x="620" y="${partial ? 470 : 400}" font-family="JetBrains Mono,ui-monospace,monospace" font-size="17" fill="#7a7a8c">as of ${escapeXml(date)}</text>` : ""}
+  ${held ? `<text x="620" y="400" font-family="Inter,Helvetica,Arial,sans-serif" font-size="20" fill="#9ca3af">Last scored ${escapeXml(scoreDate(computedAt))}. Current scores are paused.</text>
+  ` : ""}${date ? `<text x="620" y="${partial ? 470 : 400}" font-family="JetBrains Mono,ui-monospace,monospace" font-size="17" fill="#7a7a8c">as of ${escapeXml(date)}</text>` : ""}
 
   ${chipRow}
 
@@ -183,7 +187,7 @@ export function cardSvg({ address, score, coverage, computedAt, model, unavailab
 </svg>`;
 }
 
-function svgResponse(body, { status = 200, cacheSecs = 300, unavailable = false } = {}) {
+function svgResponse(body, { status = 200, cacheSecs = 300, unavailable = false, held = false } = {}) {
   return new Response(body, {
     status,
     headers: {
@@ -192,7 +196,7 @@ function svgResponse(body, { status = 200, cacheSecs = 300, unavailable = false 
       // The card is a picture, never a script host.
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
       "x-content-type-options": "nosniff",
-      ...(unavailable ? UNAVAILABLE_HEADERS : {}),
+      ...(unavailable ? UNAVAILABLE_HEADERS : held ? HELD_HEADERS : {}),
     },
   });
 }
@@ -210,7 +214,7 @@ export async function handleShareCard(request, env, walletPath) {
   const addr = m[1].toLowerCase();
   // The same three outcomes as the badge: a score, no history, or a read that
   // could not be made — which is not cached and not called "Not scored".
-  const { row, unavailable } = await readLatestScore(env, addr);
+  const { row, unavailable, hold } = await readLatestScore(env, addr);
   return svgResponse(cardSvg({
     address: addr,
     score: row && Number.isFinite(row.score) ? row.score : null,
@@ -218,7 +222,8 @@ export async function handleShareCard(request, env, walletPath) {
     computedAt: row ? row.computed_at : null,
     model: row ? row.model : null,
     unavailable,
-  }), { unavailable });
+    held: !!hold,
+  }), { unavailable, held: !!hold });
 }
 
 /**
@@ -230,8 +235,8 @@ export async function handleSharePage(request, env, wallet) {
   if (!ADDR_RE.test(addr)) {
     return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
   }
-  const { row, unavailable } = await readLatestScore(env, addr);
-  const has = row && Number.isFinite(row.score);
+  const { row, unavailable, hold } = await readLatestScore(env, addr);
+  const has = row && Number.isFinite(row.score) && !hold;
   const band = has ? bandMeta(row.score).label : null;
   const pct = row && typeof row.coverage === "number" ? Math.round(row.coverage * 100) : null;
 
@@ -248,6 +253,8 @@ export async function handleSharePage(request, env, wallet) {
     ? (pct != null && pct < 100
         ? `Scored ${row.score}/850 on ${pct}% live on-chain data. Five pillars, published methodology.`
         : `Scored ${row.score}/850 from live on-chain data. Five pillars, published methodology.`)
+    : hold
+      ? `Current scores are paused because a data feed has stopped. This wallet was last scored ${scoreDate(row.computed_at)}.`
     : unavailable
       ? "The score for this wallet could not be read just now. Try again shortly."
       : "This wallet has not been scored yet. Run a scan on DeFi Scoring.";
@@ -284,7 +291,7 @@ export async function handleSharePage(request, env, wallet) {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "public, max-age=300, s-maxage=300",
       "x-content-type-options": "nosniff",
-      ...(unavailable ? UNAVAILABLE_HEADERS : {}),
+      ...(unavailable ? UNAVAILABLE_HEADERS : hold ? HELD_HEADERS : {}),
     },
   });
 }

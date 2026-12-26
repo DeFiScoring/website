@@ -84,7 +84,7 @@ const refused = (sql, ...a) => { try { db.db.prepare(sql).run(...a); return null
   const noDays = [];
   for (const v of [undefined, "", "0", "-5", "forever", "1.5"]) noDays.push((await call("u-a", "POST", "", ask(), { e: { ...env, REPORT_RETENTION_DAYS: v } })).body.error);
   check("no report is saved until the owner sets how long to keep it", noDays.every((e) => e === "retention_not_set"), noDays);
-  check("with no source wired, making a report is refused", (await call("u-a", "POST", "", ask(), { sources: null })).body.error === "source_unavailable");
+  check("with no source wired, making a report is refused", (await call("u-a", "POST", "", ask({ type: "portfolio_exposure" }), { sources: null })).body.error === "source_unavailable");
   check("every route but the public check needs a session", (await Promise.all([["GET", ""], ["POST", "", {}], ["GET", "/rpt_x"], ["DELETE", "/rpt_x"], ["GET", "/rpt_x/download"], ["POST", "/rpt_x/verify", {}]].map(([m, p, b]) => call(null, m, p, b)))).every((r) => r.status === 401));
 }
 
@@ -99,7 +99,7 @@ const twin = ask(), twins = await Promise.all([1, 2, 3].map(() => call("u-a", "P
 check("three identical requests at once make one report", new Set(twins.map((r) => r.body.id)).size === 1 && twins.filter((r) => r.status === 201).length === 1, twins.map((r) => r.body));
 check("figures sent by the page are refused", (await call("u-a", "POST", "", ask({ snapshot: { value: 1 } }))).body.error === "unknown_field" && (await call("u-a", "POST", "", ask({ inputs: {} }))).body.error === "unknown_field");
 const bad = [];
-for (const o of [{ request_key: "x" }, { type: "poem" }, { type: "comparison" }, { subject: null }, { subject: { type: "asset", id: "../x" } }, { as_of: "soon" }, { subject: { type: "asset", id: "ast_other" } }]) { const r = await call("u-a", "POST", "", ask(o)); bad.push(`${r.status} ${r.body.error}`); }
+for (const o of [{ request_key: "x" }, { type: "poem" }, { type: "incident" }, { subject: null }, { subject: { type: "asset", id: "../x" } }, { as_of: "soon" }, { subject: { type: "asset", id: "ast_other" } }]) { const r = await call("u-a", "POST", "", ask(o)); bad.push(`${r.status} ${r.body.error}`); }
 check("bad or unknown requests are refused by name", JSON.stringify(bad) === JSON.stringify(["400 invalid_request", "400 unknown_report_type", "422 unsupported_type", "400 invalid_request", "400 invalid_request", "400 invalid_request", "404 not_found"]), bad);
 world.permitted = false;
 check("a source that did not check the reader's permission is refused", (await call("u-a", "POST", "", ask())).status === 404);

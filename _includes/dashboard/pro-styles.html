@@ -9,7 +9,7 @@
   .pr-btn{min-height:44px;padding:8px 12px;margin:4px 6px 4px 0;border-radius:8px;border:1px solid rgba(0,245,255,.35);background:transparent;color:#e7f6ff;font:inherit;cursor:pointer}
   .pr-btn--primary{background:#00b8c4;color:#04131a;border-color:#00b8c4;font-weight:700}
   .pr-btn[disabled]{opacity:.55;cursor:not-allowed}.pr-btn[aria-pressed="true"],.pr-btn[aria-selected="true"]{background:rgba(0,245,255,.16);border-color:#00f5ff}
-  .pr-btn:focus-visible,.pr-input:focus-visible,.pr-tab:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .pr-btn:focus-visible,.pr-input:focus-visible,.pr-tab:focus-visible,.pw summary:focus-visible,.pr-table-wrap:focus-visible,.pw a:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   .pr-input{display:block;width:100%;max-width:100%;box-sizing:border-box;min-height:44px;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.25);color:#f5f9ff;font:inherit}
   .pr-label{display:block;font-size:13px;margin:10px 0 4px;color:#cfe3f2}
   .pr-tabs{display:flex;flex-wrap:wrap;gap:4px}
@@ -19,6 +19,7 @@
   .pr-list{list-style:none;padding:0;margin:8px 0}.pr-list li{padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}
   .pr-actions{display:flex;flex-wrap:wrap;align-items:center}
   .pr-kv{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px;font-size:13px;margin:6px 0}.pr-kv dt{color:#a9b4c6}.pr-kv dd{margin:0}
+  .pw summary{min-height:44px;padding:11px 0;box-sizing:border-box;cursor:pointer;text-decoration:underline}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   /* On a phone each row of a .pr-stack table becomes a block of "label: value" lines, so no word is split. */
   @media (max-width:760px){.pr-stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.pr-stack,.pr-stack caption,.pr-stack tbody,.pr-stack tr,.pr-stack th,.pr-stack td{display:block}.pr-stack tr{padding:8px 0;border-bottom:1px solid var(--defi-text-dim,currentColor)}.pr-stack tbody th,.pr-stack tbody td{border:0;padding:2px 0}.pr-stack td[data-label]:empty{display:none}.pr-stack td[data-label]::before{content:attr(data-label) ": ";font-weight:400;opacity:.8}}

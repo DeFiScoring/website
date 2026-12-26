@@ -11,8 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parseJsonc, readConfig, readBindings } from "../tools/intel/lib/config.mjs";
-import { validate, importViolations, productionDenyList, deployArgsProblems } from "../tools/intel/isolation.mjs";
+import { INGEST_CONFIG_PATH, parseJsonc, readConfig, readBindings } from "../tools/intel/lib/config.mjs";
+import { validate, importViolations, productionDenyList, deployArgsProblems, deployEnvProblems, inventoryProblems, inventoryForWorker, inventoryWorkers, DEPLOY_ENV_OVERRIDES } from "../tools/intel/isolation.mjs";
 import { intelGraphProblems, productionGraphProblems, symlinkProblems, realPathProblems } from "../tools/intel/lib/module-graph.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -78,7 +78,7 @@ const groups = {};
 for (const c of fx.cases) {
   const cfg = clone(baseCfg), inv = clone(baseInv);
   if (c.provisioned) {
-    cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
+    if (inv.account.mode === "separate") cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
     cfg.d1_databases[0].database_id = inv.bindings.find((b) => b.type === "d1").id = fx.provisioned.d1_id;
   }
   apply(cfg, c.ops);
@@ -135,11 +135,13 @@ console.log("committed config");
 const real = validate(baseCfg, { inventory: baseInv, production });
 check("NT-T13 baseline: tools/intel/infra/wrangler.jsonc passes in config mode", real.length === 0, real);
 const pre = validate(baseCfg, { inventory: baseInv, production, mode: "preflight" });
-check("preflight refuses the committed config, and only for its placeholders (nothing is provisioned)", pre.length > 0 && pre.every((p) => p.code === "placeholder"), pre);
+check("preflight: the committed top level passes (shared account, so no account_id; the D1 id is the provisioned one)", pre.length === 0, pre);
+const preStaging = validate(baseCfg, { inventory: baseInv, production, mode: "preflight", env: "intel-staging" });
+check("preflight --env intel-staging refuses the committed config, and only for its placeholders (staging is not provisioned)", preStaging.length > 0 && preStaging.every((p) => p.code === "placeholder"), preStaging);
 {
   // Staging provisioned (synthetic ids), production still UNPROVISIONED.
   const cfg = clone(baseCfg), inv = clone(baseInv);
-  cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
+  if (inv.account.mode === "separate") cfg.account_id = inv.account.account_id = fx.provisioned.account_id;
   cfg.env["intel-staging"].d1_databases[0].database_id = inv.environment_resources["intel-staging"].ids["intel-metadata-db"] = fx.provisioned.d1_id;
   const st = validate(cfg, { inventory: inv, production, mode: "preflight", env: "intel-staging" });
   check("preflight --env intel-staging passes once staging is provisioned, while production is still unprovisioned", st.length === 0, st);
@@ -160,9 +162,11 @@ console.log("CLI");
 const cli = (...a) => spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", ...a], { cwd: root, encoding: "utf8" });
 const ok = cli();
 check("CLI: the committed config → exit 0", ok.status === 0 && /passes/.test(ok.stdout), ok.stdout + ok.stderr);
-const pf = cli("--preflight", "--json");
+const pf = cli("--preflight", "--env", "intel-staging", "--json");
 const pfj = JSON.parse(pf.stdout || "{}");
-check("CLI --preflight: exit 1, every problem is a placeholder", pf.status === 1 && pfj.mode === "preflight" && pfj.problems.length > 0 && pfj.problems.every((p) => p.code === "placeholder"), pf.stdout);
+check("CLI --preflight --env intel-staging: exit 1, every problem is a placeholder", pf.status === 1 && pfj.mode === "preflight" && pfj.problems.length > 0 && pfj.problems.every((p) => p.code === "placeholder"), pf.stdout);
+const pfTop = cli("--preflight", "--json");
+check("CLI --preflight (top level): exit 0 in shared-account mode", pfTop.status === 0, pfTop.stdout);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-isolation-"));
 try {
   const bad = clone(baseCfg); bad.account_id = P.account;
@@ -252,12 +256,113 @@ check("deploying intel-production with --env is refused (the top level is deploy
   dap(`deploy --config tools/intel/infra/wrangler.jsonc --env ${baseInv.environments[0]}`).includes("deploy-flag"));
 check("only `wrangler deploy` is allowed (versions upload and every other subcommand are refused)", dap("wrangler versions upload --config tools/intel/infra/wrangler.jsonc").includes("deploy-command"));
 
+// ---------------------------------------------------------------- deploy environment
+// Wrangler variables that change the deploy without a flag (INT-005 review,
+// low finding), and the deploy account taken from the deploy environment so
+// the id stays out of this public repository (#1073).
+console.log("deploy environment");
+check("no Wrangler override variable set → no deploy-env problem (empty counts as unset)",
+  deployEnvProblems({}).length === 0 && deployEnvProblems({ CLOUDFLARE_ENV: "", PATH: "/usr/bin" }).length === 0);
+for (const k of DEPLOY_ENV_OVERRIDES) check(`a deploy with ${k} set is refused (deploy-env)`, deployEnvProblems({ [k]: "x" }).some((p) => p.code === "deploy-env" && p.path === k));
+const OTHER_ACCOUNT = "ab".repeat(16);
+const acctPre = (cfg, deployAccount, inv = baseInv) => validate(cfg, { inventory: inv, production, mode: "preflight", deployAccount });
+const acctCodes = (r) => r.filter((p) => p.path === "account_id").map((p) => p.code);
+// Separate-account mode, kept for a later decision: the config and inventory
+// hold the placeholder and the deploy account comes from the environment.
+const sepInv = clone(baseInv);
+sepInv.account = { mode: "separate", account_id: "UNPROVISIONED-intel-account", decision: "decided 2026-12-19 by the designated owner: separate account (option A)" };
+const sepCfg = { ...clone(baseCfg), account_id: "UNPROVISIONED-intel-account" };
+check("separate mode: with a separate deploy account the placeholder account_id is resolved from it, not refused",
+  acctCodes(acctPre(sepCfg, OTHER_ACCOUNT, sepInv)).length === 0 && acctCodes(acctPre(sepCfg, undefined, sepInv)).includes("placeholder"), acctPre(sepCfg, OTHER_ACCOUNT, sepInv));
+check("separate mode: the production account as the deploy account is refused (deploy-account), any letter case",
+  acctCodes(acctPre(sepCfg, P.account, sepInv)).includes("deploy-account") && acctCodes(acctPre(sepCfg, P.account.toUpperCase(), sepInv)).includes("deploy-account"));
+check("separate mode: a missing or malformed deploy account is refused",
+  ["", "xyz", "ab".repeat(15), `${OTHER_ACCOUNT}0`, `UNPROVISIONED-intel-account`].every((a) => acctCodes(acctPre(sepCfg, a, sepInv)).includes("deploy-account")));
+{
+  const recorded = clone(sepCfg), inv = clone(sepInv);
+  recorded.account_id = inv.account.account_id = "cd".repeat(16);
+  check("separate mode: with a recorded account_id, the deploy account must equal it",
+    acctCodes(acctPre(recorded, "cd".repeat(16), inv)).length === 0 && acctCodes(acctPre(recorded, OTHER_ACCOUNT, inv)).includes("deploy-account"));
+}
+// Shared-account mode (the shipped inventory, owner decision 2026-12-22).
+check("shared mode: the production account as the deploy account passes, any letter case",
+  acctCodes(acctPre(baseCfg, P.account)).length === 0 && acctCodes(acctPre(baseCfg, P.account.toUpperCase())).length === 0, acctPre(baseCfg, P.account));
+check("shared mode: any other well-formed deploy account is refused (deploy-account)", acctCodes(acctPre(baseCfg, OTHER_ACCOUNT)).includes("deploy-account"));
+check("shared mode: a missing, malformed or padded deploy account is refused",
+  ["", "xyz", `${P.account}0`, ` ${P.account}`, P.account.slice(1), "UNPROVISIONED-intel-account"].every((a) => acctCodes(acctPre(baseCfg, a)).includes("deploy-account")));
+check("shared mode: an account_id in the config is refused even when it is the deploy account",
+  acctCodes(acctPre({ ...clone(baseCfg), account_id: P.account }, P.account)).includes("wrong-account"));
+check("shared mode: an unreadable production account refuses the deploy account",
+  acctCodes(validate(baseCfg, { inventory: baseInv, production: { ...production, account_id: undefined }, mode: "preflight", deployAccount: P.account })).includes("deploy-account"));
+check("a deploy account is for the preflight only",
+  (() => { try { validate(baseCfg, { inventory: baseInv, production, deployAccount: OTHER_ACCOUNT }); return false; } catch { return true; } })());
+{
+  const env = { ...process.env, CLOUDFLARE_ACCOUNT_ID: P.account };
+  delete env.CLOUDFLARE_ENV;
+  const run = (...a) => spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", ...a], { cwd: root, encoding: "utf8", env });
+  const r = run("--preflight", "--account-from-env", "--json", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc");
+  const j = JSON.parse(r.stdout || "{}");
+  check("CLI --preflight --account-from-env with the production (shared) account: exit 0, and the id is never printed",
+    r.status === 0 && !(j.problems || []).some((p) => p.path === "account_id") && !r.stdout.includes(P.account) && !r.stderr.includes(P.account), r.stdout);
+  const other = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--preflight", "--account-from-env", "--json"], { cwd: root, encoding: "utf8", env: { ...env, CLOUDFLARE_ACCOUNT_ID: OTHER_ACCOUNT } });
+  check("CLI --account-from-env with another account → exit 1, deploy-account, neither value printed",
+    other.status === 1 && JSON.parse(other.stdout || "{}").problems?.some((p) => p.code === "deploy-account") && ![P.account, OTHER_ACCOUNT].some((v) => other.stdout.includes(v)));
+  const ov = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--no-imports", "--json", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc"], { cwd: root, encoding: "utf8", env: { ...env, WRANGLER_CI_OVERRIDE_NAME: "defiscoring" } });
+  check("CLI -- deploy with WRANGLER_CI_OVERRIDE_NAME set → exit 1, deploy-env", ov.status === 1 && JSON.parse(ov.stdout || "{}").problems?.some((p) => p.code === "deploy-env"), ov.stdout);
+  check("CLI --account-from-env without --preflight is a usage error (exit 2)", run("--account-from-env").status === 2);
+}
+
 // ---------------------------------------------------------------- INT-001 matrix
+console.log("the ingest Worker (T17)");
+{
+  const cfg = readConfig(INGEST_CONFIG_PATH);
+  const codes = (c, inventory = baseInv, mode = "preflight") => validate(c, { inventory, production, mode, configDir: "tools/intel/infra" }).map((p) => p.code);
+  const refused = (change, code) => { const c = clone(cfg); change(c); const got = codes(c); return got.includes(code) || JSON.stringify(got); };
+  check("the shipped ingest config passes, in both modes", codes(cfg).length === 0 && codes(cfg, baseInv, "config").length === 0, codes(cfg));
+  check("it declares two bindings in every environment: the quarantine bucket and the queue", [cfg, ...Object.values(cfg.env)].every((c) => !c.d1_databases && !c.queues.consumers && c.r2_buckets.length === 1 && c.r2_buckets[0].binding === "INTEL_QUARANTINE" && c.queues.producers.length === 1));
+  const evidence = baseCfg.r2_buckets.find((b) => b.binding === "INTEL_EVIDENCE");
+  const CASES = [
+    ["the database", (c) => { c.d1_databases = clone(baseCfg.d1_databases); }],
+    ["the evidence bucket", (c) => { c.r2_buckets.push(clone(evidence)); }],
+    ["the evidence bucket under the quarantine's name", (c) => { c.r2_buckets[0].bucket_name = evidence.bucket_name; }],
+    ["a releases bucket", (c) => { c.r2_buckets.push({ binding: "INTEL_RELEASES", bucket_name: "intel-releases" }); }],
+    ["a queue consumer", (c) => { c.queues.consumers = clone(baseCfg.queues.consumers); }],
+    ["the database in staging only", (c) => { c.env["intel-staging"].d1_databases = clone(baseCfg.env["intel-staging"].d1_databases); }],
+    ["the evidence bucket in staging only", (c) => { c.env["intel-staging"].r2_buckets.push(clone(baseCfg.env["intel-staging"].r2_buckets.find((b) => b.binding === "INTEL_EVIDENCE"))); }],
+  ];
+  for (const [what, change] of CASES) { const c = clone(cfg); change(c); check(`NT-T17-a: an ingest config that binds ${what} is refused`, codes(c).length > 0 && codes(c, baseInv, "config").length > 0); }
+  check("a missing binding, a route, a cron and workers.dev are refused as for the processor",
+    [(c) => { c.r2_buckets = []; }, (c) => { c.routes = ["defiscoring.com/ingest"]; }, (c) => { c.triggers.crons = ["* * * * *"]; }, (c) => { c.workers_dev = true; }].every((f) => { const c = clone(cfg); f(c); return codes(c).length > 0; }));
+  check("the processor's config under the ingest name is refused, and the reverse", codes({ ...clone(baseCfg), name: "intel-ingest" }).length > 0 && codes({ ...clone(cfg), name: "intel-engine" }).length > 0);
+  check("the processor's entry point is refused for ingest", refused((c) => { c.main = "../worker/index.js"; }, "main-not-inventory") === true);
+  // The inventory cannot be widened to allow it either.
+  for (const b of ["INTEL_DB", "INTEL_EVIDENCE"]) {
+    const inv = clone(baseInv); inv.other_workers[0].bindings.push(b);
+    check(`an inventory that gives ingest ${b} is itself refused`, inventoryProblems(inventoryForWorker(inv, "intel-ingest")).some((p) => p.code === "separation") && codes(cfg, inv).includes("separation"));
+  }
+  {
+    const relabel = clone(baseInv); relabel.bindings.find((b) => b.binding === "INTEL_EVIDENCE").resource_class = "quarantine"; relabel.other_workers[0].bindings.push("INTEL_EVIDENCE");
+    check("another label on the evidence bucket does not help", inventoryProblems(inventoryForWorker(relabel, "intel-ingest")).some((p) => p.code === "separation"));
+    const renamed = clone(baseInv); renamed.other_workers[0].name = "intel-gateway"; renamed.other_workers[0].bindings.push("INTEL_DB");
+    check("nor does another name for the Worker", inventoryProblems(inventoryForWorker(renamed, "intel-gateway")).some((p) => p.code === "separation"));
+    const nomain = clone(baseInv); delete nomain.other_workers[0].main;
+    check("a Worker without an entry point, or with an unknown binding, is refused", codes(cfg, nomain).includes("inventory") && (() => { const i = clone(baseInv); i.other_workers[0].bindings.push("INTEL_TYPO"); return codes(cfg, i).includes("inventory"); })());
+    const pre = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--preflight", "--no-imports", "--config", "tools/intel/infra/wrangler.ingest.jsonc"], { cwd: root, encoding: "utf8" });
+    check("the ingest config has no deploy preflight", pre.status !== 0 && /wrong-name/.test(pre.stdout), pre.stdout);
+  }
+  check("an unknown Worker name gets no inventory of its own", inventoryForWorker(baseInv, "intel-other") === baseInv && codes({ ...clone(cfg), name: "intel-other" }).includes("wrong-name"), codes({ ...clone(cfg), name: "intel-other" }));
+  check("the inventory names two configs, and both exist", JSON.stringify(inventoryWorkers(baseInv).map((w) => w.config)) === JSON.stringify(["tools/intel/infra/wrangler.jsonc", "tools/intel/infra/wrangler.ingest.jsonc"]) && inventoryWorkers(baseInv).every((w) => fs.existsSync(path.join(root, w.config))));
+  const cli = (inventory) => { const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "intel-t17-")), "inventory.json"); fs.writeFileSync(f, JSON.stringify(inventory)); const r = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--inventory", f, "--no-imports"], { cwd: root, encoding: "utf8" }); fs.rmSync(path.dirname(f), { recursive: true }); return r; };
+  const wide = clone(baseInv); wide.other_workers[0].bindings.push("INTEL_DB");
+  const two = cli(baseInv), bad = cli(wide);
+  check("CLI: the default run checks both configs, and one refused config fails it", two.status === 0 && two.stdout.includes("wrangler.ingest.jsonc") && bad.status === 1 && bad.stdout.includes("wrangler.ingest.jsonc: "), [two.stdout, bad.stdout]);
+}
+
 console.log("threat matrix");
 const threats = JSON.parse(read("tools/intel/contracts/threats.v1.json"));
 const nts = threats.threats.flatMap((t) => t.negative_tests);
-const mine = ["NT-T13-a", "NT-T13-b", "NT-T13-c", "NT-T14-a", "NT-T14-b", "NT-T15-a"];
-check("INT-001 matrix records NT-T13-a..c, NT-T14-a, NT-T14-b and NT-T15-a as implemented by this file",
+const mine = ["NT-T13-a", "NT-T13-b", "NT-T13-c", "NT-T14-a", "NT-T14-b", "NT-T15-a", "NT-T17-a"];
+check("INT-001 matrix records NT-T13-a..c, NT-T14-a, NT-T14-b, NT-T15-a and NT-T17-a as implemented by this file",
   mine.every((id) => { const n = nts.find((x) => x.id === id); return n?.status === "implemented" && n.file === "test/intel-isolation.mjs"; }));
 
 const failed = results.filter((r) => !r.ok).length;

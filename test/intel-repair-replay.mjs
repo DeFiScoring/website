@@ -67,6 +67,12 @@ const cases = casesDoc.cases;
     check("synthetic repo: a clone that lacks the base is refused, not silently rebuilt from less history", /not in the local history/.test(sh.error || "") && !sh.commits, sh);
     const deep = path.join(tmp, "deep");
     g(tmp, "clone", "-q", "--depth", "5", "file://" + src, deep); // keeps revs[1..5]; the base is the graft root
+    // Both ends are present, but the path between them is cut below revs[4].
+    const gap = path.join(tmp, "gap");
+    g(tmp, "clone", "-q", "--depth", "2", "file://" + src, gap);
+    g(gap, "fetch", "-q", "--depth", "1", "origin", base);
+    const gh = readHistory(head, gap, base);
+    check("synthetic repo: both ends present but the path cut is refused, not read as an empty range", g(gap, "cat-file", "-e", base).status === 0 && /history is cut/.test(gh.error || "") && !gh.commits, gh);
     const dh = readHistory(head, deep, base);
     check("synthetic repo: a clone whose graft root is the base rebuilds identically to the full history", JSON.stringify(dh.commits) === JSON.stringify(full.commits), dh);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

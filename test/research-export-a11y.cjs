@@ -16,7 +16,7 @@ const H = require("./browser-harness.cjs");
 const T = H.counter();
 const ok = T.check;
 const FIX = path.join(H.SITE, "assets/fixtures/research");
-const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+const rows = ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(FIX, `rankings-${c}-2026-12-01.json`), "utf8")).rows);
 const id = (sym) => rows.find((r) => r.symbol === sym && !/Bridged/.test(r.name)).asset_id;
 
 const settled = (page) => page.waitForFunction(() => {
@@ -46,6 +46,17 @@ async function rated(browser, base, vp) {
   const sec = '[data-section="export"]';
   ok(`${vp.name} AUR: export section with named controls`, /Download JSON\s+for Aurelia/.test(await page.$eval(`${sec} [data-export="json"]`, (b) => b.textContent)) &&
     /Download CSV\s+for Aurelia/.test(await page.$eval(`${sec} [data-export="csv"]`, (b) => b.textContent)));
+  ok(`${vp.name} AUR: a page view does not load the export code`, !(await page.evaluate(() => !!window.DefiResearchExport)));
+  await ctx.route("**/research-export.js", (r) => r.abort());
+  let early = false;
+  const onEarly = () => { early = true; };
+  page.on("download", onEarly);
+  await page.focus(`${sec} [data-export="json"]`);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-asset [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
+  ok(`${vp.name} AUR: export code that does not load is announced, nothing downloaded`, /Export failed: the export code did not load/.test(await live(page)) && !early, await live(page));
+  page.off("download", onEarly);
+  await ctx.unroute("**/research-export.js");
   const j = await grab(page, `${sec} [data-export="json"]`);
   const x = JSON.parse(j.text);
   ok(`${vp.name} AUR JSON: file named by symbol, identifier and snapshot`, j.name === `AUR_${id("AUR")}_ds-demo-2026-12-01.json`, j.name);

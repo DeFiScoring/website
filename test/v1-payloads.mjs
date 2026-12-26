@@ -34,6 +34,9 @@ import { submitRequest, stewardAction, STATES, REPORTER_KINDS, REASON_CATEGORIES
 import { ROW_STATUS } from "../worker/lib/rank-snapshot.js";
 import { CAP_STATUS } from "../worker/lib/cap-math.js";
 import { makeValidator } from "./lib/schema-lite.mjs";
+import { licenceForTest } from "./lib/test-licences.mjs";
+
+licenceForTest("src:fixture");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "test/fixtures/v1-payloads");
@@ -155,6 +158,9 @@ function requests(w) {
     { ...g("asset-peers-unavailable", `/api/v1/assets/${w.ranked}/peers`), broken: true },
     g("compare", `/api/v1/compare?ids=${w.ranked},${w.withheld},${w.tomb}`),
     { ...g("compare-unavailable", `/api/v1/compare?ids=${w.ranked},${w.withheld}`), broken: true },
+    // #217: no risk snapshot in this world, so there is no rating yet.
+    g("ratings-none-yet", "/api/v1/ratings"),
+    { ...g("ratings-unavailable", "/api/v1/ratings"), broken: true },
     // #218: registry events and an accepted correction; this world publishes no risk snapshot.
     g("asset-timeline", `/api/v1/assets/${w.B}/timeline`),
     g("asset-timeline-tombstoned", `/api/v1/assets/${w.tomb}/timeline`),

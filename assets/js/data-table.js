@@ -56,17 +56,18 @@
     if (neg) s = s.slice(1);
     var parts = s.split("."), int = parts[0], out = "";
     while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
-    return (neg ? "-" : "") + int + out + (parts[1] ? "." + parts[1] : "");
+    return (neg ? "−" : "") + int + out + (parts[1] ? "." + parts[1] : "");
   }
 
   // The one formatting function per quantity (#535 acceptance 2). Returns
   // null for a missing value: the caller shows a status, never "0".
   function fmt(v, quantity, unit) {
     if (isMissing(v)) return null;
-    var n = Number(v);
+    var n = Number(v), sign = n < 0 ? "−" : "", x = T.quantities[quantity], p;
+    if (x) return x(v, unit);
     switch (quantity) {
-      case "usd": return isFinite(n) ? (n < 0 ? "-$" + group(String(v).replace(/^-/, "")) : "$" + group(v)) : null;
-      case "percent": return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null;   // fraction 0–1
+      case "usd": return isFinite(n) ? sign + "$" + group(String(v).replace(/^-/, "").replace(/(\.\d)$/, "$10")) : null;
+      case "percent": p = Math.round(Math.abs(n) * 1000) / 10; return isFinite(n) ? (p ? sign : "") + group(p) + "%" : null;   // fraction 0–1
       case "severity": return isFinite(n) ? String(Math.round(n)) : null;            // 0–100, higher = more risk
       case "count": return isFinite(n) ? group(String(Math.round(n))) : null;
       default:
@@ -251,7 +252,7 @@
   }
 
   T = root.DefiTable = {
-    html: html, loading: loading, fmt: fmt, group: group, order: order, visibleColumns: visibleColumns, DENSITIES: DENSITIES.slice(),
+    html: html, loading: loading, fmt: fmt, group: group, order: order, visibleColumns: visibleColumns, DENSITIES: DENSITIES.slice(), quantities: {},   // table-money.js adds to these
     // For data-table-controls.js.
     parts: { esc: esc, isMissing: isMissing, rawValue: rawValue, density: density, defaultState: defaultState, canClientSort: canClientSort },
   };

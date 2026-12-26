@@ -44,11 +44,13 @@ change cannot be its proposer. Routing revisions (#258) already enforce this rul
 
 ## Flow
 
-1. `POST /api/admin/step-up/challenge {action, resource, payload, summary}`. A challenge is issued only for an
+1. `POST /api/admin/step-up/challenge {action, resource, payload}`. A challenge is issued only for an
    action the caller is allowed to take on that resource. The server computes
    `payload_digest = sha256(canonical({action, resource, payload}))`, mints a 16-byte nonce, and returns a
    human-readable statement. The statement covers the environment, action, principal, wallet, summary, digest,
-   nonce, issue time and expiry. The challenge lasts 5 minutes.
+   nonce, issue time and expiry. The challenge lasts 5 minutes. The summary is written by the server from the
+   same values as the digest (`describeChange`); nothing the page sends is used. For a change it has no words
+   for, the summary gives the action and the ids it names, and says that the details are only in the digest.
 2. The principal signs the statement with their primary wallet (EIP-191 `personal_sign`, method class
    `wallet_signature`).
 3. `POST /api/admin/step-up/verify {challenge_id, signature}`. The signer must be the challenged principal's
@@ -75,7 +77,7 @@ change commits and the other gets `step_up_required`. The binding columns of a g
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `STEP_UP_ENFORCE` | Comma-separated list of classes to enforce, or `all`. | unset: nothing enforced |
+| `STEP_UP_ENFORCE` | Comma-separated list of classes to enforce, or `all`. | unset: nothing enforced. A name that is not a class, or a value that names none (`,`), enforces every class. |
 | `STEP_UP_METHODS` | Enabled method classes. `none` disables step-up. | `wallet_signature` |
 | `STEP_UP_FRESHNESS_MS` | How long a verified grant stays usable, in whole milliseconds. | **unset: step-up unavailable** |
 
@@ -154,6 +156,9 @@ action whose `STEP_UP_POLICY` row is `required: true`, assert the following:
 - the same principal with a grant for that exact change gets the allowed status;
 - with the window unset, the result is 403 `step_up_unavailable`;
 - a denied principal still gets 403 `forbidden`, because step-up never reveals more than the permission check.
+
+Status (2026-12-24): `roles.grant` and `roles.revoke` also run through the router, with a used, an expired and
+someone else's confirmation refused (`test/admin-authz.mjs`, "life").
 
 Status (2026-12-15): these four cells run in `test/admin-authz.mjs` for `users.admin_flag` through the router and
 for `roles.grant`, `roles.revoke`, `credentials.rotate`, `registry.endpoint.update`, `endpoint.quarantine` and

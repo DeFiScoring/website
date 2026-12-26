@@ -11,6 +11,8 @@ import { findOrCreateUser, createSession, signSessionToken, buildSessionCookie }
 import { handleAdminEvidence, evidenceRefFromUrl } from "../worker/handlers/admin/evidence.js";
 import { putObject, expire, freezeReplayManifest } from "../worker/lib/evidence-store.js";
 import { evidenceStoreFromEnv, EVIDENCE_BUCKET_BINDING } from "../worker/lib/evidence-runtime.js";
+import { archiveSnapshot } from "../worker/lib/snapshot-archive.js";
+import { buildSnapshot } from "../worker/lib/rank-snapshot.js";
 import { createFakeR2 } from "./lib/fake-r2.mjs";
 
 const results = [];
@@ -37,6 +39,10 @@ const restricted = await putObject(store, { body: RESTRICTED_BODY, envelope: { .
 const gone = await putObject(store, { body: OPEN_BODY + " ", envelope: ENV }, { now: NOW });
 await expire(store, gone.ref, { rule: "evidence_raw:retention", reason: "past retention (#193)", now: "2027-12-01T00:00:00Z" });
 const replay = await freezeReplayManifest(store, { id: "admin-lookup-replay", evidence_refs: [open.ref, restricted.ref] }, { now: NOW });
+// The immutable copy of a rank snapshot (#165), one pending asset.
+const snapInput = { cohort_id: "fungible", snapshot_at: "2026-11-30T00:00:00.000Z", max_observation_age_s: 86400, policies: { inclusion: "test-1", source: "test-1", netting: "test-1" },
+  crawl: { complete: true }, members: [{ subject_type: "asset", subject_id: "SNAPSHOT-BYTES-MARKER", decision: "pending" }] };
+const snap = await archiveSnapshot(store, snapInput, await buildSnapshot(snapInput), { now: NOW });
 
 const ORIGIN = "https://defiscoring.com";
 const cookieFor = async (addr, admin) => {
@@ -99,6 +105,10 @@ check("verify=1 on intact bytes → ok", v.body.verification.state === "ok", v.b
 const noBucket = await call(adminCookie, `/api/admin/evidence/${open.ref}?verify=1`, { e: { ...env, [EVIDENCE_BUCKET_BINDING]: undefined } });
 check("verify=1 without a bucket binding → metadata still served, verification unavailable",
   noBucket.status === 200 && noBucket.body.verification.state === "unavailable" && noBucket.body.verification.reason === "no_evidence_bucket", noBucket.body);
+const sv = await call(adminCookie, `/api/admin/evidence/${snap.ref}?verify=1`);
+check("verify=1 on a rank snapshot's copy rebuilds it and names its content hash, never its rows",
+  snap.ok && sv.body.verification.state === "ok" && sv.body.verification.snapshot.ok === true && sv.body.verification.snapshot.content_hash === sv.body.object.sub_kind
+  && sv.body.verification.replay === undefined && sv.body.availability === "restricted_by_licence" && !sv.text.includes("SNAPSHOT-BYTES-MARKER"), [snap, sv.body]);
 const rp = await call(adminCookie, `/api/admin/evidence/${replay.ref}?verify=1`);
 check("replay manifest lookup: cls replay, member verification ok with id, count and objects_hash",
   rp.status === 200 && rp.body.object.cls === "replay" && rp.body.verification.replay.ok === true && rp.body.verification.replay.count === 2 &&

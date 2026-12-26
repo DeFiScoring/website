@@ -1,7 +1,7 @@
 import { decideUse, itemTimes } from '../../assets/js/pro/news-sources.js';
 import { hashOf } from './pi-hash.js';
 
-const CLAIM_FIELDS = ['id', 'source', 'as_of', 'kind', 'value', 'subject', 'text'];
+const CLAIM_FIELDS = ['id', 'source', 'as_of', 'kind', 'value', 'subject', 'topic', 'unit', 'method', 'denominator', 'text'];
 
 function instant(value) {
   if (typeof value === 'number' && Number.isFinite(new Date(value).getTime())) {
@@ -53,7 +53,10 @@ export function admitNews(view, context, now = view.cutoff) {
       const payload = {};
       for (const key of CLAIM_FIELDS) {
         const value = claim[key];
-        if (typeof value === 'string') payload[key] = key === 'text' ? value.slice(0, 600) : value;
+        if (key === 'as_of') {
+          const at = instant(value);
+          if (at) payload.as_of = Date.parse(at);
+        } else if (typeof value === 'string') payload[key] = key === 'text' ? value.slice(0, 600) : value;
         else if (typeof value === 'number' && Number.isFinite(value)) payload[key] = value;
       }
       claims.push(payload);

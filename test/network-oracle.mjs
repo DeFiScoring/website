@@ -25,14 +25,16 @@ const ob = (factor, value, source = "doc-a", days = 1, over = {}) => ({ factor, 
 // A value, the same value with its keys in another order, and values that differ from it only inside.
 const V = [{ holder: "multisig", delay: { seconds: 0, bypass: ["council"] } }, { delay: { bypass: ["council"], seconds: 0 }, holder: "multisig" },
   { holder: "multisig", delay: { seconds: 172800, bypass: ["council"] } }, { holder: "multisig", delay: { seconds: 0, bypass: [] } }, 0, 1, "1", false, true, ["a", "b"], ["b", "a"]];
-const full = (value = 1) => FACTORS.map((f) => ob(f.key, value));
+// A factor with a closed list of values gets one of them; the others take any value.
+const full = (value = 1, mechanism = "pos") => FACTORS.map((f) => ob(f.key, f.key === "consensus_mechanism" ? mechanism : f.values ? f.values[0] : value));
 const base = (over = {}) => ({ chain: "base", mechanism: "pos", parent: null, observations: full(), ...over });
-const child = (over = {}) => ({ chain: "child", mechanism: "settles_elsewhere", parent: "base", observations: full(), ...over });
-const without = (key, ...more) => [...full().filter((o) => o.factor !== key), ...more];
+const child = (over = {}) => ({ chain: "child", mechanism: "settles_elsewhere", parent: "base", observations: full(1, "settles_elsewhere"), ...over });
+const withoutIn = (mechanism) => (key, ...more) => [...full(1, mechanism).filter((o) => o.factor !== key), ...more];
+const without = withoutIn("pos"), childWithout = withoutIn("settles_elsewhere");
 
 const cases = [];
 const add = (id, networks, over = {}) => cases.push({ id, networks, start: networks[0].chain, as_of: AS_OF, max_age_days: MAX_AGE, max_depth: 4, ...over });
-const up = (...obs) => [child({ observations: without("upgrade_control", ...obs) }), base()];
+const up = (...obs) => [child({ observations: childWithout("upgrade_control", ...obs) }), base()];
 add("complete", [child(), base()]);
 add("nested-disagreement", up(ob("upgrade_control", V[0]), ob("upgrade_control", V[2], "doc-b")));
 add("nested-list-disagreement", up(ob("upgrade_control", V[0]), ob("upgrade_control", V[3], "doc-b")));
@@ -58,7 +60,17 @@ add("parent-missing", [child()]);
 add("parent-unknown", [child({ parent: null }), base()]);
 add("unclassified", [base({ mechanism: "dag" })]);
 add("no-age-budget", [child(), base()], { max_age_days: null });
-add("proof-of-work", [base({ mechanism: "pow" })]);
+add("proof-of-work", [base({ mechanism: "pow", observations: full(1, "pow") })]);
+// What does not state a value (#514): each alone, inside an object, and beside a good reading.
+const UNSTATED = { empty: "", blank: "  ", unknown: "Unknown", nan: NaN, infinite: Infinity, "nan-text": "NaN", "empty-object": {}, "empty-list": [], negative: -5, "null-inside": { seconds: null }, "unknown-inside": { type: "deterministic", seconds: "unknown" }, "negative-inside": [1, -1], "not-applicable": "N/A", "not-disclosed": " Not disclosed ", dash: "-", "long-dash": "\u2014", "question-mark": "?", "empty-object-inside": { type: "deterministic", detail: {} } };
+for (const [k, v] of Object.entries(UNSTATED)) {
+  add(`unstated-${k}`, up(ob("upgrade_control", v)));
+  add(`unstated-${k}-beside-stated`, up(ob("upgrade_control", v), ob("upgrade_control", 1, "doc-b")));
+}
+add("other-network", up(ob("upgrade_control", 1, "doc-a", 1, { network: "base" })));
+add("own-network", up(ob("upgrade_control", 1, "doc-a", 1, { network: "child" })));
+add("outside-the-list", [child({ observations: childWithout("proof_system", ob("proof_system", "banana")) }), base()]);
+add("another-mechanism", [base({ observations: full(1, "pow") })]);
 add("cycle", [child({ parent: "b" }), child({ chain: "b", parent: "child" })]);
 add("self-parent", [child({ parent: "child" })]);
 const ladder = (n) => [...Array.from({ length: n - 1 }, (_, i) => child({ chain: `l${i}`, parent: i === n - 2 ? "base" : `l${i + 1}` })), base()];
@@ -73,9 +85,9 @@ for (let i = 0; i < N; i++) {
   const nets = names.map((chain, k) => {
     const mechanism = chance(0.03) ? "dag" : k === names.length - 1 && chance(0.8) ? pick(["pos", "pow"]) : pick(["settles_elsewhere", "settles_elsewhere", "settles_elsewhere", "pos"]);
     const parent = mechanism !== "settles_elsewhere" ? null : chance(0.03) ? null : chance(0.85) ? names[k + 1] ?? pick(names) : pick([...names, "nowhere"]);
-    const observations = full(pick(V)).flatMap((o) => {
+    const observations = full(pick(V), mechanism).flatMap((o) => {
       if (!messy || chance(0.93)) return [o];
-      return Array.from({ length: Math.floor(rnd() * 4) }, () => ob(o.factor, chance(0.6) ? o.value : pick(V), pick(["doc-a", "doc-b"]), pick([-1, 0, 1, 1, 2, 29, 30, 31]), chance(0.2) ? { first_party: true } : {}));
+      return Array.from({ length: Math.floor(rnd() * 4) }, () => ob(o.factor, chance(0.6) ? o.value : chance(0.2) ? pick(Object.values(UNSTATED)) : pick(V), pick(["doc-a", "doc-b"]), pick([-1, 0, 1, 1, 2, 29, 30, 31]), chance(0.2) ? { first_party: true } : {}));
     });
     return { chain, mechanism, parent, observations: shuffle(observations) };
   });
@@ -116,12 +128,17 @@ const up1 = (id) => lib.get(id).profiles.child.factors.upgrade_control;
 check("a delay that differs only inside the value is conflicting, and withholds the deployment's dependency", up1("nested-disagreement") === "conflicting" && up1("nested-list-disagreement") === "conflicting" && lib.get("nested-disagreement").dependency === "insufficient");
 check("the same value with its nested keys in another order agrees", up1("nested-key-order") === "assessed" && lib.get("nested-key-order").dependency === "assessed");
 check("one source with two values for one date is conflicting, in either order", up1("one-source-two-values") === "conflicting" && up1("one-source-two-values-reversed") === "conflicting");
+check("what states no value is insufficient alone and ignored beside a stated value", Object.keys(UNSTATED).every((k) => up1(`unstated-${k}`) === "insufficient" && up1(`unstated-${k}-beside-stated`) === "assessed"));
+check("an observation of another network is not borrowed", up1("other-network") === "insufficient" && up1("own-network") === "assessed");
+check("a value outside a factor's closed list is insufficient", lib.get("outside-the-list").profiles.child.factors.proof_system === "insufficient");
+check("evidence for another mechanism conflicts with the classification", lib.get("another-mechanism").profiles.base.factors.consensus_mechanism === "conflicting" && lib.get("another-mechanism").dependency === "insufficient");
 check("a source's newer value replaces its older one", up1("own-older-value-replaced") === "assessed");
 check("a withheld or missing parent gives insufficient, never a favourable state", ["parent-withheld", "parent-missing"].every((id) => lib.get(id).dependency === "insufficient"));
 check("depth: the limit is allowed, one more is not; a cycle within the limit is a loop", lib.get("depth-at-limit").dependency === "assessed" && lib.get("depth-past-limit").dependency === "unresolved_depth" && lib.get("cycle-at-limit").dependency === "unresolved_loop" && lib.get("cycle-longer-than-limit").dependency === "unresolved_depth" && lib.get("cycle").dependency === "unresolved_loop");
 
 // The research draft in the same file reads facts by the same rule.
 const draft = (...obs) => resolveFact(obs, { as_of: AS_OF, max_age_days: MAX_AGE });
+check("draft: what states no value is insufficient", Object.values(UNSTATED).every((v) => draft(ob("x", v)).state === "insufficient"));
 const own = [draft(ob("x", 1), ob("x", 2)), draft(ob("x", 2), ob("x", 1))];
 check("draft: one source with two values for one date is conflicting with no value, in either order", own.every((r) => r.state === "conflicting" && r.value === null && r.reason === "source_disagrees_with_itself") && JSON.stringify(own[0]) === JSON.stringify(own[1]), own);
 check("draft: nested differences conflict, nested key order does not, a newer value replaces an older one", draft(ob("x", V[0]), ob("x", V[2], "doc-b")).state === "conflicting" && draft(ob("x", V[0]), ob("x", V[1], "doc-b")).state === "assessed" && draft(ob("x", 1, "doc-a", 5), ob("x", 2)).value === 2);

@@ -225,6 +225,7 @@ let sameContent;
   check('split fixture: both ids were merged by review', decide(s, merge, allow).ok && resolve(s, b.canonical_id).canonical_id === idA);
   check('split without authorization is refused', decide(s, split).rejection?.code === 'reviewer_not_authorized');
   check('split by the original proposer is refused', decide(s, { ...split, reviewer: ' COLLECTOR-A ' }, equivalentReviewer).rejection?.code === 'reviewer_is_proposer');
+  check('a split by either of them under a second name is refused', decide(s, { ...split, reviewer: 'agent:collector-a' }, { authorize: () => true }).rejection?.code === 'reviewer_is_proposer' && decide(s, { ...split, reviewer: 'reviewer-1@v2' }, { authorize: () => true }).rejection?.code === 'reviewer_is_merge_reviewer');
   check('split by the original merge reviewer is refused', decide(s, { ...split, reviewer: ' REVIEWER-1 ' }, equivalentReviewer).rejection?.code === 'reviewer_is_merge_reviewer');
   check('split needs a reason and a valid UTC time at or after the merge', decide(s, { ...split, reason: ' ' }, allow).rejection?.code === 'missing_reason'
     && decide(s, { ...split, at: '2026-02-30T12:00:00Z' }, allow).rejection?.code === 'invalid_time'
@@ -311,6 +312,23 @@ let sameContent;
   two.say(two.cand('a', 'b'), 'distinct', null, T(1));
   two.say(two.cand('b', 'c'), 'merge', two.id.b, T(2));
   check('the rule holds whichever side merged first and whichever survives', two.say(two.cand('a', 'c'), 'merge', two.id.a, T(3)).rejection?.code === 'distinct_conflict');
+}
+
+// ── What a split leaves behind, and `distinct` for two that are already one ──
+{
+  const s = createStore();
+  const id = Object.fromEntries(['a', 'b', 'c'].map((n) => [n, ingest(s, obs({ agent_ref: n, source: { system: 'git', uri: `repo://synthetic/${n}` } })).canonical_id]));
+  const cand = (x, y) => [...s.candidates.values()].find((p) => [p.a, p.b].includes(id[x]) && [p.a, p.b].includes(id[y])).candidate_id;
+  const say = (candidate_id, decision, survivor, reviewer, at) => decide(s, { candidate_id, decision, survivor, reviewer, reason: 'synthetic', at }, { authorize: () => true });
+  const ab = cand('a', 'b'), bc = cand('b', 'c'), ac = cand('a', 'c');
+  say(ab, 'merge', id.a, 'reviewer-1', T(1)); say(bc, 'merge', id.b, 'reviewer-1', T(2));
+  const before = snapshot(s);
+  check('distinct is refused for two that are one through a third', say(ac, 'distinct', null, 'reviewer-1', T(3)).rejection?.code === 'already_merged' && snapshot(s) === before);
+  const r = say(ab, 'split', null, 'reviewer-2', T(4));
+  check('a split names the merges whose reviewed pair it took apart', r.recheck.unsupported_merges.join() === bc && resolve(s, id.c).canonical_id === id.a, JSON.stringify(r.recheck));
+  const r2 = say(bc, 'split', null, 'reviewer-2', T(5));
+  check('splitting those too leaves every item on its own', r2.ok && r2.recheck.unsupported_merges.length === 0 && ['a', 'b', 'c'].every((n) => resolve(s, id[n]).canonical_id === id[n]));
+  check('now distinct is accepted', say(ac, 'distinct', null, 'reviewer-1', T(6)).ok);
 }
 
 // ── A pinned name seen on the losing source again always has an open question (regression) ─

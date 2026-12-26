@@ -1,0 +1,117 @@
+{
+  "issue": 871,
+  "release_gate": 833,
+  "coverage": [
+    "U069",
+    "U070",
+    "U071",
+    "U072",
+    "U073",
+    "U074",
+    "U076"
+  ],
+  "engine": "Chromium 159.0.8154.112",
+  "tested_on": "2026-12-24",
+  "route": "/dashboard/reports/",
+  "entry": "/fixture/portfolio-review/",
+  "return": "Reports library",
+  "entitlement": "synthetic solo Pro and denied Free plan",
+  "fixture": "test/fixtures/pro-acceptance/two-wallet.json",
+  "revision_digest": "sha256:f9fca392a0d990acc99f4977827a62818829ab17fae1f01245c98e5cd28edc2e",
+  "frames": [
+    {
+      "file": "phone-preview-390.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "route": "/dashboard/reports/"
+    },
+    {
+      "file": "desktop-preview-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/dashboard/reports/"
+    },
+    {
+      "file": "desktop-commentary-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/dashboard/reports/"
+    },
+    {
+      "file": "desktop-download-interrupted-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/dashboard/reports/"
+    },
+    {
+      "file": "phone-reflow-320.png",
+      "viewport": {
+        "width": 320,
+        "height": 568
+      },
+      "route": "/dashboard/reports/"
+    },
+    {
+      "file": "desktop-denied-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/dashboard/reports/"
+    },
+    {
+      "file": "desktop-withheld-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/dashboard/reports/"
+    }
+  ],
+  "checks": [
+    "At 390×844 the first mobile viewport shows Preview, frozen wallet scope and the excluded position",
+    "Keyboard opens the report preview and moves focus to it",
+    "Back to library returns to the report list",
+    "Desktop preview shows the two wallet aliases, excluded asset, and Cold storage below threshold",
+    "The optional commentary starts unchecked",
+    "Save and reopen preserve the exact frozen revision in local JSON and CSV",
+    "JSON and CSV agree on scoped wallet counts, known debt, and wallet flow attribution",
+    "The PDF action prints the loaded frozen preview",
+    "Keyboard can reach the commentary checkbox with visible focus",
+    "The previously accepted commentary includes named method and revision evidence",
+    "A real Chromium PDF preserves the revision, scoped breach and labelled trade attribution",
+    "The rendered PDF carries accepted evidence and omits private notes, wallet addresses, and grant details",
+    "Removing commentary leaves all frozen figures, metadata, and revision digest identical",
+    "A revoked commentary authorization is rechecked before export while the frozen report remains usable",
+    "A previously previewed report downloads locally on retry while offline",
+    "The desktop Reports panel has no automated WCAG A/AA findings []",
+    "Reports run without uncaught page errors",
+    "The wallet summary and page reflow without overflow at 320px",
+    "320px at 200% text size still reflows",
+    "The wallet summary and page reflow without overflow at 360px",
+    "The wallet summary and page reflow without overflow at 375px",
+    "The wallet summary and page reflow without overflow at 430px",
+    "The wallet summary and page reflow without overflow at 768px",
+    "The wallet summary and page reflow without overflow at 1440px",
+    "Free plan denial leaves no preview or export of the handed-off data",
+    "A retracted observation produces a distinct withheld revision with previous revision reference and no wallet figures",
+    "The report sends no content or inference request (GET /api/v2/reports/capabilities, GET /api/auth/me, GET /api/gas, GET /api/wallets, GET /api/quota)"
+  ],
+  "reviewer": null,
+  "released": false,
+  "unrun": [
+    "Real iOS and Android devices",
+    "Assistive technology",
+    "Native print dialog and physical printing",
+    "Live authorization and commentary provider",
+    "Human sign-off"
+  ]
+}

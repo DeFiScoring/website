@@ -61,6 +61,12 @@ export function validationSummary(report) {
   return { ...base, status: "complete", metric: report.metric, text: `${report.metric.name}: ${report.metric.value} (horizon ${report.metric.horizon})` };
 }
 
+/** The summary with its data range and event count, as the tables show it. */
+export function validationCell(report) {
+  const v = validationSummary(report);
+  return v.status === "none" ? v.text : `${v.text}. Data ${v.data_range}; ${v.event_count} events`;
+}
+
 /**
  * The wallet model's prose history (methodology.md §1.9, "Version history.")
  * as periods, without loss: each summary is the exact text for its version.
@@ -175,7 +181,7 @@ export function renderHistory({ periods, coverage, revisions, recording_started 
     effective_from: show(p.effective_from, p.effective_date_status === "not_recorded" ? "Not recorded" : "Unknown"),
     effective_to: p.effective_to === null && p.effective_from !== null ? "—" : show(p.effective_to, p.effective_date_status === "not_recorded" ? "Not recorded" : "Unknown"),
     summary: p.summary,
-    validation: validationSummary(p.validation_report).text,
+    validation: validationCell(p.validation_report),
   }));
   const coverageRows = coverage.map((r) => ({
     snapshot_date: r.snapshot_date,
@@ -191,7 +197,7 @@ export function renderHistory({ periods, coverage, revisions, recording_started 
   }));
   const revisionRows = revisions.map((r) => ({
     revised_at: r.revised_at, snapshot_date: r.snapshot_date, subject: r.subject, field: r.field,
-    superseded_value: show(r.superseded_value), new_value: show(r.new_value), reason: r.reason, explanation: r.explanation,
+    superseded_value: show(r.superseded_value), new_value: show(r.new_value), reason: show(r.reason, "Not recorded"), explanation: r.explanation,
   }));
   const json = { recording_started, model_history: modelRows, coverage_history: coverageRows, revisions: revisionRows };
   const html = [

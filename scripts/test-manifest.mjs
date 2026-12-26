@@ -31,7 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LANES = ["runner", "workflow-step", "helper", "deferred"];
-export const PREREQUISITES = ["node-sqlite", "chromium", "site-build", "workerd", "git-history", "args", "network-guard"];
+export const PREREQUISITES = ["node-sqlite", "chromium", "site-build", "workerd", "git-history", "args", "network-guard", "python3"];
 export const EXIT_TOTALS = ["suite-result", "count", "passed-failed", "pass-lines", "none"];
 // Totals the runner accepts as a complete result (test/lib/run-summary.mjs, #593).
 export const RUNNER_TOTALS = ["suite-result", "count", "passed-failed"];

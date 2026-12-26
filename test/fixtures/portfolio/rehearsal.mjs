@@ -88,7 +88,7 @@ export async function rehearse() {
 
   // 4. Offline packet, read by the isolated reader.
   const pk = buildPacket({ book: north, rev, positions: POSITIONS, valuation: VALUATION,
-    returnPeriods: PERIODS, latest_revision: rev.revision, now: T0 }, { export: "allowed", addresses: "denied" });
+    returnPeriods: PERIODS, latest_revision: rev.revision, latest_checked_at: T0, now: T0 }, { export: "allowed", addresses: "denied" });
   const off = await act("offline_packet", "offline_calculation", async () => readPacket(JSON.stringify(pk.packet), { now: T0 + H }))();
   raw.offline_packet = pk.packet;
   const obr = off.recomputed.loans.find((l) => l.breached);
@@ -108,7 +108,7 @@ export async function rehearse() {
   // Explicit price acceptance (worker/lib/price-acceptance.js, #856-#861): the confirmed run reserves only what the
   // member accepted, so the fixture accepts exactly this quote. Without it the ledger refuses with price_not_accepted.
   scope.acceptance = { kind: "quote", ref: "fixture-quote-hosted", member_id: scope.member_id, book_id: scope.book_id, max_nano: String(scope.max_nano),
-    rate_revision: scope.rate_revision, tariff_revision: scope.tariff_revision, accepted_at: T0, expires_at: T0 + 600_000 };
+    rate_revision: scope.rate_revision, tariff_revision: scope.tariff_revision, plan_hash: plan.plan_hash, accepted_at: T0, expires_at: T0 + 600_000 };
   const ledgerFacts = { book_id: "book_north", cutoff: T0, loans: { "lend_fixture|W2|account": { hf: "0.8" } }, pnl: {}, prices: {}, exposure: {}, governance: {}, sources: {},
     coverage_statement: "Coverage: 3 of 4 holdings assessed; H-04 not supported.", abstentions: ["H-04 (chain not supported)"] };
   const runStore = O.emptyRunStore();
@@ -147,6 +147,7 @@ export async function rehearse() {
   const corrected = { ...rev, revision: "pr-north-3", cutoff: new Date(T0 + H).toISOString() };
   north.revisions.push(corrected);
   env.clock = T0 + 2 * H;
+  env.confirm();
   const after = {
     host_claude: await clients.host_claude.call("get_portfolio_snapshot", { book: "book_north" }),
     host_chatgpt: await clients.host_chatgpt.call("get_portfolio_snapshot", { book: "book_north" }),

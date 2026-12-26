@@ -20,9 +20,9 @@
 // decisions"). Both live here as named constants so changing them is one
 // diff with tests.
 //
-// The payload carries no model identifier yet: the registered legacy model is
-// protocol-safety@legacy-2026 (worker/lib/model-registry.js), and registering
-// this abstaining version is a registry lifecycle step, not done here.
+// The served payload names the registered legacy model, protocol-safety@legacy-2026
+// (worker/lib/legacy-additive.js, #180). Registering this abstaining version is a
+// registry lifecycle step, not done here.
 
 import { STATUS, statusValue, isUsable } from "./data-status.js";
 
@@ -54,7 +54,7 @@ const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
  * (array, string, null, number) — the handler treats that exactly like an
  * upstream error: 502, `unavailable`, with a brief numeric-free abstention cache (#551).
  */
-export function readLlamaInputs(body, { now = new Date() } = {}) {
+export function readLlamaInputs(body, { now = new Date(Date.now()) } = {}) {
   if (!isObj(body)) {
     return { ok: false, reason: body === null ? "upstream_null_body" : "upstream_malformed_body" };
   }
@@ -91,7 +91,10 @@ export function readLlamaInputs(body, { now = new Date() } = {}) {
     // HTTP 500) falls back to the time of the reading.
     const lastMs = num(last.date) != null ? last.date * 1000 : NaN;
     const asOf = lastMs > 0 && lastMs <= now.getTime() + DAY_MS ? new Date(lastMs).toISOString() : fetchedAt;
-    if (!(sevenAgo.totalLiquidityUSD > 0)) {
+    const window = historyWindowProblem(sevenAgo.date, last.date, now);
+    if (window) {
+      tvlChange7d = statusValue(STATUS.INSUFFICIENT, null, { ...src, as_of: asOf, reason: window });
+    } else if (!(sevenAgo.totalLiquidityUSD > 0)) {
       tvlChange7d = statusValue(STATUS.INSUFFICIENT, null, { ...src, as_of: asOf, reason: "tvl_history_zero_base" });
     } else {
       const pct = +(((last.totalLiquidityUSD - sevenAgo.totalLiquidityUSD) / sevenAgo.totalLiquidityUSD) * 100).toFixed(2);
@@ -114,6 +117,20 @@ export function readLlamaInputs(body, { now = new Date() } = {}) {
     : statusValue(STATUS.UNAVAILABLE, null, { ...src, reason: "mcap_missing" });
 
   return { ok: true, inputs: { tvl_usd: tvl, tvl_change_7d_pct: tvlChange7d, audit_count: audits, mcap_usd: mcap } };
+}
+
+/**
+ * Why two history points are not a 7-day change, or null (#119). The points are
+ * daily, so "seven days" is read to the day: 6 to 8 days apart. A pair that ends
+ * more than seven days ago covers no part of the last seven days. Only dates that
+ * can be read refuse a pair; unreadable ones keep the count of points as before.
+ */
+function historyWindowProblem(from, to, now) {
+  const [a, b] = [from, to].map((d) => (num(d) != null && d > 0 && d * 1000 <= now.getTime() + DAY_MS ? d * 1000 : NaN));
+  if (Number.isNaN(a) || Number.isNaN(b)) return null;
+  if (now.getTime() - b > 7 * DAY_MS) return "tvl_history_ended";
+  const days = (b - a) / DAY_MS;
+  return days < 6 ? "tvl_history_too_short" : days > 8 ? "tvl_history_has_gaps" : null;
 }
 
 function observedOrZero(v, meta) {

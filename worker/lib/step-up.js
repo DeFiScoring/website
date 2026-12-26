@@ -167,8 +167,13 @@ export const STEP_UP_FAILURE_STATES = Object.freeze({
 export function isEnforced(env, action) {
   const p = policyFor(action);
   if (!p.required) return false;
-  const raw = String((env && env.STEP_UP_ENFORCE) || "").split(",").map((s) => s.trim()).filter(Boolean);
-  return raw.includes("all") || raw.includes(p.class);
+  const set = env && env.STEP_UP_ENFORCE;
+  if (set == null || set === "") return false;
+  const raw = String(set).split(",").map((s) => s.trim()).filter(Boolean);
+  // A name that is no class, or a value that names none, is a typing error:
+  // every class is enforced, so that "role" for "roles" does not switch the
+  // confirmation off unnoticed.
+  return !raw.length || raw.includes("all") || raw.includes(p.class) || raw.some((c) => !STEP_UP_CLASSES.includes(c));
 }
 
 /** Canonical JSON: object keys sorted at every level, undefined dropped. */
@@ -186,16 +191,38 @@ export function payloadDigest(action, resource = {}, payload = {}) {
 const iso = (ms) => new Date(ms).toISOString();
 function oneLine(s, max = 200) { return String(s ?? "").replace(/[\r\n\t]+/g, " ").slice(0, max); }
 
+const word = (v) => (/^[\w:.\-]{1,100}$/.test(String(v)) ? String(v) : "(unreadable)");
+const only = (o, ...keys) => Object.keys(o || {}).sort().join() === keys.sort().join();
+const until = (ms) => (ms == null ? "no expiry" : Number.isSafeInteger(ms) && Math.abs(ms) <= 8.64e15 ? "expires " + new Date(ms).toISOString() : "unreadable expiry");
+const scoped = (s) => (s == null ? "all scopes" : "scope " + oneLine(s, 80));
+
 /**
- * The change in words, from the same values as the digest, for the actions the
- * console can take. Null for any other action: its payload may hold something
- * that must not be stored in a statement, so the caller's summary is used.
+ * The change in words, from the same values as the digest, never from the
+ * page. An action or a payload not described here gives the action and the
+ * ids it names: its payload may hold something that must not be stored in a
+ * statement, so the person is told that only the digest covers the details.
  */
 export function describeChange(action, resource = {}, payload = {}) {
   if (action === "users.admin_flag" && typeof payload.is_admin === "boolean") {
-    return (payload.is_admin ? "Give admin access to account " : "Remove admin access from account ") + String(resource.user_id);
+    return (payload.is_admin ? "Give admin access to account " : "Remove admin access from account ") + word(resource.user_id);
   }
-  return null;
+  if (action === "roles.grant" && only(resource, "principal_id")) {
+    const to = " to account " + word(resource.principal_id);
+    if (only(payload, "role_id", "bootstrap")) return "Give role " + word(payload.role_id) + to + " (first owner)";
+    if (only(payload, "role_id", "scope", "expires_at")) return `Give role ${word(payload.role_id)}${to}, ${scoped(payload.scope)}, ${until(payload.expires_at)}`;
+  }
+  if (action === "roles.grant" && only(resource, "assignment_id")) {
+    const parts = [...("scope_json" in payload ? [scoped(payload.scope_json)] : []), ...("expires_at" in payload ? [until(payload.expires_at)] : [])];
+    if (parts.length && parts.length === Object.keys(payload).length) return `Change role assignment ${word(resource.assignment_id)}: ${parts.join(", ")}`;
+  }
+  if (action === "roles.revoke" && only(resource, "assignment_id") && only(payload)) return "Revoke role assignment " + word(resource.assignment_id);
+  if (action === "roles.revoke" && only(resource, "principal_id") && only(payload, "all") && payload.all === true) return "Revoke every role of account " + word(resource.principal_id);
+  if (action === "recovery.execute" && only(resource, "request_id") && only(payload, "beneficiary_id", "kind", "subject_owner_id")) {
+    return `Complete owner recovery ${word(resource.request_id)} (${word(payload.kind)}): owner role to account ${word(payload.beneficiary_id)}`
+      + (payload.subject_owner_id == null ? "" : `, replacing account ${word(payload.subject_owner_id)}`);
+  }
+  const ids = Object.keys(resource).sort().slice(0, 3).map((k) => word(k) + " " + word(resource[k])).join(", ");
+  return action + (ids ? " on " + ids : "") + " (details: only in the digest)";
 }
 
 /** The human-readable statement the principal signs. */

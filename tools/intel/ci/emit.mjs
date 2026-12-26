@@ -17,12 +17,15 @@ import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { record, testKey, assertionKey, validateArtifact, LIMITS } from "./schema.mjs";
 import { checkName } from "./check-name.mjs";
+import { dropCutTail, safeNames, safeText } from "./safe-text.mjs";
 import { resolveLines } from "./assertion-source.mjs";
 import { collectExecution } from "./execution.mjs";
 import { readCoverageDir, mergeV8, summarise, reconcile, normaliseScope, RECORD_PATH, DEFAULT_SCOPE } from "./coverage.mjs";
 
-export const PRODUCER = Object.freeze({ name: "defi-test-runner", version: "1.0.0" });
+export const PRODUCER = Object.freeze({ name: "defi-test-runner", version: "1.1.0" });
 const MSG = 500;
+// Where test/lib/run-summary.mjs cuts a check name and a first failing line.
+const NAME_CAP = 1000, REASON_CAP = 200;
 
 /** Provenance facts from the GitHub Actions environment, or a local run. */
 export function provenanceFromEnv(env = process.env, { cwd = process.cwd(), now = new Date() } = {}) {
@@ -68,7 +71,9 @@ export const redactPaths = (s) => s
 export const clip = (s, { detail = true } = {}) => {
   const one = String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ");
   const t = redactPaths(detail ? checkName(one, { failed: true }) : one).trim();
-  return (t || "(no message)").slice(0, MSG);
+  // Scanned before it is cut, so a credential is seen whole, and once more
+  // after, so that ingestion sees nothing this did not.
+  return safeText(safeText(t || "(no message)").slice(0, MSG));
 };
 // Assertion records, and the failure record of each failed one, stop well
 // below the schema's record limit. Once one check is dropped, every later
@@ -84,6 +89,7 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
   const out = [];
   let budget = assertionBudget;
   out.dropped = 0;
+  out.withheld = 0;
   const prv = record("provenance", provenance);
   const P = { provenance: prv.id };
   out.push(prv);
@@ -104,7 +110,7 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
       // A suite ended by a signal has no exit code (the runner reports 1 for it).
       exit_code: !r.signal && Number.isInteger(r.code) && r.code >= 0 && r.code <= 255 ? r.code : null,
       signal: r.signal || null,
-      reason: status === "passed" ? null : clip(r.reason || r.firstFailure),
+      reason: status === "passed" ? null : clip(dropCutTail(r.reason || r.firstFailure || "", REASON_CAP)),
     };
     // A passed record must reconcile; if the counts the runner saw do not,
     // the suite is reported incomplete rather than dressed up as passed.
@@ -115,10 +121,13 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
     out.push(t);
     const seen = new Map();
     let ordinal = 0, failOrdinal = 0;
-    const named = (r.assertions || []).map((a) => {
-      const name = a.name || "(unnamed check)";
+    // `named` has the printed names, only to find their source lines. Records
+    // use `safe`: names that look sensitive are withheld (safe-text.mjs).
+    const named = (r.assertions || []).map((a) => ({ ...a, name: a.name || "(unnamed check)" }));
+    const safe = safeNames(named.map((a) => dropCutTail(a.name, NAME_CAP))).map((name, i) => {
+      if (name.startsWith("(name withheld: ")) out.withheld++;
       const occurrence = (seen.get(name) || 0) + 1; seen.set(name, occurrence);
-      return { ...a, name, occurrence };
+      return { name, occurrence };
     });
     // Source lines (INT-009): from the suite file at this checkout, whose
     // commit is the provenance commit. Without a root they stay not_resolved.
@@ -129,7 +138,7 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
       const cost = a.outcome === "failed" ? 2 : 1;
       if (budget < cost) { budget = 0; out.dropped++; continue; }
       budget -= cost;
-      const { name, occurrence } = a;
+      const { name, occurrence } = safe[i];
       const asr = record("assertion", {
         ...P, test: t.id, key: assertionKey({ test_key: key, name, occurrence }), name, occurrence, ordinal: ++ordinal,
         outcome: a.outcome, source_path, ...lines[i],
@@ -141,7 +150,7 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
     // failure record that says how it ended.
     if (status !== "passed" && failOrdinal === 0) {
       const kind = r.timedOut ? "timeout" : r.signal ? "signal" : status === "incomplete" ? "incomplete" : /^crashed: /.test(r.firstFailure || "") ? "crash" : "exit_code";
-      out.push(record("failure", { ...P, test: t.id, assertion: null, ordinal: ++failOrdinal, kind, message: clip(r.reason || r.firstFailure), fingerprint: null }));
+      out.push(record("failure", { ...P, test: t.id, assertion: null, ordinal: ++failOrdinal, kind, message: clip(dropCutTail(r.reason || r.firstFailure || "", REASON_CAP)), fingerprint: null }));
     }
   }
   if (coverage) {
@@ -208,13 +217,13 @@ export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now
     if (coverageDir) cov = rejected.length || !scope.length ? { coverage: null, status: "failed", problems: ["coverage_scope_rejected"] } : coverageFrom(coverageDir, { root: cwd, scope });
     const execution = collectExecution({ root: cwd, env, coverage: cov.status, coverageScope: (scope.length ? scope : DEFAULT_SCOPE).join(",") });
     const recs = buildRecords({ results, provenance, startedAt, finishedAt, exitCode, root: cwd, execution, coverage: cov.coverage });
-    res = { ...writeArtifact(file, recs), dropped: recs.dropped };
+    res = { ...writeArtifact(file, recs), dropped: recs.dropped, withheld: recs.withheld };
   } catch (e) {
     res = { written: false, records: 0, errors: [{ code: "build_failed", field: null }] };
   }
   const dropped = (Array.isArray(results) ? results.reduce((n, r) => n + (r?.assertionsDropped || 0), 0) : 0) + (res?.dropped || 0);
   log(res.written
-    ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the cap not recorded)` : ""}${cov.status === "failed" ? `; coverage failed (${cov.problems.join(", ")}), recorded as failed` : ""}`
+    ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the cap not recorded)` : ""}${res.withheld ? ` (${res.withheld} check name(s) withheld)` : ""}${cov.status === "failed" ? `; coverage failed (${cov.problems.join(", ")}), recorded as failed` : ""}`
     : `ci-intel: artifact not written (${res.errors.map((e) => e.code + (e.field ? `:${e.field}` : "")).join(", ")}); the test result is unaffected`);
   return res;
 }

@@ -183,7 +183,7 @@ export const HEALTH = Object.freeze({ BREACH: "breach", AT_THRESHOLD: "at_thresh
  * Compares collateral_adjusted with threshold × debt exactly, before any
  * rounding. op "lt" (default): breach when strictly below. "le": at the
  * threshold also breaches. Equality is always reported as its own status.
- * hf_display is for people; it is never compared.
+ * hf_display is for people; it is never compared. Below 1 it never shows as 1.
  */
 export function classifyHealth({ collateral_adjusted, debt }, { threshold = "1", op = "lt", display_scale = 6 } = {}) {
   if (!isDec(collateral_adjusted) || !isDec(debt)) throw new TypeError("collateral_adjusted and debt must be decimal strings");
@@ -192,7 +192,7 @@ export function classifyHealth({ collateral_adjusted, debt }, { threshold = "1",
   const hf = D.div(collateral_adjusted, debt, 18);
   const status = c < 0 ? HEALTH.BREACH : c === 0 ? HEALTH.AT_THRESHOLD : HEALTH.CLEAR;
   const breach = c < 0 || (op === "le" && c === 0);
-  return { status, breach, hf_exact: D.normalize(hf), hf_display: fixed(D.round(hf, display_scale), display_scale), rule: ruleText(op, threshold) };
+  return { status, breach, hf_exact: D.normalize(hf), hf_display: fixed(D.divBelowOne(collateral_adjusted, debt, display_scale), display_scale), rule: ruleText(op, threshold) };
 }
 /** Fixed-scale text for display only (D.round normalizes trailing zeros away). */
 export function fixed(dec, scale) {

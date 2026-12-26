@@ -31,7 +31,7 @@ Eligible supply is stored as the supply definition `nft_eligible`, with its sour
 
 ## Where the parts are served
 
-Each row of `GET /api/v1/rankings/nft` and each collection's capitalization detail carry `executed_sales` and `bid_depth` beside `indicative_value`. The floor and the eligible supply are the detail's `price` and `supply`. A snapshot stores the sales and bids it was published with (`inputs.nft`, built by `nftEvidence()` in `worker/lib/cohort-transforms.js`), so they never change for that snapshot.
+Each row of `GET /api/v1/rankings/nft` and each collection's capitalization detail carry `executed_sales` and `bid_depth` beside `indicative_value`. The floor and the eligible supply are the detail's `price` and `supply`. A snapshot stores the sales and bids it was published with (`inputs.nft`, built by `nftEvidence()` in `worker/lib/cohort-transforms.js`), so they never change for that snapshot. The same record names the sources of the floor and the eligible supply. The indicative value is served only while both may be published.
 
 A part that is missing has a `status` and a `reason` and no figure. `not-recorded` means that the snapshot stored nothing for it. Under a licence restriction the status is `withheld`, so that a zero is not given away.
 

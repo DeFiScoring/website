@@ -167,6 +167,13 @@ let log = newLog("rehearsal");
   check("a blocked decision cannot be recorded", promote(newLog("effective"), approved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { comparison: { verdict: "regressed" } }) }), NOW).refusal === "decision_blocked");
   const forgedDecision = { decision: "promote", effective: true, candidate_digest: gens[0].digest, baseline_digest: BASELINE.digest, decision_digest: "sha256:" + "0".repeat(64), blockers: [] };
   check("promote() decides itself: a hand-made decision object is not accepted", promote(newLog("effective"), forgedDecision, NOW).ok === false);
+  check("ages and expiry are judged at the time of the entry", promote(newLog("rehearsal"), P(gens[0], BASELINE), "2027-06-01T00:00:00Z").refusal === "decided_at_another_time");
+  check("a day that does not exist is not a time", promote(newLog("rehearsal"), { ...P(gens[0], BASELINE), now: "2026-11-31T00:00:00Z" }, "2026-11-31T00:00:00Z").refusal === "at_invalid"
+    && codes(decideApproved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { comparison: { produced_at: "2026-11-31T00:00:00Z" } }) })).includes("evidence_stale"));
+  check("an approval older than the evidence is refused", codes(decideApproved(args1, { approved_at: "2026-12-19T23:00:00Z" })).includes("approval_before_evidence"));
+  for (const approver of ["Synthetic-Evaluator", "synthetic-evaluator ", "synthetic-evaluator@v2", "agent:synthetic-evaluator", "synthetic-evaluator@example.test", "synthetic\u2010evaluator", "\u0455ynthetic-evaluator", { name: "synthetic-owner" }, ["synthetic-owner"], ""]) {
+    check(`approver ${JSON.stringify(approver)} is not independent`, codes(decideApproved(args1, { approver })).includes("approver_not_independent"));
+  }
   check("promote() refuses a missing or non-ISO time", promote(newLog("effective"), P(gens[0], BASELINE), undefined).refusal === "at_invalid");
   const rt = JSON.parse(JSON.stringify(log));
   check("a log survives a JSON round trip", verifyLog(rt).length === 0);
@@ -186,9 +193,13 @@ let log = newLog("rehearsal");
   {
     // g1 → g2 → rollback to g1 → g2 promoted again: a rollback must not "return" to g2's older entry
     let l = newLog("rehearsal");
+    const LATER = "2026-12-20T18:00:00Z";
     const P2 = (g, b) => promote(l, P(g, b), NOW).log;
     l = P2(gens[0], BASELINE); l = P2(gens[1], { digest: gens[0].digest });
-    l = rollback(l, { reason: "manual", at: NOW }).log; l = P2(gens[1], { digest: gens[0].digest });
+    l = rollback(l, { reason: "manual", at: NOW }).log; const again = P(gens[1], { digest: gens[0].digest });
+    check("after a rollback the old approval cannot promote the same decision again", promote(l, again, NOW).refusal === "approval_reused");
+    const later = promote(l, { ...again, now: LATER, approval: { ...again.approval, approved_at: "2026-12-20T17:00:00Z" } }, LATER);
+    check("a new approval can", later.ok, later); l = later.log;
     const rr = rollback(l, { reason: "manual", at: NOW });
     check("rollback after a re-promotion skips the same candidate's earlier entry", current(l).candidate_digest === gens[1].digest && rr.to === gens[0].digest, rr.to);
     // g1 → g2 → rollback to g1 → g3 (replacing g1): rolling back g3 goes to g1, never to the rolled-away g2

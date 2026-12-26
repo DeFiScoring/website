@@ -5,7 +5,9 @@ name: Pages
 # the artifact uploaded: its digest and build revision are job outputs, and
 # every credentialed job re-checks the downloaded tree before uploading.
 #
-#   pull_request  build + tests, always, with no secrets.
+#   pull_request  build, always, with no secrets. The test suites run here only
+#                 when the PR has the preview label, so that nothing untested is
+#                 uploaded; the required CI verdict runs them on every PR (#571).
 #                 A preview upload runs only when requested (below).
 #   push to main  same build; after the current-main guard, verify then
 #                 promote (#81): the artifact is uploaded to the release-
@@ -27,7 +29,7 @@ name: Pages
 #              `pages-preview` environment's required reviewers.
 #   disabled   label or variable absent: no upload, the run stays green and
 #              the summary says why.
-#   fork       fork PR: never credentialed; build and tests still run.
+#   fork       fork PR: never credentialed; the build still runs.
 #   withdrawn  the PR is closed: nothing is built or uploaded.
 # A requested preview that fails is a red job; a disabled one is a skip.
 # Removing the label or closing the PR starts a run in the PR's concurrency
@@ -105,8 +107,12 @@ jobs:
       - name: Toolchain preflight (Node from .node-version, lockfile Wrangler)
         id: toolchain
         run: node scripts/toolchain-check.mjs --summary
+      # The suites and their evidence, for every build that may be uploaded: a
+      # push to main, and a PR with the preview label (job `intent` requires it).
+      # Without either, nothing is uploaded and tests.yml is the one run (#571).
       - name: Worker + site test suites
         id: suite
+        if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'pages-preview') }}
         env:
           RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
         run: npm test
@@ -138,6 +144,7 @@ jobs:
       # mismatched evidence stops the build with a named reason.
       - name: Validation evidence
         id: evidence
+        if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'pages-preview') }}
         env:
           PR_HEAD_SHA: ${{ steps.rev.outputs.head_sha }}
           INSTALL: ${{ steps.install.outcome }}
@@ -148,6 +155,7 @@ jobs:
           --summary-json "$RUNNER_TEMP/run-summary.json"
           --prereq "install=$INSTALL" --prereq "toolchain=$TOOLCHAIN" --prereq "suite=$SUITE"
       - name: Validation evidence matches the build revision
+        if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'pages-preview') }}
         env:
           REVISION: ${{ steps.rev.outputs.revision }}
           EVIDENCE_DIGEST: ${{ steps.evidence.outputs.digest }}
@@ -157,6 +165,7 @@ jobs:
           --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --suites-from runner
           --require-prereq install,toolchain,suite
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'pages-preview') }}
         with:
           name: validation-evidence-${{ github.run_attempt }}
           path: ${{ runner.temp }}/validation-evidence.json
@@ -218,7 +227,7 @@ jobs:
             echo "::error::preview branch '$branch' is not pr-<number> or equals the production branch"; exit 1
           fi
           if [ "$STATE" != "open" ]; then mode=withdrawn; why="the PR is closed: nothing is built or uploaded"
-          elif [ "$SAME_REPO" != "true" ]; then mode=fork; why="fork PR: previews never run with credentials (build and tests still ran)"
+          elif [ "$SAME_REPO" != "true" ]; then mode=fork; why="fork PR: previews never run with credentials (the build still ran)"
           elif [ "$ENABLED" != "true" ]; then mode=disabled; why="repository variable PAGES_PREVIEWS is not 'true'"
           elif [ "$LABELLED" != "true" ]; then mode=disabled; why="this PR has no 'pages-preview' label"
           else mode=requested; why="label + PAGES_PREVIEWS: upload of $branch awaits the pages-preview environment's reviewers"; fi

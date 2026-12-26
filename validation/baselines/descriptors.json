@@ -3,6 +3,9 @@
   "descriptors": {
     "baseline.liquidity@1": "sha256:86db64745ce3361751f30e2a7fb0306244b6f55a3caa5709edd67eed92a17d8f",
     "baseline.volatility@1": "sha256:f0b0e0d95388265c5fcc78733d5d471dd48e010a77f6b6a49458a42afc397973",
-    "baseline.market_cap@1": "sha256:abc7d830be89f9ea7c48b66ac872ce871ae9917617f2bbdc83e5b70f696fb2b3"
+    "baseline.market_cap@1": "sha256:abc7d830be89f9ea7c48b66ac872ce871ae9917617f2bbdc83e5b70f696fb2b3",
+    "baseline.liquidity@2": "sha256:0bf9e731e45834b6dc635ea94286a55ed46a3eb015708a0b9bc727e6441fa15a",
+    "baseline.volatility@2": "sha256:7aaafef4841f5ea9bb81db5c9ebc892eceab6a882bc2791985214a1d94caf4cc",
+    "baseline.market_cap@2": "sha256:3bbd4cd42c9ecf2b221d0b1152b5c80d516d6dd636c304044ae50df35dfe8a86"
   }
 }

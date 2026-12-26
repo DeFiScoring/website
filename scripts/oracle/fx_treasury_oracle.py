@@ -103,7 +103,7 @@ def view(case):
             b = "conditional"
         else:
             first, last = window(leg)
-            b = "late" if first > due else "guaranteed_by_deadline" if last <= due and leg["route"]["guaranteed"] else "conditional"
+            b = "late" if first > due else "unknown" if last <= ts(at) else "guaranteed_by_deadline" if last <= due and leg["route"]["guaranteed"] and ts(leg["instruction_at"]) <= ts(at) else "conditional"
         where[name] = b
         total[b] += amount
     usable = total["settled"] + total["guaranteed_by_deadline"]
@@ -112,7 +112,7 @@ def view(case):
 
 
 def share(case):
-    left, out = F(case["balance"]["amount"]), []
+    left, out, unpriced = F(case["balance"]["amount"]), [], []
     due = lambda o: datetime.combine(date.fromisoformat(o["due_local"]["date"]), time.fromisoformat(o["due_local"]["time"]), ZoneInfo(o["due_local"]["tz"]))
     for o in sorted(case["obligations"], key=lambda o: (due(o).astimezone(UTC), o["id"])):
         src, dst = case["balance"]["ccy"], o["ccy"]
@@ -121,13 +121,14 @@ def share(case):
         else:
             p = pick(case, src, dst, case["at"])
             if isinstance(p, str):
-                out.append({"id": o["id"], "reason": p})
+                out.append({"id": o["id"], "reason": p, "after": list(unpriced)})
+                unpriced.append(o["id"])
                 continue
             # net = cost * price * (1 - bps) - fixed, solved for cost
             cost = (F(o["amount"]) + F(o["fx"]["fee_fixed"])) / (p[0] * (1 - F(o["fx"]["fee_bps"]) / 10000))
         used = min(left, cost)
         left -= used
-        out.append({"id": o["id"], "used": text(used), "short": text(cost - used)})
+        out.append({"id": o["id"], "used": text(used), "short": text(cost - used), "after": list(unpriced)})
     return out
 
 

@@ -79,6 +79,42 @@ async function setup() {
   check("(a′) the higher-rank rule resolves to the higher-ranked source's exact string", resolved.value_text === "1.0000" && resolved.disagreement.resolution === "resolved");
 }
 
+// ── (a″) the tolerance is compared exactly, and is never missing ────────────
+{
+  const at = "2026-12-01T00:00:00Z";
+  const ob = (source_id, value_text, observed_at = at) => ({ source_id, value_text, status: "observed", observed_at, observation_id: `${source_id}-${observed_at}` });
+  const build = (values, spec = {}, extra = []) => buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD", window_start: at, window_end: at,
+    computed_at: "2026-12-01T01:00:00Z", required_sources: ["feed_a", "feed_b", "feed_c"].slice(0, values.length), min_sources: 1, tolerance: 0.01, ...spec }, [...values.map((v, i) => ob(["feed_a", "feed_b", "feed_c"][i], v)), ...extra]).feature;
+  for (const [values, tolerance, status] of [[["1.00", "1.01"], 0.01, "observed"], [["1.00", "1.0100000000000000001"], 0.01, "conflicting"], [["1.00", "1.29"], 0.29, "observed"], [["1", "1.0000001"], 1e-7, "observed"], [["1", "1.00000010000000001"], 1e-7, "conflicting"],
+    [["-1.01", "-1.00"], 0.01, "observed"], [["0", "0.01"], 0.01, "observed"], [["0", "0.011"], 0.01, "conflicting"], [["5", "5.0"], 0, "observed"]])
+    check(`(a″) ${values.join(" and ")} at tolerance ${tolerance} → ${status}`, build(values, { tolerance }).status === status, build(values, { tolerance }));
+  const large = build(["9007199254740993", "9007199254740992", "9007199254740994"], { tolerance: 0.01 });
+  check("(a″) the median of three long values is the middle one", large.value_text === "9007199254740993", large);
+  for (const tolerance of [undefined, null, NaN, -0.01, "0.01", Infinity]) {
+    let code = null; try { build(["1", "2"], { tolerance }); } catch (e) { code = e.code; }
+    check(`(a″) two sources with the tolerance ${JSON.stringify(tolerance) ?? "left out"} (${typeof tolerance}) are refused`, code === "tolerance_required", code);
+  }
+  check("(a″) one source needs no tolerance", build(["1"], { tolerance: undefined }).value_text === "1");
+  const later = build(["1", "1"], {}, [ob("feed_b", "9", "2026-12-02T00:00:00Z")]);
+  check("(a″) an observation dated after computed_at is not used; the source's earlier one is", later.status === "observed" && later.value_text === "1" && later.age_seconds === 3600, later);
+  const only = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD", window_start: at, window_end: at, computed_at: at, required_sources: ["feed_a"], min_sources: 1 }, [ob("feed_a", "1", "2026-12-02T00:00:00Z")]);
+  check("(a″) a source with only a later observation is missing, and nothing is linked", only.feature.status === "insufficient" && only.feature.missingness[0]?.status === "unavailable" && only.input_observation_ids.length === 0, only);
+  for (const bad of ["not a date", undefined, null]) {
+    const f = build(["1"], { required_sources: ["feed_a", "feed_b"], min_sources: 2 }, [{ ...ob("feed_b", "1"), observed_at: bad }]);
+    check(`(a″) an observation dated ${JSON.stringify(bad) ?? "nothing"} is not used`, f.status === "insufficient" && f.missingness[0]?.source_id === "feed_b", f);
+  }
+  let code = null; try { build(["1"], { computed_at: "not a date" }); } catch (e) { code = e.code; }
+  check("(a″) a computation time that cannot be read is refused", code === "bad_time", code);
+  // 05:00+05:00 is midnight UTC, and 23:30-01:00 is half past midnight: as text the order is the other way round.
+  const offsets = build([], { required_sources: ["feed_a"] }, [ob("feed_a", "5", "2026-12-01T05:00:00+05:00"), ob("feed_a", "1", "2026-11-30T23:30:00-01:00")]);
+  check("(a″) the latest observation is the latest time, not the latest text", offsets.value_text === "1" && offsets.age_seconds === 1800, offsets);
+  const twice = [{ ...ob("feed_b", "1"), observation_id: "b1" }, { ...ob("feed_b", "5"), observation_id: "b2" }];
+  const both = [twice, [...twice].reverse()].map((t) => build(["1"], { required_sources: ["feed_a", "feed_b"], min_sources: 2 }, t));
+  check("(a″) two values from one source for one time are a conflict, in either order", both.every((f) => f.status === "insufficient" && f.missingness[0]?.status === "conflicting") && JSON.stringify(both[0]) === JSON.stringify(both[1]), both);
+  const same = build(["1"], { required_sources: ["feed_a", "feed_b"], min_sources: 2 }, [twice[0], { ...twice[1], value_text: "1.0" }, { ...twice[1], observation_id: "b0", value_text: null, status: "unavailable" }]);
+  check("(a″) the same value twice for one time is one value", same.status === "observed" && same.missingness.length === 0, same);
+}
+
 // ── (b) one of three required observations unavailable ─────────────────────
 {
   const { db } = await setup();
@@ -115,6 +151,12 @@ async function setup() {
   for (const status of ["observed", "stale", "partial"]) {
     check(`(b) a ${status} value with no input observation is refused`, await rejects(() => recordFeature(db, { ...zero, status }, []), /feature_value_without_input/));
     check(`(b) a ${status} value whose only input is missing is refused, zero included`, await rejects(() => recordFeature(db, { ...zero, status }, [missingOnly.observation_id]), /feature_value_without_input/));
+  }
+  {
+    // An unrelated input with a value does not make up for a missing one the feature itself lists.
+    const other = await recordObservation(db, base({ source_id: "feed_y", value_text: "3.5", status: "observed", observed_at: "2026-12-01T00:00:00Z" }));
+    const listed = { ...zero, value_text: "50", missingness: [{ metric_key: "depth", status: "unavailable" }] };
+    check("(b) an observed value that lists a missing input is refused", await rejects(() => recordFeature(db, listed, [other.observation_id]), /feature_observed_with_missing_inputs/));
   }
   check("(b) …and no feature row was written by any refusal", (await rows()) === nBefore);
   check("(b) a feature that says its input is missing is still stored, without a value", /^[0-9a-f]{64}$/.test(await recordFeature(db, { ...zero, value_text: null, status: "insufficient" }, [missingOnly.observation_id])));

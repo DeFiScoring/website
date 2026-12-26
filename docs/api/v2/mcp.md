@@ -25,13 +25,16 @@ test checks that the state is unchanged afterwards.
 - **Cancelling** is restricted to the proposal owner. An expired proposal or grant cannot issue a token.
 - **Revoking** takes effect on the next request.
 - **Restoring a backup keeps revocations.** Each revocation is written to an append-only journal kept apart from the grant backup (`snapshotGrants`). `restoreGrants` re-applies the journal, so a host revoked after the backup stays denied, and it refuses to run without the journal (`revocations_unavailable`). `test/cross-channel.mjs` checks this. The store is in memory for now: a durable D1 store needs a migration slot (requested on #200). S12 gap 28 covers Pro links and D1 consent rows and remains open.
+- **One resource per grant store.** A store is bound to the first MCP resource that uses it. A second server with another resource URL is refused at start-up, so a token issued for one can't be used at the other.
+- **Data rights** are the REST rules, plus any rule for the receiving host. See [Data rights on every channel](README.md#data-rights-on-every-channel).
 - **Strict tenants** cannot grant an external host. A tenant that turns strict blocks its existing external grants at once.
-- **The activity log** records the time, grant, host, tool, outcome, field count and an opaque reference only: no token, subject id or values. The field count is the number of top-level fields the host received; every refusal logs 0. Entries are kept for 90 days, the longest grant, then deleted: every write and every read of the log removes older entries first.
+- **A grant ends with the access of the person who gave it.** The caller supplies `mayRead({ tenant, user, book })`, asked on every request. Someone who left the account gets 401 `permission_lost`. Someone who left one book keeps public ratings and loses that book. A failing check, or any answer other than `true`, refuses, and the server does not start without one.
+- **The activity log** records the time, grant, host, tool, outcome, field count and an opaque reference only: no token, subject id or values. Attempts with a revoked, expired or strict-blocked grant are logged against that grant, so its owner can see them. The field count is the number of top-level fields the host received; every refusal logs 0. Entries are kept for 90 days, the longest grant, then deleted: every write and every read of the log removes older entries first.
 - **Masked refusals for external hosts.** `not_found`, `denied_book`, `cross_book_evidence` and `unsupported_kind` reach an external host as a single code, `not_available`. Another tenant's subject, book or report therefore answers exactly like one that doesn't exist (S12 criteria 23–24). The activity log keeps the real code for the operator.
 
 ## Developer keys (#798)
 
-- **Rotate and revoke need a key admin of the key's own tenant.** The caller supplies `isKeyAdmin(tenant, actor)`. Anyone else gets `not_found`, exactly like a nonexistent key, and nothing changes. A missing or throwing callback refuses; there is no default allow (S12 criterion 23). `test/dev-keys.mjs` covers cross-tenant revoke and rotate, the missing and throwing callbacks, and the tenant admin.
+- **Rotate and revoke need a key admin of the key's own tenant.** The caller supplies `isKeyAdmin(tenant, actor)`. Anyone else gets `not_found`, exactly like a nonexistent key, and nothing changes. Quota, expiry and restore rules are in [Keys and quota](README.md#keys-and-quota). A missing or throwing callback refuses; there is no default allow (S12 criterion 23). `test/dev-keys.mjs` covers cross-tenant revoke and rotate, the missing and throwing callbacks, and the tenant admin.
 
 ## Protocol
 
@@ -49,7 +52,7 @@ The same suite compares the three inputs shared with OpenAPI. Report status uses
 
 ## Compatibility
 
-Nothing below was run against a real host. Every row stays **unverified** until someone records a session against the fixture server with its date, host version and device.
+The steps and the blank receipt for a real run are in [host-runs.md](host-runs.md). Nothing below was run against a real host. Every row stays **unverified** until someone records a session against the fixture server with its date, host version and device.
 
 | Host | Protocol version | Device | Connect | Ask | Revoke | Status |
 |---|---|---|---|---|---|---|
@@ -71,6 +74,8 @@ The server offers these six tools only when it is built with a portfolio store (
 | `get_trade_flows` | `flows:read` | 1 | Classified flows by alias (paged) |
 | `compare_source_claims` | `claims:read` | 1 | Claim classes, with disagreements and both values (never averaged) |
 | `get_analysis_receipt` | `receipts:read` | 1 | Receipt lines and total, for the payer owner or finance role only, never the analysis text |
+
+**Outages.** When the source has not been confirmed for 15 minutes, the portfolio tools answer `stale_evidence` with no figure, as the rating tools do. Nothing is called current in that time.
 
 Each structured data result includes `status`, `coverage`, `cutoff`, `revision`, `provenance` and `data_budget`. Fields that do not apply are null or empty. Access refusals use the MCP tool error envelope. External hosts receive `not_available` for masked refusals.
 
@@ -98,25 +103,22 @@ Host qualification (#868) lives in `worker/lib/mcp-hosts.js`:
 - **Records.** Each one gives the platform, plan, workspace policy, client and protocol revision, OAuth profile, model location and test date.
 - **Mock-verified.** ChatGPT web, Claude web and Claude desktop (recorded as a remote host behind a desktop interface) passed the fixture protocol path only.
 - **Unverified.** Mobile setup and every real account. Mobile gets a hand-off to desktop or web.
-- **Setup cards.** Each card previews the exact fields and books that leave, shows zero hosted inference and possible host fees, and claims no endorsement. A strict tenant gets no enable path. Withdrawing one host's grant leaves the others working.
-- **Tests:** `test/mcp-hosts.mjs` (31).
+- Each host has its own setup card, consent, grant, data usage and disclosure receipts. The loopback Connections route runs protected-resource discovery, a simulated OAuth authorization-code exchange with PKCE, and the actual read-only MCP transport. A strict tenant gets no approval path. The fixture records a zero-field receipt for denied reads and a separate grant for reconnect. [#833 fixture evidence](../../design/issue-713/connections/README.md)
+- Protocol checks run in `test/mcp-hosts.mjs`. Browser, keyboard and reflow checks run in `scripts/validation/connections-browser.mjs`.
 
 Desktop agent (#869):
-- **Reference client.** `scripts/mcp-test-client.mjs` uses outbound HTTPS only, opens no port, runs no model, has no fallback, and gets its token from a provider callback.
-- **Typed outcomes.** `network_unavailable`, `renewal_failed`, `unsupported_protocol_version`, `capability_missing`, `denied` and `revoked`.
-- **LM Studio:** unverified, with no run recorded.
-- **Tests:** `test/mcp-desktop-client.mjs` (17).
+- The desktop reference uses protected-resource discovery and a scoped native OAuth callback. It sends requests to the approved HTTPS Worker, runs no model and opens no local listener. The fixture checks authorized aliases, one snapshot and flow page, and two frozen scenarios. [Desktop adapter](../../../scripts/mcp-desktop-integration.mjs)
+- Network loss, failed renewal, missing capability, protocol mismatch, stale evidence, access denial and revocation have explicit outcomes. Offline use follows the separate file export policy. The LM Studio template accompanies the reference integration and remains unverified. [Setup, compatibility and #833 evidence](../../design/issue-713/connections/own-agent/README.md)
 
 Offline packet (#870):
-- **Builder.** `worker/lib/offline-packet.js`. Client name, notes, addresses and authentication material are excluded by default. A tenant export denial overrides user preference. A warning says the file cannot be recalled, and no signature is needed for personal export.
-- **Reader.** `scripts/offline-reader.mjs` imports only `node:crypto` and `node:fs`. It checks the digest before showing anything, then recomputes the subtotal, the breached loan, the P&L and the unsupported holding. It reports `invalid_digest`, `unknown_version`, an `unverified` issuer and `historical` or `expired` distinctly.
-- **Tests:** `test/offline-packet.mjs` (21).
+- The optional personal JSON format uses the same book and source entitlement as Pro JSON export. Tenant denial prevents a new download. The packet contains an approved snapshot and excludes internal notes, wallet addresses and credentials. [Field dictionary and permissions](../../data-contracts/offline-packet.md)
+- The CLI and browser readers verify the checksum locally and reconstruct the published values. They distinguish an unverified issuer, a changed file, a different schema and historical or expired evidence. [Local verification and #833 evidence](../../design/issue-713/connections/own-agent/offline-export/README.md)
 
 **Not done (owner or design):**
 - real host accounts and plans;
 - OAuth authorization server and deployment config;
 - issuer signing keys;
-- phone and desktop frames and #833 evidence (Claude Design).
+- live candidate browser, device and reviewer evidence for #833.
 
 ## Owner steps before any deployment
 

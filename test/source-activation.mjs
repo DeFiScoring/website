@@ -20,14 +20,20 @@ function check(name, cond, detail) {
 }
 const skip = (name, why) => { skipped++; console.log(`SKIP  ${name} (${why})`); };
 const NOW = Date.parse("2026-12-16T12:00:00Z");
+const ANSWERED = Date.parse("2026-12-24T00:00:00Z"); // after the packet's own answers of 2026-12-23
 
 // ── packet shape (tasks 1, 2, 20) ──
 check("packet: activation none, schema source-activation-packet/1", packet.schema === "source-activation-packet/1" && packet.activation === "none");
 check("packet: 13 owner decisions with question, options, issue to record on and evidence", packet.decisions.length === 13 && packet.decisions.every((d) => d.question && d.options?.length >= 2 && d.record_on && d.evidence_needed?.length));
-check("packet: only D01 is decided, and it is the recorded #195 deferral of 2026-12-15", packet.decisions.filter((d) => d.decided_on).map((d) => d.id).join() === "D01-licence-selection"
-  && /defer/.test(packet.decisions[0].current) && packet.decisions[0].decided_on === "2026-12-15");
+const D = Object.fromEntries(packet.decisions.map((d) => [d.id.slice(0, 3), d]));
+check("packet: D01 is the recorded #195 deferral of 2026-12-15", /defer/.test(D.D01.current) && D.D01.decided_on === "2026-12-15");
+check("packet: D05 and D11 are open; the other ten answers are dated 2026-12-23", packet.decisions.filter((d) => !d.decided_on).map((d) => d.id.slice(0, 3)).join() === "D05,D11"
+  && packet.decisions.filter((d) => d.decided_on === "2026-12-23").length === 10);
+check("packet: a decided entry states its answer and effect; an open one claims no effect", packet.decisions.every((d) => (d.decided_on ? !!d.current && ["permits", "withholds"].includes(d.effect) : d.effect === null)));
+check("packet: a deferral, a zero ceiling, refused proofs, no cohort and no deployment are recorded as withholding", ["D01", "D08", "D10", "D12", "D13"].every((k) => D[k].effect === "withholds"));
+check("packet: the finality rule covers Ethereum only, and test access covers Sepolia only", D.D07.networks.join() === "ethereum" && D.D06.networks.join() === "sepolia");
 const open = SA.openDecisions(packet);
-check("packet: open decisions group by the issue that records them", open[785]?.length === 3 && open[786]?.length === 1 && open[787]?.length === 3 && open[712]?.length === 3, open);
+check("packet: open decisions group by the issue that records them", JSON.stringify(open) === JSON.stringify({ 712: ["D11-live-ingest-switch"], 786: ["D05-gateway-gates"] }), open);
 check("packet: exactly 25 distinct networks; Ethereum candidate-only, the other 24 blocked", packet.networks.length === 25 && new Set(packet.networks.map((n) => n.slug)).size === 25
   && packet.networks.filter((n) => n.decision === "candidate-only").map((n) => n.slug).join() === "ethereum" && packet.networks.filter((n) => n.decision === "blocked").length === 24);
 check("packet: every network lists the evidence to admit it, each item defined in the glossary", packet.networks.every((n) => n.evidence_to_admit.length >= 8 && n.evidence_to_admit.every((e) => packet.evidence_glossary[e])));
@@ -42,22 +48,45 @@ check("packet: one source row per register licence, with the register's state an
 check("packet: reachability, permission and activation are separate fields; no source is permitted or activated today",
   packet.sources.every((s) => s.reachability && s.permission && s.activation && s.permission.channels_permitted_today.length === 0 && s.activation.allowed === false));
 
-const gates = (status = "pass", over = {}) => packet.gateway_packet.map((g) => ({ id: g.id, status: over[g.id] ?? status, expires_on: "2027-06-30" }));
+const gates = (status = "pass", over = {}) => packet.gateway_packet.map((g) => ({ id: g.id, status: over[g.id] ?? status, reviewer: "role:owner", reviewed_on: "2026-12-10", expires_on: "2027-06-30" }));
 const synth = { schema: "source-licences/1", licences: [
   { licence_id: "lic-fx-api", source: "fx", state: "active", redistribution: "api", effective: "2026-01-01", expires: "2027-12-31", decision_ref: "dec_fixture01", reviewer: "role:owner", upstreams: ["fx"] },
   { licence_id: "lic-fx-review", source: "fx2", state: "under_review", redistribution: "none", upstreams: ["fx2"] },
 ] };
-const decided = { decisions: packet.decisions.map((d) => ({ ...d, decided_on: "2026-12-16" })) };
-const base = { register: synth, licence_id: "lic-fx-api", admission: { decision: "admitted" }, gates: gates(), packet: decided };
+const decided = { decisions: packet.decisions.map((d) => ({ ...d, decided_on: "2026-12-16", effect: "permits" })) };
+const base = { register: synth, licence_id: "lic-fx-api", admission: { decision: "admitted", slug: "ethereum" }, gates: gates(), packet: decided };
 for (const reach of ["reachable", "unreachable", "unverified"]) {
   const r = SA.evaluateSource({ ...base, reachability: { status: reach } }, { use: "institutional_api", now: NOW });
   check(`gate: with every condition met, permission and activation are the same whether the source is ${reach}`, r.permission.permitted && r.activation.allowed && r.reachability === reach, r);
 }
 const reachableOnly = SA.evaluateSource({ ...base, licence_id: "lic-fx-review", reachability: { status: "reachable" } }, { use: "public_rating", now: NOW });
 check("gate: a reachable source under review is not permitted and cannot activate", !reachableOnly.permission.permitted && reachableOnly.activation.blockers.includes("licence_licence_under_review"), reachableOnly);
-const live = SA.evaluateSource({ register, licence_id: "lic-coingecko-public-api", reachability: { status: "reachable" }, admission: { decision: "candidate-only" }, gates: gates("unresolved"), packet }, { use: "public_rating", now: NOW });
+const live = SA.evaluateSource({ register, licence_id: "lic-coingecko-public-api", reachability: { status: "reachable" }, admission: { decision: "candidate-only" }, gates: gates("unresolved"), packet }, { use: "public_rating", now: ANSWERED });
 check("gate: today's register, admission, gates and packet block activation with named blockers",
-  !live.activation.allowed && live.activation.blockers.includes("network_candidate-only") && live.activation.blockers.includes("owner_decision_D02-strict-mode-adoption") && live.activation.blockers.some((b) => b.startsWith("gate_grant_terms")), live.activation.blockers);
+  !live.activation.allowed && live.activation.blockers.includes("network_candidate-only") && ["D05-gateway-gates", "D10-budget-and-fx_withholds", "D11-live-ingest-switch"].every((x) => live.activation.blockers.includes(`owner_decision_${x}`)) && live.activation.blockers.some((b) => b.startsWith("gate_grant_terms")), live.activation.blockers);
+
+// ── a recorded answer is not a yes ──
+const only = (id, over) => SA.evaluateSource({ ...base, packet: { decisions: decided.decisions.map((d) => (d.id.startsWith(id) ? { ...d, ...over } : d)) } }, { use: "public_rating", now: NOW }).activation;
+check("gate: a dated refusal still blocks activation", JSON.stringify(only("D10", { effect: "withholds" })) === JSON.stringify({ allowed: false, blockers: ["owner_decision_D10-budget-and-fx_withholds"] }), only("D10", { effect: "withholds" }));
+check("gate: a dated answer with no recorded effect, or an unknown one, fails closed", [undefined, null, "yes"].every((effect) => only("D02", { effect }).blockers.join() === "owner_decision_D02-strict-mode-adoption_effect_unrecorded"));
+const other = (admission) => SA.evaluateSource({ ...base, admission }, { use: "public_rating", now: NOW }).activation.blockers.join();
+check("gate: the Ethereum finality rule does not serve another or an unnamed network", [{ decision: "admitted", slug: "base" }, { decision: "admitted" }].every((a) => other(a) === "owner_decision_D07-finality-policy_other_network"));
+const today = SA.evaluateSource({ ...base, packet }, { use: "public_rating", now: ANSWERED }).activation;
+check("gate: with admission and every gate passed, the real answers alone still block", today.blockers.join() === "owner_decision_D05-gateway-gates,owner_decision_D10-budget-and-fx_withholds,owner_decision_D11-live-ingest-switch", today);
+
+// ── silence is not approval either ──
+const ask = (over, use = "public_rating") => SA.evaluateSource({ ...base, ...over }, { use, now: NOW }).activation;
+check("gate: the required decisions are exactly the packet's live-activation ones", JSON.stringify([...SA.REQUIRED_DECISIONS]) === JSON.stringify(packet.decisions.filter((d) => d.required_for.includes("live_activation")).map((d) => d.id)));
+check("gate: a missing or empty packet blocks on every required decision", [undefined, null, {}, { decisions: [] }, { decisions: {} }].every((p) => { const a = ask({ packet: p }); return !a.allowed && SA.REQUIRED_DECISIONS.every((id) => a.blockers.includes(`owner_decision_${id}_missing`)); }));
+check("gate: one required decision left out blocks, by name", SA.REQUIRED_DECISIONS.every((id) => ask({ packet: { decisions: decided.decisions.filter((d) => d.id !== id) } }).blockers.join() === `owner_decision_${id}_missing`));
+check("gate: a required decision that drops its live_activation tag still counts", ask({ packet: { decisions: decided.decisions.map((d) => (d.id.startsWith("D10") ? { ...d, required_for: [], effect: "withholds" } : d)) } }).blockers.join() === "owner_decision_D10-budget-and-fx_withholds");
+check("gate: a second, refusing record of a decision is not hidden by the first", ask({ packet: { decisions: [...decided.decisions, { ...decided.decisions.find((d) => d.id.startsWith("D11")), effect: "withholds" }] } }).blockers.join() === "owner_decision_D11-live-ingest-switch_withholds");
+check("gate: a required decision recorded twice blocks, also when both records permit", SA.REQUIRED_DECISIONS.every((id) => ask({ packet: { decisions: [...decided.decisions, decided.decisions.find((d) => d.id === id)] } }).blockers.join() === `owner_decision_${id}_duplicate`));
+check("gate: a decision dated in the future, or not dated by a real day, blocks", only("D02", { decided_on: "2026-12-17" }).blockers.join().endsWith("_date_in_future") && [true, "yes", "2026-02-30", "2026-12"].every((d) => only("D02", { decided_on: d }).blockers.join().endsWith("_date_invalid")));
+check("gate: missing or empty gates block, and nothing is permitted", [undefined, null, []].every((g) => { const x = SA.evaluateSource({ ...base, gates: g }, { use: "public_rating", now: NOW }); return !x.permission.permitted && x.permission.rights.reason === "no_rights_gate" && !x.activation.allowed && x.activation.blockers.includes("gate_grant_terms_unresolved"); }));
+check("gate: a gate that says pass without a reviewer, a review date or an expiry does not pass", ["reviewer", "reviewed_on", "expires_on"].every((k) => ask({ gates: gates().map((g) => (g.id === "support" ? { ...g, [k]: null } : g)) }).blockers.join() === "gate_support_unresolved"));
+check("gate: two records of one gate do not pass", ask({ gates: [...gates(), { ...gates()[0], status: "blocked" }] }).blockers.join() === `gate_${gates()[0].id}_unresolved`);
+check("gate: nothing is activated for a use that is not permitted", ask({ licence_id: "lic-fx-review" }).blockers.includes("not_permitted"));
 
 // ── uses do not inherit (task 5 support) ──
 const onlyPublic = gates("pass", { "rights.institutional_api": "blocked" });
@@ -86,7 +115,8 @@ const mm = maybe("docs/decisions/gateway-method-matrix.json");
 if (mm && adm) {
   const proof = mm.methods.find((m) => m.method === "eth_getProof");
   const eth = adm.production.find((n) => n.slug === "ethereum");
-  check("assumption A9 holds against #884: eth_getProof is refused by the allowlist yet listed in Ethereum's method_set", proof.fixture === "refused_by_allowlist" && eth.method_set.includes("eth_getProof") && /inconsistent/.test(packet.pinned_read_assumptions.find((a) => a.id === "A9").status));
+  check("assumption A9 is resolved (D08): receipts are in Ethereum's method_set and not refused; eth_getProof is refused and not listed", proof.fixture === "refused_by_allowlist" && !eth.method_set.includes("eth_getProof")
+    && eth.method_set.includes("eth_getTransactionReceipt") && mm.methods.find((m) => m.method === "eth_getTransactionReceipt").fixture !== "refused_by_allowlist" && /resolved by D08/.test(packet.pinned_read_assumptions.find((a) => a.id === "A9").status));
 } else skip("assumption A9 against #884", "method matrix or admission record not in this checkout");
 const lv = Object.fromEntries(packet.assurance_evidence.map((a) => [a.level, a]));
 check("assurance: four levels; finalized, proof-backed and independent claims are not claimable today, each with the missing evidence named",

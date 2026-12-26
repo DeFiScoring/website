@@ -40,10 +40,13 @@
       '<p><a href="' + esc(e.url || "#" + e.id) + '" data-anchor>Link to this entry<span class="defi-sr-only">: ' + esc(e.title) + "</span></a></p></li>";
   }
 
+  var seq = 0; // the newest load; an answer for an older address is dropped
   async function load() {
+    var my = ++seq;
     var cur = typeParam();
     S.render(body, "loading", { title: "Changelog", view: view });
     var ans = await SRC.changelog({ type: cur });
+    if (my !== seq) return false; // a newer load owns the page
     body.removeAttribute("aria-busy");
     if (!ans.ok) {
       banners.innerHTML = "";
@@ -77,10 +80,10 @@
     if (e.target && e.target.id === "rl-type") {
       var v = e.target.value;
       history.pushState(null, "", "/research/changelog/" + (v ? "?type=" + encodeURIComponent(v) : ""));
-      load().then(function () { var s = document.getElementById("rl-type"); if (s) s.focus(); });
+      load().then(function (r) { var s = r !== false && document.getElementById("rl-type"); if (s) s.focus(); });
     }
   });
   view.addEventListener("submit", function (e) { e.preventDefault(); });
-  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
+  window.addEventListener("popstate", function () { load().then(function (r) { if (r !== false) SRC.focusHeading(true); }); });
   load().then(function () { SRC.focusHeading(); });
 })();

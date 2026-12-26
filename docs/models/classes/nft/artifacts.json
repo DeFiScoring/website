@@ -5,32 +5,38 @@
       {
         "id": "identity_unresolved",
         "description": "No canonical registry collection id (#110); a marketplace verification flag alone is not identity.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "identity_unresolved" }
       },
       {
         "id": "spam_or_lookalike",
         "description": "Spam or a look-alike sharing a name or image with another collection; identity is by canonical id.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "spam_or_lookalike" }
       },
       {
         "id": "routed_to_derivative_model",
         "description": "Position NFTs that are financial receipts, such as concentrated-liquidity positions; assessed under #191.",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "routed_to_derivative_model" }
       },
       {
         "id": "not_a_collection",
         "description": "Subjects whose standard is not a non-fungible or semi-fungible collection standard.",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "not_a_collection" }
       },
       {
         "id": "non_transferable",
         "description": "Soulbound or otherwise non-transferable tokens: no sale or bid market to assess.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "non_transferable" }
       },
       {
         "id": "inactive_below_minimum",
         "description": "Collections below the published lifetime activity minimum of executed trades.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "inactive_below_minimum" }
       }
     ]
   },

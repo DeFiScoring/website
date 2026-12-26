@@ -19,3 +19,5 @@
   - each env block is checked against its own resource names and ids, so a staging block bound to a production resource, id or DLQ is refused;
   - `--env intel-production` and an `env.intel-production` block are refused;
   - the preflight refuses placeholders only in what the checked deploy uses, so staging can be provisioned first.
+- Wired into INT-005's deploy workflow (#1214): `intel-infrastructure.yml` runs the isolation check and its tests in `validate`, and the deploy job runs `--preflight --account-from-env -- deploy --config "$INTEL_DEPLOY_CONFIG"` after the gate, on exactly the deploy step's arguments. The preflight refuses the Wrangler override variables (`deploy-env`), and `--account-from-env` takes the deploy account from the environment variable so the id stays out of the repository, refusing a malformed or production account (`deploy-account`).
+- Each config is checked against its own Worker's entry in the inventory, entry point included. The ingest Worker can never bind the database, evidence, releases or a queue consumer, even if the inventory listed them (NT-T17-a).

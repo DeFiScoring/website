@@ -22,23 +22,21 @@ Everything here ran on synthetic fixtures. No node, provider, Gateway or paid se
 - **Packet:** [`ethereum-pilot-decision.json`](../../decisions/ethereum-pilot-decision.json). Unsigned. Seven acceptance lines have fixture evidence, one (A8, buyers) is blocked, none is measured, and no line has a reviewer.
 - **Networks:** [`network-qualification.md`](../../decisions/network-qualification.md). 0 admitted, Ethereum candidate-only, 24 blocked.
 - **What a reviewer can sign today:** *stop* or *narrow*. The checker refuses *go* while any line is fixture-only, blocked or not independently verified.
-- **Session view, not a decision:** *narrow* to Ethereum fixtures and Sepolia test access fits the evidence. It spends nothing and D06 would produce the first real measurement.
+- **Owner direction, 2026-12-23, not a signature:** *narrow* to Ethereum fixtures and Sepolia test access fits the evidence. It spends nothing and D06, now approved, would produce the first real measurement.
 
-## Owner decisions that unblock the most
+## Owner decisions
 
-Ids are from [`source-activation-packet.json`](../../decisions/source-activation-packet.json).
+Ten were answered on 2026-12-23; see [the packet](../../decisions/source-activation-packet.md). None of them admits a network or starts a live read. Left for the owner:
 
 | Decision | Unblocks |
 |---|---|
-| D02, D03: adopt the strict policy; review the 25 decisions | #785, #712 |
-| D04: dated hardware figures per node family | #785 |
 | D05: set the 15 Gateway gates from the private worksheet | #786, then #787 |
-| D06: approve a Sepolia test endpoint | #787, #788 |
-| D07: approve a finality rule per chain | #208, #789 |
-| D08: decide on receipts and proofs | #787, #790 |
-| D09, D10: isolated environment, budget, dated USD/CHF rate | #792, #793 |
-| D12: source and budget for a real cohort | #794 |
-| D13: admit each Aave, Morpho, hub or pool deployment | #790, #795, #796 |
+| D06, approved: create the Sepolia endpoint and store its credential as an environment secret, once the `test_access` gate passes | #787, #788 |
+| D07: a finality rule for each other chain, deferred until that chain has an approved data source | #208, #789 |
+| D10: a USD/CHF rate, only if the zero ceiling is raised; reports stay in USD | #793 |
+| D09, approved in principle: provision the isolated environment without paid usage | #792 |
+
+D12 and D13 keep #790, #794, #795 and #796 on synthetic data, so those issues stay open.
 
 ## Every assigned issue
 
@@ -50,7 +48,7 @@ Ids are from [`source-activation-packet.json`](../../decisions/source-activation
 | #204 | **Complete on `main`** | Nothing. All eight acceptance lines pass (`provider-registry`); closed with evidence |
 | #206 | Dependency | One line: parity with a managed-provider adapter, which does not exist yet and needs the #199 replay format |
 | #207 | Dependency | Security review passes only when the privately reported finding is resolved |
-| #208 | Owner | One line: an approved policy row for each active chain (D07). Code in #1390 |
+| #208 | Owner | One line: an approved policy row for each active chain. Ethereum's rule is approved (D07); its row and every other chain are left. Code in #1390 |
 | #209 | Dependency | One line: the stale notice in the API response and rendered page. The envelope exists (`withFreshness` in `worker/lib/chain/health.js`), but no public handler reads through the node pipeline, so there is no response to carry it. Needs the first such route, after #1400 moves the handlers. Code in #1390 |
 | #210 | **Complete on `main`** | Nothing in the issue. All eight acceptance lines pass (`chain-credentials` 129/129, `SECRETS.md`); closed with evidence. Production references stay an owner action (#202) |
 | #211 | Owner | Accept or change the proposed first non-EVM network; licence review (#195) |
@@ -63,16 +61,16 @@ Ids are from [`source-activation-packet.json`](../../decisions/source-activation
 | #259 | Complete when #1390 merges | Its acceptance passes there on the offline two-connector, two-site timelines |
 | #712 | Owner (parent) | C1–C12 and #832 |
 | #739 | Partial | Design is on `main`; its four acceptance boxes need a reviewer |
-| #785 | Owner | D02–D04. Code in #1384 |
+| #785 | Merge, then verify | D02, D03 and D04 are recorded in #1457. Code in #1384 |
 | #786 | Owner | D05, from the private worksheet |
-| #787 | Owner | D05, D06, D08, then a live archive-depth run. Code in #1384 |
+| #787 | Owner | D05 and the Sepolia endpoint (D06 approved), then a live archive-depth run. D07 and D08 are recorded. Code in #1384 |
 | #788 | Owner | D06, D09 for a live contiguous run; a migration slot for its tables. Code in #1384 |
 | #789 | Owner | D07, D09. Code in #1384 |
 | #790 | Owner | D13 and an approved snapshot of one real position. Code in #1386 |
 | #791 | Owner | The same arithmetic at the admitted deployment. Code in #1386 |
 | #792 | Owner | Licensed incident data and measured delivery times (D09) |
-| #793 | Owner | D10, and usage for the 12 unstated meters |
-| #794 | Owner | D12. Missing residual debt is already kept apart from zero on `main` |
+| #793 | Owner | An RPC price, and usage for the 12 unstated meters. The ceiling is zero (D10) |
+| #794 | Owner | A real cohort run; D12 keeps it synthetic for now. Missing residual debt is already kept apart from zero on `main` |
 | #795 | Owner | D13 for one Morpho market and vault. Code in #1386 |
 | #796 | Owner | D13 for each hub, spoke or pool |
 | #832 | Owner | A named reviewer signs go, narrow or stop |

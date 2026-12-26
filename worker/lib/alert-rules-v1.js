@@ -19,6 +19,7 @@
 
 import { COMMON_DIMENSIONS } from "./common-dimensions.js";
 import { replay, ruleConfig, EVENT } from "./alert-state.js";
+import * as D from "./decimal.js";
 
 export const ALERT_RULES_V1_VERSION = "1.0.0";
 export const SUBJECT_TYPES = Object.freeze(["asset", "asset_watchlist", "portfolio"]);
@@ -57,6 +58,22 @@ function coverageObs(item) {
   // threshold test sees the source quantity (#227): 0.7999996 → 79.99996.
   return { status: "observed", value: percent(v) };
 }
+
+/**
+ * Portfolio metrics read one stored run (portfolio-alert-source.js). A holding
+ * that could not be read could change either figure, so the run is a gap: not a
+ * low share, and not a reason to say the rule cleared.
+ */
+function portfolioObs(share) {
+  return (s) => {
+    if (!s) return { status: "unavailable", value: null, reason: "portfolio_series_not_recorded" };
+    if (s.unavailable > 0) return { status: "unavailable", value: null, reason: "holdings_not_read" };
+    if (s.stale) return { status: "stale", value: null, reason: "stale_prices" };
+    const v = share(s);
+    return v === null ? { status: "insufficient", value: null, reason: "nothing_to_measure" } : { status: "observed", value: Number(v) };
+  };
+}
+const share = (part, whole) => (D.isZero(whole) ? null : D.div(D.mul(part, "100"), whole, 12));
 
 /**
  * Worst member of a watchlist. Usable members give the value; if some members
@@ -103,12 +120,14 @@ const CATALOGUE = Object.freeze({
     observe: worstOf(m.observe, m.comparators[0]), aggregate: "worst_member",
   })),
   portfolio: [
-    // Computed by worker/lib/portfolio-analysis.js on request, but no dated
-    // series is recorded yet (#224/S13), so a rule could never see a change.
+    // Offered once a dated series is stored (portfolio-alert-source.js). The
+    // caller says so through availability; until then a rule sees no change.
     { key: "portfolio.unpriced_share", label: "Unpriced share of positions", unit: "%", direction: "higher_is_more_risk", comparators: ["above"],
-      min: 0, max: 100, default_trigger: 20, default_clear: 15, requires: "portfolio_series", source: "portfolio-analysis totals (unpriced / all positions)" },
+      min: 0, max: 100, default_trigger: 20, default_clear: 15, requires: "portfolio_series", source: "stored look-through run: positions with no price or no known asset / all positions",
+      observe: portfolioObs((s) => share(String(s.unpriced), String(s.positions))) },
     { key: "portfolio.top_concentration", label: "Largest single exposure", unit: "%", direction: "higher_is_more_risk", comparators: ["above"],
-      min: 0, max: 100, default_trigger: 40, default_clear: 35, requires: "portfolio_series", source: "portfolio-analysis concentration (largest key)" },
+      min: 0, max: 100, default_trigger: 40, default_clear: 35, requires: "portfolio_series", source: "stored look-through run: largest underlying asset / priced value",
+      observe: portfolioObs((s) => (s.top === null ? null : share(s.top, s.valued))) },
   ],
 });
 

@@ -47,6 +47,9 @@ check("fact states are value, none, unknown, stale, conflicting", eq(FACT_STATES
   check("the cards name the existing constants they would replace, through #185",
     /security_model_severity/.test(bridgeCard) && /few_signers_severity/.test(bridgeCard) && /#185/.test(bridgeCard) &&
     /severity_per_dependency/.test(oracleCard) && /ORACLE_DATA/.test(oracleCard) && /#185/.test(oracleCard));
+  const listed = (card) => card.split(/^## Failure paths, in words$/m)[1].split(/^## /m)[0].match(/^\d+\. .*$/gm) || [];
+  check("each failure path a card lists carries its evidence or the words 'not evidenced'",
+    listed(bridgeCard).length === 4 && listed(oracleCard).length === 5 && [...listed(bridgeCard), ...listed(oracleCard)].every((l) => /not evidenced|evidence: /.test(l)), [listed(bridgeCard), listed(oracleCard)]);
   const cardSentences = (bridgeCard + "\n" + oracleCard).split(/(?<=[.!?])\s+|\n/).filter((x) => /probabilit|likelihood/i.test(x));
   check("no card states a probability of compromise (every mention is a negation)",
     cardSentences.length > 0 && cardSentences.every((x) => /\b(no|not|never|none)\b/i.test(x)), cardSentences.filter((x) => !/\b(no|not|never|none)\b/i.test(x)));
@@ -110,6 +113,13 @@ const bPaths = [
       [["failure_path", "ev_b_signing_threshold"], ["failure_path", "not evidenced"], ["feasibility_note", "not evidenced"]]) && p.failure_paths[2].tag === "later-first-party", p.failure_paths);
   check("failure paths: an untagged manipulation-cost path and any probability field are refused",
     failurePaths([{ condition: "manipulation of the venues" }]).ok === false && failurePaths([{ condition: "x", compromise_probability: "0.01" }]).ok === false);
+  check("failure paths: a probability stated in words is refused, in any of the three texts",
+    [{ condition: "keys leak; 5% probability per year" }, { condition: "x", limits_damage: "unlikely to matter: low likelihood" }, { condition: "x", recovery_depends_on: "a fair chance of recovery" }].every((x) => failurePaths([x]).ok === false));
+  const rated = { key: "signing_threshold", value: { m: 3, n: 5, compromise_probability: "0.05", security_score: 80 }, as_of: T0, source: "s", evidence_id: "e" };
+  const no = bridgeProfile({ bridge_id: BR, observations: [...bObs, rated] }, { as_of: T });
+  check("a rating or probability inside an observed fact is refused, naming the fields (bridge and oracle)",
+    no.ok === false && eq(no.fields, ["signing_threshold.compromise_probability", "signing_threshold.security_score"]) &&
+    oracleProfile({ consumer_id: K, feeds: [FEED], observations: [{ ...rated, feed: FEED, key: "source_count" }] }, { as_of: T }).ok === false, no);
   check("critical finding: backing unreconciled on B1 qualifies dependents' status and is not blended",
     eq(p.critical_findings.map((f) => [f.code, f.representation, f.gap, f.qualifies, f.blended]), [["backing_unreconciled", B1, "10", "dependents_status", false]]), p.critical_findings);
 }
@@ -161,6 +171,11 @@ const oObs = (feed, fallback) => [
     f.features.feed_age.state === "stale_beyond_rule" && f.features.divergence.value === "0.0025");
   check("critical finding: feed stale beyond its own rule qualifies dependents' status",
     eq(p.critical_findings.map((c) => [c.code, c.feed, c.overdue_seconds, c.blended]), [["feed_stale_beyond_own_rule", FEED, "1800", false]]), p.critical_findings);
+  const paths = (failure_paths) => oracleProfile({ consumer_id: K, observations: oObs(FEED, null), failure_paths }, { as_of: T, view: VIEW });
+  check("oracle profile: failure paths follow the bridge rules (evidence or not evidenced; manipulation cost only as a tagged note)",
+    eq(paths([{ condition: "the feed stops", evidence_id: "ev_1" }, { condition: "its configuration changes" }, { condition: "manipulation of the venues", tag: "later-first-party" }]).profile.failure_paths.map((x) => [x.kind, x.evidence]),
+      [["failure_path", { evidence_id: "ev_1" }], ["failure_path", "not evidenced"], ["feasibility_note", "not evidenced"]]) &&
+    paths([{ condition: "manipulation of the venues" }]).ok === false && eq(p.failure_paths, []));
   const fine = oracleProfile({ consumer_id: K, observations: oObs(FEED, "dep_fd2"), updates: { [FEED]: [{ at: T - 60_000 }] } }, { as_of: T, view: VIEW }).profile;
   check("a feed within its rule with a fallback gives no critical finding", fine.critical_findings.length === 0 && !fine.feeds[0].findings.some((x) => x.code === "no_fallback"));
   check("a consumer with no stored priced_by edge → withheld with the reason", oracleProfile({ consumer_id: K2 }, { as_of: T, view: VIEW }).profile.state === "withheld");

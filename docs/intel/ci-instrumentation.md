@@ -21,7 +21,7 @@
 
 | Record | From |
 |---|---|
-| provenance | `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_REF`, `GITHUB_EVENT_NAME`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_JOB`, `GITHUB_WORKFLOW`; producer `defi-test-runner` 1.0.0 |
+| provenance | `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_REF`, `GITHUB_EVENT_NAME`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_JOB`, `GITHUB_WORKFLOW`; producer `defi-test-runner` 1.1.0 |
 | run, attempt, job | The same variables. The conclusion and exit code are the runner's: `success` and 0, or `failure` and 1. |
 | test | One per SUITES entry: `test/<id>.mjs`, the runner's status (`passed`, `failed` or `incomplete`), counts, duration, exit code, signal and reason |
 | assertion | One per `PASS`/`FAIL` line, in order. A `PASS` name is the whole text after `PASS`; more than 2,000 real check names contain `→`, so nothing is cut from it. A `FAIL` line has the suite's detail cut, so the same check has the same name whether it passed or failed (see below). A repeated name gets occurrence 2, 3, and so on. The source line is resolved as described under INT-009 below. |
@@ -44,6 +44,24 @@ Some data is deliberately left out:
 - Suite output.
 - Environment values other than the provenance variables above.
 - Absolute paths. Control characters in names are replaced, and messages are cut to 500 characters.
+- Any check name, reason or message that looks like a credential or customer data (next section).
+
+## Names that look sensitive
+
+Some checks are named after what they test, for example `0013_api_keys.sql: replayed`. Ingestion (INT-015, `redaction.md`) cannot tell such a name from a real credential, and holds the whole batch. `tools/intel/ci/safe-text.mjs` therefore withholds the text before the file is written:
+
+| Text | In the record |
+|---|---|
+| A check name that INT-015 would hold or refuse | `(name withheld: secret_assignment, 2 of 5)`: the detector, and the place among the withheld checks of that suite |
+| A reason or failure message | `(text withheld: secret_assignment)` |
+
+- **Nothing decides that a text is harmless.** The same detectors run as at ingestion, without a waiver. A real token in a check name is withheld like any other, and now never reaches the artifact.
+- **Ingestion is unchanged.** It still scans every record and holds or refuses what it finds.
+- **The whole text goes**, because a detector may match only part of a secret. No digest, length or excerpt is kept: a short secret could be confirmed by guessing.
+- **What stays:** outcome, order, suite and, for a name written as a literal, the source line. With the commit in the provenance, a reviewer finds the check in the repository.
+- **A cut text loses its last word**, because the runner cuts long lines before they are scanned and half a token is not recognised. Plain lowercase words are kept.
+- **Identity:** the total is part of the name, so when a suite gains or loses a withheld check, the keys of all its withheld checks change. Their history ends there; it is not joined to another check's. If one is swapped for another of the same kind at the same place, they share a key.
+- The `ci-intel:` line on stderr says how many names were withheld. The console output of the tests does not change.
 
 ## Workflow change
 
@@ -171,13 +189,13 @@ Every value is read locally. A value that is not a plain version string is `null
 
 ## Workflow
 
-Coverage runs in its own workflow, `.github/workflows/intel-coverage.yml` ("CI intelligence coverage / Coverage records (not required)"), on every pull request and every push to `main`. It runs `npm test` with `CI_INTEL_JSONL` and `CI_INTEL_COVERAGE=1` and uploads the records as `ci-intel-coverage-<attempt>`, kept 14 days.
+Coverage runs in its own workflow, `.github/workflows/intel-coverage.yml` ("CI intelligence coverage / Coverage records (not required)"), on every push to `main`. It does not run on pull requests (owner decision, 2026-12-24): there it repeated the whole suite and took about a fifth of the runner time. It runs `npm test` with `CI_INTEL_JSONL` and `CI_INTEL_COVERAGE=1` and uploads the records as `ci-intel-coverage-<attempt>`, kept 14 days.
 
 The owner chose this over turning coverage on in the gating job:
 - **`tests.yml` is unchanged.** The "Worker integration suite" keeps its timings and its `timeout_s` margins.
 - **It cannot be part of `tests.yml`.** `test/workflow-guards.mjs` requires "Tests result" to need every job of that workflow, so a non-required job must live elsewhere.
 - **It gates nothing.** `.github/ci-verdict.json` lists the workflow under `uncovered`, with its reason, so the CI verdict does not read it. A red run, for example a suite timing out under coverage, blocks no merge.
-- **No secrets, read-only.** On fork pull requests the records are untrusted input for the collector (INT-011).
+- **No secrets, read-only.** The collector (INT-011) still treats the records as untrusted input.
 
 ## Measured on this repository
 
