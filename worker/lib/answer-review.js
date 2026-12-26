@@ -11,8 +11,9 @@
 // - A reviewer sees the answer only while they hold it. The queue shows no
 //   figure, no holding and no member.
 // - A reviewer never reviews their own answer. Migration 0087 refuses it too.
-// - A reviewer's text may use only numbers that are in the answer, and may not
-//   tell the member to trade or say what they are eligible for.
+// - A reviewer's text may use only figures that are in the answer, with their
+//   sign, currency and unit. It may not hold a link or an address, tell the
+//   member to trade or say what they are eligible for.
 // - No model reads, drafts or decides anything here, and nothing is used to
 //   train one.
 // Contract: docs/data-contracts/answer-review.md.
@@ -58,15 +59,41 @@ export async function rebuildAnswer(store, user, runId, now) {
 
 /* ---------- a reviewer's text ---------- */
 
-// "statement 2" points at the list; it is not a figure.
-const numbers = (t) => (String(t).replace(/\bstatements? \d+\b/gi, " ").match(/[−-]?\$?\d[\d,]*(?:\.\d+)?%?/g) || []).map((n) => n.replace("−", "-").replace(/[$,]/g, ""));
+// A figure is its sign, currency, digits and unit together: with −$231.00 in the
+// answer, "−$231k", "$231" and "−€231" are other figures. Digits with a space, a
+// slash or a colon between them are one figure too ("2 31", "1/2").
+const FIGURE = /(\bminus |\bnegative |[+\-−‐‑–])?\s?(\p{Sc})?\s?([+\-−])?((?:\d|[.,](?=\d))(?:[\d.,]|[ '’_/⁄:](?=\d))*)(%| ?per ?cent\b| ?(?:usd|dollars?)\b| (?:thousand|million|billion|trillion|times|fold|basis points|bps|points?|k|m|mm|bn|b|x|eur|euros?|gbp|pounds?|cents?)\b|[\p{L}×]+)?/giu;
+const plain = (d) => { // "1,540.00" and "1540" are the same; a comma anywhere else is not a thousands mark
+  const n = d.replace(/[.,]+$/, "");
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)?(?:\.\d+)?$/.test(n)) return n;
+  return n.replace(/,/g, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "").replace(/^(?=\.)/, "0");
+};
+function figures(text) {
+  return [...text.matchAll(FIGURE)].map(([, before, currency = "", after, digits, unit = ""]) => {
+    const u = unit.trim().toLowerCase(), sign = before || after, usd = /^(usd|dollars?)$/.test(u);
+    return { sign: !sign ? "" : sign === "+" ? "+" : "-", currency: currency || (usd ? "$" : ""), n: plain(digits), unit: usd ? "" : /^per ?cent$/.test(u) ? "%" : u };
+  });
+}
+// Amounts written out, or said without a number. "One" alone is ordinary English.
+const WRITTEN = /\b(zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|billions?|trillions?|dozens?|half|halves|halved?|thirds|(?:a|one) third|quarters?|doubl(?:e|es|ed|ing)|tripl(?:e|es|ed|ing)|quadrupl\w+|twice|thrice|\w+fold|(?<!\d ?)per ?cent)\b/gi;
+const words = (t) => (t.match(WRITTEN) || []).map((x) => x.toLowerCase());
+const LINK = /\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b(?:mailto|tel):|[^\s@]+@[^\s@]+|\b0x[0-9a-f]{8,}/i;
 
 /** Problems in what a reviewer wrote, given the answer it is about: [] when it may be sent. */
 export function reviewerTextProblems(text, content) {
-  // Without the ids: "87" inside a run id is not a figure in the answer.
-  const shown = [content.question, content.as_of, ...content.limits, ...content.statements.flatMap((s) => [s.text, ...s.evidence.flat()])].join("\n").replace(/\b[a-z]+_\w+\b/g, " ");
-  const known = new Set(numbers(shown));
-  return [...wordingProblems(text), ...(numbers(text).some((n) => !known.has(n)) ? ["figure_not_in_answer"] : [])];
+  const raw = String(text ?? ""), t = raw.normalize("NFKC");
+  const problems = [...new Set([...wordingProblems(raw), ...wordingProblems(t)])];
+  if (LINK.test(t) || redactText(t) !== t) problems.push("contact_or_link");
+  // Without the ids: "87" inside a run id is not a figure in the answer. The date is not one either.
+  const shown = [content.question, ...content.limits, ...content.statements.flatMap((s) => [s.text, ...s.evidence.flat()])].join("\n").replace(/\b[a-z]+_\w+\b/g, " ");
+  // "statement 2" points at the list, and the answer's own date may be named. Neither is a figure.
+  const day = String(content.as_of ?? "").slice(0, 10);
+  const own = t.replace(/\bstatements? (\d+)\b(?![.,]?\d|\s?[%\p{Sc}])/giu, (m, n) => (+n >= 1 && +n <= content.statements.length ? " ; " : m))
+    .replace(/(?<![\w.-])\d{4}-\d\d-\d\d(?![\w-]|\.\d)/g, (d) => (d === day || shown.includes(d) ? " ; " : d));
+  const known = figures(shown.normalize("NFKC")), said = new Set(words(shown));
+  const inAnswer = (f) => known.some((k) => k.sign === f.sign && k.n === f.n && k.unit === f.unit && (!f.currency || k.currency === f.currency));
+  if (/[^\P{N}0-9]/u.test(raw) || figures(own).some((f) => !inAnswer(f)) || words(own).some((x) => !said.has(x))) problems.push("figure_not_in_answer");
+  return problems;
 }
 
 /* ---------- reads ---------- */

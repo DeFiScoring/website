@@ -113,6 +113,21 @@ check("no other role can read, take or decide one, even by its id", refusedRoles
   check("digits inside a run id do not count as figures of the answer", R.reviewerTextProblems("It is $87.", c).join() === "figure_not_in_answer" && !R.reviewerTextProblems("It is −$231.00 at 15%.", c).length);
 }
 
+{
+  // Each of these passed when only the digits were compared.
+  const c = { question: "What if prices fall 15%?", as_of: "2026-12-26T00:00:00Z", limits: ["1 holding has no value."], statements: [{ id: "a", text: "The value would change by −$231.00, from $1,540.00.", evidence: [["Figure on record", "-231 USD"]] }, { id: "b", text: "Dated 2026-12-20.", evidence: [] }] };
+  const P = (t) => R.reviewerTextProblems(t, c).join();
+  const bad = ["It is −$231k.", "It is −$231 million.", "It is −$231 thousand.", "It is −€231.00.", "It is 1540 percent.", "It is 1540x.", "It is $1.", "It is $2026.", "It is $26.", "It is .15 of it.", "It is 15,40.", "It is 2 31.",
+    "It is 1 540.", "It is 1/15.", "It is ２９９.", "It is ٢٩٩.", "It is ½.", "It is 1²%.", "It is minus $1,540.", "A change of +15%.", "It is $231.00.", "Statement 500 is wrong.", "Statement 2% is wrong.", "It is two hundred dollars.", "It doubles.", "About half of it.", "It is zero.", "As of 2026-12-25."];
+  check("a figure with another unit, currency, sign, script or spelling is not the answer's figure", bad.every((t) => P(t) === "figure_not_in_answer"), bad.filter((t) => P(t) !== "figure_not_in_answer"));
+  const good = ["The change is −$231.00, or -231 USD, from $1,540.", "A 15% fall, 15 percent.", "Statements 1 and statement 2 agree.", "One holding is left out; no one valued it.", "Checked against prices of 2026-12-26 and 2026-12-20.", "The evidence supports this wording.", "1 holding is not counted."];
+  check("the answer's own figures, dates and statement numbers may be used", good.every((t) => P(t) === ""), good.map((t) => [t, P(t)]).filter(([, p]) => p));
+  const same = stored.statements.map((x) => [x.text, R.reviewerTextProblems(x.text, stored).filter((p) => p !== "trade_instruction").join()]);
+  check("every statement of a real answer may be repeated as it is", same.length > 2 && same.every(([, p]) => !p), same.filter(([, p]) => p));
+  const links = ["See https://example.test/a.", "Write to help@example.test.", "Send it to 0x" + "b".repeat(40) + "."];
+  check("a reviewer's text cannot send the member to a link or an address", links.every((t) => P(t).split(",").includes("contact_or_link")), links.map(P));
+}
+
 /* ---------- a decision ---------- */
 const done = await decide({ outcome: "reworded", statement_id: "c_value_change", explanation: "Statement 1 is right. It should say what the $1,540.00 leaves out.", corrected_text: "The value would change by −$231.00, not counting one holding with no price." });
 check("a decision is recorded, and the reviewer no longer sees the answer", done.status === 200 && done.body.item.state === "decided" && done.body.content === null, done);

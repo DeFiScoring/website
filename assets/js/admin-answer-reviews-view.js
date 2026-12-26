@@ -10,7 +10,8 @@ export const OUTCOMES = Object.freeze({
   insufficient_evidence: "The evidence is not enough to decide",
 });
 const REASONS = {
-  figure_not_in_answer: "It uses a number that is not in the answer or its evidence.",
+  figure_not_in_answer: "It uses a number or amount that is not in the answer or its evidence. Write figures in digits, as the answer does.",
+  contact_or_link: "It has a link, an address or a credential.",
   trade_instruction: "It reads as advice to trade.", eligibility_determination: "It says whether someone is eligible.",
   required: "Fill this in.", unchanged: "The new words are the same as the old ones.", too_long: "It is too long.",
 };

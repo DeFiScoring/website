@@ -42,7 +42,7 @@ The staff page is `/admin/answer-reviews/`.
 - **Agreement is explicit.** Without `share: true` nothing is stored (`422 consent_required`). The version of the wording the member agreed to is kept.
 - **A reviewer sees an answer only while holding it.** The queue shows an id, times and a state. The content has the question, the statements, their evidence, the names and values of holdings shown there, and the note. It has no member id, wallet, email or portfolio id. Addresses and credential-shaped text are taken out of the note.
 - **Nobody reviews their own answer.** The route and a database trigger both refuse it.
-- **A reviewer cannot add a figure.** Every number in the explanation and the new wording must already be in the answer or its evidence, with its sign. Trading advice and statements about eligibility are refused.
+- **A reviewer cannot add a figure.** Every figure in the explanation and the new wording must already be in the answer or its evidence, with its sign, currency and unit. Amounts in words ("two hundred", "half", "doubles") are refused unless the answer uses the same word. So are links, addresses, trading advice and statements about eligibility. The check reads English words and digits; a vague phrase such as "far larger" passes.
 - **A decision is final.** The history is append-only.
 - **The audit log** gets one row for taking and one for deciding, in the same batch as the change. It holds ids and states only.
 - **If the page cannot read the reviews,** it shows no figure, because the answer may have been withdrawn.
