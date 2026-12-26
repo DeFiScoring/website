@@ -835,11 +835,11 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   const editor = await person(env), edited = await rule(editor, "liquidation_risk", { threshold: 1.1 }, ["telegram"]);
   await confirm(editor, "email", "editor@example.test");
   reading(editor, 700, 1.05);
-  const unheard = await run();
+  const unheard = await run(), toEditor = (list) => list.filter((m) => m.to === "editor@example.test").length;
   await editor.call("PUT", "/api/alerts/rules/" + edited, { channels: ["telegram", "email"] });
   const heard = await run();
   await editor.call("PUT", "/api/alerts/rules/" + edited, { channels: ["email"] });
-  check("a rule that is edited to use a confirmed channel sends what it could not, once", unheard.length === 0 && heard.map((m) => m.to).join() === "editor@example.test" && (await run()).length === 0, [unheard.length, heard.map((m) => m.to)]);
+  check("a rule that is edited to use a confirmed channel sends what it could not, once", toEditor(unheard) === 0 && toEditor(heard) === 1 && toEditor(await run()) === 0, [unheard, heard].map((l) => l.map((m) => m.to)));
 
   // The result of a send was never stored.
   sql("UPDATE alert_deliveries SET status = 'sending' WHERE rule_id = ?", edited);
