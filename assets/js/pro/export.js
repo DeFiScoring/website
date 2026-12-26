@@ -9,13 +9,15 @@
 //   toJSON(model)                schema "report-export/1", pretty, UTF-8
 //   toCSV(model)                 typed rows, RFC 4180 quoting, formula-safe text cells
 //   parseCSV(text)               independent re-import used by tests and the UI check
-//   toPrintHTML(model)           self-contained document; @page A4/Letter; repeating headers
+//   toPrintHTML(model)           self-contained document; @page A4/Letter; repeating headers;
+//                                dates and states in words, where CSV and JSON keep the codes
 //   deliver(env, { name, mime, text })  → { outcome: downloaded|requested|cancelled|blocked|unsupported }
 //   verifyExport(text)           portable check (#870): JSON and CSV carry a seal over their own
 //                                content, so an edit or a cut-off file is detected offline
 // ----------------------------------------------------------------------------
 
 import { isDecimal, canonicalJson, sha256Hex } from "./canon.js";
+import { capital, codeText, dateText, knownCode, uncapital } from "./readable.js";
 
 export const INTEGRITY_SCHEMA = "export-integrity/1";
 
@@ -259,16 +261,51 @@ export function esc(s) {
 // A short number or exact ratio in an attached table never wraps mid-value (#783, #784).
 const SHORT_NUMBER = /^-?\d{1,15}(\.\d{1,12})?(\/\d{1,15})?$/;
 
+const STATE = { assessed: "Assessed", missing: "No value", excluded: "Excluded", unsupported: "Not covered", computed: "Computed", no_debt: "No debt", withheld: "Withheld" };
+export const stateText = (code) => (Object.hasOwn(STATE, code) ? STATE[code] : codeText(code));
+
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+/** The cells of one attached row as the document prints them, in column order. */
+export const attachedRowText = (r) => ({
+  // A value is a figure, a sentence, a time, an id or a stored code. An id stays
+  // as it is stored, so that it can be found in the other files.
+  label: r.label, value: r.value == null ? "—" : dateText(/_/.test(r.value) && (r.label === "Original event" || knownCode(r.value)) ? codeText(r.value) : r.value), state: stateText(r.state ?? ""),
+  at: dateText(r.at ?? ""), evidence_id: r.evidence_id ?? "", reason: codeText(r.reason ?? ""),
+});
+
+/** What keeps a revision from being complete, each in words. */
+export function qualificationText(q, total) {
+  const n = (q.ids || []).length;
+  switch (q.code) {
+    case "positions_not_assessed": return total ? `${n} of ${count(total, "position", "positions")} ${n === 1 ? "has" : "have"} no value` : `${count(n, "position has", "positions have")} no value`;
+    case "evidence_missing": return `${count(n, "position cites", "positions cite")} evidence that is not in this report`;
+    case "evidence_stale": return `${count(n, "source reading was", "source readings were")} out of date`;
+    case "evidence_retracted": return `${count(n, "source reading was", "source readings were")} withdrawn`;
+    case "cutoff_incompatible": return `${count(n, "reading is", "readings are")} dated after the cutoff`;
+    case "fx_unknown": return `there is no usable exchange rate for ${q.currency}`;
+    case "missing_required_input": return q.field === "liquidation_threshold" ? `${count(n, "collateral position has", "collateral positions have")} no liquidation threshold` : `${uncapital(codeText(q.field || "an input"))} is missing`;
+    case "empty_book": return "the portfolio holds no positions";
+    default: return uncapital(codeText(q.code));
+  }
+}
+/** Why the document is not a complete book, or "" when it does not claim to be partial. */
+function partialReason(model) {
+  if (model.output_mode !== "exceptions_only") return "";
+  const why = model.qualifications.map((q) => qualificationText(q, model.coverage.total));
+  return why.length ? `Why exceptions only: ${why.join("; ")}.` : `Why exceptions only: this layout lists exceptions and leaves out the holdings. All positions have a value.`;
+}
+
 export function toPrintHTML(model) {
   assertExportable(model);
+  // Named beside a coverage exception even where the layout leaves the holdings out.
+  const assetOf = new Map(model.positions.map((p) => [p.id, p.asset]));
   model = layoutScope(model);
   const size = model.paper === "Letter" ? "Letter" : "A4";
   const v = (x) => (x ? esc(x.display) : '<span class="na">not valued</span>');
   // A cell of ordinary words keeps them whole on paper; a long id or name may still break anywhere.
-  // A code such as deployment_not_admitted may break after an underscore.
-  const td = (text, cls = "", code = false) => {
-    const t = String(text ?? ""), c = [cls, t.split(code ? /[\s_-]+/ : /[\s-]+/).every((w) => w.length <= 18) ? "w" : ""].filter(Boolean).join(" ");
-    return `<td${c ? ` class="${c}"` : ""}>${code ? esc(t).replaceAll("_", "_<wbr>") : esc(t)}</td>`;
+  const td = (text, cls = "") => {
+    const t = String(text ?? ""), c = [cls, t.split(/[\s-]+/).every((w) => w.length <= 18) ? "w" : ""].filter(Boolean).join(" ");
+    return `<td${c ? ` class="${c}"` : ""}>${esc(t)}</td>`;
   };
   const name = (t) => (String(t).length <= 18 ? `<span class="n">${esc(t)}</span>` : esc(t));
   // Tables too wide for a phone or the split view: each row becomes a card with its column names.
@@ -287,7 +324,7 @@ export function toPrintHTML(model) {
     <p>${scope.accounts.map((a) => `${esc(a.alias)} · ${esc(a.state)}`).join(" / ")}</p>` : "";
   const byWallet = model.positions.some((p) => p.account);
   const byChain = !byWallet || model.positions.some((p) => p.chain);
-  const posRows = model.positions.map((p) => `<tr>${td(p.id, "id")}${byWallet ? td(p.account) : ""}${td(p.kind)}${byChain ? td(p.chain) : ""}${td(p.asset)}${td(p.reason ? `${p.status} — ${p.reason}` : p.status, "", true)}<td class="num">${v(p.value)}</td>${td(p.observed_at)}</tr>`).join("");
+  const posRows = model.positions.map((p) => `<tr>${td(p.id, "id")}${byWallet ? td(p.account) : ""}${td(p.kind)}${byChain ? td(p.chain) : ""}${td(p.asset)}${td(stateText(p.status) + (p.reason ? `: ${uncapital(codeText(p.reason))}` : ""))}<td class="num">${v(p.value)}</td>${td(dateText(p.observed_at))}</tr>`).join("");
   sec.exposure = `${table(byWallet ? "by-wallet" : "positions", `Positions (${esc(model.coverage.label)})`, ["ID", ...(byWallet ? ["Wallet"] : []), "Kind", ...(byChain ? ["Chain"] : []), "Asset", "Status", "Value", "Observed"], posRows)}
 ${table("subtotals", "Subtotals with coverage", ["Section", "Kind", "Assessed value", "Coverage"], model.subtotals.map((s) => `<tr>${td(s.section)}${td(s.kind)}<td class="num">${v(s.value)}</td>${td(s.coverage.label)}</tr>`).join(""))}`;
   const acctRows = model.account_subtotals || [];
@@ -296,25 +333,25 @@ ${table("subtotals", "Subtotals with coverage", ["Section", "Kind", "Assessed va
   if (model.flows) {
     const f = model.flows;
     sec.exposure += `${table("flows", "Flows: what you gave and received (venue legs are detail, not volume)", ["Transaction", "Gave", "Received", "Venue detail"], f.economic.map((e) => `<tr><td class="id">${esc(e.id)}</td><td class="num"><span class="n">${esc(e.gave.amount ?? "withheld")}</span> ${name(e.gave.asset)}${e.accounts ? `<br>${name(e.accounts.gave)}` : ""}</td><td class="num"><span class="n">${esc(e.received.amount ?? "withheld")}</span> ${name(e.received.asset)}${e.accounts ? `<br>${name(e.accounts.received)}` : ""}</td>${td(e.venue_detail ? `${e.hops ?? ""} hops; pool-leg inputs ${e.venue_detail.pool_leg_inputs_total} — ${e.venue_detail.note}` : "—")}</tr>`).join("") || '<tr><td colspan="4">None</td></tr>')}
-<p>Internal transfers ${f.counts.internal} · contributions ${f.counts.contributions} · withdrawals ${f.counts.withdrawals} · unresolved ${f.counts.unresolved} · quarantined ${f.counts.quarantined}</p>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].length ? `<ul>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].map(([t, x]) => `<li>${t} <span class="id">${esc(x.ref)}</span>: ${esc(x.reason)}</li>`).join("")}</ul>` : ""}`;
+<p>Internal transfers ${f.counts["internal"]} · contributions ${f.counts.contributions} · withdrawals ${f.counts.withdrawals} · unresolved ${f.counts.unresolved} · quarantined ${f.counts.quarantined}</p>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].length ? `<ul>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].map(([t, x]) => `<li>${t} <span class="id">${esc(x.ref)}</span>: ${esc(codeText(x.reason))}</li>`).join("")}</ul>` : ""}`;
     sec.exposure += f.costs?.length ? `<ul>${f.costs.map((c) => `<li>Cost <span class="id">${esc(c.ref)}</span>: ${esc(c.amount ?? "withheld")} ${esc(c.asset)} (${esc(c.kind)})</li>`).join("")}</ul>` : "";
   }
   const hasAcct = model.scenarios.some((sc) => sc.markets.some((m) => m.account));
-  const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr>${td(sc.label)}${td(sc.shock)}${hasAcct ? td(m.account) : ""}${td(m.market)}${td(m.ltv ?? "—")}${td(m.health_factor_display)}<td class="num">${v(m.buffer)}</td>${td(m.breach ? "Breach" : m.at_threshold ? "At threshold" : m.status)}${td(m.coverage)}</tr>`).join("")).join("");
+  const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr>${td(sc.label)}${td(sc.shock)}${hasAcct ? td(m.account) : ""}${td(m.market)}${td(m.ltv ?? "—")}${td(m.health_factor_display)}<td class="num">${v(m.buffer)}</td>${td(m.breach ? "Breach" : m.at_threshold ? "At threshold" : stateText(m.status))}${td(m.coverage)}</tr>`).join("")).join("");
   const loanColumns = hasAcct ? `<colgroup>${[15, 7, 14, 13, 9, 10, 13, 10, 9].map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
   const scenTable = (caption, list) => table(hasAcct ? "scoped-loans" : "loans", caption, ["Scenario", "Shock", ...(hasAcct ? ["Account"] : []), "Market", "LTV", "Health factor", "Buffer", "State", "Coverage"], scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`, loanColumns);
   sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"));
   sec.scenarios = scenTable("Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
   sec.scenarios += model.scenarios.filter((s) => s.accounts).map((s) => `<p>${esc(s.label)} · ${esc(s.accounts.join(", "))}. ${esc(s.assumptions)}</p>`).join("");
-  sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}${x.account ? `<br>${esc(x.account)}` : ""}</td>${td(x.status)}${td(x.reason, "", true)}</tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
-${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(q.code)}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;
+  sec.coverage = `${table("exceptions", "Coverage exceptions", ["Position", "Asset", "Status", "Reason"], model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}${x.account ? `<br>${esc(x.account)}` : ""}</td>${td(assetOf.get(x.position_id) || "—")}${td(stateText(x.status))}${td(codeText(x.reason))}</tr>`).join("") || '<tr><td colspan="4">None</td></tr>')}
+${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(capital(qualificationText(q, model.coverage.total)))}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;
   const ab = model.attachments_basis;
   const basisNote = ab && (ab.currency !== model.currency || ab.unit !== model.unit)
     ? ` · values as frozen in ${esc(ab.currency)}, unit ${esc(ab.unit)}: not converted to ${esc(model.currency)}${model.unit !== "1" ? ` or scaled to unit ${esc(model.unit)}` : ""}`
     : "";
   const attached = (section) => (model.attachments || []).filter((a) => a.section === section).map((a) => `<div class="attached"><h3>${esc(a.title)}</h3>
-<p class="tag">Attached section, as of ${esc(a.as_of)}${a.source_route ? ` · from ${esc(a.source_route)}` : ""} · frozen in this revision${basisNote}</p>
-${table("annex", esc(a.title), ["Item", "Value", "State", "Time", "Evidence", "Reason"], a.rows.map((r) => `<tr>${td(r.label)}<td${SHORT_NUMBER.test(r.value ?? "") ? ' class="num"' : ""}>${esc(r.value ?? "—")}</td>${td(r.state)}${td(r.at)}<td class="id">${esc(r.evidence_id ?? "")}</td>${td(r.reason)}</tr>`).join(""))}
+<p class="tag">Attached section, as of ${esc(dateText(a.as_of))}${a.source_route ? ` · from ${esc(a.source_route)}` : ""} · frozen in this revision${basisNote}</p>
+${table("annex", esc(a.title), ["Item", "Value", "State", "Time", "Evidence", "Reason"], a.rows.map((r) => [r, attachedRowText(r)]).map(([r, t]) => `<tr>${td(t.label)}<td${SHORT_NUMBER.test(r.value ?? "") ? ' class="num"' : ""}>${esc(t.value)}</td>${td(t.state)}${td(t.at)}<td class="id">${esc(t.evidence_id)}</td>${td(t.reason)}</tr>`).join(""))}
 ${a.notes.length ? `<ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`).join("");
   // R15/R16 sections (#783, #784) attached to the exposure section, after the book's own tables.
   sec.exposure += attached("exposure");
@@ -326,11 +363,12 @@ ${a.notes.length ? `<ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul
     + (privateNotes ? `<p class="omitted">${privateNotes === 1 ? "1 private note is" : `${privateNotes} private notes are`} left out of the printed report. Your own CSV and JSON files include ${privateNotes === 1 ? "it" : "them"}.</p>` : "");
   sec.methodology = `<p>Model ${esc(model.model.id)} ${esc(model.model.version)}; methods ${model.methods.map((m) => esc(m.id + " " + m.version)).join(", ") || "none listed"}. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p>`;
   const src = model.sources;
-  sec.appendix = attached("appendix") + `<p class="id">Revision ${esc(model.revision_id)}<br>Digest ${esc(model.revision_digest)}${model.parent_revision ? `<br>Parent ${esc(model.parent_revision)}` : ""}</p>${src ? `<table><caption>Source basis (one membership revision, one cutoff)</caption><tbody><tr><th>Membership version</th><td>${esc(src.membership_version)}</td></tr><tr><th>Snapshot</th><td class="id">${esc(src.snapshot_hash)}</td></tr><tr><th>View</th><td class="id">${esc(src.view_hash)} (${esc(src.view_status)})</td></tr><tr><th>Cutoff</th><td>${esc(src.cutoff)}</td></tr><tr><th>Policy</th><td>${esc(src.policy_revision)}</td></tr>${(src.missing_partitions || []).map((m) => `<tr><th>Unread ${esc(m.kind)}</th><td><span class="id">${esc(m.ref)}</span> — ${esc(m.reason)}</td></tr>`).join("")}</tbody></table>` : ""}`;
+  sec.appendix = attached("appendix") + `<p class="id">Revision ${esc(model.revision_id)}<br>Digest ${esc(model.revision_digest)}${model.parent_revision ? `<br>Parent ${esc(model.parent_revision)}` : ""}</p>${src ? `<table><caption>Source basis (one membership revision, one cutoff)</caption><tbody><tr><th>Membership version</th><td>${esc(src.membership_version)}</td></tr><tr><th>Snapshot</th><td class="id">${esc(src.snapshot_hash)}</td></tr><tr><th>View</th><td class="id">${esc(src.view_hash)} (${esc(uncapital(codeText(src.view_status)))})</td></tr><tr><th>Cutoff</th><td>${esc(dateText(src.cutoff))}</td></tr><tr><th>Policy</th><td>${esc(src.policy_revision)}</td></tr>${(src.missing_partitions || []).map((m) => `<tr><th>Unread ${esc(m.kind)}</th><td><span class="id">${esc(m.ref)}</span>: ${esc(uncapital(codeText(m.reason)))}</td></tr>`).join("")}</tbody></table>` : ""}`;
   const body = model.status === "withheld"
-    ? `<p class="withheld">This revision is withheld: ${esc(model.qualifications.map((q) => q.code).join(", "))}. No figures are printed.</p>`
+    ? `<p class="withheld">This revision is withheld: ${esc(model.qualifications.map((q) => qualificationText(q, model.coverage.total)).join("; "))}. No figures are printed.</p>`
     : model.sections.map((s) => `<section><h2>${esc(s.label)}</h2>${sec[s.id] || ""}</section>`).join("");
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(model.title)} — ${esc(model.period)}</title>
+  const why = partialReason(model);
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(model.title)} — ${esc(dateText(model.period))}</title>
 <style>
 @page{size:${size};margin:16mm 14mm 18mm}
 body{font:10.5pt/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111;margin:0}
@@ -344,6 +382,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .scoped-loans{font-size:9pt}.scoped-loans td.num{white-space:normal}
 /* Alternate digits and hyphens reach a PDF as private codes that some readers cannot turn back into figures. */
 @media print{body{font-variant-ligatures:none}td.num{font-variant-numeric:normal}}
+@media screen{body{margin:12px}}
 @media screen and (max-width:700px){
   .wide,.wide tbody,.wide caption{display:block}
   .wide thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
@@ -365,13 +404,14 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 </style></head><body>
 <header class="run"><h1>${esc(model.title)}</h1>
 <p><span class="mode">${esc(model.output_label)}</span></p>
+${why ? `<p class="why">${esc(why)}</p>` : ""}
 ${model.left_out.length ? `<p class="omitted" data-left-out="${esc(model.left_out.map((x) => x.data).join(" "))}">Not in this report's layout, so left out of every format: ${model.left_out.map((x) => `${esc(LEFT_OUT_LABEL[x.data])} (${esc(x.section)} section)`).join(", ")}.</p>` : ""}
 ${model.omitted_sections?.length ? `<p class="omitted">Sections omitted from this report: ${model.omitted_sections.map((s) => `${esc(s.label)} (${s.reason === "notes_turned_off" ? "notes turned off" : "not included"})`).join(", ")}.</p>` : ""}
-<p>Period ${esc(model.period)} · Cutoff ${esc(model.cutoff)} · Observed ${esc(model.observed_at)} · Currency ${esc(model.currency)}${model.unit !== "1" ? ` (unit ${esc(model.unit)})` : ""}${model.fx ? ` · FX ${esc(model.fx.rate)} as of ${esc(model.fx.as_of)}` : ""} · Mode ${esc(model.mode)}</p>
-${walletHeader}${model.redactions?.length ? `<p class="omitted">${model.redactions.length} ${model.redactions.length === 1 ? "field is" : "fields are"} withheld from this audience.</p>` : ""}
-<p class="id">Revision ${esc(model.revision_id)} · ${esc(model.revision_digest)}</p></header>
+<p>Period ${esc(dateText(model.period))} · Cutoff ${esc(dateText(model.cutoff))} · Observed ${esc(dateText(model.observed_at))} · Currency ${esc(model.currency)}${model.unit !== "1" ? ` (unit ${esc(model.unit)})` : ""}${model.fx ? ` · FX ${esc(model.fx.rate)} as of ${esc(dateText(model.fx.as_of))}` : ""} · Mode ${esc(model.mode)}</p>
+${walletHeader}${model.redactions?.length ? `<p class="omitted">${model.redactions.length} ${model.redactions.length === 1 ? "field is" : "fields are"} withheld from this audience.</p>` : ""}</header>
 <main>${body}</main>
-<footer class="disc"><h2>Disclosures</h2><ul>${model.disclosures.map((d) => `<li>${esc(d.text)}</li>`).join("")}</ul></footer>
+<footer class="disc"><h2>Disclosures</h2><ul>${model.disclosures.map((d) => `<li>${esc(d.text)}</li>`).join("")}</ul>
+<p class="id">Verification: revision ${esc(model.revision_id)} · ${esc(model.revision_digest)}</p></footer>
 </body></html>`;
 }
 

@@ -90,7 +90,7 @@ The time-weighted ratio is never written into the CSV `value` (money) column. It
   - `as_of` holds `at` or the attachment's `as_of`.
 
   `currency` and `unit` on attachment rows are the attachment basis, not the display choice. Formula-like text is guarded by `csvCell`, and the closing `integrity` seal covers every line.
-- **Print:** an attached table titled with the attachment title, with columns Item, Value, State, Time, Evidence and Reason. Short numbers and exact ratios are right-aligned and never wrap. When the display currency or unit differs from the basis, the tag line says "values as frozen in USD, unit 1: not converted to EUR or scaled to unit 1000".
+- **Print:** an attached table titled with the attachment title, with columns Item, Value, State, Time, Evidence and Reason. Short numbers and exact ratios are right-aligned and never wrap. States, reasons and times are in words (`attachedRowText` in `export.js`); JSON and CSV keep the codes. When the display currency or unit differs from the basis, the tag line says "values as frozen in USD, unit 1: not converted to EUR or scaled to unit 1000".
 
 ### Display currency and unit (fix in this change)
 
@@ -103,7 +103,7 @@ Before this change, the CSV wrote the layout's display currency and unit on ever
 1. **Completeness.** Every material value of the frozen section (`sectionValues`) must appear in the attachment row that must carry it, found by label. Decimals must match a whole field or token, so `300` is not found inside `3000`.
 2. **JSON:** the attachment rows equal the expected rows, field by field.
 3. **CSV** (read back with `parseCSV`, an independent RFC 4180 parser): row *n* has the expected value, state, reason, time and label.
-4. **Print:** row *n* of the attached table has the expected six cells.
+4. **Print:** row *n* of the attached table has the expected six cells, as `attachedRowText` words them.
 
 A value that is edited, dropped or moved to another row is reported with its format, row number, field, the value found and the value expected. The tests check the following tamper cases:
 - shortfall 30000 → 3000;
@@ -115,6 +115,5 @@ A value that is edited, dropped or moved to another row is reported with its for
 ## Not covered here
 
 - An attachments-only draft has no book positions. By the composer's existing rule (#777), it prints as "Exceptions-only report — not a complete book" with an `empty_book` qualification. A complete report needs book positions in the same revision.
-- Narrow State columns can still break a short word in print, for example "outstand-ing". Numbers do not break. Design follow-up for the report design sessions.
 - The real PDF is made by the browser's print dialog. `test/pro-risk-print.cjs` checks the print HTML at A4 and Letter widths and generates a PDF in headless Chromium. Paper review is owner work.
 - Server routes (`/api/v2/reports*`), the `test/run.mjs` line and the workflow step for the print check are S03 integration items (#200).

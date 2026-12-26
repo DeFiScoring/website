@@ -60,10 +60,65 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     }
     ok("fixed bar never covers keyboard focus", covered === null, covered);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    const lastBottom = await page.evaluate(() => { const els = [...document.querySelectorAll("#defi-main > *")]; return Math.max(...els.map((e) => e.getBoundingClientRect().bottom)); });
-    const padded = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#defi-main")).paddingBottom));
-    ok("fixed bar never covers content (main has matching bottom padding)", padded >= bar.height && lastBottom <= bar.y + padded, { padded, bar: bar.height });
+    const lastBottom = await page.evaluate(() => { const els = [...document.querySelectorAll("#defi-main > *, .defi-column > *")]; return Math.max(...els.map((e) => e.getBoundingClientRect().bottom)); });
+    const padded = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".defi-column")).paddingBottom));
+    ok("fixed bar never covers content (its column has matching bottom padding)", padded >= bar.height && lastBottom <= bar.y + padded, { padded, bar: bar.height });
     await ctx.close();
+    // Every label in the bar is the title of the page it opens; More is the menu, and the only one.
+    for (const w of [320, 390]) {
+      const r = await open("/dashboard/", w, 844), P = r.page;
+      const more = P.locator(".pro-shell button"), state = () => P.evaluate(() => ({ open: document.body.classList.contains("defi-sidebar-open"), more: document.querySelector(".pro-shell button").getAttribute("aria-expanded"), inside: document.getElementById("defi-sidebar").contains(document.activeElement), focus: document.activeElement.textContent.trim() }));
+      ok(`${w}px: More is the only menu control`, (await more.innerText()).trim() === "More" && await more.isVisible() && !(await P.locator(".defi-hamburger").isVisible()));
+      const cut = await P.locator(".pro-shell span").evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth && getComputedStyle(e).display !== "inline" || e.getBoundingClientRect().right > innerWidth).length);
+      const sizes = await P.locator(".pro-shell a, .pro-shell button").evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).every((b) => b.height >= 44 && b.width >= 44));
+      ok(`${w}px: the bar's labels fit and its targets are at least 44px`, cut === 0 && sizes, cut);
+      await more.focus(); await P.keyboard.press("Enter");
+      const opened = await state();
+      ok(`${w}px: More opens the sidebar and focus moves into it`, opened.open && opened.more === "true" && opened.inside, opened);
+      await P.waitForTimeout(300);
+      ok(`${w}px: the open sidebar lies above the bar`, await P.evaluate(() => { const b = document.querySelector(".pro-shell").getBoundingClientRect(); return !!document.elementFromPoint(20, b.top + 10).closest("#defi-sidebar"); }));
+      await P.keyboard.press("Escape");
+      const closed = await state();
+      ok(`${w}px: Escape closes it and focus returns to More`, !closed.open && closed.more === "false" && closed.focus === "More", closed);
+      const items = await P.locator(".pro-shell a").evaluateAll((as) => as.map((a) => [a.textContent.trim(), a.getAttribute("href")]));
+      ok(`${w}px: Alerts opens the alerts page, not the sample inbox`, items.some(([t, h]) => t === "Alerts" && h === "/dashboard/alerts/") && !items.some(([, h]) => /inbox/.test(h)), items);
+      for (const [label, href] of items) {
+        await P.goto(base + href);
+        ok(`${w}px: "${label}" opens a page with that title, marked current`, (await P.locator("h1").innerText()).trim() === label && (await P.locator('.pro-shell [aria-current="page"]').innerText()).replace(/\s+/g, " ").trim() === label);
+      }
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/", 768, 900);
+      ok("768px: the sidebar is on screen, so the bar has no More", await r.page.locator("#defi-sidebar").isVisible() && await r.page.locator(".pro-shell").isVisible() && !(await r.page.locator(".pro-shell button").isVisible()));
+      const groups = await r.page.locator(".defi-sidebar__group").evaluateAll((gs) => Object.fromEntries(gs.map((g) => [g.querySelector(".defi-sidebar__group-label").textContent.trim(), [...g.querySelectorAll("a")].map((a) => a.getAttribute("href"))])));
+      ok("sidebar: the sample pages stand apart in Preview, none among the wallet pages", ["inbox", "workspace", "dossiers", "flows", "usage"].every((x) => groups.Preview?.includes(`/dashboard/${x}/`) && !groups["Wallet Scoring"].includes(`/dashboard/${x}/`)), groups);
+      await r.ctx.close();
+    }
+    // Sample pages: tagged, in plain words, and the review controls need ?review=1.
+    {
+      const RAW = /\d{4}-\d{2}-\d{2}T|\b(no_price|market_not_covered|hf_below|ltv_above|stale_source|deployment[ _]not[ _]admitted|suppressed_quiet_hours|eoa)\b|\bHF \d|undefined|NaN|\[object/;
+      const controls = "#pi-outage, #pv-fixture, #tab-admin, #pd-scn, #pp-fixture, #pp-new, [data-try], #pu-scenario, #pu-account";
+      for (const [u, n] of [["inbox", 2], ["workspace", 8], ["usage", 2]]) {
+        const r = await open(`/dashboard/${u}/`, 390, 844), P = r.page;
+        await P.waitForLoadState("networkidle");
+        const seen = [];
+        for (const t of [null, ...await P.locator('[role="tab"]:visible').all()]) {
+          if (t) await t.click();
+          for (const b of await P.locator("[data-open]:visible, [data-case]:visible").all()) await b.click().catch(() => {});
+          seen.push(await P.locator(".pw").innerText());
+        }
+        const shown = await P.locator(controls).evaluateAll((els) => els.filter((e) => e.getClientRects().length).map((e) => e.id || "data-try"));
+        ok(`${u}: tagged Sample, no review control, no stored code or raw time`, /sample/i.test(await P.locator(".pr-sample").first().innerText()) && !shown.length && !RAW.test(seen.join("\n")), [shown, seen.join("\n").match(RAW)]);
+        await P.goto(base + `/dashboard/${u}/?review=1`);
+        await P.waitForLoadState("networkidle");
+        ok(`${u}: ?review=1 brings the review controls back`, (await P.locator(controls).evaluateAll((els) => els.length)) >= n);
+        await r.ctx.close();
+      }
+      const r = await open("/dashboard/workspace/#admin/U192", 390, 844);
+      ok("workspace: a staff link without ?review=1 opens the first tab", await r.page.locator("#panel-scope").isVisible() && !(await r.page.locator("#panel-admin").isVisible()) && !r.errors.length, r.errors);
+      await r.ctx.close();
+    }
     for (const w of [320, 360, 390, 430, 768, 1440]) {
       const r = await open("/dashboard/reports/", w, 900);
       await r.page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
@@ -209,14 +264,18 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     {
       const r = await open("/dashboard/inbox/", 390, 844);
       const P = r.page;
-      ok("inbox: sample label and partial summary", /Sample data/.test(await P.locator("#pi-root, #defi-main").first().innerText()) && /2 of 4 assessed — not a complete book/.test(await P.locator("#pi-summary").innerText()));
+      ok("inbox: sample label and partial summary", /Sample data/.test(await P.locator("#pi-root, #defi-main").first().innerText()) && /2 of 4 assessed\. Not a complete book/.test(await P.locator("#pi-summary").innerText()));
       ok("inbox: no-debt row shows No debt, never infinity", /No debt/.test(await P.locator("#pi-rows").innerText()) && !/Infinity|∞/.test(await P.locator("#pi-rows").innerText()));
       await P.locator("[data-open]").first().click();
-      ok("inbox: −15% on Main wallet loan gives HF 1.0625, buffer 500", /HF 1\.0625/.test(await P.locator("#pi-result").innerText()) && /buffer 500\.00/.test(await P.locator("#pi-result").innerText()));
+      ok("inbox: −15% on Main wallet loan gives health factor 1.06, buffer 500", /health factor 1\.06 /.test(await P.locator("#pi-result").innerText()) && /buffer 500\.00/.test(await P.locator("#pi-result").innerText()));
       await P.locator('#pi-detail [data-shock="-0.20"]').click();
-      ok("inbox: −20% reaches the threshold (HF 1.0000) and keeps focus on the button", /HF 1\.0000/.test(await P.locator("#pi-result").innerText()) && (await P.evaluate(() => document.activeElement?.dataset?.shock)) === "-0.20");
+      ok("inbox: −20% reaches the threshold (health factor 1.00) and keeps focus on the button", /At the liquidation threshold: health factor 1\.00 /.test(await P.locator("#pi-result").innerText()) && (await P.evaluate(() => document.activeElement?.dataset?.shock)) === "-0.20");
       await P.fill("#pi-custom", "abc"); await P.locator("#pi-custom").dispatchEvent("change");
-      ok("inbox: a bad custom change is explained, not applied", (await P.locator("#pi-custom-err").innerText()).length > 0 && /HF 1\.0000/.test(await P.locator("#pi-result").innerText()));
+      ok("inbox: a bad custom change is explained, not applied", (await P.locator("#pi-custom-err").innerText()).length > 0 && /health factor 1\.00 /.test(await P.locator("#pi-result").innerText()));
+      for (const [typed, want] of [["-1", /^Collateral −1%\. Above threshold: health factor 1\.24 /], ["-1%", /^Collateral −1%\. Above threshold: health factor 1\.24 /], ["-0.5", /^Collateral −0\.5%\. /], ["−12 %", /^Collateral −12%\. Above threshold: health factor 1\.10 /]]) {
+        await P.fill("#pi-custom", typed); await P.locator("#pi-custom").dispatchEvent("change");
+        ok(`inbox: a custom change of ${typed} is a percentage, and the result names it`, want.test(await P.locator("#pi-result").innerText()), await P.locator("#pi-result").innerText());
+      }
       await P.locator('#pi-detail [data-shock="-0.15"]').click();
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pi-to-report").click()]);
       await P.waitForSelector("#pr-comp-h", { timeout: 5000 }).catch(() => null);
@@ -236,7 +295,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const before = await P.locator("#pc-detail").innerText();
       ok("cases: deliveries list a blocked destination", /blocked/i.test(before), before.slice(0, 300));
       await P.locator("#pc-ack").click();
-      ok("cases: acknowledging records who and when, button disabled", /you at 2026-12-10/.test(await P.locator("#pc-detail").innerText()) && await P.locator("#pc-ack").isDisabled());
+      ok("cases: acknowledging records who and when, button disabled", /You, 10 Dec 2026, 12:00 UTC/.test(await P.locator("#pc-detail").innerText()) && await P.locator("#pc-ack").isDisabled());
       await P.locator("#tab-coverage").click();
       const cov = await P.locator("#panel-coverage").innerText();
       ok("coverage: LP-heavy reads 1 known active, 19 unknown, with unassessed reasons", /1 known active/.test(cov) && /19 unknown/.test(cov), cov.slice(0, 400));
@@ -244,15 +303,34 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     }
     // ---- Workspace (#816–#820) ----
     {
-      const r = await open("/dashboard/workspace/", 390, 844);
+      const r = await open("/dashboard/workspace/?review=1", 390, 844);
       const P = r.page;
+      {
+        // The two plan tables on a phone: rows of "label: value", and no word is split.
+        await P.locator("#tab-plan").click();
+        const split = await P.evaluate(() => {
+          const out = [];
+          for (const c of document.querySelectorAll("#panel-plan .pr-table th, #panel-plan .pr-table td")) {
+            const t = document.createTreeWalker(c, NodeFilter.SHOW_TEXT).nextNode();
+            if (!t || !c.getClientRects().length || c.closest("thead")) continue;
+            for (const m of t.data.matchAll(/[^\s-]+/g)) {
+              const r = document.createRange();
+              r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length);
+              if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(m[0]);
+            }
+          }
+          return out;
+        });
+        ok("plan: at 390px no word in the plan tables is split", split.length === 0 && (await P.locator("#panel-plan .pr-table td[data-label]").count()) > 0, split);
+        await P.locator("#tab-scope").click();
+      }
       const sc = await P.locator("#panel-scope").innerText();
       ok("workspace: return restored only after the access check", /interrupted, then completed: restored/.test(sc) && /role removed meanwhile: not restored/.test(sc) && /another workspace: not restored/.test(sc));
       await P.locator('[data-withdraw="ai"]').click();
       const sc2 = await P.locator("#panel-scope").innerText();
-      ok("workspace: withdrawing the assistant leaves sharing on and shows a receipt with retention", /wd_ai/.test(sc2) && /Send book data to the assistant: Off/.test(sc2) && /Share reports with recipients: On/.test(sc2) && /No further book data is sent/.test(sc2));
+      ok("workspace: withdrawing the assistant leaves sharing on and shows a receipt with retention", (await P.locator('#ps-receipt [data-receipt="wd_ai"]').count()) === 1 && /withdrawn 10 Dec 2026, 12:00 UTC/.test(sc2) && /Send book data to the assistant: Off/.test(sc2) && /Share reports with recipients: On/.test(sc2) && /No further book data is sent/.test(sc2));
       // #816 account center (S04)
-      ok("account: EUR return path shows values with the dated rate", /0\.95 per USD, rate dated 2026-12-10T08:00:00Z/.test(await P.locator("#pc-cur-out").innerText()));
+      ok("account: EUR return path shows values with the dated rate", /0\.95 per USD, rate dated 10 Dec 2026, 08:00 UTC/.test(await P.locator("#pc-cur-out").innerText()));
       await P.selectOption("#pc-cur", "CHF");
       ok("account: missing CHF rate → values withheld, label kept, no USD fallback; focus stays on the picker", /Withheld/.test(await P.locator("#pc-cur-out").innerText()) && /not shown in USD under a CHF label/.test(await P.locator("#pc-cur-out").innerText()) && await P.evaluate(() => document.activeElement?.id === "pc-cur"));
       await P.selectOption("#pc-cur", "GBP");
@@ -260,14 +338,14 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.selectOption("#pd-scn", { label: "Deletion with records under retention" });
       await P.locator("#pd-go").focus(); await P.keyboard.press("Enter");
       const delRec = await P.locator("#pd-receipt").innerText();
-      ok("account: restricted deletion receipt by keyboard — id, removed, kept until a date with reason, challenge link; focus on the receipt", /Receipt del_20261210120000/.test(delRec) && /users: 1 removed/.test(delRec) && /Issued report copies — kept until 2027-06-30/.test(delRec) && /cannot reach or delete them/.test(delRec) && (await P.locator('#pd-receipt a[href="/dashboard/report-issue/"]').count()) === 1 && await P.evaluate(() => document.activeElement?.id === "pd-receipt-h"));
+      ok("account: restricted deletion receipt by keyboard — id, removed, kept until a date with reason, challenge link; focus on the receipt", /Receipt del_20261210120000/.test(delRec) && /users: 1 removed/.test(delRec) && /Issued report copies — kept until 30 Jun 2027/.test(delRec) && /cannot reach or delete them/.test(delRec) && (await P.locator('#pd-receipt a[href="/dashboard/report-issue/"]').count()) === 1 && await P.evaluate(() => document.activeElement?.id === "pd-receipt-h"));
       await P.selectOption("#pd-scn", { label: "Deletion did not finish" }); await P.locator("#pd-go").click();
       ok("account: partial deletion names what failed and keeps sign-in for retry", /alert rules/.test(await P.locator("#pd-receipt").innerText()) && /retry/.test(await P.locator("#pd-receipt").innerText()));
       await P.selectOption("#pd-scn", { label: "Deletion service unavailable" }); await P.locator("#pd-go").click();
       ok("account: unavailable deletion says nothing was deleted", /Nothing was deleted/.test(await P.locator("#pd-receipt").innerText()));
       const teamTxt = await P.locator("#pt-team").innerText();
-      ok("account: analyst sees masked emails except their own, removed and invited states", /o•••@example\.test/.test(teamTxt) && /analyst@example\.test/.test(teamTxt) && !/owner@example\.test/.test(teamTxt) && /removed/.test(teamTxt) && /invited/.test(teamTxt));
-      ok("account: AI digest off because the assistant permission was withdrawn; company sign-in not ready, never enabled", /Assistant-written weekly digest: Off — Off because the assistant permission is withdrawn/.test(await P.locator("#pn-list").innerText()) && /Not ready/.test(await P.locator("#pe-sso").innerText()));
+      ok("account: analyst sees masked emails except their own, removed and invited states", /o•••@example\.test/.test(teamTxt) && /analyst@example\.test/.test(teamTxt) && !/owner@example\.test/.test(teamTxt) && /Removed/.test(teamTxt) && /Invited/.test(teamTxt));
+      ok("account: AI digest off because the assistant permission was withdrawn; company sign-in not ready, never enabled", /Assistant-written weekly digest: Off\. Off because the assistant permission is withdrawn/.test(await P.locator("#pn-list").innerText()) && /Not ready/.test(await P.locator("#pe-sso").innerText()));
       await P.locator("#tab-plan").click();
       await P.selectOption("#pp-fixture", { label: "Free" });
       ok("plan: Free account sees a disabled New report with the reason", await P.locator("#pp-new").isDisabled() && (await P.locator("#pp-why").innerText()).length > 0 && /they agree/.test(await P.locator("#panel-plan").innerText()));
@@ -281,7 +359,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("plan: restoration says active again and drafts kept", /Active \(restored\)/.test(await planText("Pro, restored after a lapse")) && !(await P.locator("#pp-new").isDisabled()));
       const tr = await planText("Pro, trial ending");
       ok("plan: expiring trial shows days left", /Trial access ends in 2 days/.test(tr));
-      ok("plan: cancelled renewal shows the end date", /Ends on 2026-12-31 \(renewal cancelled\)/.test(await planText("Pro, renewal cancelled")));
+      ok("plan: cancelled renewal shows the end date", /Ends on 31 Dec 2026 \(renewal cancelled\)/.test(await planText("Pro, renewal cancelled")));
       const team = await planText("Plus team, all seats in use, assistant over allowance");
       ok("plan: full seats pause invites but New report stays enabled", /5 of 5 in use/.test(team) && /New invitations wait/.test(team) && !(await P.locator("#pp-new").isDisabled()));
       ok("plan: assistant usage beyond allowance shows unknown cost, never zero, and reports use no AI", /230 of 200 requests used/.test(team) && /30 beyond the allowance, extra charge not yet priced \(shown as unknown, not as zero\)/.test(team) && /Reports are built without AI/.test(team));
@@ -309,7 +387,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     }
     // ---- Role workspaces (#819), by keyboard ----
     for (const w of [390, 1440]) {
-      const r = await open("/dashboard/workspace/#admin", w, 900);
+      const r = await open("/dashboard/workspace/?review=1#admin", w, 900);
       const P = r.page, txt = (q) => P.locator(q).innerText(), focused = () => P.evaluate(() => document.activeElement?.id || document.activeElement?.dataset?.open || document.activeElement?.dataset?.step);
       const press = async (q) => { await P.locator(q).focus(); await P.keyboard.press("Enter"); };
       const view = async (role, id) => { await P.selectOption("#ar-role", role); await press(`[data-open="${id}"]`); return P.locator("#ar-view").getAttribute("data-state"); };
@@ -356,7 +434,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.ctx.close();
     }
     for (const w of [320, 360, 1440]) {
-      const r = await open("/dashboard/workspace/#admin", w, 800), split = [];
+      const r = await open("/dashboard/workspace/?review=1#admin", w, 800), split = [];
       let hidden = 0;
       for (const [role, id] of [["support", "U027"], ["finance", "U028"], ["publisher", "U186"], ["publisher", "U190"], ["auditor", "U192"]]) {
         await r.page.selectOption("#ar-role", role); await r.page.click(`[data-open="${id}"]`);
@@ -369,7 +447,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.ctx.close();
     }
     {
-      const r = await open("/dashboard/workspace/#admin/U192", 390, 844);
+      const r = await open("/dashboard/workspace/?review=1#admin/U192", 390, 844);
       ok("roles: a direct link opens its view, denied for a role without access", (await r.page.locator("#ar-view").getAttribute("data-state")) === "denied" && /U192/.test(await r.page.locator("#ar-view-h").innerText()));
       await r.ctx.close();
     }
@@ -386,7 +464,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.locator("[data-case]").first().click();
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pc-to-report").click()]);
       const doc = await previewDoc(P);
-      ok("#811 case → report: the incident section shows the original fire time and its evidence", doc.includes("2026-12-10T10:00:00Z") && doc.includes("ev_10_00"), doc.slice(0, 300));
+      ok("#811 case → report: the incident section shows the original fire time and its evidence", doc.includes("10 Dec 2026, 10:00 UTC") && doc.includes("ev_10_00"), doc.slice(0, 300));
       ok("#811 case → report: gap, reorg replacement and blocked delivery are in the exported section", /Monitoring gap — nothing checked/.test(doc) && /reorg/.test(doc) && /Delivery to webhook/.test(doc));
       await r.ctx.close();
     }
@@ -417,7 +495,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const P = r.page;
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-proto-report").click()]);
       const doc = await previewDoc(P);
-      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 2026-12-10T00:00:00Z/.test(doc) && /Proposed — not in effect/.test(doc) && !/from=/.test(P.url()));
+      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 10 Dec 2026, 00:00 UTC/.test(doc) && /Proposed — not in effect/.test(doc) && !/from=/.test(P.url()));
       await r.ctx.close();
     }
     {
@@ -447,7 +525,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("#815 pending, receivable and restricted are not cash now", /Available now\s+2000/.test(t) && /Pending \(not cash now\)\s+4000/.test(t) && /Restricted \(not cash now\)\s+100/.test(t) && /leg inaccessible/.test(t));
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-lt-report").click()]);
       const doc = await previewDoc(P);
-      ok("#815 look-through → report: availability split and the unresolved leg", /Position look-through/.test(doc) && /Pending \(not cash now\)/.test(doc) && /leg_inaccessible/.test(doc));
+      ok("#815 look-through → report: availability split and the unresolved leg", /Position look-through/.test(doc) && /Pending \(not cash now\)/.test(doc) && /Leg inaccessible/.test(doc) && !/leg_inaccessible/.test(doc));
       await r.ctx.close();
     }
     // ---- News impact (#853–#855) ----
@@ -585,7 +663,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok(`dossiers at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
       await r.ctx.close();
     }
-    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/#admin", "/dashboard/workspace/#admin/U027", "/dashboard/workspace/#plan", "/dashboard/workspace/#scope", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
+    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/?review=1#admin", "/dashboard/workspace/?review=1#admin/U027", "/dashboard/workspace/#plan", "/dashboard/workspace/#scope", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
       const r = await open(u, w, 900);
       await r.page.waitForTimeout(150);
       const ov = await H.horizontalOverflow(r.page);
@@ -593,6 +671,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.ctx.close();
     }
     const s = await open("/dashboard/", 320, 568);
+    // No action is offered until the session is known.
+    await s.page.waitForSelector('[data-gate-when="checking"]', { state: "hidden" });
     const first = await s.page.evaluate(() => {
       const el = [...document.querySelectorAll("#defi-main a, #defi-main button")].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== "hidden"; });
       if (!el) return null; const b = el.getBoundingClientRect(); return { y: b.y, height: b.height, text: el.textContent.trim().slice(0, 40) };
@@ -607,6 +687,12 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     ok("flag off: no shell bar, legacy layout unchanged", (await page.locator(".pro-shell").count()) === 0);
     ok("flag off: no report link on the portfolio page", await (async () => { const p = await open("/dashboard/portfolio/", 390, 844); const n = await p.page.locator("#port-report").count(); await p.ctx.close(); return n === 0; })());
     ok("flag off: no Inbox, Workspace, Dossiers or Flows item in the sidebar", (await page.locator('.defi-sidebar a[href="/dashboard/inbox/"], .defi-sidebar a[href="/dashboard/workspace/"], .defi-sidebar a[href="/dashboard/dossiers/"], .defi-sidebar a[href="/dashboard/flows/"]').count()) === 0);
+    for (const [u, t] of [["inbox", "Risk inbox is"], ["workspace", "Workspace is"], ["usage", "Usage and AI costs are"]]) {
+      const p = await open(`/dashboard/${u}/`, 390, 844);
+      const main = await p.page.locator(".defi-content").innerText();
+      ok(`flag off: ${u} says it is not available yet and serves no sample`, main.includes(`${t} not available yet`) && !/sample/i.test(main) && (await p.page.locator(".pw").count()) === 0 && (await p.page.locator('.defi-content a[href="/dashboard/"]').count()) === 1, main);
+      await p.ctx.close();
+    }
     ok("flag off: no Reports item in the sidebar", (await page.locator('.defi-sidebar a[href="/dashboard/reports/"]').count()) === 0);
     const pr = await open("/pricing/", 390, 844);
     ok("flag off: pricing page keeps today's rows, no reports comparison", (await pr.page.locator("#pr-reports-table").count()) === 0 && /PDF report export/.test(await pr.page.locator(".pr-compare__table").innerText()));

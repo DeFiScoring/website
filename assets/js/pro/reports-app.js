@@ -16,6 +16,7 @@ import { buildRevision } from "./revision.js";
 import { createLibrary, draftFromView, TEMPLATES } from "./library.js";
 import { defaultLayout, moveSection, setNotes, setSettings, previewModel, normalizeLayout, SECTION_LABELS } from "./composer.js";
 import { toJSON, toCSV, toPrintHTML, filenameFor, deliver, browserDownload, esc } from "./export.js";
+import { dateText } from "./readable.js";
 import { resolveCapabilities, DENIAL_REASONS } from "./capabilities.js";
 import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
 import { outputItems } from "./news-sources.js";
@@ -68,11 +69,14 @@ function renderCaps() {
     ["Personal CSV", "export_csv"], ["Personal JSON", "export_json"], ["Sync across devices", "sync"],
     ["Client review", "client_review"], ["Signed issued copies", "sign"], ["Archive", "archive"], ["Share", "share"],
   ];
+  // What no plan can open yet is folded away; what this account is refused for another reason stays in sight.
+  const later = rows.filter(([, a]) => !allowed(a) && state.caps.denied[a] === "feature_disabled"), now = rows.filter((r) => !later.includes(r));
   el.innerHTML = `<h2 class="pr-h">What this account can do</h2>
   ${state.unknownPlan ? `<p class="pr-warn" role="status">Your plan could not be confirmed. New reports are paused; drafts already previewed on this device stay available.</p>` : ""}
-  <table class="pr-table"><caption class="sr-only">Report capabilities</caption><thead><tr><th scope="col">Action</th><th scope="col">Status</th></tr></thead><tbody>
-  ${rows.map(([label, a]) => `<tr><th scope="row">${label}</th><td>${allowed(a) ? "✓ Included" : `✕ ${esc(DENIAL_REASONS[state.caps.denied[a]] || "Not available")}`}</td></tr>`).join("")}
-  </tbody></table>
+  ${now.length ? `<table class="pr-table"><caption class="sr-only">Report capabilities</caption><thead><tr><th scope="col">Action</th><th scope="col">Status</th></tr></thead><tbody>
+  ${now.map(([label, a]) => `<tr><th scope="row">${label}</th><td>${allowed(a) ? "✓ Included" : `✕ ${esc(DENIAL_REASONS[state.caps.denied[a]] || "Not available")}`}</td></tr>`).join("")}
+  </tbody></table>` : ""}
+  ${later.length ? `<details class="pr-later"><summary>Not available yet (${later.length})</summary><ul>${later.map(([label]) => `<li>${label}</li>`).join("")}</ul></details>` : ""}
   <p class="pr-muted">Public research and the local RWA toolkit export keep their current access. Signing, archiving and sharing are separate permissions and are not part of any plan purchase.</p>`;
 }
 
@@ -97,7 +101,7 @@ function renderLibrary() {
   ${!res.ok ? `<p class="pr-warn" role="alert">Local storage is unavailable (${esc(res.reason)}). You can still preview and export; drafts will not be saved.</p>` :
     res.drafts.length === 0 ? `<p class="pr-empty">No saved reports yet. Pick a template above; the sample book is simulated data.</p>` :
     `<ul class="pr-list" aria-label="Saved reports">${res.drafts.map((d) => `<li><button type="button" class="pr-link" data-open="${esc(d.id)}">${esc(d.name)}</button>
-      <span class="pr-badge pr-badge--${esc(d.status)}">${esc(d.status)}</span> <span class="pr-muted">${esc((d.scope?.cutoff || "").slice(0, 10))}${d.revision_digest ? " · " + esc(d.revision_digest.slice(7, 15)) : ""}</span></li>`).join("")}</ul>`}`;
+      <span class="pr-badge pr-badge--${esc(d.status)}">${esc(d.status)}</span> <span class="pr-muted">${esc(dateText((d.scope?.cutoff || "").slice(0, 10)))}${d.revision_digest ? " · " + esc(d.revision_digest.slice(7, 15)) : ""}</span></li>`).join("")}</ul>`}`;
   if (state.unsaved) {
     $("#pr-continue").onclick = () => { restoreUnsaved(); enter(); };
     $("#pr-drop").onclick = () => { state.unsaved = null; renderLibrary(); $("#pr-lib-h").focus(); say("Changes dropped"); };
@@ -114,7 +118,8 @@ function freeze() {
     state.revision = null;
     state.model = null;
     renderPreview();
-    const why = `This report cannot be built: ${r.error.replace(/_/g, " ")}${r.field ? ` (${r.field})` : ""}. Nothing was changed.`;
+    console.warn("[reports] the report cannot be built:", r.error, r.field || "");
+    const why = "This report cannot be built from its data. Nothing was changed. You can go back to the library and start another report.";
     $("#pro-preview").innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" id="pr-freeze-error">${esc(why)}</p>`;
     say(why);
     return false;
@@ -130,7 +135,7 @@ function renderComposer() {
   el.hidden = false;
   const L = state.layout;
   el.innerHTML = `<h2 class="pr-h" id="pr-comp-h" tabindex="-1">${esc(state.draft.name)}</h2>
-  <p class="pr-muted">${state.draft.input ? "" : esc(SAMPLE_LABEL) + " · "}Cutoff ${esc((state.draft.input || SAMPLE_INPUT).cutoff)}${state.draft.scope?.excluded?.length ? ` · ${state.draft.scope.excluded.length} excluded row(s) carried from the view` : ""}</p>
+  <p class="pr-muted">${state.draft.input ? "" : esc(SAMPLE_LABEL) + " · "}Cutoff ${esc(dateText((state.draft.input || SAMPLE_INPUT).cutoff))}${state.draft.scope?.excluded?.length ? ` · ${state.draft.scope.excluded.length} excluded row(s) carried from the view` : ""}</p>
   <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pr-preview-btn">Preview report</button>
   <button type="button" class="pr-btn" id="pr-save">Save draft</button><button type="button" class="pr-btn" id="pr-dup">Duplicate</button>
   <button type="button" class="pr-btn" id="pr-discard">Discard…</button><button type="button" class="pr-btn" id="pr-close">Back to library</button></div>
@@ -262,7 +267,7 @@ function renderPreview() {
   const canExport = (f) => allowed(`export_${f}`) || preservedLocal();
   el.innerHTML = `<h2 class="pr-h">Preview</h2>
   <p class="pr-mode pr-mode--${esc(m.output_mode)}"><strong>${esc(m.output_label)}</strong></p>
-  <p class="pr-muted">Coverage ${esc(m.coverage.label)} · Cutoff ${esc(m.cutoff)} · ${esc(m.currency)} · Revision <code>${esc(m.revision_id)}</code></p>
+  <p class="pr-muted">Coverage ${esc(m.coverage.label)} · Cutoff ${esc(dateText(m.cutoff))} · ${esc(m.currency)} · Revision <code>${esc(m.revision_id)}</code></p>
   ${m.parent_revision ? `<p class="pr-muted">Previous revision <code>${esc(m.parent_revision)}</code></p>` : ""}
   ${m.freshness ? `<p class="${m.freshness.status === "stale" ? "pr-warn" : "pr-muted"}" id="pr-freshness" role="status" data-freshness="${esc(m.freshness.status)}">${esc(m.freshness.message)}</p>` : ""}
   <div class="pr-actions" role="group" aria-label="Export">
