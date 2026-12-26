@@ -111,7 +111,7 @@ const saved = await save();
   check("fixture run stored", saved.ok, saved);
   const lt = await call("GET", LT), d = lt.body.data;
   check("look-through: valued 1790.2495, one unpriced, partial", lt.status === 200 && d.totals.valued === "1790.2495" && d.totals.unpriced === 1 && lt.body.status === "partial", d.totals);
-  check("the run states its date, currency and that holdings are unchanged", eq(d.run, { run_id: saved.run_id, as_of: AS_OF, currency: "USD", positions_changed_since: false }), d.run);
+  check("the run states its date, currency and that holdings are unchanged", eq(d.run, { run_id: saved.run_id, as_of: AS_OF, currency: "USD", positions_changed_since: false, snapshot: null }), d.run);
   check("account data is never cached", lt.headers.get("cache-control") === "no-store");
   const by = async (k) => (await call("GET", CC + "?by=" + k)).body.data.rows;
   const row = (rows, k) => rows.find((r) => r.key === k);

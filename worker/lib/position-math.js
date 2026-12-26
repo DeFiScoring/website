@@ -7,9 +7,10 @@
 // fractions and given two roundings:
 //   - protocol: Aave V3 style, base currency at 8 decimals, threshold in basis
 //     points (percentMul, half up) and the health factor in WAD (wadDiv, half up)
-//   - display: two places, half even
+//   - display: two places, half even; a health factor below 1 shows at most
+//     0.99, because that position can already be liquidated
 // The position's relation to the threshold (below / at / above) is decided
-// from the exact values, never from a rounded one, so three positions that all
+// from the exact values, never from a rounded one, so two positions that both
 // display 1.00 still classify differently.
 //
 // Shocks to price, debt and threshold are independent. Observed, hypothetical
@@ -17,9 +18,9 @@
 // or credit decision is inferred. Unknown or stale inputs, zero debt, zero
 // collateral, several reserves and duplicate inputs each have an explicit
 // outcome; nothing divides by zero and nothing falls back to a neutral value.
-import { add, cmp, div, isDecimal, isZero, mul, normalize, round, sub, sum } from "./decimal.js";
+import { add, cmp, div, divBelowOne, isDecimal, isZero, mul, normalize, round, sub, sum } from "./decimal.js";
 
-export const METHODOLOGY_VERSION = "position-math/1.0.2";
+export const METHODOLOGY_VERSION = "position-math/1.1.0";
 export const BASES = Object.freeze(["observed", "hypothetical", "historical"]);
 export const OUTCOMES = Object.freeze(["computed", "unknown_price", "stale_input", "duplicate_input", "invalid_input", "no_position"]);
 const WAD = 10n ** 18n;
@@ -141,7 +142,7 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
       defined: true, exact: fracString(hf),
       protocol_wad: wad === null ? null : wad.toString(), protocol_avg_lt_bps: Number(avgLt),
       ...(wad === null ? { protocol_reason: "debt_below_base_unit" } : {}),
-      display: fixed(div(weighted_collateral, debt, 2), 2),
+      display: fixed(divBelowOne(weighted_collateral, debt, 2), 2),
     };
     const c = cmp(weighted_collateral, debt);
     out.relation = c < 0 ? "below" : c === 0 ? "at" : "above";

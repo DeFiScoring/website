@@ -56,6 +56,12 @@ function newId(prefix, random) {
 const fail = (error, http, extra = {}) => ({ ok: false, error, http, ...extra });
 const NOT_FOUND = Object.freeze({ ok: false, error: "not_found", http: 404 });
 
+// For a run made from a sealed snapshot (its hash is the price snapshot id):
+// stored only while that version is the newest of its job and has no run yet.
+// Binds: hash, portfolio id, hash.
+const NEWEST_VIEW = ` WHERE EXISTS (SELECT 1 FROM portfolio_views v WHERE v.view_hash = ? AND v.seq = (SELECT MAX(x.seq) FROM portfolio_views x WHERE x.job_id = v.job_id))
+          AND NOT EXISTS (SELECT 1 FROM portfolio_lookthrough_runs r WHERE r.portfolio_id = ? AND r.price_snapshot_id = ?)`;
+
 export class D1PortfolioStore {
   constructor(db, { clock = Date.now, random = defaultRandom, hooks = {} } = {}) {
     if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") throw new TypeError("D1 binding required");
@@ -311,7 +317,7 @@ export class D1PortfolioStore {
    * stores the run and its legs. Idempotent per (portfolio, lookthrough_id, as_of).
    * Returns { ok, run_id, lookthrough_id, already_stored, result }.
    */
-  async saveLookthroughRun(userId, portfolioId, { rows, graph, price_snapshot_id = null, currency = "USD", as_of, max_depth = DEFAULT_MAX_DEPTH } = {}) {
+  async saveLookthroughRun(userId, portfolioId, { rows, graph, price_snapshot_id = null, currency = "USD", as_of, max_depth = DEFAULT_MAX_DEPTH, only_newest_view = false } = {}) {
     if (!(await this.getPortfolio(userId, portfolioId))) return NOT_FOUND;
     if (!Array.isArray(rows)) return fail("invalid_request", 400, { field: "rows" });
     if (!graph || typeof graph.graph !== "object") return fail("insufficient_inputs", 422, { missing: [{ input: "registry" }] });
@@ -335,18 +341,19 @@ export class D1PortfolioStore {
     const stmts = [
       this.db.prepare(`INSERT INTO portfolio_lookthrough_runs (id, portfolio_id, lookthrough_id, contract_version, as_of, registry_version,
           price_snapshot_id, currency, max_depth, positions_sha256, input_positions_json, graph_json, edges_json, guards_json, duplicates_json, totals_json, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${only_newest_view ? NEWEST_VIEW : " WHERE 1"} ON CONFLICT(id) DO NOTHING`)
         .bind(runId, portfolioId, result.lookthrough_id, LOOKTHROUGH_CONTRACT_VERSION, as_of, inputs.registry_version, price_snapshot_id, currency,
           max_depth, hexOf(storedJson), storedJson, canonicalJson(known), JSON.stringify(result.edges), JSON.stringify(result.guards),
-          JSON.stringify(result.duplicates), JSON.stringify(result.totals), now),
+          JSON.stringify(result.duplicates), JSON.stringify(result.totals), now, ...(only_newest_view ? [price_snapshot_id, portfolioId, price_snapshot_id] : [])),
       ...result.legs.map((l, i) => this.db.prepare(`INSERT INTO portfolio_exposures (run_id, leg_index, position_id, source_id, chain, path,
           underlying_id, direct, value, status, reason, bridges_json, lineage_json, extra_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(run_id, leg_index) DO NOTHING`)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM portfolio_lookthrough_runs WHERE id = ?) ON CONFLICT(run_id, leg_index) DO NOTHING`)
         .bind(runId, i, l.position_id, l.source_id, l.chain ?? null, l.path.join(">"), l.underlying_id ?? null, l.direct ? 1 : 0,
           l.value ?? null, l.status, l.reason ?? null, JSON.stringify(l.bridges), JSON.stringify(l.lineage),
-          l.lending || l.oracle_feeds ? JSON.stringify({ lending: l.lending, oracle_feeds: l.oracle_feeds }) : null)),
+          l.lending || l.oracle_feeds ? JSON.stringify({ lending: l.lending, oracle_feeds: l.oracle_feeds }) : null, runId)),
     ];
     const res = await this.db.batch(stmts);
+    if (only_newest_view && res[0].meta.changes === 0 && !(await this.db.prepare("SELECT 1 AS x FROM portfolio_lookthrough_runs WHERE id = ?").bind(runId).first())) return fail("not_newest_view", 409);
     return { ok: true, run_id: runId, lookthrough_id: result.lookthrough_id, already_stored: res[0].meta.changes === 0, result };
   }
 
