@@ -12,3 +12,6 @@ is applied and `SUBJECT_ALERTS_ENABLED` is `"true"`.
 - A digest or group that fails is retried as one message, not one per alert.
 - A held alert is not sent to a channel taken off its rule, or to an account suspended meanwhile.
 - An alert found more than a day late is recorded as not sent, with the reason.
+- Staff can also see the alerts on assets, watchlists and portfolios on the
+  admin page, and record whether one with no known outcome arrived. A digest is
+  one message, so all its alerts are settled together. Nothing is sent.

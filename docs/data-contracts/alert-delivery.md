@@ -53,6 +53,19 @@ event. Refusals: `outcome_already_known`, `still_sending`, `version_conflict`
 (409), `outcome_invalid`, `reason_required` (400). Replay answers 409
 `outcome_unknown` until the outcome is recorded.
 
+**Alerts on assets, watchlists and portfolios** use the same two routes.
+`GET /api/admin/alerts/deliveries?source=subject` lists them, with
+`can_reconcile` and `can_replay: false`; the reconcile route takes their ids.
+They differ from wallet alerts in two ways:
+
+- An uncertain send is `sending` until the next scan after the lease, then
+  `failed` with reason `outcome_unknown`. Both can be reconciled.
+- A digest or group is one message for several alerts. It arrived for all of
+  them or none, so all are settled together, with one audit row that says how
+  many (`alerts`).
+
+Without migration 0071 the list answers 503 `subject_alerts_not_installed`.
+
 Every non-sent outcome is a row with a status and a reason. Nothing is
 silent. `userStatusView(status, reason)` gives the tone, label and
 human-readable reason for the user and operator lists. `sent` is success, and

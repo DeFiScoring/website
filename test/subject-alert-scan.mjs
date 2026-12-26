@@ -601,6 +601,53 @@ const withList = (w, ids = [X, Y, Z]) => {
   check("taking the asset off the list is the user's own change: the list clears", events(w).at(-1).type === "cleared");
 }
 
+/* ---------- an operator settles a send nobody can confirm (#757) ---------- */
+{
+  const w = await world();
+  w.db.db.exec("UPDATE users SET is_admin = 1 WHERE id = 'usr_b'");
+  const admin = async (method, p, body, sid = "ses_b") => {
+    const res = await worker.fetch(new Request("https://defiscoring.com" + p, { method, headers: { origin: "https://defiscoring.com", cookie: "ds_session=" + signSessionToken(sid, KEY), "content-type": "application/json" },
+      body: body && JSON.stringify(body) }), { ...w.env, ALLOWED_ORIGINS: "https://defiscoring.com" }, { waitUntil() {} });
+    const text = await res.text();
+    return { status: res.status, text, body: JSON.parse(text) };
+  };
+  const list = (q = "") => admin("GET", "/api/admin/alerts/deliveries?source=subject" + q);
+  const settleIt = (id, body, sid) => admin("POST", `/api/admin/alerts/deliveries/${id}/reconcile`, body, sid);
+  w.db.db.prepare("INSERT INTO alert_preferences (user_id, prefs_json, version, updated_at) VALUES ('usr_a', ?, 1, 1)").run(JSON.stringify({ timezone: "Europe/Berlin", quiet_start: "22:00", quiet_end: "07:00" }));
+  await w.publish(0, { [X]: 0.5, [Y]: 0.5, [Z]: 0.5 });
+  await w.rule(); await w.rule({ subject_id: Y }); await w.rule({ subject_id: Z, channels: ["ch_hook"] });
+  await w.scan(at(0, 22));
+  w.fail = () => ({ after: { ok: false, error: "timeout" } });
+  await w.scan(at(1, 6)); await w.scan(at(1, 6, 15));
+  w.fail = null;
+  const sent = w.outbox.length, mail = deliveries(w).filter((d) => d.channel_id === "ch_mail"), hook = deliveries(w).find((d) => d.channel_id === "ch_hook");
+  check("fixture: a digest of two and one other message, each with no known outcome", mail.length === 2 && mail[0].message_id === mail[1].message_id && [...mail, hook].every((d) => d.reason === "outcome_unknown"), deliveries(w));
+  const l = await list("&status=failed");
+  check("operators see them, can settle them and cannot resend them", l.status === 200 && l.body.deliveries.length === 3 && l.body.deliveries.every((d) => d.can_reconcile && d.can_replay === false && d.reason === "outcome_unknown"), l);
+  check("the list shows no destination, secret or alert content", !/secret-|SECRET/.test(l.text) && !/payload|Evidence coverage/.test(l.text), l.text);
+  check("the wallet list does not mix them in", (await admin("GET", "/api/admin/alerts/deliveries")).body.deliveries.length === 0);
+  check("a customer is refused", [401, 403].includes((await settleIt(mail[0].id, { outcome: "delivered", reason: "x" }, "ses_a")).status));
+  const bad = [await settleIt(mail[0].id, { outcome: "sent", reason: "x" }), await settleIt(mail[0].id, { outcome: "delivered" }), await settleIt("nope", { outcome: "delivered", reason: "x" })];
+  check("a wrong outcome, no reason and an unknown id change nothing", bad.map((r) => r.status).join() === "400,400,404" && deliveries(w).every((d) => d.reason === "outcome_unknown"), bad);
+  const done = await settleIt(mail[0].id, { outcome: "delivered", reason: "fixture: mail log" });
+  const after = deliveries(w);
+  check("the digest is settled for both alerts, with no invented time, and the other message is untouched", done.status === 200 && done.body.alerts === 2
+    && after.filter((d) => d.channel_id === "ch_mail").every((d) => d.status === "sent" && d.reason === "confirmed_delivered" && d.delivered_at === null && JSON.parse(d.row_json).reason === "confirmed_delivered")
+    && after.find((d) => d.id === hook.id).reason === "outcome_unknown", { done, after });
+  const audit = w.all("SELECT * FROM admin_audit_log WHERE action = 'alert.reconcile'");
+  check("one audit row, with who, why and the event, and nothing of the customer", audit.length === 1 && audit[0].actor_id === "usr_b" && audit[0].reason === "fixture: mail log" && JSON.parse(audit[0].after_json).alerts === 2 && secretFree(JSON.stringify(audit)), audit);
+  check("settling it again is refused", (await settleIt(mail[1].id, { outcome: "not_delivered", reason: "x" })).body.error === "outcome_already_known");
+  const race = await Promise.all(["delivered", "not_delivered"].map((outcome) => settleIt(hook.id, { outcome, reason: "x" })));
+  check("two operators at once: one outcome, one audit row", race.map((r) => r.status).sort().join() === "200,409" && w.one("SELECT COUNT(*) n FROM admin_audit_log WHERE action = 'alert.reconcile'").n === 2, race);
+  for (let i = 1; i < 6; i++) await w.scan(at(1, 7, 5 * i));
+  check("nothing is sent by settling, nor by later runs", w.outbox.length === sent, w.outbox.length);
+  w.db.db.prepare("UPDATE subject_alert_deliveries SET status = 'sending', reason = NULL, claimed_at = ? WHERE id = ?").run(Date.now(), hook.id);
+  check("a send in progress cannot be settled", (await settleIt(hook.id, { outcome: "delivered", reason: "x" })).body.error === "still_sending");
+  w.db.db.exec("PRAGMA foreign_keys = OFF; DROP TABLE subject_alert_deliveries");
+  check("before migration 0071 the list says so, and wallet alerts still work", (await list()).body.error === "subject_alerts_not_installed" && (await admin("GET", "/api/admin/alerts/deliveries")).status === 200
+    && (await settleIt("nope", { outcome: "delivered", reason: "x" })).status === 404);
+}
+
 /* ---------- a digest or group that fails is retried as one message ---------- */
 {
   const w = await world();
