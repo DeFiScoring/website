@@ -73,7 +73,7 @@ export async function publishedCohort(subjectIds) {
       await reviewChange(db, { version_id: v2, previous_version_id: v1, fixtures: { positive: 1, failed: 0 }, decision: "approved", reviewer_role: "model_reviewer", reason: "fixture", at: T(d) });
       await transition(db, v2, "shadow", { actor_role: "model_owner", reason: "approved", at: T(d) });
       await runShadow(db, { version_id: v2, cycles: [T(cycle, 12)], subjects, contextFor: contextFor(), evaluators: EVALUATORS, at: T(d, 1) });
-      await startCanary(db, { version_id: v2, subjects, fraction: 0.99, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles: 1 },
+      await startCanary(db, { version_id: v2, subjects, fraction: 0.99, entry_criteria: { shadow_runs: 1 }, exit_criteria: { no_guardrail_breach: true },
         guardrails: { max_band_change_share: 1, max_abstention_rate: 1, max_evaluation_failures: 0 }, actor_role: "model_owner", at: T(d, 2) });
       await promote(db, { version_id: v2, changelog: { what: "Fixture change.", why: "Synthetic fixture.", expected_effect: "Bands move." }, actor_role: "model_owner", at: T(d, 3) });
       return v2;

@@ -731,7 +731,7 @@
       "</tr></thead><tbody>";
     (h.channels || []).forEach((c) => {
       out += "<tr><td>" + escapeHtml(c.channel) + "</td><td>" + healthPill(c.status) + "</td><td>" +
-        escapeHtml(c.detail) + "</td><td>" + c.last_7d.sent + "</td><td>" + c.last_7d.failed + "</td></tr>";
+        escapeHtml(c.detail) + "</td><td>" + (c.last_7d ? c.last_7d.sent : "—") + "</td><td>" + (c.last_7d ? c.last_7d.failed : "—") + "</td></tr>";
     });
     out += "</tbody></table></div>";
 

@@ -13,7 +13,7 @@ import { offeredRules, createCaseBook } from "./alert-cases.js";
 import { createLedger } from "./coverage-ledger.js";
 import { esc } from "./export.js";
 import { incidentAttachment, attachmentHandoff } from "./attachments.js";
-import { fixed } from "./canon.js";
+import { fixed, fixedHealth } from "./canon.js";
 import { SAMPLE_NOTICE, NOW, INBOX_OBSERVATIONS, INBOX_BOOK, CASE_EVENTS, CASE_DELIVERIES, LEDGER_FIXTURES, LEDGER_LP, LEDGER_CONTEXTS } from "./screen-samples.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -74,9 +74,9 @@ function renderRisk() {
   <p class="pr-warn" id="pi-summary" role="status">${esc(ib.summary)}${ib.complete ? "" : " — not a complete book."}</p>
   <ul class="pr-list" id="pi-rows">${rows.map((r) => `<li>
     <strong>${esc(r.label)}</strong> <span class="pr-muted">${r.queue === "risk" ? "Risk" : "Data quality"}</span><br>
-    ${r.current ? (r.current.no_debt ? "No debt" : `HF ${esc(fixed(r.current.health_factor, 4))} · LTV ${esc(fixed(r.current.ltv, 2))} · buffer ${esc(fixed(r.current.buffer, 2))} USD`)
+    ${r.current ? (r.current.no_debt ? "No debt" : `HF ${esc(fixedHealth(r.current.health_factor, 4))} · LTV ${esc(fixed(r.current.ltv, 2))} · buffer ${esc(fixed(r.current.buffer, 2))} USD`)
       : `<span class="pr-state pr-state--unknown">No current value</span> — ${esc(r.reason || r.status)}`}
-    ${r.dated ? `<br><span class="pr-muted">Last trusted observation ${esc(r.last_trusted_at || "")}: HF ${esc(fixed(r.dated.health_factor, 4))} (dated, not current)</span>` : r.last_trusted_at ? `<br><span class="pr-muted">Observed ${esc(r.last_trusted_at)}</span>` : ""}
+    ${r.dated ? `<br><span class="pr-muted">Last trusted observation ${esc(r.last_trusted_at || "")}: HF ${esc(fixedHealth(r.dated.health_factor, 4))} (dated, not current)</span>` : r.last_trusted_at ? `<br><span class="pr-muted">Observed ${esc(r.last_trusted_at)}</span>` : ""}
     ${r.current && !r.current.no_debt ? `<br><button type="button" class="pr-btn" data-open="${esc(r.id)}">Open loan detail</button>` : ""}
   </li>`).join("") || '<li>Nothing matches this filter.</li>'}</ul>
   <div id="pi-detail"></div>`;
@@ -101,7 +101,7 @@ function renderDetail() {
     <input id="pi-custom" class="pr-input" inputmode="decimal" value="${esc(state.custom)}" aria-describedby="pi-custom-err">
     <p id="pi-custom-err" class="pr-muted"></p>
   </fieldset>
-  <p class="pr-state pr-state--${statusClass(r.status)}" id="pi-result" role="status">${esc(statusText(r.status))}: ${r.health_factor == null ? "no health factor" : `HF ${esc(fixed(r.health_factor, 4))}`}${r.buffer != null ? ` · buffer ${esc(fixed(r.buffer, 2))} USD` : ""}${r.ltv != null ? ` · LTV ${esc(fixed(r.ltv, 4))}` : ""}</p>
+  <p class="pr-state pr-state--${statusClass(r.status)}" id="pi-result" role="status">${esc(statusText(r.status))}: ${r.health_factor == null ? "no health factor" : `HF ${esc(fixedHealth(r.health_factor, 4))}`}${r.buffer != null ? ` · buffer ${esc(fixed(r.buffer, 2))} USD` : ""}${r.ltv != null ? ` · LTV ${esc(fixed(r.ltv, 4))}` : ""}</p>
   <p class="pr-muted">Assumption: every collateral value changes by the same percentage; the liquidation threshold does not change.</p>
   <button type="button" class="pr-btn pr-btn--primary" id="pi-to-report">Add this comparison to a report</button>`;
   $("#pi-detail").querySelectorAll("[data-shock]").forEach((b) => (b.onclick = () => { state.shock = b.dataset.shock; state.custom = ""; renderDetail(); $(`#pi-detail [data-shock="${state.shock}"]`).focus(); say($("#pi-result").textContent); }));

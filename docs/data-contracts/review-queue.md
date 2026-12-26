@@ -106,6 +106,7 @@ compare-and-set on `version`; the loser's retry sees the holder.
 | `override_expiring` | `evidence.override` |
 | `correction_request`, `reconciliation_finding` | `corrections.apply` |
 | `model_card_review_due` | `model.propose` |
+| `model_monitoring_breach` | `model.propose` |
 
 These permissions are held by roles only. While `AUTHZ_MODE` is `legacy` or
 `dual` they are not in force for the admin flag, so everyone gets 403. The

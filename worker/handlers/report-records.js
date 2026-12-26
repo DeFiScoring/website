@@ -1,7 +1,7 @@
 /**
  * worker/handlers/report-records.js — stored reports (#234).
  *
- *   POST   /api/v1/reports                { request_key, type, subject {type, id}, as_of?, accept_withheld? }
+ *   POST   /api/v1/reports                { request_key, type, subject {type, id}, as_of?, run_id?, accept_withheld? }
  *   GET    /api/v1/reports                the caller's reports (type, subject, incident, status, limit, cursor)
  *   GET    /api/v1/reports/{id}           metadata and status
  *   GET    /api/v1/reports/{id}/download?format=json|csv|html|pdf
@@ -21,7 +21,9 @@
  *       `permitted` says the
  *       source checked that this user may read this subject; without it the answer is 404.
  *   status(ids) → { retained: [ids], changes: [reportStatus() changes] }
- * No source is wired yet, so making a report answers 503 source_unavailable.
+ *   types → the report types this source can open; any other answers 503 source_unavailable.
+ * Without `opts.reportSources` the member's own stored look-through and scenario runs are
+ * the source (runSources below). Published ratings have none yet (#217).
  *
  * An incident report is made at POST /api/v1/review/incidents/{id}/reports and
  * read here, by its owner, while they are a reviewer for that subject. Anyone
@@ -32,7 +34,9 @@ import { requireSession } from "../lib/auth.js";
 import { buildReportRecord, publicVerify, reportStatus, verifyStored, REPORT_TYPES } from "../lib/report-record.js";
 import { listReports } from "../lib/report-history.js";
 import { FORMATS, renderReport } from "../lib/report-render.js";
-import { regenerateAndVerify, regenerateSnapshot, SUPPORTED_TYPES } from "../lib/report-regenerate.js";
+import { lookthroughInputs, regenerateAndVerify, regenerateSnapshot, scenarioInputs, SUPPORTED_TYPES } from "../lib/report-regenerate.js";
+import { D1PortfolioStore } from "../lib/portfolio-store-d1.js";
+import { computeScenario } from "./portfolio-risk-v1.js";
 import { D1ReportRecords, digest } from "../lib/report-records-d1.js";
 import { retentionDays } from "../lib/report-retention.js";
 import { incidentReportAccess } from "./review-incidents.js";
@@ -62,6 +66,34 @@ async function readBody(request) {
   catch { return { error: err(400, "invalid_json") }; }
 }
 
+/**
+ * The member's own stored runs (#230, #231), read by owner. Off with the
+ * portfolio risk API, whose tables they are. No `status`: nothing records yet
+ * whether a run's prices were corrected later, so that reads as unchecked.
+ */
+export function runSources(env) {
+  if (env?.PORTFOLIO_RISK_API_ENABLED !== "true" || !env.HEALTH_DB) return null;
+  const store = new D1PortfolioStore(env.HEALTH_DB);
+  return {
+    types: ["lookthrough", "scenario_run"],
+    async open({ type, subject, as_of, run_id, inputs, user_id }) {
+      if (subject.type !== "portfolio") return null;
+      const id = inputs?.run_id ?? run_id;
+      if (type === "lookthrough") {
+        const s = id ? await store.loadLookthroughRun(user_id, id) : await store.latestLookthroughRun(user_id, subject.id, { as_of });
+        if (!s.ok || !s.run || s.run.portfolio_id !== subject.id) return null;
+        return { permitted: true, inputs: inputs ?? lookthroughInputs(s), loadRun: (x) => (x === s.run.run_id ? s : null) };
+      }
+      const r = await store.loadScenarioRun(user_id, id);
+      if (!r.ok || r.run.subject.id !== subject.id) return null;
+      const s = await store.loadLookthroughRun(user_id, r.lookthrough_run_id);
+      return { permitted: true, inputs: inputs ?? scenarioInputs(r.run), computeScenario,
+        loadRun: (x) => (x === r.run.run_id && s.ok ? { scenario: r.run, lookthrough: s } : null) };
+    },
+  };
+}
+const canOpen = (sources, type) => typeof sources?.open === "function" && (!sources.types || sources.types.includes(type));
+
 const idsOf = (r) => [...(r.inputs?.snapshot_ids ?? []), ...(r.inputs?.price_snapshot_id ? [r.inputs.price_snapshot_id] : [])];
 
 /** Whether each input is still kept and what replaced it, or null when no source can say. */
@@ -79,7 +111,7 @@ const statusOf = (record, state) => (state ? reportStatus(record, state) : { ...
 async function create(request, store, { user, env, sources, now }) {
   const b = await readBody(request);
   if (b.error) return b.error;
-  const { request_key, type, subject, as_of = null, accept_withheld = false, ...rest } = b.body;
+  const { request_key, type, subject, as_of = null, run_id, accept_withheld = false, ...rest } = b.body;
   const extra = Object.keys(rest)[0];
   if (extra) return err(400, "unknown_field", { field: extra }); // a figure sent by the page is refused, not ignored
   if (typeof request_key !== "string" || !/^[A-Za-z0-9_-]{8,80}$/.test(request_key)) return err(400, "invalid_request", { field: "request_key" });
@@ -88,11 +120,12 @@ async function create(request, store, { user, env, sources, now }) {
   const idOk = (v) => typeof v === "string" && /^[A-Za-z0-9_.:-]{1,120}$/.test(v);
   if (!subject || !idOk(subject.type) || !idOk(subject.id)) return err(400, "invalid_request", { field: "subject" });
   if (as_of !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(as_of))) return err(400, "invalid_request", { field: "as_of" });
+  if (type === "scenario_run" ? !idOk(run_id) || as_of !== null : run_id !== undefined) return err(400, "invalid_request", { field: type === "scenario_run" && idOk(run_id) ? "as_of" : "run_id" });
   const days = retentionDays(env);
   if (!days) return err(503, "retention_not_set");
-  if (typeof sources?.open !== "function") return err(503, "source_unavailable");
+  if (!canOpen(sources, type)) return err(503, "source_unavailable");
 
-  const ask = { type, subject: { type: subject.type, id: subject.id }, as_of };
+  const ask = { type, subject: { type: subject.type, id: subject.id }, as_of, ...(run_id && { run_id }) };
   const src = await sources.open({ ...ask, user_id: user });
   if (!src || src.permitted !== true) return err(404, "not_found");
   const created_at = new Date(now).toISOString();
@@ -119,7 +152,7 @@ export async function handleReportRecords(request, env, opts = {}) {
   if (!env?.HEALTH_DB) return err(503, "store_unavailable");
   const store = new D1ReportRecords(env.HEALTH_DB);
   const at = new Date(now).toISOString();
-  const sources = opts.reportSources;
+  const sources = opts.reportSources ?? runSources(env);
   try {
     if (id === "verify" && !action) {
       if (method !== "GET") return methodNotAllowed("GET");
@@ -164,7 +197,7 @@ export async function handleReportRecords(request, env, opts = {}) {
       if (b.error) return b.error;
       const { format, artifact } = b.body;
       if ((format !== undefined && !FORMATS.includes(format)) || (artifact !== undefined && (typeof artifact !== "string" || format === undefined))) return err(400, "invalid_request", { field: format !== undefined && FORMATS.includes(format) ? "artifact" : "format" });
-      if (!access && typeof sources?.open !== "function") return err(503, "source_unavailable");
+      if (!access && !canOpen(sources, record.type)) return err(503, "source_unavailable");
       const src = access ? { ...await access.open(record), permitted: true } : await sources.open({ type: record.type, subject: record.subject, as_of: null, inputs: record.inputs, created_at: record.created_at, user_id: user });
       if (!src || src.permitted !== true) return err(409, "inputs_not_retained");
       const status = statusOf(record, await inputState(sources, [record]));

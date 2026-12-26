@@ -188,8 +188,11 @@ check("stored record altered after hashing: stored_intact false, mismatch with /
   !ta.matches && !ta.content_hash.stored_intact && ta.snapshot.differences.some((d) => d.path === "/rating/band"), ta.snapshot.differences.slice(0, 3));
 
 /* ---------- types and demo ---------- */
-check("supported types are asset, portfolio_exposure and incident", canonicalJson(SUPPORTED_TYPES) === '["asset","portfolio_exposure","incident"]');
-for (const type of ["comparison", "lookthrough", "scenario_run"]) {
+check("supported types", canonicalJson(SUPPORTED_TYPES) === '["asset","portfolio_exposure","lookthrough","scenario_run","incident"]');
+for (const type of ["lookthrough", "scenario_run"]) {
+  check(`${type}: a record without its run is input_missing (test/report-runs.mjs has the rest)`, regenerateSnapshot({ ...RECORD, type }, deps()).error === "input_missing");
+}
+for (const type of ["comparison"]) {
   const r = regenerateAndVerify({ ...RECORD, type }, deps());
   check(`${type}: typed unsupported_kind, nothing rebuilt`, !r.ok && r.error === "unsupported_kind" && r.type === type, r);
 }

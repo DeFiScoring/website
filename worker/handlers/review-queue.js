@@ -42,6 +42,7 @@ export const ITEM_PERMISSION = Object.freeze({
   correction_request: "corrections.apply",
   reconciliation_finding: "corrections.apply",
   model_card_review_due: "model.propose",
+  model_monitoring_breach: "model.propose",
 });
 
 const MAX_BODY = 4 * 1024;

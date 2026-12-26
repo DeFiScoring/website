@@ -33,7 +33,7 @@ export async function buildLiveWorld() {
   for (const m of members) cov[m.id] = (await computeAndRecord(w.db, { subject_type: "asset", subject_id: m.id }, AS_OF, opts)).coverage;
   const pub = await runPublicationJob(w.db, { cohort_id: "live-pages-synthetic", familyFor: (c) => FAMILY[c], subjects: members.map((m) => ({ subject_type: "asset", subject_id: m.id })),
     as_of: AS_OF, published_at: AS_OF, evaluators: { "protocol-token-risk": protocolTokenFeatureEvaluator },
-    contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: "protocol_token", history_days: SYNTHETIC_RUN.history_days }) });
+    contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: "protocol_token", history_days: SYNTHETIC_RUN.history_days, evaluation: { subject_state: "assessable" } }) });
   if (pub.state !== "published") throw new Error("risk snapshot not published: " + JSON.stringify(pub));
   return { ...w, rated, stale, unrated, riskSnapshot: pub.snapshot_id, riskDay: AS_OF.slice(0, 10), ranks: ranks.data };
 }

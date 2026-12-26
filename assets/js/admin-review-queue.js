@@ -10,7 +10,7 @@ import { el, age, when, send, announcer, showGate } from "./admin-review-common.
 const API = "/api/v1/review/items";
 const TYPES = {
   evidence_review_due: "Evidence due for review", override_expiring: "Override expiring", correction_request: "Correction request",
-  reconciliation_finding: "Reconciliation finding", withheld_missing_fact: "Withheld: missing fact", model_card_review_due: "Model card due for review",
+  reconciliation_finding: "Reconciliation finding", withheld_missing_fact: "Withheld: missing fact", model_card_review_due: "Model card due for review", model_monitoring_breach: "Model outside its monitoring limits",
 };
 const STATES = { open: "Open", claimed: "Claimed", resolved: "Resolved", dismissed: "Dismissed" };
 const ACTIONS = { claim: "Claim", release: "Release", resolve: "Resolve", dismiss: "Dismiss" };

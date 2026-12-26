@@ -98,8 +98,8 @@ const codesOf = (v, id) => v.rejected.find((r) => r.id === id)?.codes || [];
 /* ---------- 3. exact health comparison ---------- */
 {
   const h = classifyHealth({ collateral_adjusted: "0.9999996", debt: "1" });
-  check("HF 0.9999996 breaches a strict below-one rule while displayed as 1.000000",
-    h.status === HEALTH.BREACH && h.breach && h.hf_display === "1.000000" && h.hf_exact === "0.9999996", h);
+  check("HF 0.9999996 breaches a strict below-one rule and is never displayed as 1",
+    h.status === HEALTH.BREACH && h.breach && h.hf_display === "0.999999" && h.hf_exact === "0.9999996", h);
   const e = classifyHealth({ collateral_adjusted: "1500", debt: "1500" });
   check("equality is its own status and does not breach a strict rule", e.status === HEALTH.AT_THRESHOLD && !e.breach);
   check("equality breaches under an explicit at-or-below rule, and still reports at_threshold",
