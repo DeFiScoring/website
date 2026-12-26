@@ -22,7 +22,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const { buildRevision } = await load("assets/js/pro/revision.js");
   const { createLibrary, memoryStorage } = await load("assets/js/pro/library.js");
   const { SAMPLE_INPUT } = await load("assets/js/pro/sample.js");
-  const { nextPeriodOf } = await load("assets/js/pro/periods.js");
+  const { nextPeriodOf, periodOf } = await load("assets/js/pro/periods.js");
   globalThis.fetch = async () => { throw new Error("network disabled in test"); };
 
   // ── the server ────────────────────────────────────────────────────────────
@@ -45,12 +45,12 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const server = await H.serve(), base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   const calls = [];
-  /** o.env replaces settings, o.gate(path) may delay an answer, o.down answers nothing. */
+  /** o.env replaces settings, o.gate(path) may delay an answer, o.down(request) answers nothing. */
   async function person(uid, url, o = {}) {
     const api = async (u, route) => {
       const q = route.request(), h = await q.allHeaders(), body = q.postData();
       calls.push({ uid, method: q.method(), path: u.pathname + u.search, body, auth: h.authorization });
-      if (o.down?.()) return route.abort();
+      if (o.down?.(q)) return route.abort();
       const res = await worker.fetch(new Request(ORIGIN + u.pathname + u.search, { method: q.method(), body: body ?? undefined, headers: { ...(q.method() !== "GET" && { origin: ORIGIN }), ...(uid && { cookie: cookies[uid] }), ...(h.authorization && { authorization: h.authorization }), ...(body && { "content-type": "application/json" }) } }), { ...env, ...o.env }, { waitUntil() {}, passThroughOnException() {} });
       const buf = Buffer.from(await res.arrayBuffer());
       await o.gate?.(u.pathname);
@@ -70,13 +70,13 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   // Two saved reports on the analyst's device, one month apart.
   const input = (f) => { const x = JSON.parse(JSON.stringify(SAMPLE_INPUT)); x.notes = [{ id: "n_int", text: "Internal only: call before sending", visibility: "owner" }]; f?.(x); return x; };
   const change = (x) => { const p = x.positions.find((q) => q.status === "assessed" && q.quantity && q.price); p.quantity = "123"; delete p.value; x.cutoff = x.observed_at = "2027-01-01T00:00:00Z"; };
-  const saved = (uid) => {
+  const saved = (uid, list = [["December review", input()], ["January review", input(change)]], sections) => {
     const st = memoryStorage(), keys = new Map();
     const lib = createLibrary({ storage: { getItem: (k) => st.getItem(k), setItem: (k, v) => { st.setItem(k, v); keys.set(k, v); }, removeItem: (k) => st.removeItem(k) }, accountId: uid });
-    const out = [["December review", input()], ["January review", input(change)]].map(([name, x], i) => {
-      const r = buildRevision(x);
+    const out = list.map(([name, x], i) => {
+      const r = buildRevision(sections ? { ...x, sections } : x);
       if (!r.ok) throw new Error(r.error);
-      lib.save({ id: `dr_fix${i}`, name, input: x, layout: { sections: x.sections || r.revision.sections }, scenarios: [], scope: { cutoff: x.cutoff, subjects: [] }, status: "previewed", revision_digest: r.revision.digest });
+      lib.save({ id: `dr_fix${i}`, name, input: x, layout: { sections: sections || x.sections || r.revision.sections }, scenarios: [], scope: { cutoff: x.cutoff, subjects: [] }, status: "previewed", revision_digest: r.revision.digest });
       return r.revision;
     });
     return { rows: [...keys], revisions: out };
@@ -392,6 +392,148 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await press(pp, "Cancel schedule");
   await seen(pp, "Cancelled", "#rp-schedules");
   await pe.ctx.close();
+
+  // ── repeat reviews by keyboard only (#782). Nothing in this part uses a pointer ──
+  const PERSON = "u-stranger", due = periodOf(Date.now(), "monthly", "UTC");
+  const inside = iso(Date.parse(due.cutoff) - 3 * DAY).replace(".000Z", "Z"), later = iso(Date.parse(due.cutoff) + 3600e3).replace(".000Z", "Z");
+  const dated = (at, book = "bk_w_first") => input((x) => { x.cutoff = x.observed_at = at; x.book_id = book; for (const e of x.evidence) e.observed_at = at; for (const p of x.positions) if (p.observed_at) p.observed_at = at; });
+  const ORDER = ["coverage", "summary", "loans", "methodology"];
+  const S = saved(PERSON, [["Later figures", dated(later)], ["Period figures", dated(inside)]], ORDER);
+  const at = (page) => page.evaluate(() => { const a = document.activeElement; return a.dataset.act ? `[data-act=${a.dataset.act}]` : a.id ? "#" + a.id : a.tagName; });
+  /** Tab until the control has focus; it must be reachable and its focus visible. */
+  const unseen = [];
+  const tabTo = async (page, sel) => {
+    for (let i = 0; i < 250; i++) {
+      await page.keyboard.press("Tab");
+      const f = await page.evaluate((q) => { const a = document.activeElement; if (!a?.matches(q)) return null; const c = getComputedStyle(a); return { ring: (c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0) || c.boxShadow !== "none" }; }, sel);
+      if (f) { if (!f.ring) unseen.push(sel); return; }
+    }
+    throw new Error(`not reachable by Tab: ${sel}`);
+  };
+  /** Enter on a control: then this is announced and focus is there. */
+  const enter = async (page, sel, spoken, focus) => {
+    if (sel) await tabTo(page, sel);
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(([t, f]) => (!t || document.querySelector("#pro-live").textContent === t) && document.activeElement?.matches(f), [spoken, focus], { timeout: 8000 })
+      .catch(async () => { throw new Error(`${sel}: expected “${spoken}” and focus on ${focus}, got “${await page.locator("#pro-live").textContent()}” and ${await at(page)}`); });
+  };
+  let cut = () => false;
+  const kb = await person(PERSON, "/dashboard/report-periods/", { width: 390, height: 844, storage: S.rows, down: (q) => cut(q) }), kp = kb.page;
+  await kp.waitForSelector("#rp-consent");
+  await tabTo(kp, "#rp-a");
+  const first = await kp.inputValue("#rp-a");
+  await kp.keyboard.press("ArrowUp");
+  await tabTo(kp, "#rp-go"); await kp.keyboard.press("Enter");
+  await kp.waitForSelector("#rp-out [role=alert]");
+  ok("keyboard: comparing a report with itself is refused aloud, and focus stays on Compare", await kp.inputValue("#rp-a") !== first && /two different reports/.test(await inner(kp, "#rp-out")) && await at(kp) === "#rp-go");
+  await kp.keyboard.press("Shift+Tab"); await kp.keyboard.press("Shift+Tab"); await kp.keyboard.press("ArrowDown");
+  await enter(kp, "#rp-go", "", "#rp-res-h");
+  ok("keyboard: the comparison opens and focus moves to its heading", /What changed/.test(await inner(kp, "#rp-out")));
+  await enter(kp, "#rp-set", "Reminder set.", "#rp-toggle");
+  await enter(kp, null, "Reminder paused.", "#rp-toggle");
+  await enter(kp, null, "Reminder resumed.", "#rp-toggle");
+  await enter(kp, "#rp-remove", "Reminder removed.", "#rp-set");
+  await enter(kp, null, "Reminder set.", "#rp-toggle");
+  await kp.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith("defiscoring.pro.reminder")); const r = JSON.parse(localStorage.getItem(k)); r.since = "2026-01-01T00:00:00Z"; localStorage.setItem(k, JSON.stringify(r)); });
+  await kp.reload(); await kp.waitForSelector("#rp-consent");
+  await enter(kp, "#rp-skip", "This period was skipped.", "#rp-remind-h");
+  ok("keyboard: the reminder is set, paused, resumed, removed and skipped, each announced with focus kept", await kp.locator("#rp-due").isHidden());
+
+  // Failed requests: first the answer to one request is lost, then the whole connection.
+  await enter(kp, "#rp-consent", "Permission given.", "#rp-server-h");
+  await tabTo(kp, "#rp-scad"); await kp.keyboard.press("ArrowDown"); await kp.keyboard.press("ArrowDown"); await kp.keyboard.press("ArrowUp"); await kp.keyboard.press("ArrowUp"); await kp.keyboard.press("ArrowUp");
+  await tabTo(kp, "#rp-tpl"); await kp.keyboard.press("End");
+  const chosen = async () => [await kp.inputValue("#rp-scad"), await kp.inputValue("#rp-tpl")].join(" "), WANT = `weekly layout/1:${ORDER.join(",")}`;
+  const mine = () => sql("SELECT schedule_id, state, template_id FROM pro_schedules WHERE owner_user_id = ?", PERSON);
+  ok("keyboard: cadence and the section order of a saved report are chosen", await chosen() === WANT, await chosen());
+  cut = (q) => q.method() === "POST";
+  await enter(kp, "#rp-add", "", "#rp-server:has([role=alert]) #rp-add");
+  ok("a failed request: the reason is announced, the choices stay and focus is back on the button", /could not be reached/.test(await inner(kp, "#rp-server [role=alert]")) && await chosen() === WANT && mine().length === 0, await chosen());
+  cut = () => true;
+  await enter(kp, null, "", "#rp-again");
+  cut = () => false;
+  await enter(kp, null, "Schedules loaded.", "#rp-server-h");
+  ok("no connection at all: Try again brings the section back with the same choices", await chosen() === WANT, await chosen());
+  await enter(kp, "#rp-add", "Schedule added.", "#rp-server-h");
+  ok("the retry adds one schedule, with the section order and nothing else of the report", mine().length === 1 && mine()[0].template_id === `layout/1:${ORDER.join(",")}` && /Your own section order: Coverage exceptions, Summary, Loans, Methodology/.test(await inner(kp, "#rp-schedules")) && !calls.filter((c) => c.uid === PERSON && c.body).some((c) => /figures|positions|Period/.test(c.body)), mine());
+  // The monthly one is used below, where the device has figures for the period.
+  await tabTo(kp, "#rp-scad"); await kp.keyboard.press("ArrowDown");
+  await enter(kp, "#rp-add", "Schedule added.", "#rp-server-h");
+  const [weekly, monthly] = mine().map((x) => x.schedule_id), row = (sid) => `[data-id="${sid}"]`;
+  cut = (q) => q.method() === "POST";
+  await enter(kp, `${row(weekly)} [data-act=pause]`, "", `#rp-server:has([role=alert]) ${row(weekly)} [data-act=pause]`);
+  ok("a failed pause changes nothing and focus stays on Pause", mine()[0].state === "active");
+  cut = () => false;
+  await enter(kp, null, "Schedule paused.", "#rp-server-h");
+  await enter(kp, `${row(weekly)} [data-act=resume]`, "Schedule resumed.", "#rp-server-h");
+  await enter(kp, `${row(weekly)} [data-act=skip]`, "That period will be skipped.", "#rp-server-h");
+  await enter(kp, `${row(weekly)} [data-act=pause]`, "Schedule paused.", "#rp-server-h");
+  await enter(kp, `${row(weekly)} [data-act=resume]`, "Schedule resumed.", "#rp-server-h");
+  ok("keyboard: pause, resume and skip are announced; the skip is still there after a pause", /will be skipped/.test(await inner(kp, `#rp-schedules ${row(weekly)}`)));
+  await enter(kp, `${row(weekly)} [data-act=cancel]`, "Schedule cancelled.", "#rp-server-h");
+  ok("keyboard: a schedule is cancelled, the other one stays", mine().map((x) => x.state).join() === "cancelled,active" && await kp.locator(`${row(weekly)} [data-act]`).count() === 0, mine());
+  ok("keyboard: every control that was used shows where focus is", unseen.length === 0, unseen);
+
+  // ── the prepared draft opens on the member's device ───────────────────────
+  await runSchedules(env, iso(Date.now()));
+  // The schedule is nine months old and ran only now.
+  db.db.prepare("UPDATE pro_schedules SET created_at = ?, tz = 'UTC' WHERE schedule_id = ?").run(iso(Date.now() - 280 * DAY), monthly);
+  const DR = sql("SELECT draft_id FROM pro_schedule_periods WHERE schedule_id = ? AND draft_id IS NOT NULL", monthly)[0].draft_id;
+  await kp.reload(); await kp.waitForSelector("#rp-schedules li");
+  const list = await inner(kp, `#rp-schedules ${row(monthly)}`);
+  ok("older missed periods are listed, the rest counted, with no claim about the time between", /Not prepared for (\d{4}-\d{2}, ){5}\d{4}-\d{2} and [1-4] earlier/.test(list) && /Nothing is watched in between/.test(await inner(kp, "#rp-server")), list);
+  ok("390 px: the schedule with its draft fits the width", (await H.horizontalOverflow(kp)) <= 0);
+  await shot(kp, "schedule-390");
+  const mark = calls.length;
+  await tabTo(kp, `a[href$="${DR}"]`); await kp.keyboard.press("Enter");
+  await kp.waitForSelector("#pr-freshness, #pr-doc");
+  const lib = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => /:draft:/.test(k)).map((k) => JSON.parse(localStorage.getItem(k))));
+  const built = (await lib(kp)).find((d) => d.id === DR);
+  ok("the draft is built on the device from the period's figures, template and book, and saved as a draft",
+    built?.status === "draft" && built.input.cutoff === inside && built.book_id === "bk_w_first" && built.layout.sections.join() === ORDER.join() && built.input.notes.length === 0 && built.layout.settings.period === due.key && await inner(kp, "#pr-comp-h") === `Your own layout · ${due.key}`, built && { ...built, input: built.input.cutoff });
+  ok("…it says where the figures come from, takes focus, and sends or approves nothing", new RegExp(`figures of ${inside.slice(0, 10)}.*Nothing was approved or sent`).test(await inner(kp, "#pr-save-status")) && await at(kp) === "#pr-comp-h" && calls.slice(mark).every((c) => c.method === "GET") && !kp.url().includes("scheduled"), calls.slice(mark));
+  ok("390 px: the opened draft fits the width", (await H.horizontalOverflow(kp)) <= 0);
+  await shot(kp, "scheduled-draft-390");
+  const link = `/dashboard/reports/?scheduled=${DR}`;
+  await kp.goto(base + link); await seen(kp, "as you last saved it", "#pr-save-status");
+  ok("opening it again gives the same saved report, not a second one", (await lib(kp)).length === 3);
+
+  const none = await person(PERSON, link, { width: 320, height: 568 });
+  await seen(none.page, `No figures for ${due.key} on this device`);
+  ok("a device without figures says so, makes nothing up and offers the way on", await at(none.page) === "#pr-sch-h" && (await lib(none.page)).length === 0 && await none.page.locator("#pr-comp-h").count() === 0 && await none.page.getByRole("link", { name: "Start a report from your portfolio today" }).count() === 1 && (await H.horizontalOverflow(none.page)) <= 0);
+  await shot(none.page, "scheduled-no-figures-320");
+  await none.ctx.close();
+  const other = await person(PERSON, link, { storage: saved(PERSON, [["Later figures", dated(later)]]).rows });
+  await seen(other.page, `No figures for ${due.key}`);
+  await tabTo(other.page, "[data-figures]"); await other.page.keyboard.press("Enter");
+  await seen(other.page, "Built on this device", "#pr-save-status");
+  ok("figures of another date are used only when chosen, and the report carries that date", await inner(other.page, "#pr-comp-h") === `Your own layout · ${later.slice(0, 10)}`, await inner(other.page, "#pr-comp-h"));
+  await other.ctx.close();
+  const two = await person(PERSON, link, { storage: saved(PERSON, [["One", dated(inside)], ["Two", dated(inside, "bk_w_second")]]).rows });
+  await seen(two.page, "more than one book");
+  ok("two books in the period: the person chooses", await two.page.locator("[data-figures]").count() === 2 && (await lib(two.page)).length === 2);
+  await two.ctx.close();
+  const alien = await person("u-owner", link, { storage: B.rows });
+  await seen(alien.page, "This draft did not open");
+  ok("another person's draft does not open, and nothing is saved", /not found, or you no longer have access/.test(await inner(alien.page, "#pr-scheduled")) && !(await lib(alien.page)).some((d) => d.id === DR) && await alien.page.locator("#pr-comp-h").count() === 0);
+  await alien.ctx.close();
+  let gone = true;
+  const lost = await person(PERSON, link, { storage: S.rows, down: (q) => gone && q.url().includes("/drafts/") });
+  await seen(lost.page, "could not be reached");
+  gone = false;
+  await tabTo(lost.page, "#pr-sch-again"); await lost.page.keyboard.press("Enter");
+  await seen(lost.page, "Built on this device", "#pr-save-status");
+  ok("no connection: the page says so, and Try again opens the draft", await inner(lost.page, "#pr-comp-h") === `Your own layout · ${due.key}`);
+  await lost.ctx.close();
+  db.db.prepare("UPDATE subscriptions SET tier = 'free' WHERE user_id = ?").run(PERSON);
+  await kp.goto(base + link); await seen(kp, "This needs a Pro plan", "#pr-scheduled");
+  const free = await kp.locator("#pr-comp-h").count();
+  db.db.prepare("UPDATE subscriptions SET tier = 'pro' WHERE user_id = ?").run(PERSON);
+  await kp.goto(base + "/dashboard/report-periods/"); await enter(kp, "#rp-revoke", "Permission withdrawn. Schedules pause at the next run.", "#rp-server-h");
+  await kp.goto(base + link); await seen(kp, "This draft did not open");
+  ok("after a downgrade or a withdrawn permission the draft does not open, although this device holds a copy", free === 0 && /permission first/.test(await inner(kp, "#pr-scheduled")) && await kp.locator("#pr-comp-h").count() === 0);
+  ok("no page error while scheduling and opening drafts", kb.errors.length === 0, kb.errors);
+  await kb.ctx.close();
 
   // ── widths, zoom and names ────────────────────────────────────────────────
   for (const [url, width] of [[`/dashboard/client-reports/?book=${BOOK}`, 320], [`/dashboard/client-reports/?book=${BOOK}`, 1440], ["/dashboard/report-periods/", 320], ["/dashboard/report-periods/", 1440], ["/trust/shared-report/", 320], ["/trust/shared-report/", 1440]]) {
