@@ -456,6 +456,9 @@ async function states(browser, base, vp) {
   ok(`${vp.name} cohort switch: NFT cohort with its own universe`, /· 4 assets ranked · 3 of 4 rated,/.test(await o.page.innerText("#rs-strip")) && /1 of 4 assets has no overall rating/.test(await o.page.innerText("#rs-banners")) && /cohort=nft/.test(o.page.url()));
   const f = await fits(o.page, vp);
   ok(`${vp.name} NFT cohort: no horizontal page scroll`, f.ok, f.w);
+  // The sample has no page, record or comparison for a collection: its row says so and links nowhere.
+  const rows = await o.page.$$eval("#rs-table tbody tr", (r) => r.map((e) => ({ links: [...e.querySelectorAll('a[href*="/research/"], input, button[data-watch]')].map((a) => a.outerHTML.slice(0, 80)), said: /Collections have no page of their own yet/.test(e.textContent) })));
+  ok(`${vp.name} NFT cohort: no row offers a page, record, comparison or watch that does not exist`, rows.length === 4 && rows.every((r) => !r.links.length && r.said), rows);
 
   // Real-world assets have their own list and their own measure (#171). Neither
   // this list nor the NFT one calls its values a capitalization.

@@ -38,6 +38,7 @@
     input_stale: "A required input is out of date",
     missing_circulating_supply: "Circulating supply is not published, so there is no capitalization to rank by",
   };
+  var WITHDRAWN = "Model version withdrawn";
   var CONF = { high: "High", medium: "Medium", low: "Low" };
 
   var label = SRC.label;
@@ -143,6 +144,7 @@
     return esc(r.rank) + (r.rank_status === "tied" ? '<span class="rs-reason">tied</span>' : "");
   }
 
+  var paged = true; // false when the assets of the list have no page to open
   var measure = null; // set when the cohort is not ordered by capitalization (#172)
   function capCell(r) {
     if (r.cap_usd == null) return S.badge("unavailable", { text: "No value" });
@@ -156,7 +158,7 @@
     if (g.status === "not_listed" || g.status === "not_published") return ""; // no rating here to cite
     return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
       band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
-      snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name }) : "";
+      snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name, record: paged }) : "";
   }
   function ratingCell(r, snap) {
     var g = r.rating || {};
@@ -167,7 +169,8 @@
         '<span class="rs-reason">' + esc(g.withheld_reason ? label(REASON, g.withheld_reason, "The recorded reason has no description yet") : "") + "</span>" + dated;
     }
     return '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-of">/100</span>' +
-      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(label(BAND_LABEL, g.band, "Band not described here")) + "</span>" + dated;
+      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(label(BAND_LABEL, g.band, "Band not described here")) + "</span>" +
+      (g.model_withdrawn ? '<span class="rs-reason" data-withdrawn>' + WITHDRAWN + ", not in force</span>" : "") + dated;
   }
 
   function secondary(r) {
@@ -176,16 +179,16 @@
       classes: SRC.classes(r.classes) || "Not recorded",
       confidence: g.confidence ? label(CONF, g.confidence, "Not described here") : "n/a",
       coverage: fmt(g.coverage, "percent") || "n/a",
-      status: g.status ? label(STATUS_LABEL, g.status, "Not described here") : "",
+      status: g.model_withdrawn ? WITHDRAWN : g.status ? label(STATUS_LABEL, g.status, "Not described here") : "",
     };
   }
 
   function assetCell(r, s, shared) {
     var x = secondary(r);
-    return '<a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" +
+    return (paged ? '<a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" : esc(r.name)) +
       '<span class="rs-sub">' + esc(r.symbol) + ' · <span class="rs-id" title="' + esc(r.asset_id) + '">' + esc(shortId(r.asset_id)) + "</span></span>" +
       (shared ? '<span class="rs-dup">Ticker ' + esc(r.symbol) + " is shared by another asset; identifiers differ</span>" : "") +
-      pickBox(r) + (window.DefiWatch ? window.DefiWatch.html({ asset_id: r.asset_id, name: r.name }) : "") +
+      (paged ? pickBox(r) + (window.DefiWatch ? window.DefiWatch.html({ asset_id: r.asset_id, name: r.name }) : "") : '<span class="rs-sub" data-no-page>Collections have no page of their own yet.</span>') +
       '<details class="rs-more"><summary>More<span class="defi-sr-only"> about ' + esc(r.name) + "</span></summary><dl>" +
       "<dt>Classes</dt><dd>" + esc(x.classes) + "</dd><dt>Confidence</dt><dd>" + esc(x.confidence) + "</dd><dt>Inputs covered</dt><dd>" + esc(x.coverage) + ((r.rating || {}).coverage == null ? "" : " of the model's inputs") +
       "</dd><dt>Status</dt><dd>" + esc(x.status) + "</dd><dt>Identifier</dt><dd class=\"rs-id\">" + esc(r.asset_id) + "</dd></dl></details>";
@@ -203,6 +206,7 @@
   function table(ans, q) {
     var s = ans.snapshot, sort = q.sort || "rank", dupes = {};
     measure = ans.measure || null;
+    paged = !ans.no_pages;
     ans.rows.forEach(function (r) { dupes[r.symbol] = (dupes[r.symbol] || 0) + 1; });
     dupes[""] = 0; // no recorded ticker is not a shared ticker
     var ordered = function (key, type) { return { sort: type, serverSort: key, headAttrs: { "data-key": key } }; };

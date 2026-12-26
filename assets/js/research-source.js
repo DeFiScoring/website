@@ -65,7 +65,7 @@
     if (q.band && (row.rating.band || "none") !== q.band) return false;
     if (q.status && row.rating.status !== q.status) return false;
     if (q.q) {
-      var needle = norm(q.q);
+      var needle = norm(q.q).trim();
       if (norm(row.name).indexOf(needle) < 0 && norm(row.symbol).indexOf(needle) < 0 && norm(row.asset_id).indexOf(needle) < 0) return false;
     }
     return true;
@@ -118,6 +118,7 @@
     return Object.assign(pageOf(data.rows || [], q), {
       ok: true, demo: data.snapshot.demo !== false, snapshot: data.snapshot,
       latest: date === cohort.snapshots[0], snapshots: cohort.snapshots, measure: data.snapshot.measure || null,
+      no_pages: cohort.id === "nft", // the sample has no record of a collection, so nothing may link to one
       requested_as_of: q.as_of && q.as_of !== date ? q.as_of : null,
       cohorts: cohorts,
       classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
@@ -227,9 +228,10 @@
 
   // ---- Asset detail (#218) -------------------------------------------------
   //
-  // asset(id, as_of) → { ok, demo, asset, snapshot, snapshots, timeline }
+  // asset(id, as_of, snapshot_id) → { ok, demo, asset, snapshot, snapshots, timeline }
   // snapshot is the one in force at as_of (the latest published on or before
-  // that date), or the latest when as_of is absent. A tombstoned identifier
+  // that date), or the latest when as_of is absent. snapshot_id names one: a
+  // rating and its reissue carry the same date. A tombstoned identifier
   // answers ok with asset.lifecycle.status === "tombstoned" and no snapshot.
   var ID_RE = /^(ast|col)_[0-9a-hjkmnp-tv-z]{26}$/;
 
@@ -253,7 +255,7 @@
     return { ok: false, reason: "not-found", message: message + hint, candidates: c, resolver: "/research/?q=" + encodeURIComponent(id || "") };
   }
 
-  async function fixtureAsset(id, asOf) {
+  async function fixtureAsset(id, asOf, snapshotId) {
     if (!ID_RE.test(id || "")) return notFound(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
     var d;
     try {
@@ -264,17 +266,21 @@
     }
     if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
     var r = resolveSnapshot(d, asOf);
+    if (snapshotId) {
+      r.date = r.dates.filter(function (x) { return d.snapshots[x].snapshot_id === snapshotId; })[0] || null;
+      if (!r.date) return { ok: false, reason: "not-found", message: "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + ".", snapshots: r.dates };
+    }
     if (asOf && !r.date && r.dates.length) {
       return { ok: false, reason: "not-found", message: "No snapshot of this asset was published on or before " + asOf + ".", snapshots: r.dates };
     }
     // The next newer snapshot, if any: the one that superseded this one.
     var i = r.date ? r.dates.indexOf(r.date) : -1, newer = i > 0 ? d.snapshots[r.dates[i - 1]] : null;
     return { ok: true, demo: d.demo !== false, asset: d.asset, snapshot: r.date ? d.snapshots[r.date] : null,
-      snapshots: r.dates, latest: !asOf || r.date === r.dates[0], timeline: d.timeline || { events: [], coverage: null },
+      snapshots: r.dates, latest: !(asOf || snapshotId) || r.date === r.dates[0], timeline: d.timeline || { events: [], coverage: null },
       superseded_by: newer ? { snapshot_id: newer.snapshot_id, as_of: newer.as_of } : null };
   }
 
-  function asset(id, asOf) { return live() ? fromLive("asset", id, asOf) : fixtureAsset(id, asOf); }
+  function asset(id, asOf, snapshotId) { return live() ? fromLive("asset", id, asOf, snapshotId) : fixtureAsset(id, asOf, snapshotId); }
 
   // Every asset that carries this ticker in the latest snapshot of each
   // cohort. A ticker is an attribute, never an identifier (#149): the page
