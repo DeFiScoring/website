@@ -32,7 +32,8 @@ import worker from "../worker/index.js";
 import { handleAccountRiskV1, matchAccountRiskRoute, ACCOUNT_RISK_ROUTES } from "../worker/handlers/account-risk-v1.js";
 import { signSessionToken } from "../worker/lib/auth.js";
 import { registerFamily, registerVersion, transition } from "../worker/lib/model-registry.js";
-import { recordEvaluation } from "../worker/lib/lineage.js";
+import { recordEvaluation, recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { publishCohort, publishRevision, repointCurrent } from "../worker/lib/snapshot.js";
 import { PARAMS } from "./fixtures/snapshot-cohort-25.mjs";
 import { VISIT_GAP_MS } from "../worker/lib/asset-watchlist-store-d1.js";
@@ -211,13 +212,20 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     const version = (v) => registerVersion(db, { family_id: "watch-test", version: v, class_label: "stablecoin", subject_types: ["asset"], params: { ...PARAMS, onboarding: { ...PARAMS.onboarding, effective_from: iso(day(v === "1.0.0" ? -2 : -1)) } }, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, iso(day(-1)));
     const v = { a: await version("1.0.0"), b: await version("1.1.0") };
     for (const x of [v.a, v.b]) await transition(db, x.version_id, "shadow", { actor_role: "model_owner", reason: "fixture", at: iso(day(-1)) });
+    // A rating that names no stored input is refused (#179), so each rated asset gets one synthetic input.
+    const input = async (subject_id, at) => {
+      const S = { subject_type: "asset", subject_id }, M = { ...S, metric_key: "price_usd" };
+      await recordObservation(db, { ...M, unit: "USD", source_id: "feed_a", source_class: "market_feed", evidence: syntheticEvidence("market_feed", `synthetic/${subject_id}`), value_text: "1", status: "observed", observed_at: at, ingested_at: at });
+      const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD", window_start: at, window_end: at, computed_at: at, required_sources: ["feed_a"] }, await observationsAsOf(db, M, at));
+      return recordFeature(db, feature, input_observation_ids);
+    };
     const publish = async (d, values, { model = "a", cohort_id = COH, revision_of } = {}) => {
       const as_of = iso(day(d) - (revision_of ? 3_600_000 : 0)), items = [];
       for (const [subject_id, n] of Object.entries(values)) {
         const S = { subject_type: "asset", subject_id, version_id: v[model].version_id };
         const dimensions = [{ key: "peg", state: "assessed", severity: n ?? 0, band: "moderate", direction, horizon }];
         const overall = { severity: n, band: n < 40 ? "moderate" : "elevated", direction, horizon };
-        const e = n == null ? null : await recordEvaluation(db, { ...S, params_hash: v[model].params_hash, as_of, evaluated_at: as_of, status: "complete", coverage: { value: 1 }, resolved_weights: { method: "worst_of" }, dimensions, overall });
+        const e = n == null ? null : await recordEvaluation(db, { ...S, params_hash: v[model].params_hash, as_of, evaluated_at: as_of, feature_ids: [await input(subject_id, as_of)], status: "complete", coverage: { value: 1 }, resolved_weights: { method: "worst_of" }, dimensions, overall });
         items.push({ ...S, evaluation_id: e?.evaluation_id ?? null, class_label: "stablecoin", decision_inputs: { subject: { class: "stablecoin" }, coverage: n == null ? 0 : 1 },
           decision: n == null ? { state: "withheld", reasons: ["input_stale"], overall: null, dimensions: [], label: "withheld" } : { state: "rated", reasons: [], overall, dimensions, label: overall.band } });
       }
