@@ -129,9 +129,10 @@ async function answer(event) {
   const off = await switchedOff(r, mine.signal);
   if (mine !== request) return;
   running(false);
-  if (off) return showOff();
   // Signed out, or the session now belongs to someone else: what was read is no longer this person's to see.
-  if ([401, 403, 404].includes(r.status)) clear();
+  // 402 comes before the owner check, so it can be another person's plan. This runs before anything is shown.
+  if ([401, 402, 403, 404].includes(r.status)) clear();
+  if (off) return showOff();
   if (r.status !== 200 && r.status !== 201) { const no = failed(r, "Try again"); return show(stateHtml(no), no.title); }
   // The server uses the newest look-through. If that is not the one read here, the gaps listed would be wrong.
   if (r.body.input_run?.run_id && r.body.input_run.run_id !== held.run_id) {

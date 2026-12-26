@@ -32,6 +32,9 @@ const positions = (rows) => new Set(rows.map((r) => r.position_id)).size;
 /** What the look-through holds: the assets a price fall can be applied to, and every gap in it. */
 export function askable(lookthrough) {
   const labels = Object.fromEntries((lookthrough?.nodes || []).filter((n) => n.type === "asset").map((n) => [n.id, n.label || n.id]));
+  // Two assets may share a label. A question has to say which one it is about.
+  const shared = Object.values(labels).filter((l, i, all) => all.indexOf(l) !== i);
+  for (const [id, l] of Object.entries(labels)) if (shared.includes(l)) labels[id] = `${l} (id ending ${id.slice(-6)})`;
   const legs = lookthrough?.legs || [];
   const ids = (rows) => [...new Set(rows.filter(known).map((l) => l.underlying_id))];
   const slim = (l) => ({ position_id: l.position_id, path: l.path, status: l.status });
@@ -44,6 +47,8 @@ export function askable(lookthrough) {
     unvalued: legs.filter((l) => l.value == null).map(slim),
     // In the totals at a price that is out of date.
     stale: legs.filter((l) => l.value != null && l.status === "stale").map(slim),
+    // Kept as one item, never split: what their collateral is made of is not known here.
+    loans: legs.filter((l) => l.lending && l.value != null && known(l)).map((l) => ({ ...slim(l), underlying_id: l.underlying_id })),
     old_links: (lookthrough?.flags || []).includes("stale_relationships"),
     run_id: lookthrough?.run?.run_id ?? null,
     // What a stored run is checked against before any of it is shown.
@@ -89,8 +94,10 @@ export function explain(run, held) {
   const left = [...listed, ...held.unvalued.filter((e) => !seen.has(row(e)))];
   const moved = run.affected.filter((a) => cmp(a.shocked_value ?? a.value ?? "0", "0") !== 0);
   const debt = run.assumptions.some((a) => a.key === "debt_held_constant");
-  const none = !moved.length, unknown = none && unclear.length > 0;
-  const partial = left.length + unclear.length + held.unidentified > 0;
+  // Loans on another token than the ones asked about. That token may itself be made from one of them.
+  const asked = new Set(run.shocks[0].parameters.asset_ids), loans = (held.loans || []).filter((l) => !asked.has(l.underlying_id));
+  const none = !moved.length, unknown = none && unclear.length + loans.length > 0;
+  const partial = left.length + unclear.length + loans.length + held.unidentified > 0;
   const caveat = partial ? "partial_coverage" : undefined;
   const passages = {}, claims = [];
   const metric = (m, text) => {
@@ -110,7 +117,7 @@ export function explain(run, held) {
     return all.slice(0, 3).join(", ") + (all.length > 3 ? ` and ${all.length - 3} more` : "");
   };
   const valued = left.length ? " among the holdings that could be valued" : "";
-  const applied = unclear.length || held.unidentified ? " where the fall could be applied" : valued;
+  const applied = unclear.length || loans.length || held.unidentified ? " where the fall could be applied" : valued;
   if (unknown) {
     // Nothing moved only because the effect is not known: no computed line may suggest it is zero.
   } else if (none) {
@@ -134,6 +141,11 @@ export function explain(run, held) {
     const n = positions(unclear);
     note("unclear", "Evidence gap", "effect_unknown", `The effect could not be worked out for ${plural(n, "holding", "holdings")}, because the collateral and debt on record do not add up: ${names(unclear)}. Any total here includes ${n === 1 ? "it" : "them"} unchanged.`,
       unclear.map((e) => [holding(e), `${figure(e.value, "USD")} after debt, on record`]));
+  }
+  if (loans.length) {
+    const n = positions(loans);
+    note("loans", "Evidence gap", "loan_not_split", `The fall was not applied to ${plural(n, "loan", "loans")} on other collateral: ${names(loans)}. If that collateral is made from the asset you asked about, the loss is larger. Asking about every holding covers ${n === 1 ? "it" : "them"}.`,
+      [["Loans left as they are", String(n)]]);
   }
   if (left.length) {
     const n = positions(left);
