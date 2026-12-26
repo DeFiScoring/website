@@ -30,6 +30,7 @@ import { ALL_CHAIN_IDS } from "../chains.js";
 import { scoringFetch } from "../scoring-fetch.js";
 import { capabilityFor } from "./interface.js";
 import { attemptOrder, createPolicyCache, createPolicyRouter, resolveEffective } from "./routing-policy.js";
+import { resolveCredential } from "./credentials.js";
 import { createBudget, rpcCall } from "./egress.js";
 import { createCompatAdapter } from "./adapters/https-rpc.js";
 
@@ -167,23 +168,34 @@ export async function chainReader(env, {
       rpcCall, fetch, budget: EGRESS_BUDGET, expected: { networkId: chain.expected_network_id, genesisHash: chain.expected_genesis_hash },
     }).adapter));
 
-  /** Adapters of the endpoints on a chain whose source the record permits. An endpoint this reader cannot speak to has none. */
+  /** Egress takes an endpoint without credential rows for a keyless one. Here it is not, when its provider declares a credential. */
+  async function hasItsCredential(endpoint, provider) {
+    if (!provider.credential_ref) return true;
+    try { return (await resolveCredential(env, endpoint.id, { now: now() })) !== null; } catch { return false; }
+  }
+
+  /**
+   * Adapters of the endpoints on a chain whose source the record permits. An
+   * endpoint this reader cannot speak to, or that lacks its credential, has none.
+   */
   function adaptersOf(chainId) {
-    if (adaptersByChain.has(chainId)) return adaptersByChain.get(chainId);
+    if (!adaptersByChain.has(chainId)) adaptersByChain.set(chainId, makeAdapters(chainId));
+    return adaptersByChain.get(chainId);
+  }
+  async function makeAdapters(chainId) {
     const out = {}, chain = registry.chains.find((c) => c.id === chainId), allowed = plans.get(chainId).sources;
     for (const e of registry.endpoints) {
       if (!chain || e.chain_id !== chainId) continue;
       const provider = registry.providers.find((p) => p.id === e.provider_id);
       if (!provider || !allowed.includes(sourceClass(provider, e))) continue;
-      try { const a = build(e, provider, chain); if (a) out[e.id] = a; } catch { /* a row that cannot be read stays out */ }
+      try { const a = build(e, provider, chain); if (a && await hasItsCredential(e, provider)) out[e.id] = a; } catch { /* a row that cannot be read stays out */ }
     }
-    adaptersByChain.set(chainId, out);
     return out;
   }
 
   /** Router for one chain and capability, or the reason there is none. */
   async function resolveRoute(chainId, capability) {
-    const adapters = adaptersOf(chainId);
+    const adapters = await adaptersOf(chainId);
     if (!candidates(registry, chainId, [capability], {}, { profile }).some((e) => adapters[e.id] && isHealthy(e.id))) return { reason: "no_routable_endpoint" };
     const { revision } = await policies.get({ env: env.ENVIRONMENT || "production", chainId, capability, workload: family });
     if (!revision) return { reason: "no_routing_revision" };

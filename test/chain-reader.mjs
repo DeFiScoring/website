@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import * as iface from "../worker/lib/chain/interface.js";
 import { chainReader, permittedPlan, shadowCompare, sourceClass, READER_LIMITS } from "../worker/lib/chain/reader.js";
+import { fingerprint } from "../worker/lib/chain/credentials.js";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
 import { checkSourceModes, renderSourceModes } from "../scripts/rating-source-modes.mjs";
 import { createChain } from "./sim/chain.mjs";
@@ -190,6 +191,35 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   let threw = null;
   try { await nothing.reader.callMany("ethereum", calls, async () => { throw new Error("legacy batch failed"); }); } catch (e) { threw = e.message; }
   check("on: a legacy path that throws still throws", threw === "legacy batch failed", threw);
+}
+
+/* ---------- an endpoint whose provider needs a credential ---------- */
+{
+  // `row` is the credential of fx-a:ethereum: null for none, else the state it reaches and the secret it names.
+  const declared = async (row) => {
+    const d = await seedRegistry({ chains });
+    await d.prepare("UPDATE providers SET credential_ref = 'cred:FX_A' WHERE id = 'fx-a'").bind().run();
+    if (row) {
+      await d.prepare("INSERT INTO chain_credentials (ref, endpoint_id, secret_name, env_class, fingerprint, state, created_by, created_at, verified_at, expires_at) VALUES ('cred:FX_A', 'fx-a:ethereum', 'FX_SECRET', 'fixture', ?, 'pending_verification', 'fx', 0, 0, ?)").bind(fingerprint("synthetic-value"), row.expires ?? null).run();
+      for (const state of row.states) await d.prepare("UPDATE chain_credentials SET state = ? WHERE ref = 'cred:FX_A'").bind(state).run();
+    }
+    return d;
+  };
+  const secret = { FX_SECRET: "synthetic-value" };
+  const cases = { none: [null, {}], pending: [{ states: [] }, secret], revoked: [{ states: ["revoked"] }, secret], expired: [{ states: ["active"], expires: 1 }, secret], "secret missing": [{ states: ["active"] }, {}] };
+  const alone = { "fx-b": { connected: false } }, bad = [];
+  for (const [name, [row, flags]] of Object.entries(cases)) {
+    const database = await declared(row);
+    await database.prepare("UPDATE provider_endpoints SET enrollment_state = 'quarantined', traffic_bps = 0 WHERE id = 'fx-b:ethereum'").bind().run();
+    const { reader, ends } = await mk({ database, flags });
+    const v = await reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead")), s = reader.sourceOf("ethereum").source;
+    if (v !== "0xdead" || s.effective !== "legacy_alchemy" || s.reason !== "no_routable_endpoint" || (ends["fx-a:ethereum"]?.stats.requests ?? 0) !== 0) bad.push([name, v, s]);
+  }
+  check(`on: an endpoint whose provider declares a credential is not asked without a usable one (${Object.keys(cases).join(", ")}): the legacy value, no_routable_endpoint`, bad.length === 0, bad);
+  const next = await mk({ database: await declared(null) });
+  check("on: the standby, which declares none, answers in its place", (await next.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead"))) === LEGACY && next.reader.sourceOf("ethereum").source.effective === "fx-b:ethereum", next.reader.trace());
+  const good = await mk({ database: await declared({ states: ["active"] }), flags: secret, views: alone });
+  check("on: with a usable credential it is asked", (await good.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead"))) === LEGACY && good.reader.sourceOf("ethereum").source.effective === "fx-a:ethereum" && !JSON.stringify([good.reader.trace(), good.lines]).includes("synthetic-value"), good.reader.trace());
 }
 
 /* ---------- shadow ---------- */

@@ -85,6 +85,15 @@ is not a node of the owner. The reader cannot see that from a URL, so record
 `hosting` before enrolling such an endpoint; without it, the endpoint is taken
 for `external_rpc`.
 
+A provider that declares a `credential_ref` needs one: its endpoint is passed
+over while [`chain_credentials`](chain-credentials.md) holds no active, unexpired
+reference for it with its secret in place, and the read gives
+`no_routable_endpoint` when no other endpoint is left. A provider without a
+`credential_ref` is keyless. A keyless endpoint may answer in `on`. Its network
+id and genesis hash are checked like any other's, so it is **not** marked
+`unverified_source`; `source.effective` names it. That mark is only for the
+public RPC of the present path, whose network nobody checks.
+
 The seeded chains have no genesis hash recorded and no revision is published.
 **In production every read would therefore fall back with
 `no_routable_endpoint`** until an operator records identities, verifies
