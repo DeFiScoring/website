@@ -6,9 +6,10 @@ Test: `test/provider-registry.mjs`
 Version: 1.2.0 (see History)
 
 The registry records which chains the platform reads, which sources can
-answer for them, and what each source has been **verified** to do. It is
-inert until the typed adapter (#205) routes from it; `worker/lib/chains.js`
-stays the source of display fields until its consumers move.
+answer for them, and what each source has been **verified** to do. In the
+request path only the [chain reader](chain-reader.md) routes from it, and that
+is off by default; `worker/lib/chains.js` stays the source of display fields
+until its consumers move.
 
 ## Tables
 
@@ -163,6 +164,8 @@ when #212 registers it.
 
 ## History
 
+- 2026-12-26 (#212): the chain reader reads the registry when it is switched on.
+  No rule or table changed.
 - 1.2.0 (S09, #211): family gaps. The UTXO profile's `finalized_block` and
   `logs` are explicitly unsupported and fail closed in routability; the rest
   stay undetermined until the owner decides the network.

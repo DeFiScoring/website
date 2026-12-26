@@ -316,6 +316,23 @@ check("every state returned is in the published list",
 const near = decide({ ...base, prev_band: "high", dimensions: replaceDim("concentration", { state: "assessed", severity: 59, as_of: "2026-12-08T00:00:00Z" }) }, params);
 check("overall band near a boundary respects hysteresis (59 stays High risk with h=2)", near.overall?.band === "high", near.overall);
 
+// ── exact boundaries: a stated minimum is met by exactly that value ─────────
+{
+  const states = (key, values) => values.map((v) => decide({ ...base, [key]: v }, params).state).join();
+  check("history of exactly the minimum meets it, one day less does not", states("history_days", [30, 29]) === "rated,partially_assessed", states("history_days", [30, 29]));
+  check("coverage and source count of exactly the minimum meet it", states("coverage", [0.75, 0.7499]) === "rated,partially_assessed" && states("sources", [2, 1]) === "rated,partially_assessed");
+  const doc = (ms) => ({ ...params, dimensions: { ...params.dimensions, standalone: ["liquidity"] }, onboarding: { ...params.onboarding, effective_from: new Date(Date.parse(NOW) + ms).toISOString() } });
+  const shownBand = (ms) => decide({ ...base, model: { ...model, gate_passed: false } }, doc(ms)).dimensions[0].band;
+  check("thresholds take effect at their stated time, not after it", shownBand(0) !== null && shownBand(1) === null, [shownBand(0), shownBand(1)]);
+  check("a shown dimension keeps the date of its data", decide(base, params).dimensions.every((d) => d.as_of === dims.find((x) => x.key === d.key).as_of));
+  const table = (o) => bandTableProblems({ ...REFERENCE_BANDS, ...o });
+  const { scale, bands } = REFERENCE_BANDS;
+  check("a band table with a fractional limit or floor, or without a scale, is refused", table({ scale: { ...scale, max: 100.5 } }).includes("scale_invalid") && table({ scale: { ...scale, min: -0.5 } }).includes("scale_invalid")
+    && table({ bands: bands.map((b, i) => (i ? b : { ...b, floor: b.floor + 0.5 })) }).join() === "floor_outside_scale" && table({ scale: undefined }).join() === "band_table_malformed");
+  const weights = { liquidity: 1, concentration: 1, governance: 0 };
+  check("a required dimension with a weight of 0 is not weighted", aggregationProblems({ ...params, aggregation: { method: "weighted_mean", weights, non_compensating: ["liquidity"] } }).join() === "aggregation_weight_missing:governance");
+}
+
 // ── 4. docs and the single absent label ─────────────────────────────────────
 const spec = read("docs/models/bands-and-abstention.md");
 const meth = read("methodology.md");

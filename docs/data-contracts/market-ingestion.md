@@ -66,6 +66,7 @@ requested.
 | `unchanged` | no | same natural key and value as an existing row |
 | `unavailable` | no | the subject is missing from the response, or has no provider mapping |
 | `malformed` | no | the record could not be read exactly. This includes a price of 0, a negative value, an exponent, or a supply of another definition. |
+| `overtaken` | no | another run stored a different value while this response was under way; the page is read again |
 | `timeout`, `http-error`, `rate-limited`, `empty-success` | no | the whole batch failed |
 
 **Source** (`sources` in the run result):
@@ -87,6 +88,16 @@ requested.
   - Runs may overlap. The check and the append are one statement: a row is
     written only while the newest row with its key is the one the run read.
     A run that loses reads again.
+  - A response may restate only a row that was stored before the response was
+    asked for. Otherwise nobody can tell which of the two the source said last:
+    the outcome is `overtaken`, nothing is written, and the page is read again.
+    After a database restore row numbers start again, so the run also checks
+    that the newest row it noted is still the same row. If not, it is overtaken.
+  - A scheduled tick stamps its rows with its start. A tick that started earlier
+    can still ask later; the row it writes is then stamped no earlier than the
+    row it restates, so it is read as the newer one.
+  - The read before each request counts in the cost record, also when the
+    request fails.
   - A record without a source time is stored at its receipt time with
     `reason = source-time-missing`. It is deduplicated by the response's
     content hash, so replaying that response writes nothing.

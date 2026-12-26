@@ -1,0 +1,53 @@
+// Registry rows and routing revisions for the chain-reader checks (#212), on
+// the real migrations. Endpoints go through shadow and canary, and revisions
+// through propose, approve and apply, as an operator's would. Synthetic only.
+import { D1 } from "../d1.mjs";
+import { loadRegistry } from "../../worker/lib/provider-registry.js";
+import { apply, approve, propose } from "../../worker/lib/chain/routing-policy.js";
+import PROPOSED from "../../docs/decisions/rating-source-modes.json" with { type: "json" };
+
+export const NOW = 1_790_000_000_000;
+export const bindingOf = (id) => "FX_" + id.replace(/[^a-z0-9]/gi, "_").toUpperCase();
+
+/** The proposed record with one family approved for the given sources. A test value, not a decision. */
+export function approvedRecord({ family = "lending", uses = { external_rpc: "publish" } } = {}) {
+  const r = structuredClone(PROPOSED);
+  r.status = "approved";
+  r.approval = { by: "role:fixture", on: "2026-12-26", reference: "fixture" };
+  for (const row of r.rows) if (row.family === family && row.uses.external_rpc !== "none") { row.approved = true; Object.assign(row.uses, uses); }
+  return r;
+}
+
+/**
+ * seedRegistry({ chains, owner, publish }) → D1
+ *   chains   Map chain id → simulated chain (its genesis is the recorded identity)
+ *   owner    owner_class of the second provider ("third_party" | "designated_owner")
+ *   publish  false = endpoints serve but no revision is active
+ * Each chain gets fx-a:<chain> as the only primary and fx-b:<chain> as standby.
+ */
+export async function seedRegistry({ chains, owner = "third_party", publish = true, family = "lending" }) {
+  const db = new D1("./migrations");
+  const run = (sql, ...b) => db.prepare(sql).bind(...b).run();
+  for (const [p, o] of [["fx-a", "third_party"], ["fx-b", owner]]) await run("INSERT INTO providers (id, name, kind, owner_class, status, created_at, updated_at) VALUES (?, ?, 'https_rpc', ?, 'active', 0, 0)", p, "Fixture " + p, o);
+  for (const [chainId, chain] of chains) {
+    await run("UPDATE chains SET expected_genesis_hash = ? WHERE id = ?", chain.genesisHash, chainId);
+    for (const [i, p] of ["fx-a", "fx-b"].entries()) {
+      const id = `${p}:${chainId}`;
+      await run(`INSERT INTO provider_endpoints (id, provider_id, chain_id, locator_ref, priority, observed_network_id, observed_genesis_hash, last_verified_at, last_verification, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pass', 0, 0)`, id, p, chainId, "bind:" + bindingOf(id), 40 + i, chain.networkId, chain.genesisHash, NOW);
+      for (const c of ["latest_block", "state_at_block"]) await run("INSERT INTO provider_endpoint_capabilities (endpoint_id, capability, state, verified_at) VALUES (?, ?, 'verified', ?)", id, c, NOW);
+      for (const s of ["shadow", "canary"]) await run("UPDATE provider_endpoints SET enrollment_state = ? WHERE id = ?", s, id);
+      await run("UPDATE provider_endpoints SET enrollment_state = 'serving', traffic_bps = 10000 WHERE id = ?", id);
+    }
+  }
+  if (!publish) return db;
+  const registry = await loadRegistry(db);
+  for (const chainId of chains.keys()) for (const capability of ["latest_block", "state_at_block"]) {
+    const allocation = (p, bps, rank) => ({ endpoint_id: `${p}:${chainId}`, endpoint_version: 1, traffic_bps: bps, standby_rank: rank, failure_domain: p });
+    const { revision } = await propose(db, registry, { scope: { env: "production", chainId, capability, workload: family }, content: { allocations: [allocation("fx-a", 10000, null), allocation("fx-b", 0, 1)] },
+      actor: { id: "u_fixture_a" }, reason: "fixture", idempotencyKey: `fixture-${family}-${chainId}-${capability}`, now: NOW });
+    await approve(db, { revisionId: revision.id, contentHash: revision.content_hash, actor: { id: "u_fixture_b" }, now: NOW });
+    await apply(db, registry, { revisionId: revision.id, actor: { id: "u_fixture_b" }, reason: "fixture", now: NOW });
+  }
+  return db;
+}

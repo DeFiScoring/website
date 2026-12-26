@@ -87,6 +87,9 @@ function evalHealthFactor(params, state, previous) {
   const crossed = params.direction === "above"
     ? hf > params.threshold
     : hf < params.threshold;
+  // Some positions could not be read, so the real figure may be lower. That
+  // can prove "below", never "above" or "back to normal".
+  if (state.health.partial && (params.direction === "above" || !crossed)) return notReady("partial_health_factor");
 
   // Edge-trigger: only fire when we cross the threshold, not while we sit on
   // the wrong side of it.
@@ -179,6 +182,7 @@ function evalApprovalChange(params, state, previous) {
 function evalLiquidationRisk(params, state) {
   const hf = state?.health?.healthFactor;
   if (hf == null) return notReady("missing_health_factor");
+  if (hf >= params.threshold && state.health.partial) return notReady("partial_health_factor");
   if (hf >= params.threshold) return { fire: false, reason: "safe", snapshot: { hf } };
   return {
     fire: true,

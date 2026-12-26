@@ -1,16 +1,16 @@
 # Status
 
-**As of 26 December 2026, 17:15 UTC.** The integrator rewrites this file in
+**As of 26 December 2026, 18:45 UTC.** The integrator rewrites this file in
 place. Between two updates, the
 [register on #200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8013148767)
 is newer. If the two differ, the register counts.
 
 | | |
 |---|---|
-| `main` | `cd2583d6c` |
+| `main` | `d8f6936be` |
 | Production | `f4eb06da2`, of 25 December (read from `https://defiscoring.com/release.json`) |
-| Last deploy | Refused on 26 December, 16:04 UTC, for `cd2583d6c`: the evidence for the pending migrations is not on `main` |
-| Migrations on `main` | 69, of which 55 are pending in production (register, 15:55 UTC) |
+| Last deploy | The run of 17:38 UTC for `d8f6936be` has not finished. The one before it that ran to its end was refused, 16:04 UTC, `cd2583d6c`: the evidence for the pending migrations is not on `main` |
+| Migrations on `main` | 69, of which 55 are pending in production (register, 17:40 UTC) |
 | Next free migration slot | 0091 |
 
 ## Holds
@@ -36,11 +36,17 @@ replaces the running deploy.
 Each merge needs the owner's word. The full list, with reasons, is in the
 register.
 
-1. [#1698](https://github.com/DeFiScoring/website/pull/1698) first: the coverage
-   run on `main` fails without it.
-2. The tested set without migrations, in one batch.
+1. Named by the owner, and waiting for a conflict or for CI:
+   [#1407](https://github.com/DeFiScoring/website/pull/1407),
+   [#1695](https://github.com/DeFiScoring/website/pull/1695),
+   [#1613](https://github.com/DeFiScoring/website/pull/1613).
+2. Not named yet: [#1736](https://github.com/DeFiScoring/website/pull/1736)
+   and [#1737](https://github.com/DeFiScoring/website/pull/1737).
 3. After the hold: the pull requests with migrations, as one rehearsed set
    ([#1723](https://github.com/DeFiScoring/website/issues/1723)).
+
+`scripts/pr-queue.mjs` prints which pull requests are ready, waiting or refused,
+with the reason. Its header has the commands.
 
 ## Owner decisions
 

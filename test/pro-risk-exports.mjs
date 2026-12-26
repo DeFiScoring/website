@@ -116,7 +116,7 @@ for (const [name, sections] of Object.entries(SPECIMENS)) {
   const badJson = R.json.replace('"value": "918"', '"value": "981"');
   const rj = reconcileSectionExports(pc, ap, { ...R, json: badJson });
   check("a JSON closing value edited from 918 to 981 fails reconciliation and the seal", !rj.ok && rj.mismatches.some((m) => m.format === "json" && m.label === "Closing value (USD)" && m.got === "981") && verifyExport(badJson).reason === "modified", rj.mismatches);
-  const badHtml = R.html.replace(/<tr><td>LP outstanding \(USD\)<\/td><td class="num">47<\/td>/, "<tr><td>LP outstanding (USD)</td><td>—</td>");
+  const badHtml = R.html.replace(/<tr><td class="w">LP outstanding \(USD\)<\/td><td class="num">47<\/td>/, "<tr><td>LP outstanding (USD)</td><td>—</td>");
   const rh = reconcileSectionExports(pc, ap, { ...R, html: badHtml });
   check("a print page missing LP outstanding 47 fails reconciliation", badHtml !== R.html && !rh.ok && rh.mismatches.some((m) => m.format === "print" && m.label === "LP outstanding (USD)" && m.got === "—"), rh.mismatches);
   const rmiss = reconcileSectionExports(tb, at, { json: "{}", csv: "\ufeffrecord_type\r\n", html: "" });

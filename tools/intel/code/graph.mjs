@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseModule, PARSER } from "./js-parse.mjs";
-import { extract as referenceExtract } from "./extract.mjs";
+import { extract as referenceExtract, referenceExtractor } from "./extract.mjs";
 import { canonical, candidates, sha256 } from "./index.mjs";
 import { pinnedSnapshot, outsideRepo } from "./repo-index.mjs";
 
@@ -66,7 +66,7 @@ export function parseFile(file, text) {
  */
 export const structuralExtractor = Object.freeze({
   name: PARSER.name,
-  version: `${PARSER.version}+ref-js-regex.1`,
+  version: `${PARSER.version}+${referenceExtractor.name}.${referenceExtractor.version}`,
   extract(file, text) {
     if (!JS.test(file)) return referenceExtract(file, text);
     const r = parseModule(text);
@@ -220,7 +220,7 @@ export function cycles(nodes, edges) {
 /** Builds the intel.code-graph.v1 document of one snapshot. */
 export function buildGraph(snapshot) {
   const all = new Set(snapshot.paths());
-  const files = {};
+  const files = Object.create(null);  // a path may be "__proto__"
   for (const p of snapshot.paths()) {
     const r = parseFile(p, snapshot.read(p));
     if (r) files[p] = { blob: snapshot.blob(p), ...r, parser: `${r.parser.name}@${r.parser.version}` };

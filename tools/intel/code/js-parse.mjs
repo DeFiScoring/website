@@ -184,7 +184,7 @@ export function positions(src) {
 
 // A token that, at the start of a line, continues the previous expression.
 const CONTINUES = new Set([".", "?.", ",", "(", "[", "+", "-", "*", "/", "%", "**", "=", "==", "===", "!=", "!==", "<", ">", "<=", ">=", "&&", "||", "??", "&", "|", "^", "<<", ">>", ">>>", "?", ":", "=>", "+=", "-=", "*=", "/="]);
-const WANTS_MORE = new Set(["typeof", "in", "of", "delete", "void", "new", "instanceof", "await", "return", "extends", "async", "case"]);
+const WANTS_MORE = new Set(["typeof", "in", "of", "delete", "void", "new", "instanceof", "await", "return", "extends", "case"]);
 
 export function parseModule(src) {
   const { tokens: T, errors: lexErrors } = tokenize(src);
@@ -203,7 +203,7 @@ export function parseModule(src) {
       if (is(j, ";")) return j;
       if (j > i && T[j].nl) {
         const prev = T[last];
-        const more = (prev.t === "punct" && !["}", ")", "]", "++", "--"].includes(prev.v)) || (prev.t === "id" && WANTS_MORE.has(prev.v)) || (prev.t === "tmpl" && prev.open);
+        const more = (prev.t === "punct" && !["}", ")", "]", "++", "--"].includes(prev.v)) || (prev.t === "id" && WANTS_MORE.has(prev.v) && !(last > i && (is(last - 1, ".") || is(last - 1, "?.")))) || (prev.t === "tmpl" && prev.open);
         const goesOn = (T[j].t === "punct" && CONTINUES.has(T[j].v)) || T[j].t === "tmpl" || (T[j].t === "id" && (T[j].v === "in" || T[j].v === "instanceof"));
         if (!more && !goesOn) return last;
       }

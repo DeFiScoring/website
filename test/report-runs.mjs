@@ -125,7 +125,7 @@ check("another member cannot report on, read or check any of it", await errs([ma
   === Array(5).fill("404 not_found").join(), null);
 check("a run cannot be reported under another portfolio, the member's own included", (await make({ type: "scenario_run", run_id: S1.run.run_id, subject: { type: "portfolio", id: EMPTY } })).status === 404, null);
 check("an unknown run, an empty portfolio and another kind of subject are not found", await errs([make({ type: "scenario_run", run_id: "scn_nope" }), make({ type: "lookthrough", subject: { type: "portfolio", id: EMPTY } }), make({ type: "lookthrough", subject: { type: "wallet", id: PF } })]) === Array(3).fill("404 not_found").join(), null);
-check("with the portfolio switch off, or for a rating, there is no source", await errs([make({ type: "lookthrough" }, { env: { ...ON, PORTFOLIO_RISK_API_ENABLED: undefined } }), make({ type: "asset", subject: { type: "asset", id: A.STB } })]) === "503 source_unavailable,503 source_unavailable", null);
+check("with the portfolio switch off, there is no source, and an asset nobody rated is not found", await errs([make({ type: "lookthrough" }, { env: { ...ON, PORTFOLIO_RISK_API_ENABLED: undefined } }), make({ type: "asset", subject: { type: "asset", id: A.STB } })]) === "503 source_unavailable,404 not_found", null);
 await saveRun({ as_of: "2026-05-20T00:00:00.000Z", price_snapshot_id: null });
 const unpriced = await make({ type: "lookthrough", as_of: "2026-05-21" });
 check("a run without a price snapshot makes no report", unpriced.status === 422 && unpriced.body.error === "inputs_incomplete", unpriced.body);
