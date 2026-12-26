@@ -379,11 +379,13 @@
       var ev = got[0], cl = got[3], n = got[1].ok && got[1].data.status !== "tombstoned" ? named(got[1].data) : { name: shortId(id), symbol: "", classes: [] };
       var a = { asset_id: id, subject_type: "asset", name: n.name, symbol: n.symbol, classes: n.classes };
       if (!ev.ok) {
-        if (ev.error.kind === "not_found" || ev.error.kind === "invalid") return gone(snapshotId ? "No rating of " + a.name + " was published in snapshot " + snapshotId + "." : "No rating of " + a.name + " is in force.", { asset: a, snapshots: others(ev.error) });
+        if (ev.error.kind === "not_found" || ev.error.kind === "invalid") return gone(snapshotId ? "No rating of " + a.name + " was published in snapshot " + snapshotId + "." : "No rating of " + a.name + " is in force.",
+          { asset: got[1].ok || others(ev.error).length ? a : null, snapshots: others(ev.error) });
         return down("The rating service", ev.error);
       }
       var s = published(ev.data.snapshot);
-      if (!snapshotId) return { ok: false, reason: "choose", asset: a, message: "A rating record is one published snapshot. The one in force is below.", snapshots: [{ snapshot_id: s.snapshot_id, as_of: s.as_of }] };
+      if (!snapshotId) return { ok: false, reason: "choose", asset: a, message: "A rating record is one published snapshot. The one in force is below.",
+        snapshots: [{ snapshot_id: s.snapshot_id, as_of: s.as_of, value: s.rating.value, band: s.rating.band, status: s.rating.status, withheld_reason: s.rating.withheld_reason }] };
       // Corrections to the asset's record that were applied after this rating was published.
       var fixes = got[2].ok ? (got[2].data.entries || []).filter(function (e) { return e.state === "accepted" && e.recorded_at > s.published_at; }).map(function (e) {
         return { id: e.request_id, occurred_at: e.effective_at || e.recorded_at, recorded_at: e.recorded_at, summary: "Registry field corrected: " + String(e.field).replace(/_/g, " ") }; }) : [];

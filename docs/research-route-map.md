@@ -14,7 +14,7 @@ issue bodies.
 | `/research/asset/` detail (#218) | S11 | public | research-asset → research-source | fixture (demo) | tombstone, withheld, history; 1280/390/200% (`research-asset-a11y` 141/141) |
 | `/research/compare/` (#219) | S11 | public | research-compare → research-source | fixture (demo); comparability computed by the fixture stand-in | class, model-version and date warnings; 1280/390/200% (`research-compare-a11y` 138/138) |
 | `/research/dependencies/` (#518) | S13 | public, signed-out | dependency-explorer → api-client (`dependencies`, `sharedDependencies`) | none: both routes PENDING (S03), page says "not available yet" | 17 states; 1280/390 (`dependency-explorer-a11y` against the library's answers) |
-| `/research/rating/` (#220) | S11 | public | research-rating → research-source | fixture (demo) | superseded, corrected, choose; 1280/390/200% (`research-rating-a11y` 117/117) |
+| `/research/rating/` (#220) | S11 | public | research-rating → research-source | fixture (demo) | superseded, corrected, choose (newest first, with each outcome), link and citation copied with full addresses; 1280/390/200% (`research-rating-a11y` 180/180) |
 | `/research/changelog/` (#220) | S11 | public | research-changelog → research-source | fixture (demo) | covered by `research-rating-a11y` |
 | export on asset/compare | S14 (signed-out export) | public | research-export | fixture licence register | `research-export-a11y` 45/45 |
 | `/research/watchlists/` | S12/S13 | account | asset-watchlist | account API | not S11 |
@@ -44,7 +44,7 @@ reads it through `assets/js/research-live.js` and `api-client.js`, which
 | which snapshot is current | the undated read | The current list can be set back to an earlier snapshot (#170). The page then names the later one and does not call it current. |
 | asset detail | `/assets/{id}`, `/capitalization`, `/capitalization/history`, `/evidence` | The timeline comes from `/assets/{id}/timeline` (#218); new evidence is shown with each snapshot, not as an event. A dated view also reads the current rating, to say when a newer one is in force or when that could not be checked. Contributions are not published, so a worst-of rating names the dimensions whose severity equals it. |
 | export on asset | `/assets/{id}/evidence?format=json` or `csv` | None. The server applies the licence register. |
-| rating record | `/assets/{id}/evidence?snapshot=`, `/assets/{id}/corrections` | None. |
+| rating record | `/assets/{id}/evidence?snapshot=`, `/assets/{id}/corrections` | A "no such snapshot" answer names the published ones by date only, so that list shows no outcome. |
 | peers, compare | `/assets/{id}/peers`, `/compare` (#219) | An asset with no recorded class, or no single sub-class, has no peer group. Peers are assets of the published ranking only. The verdict and its reasons are the server's. |
 | changelog | `/methodology/changes` (#220) | Model versions, withdrawals and reissued ratings. Data-source, coverage and policy changes have no register yet, so none is listed. |
 

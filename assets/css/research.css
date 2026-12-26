@@ -202,6 +202,9 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .rr-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; }
 .rr-meta dt { color: var(--ds-text-dim); }
 .rr-meta dd { margin: 0; overflow-wrap: anywhere; }
+#research-rating #rr-banners { display: grid; gap: 8px; }
+#research-rating #rr-banners:not(:empty) { margin-bottom: 12px; }
+.rr-copier { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 4px; font-size: 13px; color: var(--ds-text-dim); }
 .rr-copy { width: 100%; max-width: 70ch; min-height: 5em; font: inherit; font-size: 12px; background: transparent; color: inherit; border: 1px solid var(--ds-border); padding: 6px; }
 .rl-list { list-style: none; padding: 0; margin: 0; }
 .rl-list > li { border-top: 1px solid var(--ds-border); padding: 12px 0; }
