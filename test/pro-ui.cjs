@@ -218,7 +218,7 @@ H.requireBuilt("dashboard/reports/index.html");
     await ctx.close();
   }
 
-  // --- the document: whole words, tables in their own frame on screen, everything on the page when printed ---
+  // --- the document: whole words, tables that fit, as cards on a phone, everything on the page when printed ---
   // Words cut inside a table cell. A run marked .long (a hash, an address) is not a word.
   const cutWords = (frame) => frame.evaluate(() => {
     const cut = [], range = document.createRange(), walk = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT);
@@ -239,8 +239,8 @@ H.requireBuilt("dashboard/reports/index.html");
     const frame = await (await page.$("#pr-doc")).contentFrame(), at = `${w}px ${template}`;
     const cut = await cutWords(frame);
     ok(`${at}: no word is broken inside a table cell`, cut.length === 0, cut);
-    const fit = await frame.evaluate(() => ({ doc: document.documentElement.scrollWidth - innerWidth, frames: [...document.querySelectorAll(".wide")].every((d) => d.scrollWidth <= d.clientWidth || getComputedStyle(d).overflowX === "auto"), named: [...document.querySelectorAll(".wide")].every((d) => d.tabIndex === 0 && d.getAttribute("aria-label").length > 7), tables: document.querySelectorAll("table").length === document.querySelectorAll(".wide > table").length }));
-    ok(`${at}: a wide table scrolls in its own frame, the document does not`, fit.doc <= 0 && fit.frames && fit.named && fit.tables, fit);
+    const fit = await frame.evaluate(() => ({ doc: document.documentElement.scrollWidth - innerWidth, over: [...document.querySelectorAll("table")].filter((t) => t.getBoundingClientRect().right > innerWidth + 1).map((t) => t.caption?.textContent) }));
+    ok(`${at}: every table fits the page, and nothing scrolls sideways`, fit.doc <= 0 && fit.over.length === 0, fit);
     ok(`${at}: no stored date or code in the page or the document`, !/\d{4}-\d{2}-\d{2}T|\b(no_price|deployment_not_admitted|excluded_by_owner|positions_not_assessed)\b/.test(await page.locator("#pro-preview").innerText() + await page.locator("#pro-composer").innerText() + await frameText(page)));
     if (w === 1440) {
       // The same document on paper: the text width of an A4 and of a Letter page at the print margins.
