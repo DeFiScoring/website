@@ -68,7 +68,13 @@ const settled = (page) => page.waitForFunction(() => {
   const el = document.getElementById("dx-body");
   return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]');
 }, null, { timeout: 10000 });
-const live = (page) => page.evaluate(() => (document.querySelector("#dependency-explorer [data-defi-live]") || {}).textContent || "");
+// The page writes its announcement one frame after the answer is drawn (announce
+// in state.js), so wait for it. Without one this is "" and the check fails.
+const LIVE = "#dependency-explorer [data-defi-live]";
+const live = async (page) => {
+  await page.waitForFunction((q) => (document.querySelector(q) || {}).textContent, LIVE, { timeout: 2000 }).catch(() => {});
+  return page.evaluate((q) => (document.querySelector(q) || {}).textContent || "", LIVE);
+};
 
 const CLIENT = fs.readFileSync(path.join(H.SITE, "assets/js/api-client.js"), "utf8");
 const DEP_ROUTES = ["/api/v1/subjects/{type}/{id}/dependencies", "/api/v1/dependencies/shared"];
