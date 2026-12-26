@@ -98,11 +98,12 @@
     return ["safe", rows.length === 1 ? "The one catalogued protocol we found scores 60 or above." : "All " + rows.length + " catalogued protocols we found score 60 or above."];
   }
 
-  // The chips of dashboard.css, by the band the Worker sends.
+  // The chips of dashboard.css, by the band the Worker sends. The words are the
+  // band names of /methodology/.
   const BANDS = {
-    green: ["Healthy", "defi-chip--risk-low"],
-    yellow: ["Watch", "defi-chip--risk-medium"],
-    red: ["High risk", "defi-chip--risk-high"],
+    green: ["Green band", "defi-chip--risk-low"],
+    yellow: ["Yellow band", "defi-chip--risk-medium"],
+    red: ["Red band", "defi-chip--risk-high"],
     unknown: ["Not scored", "defi-chip--muted"],
   };
 

@@ -105,8 +105,6 @@
     "assets/js/research-compare.js": "risk_severity: published asset rating",
     "assets/js/research-index.js": "risk_severity: published asset rating",
     "assets/js/research-rating.js": "risk_severity: published asset rating",
-    "assets/js/risk-badge.js": "conflict: 'Low risk'/'High risk' on the higher-is-safer protocol score",
-    "assets/js/risk-scanner.js": "conflict: 'High risk' on the higher-is-safer protocol score",
     "assets/js/rwa-chatbot.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
     "assets/js/rwa-grade-bands.js": "conflict: RWA tier words on a higher-is-safer 300-850 number (the one shared table; relabelling here relabels every RWA module)",
     "assets/js/subject-search.js": "risk_severity: published asset rating",

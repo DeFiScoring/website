@@ -147,7 +147,7 @@ function contrastOf(sel) {
     let v = await until(page, (x) => x.when);
     ok("scanner, signed in: the account's wallet is scanned on load, once", asked.join() === WALLET && v.wallet === "Wallet " + WALLET && v.when === "Last scanned 3 min ago." && v.verdict.startsWith("1 of 2 "), [asked, v]);
     ok("scanner, signed in: one Rescan, in the bar, and nothing about connecting", v.rescans === "defi-scan-btn" && !v.connect && !v.disconnect, v);
-    ok("scanner: a flagged row says so in words, and a name is text", /^First <b>protocol<\/b> lending Ethereum 55 \/ 100 Watch Flagged: below 60$/.test(v.rows[0]) && !/Flagged/.test(v.rows[1]), v.rows);
+    ok("scanner: a flagged row says so in words, and a name is text", /^First <b>protocol<\/b> lending Ethereum 55 \/ 100 Yellow band Flagged: below 60$/.test(v.rows[0]) && !/Flagged/.test(v.rows[1]), v.rows);
     await page.click("#defi-scan-btn");
     v = await until(page, (x) => /kept/.test(x.when));
     ok("scanner: Rescan asks again, and says why the time did not change", asked.length === 2 && /^Last scanned 3 min ago\. A result is kept for 10 minutes, so a new scan can run after \d/.test(v.when), v.when);

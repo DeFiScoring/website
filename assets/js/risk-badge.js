@@ -70,7 +70,7 @@
     el.className = "defi-risk-badge defi-risk-badge--" + cls;
     if (el.setAttribute) {
       el.setAttribute("role", "img");
-      el.setAttribute("aria-label", (title || label) + (score != null ? " · score " + score + ". " + VALIDATION_STATUS : ""));
+      el.setAttribute("aria-label", (title || label) + (score != null ? ". " + VALIDATION_STATUS : ""));
       if (state) el.setAttribute("data-status", state);
     }
     el.innerHTML =
@@ -115,19 +115,24 @@
       // No band → a neutral "Score" pill. Never defaulted to "Medium" (#124).
       const banded = data.band === "green" || data.band === "yellow" || data.band === "red";
       const cls = banded ? data.band : "unbanded";
-      const labelMap = { green: "Low risk", yellow: "Medium", red: "High risk" };
+      // The names of methodology.md §3.5, and not the words of an asset rating's
+      // bands, whose scale runs the other way.
+      const labelMap = { green: "Green band", yellow: "Yellow band", red: "Red band" };
       let label = labelMap[cls] || "Score";
+      // The number, its scale and its direction come first in the accessible
+      // name and the tooltip; the band is in words there for a stale score too.
+      const reading = "Protocol Safety Score " + data.score + " of 100, higher is safer" + (banded ? ". " + label : "") + ". " + name;
       if (data.status === "stale") {
         label = "Stale · " + ageText(data.age_seconds);
         setBadge(el, cls + " defi-risk-badge--stale", label, data.score,
-          name + "last observed score from " + (data.source || "an unnamed source") + ", " + ageText(data.age_seconds) +
+          reading + "last observed score from " + (data.source || "an unnamed source") + ", " + ageText(data.age_seconds) +
           " old (as of " + (data.as_of || "unknown") + "); " +
           "current read failed: " + (data.reason || "unavailable"), "stale");
         cite(el, data.as_of);
         return;
       }
       const tooltip =
-        name +
+        reading +
         ["trust", "liveness", "security"].map(function (k) {
           const p = (data.pillars || {})[k] || {};
           return k.charAt(0).toUpperCase() + k.slice(1) + " " + (p.value == null ? "n/a" : p.value);

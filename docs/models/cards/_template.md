@@ -8,6 +8,13 @@ or as TODO. test/class-gate.mjs checks a card against this list.
 Describe what the model does and does not do. Do not state or imply accuracy,
 eligibility, regulatory standing or suitability. Words that do so are refused
 by the gate check (see BANNED_CARD_WORDS in worker/lib/class-gate.js).
+
+An optional last section, "For maintainers", may follow "Change history". The
+public page (scripts/methodology-hub.mjs) shows every other section except
+"Fixture summary" to readers who cannot open this repository. File paths, issue
+numbers and record ids belong in that section: the page folds it, and the
+generator refuses them in the sections it shows. Link a part of the methodology
+by its address on the site, such as [the bands](/methodology/#bands).
 -->
 
 ## Coverage
