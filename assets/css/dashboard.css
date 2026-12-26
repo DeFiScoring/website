@@ -578,6 +578,11 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-gate [hidden] { display: none; }
 /* The one with a sample is high from the start, so the page below it stays put. */
 .defi-gate:has([data-gate-sample]) { min-height: 474px; display: grid; align-content: center; }
+/* On a phone the button comes first, so it is on the first screen. */
+@media (max-width: 480px) {
+  .defi-gate > :has(> .defi-gate__sample):not([hidden]) { display: flex; flex-direction: column; }
+  .defi-gate > div > .defi-gate__sample { order: 1; margin: 18px 0 0; }
+}
 .defi-gate__title { margin: 0 0 8px; font-size: 20px; line-height: 1.3; color: var(--defi-text); }
 .defi-gate p { margin: 0 0 14px; }
 .defi-gate__action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 160px; text-decoration: none; }
