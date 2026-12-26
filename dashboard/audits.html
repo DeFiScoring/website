@@ -98,6 +98,26 @@ description: Browse the leading smart contract audit firms and their published r
     background: rgba(0, 245, 255, 0.06);
   }
   .audit-firm[hidden] { display: none; }
+  .audit-protocol {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: var(--defi-text-dim);
+  }
+  .audit-protocol[hidden] { display: none; }
+  .audit-protocol select {
+    min-height: 44px;
+    max-width: 100%;
+    padding: 6px 10px;
+    border: 1px solid var(--defi-border);
+    border-radius: 8px;
+    background: var(--defi-surface, #0b1220);
+    color: var(--defi-text);
+    font: inherit;
+  }
 
   .recent-audits {
     width: 100%;
@@ -192,6 +212,12 @@ description: Browse the leading smart contract audit firms and their published r
       Where we wrote a summary of the report, “Our summary” opens it. <a href="/audits/">All our summaries</a>
     </p>
     <p class="recent-audits__limitation" style="margin:0 0 16px;color:var(--defi-text-dim);font-size:13px">An audit or tool result covers the stated scope at the stated version only. It does not show that a protocol is safe, that the deployed code matches what was reviewed, or that parts outside the scope were reviewed.</p>
+    <!-- Shown by the script below: without it every row is already visible. -->
+    <div class="audit-protocol" data-protocol-filter hidden>
+      <label for="audit-protocol">Protocol</label>
+      <select id="audit-protocol"><option value="">No filter</option></select>
+      <span role="status" data-protocol-count></span>
+    </div>
     <div style="overflow-x:auto">
       <table class="recent-audits defi-cards" role="table" aria-labelledby="tracked-title">
         <thead role="rowgroup">
@@ -808,5 +834,30 @@ description: Browse the leading smart contract audit firms and their published r
   });
 
   apply("");
+
+  // Audits by protocol: the options are the protocols in the table itself, so
+  // the list cannot name one that has no row.
+  var rows = Array.prototype.slice.call(document.querySelectorAll(".recent-audits tbody tr"));
+  var box = document.querySelector("[data-protocol-filter]");
+  var select = document.getElementById("audit-protocol");
+  var status = document.querySelector("[data-protocol-count]");
+  function protocolOf(row) { return row.cells[0].textContent.trim(); }
+  rows.map(protocolOf).filter(function (p, i, all) { return all.indexOf(p) === i; }).sort().forEach(function (p) {
+    var o = document.createElement("option");
+    o.value = o.textContent = p;
+    select.appendChild(o);
+  });
+  function applyProtocol() {
+    var shown = 0;
+    rows.forEach(function (row) {
+      row.hidden = !!select.value && protocolOf(row) !== select.value;
+      if (!row.hidden) shown++;
+    });
+    status.textContent = "Showing " + shown + " of " + rows.length + " reports" + (select.value ? " for " + select.value : "") + ".";
+  }
+  select.addEventListener("change", applyProtocol);
+  window.addEventListener("pageshow", applyProtocol);   // Back can restore a choice without a change event
+  box.hidden = false;
+  applyProtocol();
 })();
 </script>

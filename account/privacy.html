@@ -80,11 +80,14 @@ document.addEventListener("DOMContentLoaded", function () {
       ? "Your browser did not save this. Sharing is still " + (on ? "on" : "off") + ". Allow this site to store data, then try again."
       : on ? "Saved. This browser now shares usage data." : "Saved. This browser does not share usage data.";
   });
-  // Changed in another tab, or by the dashboard's question. What was said here
-  // about the last change is then no longer true.
-  window.addEventListener("storage", function () {
-    var was = input.checked;
-    if (paint() !== was) note.textContent = "";
+  // Changed in another tab or by the dashboard's question, or the page came back
+  // from the browser's cache. What was said here about the last change is then no
+  // longer true.
+  ["storage", "pageshow"].forEach(function (type) {
+    window.addEventListener(type, function () {
+      var was = input.checked;
+      if (paint() !== was) note.textContent = "";
+    });
   });
 });
 </script>

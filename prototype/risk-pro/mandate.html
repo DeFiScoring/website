@@ -719,13 +719,14 @@ const currentSection = () => mandateSection;
     for (const r of rows) {
       const rowErr = (field, code) => errors.push({ row: r.row, field, code });
       if (r._shape) {
-        rowErr("row", r._shape);
+        rowErr(r._shape === "has_comma" ? "quantity" : "row", r._shape);
         continue;
       }
       const before = errors.length;
       const q3 = r.quantity;
       if (q3 === void 0 || q3 === "") rowErr("quantity", "required");
       else if (typeof q3 !== "string") rowErr("quantity", "must_be_string");
+      else if (q3.includes(",")) rowErr("quantity", "has_comma");
       else if (!isDecimal(q3)) rowErr("quantity", /^-/.test(q3) && isDecimal(q3.slice(1)) ? "negative" : "not_decimal");
       else if (cmp(q3, "0") < 0) rowErr("quantity", "negative");
       if (r.as_of !== void 0 && (typeof r.as_of !== "string" || !ISO_RE.test(r.as_of) || !Number.isFinite(Date.parse(r.as_of)))) {
@@ -864,6 +865,8 @@ const currentSection = () => mandateSection;
         if (v !== "") row[h] = v;
       });
       if (cells.length > header.length) row._shape = "too_many_cells";
+      const at = header.indexOf("quantity"), parts = cells.slice(at, at + 1 + cells.length - header.length);
+      if (row._shape && parts.every((v) => /^\s*\d+(\.\d+)?\s*$/.test(v))) row._shape = "has_comma";
       return row;
     });
     return { ok: true, rows };

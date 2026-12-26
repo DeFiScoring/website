@@ -104,13 +104,13 @@ export async function getSubscription(env, userId) {
   // Downgrade past_due/canceled subscriptions to free for entitlement purposes
   // (we keep the row so Stripe webhook history stays consistent).
   if (row.status === "canceled") return { tier: "free", status: row.status, lapsed_tier: row.tier };
-  if (row.status === "past_due" && row.current_period_end && row.current_period_end < Date.now()) {
+  if (row.status === "past_due" && row.current_period_end && row.current_period_end <= Date.now()) {
     return { tier: "free", status: row.status, lapsed_tier: row.tier };
   }
   // A subscription set to cancel at period end is free once that period has
   // passed, even if Stripe's customer.subscription.deleted event never arrived
   // (owner decision, 2026-12-15; #83). Entitlement never outlives what was paid.
-  if (row.cancel_at_period_end && row.current_period_end && row.current_period_end < Date.now()) {
+  if (row.cancel_at_period_end && row.current_period_end && row.current_period_end <= Date.now()) {
     return { tier: "free", status: row.status, lapsed_tier: row.tier, cancel_at_period_end: row.cancel_at_period_end, current_period_end: row.current_period_end };
   }
   return row;
@@ -124,7 +124,7 @@ export async function getSubscription(env, userId) {
 export function onPlanSql(user, minTier, now = Date.now()) {
   const tiers = Object.keys(TIER_RANK).filter((t) => TIER_RANK[t] >= TIER_RANK[minTier]).map((t) => `'${t}'`);
   return `EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.user_id = ${user} AND tier IN (${tiers}) AND status <> 'canceled'
-    AND NOT ((status = 'past_due' OR cancel_at_period_end) AND COALESCE(NULLIF(current_period_end, 0), ${now}) < ${now}))`;
+    AND NOT ((status = 'past_due' OR cancel_at_period_end) AND COALESCE(NULLIF(current_period_end, 0), ${now + 1}) <= ${now}))`;
 }
 
 /**

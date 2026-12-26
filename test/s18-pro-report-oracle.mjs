@@ -131,7 +131,7 @@ for (const [sid, accts] of Object.entries(O.scenarios)) {
     check(`${sid} ${name}: CSV row carries the same HF and breach`, crow && crow.detail.includes(`health_factor=${m?.health_factor}`) && crow.detail.includes(`breach=${o.breach}`), crow);
     if (sid !== "baseline") {
       const label = FX.scenarios.find((s) => s.id === sid).label;
-      const re = new RegExp(`<td>${label}</td><td>[^<]*</td><td>${name}</td><td>[^<]*</td><td>${m?.ltv}</td><td>${o.hf.fixed(4)}</td><td class="num">${o.buffer.fixed(2)} USD</td><td>${o.breach ? "Breach" : "Computed"}</td>`);
+      const re = new RegExp(`<td[^>]*>${label}</td><td[^>]*>[^<]*</td><td[^>]*>${name}</td><td[^>]*>[^<]*</td><td[^>]*>${m?.ltv}</td><td[^>]*>${o.hf.fixed(4)}</td><td class="num">${o.buffer.fixed(2)} USD</td><td[^>]*>${o.breach ? "Breach" : "Computed"}</td>`);
       check(`${sid} ${name}: print row shows LTV, HF, buffer and state from the oracle`, m && eq(o.ltv.fixed(6), m.ltv) && re.test(PDF));
     }
   }
@@ -146,7 +146,7 @@ for (const L of ["A", "B"]) {
   check(`${name}: debt ${o.debt.fixed(2)}`, a && eq(o.debt, a.debt.value));
   const ch = csvRows.find((r) => r.record_type === "account_subtotal" && r.id === name && r.kind === "holdings");
   check(`${name}: CSV holdings subtotal agrees`, ch && eq(o.holdings, ch.value), ch?.value);
-  check(`${name}: print subtotal agrees`, PDF.includes(`<td>${name}</td><td class="num">${o.holdings.fixed(2)} USD</td><td class="num">${o.debt.fixed(2)} USD</td>`));
+  check(`${name}: print subtotal agrees`, PDF.includes(`<td class="w">${name}</td><td class="num">${o.holdings.fixed(2)} USD</td><td class="num">${o.debt.fixed(2)} USD</td>`));
 }
 for (const [kind, v] of Object.entries(O.kind_subtotals)) {
   const r = csvRows.find((x) => x.record_type === "subtotal" && x.section === "holdings" && x.kind === kind);

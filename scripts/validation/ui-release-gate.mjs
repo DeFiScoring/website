@@ -32,6 +32,7 @@ export const REGISTER_SOURCES = {
   coverage: 'docs/design/issue-713/coverage.json',
   registry: 'docs/validation/route-coverage/routes.json',
   sweep: 'docs/validation/route-coverage/sweep.json',
+  mobile: 'docs/validation/route-coverage/mobile-report.json',
 };
 /** Release wave of each design issue, in the route registry's words. A routed check takes its route's wave instead. */
 export const ISSUE_CAPABILITY = {
@@ -179,7 +180,7 @@ export function parseCoverage(html) {
   for (const m of html.matchAll(/<tr><th scope="row"><div>(U\d{3})<\/div><\/th>(.*?)<\/tr>/gs)) {
     const tds = [...m[2].matchAll(/<td>(.*?)<\/td>/gs)].map((x) => x[1]);
     if (tds.length !== 8 || seen.has(m[1])) continue;
-    const [roleCell, surfaceCell, phone, desktop, , , status, test] = tds;
+    const [roleCell, surfaceCell, phone, desktop, back, recovery, status, test] = tds;
     const [role, entry] = strip(roleCell).split(' | ');
     seen.set(m[1], {
       id: m[1], role: role ?? null,
@@ -188,6 +189,7 @@ export function parseCoverage(html) {
       surface: strip(surfaceCell).split(' | ')[0],
       design_status: strip(status), design_test: strip(test),
       frames: { phone: frames(phone), desktop: frames(desktop) },
+      back_path: strip(back), recovery: strip(recovery),
     });
   }
   return [...seen.values()];
@@ -202,13 +204,37 @@ export function ownership({ coverage, registry } = {}) {
   }));
 }
 
+/**
+ * Where the coverage board and docs/design/issue-713/coverage.json disagree about a check, or a check
+ * lacks a frame, a way back, a recovery case or a recorded result. Empty means the two lists agree row by row.
+ */
+export function coverageProblems(rows, coverage) {
+  const listed = new Map((coverage?.entries ?? []).map((e) => [e.id, e]));
+  const out = [];
+  for (const r of rows) {
+    const e = listed.get(r.id);
+    listed.delete(r.id);
+    if (!e) { out.push({ code: 'not_in_coverage_list', id: r.id }); continue; }
+    if (e.status !== r.design_status || e.test !== r.design_test) out.push({ code: 'status_differs', id: r.id });
+    if (!e.phone?.length || !e.desktop?.length || e.unresolved?.length) out.push({ code: 'frame_missing', id: r.id });
+    if (!nonEmpty(r.back_path)) out.push({ code: 'back_path_missing', id: r.id });
+    if (!nonEmpty(r.recovery)) out.push({ code: 'recovery_missing', id: r.id });
+    if (!nonEmpty(r.design_test)) out.push({ code: 'result_missing', id: r.id });
+  }
+  for (const id of listed.keys()) out.push({ code: 'not_on_the_board', id });
+  return out;
+}
+
 /** Seed rows: design status from the coverage page, ownership from the registers; nothing else observed. */
 export function seedMap(html, sources = {}) {
   const owned = ownership(sources);
+  // The board abbreviates frame names; the coverage list resolves each one to a page.
+  const listed = new Map((sources.coverage?.entries ?? []).map((e) => [e.id, { frames: { phone: e.phone, desktop: e.desktop } }]));
   const rows = parseCoverage(html).map((p) => ({
     ...p,
     capability: null, owner: null, flag: null, plan: null, sample_data: null,
     ...owned.get(p.id),
+    ...listed.get(p.id),
     impl_pr: null, test: null, reviewer: null,
     stages: {
       design_complete: p.design_status.startsWith('Designed · phone and desktop'),
@@ -268,14 +294,21 @@ export function sweepFailures(sweep, registry) {
   return [...out.values()].sort((a, b) => (a.severity + a.id).localeCompare(b.severity + b.id));
 }
 
-/** The device matrix on this revision: emulated widths from the sweep, everything else unrun. */
-export function seedDevices(sweep = null) {
+/** The device matrix on this revision: emulated widths from the sweep, report checks from test/pro-mobile-report.cjs, everything else unrun. */
+export function seedDevices(sweep = null, mobile = null) {
   const unrun = (why) => ({ result: 'unrun', why });
   const swept = (w) => {
     const rows = (sweep?.results ?? []).filter((r) => r.viewport === String(w));
     if (!rows.length) return unrun('not in the emulated sweep');
     const bad = [...new Set(rows.filter((r) => PROBES.some((p) => p.severity === 'S2' && p.fails(r))).map((r) => r.route))];
     return { result: bad.length ? 'fail' : 'pass', evidence_kind: 'emulated_browser', loads: rows.length, routes_with_s2_findings: bad };
+  };
+  const report = (c) => {
+    const r = mobile?.checks?.[c];
+    if (!r || !(r.assertions > 0)) return unrun('not in the emulated report run');
+    const on = { evidence_kind: 'emulated_browser', route: c === 'no_pricing_overflow' ? mobile.pricing_route : mobile.route, widths: mobile.widths, retest: mobile.retest };
+    if (r.failed_widths.length) return { result: 'fail', ...on, failed_widths: r.failed_widths };
+    return r.not_covered ? { ...unrun(r.not_covered), ...on } : { result: 'pass', ...on };
   };
   return {
     viewports: Object.fromEntries(VIEWPORTS.map((w) => [w, swept(w)])),
@@ -288,7 +321,7 @@ export function seedDevices(sweep = null) {
       interruption: unrun('no live candidate'),
       screen_reader: unrun('manual pass not run'),
     },
-    mobile_report: Object.fromEntries(MOBILE_REPORT_CHECKS.map((c) => [c, unrun('Pro report route not served (S03, /api/v2/reports)')])),
+    mobile_report: Object.fromEntries(MOBILE_REPORT_CHECKS.map((c) => [c, report(c)])),
   };
 }
 
@@ -308,11 +341,12 @@ export function summary(map, devices) {
 
 /** The whole committed file, built from the design page, the registers and the sweep. */
 export function buildGate(read = (p) => readFileSync(p, 'utf8')) {
-  const [coverage, registry, sweep] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
+  const [coverage, registry, sweep, mobile] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
   const map = addSupplementary(seedMap(read(COVERAGE_SOURCE), { coverage, registry }), SUPPLEMENTARY_PATHS.map((p) => JSON.parse(read(p))));
-  const devices = seedDevices(sweep);
+  const unreconciled = coverageProblems(parseCoverage(read(COVERAGE_SOURCE)), coverage);
+  const devices = seedDevices(sweep, mobile);
   const failures = sweepFailures(sweep, registry);
-  return { ...map, devices, failures, summary: { ...summary(map, devices), failures: failures.length, incomplete_failures: failureProblems(failures).length } };
+  return { ...map, devices, failures, summary: { ...summary(map, devices), failures: failures.length, incomplete_failures: failureProblems(failures).length, unreconciled: unreconciled.length } };
 }
 
 function main(argv) {

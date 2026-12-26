@@ -245,8 +245,8 @@ const UNHEARD = "('no_verified_channel', 'webhook_not_in_plan')";
 // where it was before the event, and the next run sends what still holds. The
 // same goes for one that had only a webhook that the plan does not include. A
 // level then counts as newly crossed, and a score is compared with the one
-// before the change. For approvals only the cooldown ends: what is in the log
-// is not read again and stays there as not sent.
+// before the change. For approvals only the cooldown ends: the blocks they
+// were in count as dealt with, and what is in the log stays there as not sent.
 //
 // This is done once per event, and not when another channel had it. The cooldown
 // that is running must be that event's own, and an earlier one is at least 60

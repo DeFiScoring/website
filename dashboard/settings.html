@@ -151,6 +151,7 @@ sitemap: false
       End the session for this browser. Your linked wallets remain on file
       and you can sign back in anytime.
     </p>
+    <p class="ds-settings__desc" id="ds-signout-status" role="status"></p>
     <button type="button" class="ds-settings__action ds-settings__action--danger" id="ds-signout-btn">
       Sign out
     </button>
@@ -224,7 +225,10 @@ sitemap: false
     if (signoutBtn) {
       signoutBtn.addEventListener('click', async function () {
         if (window.DefiAuth && typeof window.DefiAuth.signOut === 'function') {
-          await window.DefiAuth.signOut();
+          var status = document.getElementById('ds-signout-status');
+          status.textContent = '';
+          try { await window.DefiAuth.signOut(); }
+          catch (e) { status.textContent = 'Sign-out did not finish, so you are still signed in here. Try again.'; return; }
         }
         window.location.reload();
       });

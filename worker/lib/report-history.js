@@ -6,7 +6,7 @@
 // no route is wired here (routes go through session 03, #200).
 // Contract: docs/data-contracts/reviewer-api.md ("Export history").
 //
-//   listReports(store, { params, session, now, retained, changes })
+//   listReports(store, { params, session, now, retained, changes, statusOf })
 //     GET /api/v1/reports?type=&subject=&incident=&status=&limit=&cursor=
 //   deleteReport(store, { report_id, session, now })
 //     DELETE /api/v1/reports/{id}
@@ -37,7 +37,7 @@ const csvOf = (allowed) => (v) => {
   const parts = v.split(",").map((x) => x.trim()).filter(Boolean);
   return parts.length && parts.every((p) => allowed.includes(p)) ? [...new Set(parts)] : undefined;
 };
-const idOf = (v) => (/^[A-Za-z0-9_.:-]{1,120}$/.test(v) ? v : undefined);
+const idOf = (v) => (/^[A-Za-z0-9_.:-]{1,130}$/.test(v) ? v : undefined);
 const SPEC = {
   type: csvOf(Object.keys(REPORT_TYPES)),
   subject: idOf,
@@ -80,7 +80,7 @@ const before = (ms, id, c) => ms < c.ms || (ms === c.ms && id > c.id);
 /* ---------- list ---------- */
 
 /** One history row: metadata and status only. Content comes from readReport, which re-hashes it. */
-export function historyRow(record, { retained, changes } = {}) {
+export function historyRow(record, { retained, changes, statusOf = (r) => reportStatus(r, { retained, changes }) } = {}) {
   return {
     id: record.id,
     type: record.type,
@@ -90,11 +90,11 @@ export function historyRow(record, { retained, changes } = {}) {
     snapshot_schema: record.snapshot_schema,
     incident_id: record.inputs?.incident_id ?? null,
     scenario_run_id: record.inputs?.run_id ?? null,
-    ...reportStatus(record, { retained, changes }),
+    ...statusOf(record),
   };
 }
 
-export async function listReports(store, { params, session, now, retained, changes }) {
+export async function listReports(store, { params, session, now, retained, changes, statusOf }) {
   const bad = sessionError(session, now);
   if (bad) return bad;
   const p = parseReportQuery(params);
@@ -105,7 +105,7 @@ export async function listReports(store, { params, session, now, retained, chang
     .filter((r) => (!q.type || q.type.includes(r.type)) &&
       (!q.subject || r.subject?.id === q.subject) &&
       (!q.incident || r.inputs?.incident_id === q.incident))
-    .map((r) => ({ r, ms: Date.parse(r.created_at), row: historyRow(r, { retained, changes }) }))
+    .map((r) => ({ r, ms: Date.parse(r.created_at), row: historyRow(r, { retained, changes, statusOf }) }))
     .filter(({ row }) => !q.status || q.status.includes(row.status))
     .sort((a, b) => b.ms - a.ms || (a.r.id < b.r.id ? -1 : a.r.id > b.r.id ? 1 : 0));
   const rest = q.cursor ? rows.filter(({ ms, r }) => before(ms, r.id, q.cursor)) : rows;

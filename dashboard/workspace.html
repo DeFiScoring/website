@@ -12,7 +12,8 @@ noindex: true
 {% if site.pro_shell %}
 <!-- Scope and consent (#816), entitlements (#817), admin boundary (#818/#819)
      and recovery states (#820). Behind the `pro_shell` flag; synthetic
-     sample data, labelled. Production controls stay off (CONTROLS_LIVE). -->
+     sample data, labelled, except #pc-live: the member's own consents
+     (consent-live.js), empty while the server has them off. Production controls stay off (CONTROLS_LIVE). -->
 {% include dashboard/pro-styles.html %}
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
 <div class="pw" id="pw-root">
@@ -26,6 +27,7 @@ noindex: true
       <button class="pr-btn pr-tab" role="tab" id="tab-recovery" aria-controls="panel-recovery" aria-selected="false" tabindex="-1">Recovery</button>
     </div>
   </section>
+  {% if site.pro_shell %}<section class="pr-card" id="pc-live" aria-labelledby="pc-live-h" hidden></section>{% endif %}
   <section class="pr-card" role="tabpanel" id="panel-scope" aria-labelledby="tab-scope" tabindex="0"></section>
   <section class="pr-card" role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" tabindex="0" hidden></section>
   <section class="pr-card" role="tabpanel" id="panel-admin" aria-labelledby="tab-admin" tabindex="0" hidden></section>

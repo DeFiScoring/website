@@ -23,7 +23,7 @@ function flat({ supply, debt, lt = 8000, coll = {}, events = [] }) {
   const one = { liquidity_index: String(RAY), variable_borrow_index: String(RAY) };
   return {
     schema: AR.MANIFEST_SCHEMA, chain_id: 1, market: "fx-flat", pool: "fx-pool", addresses_provider: "fx-provider", abi: { id: "fx-abi", digest: "fx-abi-1" },
-    implementation: { id: "fx-impl", code_hash: "fx-code", valid_from_block: 0, valid_to_block: 1000 },
+    implementation: { id: "fx-impl", contract_version: "3.0", code_hash: "fx-code", valid_from_block: 0, valid_to_block: 1000 },
     cutoff: { block: 100, hash: hashAt(100) }, headers: Object.fromEntries([0, 50, 100].map((b) => [b, hashAt(b)])), ranges: [[1, 100]],
     reserves: { COL: reserve(6, lt), DBT: reserve(6, 7500) },
     oracle_rounds: { COL: { round_id: "c", price: "100000000", block: 90 }, DBT: { round_id: "d", price: "100000000", block: 90 } },

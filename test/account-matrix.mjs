@@ -144,6 +144,9 @@ function seed(h, uid, wallet) {
   h.run("INSERT INTO portfolios (id, user_id, name, created_at, updated_at) VALUES (?, ?, 'fixture', ?, ?)", pf, uid, now, now);
   h.run("INSERT INTO portfolio_sources (id, portfolio_id, type, ref, created_at) VALUES (?, ?, 'address', ?, ?)", src, pf, w, now);
   h.run("INSERT INTO admin_notes (id, user_id, author_id, body, created_at, updated_at) VALUES (?, ?, 'staff-fixture', 'fixture note', ?, ?)", id("an"), uid, now, now);
+  const su = id("su");
+  h.run("INSERT INTO step_up_grants (id, principal_id, wallet_address, action, payload_digest, method_class, nonce, statement, status, challenge_issued_at, challenge_expires_at, verified_at, grant_expires_at) VALUES (?, ?, ?, 'roles.grant', 'd', 'wallet_signature', ?, 'fixture', 'verified', 1, 2, 1, 9)", su, uid, w, id("nonce"));
+  h.run("INSERT INTO step_up_consumptions (grant_id, principal_id, action, payload_digest, request_id, consumed_at) VALUES (?, ?, 'roles.grant', 'd', 'rq', 2)", su, uid);
   // Per-rule alert state and portfolio contents: children of the rows above.
   h.run("INSERT INTO alert_events (id, rule_id, type, at, event_json, created_at) VALUES (?, ?, 'fired', ?, '{}', ?)", id("ae"), rule, now, now);
   h.run("INSERT INTO alert_observations (rule_id, at, obs_json) VALUES (?, ?, '{}')", rule, now);
@@ -328,7 +331,7 @@ for (const [ci, combo] of COMBOS.entries()) {
   if (wallet) { const c = h.one("SELECT COUNT(*) AS n FROM intel_events WHERE id = ?", "ie-" + ci).n; if (c) left.intel_events = c; }
   Object.assign(left, orphans(h));
   check(`${label} [helper, FK off]: no row tied to the account remains, cascade not needed`, !Object.keys(left).length && !Object.keys(report.errors).length, { left, errors: report.errors });
-  const want = ["watched_wallets", "api_keys", "api_key_usage", "portfolios", "portfolio_sources", "portfolio_positions", "portfolio_import_runs", "admin_notes", "alert_events", "alert_observations", "alert_rule_state", "users"];
+  const want = ["watched_wallets", "api_keys", "api_key_usage", "portfolios", "portfolio_sources", "portfolio_positions", "portfolio_import_runs", "admin_notes", "step_up_consumptions", "step_up_grants", "alert_events", "alert_observations", "alert_rule_state", "users"];
   check(`${label} [helper, FK off]: the report counts the tables the handler used to leave to cascade`, want.every((t) => report.deleted[t] === 1) && (!wallet || report.deleted.intel_events === 1), report.deleted);
   check(`${label} [helper, FK off]: the bystander account, its data and its intel row are untouched`,
     (await h.me(bystander)) === byId && h.one("SELECT COUNT(*) AS n FROM portfolio_positions p JOIN portfolios f ON f.id = p.portfolio_id WHERE f.user_id = ?", byId).n === 1 &&

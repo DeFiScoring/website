@@ -5,29 +5,56 @@ body{font:10.5pt/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif
 header.run{border-bottom:1px solid #999;padding-bottom:6px;margin-bottom:10px}
 h1{font-size:16pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 6px;break-after:avoid}
 table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
-thead{display:table-header-group}tr{break-inside:avoid}
-th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:normal}
-.long{overflow-wrap:anywhere}td.id{white-space:nowrap}td.id .long{white-space:normal}
+thead{display:table-header-group}tr{break-inside:avoid}tbody tr:first-child{break-before:avoid}
+th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
-.scoped-loans{font-size:9pt}
-.scoped-loans td.num{white-space:normal}
-@media screen{body{margin:12px}.wide{overflow-x:auto;max-width:100%}.wide:focus-visible{outline:3px solid;outline-offset:2px}}
-@media screen and (max-width:550px){
-  .scoped-loans,.scoped-loans tbody{display:block}
-  .scoped-loans thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
-  .scoped-loans tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
-  .scoped-loans td{display:block;text-align:left}
-  .scoped-loans td::before{display:block;font-weight:600}
-  .scoped-loans td:nth-child(1)::before{content:"Scenario"}.scoped-loans td:nth-child(2)::before{content:"Shock"}
-  .scoped-loans td:nth-child(3)::before{content:"Account"}.scoped-loans td:nth-child(4)::before{content:"Market"}
-  .scoped-loans td:nth-child(5)::before{content:"LTV"}.scoped-loans td:nth-child(6)::before{content:"Health factor"}
-  .scoped-loans td:nth-child(7)::before{content:"Buffer"}.scoped-loans td:nth-child(8)::before{content:"State"}
-  .scoped-loans td:nth-child(9)::before{content:"Coverage"}.scoped-loans td[colspan]{grid-column:1/-1}
-  .scoped-loans td[colspan]::before{content:none}
+.scoped-loans{font-size:9pt}.scoped-loans td.num{white-space:normal}
+/* Alternate digits and hyphens reach a PDF as private codes that some readers cannot turn back into figures. */
+@media print{body{font-variant-ligatures:none}td.num{font-variant-numeric:normal}}
+@media screen{body{margin:12px}}
+@media screen and (max-width:700px){
+  .wide,.wide tbody,.wide caption{display:block}
+  .wide thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+  .wide colgroup{display:none}
+  .wide tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
+  .wide td,.wide td.num{display:block;text-align:left;white-space:normal}
+  .wide td::before{display:block;font:600 9pt system-ui,sans-serif}
+  .positions td:nth-child(1)::before{content:"ID"}
+  .positions td:nth-child(2)::before{content:"Kind"}
+  .positions td:nth-child(3)::before{content:"Chain"}
+  .positions td:nth-child(4)::before{content:"Asset"}
+  .positions td:nth-child(5)::before{content:"Status"}
+  .positions td:nth-child(6)::before{content:"Value"}
+  .positions td:nth-child(7)::before{content:"Observed"}
+  .subtotals td:nth-child(1)::before{content:"Section"}
+  .subtotals td:nth-child(2)::before{content:"Kind"}
+  .subtotals td:nth-child(3)::before{content:"Assessed value"}
+  .subtotals td:nth-child(4)::before{content:"Coverage"}
+  .loans td:nth-child(1)::before{content:"Scenario"}
+  .loans td:nth-child(2)::before{content:"Shock"}
+  .loans td:nth-child(3)::before{content:"Market"}
+  .loans td:nth-child(4)::before{content:"LTV"}
+  .loans td:nth-child(5)::before{content:"Health factor"}
+  .loans td:nth-child(6)::before{content:"Buffer"}
+  .loans td:nth-child(7)::before{content:"State"}
+  .loans td:nth-child(8)::before{content:"Coverage"}
+  .exceptions td:nth-child(1)::before{content:"Position"}
+  .exceptions td:nth-child(2)::before{content:"Asset"}
+  .exceptions td:nth-child(3)::before{content:"Status"}
+  .exceptions td:nth-child(4)::before{content:"Reason"}
+  .annex td:nth-child(1)::before{content:"Item"}
+  .annex td:nth-child(2)::before{content:"Value"}
+  .annex td:nth-child(3)::before{content:"State"}
+  .annex td:nth-child(4)::before{content:"Time"}
+  .annex td:nth-child(5)::before{content:"Evidence"}
+  .annex td:nth-child(6)::before{content:"Reason"}
+  .wide td[colspan],.dense td.num{grid-column:1/-1}.wide td[colspan]::before{content:none}
 }
-.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt}p.id{overflow-wrap:anywhere}
-caption{text-align:left;font-weight:600;padding:2px 0}
+.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
+th,.w,.scoped-loans .num,.dense .num{overflow-wrap:normal}
+.dense td.num{white-space:normal}.flows td.num{white-space:normal;overflow-wrap:anywhere}.dense,.dense .id{font-size:8pt}.n{white-space:nowrap}
+caption{break-after:avoid;text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
 .note{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -40,11 +67,11 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 <p class="omitted">Sections omitted from this report: Loans (not included), Scenario comparison (not included), Incidents (not included), Notes (not included).</p>
 <p>Period 2026-11 · Cutoff 10 Dec 2026, 13:00 UTC · Observed 10 Dec 2026, 13:00 UTC · Currency USD · Mode current</p>
 </header>
-<main><section><h2>Summary</h2><p><strong>Exceptions-only report — not a complete book</strong>. Coverage: 0 of 0 assessed.</p></section><section><h2>Exposure</h2><div class="wide" role="group" tabindex="0" aria-label="Table: Positions (0 of 0 assessed)"><table><caption>Positions (0 of 0 assessed)</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody></tbody></table></div>
-<div class="wide" role="group" tabindex="0" aria-label="Table: Subtotals with coverage"><table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody></tbody></table></div><div class="attached"><h3>Performance attribution and return bridge</h3>
+<main><section><h2>Summary</h2><p><strong>Exceptions-only report — not a complete book</strong>. Coverage: 0 of 0 assessed.</p></section><section><h2>Exposure</h2><table class="wide positions"><caption>Positions (0 of 0 assessed)</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody></tbody></table>
+<table class="wide subtotals"><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody></tbody></table><div class="attached"><h3>Performance attribution and return bridge</h3>
 <p class="tag">Attached section, as of 1 Dec 2026, 00:00 UTC · from /prototype/risk-pro/performance.html · frozen in this revision</p>
-<div class="wide" role="group" tabindex="0" aria-label="Table: Performance attribution and return bridge"><table><caption>Performance attribution and return bridge</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody><tr><td>Window 2026-11-01 to 2026-11-30</td><td>—</td><td>frozen window</td><td>1 Dec 2026, 00:00 UTC</td><td class="id"></td><td>reporting currency USD; benchmark bm_sample_1; FX fx_sample_2</td></tr><tr><td>Opening value (USD)</td><td class="num">100</td><td>Ledger</td><td></td><td class="id"></td><td></td></tr><tr><td>Investment gain (USD)</td><td class="num">20</td><td>Ledger</td><td></td><td class="id"></td><td></td></tr><tr><td>External flow: deposit (USD)</td><td class="num">900</td><td>Ledger</td><td></td><td class="id"></td><td></td></tr><tr><td>Investment loss (USD)</td><td class="num">-102</td><td>Ledger</td><td></td><td class="id"></td><td></td></tr><tr><td>Closing value (USD)</td><td class="num">918</td><td>Ledger</td><td></td><td class="id"></td><td></td></tr><tr><td>Investor outcome (USD)</td><td class="num">-82</td><td>Money</td><td></td><td class="id"></td><td>denominator: money (reporting currency)</td></tr><tr><td>Strategy return (time-weighted ratio, not money)</td><td class="num">2/25</td><td>Ratio</td><td></td><td class="id"></td><td>exactly +8%; denominator: time-weighted, per unit invested</td></tr><tr><td>LP principal and fees owed (USD)</td><td class="num">107</td><td>Owed</td><td></td><td class="id"></td><td></td></tr><tr><td>LP actually collected (USD)</td><td class="num">60</td><td>Collected</td><td></td><td class="id"></td><td></td></tr><tr><td>LP outstanding (USD)</td><td class="num">47</td><td>Outstanding</td><td></td><td class="id"></td><td>owed minus collected</td></tr><tr><td>Frozen section hash</td><td>—</td><td>Correction</td><td></td><td class="id"></td><td><span class="long">sha256:066871d5077b8cbdd566dae07803352aee590e70c131e4dec39a2a6f769c3fb7;</span> revises <span class="long">sha256:b546b3af7e74a80a683921bc0ed5d40cfd7357de9cd7255a5c52b74d1da1536f</span></td></tr></tbody></table></div>
-<ul><li>Past results; no return is guaranteed and no investment action is taken.</li><li>The investor outcome is money in the reporting currency; the strategy return is time-weighted per unit invested. They use different denominators and are not interchangeable.</li></ul></div></section><section><h2>Coverage exceptions</h2><div class="wide" role="group" tabindex="0" aria-label="Table: Coverage exceptions"><table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Asset</th><th>Status</th><th>Reason</th></tr></thead><tbody><tr><td colspan="4">None</td></tr></tbody></table></div>
+<table class="wide annex"><caption>Performance attribution and return bridge</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody><tr><td class="w">Window 2026-11-01 to 2026-11-30</td><td>—</td><td class="w">frozen window</td><td class="w">1 Dec 2026, 00:00 UTC</td><td class="id"></td><td class="w">reporting currency USD; benchmark bm_sample_1; FX fx_sample_2</td></tr><tr><td class="w">Opening value (USD)</td><td class="num">100</td><td class="w">Ledger</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">Investment gain (USD)</td><td class="num">20</td><td class="w">Ledger</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">External flow: deposit (USD)</td><td class="num">900</td><td class="w">Ledger</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">Investment loss (USD)</td><td class="num">-102</td><td class="w">Ledger</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">Closing value (USD)</td><td class="num">918</td><td class="w">Ledger</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">Investor outcome (USD)</td><td class="num">-82</td><td class="w">Money</td><td class="w"></td><td class="id"></td><td class="w">denominator: money (reporting currency)</td></tr><tr><td class="w">Strategy return (time-weighted ratio, not money)</td><td class="num">2/25</td><td class="w">Ratio</td><td class="w"></td><td class="id"></td><td class="w">exactly +8%; denominator: time-weighted, per unit invested</td></tr><tr><td class="w">LP principal and fees owed (USD)</td><td class="num">107</td><td class="w">Owed</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">LP actually collected (USD)</td><td class="num">60</td><td class="w">Collected</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">LP outstanding (USD)</td><td class="num">47</td><td class="w">Outstanding</td><td class="w"></td><td class="id"></td><td class="w">owed minus collected</td></tr><tr><td class="w">Frozen section hash</td><td>—</td><td class="w">Correction</td><td class="w"></td><td class="id"></td><td>sha256:066871d5077b8cbdd566dae07803352aee590e70c131e4dec39a2a6f769c3fb7; revises sha256:b546b3af7e74a80a683921bc0ed5d40cfd7357de9cd7255a5c52b74d1da1536f</td></tr></tbody></table>
+<ul><li>Past results; no return is guaranteed and no investment action is taken.</li><li>The investor outcome is money in the reporting currency; the strategy return is time-weighted per unit invested. They use different denominators and are not interchangeable.</li></ul></div></section><section><h2>Coverage exceptions</h2><table class="wide exceptions"><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Asset</th><th>Status</th><th>Reason</th></tr></thead><tbody><tr><td colspan="4">None</td></tr></tbody></table>
 <ul><li>The portfolio holds no positions</li></ul></section><section><h2>Methodology</h2><p>Model attached-sections 1.0.0; methods none listed. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p></section><section><h2>Appendix</h2><p class="id">Revision rev_bbc11d8fe47e95e1c67e7e55<br>Digest sha256:bbc11d8fe47e95e1c67e7e55af6846952ca1483b75692d5dd10eb7065eab44b0</p></section></main>
 <footer class="disc"><h2>Disclosures</h2><ul><li>Informational risk review. Not investment, legal or tax advice, and not a recommendation to transact.</li><li>Figures are as of the stated cutoff and evidence times; they are not live values.</li><li>Only assessed positions are counted in totals. Missing, excluded and unsupported positions are listed, never valued at zero.</li><li>Personal report generated by the account owner. It carries no reviewer approval or issuer signature.</li></ul>
 <p class="id">Verification: revision rev_bbc11d8fe47e95e1c67e7e55 · sha256:bbc11d8fe47e95e1c67e7e55af6846952ca1483b75692d5dd10eb7065eab44b0</p></footer>

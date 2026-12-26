@@ -8,9 +8,8 @@
  * Deliberately event-based rather than state-based: we report approvals
  * *granted in the range*, not the wallet's full standing allowance set. Of
  * several events for one token and spender only the last one counts, so that
- * nobody is told of an approval that is already gone. The cron's block cursor
- * (see fetchNewApprovals) makes the normal case "new events only". A range that
- * is read twice is recognised by the evaluator (lib/alerts.js).
+ * nobody is told of an approval that is already gone. Which blocks a rule has
+ * already dealt with is kept by the cron (readApprovals, approvalsFor).
  */
 
 import { approvalPair } from './alerts.js';
@@ -24,16 +23,14 @@ export const APPROVAL_TOPIC =
 // sign these as "max uint256", but some UIs shave a few low bits, so an
 // exact-max check would miss real unlimited grants.
 const UNLIMITED_FLOOR = 1n << 255n;
-const FAILED = { ok: false, approvals: [], revoked: [] };
+const FAILED = { ok: false, approvals: [] };
 
 /**
  * Scan one chain for ERC-20 approvals granted by `wallet` in [fromBlock, toBlock].
  *
- * Returns { ok, approvals, revoked }. `revoked` names the pairs whose last
- * event took the approval back, as approvalPair() writes them. ok:false means
- * the scan itself failed (the caller should keep its cursor and retry), while
- * ok:true with an empty list is a real "nothing new". The two must not be
- * conflated: treating a failed scan as "no new approvals" would silently
+ * Returns { ok, approvals }. ok:false means the scan itself failed (the caller
+ * should keep its cursor and retry), while ok:true with an empty list is a real
+ * "nothing new". The two must not be conflated: treating a failed scan as "no new approvals" would silently
  * advance past events.
  */
 export async function scanApprovalLogs(chain, env, wallet, fromBlock, toBlock) {
@@ -73,10 +70,7 @@ export async function scanApprovalLogs(chain, env, wallet, fromBlock, toBlock) {
         blockNumber: Number(log.blockNumber) || null,
       });
     }
-    return {
-      ok: true, approvals: [...last.values()].filter(Boolean),
-      revoked: [...last.keys()].filter((pair) => !last.get(pair)),
-    };
+    return { ok: true, approvals: [...last.values()].filter(Boolean) };
   } catch (e) {
     return { ...FAILED, error: String((e && e.message) || e) };
   }
