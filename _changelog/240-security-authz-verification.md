@@ -21,3 +21,5 @@
   usage ledger and plans. It had stopped part way since the price acceptance
   and sealed-view rules changed. `pro-revocation-restore` and
   `revocation-ledger` now run there too.
+- An administrative change is not saved, and no outside service is called, when the person was suspended or lost their
+  staff access after the request was allowed (403 `access_ended`). Every changing admin route is tested for this.

@@ -5,11 +5,16 @@
 // takes an immutable manifest (chain, pool, addresses provider, implementation
 // code hash, ABI digest, valid block range, reserve metadata, decimals,
 // indices, asset mode, thresholds, oracle rounds, a starting state and the
-// event log) and replays it with the protocol's integer arithmetic:
+// event log) and replays it with the integer arithmetic of the contract
+// version it names (aave-versions.js; no version, no numbers):
 //
-//   supply / withdraw / aToken transfer   scaled ± rayDiv(amount, liquidityIndex)
-//   borrow / repay                        scaled ± rayDiv(amount, variableBorrowIndex)
-//   accrual                               index_update events; balance = rayMul(scaled, index)
+//   supply / withdraw / aToken transfer   scaled ± amount / liquidityIndex
+//   borrow / repay                        scaled ± amount / variableBorrowIndex
+//   accrual                               index_update events; balance = scaled × index
+//                                         (half up to 3.4, directed from 3.5)
+//   stable debt                           3.0 only: principal, rate and block times
+//   eMode, isolation mode                 the account's category, its one isolated collateral
+//   deficit                               from 3.3: debt written off when no collateral is left
 //   collateral mode                       per account and reserve flag
 //   liquidation                           debt_to_cover repaid; collateral_seized moves to the
 //                                         liquidator, or leaves the pool when receive_a_token is false
@@ -28,25 +33,51 @@
 //
 // Governance: a proposal changes nothing. Only an executed parameter change
 // moves a threshold, from its execution block onwards.
-import { RAY, rayMul, rayDiv, wadDiv, percentMul, abs, big, digest, freeze } from "./fixed.js";
+import { RAY, abs, big, digest, freeze } from "./fixed.js";
+import { CONTRACT_VERSIONS, SCALING, borrowableIn, categoryAt, healthFactor, isolationUnits, reserveIdsValid, reserveTerms, stableBalance, stableBurn, stableMint, uint, versionRules } from "./aave-versions.js";
 
 export const MANIFEST_SCHEMA = "aave-replay-manifest/1";
-export const SUPPORTED_ASSET_MODES = Object.freeze(["standard"]);
+export const SUPPORTED_ASSET_MODES = Object.freeze(["standard", "isolation"]);
 export const REASONS = Object.freeze([
   "mixed_block_hash", "unknown_upgrade", "missing_reserve_price", "pruned_starting_state",
   "unsupported_asset_mode", "incomplete_predecessor_range", "unreconciled_residual",
   "duplicate_event", "unanchored_read", "index_decreased", "liquidation_mode_unstated", "ambiguous_rule_order",
   "stale_index", "stale_price", "unpinned_input", "rule_value_missing",
+  "contract_version_unstated", "unsupported_contract_version", "rounding_version_mismatch", "unsupported_rule_change",
+  "virtual_accounting_unstated", "unsupported_virtual_accounting",
+  "emode_unstated", "emode_category_unknown", "emode_category_invalid", "emode_form_not_in_version", "reserve_id_invalid", "missing_emode_price", "stale_emode_price", "emode_borrow_not_allowed",
+  "isolation_not_in_version", "isolated_collateral_not_alone", "isolation_terms_missing", "isolation_borrow_not_allowed", "isolation_ceiling_exceeded", "isolation_debt_unstated", "isolation_debt_mismatch",
+  "stable_debt_not_in_version", "stable_debt_invalid", "block_time_missing", "stable_repay_exceeds_debt",
+  "deficit_not_in_version", "deficit_mismatch",
 ]);
-const GLOBAL = new Set(["pruned_starting_state", "incomplete_predecessor_range", "unknown_upgrade", "unpinned_input"]);
+const GLOBAL = new Set(["pruned_starting_state", "incomplete_predecessor_range", "unknown_upgrade", "unpinned_input", "contract_version_unstated", "unsupported_contract_version", "rounding_version_mismatch"]);
 // A start or cutoff on another branch makes every number a number of that branch.
 const isGlobal = (r) => GLOBAL.has(r.code) || (r.code === "mixed_block_hash" && ["start_state", "cutoff"].includes(r.at.scope));
-const EVENT_TYPES = new Set(["index_update", "supply", "withdraw", "transfer", "borrow", "repay", "collateral", "liquidation", "upgrade"]);
+const EVENT_TYPES = new Set(["index_update", "supply", "withdraw", "transfer", "borrow", "repay", "collateral", "liquidation", "upgrade",
+  "emode_set", "isolation_debt", "stable_borrow", "stable_repay", "stable_rebalance", "rate_swap", "deficit"]);
 
 const isBps = (v) => Number.isInteger(v) && v >= 0 && v <= 10_000;
 
-// An eMode category carries its own thresholds and price source, which this replay does not model.
-const supported = (meta) => SUPPORTED_ASSET_MODES.includes(meta.asset_mode) && Number(meta.emode_category ?? 0) === 0;
+const CATEGORY_FIELDS = ["ltv_bps", "lt_bps", "liquidation_bonus_bps", "price_source", "collateral_bitmap", "borrowable_bitmap", "ltvzero_bitmap", "isolated"];
+const isCeiling = (v) => typeof v === "string" && /^[1-9]\d*$/.test(v);
+
+/** Why a reserve's own mode cannot be computed under these rules, or null. */
+function modeProblem(m, V, meta) {
+  const unsupported = (mode) => ({ code: "unsupported_asset_mode", mode });
+  if (!SUPPORTED_ASSET_MODES.includes(meta.asset_mode)) return unsupported(meta.asset_mode);
+  if (meta.asset_mode === "isolation" && !V.isolation) return { code: "isolation_not_in_version", mode: meta.asset_mode };
+  // "isolation" states its ceiling; "standard" states none.
+  const noCeiling = meta.debt_ceiling === undefined || meta.debt_ceiling === "0";
+  if (meta.asset_mode === "isolation" ? !isCeiling(meta.debt_ceiling) : !noCeiling) return unsupported(meta.asset_mode === "isolation" ? "isolation" : "standard_with_debt_ceiling");
+  if (V.emode === "category" && meta.emode_category === undefined) return { code: "emode_unstated", mode: "emode_category" };
+  if (meta.emode_category !== undefined && !Number.isInteger(meta.emode_category)) return unsupported(`emode:${meta.emode_category}`);
+  const cat = meta.emode_category ?? 0;
+  if (cat !== 0 && V.emode !== "category") return { code: "emode_form_not_in_version", mode: `emode:${cat}` };
+  if (cat !== 0 && !Object.hasOwn(m.emode_categories ?? {}, String(cat))) return unsupported(`emode:${cat}`);
+  if (meta.virtual_accounting === false) return { code: "unsupported_virtual_accounting", mode: "virtual_accounting_off" };
+  if (V.virtual_flag && meta.virtual_accounting !== true) return { code: "virtual_accounting_unstated", mode: "virtual_accounting" };
+  return null;
+}
 
 /** Seal a manifest: frozen copy plus its digest. The digest names the exact inputs. */
 export function sealManifest(input) {
@@ -81,6 +112,17 @@ function coverageProblem(m) {
   return next > end ? null : { from: next, to: end };
 }
 
+/** Nothing is computed for a version whose arithmetic is not known. */
+function refusedVersion(m, manifest_digest, reasons) {
+  const why = [...new Set(reasons.map((r) => r.code))], hold = (names) => Object.fromEntries(names.map((n) => [n, { withheld: true, reasons: why }]));
+  const body = {
+    manifest_digest, chain_id: m.chain_id, market: m.market, cutoff: m.cutoff, implementation: m.implementation?.id, contract_version: null, status: "withheld",
+    reasons, balances: {}, reconciliation: [], reconciliation_coverage: { balances: 0, compared: 0, uncompared: [] },
+    aggregates: { reserves: hold(Object.keys(m.reserves)), accounts: hold(Object.keys(m.start_state.accounts ?? {})) }, isolation: {}, emode: {}, rules: {}, freshness: { limits: {}, reserves: {} },
+  };
+  return { ...body, run_digest: digest(body) };
+}
+
 /**
  * Replay the sealed manifest. Returns balances, the reconciliation table,
  * aggregates (some withheld with reasons), effective rules and a run digest.
@@ -92,6 +134,15 @@ export function replay(sealed) {
   const hashOf = (b) => m.headers?.[String(b)];
   // A block nobody recorded a hash for is not a match, on either side.
   const onChain = (b, hash) => typeof hash === "string" && hash !== "" && hashOf(b) === hash;
+
+  const V = versionRules(m);
+  if (!V) {
+    const stated = m.implementation?.contract_version;
+    flag(stated == null ? "contract_version_unstated" : "unsupported_contract_version", { contract_version: stated ?? null, supported: Object.keys(CONTRACT_VERSIONS) });
+    return refusedVersion(m, manifest_digest, reasons);
+  }
+  const S = SCALING[V.rounding];
+  if (m.rounding !== undefined && m.rounding !== V.rounding) flag("rounding_version_mismatch", { stated: m.rounding, version: V.rounding });
 
   // ---- pre-replay checks ----
   if (!m.start_state.available) flag("pruned_starting_state", { block: m.start_state.block });
@@ -107,18 +158,75 @@ export function replay(sealed) {
     if (typeof v !== "string" || !v) flag("unpinned_input", { input: name });
   }
   for (const [r, meta] of Object.entries(m.reserves)) {
-    if (!supported(meta)) flag("unsupported_asset_mode", { reserve: r, mode: SUPPORTED_ASSET_MODES.includes(meta.asset_mode) ? `emode:${meta.emode_category}` : meta.asset_mode });
+    const p = modeProblem(m, V, meta);
+    if (p) flag(p.code, { reserve: r, mode: p.mode });
   }
 
   // ---- state ----
   const idx = {}, idxBlock = {};
   for (const [r, v] of Object.entries(m.start_state.indices)) { idx[r] = { li: big(v.liquidity_index), vbi: big(v.variable_borrow_index) }; idxBlock[r] = m.start_state.block; }
-  const acct = {};   // acct[a][r] = { s: scaledSupply, d: scaledDebt, c: collateralEnabled, ops_s, ops_d }
-  const pos = (a, r) => ((acct[a] ??= {})[r] ??= { s: 0n, d: 0n, c: false, ops_s: 0, ops_d: 0 });
+  const acct = {};   // acct[a][r] = { s: scaledSupply, d: scaledDebt, st: stable debt or null, c: collateralEnabled, ops_s, ops_d }
+  const pos = (a, r) => ((acct[a] ??= {})[r] ??= { s: 0n, d: 0n, st: null, c: false, ops_s: 0, ops_d: 0 });
   for (const [a, rs] of Object.entries(m.start_state.accounts ?? {})) {
     for (const [r, v] of Object.entries(rs)) Object.assign(pos(a, r), { s: big(v.scaled_supply ?? 0), d: big(v.scaled_debt ?? 0), c: !!v.collateral });
   }
-  const badReserve = new Set();
+  const badReserve = new Set(), badAccount = new Map();
+  const flagReserve = (code, reserve, at = {}) => { flag(code, { reserve, ...at }); badReserve.add(reserve); };
+  const flagAccount = (code, account, at = {}) => { flag(code, { account, ...at }); badAccount.set(account, (badAccount.get(account) ?? new Set()).add(code)); };
+
+  // ---- the version's own state ----
+  const timeAt = (b) => (Number.isSafeInteger(m.block_times?.[String(b)]) && m.block_times[String(b)] >= 0 ? BigInt(m.block_times[String(b)]) : null);
+  const ceilingOf = (r) => (V.isolation && m.reserves[r]?.asset_mode === "isolation" && isCeiling(m.reserves[r].debt_ceiling) ? big(m.reserves[r].debt_ceiling) : 0n);
+  const mode = {};    // the eMode category the log puts each account in; absent = nobody said
+  for (const [a, c] of Object.entries(m.start_state.emode ?? {})) mode[a] = c;
+  for (const [a, rs] of Object.entries(m.start_state.accounts ?? {})) for (const [r, v] of Object.entries(rs)) if (v.stable_debt !== undefined) {
+    const s = v.stable_debt, principal = uint(s?.principal), rate = uint(s?.rate), t = Number.isSafeInteger(s?.last_update) && s.last_update >= 0 ? BigInt(s.last_update) : null;
+    if (!V.stable_debt) flagReserve("stable_debt_not_in_version", r, { account: a });
+    else if (principal === null || rate === null || t === null || t > (timeAt(m.start_state.block) ?? -1n)) flagReserve("stable_debt_invalid", r, { account: a });
+    else pos(a, r).st = { principal, rate, t };
+  }
+  /** The account's stable debt at the time of a block; a missing time withholds the reserve. */
+  const stableAt = (p, r, block) => {
+    if (!p.st || p.st.principal === 0n) return 0n;
+    const now = timeAt(block);
+    if (now === null || now < p.st.t) { flagReserve("block_time_missing", r, { block }); return 0n; }
+    return stableBalance(p.st, now);
+  };
+
+  // Isolation mode: exactly one enabled collateral, and it has a debt ceiling.
+  const isolatedBy = (a) => { const on = Object.keys(acct[a] ?? {}).filter((r) => acct[a][r].c); return on.length === 1 && ceilingOf(on[0]) > 0n ? on[0] : null; };
+  const checkIsolated = (a, event) => { const on = Object.keys(acct[a] ?? {}).filter((r) => acct[a][r].c); if (on.length > 1 && on.some((r) => ceilingOf(r) > 0n)) flagAccount("isolated_collateral_not_alone", a, { event }); };
+  const isoDebt = {}, isoSaid = {};   // replayed total per isolated reserve, and the total the pool's own event gave
+  for (const r of Object.keys(m.reserves)) if (ceilingOf(r) > 0n) isoDebt[r] = uint(m.start_state.isolation_debt?.[r]);
+  const settleIso = (r) => {
+    const said = isoSaid[r]; if (!said) return;
+    delete isoSaid[r];
+    if (isoDebt[r] !== null && isoDebt[r] !== said.total) flag("isolation_debt_mismatch", { isolated: r, event: said.event });
+    isoDebt[r] ??= said.total;
+  };
+  const isoMove = (r, units, sign, e) => {
+    if (isoDebt[r] !== null) {
+      if (sign > 0) { isoDebt[r] += units; if (isoDebt[r] > ceilingOf(r)) { flagAccount("isolation_ceiling_exceeded", e.account, { event: e.id }); flag("isolation_ceiling_exceeded", { isolated: r, event: e.id }); } }
+      else isoDebt[r] = isoDebt[r] > units ? isoDebt[r] - units : 0n;
+    }
+    settleIso(r);
+  };
+  /** The checks the pool makes on a borrow. A log that breaks them does not belong to this manifest. */
+  const onBorrow = (e) => {
+    const c = mode[e.account];
+    if (c) {
+      const got = categoryAt(m, V, c, e);
+      if (got.category && (V.emode === "category" || reserveIdsValid(m)) && !borrowableIn(m, V, got.category, e.reserve)) flagAccount("emode_borrow_not_allowed", e.account, { event: e.id, category: c });
+    }
+    const iso = isolatedBy(e.account);
+    if (!iso) return;
+    const meta = m.reserves[e.reserve], units = isolationUnits(big(e.amount), meta.decimals);
+    if (typeof meta.borrowable_in_isolation !== "boolean") flagAccount("isolation_terms_missing", e.account, { event: e.id, reserve_borrowed: e.reserve });
+    else if (!meta.borrowable_in_isolation || units === null) flagAccount("isolation_borrow_not_allowed", e.account, { event: e.id });
+    if (units !== null) isoMove(iso, units, 1, e);
+  };
+  const onRepay = (e, amount, r, iso) => { if (iso) { const units = isolationUnits(amount, m.reserves[r].decimals); if (units !== null) isoMove(iso, units, -1, e); } };
+  const written = {};   // debt written off in a block whose liquidation event is still to come
   const reconciliation = [];
   const readsAfter = new Map();
   for (const rd of m.reads ?? []) { const l = readsAfter.get(rd.after_event) ?? []; l.push(rd); readsAfter.set(rd.after_event, l); }
@@ -127,21 +235,22 @@ export function replay(sealed) {
     for (const rd of readsAfter.get(eventId) ?? []) {
       if (!onChain(rd.block, rd.hash)) { flag("mixed_block_hash", { block: rd.block, scope: "read", read: rd.id }); badReserve.add(rd.reserve); continue; }
       const p = pos(rd.account, rd.reserve), ix = idx[rd.reserve];
-      for (const [side, key, scaled, index, opsKey] of [["supply", "supply", p.s, ix.li, "ops_s"], ["debt", "debt", p.d, ix.vbi, "ops_d"]]) {
+      // Stable debt has no index: it must match a read to the unit.
+      for (const [side, key, value, index, opsKey] of [["supply", "supply", () => S.supplied(p.s, ix.li), ix.li, "ops_s"], ["debt", "debt", () => S.owed(p.d, ix.vbi), ix.vbi, "ops_d"], ["stable_debt", "stable_debt", () => stableAt(p, rd.reserve, rd.block), 0n, null]]) {
         if (rd[key] == null) continue;
-        const direct = big(rd[key]), reconstructed = rayMul(scaled, index);
+        const direct = big(rd[key]), reconstructed = value();
         const residual = direct - reconstructed;
         const unit = (index + RAY - 1n) / RAY;
-        const bound = BigInt(p[opsKey]) * unit;
+        const bound = opsKey ? BigInt(p[opsKey]) * unit : 0n;
         const status = residual === 0n ? "exact" : abs(residual) <= bound ? "explained_rounding" : "unreconciled";
         reconciliation.push({
           read: rd.id, event: eventId, block: rd.block, account: rd.account, reserve: rd.reserve, side,
           direct: direct.toString(), reconstructed: reconstructed.toString(), residual: residual.toString(),
           rounding_bound: bound.toString(), status,
-          explanation: status === "explained_rounding" ? `${p[opsKey]} scaled operation(s), each rounded half up to one scaled unit worth ${unit} unit(s)` : undefined,
+          explanation: status === "explained_rounding" ? `${p[opsKey]} scaled operation(s), each rounded${V.rounding === "half_up" ? " half up" : ""} to one scaled unit worth ${unit} unit(s)` : undefined,
         });
         if (status === "unreconciled") { flag("unreconciled_residual", { read: rd.id, reserve: rd.reserve, side }); badReserve.add(rd.reserve); }
-        else p[opsKey] = 0;
+        else if (opsKey) p[opsKey] = 0;
       }
     }
   };
@@ -153,6 +262,7 @@ export function replay(sealed) {
     if (!anchors.has(rd.after_event) || rd.block > m.cutoff.block) { flag("unanchored_read", { read: rd.id, reserve: rd.reserve }); badReserve.add(rd.reserve); }
   }
 
+  for (const a of Object.keys(acct)) checkIsolated(a, "start");
   checkReads("start");
   const seen = new Set();
   for (const e of events) {
@@ -161,11 +271,12 @@ export function replay(sealed) {
     const at = `log:${e.block}:${e.log_index}`, id = `id:${e.id}`;
     if (seen.has(at) || seen.has(id)) {
       for (const r of new Set([e.reserve, e.collateral_reserve, e.debt_reserve])) if (r) { flag("duplicate_event", { event: e.id, reserve: r }); badReserve.add(r); }
+      if (e.type === "emode_set") flagAccount("duplicate_event", e.account, { event: e.id });
       continue;
     }
     seen.add(at); seen.add(id);
     if (!EVENT_TYPES.has(e.type)) throw new TypeError(`event type ${e.type}`);
-    if (!onChain(e.block, e.hash)) { flag("mixed_block_hash", { block: e.block, scope: "event", event: e.id }); for (const r of [e.reserve, e.collateral_reserve, e.debt_reserve]) if (r) badReserve.add(r); }
+    if (!onChain(e.block, e.hash)) { const at = { block: e.block, scope: "event", event: e.id }; if (e.type === "emode_set") flagAccount("mixed_block_hash", e.account, at); else flag("mixed_block_hash", at); for (const r of [e.reserve, e.collateral_reserve, e.debt_reserve]) if (r) badReserve.add(r); }
     if (e.block <= m.start_state.block || e.block > m.cutoff.block) throw new RangeError(`event ${e.id} outside the replay range`);
     const ix = idx[e.reserve];
     switch (e.type) {
@@ -179,20 +290,71 @@ export function replay(sealed) {
         idx[e.reserve] = next; idxBlock[e.reserve] = e.block;
         break;
       }
-      case "supply": { const p = pos(e.account, e.reserve); p.s += rayDiv(big(e.amount), ix.li); p.ops_s += 1; break; }
-      case "withdraw": { const p = pos(e.account, e.reserve); p.s -= rayDiv(big(e.amount), ix.li); p.ops_s += 1; break; }
+      case "supply": { const p = pos(e.account, e.reserve); p.s += S.supply(big(e.amount), ix.li); p.ops_s += 1; break; }
+      case "withdraw": { const p = pos(e.account, e.reserve); p.s -= S.withdraw(big(e.amount), ix.li); p.ops_s += 1; break; }
       case "transfer": {
-        const sc = rayDiv(big(e.amount), ix.li);
+        const sc = S.transfer(big(e.amount), ix.li);
         const f = pos(e.from, e.reserve), t = pos(e.to, e.reserve);
         f.s -= sc; t.s += sc; f.ops_s += 1; t.ops_s += 1; break;
       }
-      case "borrow": { const p = pos(e.account, e.reserve); p.d += rayDiv(big(e.amount), ix.vbi); p.ops_d += 1; break; }
-      case "repay": { const p = pos(e.account, e.reserve); p.d -= rayDiv(big(e.amount), ix.vbi); p.ops_d += 1; break; }
-      case "collateral": pos(e.account, e.reserve).c = !!e.enabled; break;
+      case "borrow": { const p = pos(e.account, e.reserve); p.d += S.borrow(big(e.amount), ix.vbi); p.ops_d += 1; onBorrow(e); break; }
+      case "repay": { const p = pos(e.account, e.reserve); p.d -= S.repay(big(e.amount), ix.vbi); p.ops_d += 1; onRepay(e, big(e.amount), e.reserve, isolatedBy(e.account)); break; }
+      case "collateral": pos(e.account, e.reserve).c = !!e.enabled; checkIsolated(e.account, e.id); break;
+      case "emode_set": mode[e.account] = e.category; break;
+      case "isolation_debt": {
+        // The pool logs the new total before the borrow or repayment that caused it.
+        const total = uint(e.total_debt);
+        if (ceilingOf(e.reserve) === 0n || total === null) flagReserve("isolation_terms_missing", e.reserve, { event: e.id });
+        else { settleIso(e.reserve); isoSaid[e.reserve] = { total, event: e.id }; }
+        break;
+      }
+      case "stable_borrow": case "stable_repay": case "stable_rebalance": case "rate_swap": {
+        if (!V.stable_debt) { flagReserve("stable_debt_not_in_version", e.reserve, { event: e.id }); break; }
+        const p = pos(e.account, e.reserve), now = timeAt(e.block), minting = e.type === "stable_borrow" || e.type === "stable_rebalance" || e.to === "stable", rate = uint(e.rate);
+        if (now === null || (p.st && now < p.st.t)) { flagReserve("block_time_missing", e.reserve, { block: e.block }); break; }
+        if ((minting && rate === null) || (e.type === "rate_swap" && !["stable", "variable"].includes(e.to))) { flagReserve("stable_debt_invalid", e.reserve, { event: e.id }); break; }
+        const owed = stableBalance(p.st, now);
+        if (e.type === "stable_borrow") { p.st = stableMint(p.st, big(e.amount), rate, now); onBorrow(e); }
+        else if (e.type === "stable_repay") {
+          const left = stableBurn(p.st, big(e.amount), now);
+          if (!left) { flagReserve("stable_repay_exceeds_debt", e.reserve, { event: e.id }); break; }
+          p.st = left; onRepay(e, big(e.amount), e.reserve, isolatedBy(e.account));
+        } else if (e.type === "stable_rebalance") {
+          if (owed === 0n) flagReserve("stable_debt_invalid", e.reserve, { event: e.id }); else p.st = stableMint(null, owed, rate, now);
+        } else {
+          const variable = S.owed(p.d, ix.vbi), moved = e.to === "variable" ? owed : variable;
+          if (moved === 0n) { flagReserve("stable_debt_invalid", e.reserve, { event: e.id }); break; }
+          p.ops_d += 1;
+          if (e.to === "variable") { p.st = null; p.d += S.borrow(moved, ix.vbi); }
+          else { p.d -= S.repay(moved, ix.vbi); p.st = stableMint(p.st, moved, rate, now); }
+        }
+        break;
+      }
+      case "deficit": {
+        if (!V.deficit) { flagReserve("deficit_not_in_version", e.reserve, { event: e.id }); break; }
+        // The pool burns the whole debt; the event gives the part no liquidator paid.
+        const p = pos(e.account, e.reserve), all = S.owed(p.d, ix.vbi), lost = big(e.amount);
+        if (lost <= 0n || lost > all) { flagReserve("deficit_mismatch", e.reserve, { event: e.id }); break; }
+        p.d = 0n;
+        if (lost < all) written[`${e.account}|${e.reserve}`] = { paid: all - lost, block: e.block, reserve: e.reserve, event: e.id };
+        break;
+      }
       case "liquidation": {
         const d = pos(e.borrower, e.debt_reserve), c = pos(e.borrower, e.collateral_reserve);
-        d.d -= rayDiv(big(e.debt_to_cover), idx[e.debt_reserve].vbi); d.ops_d += 1;
-        const sc = rayDiv(big(e.collateral_seized), idx[e.collateral_reserve].li);
+        const cover = big(e.debt_to_cover), vbi = idx[e.debt_reserve].vbi, key = `${e.borrower}|${e.debt_reserve}`, off = written[key];
+        if (off && off.block === e.block) {
+          // Its debt went with the write-off; what the liquidator paid must be the rest.
+          delete written[key];
+          if (off.paid !== cover) flagReserve("deficit_mismatch", e.debt_reserve, { event: e.id });
+        } else if (d.st && d.st.principal > 0n && cover > S.owed(d.d, vbi)) {
+          // Variable debt goes first, then stable.
+          const now = timeAt(e.block), rest = cover - S.owed(d.d, vbi), left = now === null || now < d.st.t ? null : stableBurn(d.st, rest, now);
+          if (!left) flagReserve(now === null || now < d.st.t ? "block_time_missing" : "stable_repay_exceeds_debt", e.debt_reserve, { event: e.id, block: e.block });
+          else { d.d = 0n; d.st = left; d.ops_d += 1; }
+        } else { d.d -= S.repay(cover, vbi); d.ops_d += 1; }
+        // To 3.2 the ceiling is relieved only while the borrower is still isolated; from 3.3 whenever the collateral has one.
+        onRepay({ id: e.id, account: e.borrower }, cover, e.debt_reserve, V.deficit ? (ceilingOf(e.collateral_reserve) > 0n ? e.collateral_reserve : null) : isolatedBy(e.borrower));
+        const sc = S.transfer(big(e.collateral_seized), idx[e.collateral_reserve].li);
         c.s -= sc; c.ops_s += 1;
         // The event says whether the liquidator took aTokens or the asset itself.
         if (typeof e.receive_a_token !== "boolean") { flag("liquidation_mode_unstated", { event: e.id, reserve: e.collateral_reserve }); badReserve.add(e.collateral_reserve); }
@@ -203,13 +365,23 @@ export function replay(sealed) {
     for (const p of Object.values(acct)) for (const v of Object.values(p)) if (v.s < 0n || v.d < 0n) throw new RangeError(`negative scaled balance after ${e.id}`);
     checkReads(e.id);
   }
-  for (const g of m.governance ?? []) if (!onChain(g.block, g.hash)) { flag("mixed_block_hash", { block: g.block, scope: "governance", id: g.id }); badReserve.add(g.reserve); }
+  for (const w of Object.values(written)) flagReserve("deficit_mismatch", w.reserve, { event: w.event });
+  for (const r of Object.keys(isoSaid)) settleIso(r);
+  const badCategory = new Map();
+  const badRule = (g, code, at) => { if (g.reserve !== undefined) flagReserve(code, g.reserve, at); else { flag(code, { emode_category: g.emode_category, ...at }); badCategory.set(g.emode_category, code); } };
+  for (const g of m.governance ?? []) if (!onChain(g.block, g.hash)) badRule(g, "mixed_block_hash", { block: g.block, scope: "governance", id: g.id });
+
+  // The threshold in force before any governance change is a rule value too.
+  for (const [r, meta] of Object.entries(m.reserves)) if (!isBps(meta?.lt_bps)) { flag("rule_value_missing", { reserve: r, id: "reserve" }); badReserve.add(r); }
 
   const execAt = new Set();
   for (const g of (m.governance ?? []).filter((x) => x.type === "execution")) {
-    if (!isBps(g.lt_bps)) { flag("rule_value_missing", { reserve: g.reserve, id: g.id }); badReserve.add(g.reserve); }
-    const k = `${g.reserve}|${g.block}|${g.log_index ?? 0}`;
-    if (execAt.has(k)) { flag("ambiguous_rule_order", { reserve: g.reserve, block: g.block }); badReserve.add(g.reserve); }
+    // A change to a parameter that is not modelled would leave an old rule in force.
+    const known = ["id", "type", "block", "hash", "log_index", ...(g.reserve !== undefined ? ["reserve", "lt_bps", "ltv_bps", "liquidation_bonus_bps"] : ["emode_category", "set"])];
+    if (Object.keys(g).some((k) => !known.includes(k)) || Object.keys(g.set ?? {}).some((k) => !CATEGORY_FIELDS.includes(k)) || (g.reserve === undefined && !Number.isInteger(g.emode_category))) badRule(g, "unsupported_rule_change", { id: g.id });
+    if (g.reserve !== undefined ? !isBps(g.lt_bps) : !g.set || typeof g.set !== "object") badRule(g, "rule_value_missing", { id: g.id });
+    const k = `${g.reserve ?? `emode:${g.emode_category}`}|${g.block}|${g.log_index ?? 0}`;
+    if (execAt.has(k)) badRule(g, "ambiguous_rule_order", { block: g.block });
     execAt.add(k);
   }
 
@@ -228,34 +400,63 @@ export function replay(sealed) {
   }
 
   // ---- prices at the cutoff ----
-  const priced = {};
-  for (const r of Object.keys(m.reserves)) {
-    const o = m.oracle_rounds?.[r];
+  const priced = {}, priceOf = (key) => {
+    const o = m.oracle_rounds?.[key];
     // A round without a block cannot be shown to be known at the cutoff.
-    if (!o || o.price == null || !Number.isSafeInteger(o.block) || o.block > m.cutoff.block) { priced[r] = null; continue; }
+    if (!o || o.price == null || !Number.isSafeInteger(o.block) || o.block > m.cutoff.block) return null;
     // Zero or below is a failed feed, not a worthless asset: as a price it
     // would erase the debt of that reserve and report no health factor at all.
     const price = big(o.price);
-    priced[r] = price > 0n ? price : null;
-  }
+    return price > 0n ? price : null;
+  };
+  for (const r of Object.keys(m.reserves)) priced[r] = priceOf(r);
+
+  // ---- each account's eMode category at the cutoff ----
+  const listed = Object.keys(m.emode_categories ?? {}).length > 0;
+  const idsNeeded = V.emode === "bitmap" && listed;
+  if (idsNeeded && !reserveIdsValid(m)) flag("reserve_id_invalid", { scope: "emode_bitmaps" });
+  const emode = {};
+  const categoryOf = (a) => {
+    const c = mode[a];
+    const bad = (code) => { flagAccount(code, a, { category: c ?? null }); return null; };
+    if (c === undefined) {
+      // One category per reserve and all of them 0: no category can apply.
+      if (V.emode === "category" ? listed || Object.values(m.reserves).some((x) => x.emode_category !== 0) : m.emode_categories === undefined || listed) return bad("emode_unstated");
+      return null;
+    }
+    if (c === 0) return null;
+    if (!Number.isInteger(c) || c < 0 || c > 255) return bad("emode_category_invalid");
+    if (badCategory.has(c)) return bad(badCategory.get(c));
+    if (idsNeeded && !reserveIdsValid(m)) return bad("reserve_id_invalid");
+    const got = categoryAt(m, V, c, { block: m.cutoff.block });
+    if (got.problem) return bad(got.problem);
+    if (V.emode === "category" && got.category.price_source !== null) {
+      const o = m.oracle_rounds?.[got.category.price_source];
+      if (priceOf(got.category.price_source) === null) return bad("missing_emode_price");
+      if (freshness.limits.oracle_lag_blocks != null && !(m.cutoff.block - o.block <= freshness.limits.oracle_lag_blocks)) return bad("stale_emode_price");
+    }
+    emode[a] = { ...got.category, source: got.source };
+    return got.category;
+  };
 
   // ---- balances, aggregates ----
-  const global = reasons.some(isGlobal);
   const balances = {};
   const reserveTotals = {};
   for (const [a, rs] of Object.entries(acct)) {
     for (const [r, p] of Object.entries(rs)) {
-      const supply = rayMul(p.s, idx[r].li), debt = rayMul(p.d, idx[r].vbi);
-      ((balances[a] ??= {})[r] = { supply: supply.toString(), debt: debt.toString(), collateral: p.c, scaled_supply: p.s.toString(), scaled_debt: p.d.toString() });
+      const supply = S.supplied(p.s, idx[r].li), debt = S.owed(p.d, idx[r].vbi), stable = stableAt(p, r, m.cutoff.block);
+      ((balances[a] ??= {})[r] = { supply: supply.toString(), debt: debt.toString(), ...(p.st ? { stable_debt: stable.toString() } : {}), collateral: p.c, scaled_supply: p.s.toString(), scaled_debt: p.d.toString() });
       const t = (reserveTotals[r] ??= { supply: 0n, debt: 0n });
-      t.supply += supply; t.debt += debt;
+      t.supply += supply; t.debt += debt + stable;
     }
   }
+  const global = reasons.some(isGlobal);
   const reserveWithheld = (r) => {
     const why = [];
     if (global) why.push(...reasons.filter(isGlobal).map((x) => x.code));
     if (badReserve.has(r)) why.push(...new Set(reasons.filter((x) => x.at.reserve === r || (x.code === "mixed_block_hash" && badReserve.has(r))).map((x) => x.code)));
-    if (!supported(m.reserves[r])) why.push("unsupported_asset_mode");
+    const p = modeProblem(m, V, m.reserves[r]);
+    if (p) why.push(p.code);
     return [...new Set(why)];
   };
   const aggregates = { reserves: {}, accounts: {} };
@@ -265,40 +466,54 @@ export function replay(sealed) {
     aggregates.reserves[r] = why.length ? { withheld: true, reasons: [...new Set(why)] } : { total_supply: t.supply.toString(), total_debt: t.debt.toString() };
   }
   for (const [a, rs] of Object.entries(balances)) {
-    const why = [];
-    let coll = 0n, weighted = 0n, debt = 0n;
+    const cat = categoryOf(a), why = [...(badAccount.get(a) ?? [])];
+    let coll = 0n, weighted = 0n, lent = 0n, debt = 0n;
     for (const [r, b] of Object.entries(rs)) {
-      if (b.supply === "0" && b.debt === "0") continue;
+      const owed = big(b.debt) + big(b.stable_debt ?? 0);
+      // Nothing left in a reserve only counts as nothing while that reserve's log holds.
+      if (b.supply === "0" && owed === 0n && !badReserve.has(r)) continue;
       const agg = aggregates.reserves[r];
       if (agg.withheld) { why.push(...agg.reasons.map((x) => `${x}:${r}`)); continue; }
       const unit = 10n ** BigInt(m.reserves[r].decimals);
-      if (b.collateral && b.supply !== "0") {
-        // Aave V3 leaves collateral with a zero threshold out of the total;
-        // counting it would understate the LTV.
-        const lt = BigInt(ltAt(m, r, m.cutoff.block));
-        const v = (big(b.supply) * priced[r]) / unit;
-        if (lt > 0n) { coll += v; weighted += v * lt; }
+      const terms = reserveTerms(m, V, cat, r, ltAt(m, r, m.cutoff.block));
+      const price = terms.price_key === r ? priced[r] : priceOf(terms.price_key);
+      if (b.collateral && b.supply !== "0" && terms.counts) {
+        // To 3.5 collateral whose own threshold is zero is left out of the
+        // total, in eMode too; counting it would understate the LTV.
+        const v = (big(b.supply) * price) / unit;
+        coll += v; weighted += v * BigInt(terms.lt_bps);
+        lent = lent === null || terms.ltv_bps === null ? null : lent + v * BigInt(terms.ltv_bps);
       }
-      debt += (big(b.debt) * priced[r]) / unit;
+      debt += S.debt_base(owed * price, unit);
     }
-    if (why.length) { aggregates.accounts[a] = { withheld: true, reasons: why.sort() }; continue; }
-    const avgLt = coll === 0n ? 0n : weighted / coll;
+    if (why.length) { aggregates.accounts[a] = { withheld: true, reasons: [...new Set(why)].sort() }; continue; }
     aggregates.accounts[a] = {
-      collateral_base: coll.toString(), debt_base: debt.toString(), avg_lt_bps: Number(avgLt),
-      health_factor_wad: debt === 0n ? null : wadDiv(percentMul(coll, avgLt), debt).toString(),
+      collateral_base: coll.toString(), debt_base: debt.toString(), avg_lt_bps: coll === 0n ? 0 : Number(weighted / coll),
+      // null when an LTV in force is not stated: it is reported, never needed for the health factor.
+      avg_ltv_bps: lent === null ? null : coll === 0n ? 0 : Number(lent / coll),
+      health_factor_wad: healthFactor(V, { collateral: coll, weighted, debt })?.toString() ?? null,
+      emode_category: cat?.id ?? 0, isolated_by: isolatedBy(a),
     };
+  }
+  // Isolation mode limits what may be borrowed; it does not enter a health factor.
+  const isolation = {};
+  for (const [r, total] of Object.entries(isoDebt)) {
+    const why = reserveWithheld(r);
+    if (total === null) { flag("isolation_debt_unstated", { isolated: r }); why.push("isolation_debt_unstated"); }
+    for (const c of ["isolation_debt_mismatch", "isolation_ceiling_exceeded"]) if (reasons.some((x) => x.code === c && x.at.isolated === r)) why.push(c);
+    isolation[r] = why.length ? { withheld: true, reasons: why } : { debt_ceiling: ceilingOf(r).toString(), total_debt: total.toString(), headroom: (ceilingOf(r) - total).toString(), decimals: 2 };
   }
 
   const rules = Object.fromEntries(Object.keys(m.reserves).map((r) => [r, effectiveIntervals(m, r)]));
   // How much of the result was compared with a direct read. A replay with no
   // reads can be complete and still have nothing behind its balances.
   const compared = new Set(reconciliation.filter((x) => x.status !== "unreconciled").map((x) => `${x.account}|${x.reserve}|${x.side}`));
-  const held = Object.entries(balances).flatMap(([a, rs]) => Object.entries(rs).flatMap(([r, b]) => ["supply", "debt"].filter((s) => b[s] !== "0").map((s) => `${a}|${r}|${s}`)));
+  const held = Object.entries(balances).flatMap(([a, rs]) => Object.entries(rs).flatMap(([r, b]) => ["supply", "debt", "stable_debt"].filter((s) => b[s] !== undefined && b[s] !== "0").map((s) => `${a}|${r}|${s}`)));
   const reconciliation_coverage = { balances: held.length, compared: held.filter((k) => compared.has(k)).length, uncompared: held.filter((k) => !compared.has(k)).sort() };
   const body = {
-    manifest_digest, chain_id: m.chain_id, market: m.market, cutoff: m.cutoff, implementation: impl.id,
+    manifest_digest, chain_id: m.chain_id, market: m.market, cutoff: m.cutoff, implementation: impl.id, contract_version: V.version,
     status: global ? "withheld" : reasons.length ? "partial" : "complete",
-    reasons, balances, reconciliation, reconciliation_coverage, aggregates, rules, freshness,
+    reasons, balances, reconciliation, reconciliation_coverage, aggregates, isolation, emode, rules, freshness,
   };
   return { ...body, run_digest: digest(body) };
 }
@@ -313,17 +528,20 @@ export function positionComponents(sealed, run, account) {
   const lastRead = (r, side) => [...(m.reads ?? [])].filter((x) => x.account === account && x.reserve === r && x[side] != null).sort((a, b) => a.block - b.block).at(-1);
   const out = [];
   for (const [r, b] of Object.entries(run.balances[account] ?? {})) {
-    for (const side of ["supply", "debt"]) {
-      if (b[side] === "0") continue;
+    for (const side of ["supply", "debt", "stable_debt"]) {
+      if (b[side] === undefined || b[side] === "0") continue;
       const rd = lastRead(r, side);
       const rec = run.reconciliation.find((x) => x.read === rd?.id && x.side === side);
       out.push({ component: `${side}:${r}`, value: b[side], observation: rd?.id ?? null, observed: rd ? String(rd[side]) : null, observed_block: rd?.block ?? null, status: rec?.status ?? "no_observation" });
     }
     if (b.supply !== "0") out.push({ component: `collateral_flag:${r}`, value: b.collateral, observation: lastFlagEvent(m, account, r), status: "event" });
-    const o = m.oracle_rounds?.[r];
+    // In an eMode category the category's own price source and threshold apply, where the reserve is in it.
+    const V = versionRules(m), cat = run.emode[account] ?? null, terms = reserveTerms(m, V, cat, r, ltAt(m, r, m.cutoff.block));
+    const o = m.oracle_rounds?.[terms.price_key];
     out.push({ component: `price:${r}`, value: o?.price ?? null, observation: o?.observation ?? null, round_id: o?.round_id ?? null, status: o ? "pinned_round" : "missing" });
     const iv = effectiveIntervals(m, r).at(-1);
-    out.push({ component: `lt_bps:${r}`, value: ltAt(m, r, m.cutoff.block), observation: iv.source, effective_from: iv.from_block, status: "effective_rule" });
+    if (terms.inside) out.push({ component: `lt_bps:${r}`, value: terms.lt_bps, observation: cat.source, status: "effective_emode_rule" });
+    else out.push({ component: `lt_bps:${r}`, value: ltAt(m, r, m.cutoff.block), observation: iv.source, effective_from: iv.from_block, status: "effective_rule" });
   }
   return out;
 }
@@ -337,22 +555,23 @@ function unitsToDecimal(v, decimals) {
 /**
  * One account at the cutoff as the legs position-math.js takes (C7 #791), so
  * the exact LTV and health factor rest on the reconstructed balances and the
- * rules in force. A withheld account gives its reasons and no legs.
+ * rules in force. A withheld account gives its reasons and no legs. So does any
+ * account from 3.5 on, because position-math.js rounds as 3.0 to 3.4 do and its
+ * protocol figure would be wrong. The run's own health factor is right there.
  */
 export function positionLegs(sealed, run, account) {
   const agg = run.aggregates.accounts[account];
   if (!agg) return { withheld: true, reasons: ["unknown_account"] };
   if (agg.withheld) return { withheld: true, reasons: agg.reasons };
   if (run.manifest_digest !== sealed.manifest_digest) return { withheld: true, reasons: ["manifest_mismatch"] };
-  const m = sealed.manifest, legs = [];
+  const m = sealed.manifest, V = versionRules(m), legs = [];
+  if (V.rounding !== "half_up") return { withheld: true, reasons: ["leg_rounding_not_in_version"] };
   for (const [r, b] of Object.entries(run.balances[account])) {
     const d = m.reserves[r].decimals;
-    const price = () => ({ price: unitsToDecimal(m.oracle_rounds[r].price, 8), price_status: "observed" });
-    if (b.supply !== "0") {
-      const lt_bps = ltAt(m, r, m.cutoff.block);
-      legs.push({ id: `supply:${r}`, side: "collateral", amount: unitsToDecimal(b.supply, d), ...price(), lt_bps, collateral_enabled: b.collateral && lt_bps > 0 });
-    }
-    if (b.debt !== "0") legs.push({ id: `debt:${r}`, side: "debt", amount: unitsToDecimal(b.debt, d), ...price() });
+    const terms = reserveTerms(m, V, run.emode[account] ?? null, r, ltAt(m, r, m.cutoff.block)), owed = big(b.debt) + big(b.stable_debt ?? 0);
+    const price = () => ({ price: unitsToDecimal(m.oracle_rounds[terms.price_key].price, 8), price_status: "observed" });
+    if (b.supply !== "0") legs.push({ id: `supply:${r}`, side: "collateral", amount: unitsToDecimal(b.supply, d), ...price(), lt_bps: terms.lt_bps, collateral_enabled: b.collateral && terms.counts && terms.lt_bps > 0 });
+    if (owed > 0n) legs.push({ id: `debt:${r}`, side: "debt", amount: unitsToDecimal(owed, d), ...price() });
   }
   return { withheld: false, as_of: { chain_id: m.chain_id, block: m.cutoff.block, hash: m.cutoff.hash }, manifest_digest: sealed.manifest_digest, legs };
 }

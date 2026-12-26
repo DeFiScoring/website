@@ -7,6 +7,9 @@ dashboard_title: AI Risk Advisor
 dashboard_subtitle: A short conversation, then a personalised PDF risk-profile report.
 sitemap: false
 ---
+{% if site.research_assistant %}
+<p class="defi-card" style="margin-bottom:18px">The <a href="{{ '/dashboard/research-assistant/' | relative_url }}">research assistant</a> answers questions about a price fall with cited figures, and without AI.</p>
+{% endif %}
 
 <section class="defi-section" style="margin-bottom:18px">
   <div class="defi-card" id="chat-consent" style="max-width:720px">

@@ -60,6 +60,10 @@ check("tolerances file: contract version matches numref", TOL.contract === N.CON
   ];
   const bad = tb.filter(([, v, want]) => N.ratToFixedString(v, 21, "half_even") !== want).map(([k, v, want]) => ({ k, got: N.ratToFixedString(v, 21, "half_even"), want }));
   check("reference: normal CDF, inverse and density reproduce 21-digit textbook values", bad.length === 0, bad);
+  // 1 - (1-p)^t = p t (1 - (t-1) p / 2 + …): for these p the first term is exact far beyond a double.
+  const near = (r, w) => Math.abs(toNum(r) / w - 1) < 1e-15;
+  check("reference: default probabilities keep their digits when tiny", [1e-18, 1e-40, 1.2345678901234567e-50, 1e-100, 1e-300].every((p) => near(N.pdHorizonRef(p, 1), p) && near(N.hazardFromPdRef(p, 1), p) && near(N.pdFromHazardRef(p, 1), p)));
+  check("reference: and when the horizon is tiny", near(N.pdHorizonRef(0.5, 1e-70), Math.LN2 * 1e-70) && near(N.pdFromHazardRef(1e-70, 1e-70), 1e-140));
   check("reference: N(x) + N(-x) = 1 to 40 digits", [N.rat(1n, 3n), N.rint(5), N.rat(373n, 10n)].every((x) => { const s = N.radd(N.normCdfRef(x, 40), N.normCdfRef(N.rneg(x), 40)); return N.ratToFixedString(s, 38, "half_even") === "1." + "0".repeat(38); }));
   check("reference: N^-1(N(x)) = x to 30 digits in the far tail", (() => { const x = N.rat(-35n, 1n); const back = N.normInvRef(N.normCdfRef(x, 60), 40); return N.ratToFixedString(back, 30, "half_even") === "-35." + "0".repeat(30); })());
   check("reference: Mills-ratio asymptotics in the far tail: N(-37) x 37 sqrt(2 pi) e^(37^2/2) ~ 1 - 1/37^2", (() => {

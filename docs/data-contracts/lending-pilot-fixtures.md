@@ -29,7 +29,7 @@ python3 -I test/fixtures/lending-pilot/morpho-reference.py test/fixtures/lending
 **The manifest (`aave-replay-manifest/1`)**
 - It pins:
   - chain 1, market `aave-v3-ethereum-core`, cutoff block **21,000,000** with its hash;
-  - pool, addresses provider, implementation id and code hash with its valid block range, the ABI digest and the rounding mode;
+  - pool, addresses provider, implementation id, contract version and code hash with its valid block range, the ABI digest and the rounding mode;
   - per reserve: decimals, asset mode, category, LTV and LT, and the metadata observation;
   - one oracle round per reserve;
   - a starting state at block 20,999,000, with scaled balances and indices;
@@ -37,7 +37,8 @@ python3 -I test/fixtures/lending-pilot/morpho-reference.py test/fixtures/lending
 - `sealManifest` deep-freezes the manifest and digests it.
 - `replay(sealed)` takes only the sealed manifest, so a second run from stored data makes no source call. It gives the same `run_digest`.
 
-**The arithmetic (Aave V3.0)**
+**The arithmetic (Aave V3.0, the fixture's version)**
+- The manifest names the contract version. 3.0 to 3.7 are supported, each with its own rules: see [aave-contract-versions.md](aave-contract-versions.md). The steps below are those of 3.0 to 3.4.
 - Supply, withdraw and aToken transfer: `scaled ± rayDiv(amount, liquidityIndex)`.
 - Borrow and repay: `scaled ± rayDiv(amount, variableBorrowIndex)`.
 - Accrual arrives as `index_update` events. A balance is `rayMul(scaled, index)`.
@@ -70,14 +71,24 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | two executed changes of one reserve at the same block and log index | `ambiguous_rule_order` | the reserve is withheld; otherwise the later log is in force |
 | no pool, addresses provider, implementation code hash or ABI digest | `unpinned_input` | everything is withheld |
 | an executed change with no threshold from 0 to 10,000 bps | `rule_value_missing` | the reserve is withheld |
+| a reserve whose own threshold is not a whole number from 0 to 10,000 bps | `rule_value_missing` | the reserve is withheld |
 | a price round with no block | `missing_reserve_price` | the reserve and its holders are withheld |
 | an index or price older than a limit in the manifest's `limits` | `stale_index`, `stale_price` | the reserve is withheld |
+| a price that does not say its block, with or without a limit | `missing_reserve_price` | the reserve is withheld; the price may be newer than the cutoff or of any age |
 
 **Age of inputs.** Interest accrued after the last index event is not in the balances, so a debt is understated by that much. `freshness` reports how many blocks old each reserve's index and price are at the cutoff. The manifest may set `limits.index_lag_blocks` and `limits.oracle_lag_blocks`. Without them nothing is refused for age, because no limit has been approved.
 
 **Coverage.** `reconciliation_coverage` counts the balances and says how many were compared with a direct read. A replay with no reads can be `complete` with `compared: 0`, so read both fields.
 
-**The exact position.** `positionLegs(sealed, run, account)` gives one account at the cutoff as the legs `position-math.js` takes, with the block, its hash and the manifest digest. A withheld account gives its reasons and no legs. Collateral with a zero threshold is left out of the collateral total, as in Aave V3, so it does not lower the LTV.
+**The exact position.** `positionLegs(sealed, run, account)` gives one account at the cutoff as the legs `position-math.js` takes, with the block, its hash and the manifest digest. A withheld account gives its reasons and no legs. To 3.5, collateral with a zero threshold is left out of the collateral total, so it does not lower the LTV. From 3.5 no legs are given, because `position-math.js` rounds as 3.0 to 3.4 do.
+
+**The liquidation boundary.** `liquidationBounds(sealed, run, { rules: "aave-v3.0", account, debt_reserve, collateral_reserve, debt_to_cover })` says whether the pool's rules allow a liquidation at the cutoff and how large it may be.
+- `rules` must be those of the manifest's own version, `aave-v3.0` to `aave-v3.7`.
+- It is allowed below a health factor of 1, for collateral in use.
+- How much may be repaid depends on the version. From 3.3 a call may also be refused for what it leaves behind.
+- If the account holds less collateral than the debt takes, all of it goes and less debt is repaid.
+- A reserve without `liquidation_bonus_bps` and `liquidation_protocol_fee_bps` is withheld. The committed fixture states no such terms.
+- The rules give the numbers that the published contracts gave on synthetic positions. They have not been compared with a deployed contract.
 
 **The independent check.** `scripts/oracle/lending_position_oracle.py` reconstructs the same positions from the same manifests, from events to LTV and health factor. It shares no code with the modules. `test/lib/lending-position-checks.mjs` compares the two on the fixture, on positions one unit below, at and above the threshold, and on 250 seeded manifests (`ORACLE_SEED`, `ORACLE_RANDOM`). All inputs are synthetic, so this checks the arithmetic, not a live position.
 
@@ -89,7 +100,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | `unknown_upgrade` | global: an upgrade to an unpinned code hash, or a valid range that does not hold every replayed block |
 | `missing_reserve_price` | the reserve and its holders |
 | `pruned_starting_state` | global |
-| `unsupported_asset_mode` | the reserve and its holders (`standard` in eMode category 0 is the only supported mode) |
+| `unsupported_asset_mode` | the reserve and its holders (siloed borrowing, isolation without a ceiling, or a category with no definition) |
 | `incomplete_predecessor_range` | global: the log ranges must cover start+1 through the cutoff |
 
 **Governance.**
@@ -109,7 +120,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 
 **Exclusions.**
 - The fixture does not check a liquidation's eligibility, because no price is pinned at the liquidation block.
-- It models neither eMode, isolation or siloed modes (they are refused), stable-rate debt, reserve-factor minting, nor Aave 3.1+ directional rounding.
+- It models neither siloed borrowing (refused) nor reserve-factor minting.
 - A real run needs an admitted Ethereum source (#785), the Gateway gates (#786), qualified reads (#787) and #747/#175/#179.
 
 ## C8 #792: shared repricing vs periodic alerts
@@ -185,13 +196,15 @@ Every comparison states that a monitoring cadence does not prevent liquidation.
 | `repaid` | no later distress |
 | `migrated` | only with a known destination |
 | `economic_distress` | |
-| `censored` | the label is not yet mature |
+| `censored` | the label is not yet mature, or nobody recorded how long the position was watched |
 | `unresolved` | a disappearance, a migration with no known destination, or no terminal event |
 
 Disappearance is never read as default. `unresolved` and `censored` are never success.
 
 **Look-ahead and labels.**
 - Events after the cutoff are excluded, and so is anything that became available after it (c11, c12).
+- A position with no opening time is excluded as `opening_time_unknown`.
+- An event with no time is not dropped. The position is `unresolved` (`event_time_unknown`), unless a dated liquidation was seen. If the undated event is a liquidation too, the residual debt is unknown.
 - A label revision is kept in two forms: the historical choice as known at the cutoff, and the restated one.
 - When reviewers disagree on the latest revision, the label is `disputed`.
 
@@ -221,11 +234,13 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 - `amount` is always `null`. An open masking path or an unknown residual keeps `estimate` at `not_estimable`. Otherwise it is `bounded_by_observation`.
 - **Limits:** the bounds count positions, not value. A masked-loss rate needs the evidence named for each path, and none of it is in the slice. The feasibility answer for a real run is therefore: positions can be bounded, but loss amounts cannot be estimated without rescue-funding and destination-outcome sources.
 
+**Independent reference.** `scripts/oracle/cohort_study_oracle.py` is written from this section and shares no code with the module. `test/quant-oracles.mjs` compares the two on 1,500 random synthetic cohorts: who is counted, every outcome, the labels, gaps, coverage, blockers and bounds. It does not cover events without a time.
+
 **Exclusions.** The module writes no R2 partitions and no D1 manifest. The manifest is the proposed D1 row shape. A real run waits for #748, #789, #790 and #746, plus owner clearance (D12 in the packet).
 
 ## C11 #795: Morpho market and vault look-through
 
-**Market identity.** A market is identified by the digest of (loan, collateral, oracle, IRM, LLTV). A config whose id does not hash from its parameters is `unknown_market_configuration`. A market with a protocol fee is `unsupported_market_fee`, because the fee shares are not modelled. A refused action changes nothing.
+**Market identity.** A market is identified by the digest of (loan, collateral, oracle, IRM, LLTV). A config whose id does not hash from its parameters is `unknown_market_configuration`. A protocol fee mints supply shares to its recipient. Without a known recipient, or above 25%, the market is `unsupported_market_fee`. A refused action changes nothing.
 
 **Share math.** `SharesMathLib` with virtual offsets: 1e6 virtual shares and 1 virtual asset.
 
@@ -236,7 +251,7 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 | `toAssetsDown` | supplier balance |
 | `toAssetsUp` | debt |
 
-Interest is `borrowAssets × wTaylorCompounded(rate, elapsed)`, added to both supply and borrow assets (fee 0).
+Interest is `borrowAssets × wTaylorCompounded(rate, elapsed)`, added to both supply and borrow assets.
 
 **Health.** `maxBorrow = collateral × price / 1e36 × LLTV / 1e18`, against debt rounded up.
 
@@ -247,6 +262,15 @@ Interest is `borrowAssets × wTaylorCompounded(rate, elapsed)`, added to both su
 - s10, after a 1-unit supply.
 
 The 1-unit supply mints 996,523 shares, worth 0 assets. Zero shares are zero.
+
+**Checked against the contract.** `test/morpho-contract.mjs` repeats 960 seeded actions that Morpho Blue v1.0.0 (`55d2d993`) ran in a local EVM. Every amount, refusal, market total and position is equal to the unit. The actions cover supply, withdrawal, collateral, borrowing, repayment, liquidation, bad debt, protocol fees, dust, and amounts given in shares.
+
+- The vectors are in `morpho-solidity-vectors.json`. `scripts/oracle/morpho-solidity-vectors.mjs` writes them by hand from a checkout of the contract. The contract's source is not in this repository.
+- The contract does not accrue interest when collateral is added. The module did, and drifted by a few units. That is fixed.
+- The borrow rate is an input. The interest model is a separate contract and is not reproduced or checked.
+- A borrow or collateral withdrawal without a price returns `health_checked: false`. A liquidation without a price is refused.
+
+**Positions a second way.** `worker/lib/lending/morpho-events.js` adds up what the contract's events say moved. It uses no share math, rate or price, and imports nothing. `comparePositions()` names every difference between the two; a difference, or a withheld side, never agrees. It withholds on an unknown or malformed event, two different events at one place, fee shares without a known recipient, or sums that do not add up. It cannot prove that the range of events is complete.
 
 **Cross-check against `worker/lib/morpho.js`.** The live reader's `healthFactorFor` omits the virtual offsets. On the pilot inputs it agrees with this module to within 1e-6 in HF. The difference is under one part in 10⁶ of debt.
 

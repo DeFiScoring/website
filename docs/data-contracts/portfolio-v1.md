@@ -51,6 +51,8 @@ Code: `worker/handlers/portfolio-v1.js`. Test: `test/portfolio-v1.mjs`.
 The account tables are the only count (owner decision, 2026-12-22).
 
 - A wallet joins only when it is linked or watched on the account.
+- A wallet put back on the account is monitored again in the portfolios that
+  kept it, at once.
 - After a plan change, an unlink or an unwatch, members that no longer fit stop
   being monitored. They keep their place and history, and resume when they fit.
   Callers: billing, the admin plan change, the wallet handlers.
@@ -90,6 +92,9 @@ it. The rules are those of `sealView()`:
   correction is a new version that names the one it replaces. The original can
   still be read with `?view=`.
 - The database refuses updates to jobs and views, and refuses a skipped version.
+
+A sealed snapshot becomes a stored look-through run through
+[portfolio-view-run.js](portfolio-risk-v1.md#from-a-snapshot-to-a-run).
 
 Account export (`portfolio_snapshots`) and deletion cover both tables.
 

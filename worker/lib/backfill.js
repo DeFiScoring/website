@@ -261,7 +261,8 @@ export async function runBackfillTick(env, opts = {}) {
   if (plans === null) return { outcome: "failed", errorClass: "tables_missing", subrequests: 0, pages: 0 };
   if (!plans.length) return { outcome: "skipped", subrequests: 0, pages: 0, plans: [] };
 
-  let used = 0, pages = 0, aborted = false;
+  let used = 0, pages = 0, written = 0, aborted = false;
+  const cost = {}; // what the sinks say they spent, summed (#162)
   const report = [];
   let ran = 0;
   for (const plan of plans) {
@@ -283,7 +284,7 @@ export async function runBackfillTick(env, opts = {}) {
       if (!item) break;
       let r;
       try {
-        r = await runPartition(env, plan, { adapter, sink }, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId, admission: opts.admission });
+        r = await runPartition(env, plan, { adapter, sink }, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId, admission: opts.admission, spent: (n, m) => { written += n; addCost(cost, m); } });
       } catch (e) {
         // An adapter or storage throw fails this partition, never the tick:
         // the tick also carries forward ingestion's result. Retried with backoff.
@@ -312,7 +313,16 @@ export async function runBackfillTick(env, opts = {}) {
     if (aborted) break;
   }
   if (!ran) return { outcome: "skipped", reason: report.every((r) => r.skipped === "source_disabled") ? "source_disabled" : "source_not_configured", subrequests: 0, pages: 0, plans: report };
-  return { outcome: aborted ? "aborted" : "ok", subrequests: used, pages, plans: report };
+  // A partition that failed is not a success: "failed" when nothing got through, else "partial".
+  const errors = report.filter((r) => r.error);
+  const outcome = aborted ? "aborted" : !errors.length ? "ok" : report.some((r) => r.pages > 0) ? "partial" : "failed";
+  return { outcome, ...(errors.length ? { errorClass: errors[0].error } : {}), subrequests: used, pages, written, cost, plans: report };
+}
+
+// Adds one page's measured reads and stored bodies to a run's cost. A sink that
+// does not count one leaves it out, never a zero nobody measured.
+export function addCost(cost, metrics) {
+  for (const k of ["rows_read", "raw_stored"]) if (Number.isFinite(metrics?.[k])) cost[k] = (cost[k] || 0) + metrics[k];
 }
 
 // Why a partition checkpoint cannot be resumed from, or null. Pages are
@@ -325,7 +335,7 @@ export function cursorProblem(cp, st) {
   return null;
 }
 
-async function runPartition(env, plan, { adapter, sink }, item, { now, budgetLeft, fetch, runId, admission }) {
+async function runPartition(env, plan, { adapter, sink }, item, { now, budgetLeft, fetch, runId, admission, spent = () => {} }) {
   const key = partKey(plan.id, item.subject_id);
   let cp = await readCheckpoint(env, BACKFILL_JOB, key);
   let st = parse(cp, { gaps: [], pages_done: 0, attempts: 0, rewinds: 0, rows: 0 });
@@ -368,10 +378,18 @@ async function runPartition(env, plan, { adapter, sink }, item, { now, budgetLef
       }
     } else {
       const observations = page.observations || [];
-      const { written: w, dead_letters: dead = 0 } = await sink.write(env, {
-        source: plan.source_id, partition: `backfill:${plan.id}:${item.subject_id}`, observations, runId, now,
-        page: { cursor: st.page, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
-      });
+      let stored;
+      try {
+        stored = await sink.write(env, {
+          source: plan.source_id, partition: `backfill:${plan.id}:${item.subject_id}`, observations, runId, now,
+          page: { cursor: st.page, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
+        });
+      } catch (e) {
+        spent(e?.metrics?.rows_written || 0, e?.metrics); // rows stored before the failure were still spent
+        throw e;
+      }
+      const { written: w, dead_letters: dead = 0 } = stored;
+      spent(w, stored.metrics);
       // After a rewind, pages up to the one that no longer fitted are the re-read chain: rows of the
       // replaced blocks are marked, not left current. Later pages hold blocks not stored before.
       if (st.rewinds > 0 && n <= (st.reread_to ?? Infinity) && sink.reconcile) await sink.reconcile(env, { source: plan.source_id, observations, block: page.block, runId, now });

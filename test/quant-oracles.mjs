@@ -1,5 +1,6 @@
 // Independent oracles and property tests for the portfolio calculations
-// (#849, #850, #851): loan-health.js, flow-reconcile.js, model-compare.js.
+// (#849, #850, #851): loan-health.js, flow-reconcile.js, model-compare.js; and
+// the lending cohort study (#794), against scripts/oracle/cohort_study_oracle.py.
 //
 // The oracle works in exact fractions (a pair of BigInts) and shares no code
 // with the modules, which use 18-place fixed point. Cases come from a seeded
@@ -9,6 +10,15 @@
 import * as L from "../worker/lib/loan-health.js";
 import { reconcile, netPnl } from "../worker/lib/flow-reconcile.js";
 import * as C from "../worker/lib/model-compare.js";
+import * as CS from "../worker/lib/lending/cohort-study.js";
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dec, fixedHealth } from "../assets/js/pro/canon.js";
+import { healthFactor } from "../worker/lib/correction-cases.js";
+import { stressedHealthFactor } from "../worker/lib/ratings-v2.js";
+import { classifyHealth } from "../worker/lib/risk/scenario-inputs.js";
+import { healthText } from "../worker/lib/health-text.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -105,8 +115,45 @@ property("loans: another account's collateral never improves a breached one", 40
 {
   const p = (o) => ({ claim_id: "c", account_id: "a", protocol: "lend", scope: "account", asset_id: "x", side: "collateral", threshold: "1", ...o });
   const s = L.scopeHealth([p({ value_usd: "99.9999" }), p({ claim_id: "d", side: "debt", value_usd: "100" })]).scopes[0];
-  check("loans: a breach by 0.0001 is a breach, though its figures round to 1.0000 and 0.00 (the four-place half-up rule)", s.state === "breached" && s.health_factor === "1.0000" && s.deficit_usd === "0.00", s);
+  check("loans: a breach by 0.0001 is a breach, and its figures say so: 0.9999 and 0.01, not 1.0000 and 0.00", s.state === "breached" && s.health_factor === "0.9999" && s.deficit_usd === "0.01", s);
 }
+
+/* ---------- a health factor below 1 never shows as 1 (#850) ---------- */
+// Every place that writes one, on loans close to the boundary. The oracle rounds
+// the exact fraction half-even; only a breach that would then read 1 differs.
+const even = (x, dp) => { const n = x[0] * 10n ** BigInt(dp), d = x[1]; let k = n / d; const t = 2n * (n % d); if (t > d || (t === d && k % 2n)) k++; const s = k.toString().padStart(dp + 1, "0"); return s.slice(0, -dp) + "." + s.slice(-dp); };
+const shows = (x, dp) => { const s = even(x, dp); return cmp(x, ONE) < 0 && Number(s) >= 1 ? "0." + "9".repeat(dp) : s; };
+const same = (a, b) => a !== null && cmp(Q(a), Q(b)) === 0;
+const inline = (file, name) => { const src = readFileSync(new URL(file, import.meta.url), "utf8"), i = src.indexOf(`function ${name}(`); return new Function(`${src.slice(i, src.indexOf("\n  }", i) + 4)}; return ${name};`)(); };
+const alertsPage = inline("../assets/js/dashboard-alerts.js", "healthText");
+const edge = (r) => {
+  const debt = `${int(r, 1, 9999)}.${String(int(r, 0, 99)).padStart(2, "0")}`, off = 10n ** BigInt(int(r, 0, 9)) * BigInt(int(r, -30, 30));
+  const n = BigInt(debt.replace(".", "")) * 10n ** 10n + off, s = (n < 0n ? 0n : n).toString().padStart(13, "0");
+  return { debt, collateral: `${s.slice(0, -12)}.${s.slice(-12)}` };
+};
+const seen = new Set();
+property("health factor: the loan page, Pro report, stress route, correction, scenario input and position record all show the exact value's rounding, and never 1 for a breach", 3000, (r) => {
+  const { debt, collateral } = edge(r), x = div(Q(collateral), Q(debt)), below = cmp(x, ONE) < 0;
+  seen.add(cmp(x, ONE)); if (below && Number(even(x, 4)) >= 1) seen.add("would read 1");
+  const row = (o) => ({ claim_id: "c", account_id: "a", protocol: "lend", scope: "account", asset_id: "x", side: "collateral", threshold: "1", value_usd: collateral, ...o });
+  const page = L.scopeHealth([row(), row({ claim_id: "d", side: "debt", value_usd: debt })]).scopes[0];
+  const stored = dec.divBelowOne(collateral, debt, 6);
+  const got = {
+    page: [page.health_factor, shows(x, 4)],
+    stored: [stored, shows(x, 6)],
+    correction: [healthFactor({ collateral, threshold: "1", debt }).value, shows(x, 4)],
+    stress: [stressedHealthFactor({ collateral_usd: collateral, debt_usd: debt, liquidation_threshold: "1" }, "0").value, shows(x, 4)],
+    scenario: [classifyHealth({ collateral_adjusted: collateral, debt }).hf_display, shows(x, 6)],
+  };
+  for (const [k, [a, b]] of Object.entries(got)) if (!same(a, b)) return { k, a, b, collateral, debt };
+  const shown = { ...got, report: [fixedHealth(stored, 4)], score: [healthText(Number(collateral) / Number(debt))], alerts: [alertsPage(Number(collateral) / Number(debt), 1.5)] };
+  // A number of 16 digits cannot tell 1 from the nearest values below it, so the plain-number places are held to what they were given.
+  for (const [k, [a]] of Object.entries(shown)) if (below && Number(collateral) / Number(debt) < 1 && Number(a) >= 1) return { k, a, collateral, debt };
+  if (page.state === "breached" && Number(page.deficit_usd) === 0) return { deficit: page.deficit_usd };
+});
+check("the cases lie on both sides of the boundary, on it, and where plain rounding would read 1", [-1, 0, 1, "would read 1"].every((k) => seen.has(k)), [...seen]);
+check("alerts: 0.997 reads 0.99, a reading just under the rule's own limit stays under it, and others are rounded as before",
+  [[0.997, 1.5, "0.99"], [1.4996, 1.5, "1.49"], [1.4996, undefined, "1.50"], [1, 1.5, "1.00"], [1.004, 1.5, "1.00"], [0.29, 1.5, "0.29"]].every(([a, l, b]) => alertsPage(a, l) === b && healthText(a, 2, l) === b));
 
 /* ---------- movements (#849) ---------- */
 const MEM = ["0x" + "a1".repeat(20), "0x" + "a2".repeat(20), "0x" + "a3".repeat(20)], OUT = ["0x" + "e1".repeat(20), "0x" + "e2".repeat(20)];
@@ -237,11 +284,73 @@ property("shock: sales never exceed the asset's depth, and debt = sold + shortfa
   check("shock: a negative price, debt or size, or a threshold over 1, is excluded", ["price", "debt_usd", "collateral_units"].every((k) => C.jointShock([{ ...p, [k]: "-1" }], {}).exclusions.length === 1) && C.jointShock([{ ...p, threshold: "1.2" }], {}).exclusions.length === 1);
   const none = C.jointShock([p], { depth: { x: null } });
   check("shock: depth that was not read stays unknown", none.rows[0].shortfall_usd === null && none.depth_remaining.x === null, none);
+  // d is a safe position whose debt grows past its collateral under the shock.
+  const d = { ...p, price: "150", debt_asset_id: "e" }, unnamed = { ...d, debt_asset_id: undefined }, e = { debt_shock: { e: "0.5" }, depth: { x: "100" } };
+  check("shock: a debt whose asset is not stated is excluded under a debt shock, not called safe", C.jointShock([d], e).rows[0].driver !== "none" && [unnamed, { ...d, debt_asset_id: null }, { ...d, debt_asset_id: "" }].every((x) => {
+    const r = C.jointShock([x], e); return r.rows.length === 0 && /debt_asset_id/.test(r.exclusions[0]?.reason) && r.depth_remaining.x === "100.00"; }), C.jointShock([unnamed], e));
+  check("shock: the same for a price shock and an unstated collateral asset", /asset_id/.test(C.jointShock([{ ...d, asset_id: undefined }], { price_shock: { x: "-0.5" } }).exclusions[0]?.reason));
+  check("shock: an unstated debt asset does not matter without a debt shock or without a debt", [[unnamed, {}], [unnamed, { debt_shock: { e: "0" } }], [{ ...unnamed, debt_usd: "0" }, e]].every(([x, o]) => { const r = C.jointShock([x], o); return r.exclusions.length === 0 && r.rows[0].driver === "none"; }));
   check("shock: depth of zero is a known zero", C.jointShock([p], { depth: { x: "0" } }).rows[0].shortfall_usd === "90.00");
 }
 {
   const run = (o) => ({ metric: "conditional_tail", snapshot_hash: "s", membership_version: 1, cutoff: 1, price_basis: "p", ...o });
   check("comparison: a horizon neither run states is named, not treated as equal", C.incompatibilities(run(), run()).includes("horizon missing for conditional_tail") && C.incompatibilities(run({ horizon: "1d" }), run({ horizon: "1d" })).length === 0);
+}
+
+/* ---------- lending cohort study (#794) ---------- */
+// The reference is a separate Python program written from the contract. Times
+// fall on half days, so events, windows and the cutoff often coincide.
+{
+  const DAY = 86400, HALF = DAY / 2;
+  const cohort = (r) => {
+    const cutoff = 20 * DAY, half = (a, b) => int(r, a, b) * HALF, positions = [], history = [];
+    for (let i = int(r, 0, 8); i > 0; i--) {
+      const opened_at = half(2, 42);
+      const events = Array.from({ length: int(r, 0, 4) }, () => {
+        const e = { t: opened_at + half(0, 24), kind: pick(r, ["distress", "distress", "liquidation", "top_up", "repay_full", "migration", "disappeared"]) };
+        if (r() < 0.15) e.available_at = e.t + half(0, 20);
+        if (e.kind === "liquidation" && r() < 0.8) e.residual_debt = pick(r, ["0", "5", 0, 7, "", -1, null, "1e3", "00"]);
+        if (e.kind === "migration" && r() < 0.6) e.destination = "fixture:venue";
+        return e;
+      });
+      const p = { id: `p${int(r, 0, 9)}`, deployment: r() < 0.92 ? "d" : "other", source: r() < 0.92 ? "s" : "other", rights: r() < 0.92 ? "permitted" : pick(r, ["refused", null]), partition: pick(r, ["a", "b"]), opened_at, events };
+      if (r() < 0.9) p.observed_until = opened_at + half(0, 40);
+      if (r() < 0.1) p.available_at = opened_at + half(0, 30);
+      if (r() < 0.4) p.label_revisions = Array.from({ length: int(r, 1, 3) }, () => ({ rev: int(r, 1, 2), at: half(2, 48), label: pick(r, ["l", "m"]), reviewer: pick(r, ["r1", "r2"]) }));
+      positions.push(p);
+      if (r() < 0.1) positions.push(structuredClone(p));
+    }
+    if (r() < 0.5) history.push([0, 30 * DAY]);
+    else for (let i = int(r, 0, 4); i > 0; i--) { const a = half(0, 40); history.push([a, a + half(0, 20) - (r() < 0.5 ? 1 : 0)]); }
+    const failure_thresholds = { min_coverage: pick(r, [0.5, 0.75, 0.95]), max_censored_share: pick(r, [0.2, 0.25, 0.5]), min_population: int(r, 0, 5) };
+    return { prereg: { deployment: "d", target_days: 16, cutoff, allowed_data: ["s"], label_maturity_days: 5, failure_thresholds, registered_at: 0, feasibility: "synthetic", historical_feasibility: "synthetic" }, slice: { positions, history } };
+  };
+  const cases = Array.from({ length: 1500 }, (_, i) => cohort(rng(i + 1)));
+  const py = spawnSync("python3", ["-I", fileURLToPath(new URL("../scripts/oracle/cohort_study_oracle.py", import.meta.url))], { input: JSON.stringify(cases), encoding: "utf8", maxBuffer: 1 << 28 });
+  check("cohort study: python3 answered every case", py.status === 0, py.stderr || py.error?.message);
+  const refs = py.status === 0 ? JSON.parse(py.stdout) : [];
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), by = (o) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1));
+  const PARTS = {
+    "who is counted, and why the others are not": (m, x) => [[m.manifest.population, m.manifest.exclusions.map((e) => [e.id, e.reason]).sort()], [x.population, x.left_out]],
+    "every outcome and its time": (m, x) => [m.rows.map((w) => [w.id, w.outcome, w.at ?? null]).sort(), by(x.rows).map(([id, w]) => [id, w.outcome, w.at ?? null])],
+    "debt left after a liquidation": (m, x) => [m.rows.map((w) => [w.id, w.residual_debt ?? null]).sort(), by(x.rows).map(([id, w]) => [id, w.residual == null ? null : String(w.residual)])],
+    "labels as known at the cutoff and as restated": (m, x) => [m.rows.map((w) => [w.id, w.label_historical, w.label_restated]).sort(), by(x.rows).map(([id, w]) => [id, w.historical, w.restated])],
+    "gaps in history and late events": (m, x) => [[m.manifest.gaps.map((g) => [g.from, g.to]), m.manifest.look_ahead_events_excluded], [x.gaps, x.look_ahead_events]],
+    "the first and last opening": (m, x) => [[m.manifest.timestamp_bounds.min_opened_at, m.manifest.timestamp_bounds.max_opened_at], x.opened],
+    "coverage": (m, x) => [Math.abs(m.manifest.coverage - x.coverage[0] / x.coverage[1]) <= 0.00005 + 1e-12, true],
+    "what blocks a claim": (m, x) => [m.verdict.blockers ?? [], x.blockers],
+    "the bounds on hidden losses": (m, x) => { const l = m.masked_loss; return [[l.loss_positions, l.residual_debt_positions, l.estimate], [{ lower: x.loss_positions[0], upper: x.loss_positions[1] }, { lower: x.residual_positions[0], upper: x.residual_positions[1] }, x.estimable ? "bounded_by_observation" : "not_estimable"]]; },
+  };
+  const ran = cases.map((c) => CS.runStudy(CS.preregister(c.prereg), c.slice));
+  for (const [name, part] of Object.entries(PARTS)) {
+    const at = refs.findIndex((x, i) => { const [got, want] = part(ran[i], x); return !same(got, want); });
+    check(`cohort study: ${name} (${cases.length} cases)`, refs.length === cases.length && at < 0, at < 0 ? refs.length : { seed: at + 1, module_then_reference: part(ran[at], refs[at]) });
+  }
+  // The cases reach every outcome, exclusion and blocker, so agreement is not agreement about nothing.
+  const met = (f) => new Set(refs.flatMap(f));
+  check("cohort study: the cases reach every outcome, exclusion and blocker", met((x) => Object.keys(x.counts)).size === CS.OUTCOMES.length && met((x) => x.left_out.map((e) => e[1])).size === 7 && met((x) => x.blockers).size === 4, [[...met((x) => x.left_out.map((e) => e[1]))], [...met((x) => x.blockers)]]);
+  const watched = (o) => CS.classify({ opened_at: 0, events: [{ kind: "distress", t: 1 }], ...o }, { cutoff: 100 * DAY, label_maturity_days: 5 });
+  check("cohort study: a position nobody says was watched long enough is censored", [{}, { observed_until: null }, { observed_until: NaN }].every((o) => watched(o).reason === "observation_end_unknown") && watched({ observed_until: 5 * DAY }).outcome === "economic_distress" && watched({ observed_until: 5 * DAY - 1 }).reason === "label_not_mature");
 }
 
 const failed = results.filter((x) => !x).length;
