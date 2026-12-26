@@ -74,8 +74,20 @@ function channelsError(channels) {
 
 function paramsError(kind, params) {
   if (params != null && (typeof params !== "object" || Array.isArray(params))) return { error: "invalid_params" };
-  if (kind !== "price") return null;
   const p = params || {};
+  // Any other value would be compared with nothing, so the rule never fires.
+  const bad = (field) => ({ error: "invalid_params", field });
+  const badNumber = (v) => v !== undefined && !(["number", "string"].includes(typeof v) && Number.isFinite(Number(v)) && Number(v) > 0);
+  const badChoice = (v, choices) => v !== undefined && !choices.includes(v);
+  if (kind === "health_factor" || kind === "liquidation_risk") {
+    if (badNumber(p.threshold)) return bad("threshold");
+    if (kind === "health_factor" && badChoice(p.direction, ["above", "below"])) return bad("direction");
+  }
+  if (kind === "score_change") {
+    if (badNumber(p.delta)) return bad("delta");
+    if (badChoice(p.direction, ["up", "down", "either"])) return bad("direction");
+  }
+  if (kind !== "price") return null;
   const threshold = Number(p.threshold);
   if (/^0x[0-9a-fA-F]{40}$/.test(p.token || "") && CHAINS_BY_ID[p.chain || "ethereum"] && Number.isFinite(threshold) && threshold > 0 &&
       ["above", "below"].includes(p.direction || "below")) return null;

@@ -40,6 +40,7 @@ Admin pages are left out. "Not in the access map" means
 | Route | Layout | Access class (#223) | Subject | How a reader gets there |
 |---|---|---|---|---|
 | `/research/` | default | public | cohort of assets | sidebar, Research (hidden until `research_entry`) |
+| `/research/alerts/` | default | signed_in | alerts and quiet hours of the account | threshold rule page |
 | `/research/alerts/rule/` | default | paid (from pro) | asset, watchlist or portfolio | watchlist item, asset page through a watchlist, portfolio |
 | `/research/asset/` | default | public | asset | subject search, index row, comparison, watchlist, portfolio, incident |
 | `/research/changelog/` | default | public | methodology | sidebar, Research (hidden until `research_entry`) |

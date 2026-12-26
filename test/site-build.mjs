@@ -33,7 +33,7 @@ const PUBLIC = ["", "account", "account/privacy", "admin", "admin/incidents", "a
   "methodology/capitalization", "methodology/corrections", "methodology/inclusion-policy",
   "methodology", "methodology/history", "methodology/validation", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
   "pricing", "privacy", "terms", "trust", "trust/shared-report",
-  "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare", "research/dependencies",
+  "research", "research/alerts", "research/alerts/rule", "research/asset", "research/changelog", "research/compare", "research/dependencies",
   "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
   "research/review/report", "research/review/verify", "research/views", "research/watchlists"];
 const AUDITS = ["aave-v3-openzeppelin", "aave-v3-trail-of-bits", "compound-v3-chainsecurity",

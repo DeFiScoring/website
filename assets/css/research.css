@@ -395,6 +395,18 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
   .dt-btn, .dt-page, .dt-sort, .dt-chooser label { min-height: 44px; }
 }
 
+/* Alert inbox and quiet hours, /research/alerts/ (#721, #228) */
+.ai-list { list-style: none; margin: 0; padding: 0; }
+.ai-list > li { padding: 14px; margin: 0 0 12px; border: 1px solid var(--ds-border-hi); border-radius: 10px; scroll-margin: 80px; }
+.ai-list > li:focus { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+.ai-list h3 { margin: 0 0 4px; font-size: 16px; }
+.ai-list p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.ai-list dd ul { margin: 0; padding: 0; list-style: none; }
+.ai-act { min-height: 44px; }
+.ai-days { border: 0; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 0 16px; }
+.ai-days label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.ai-days input { width: 20px; height: 20px; }
+#ai-q .rs-field input, #ai-q .rs-field select { min-height: 44px; }
 /* An unnamed asset is titled by its identifier, which has no break points. */
 .rs-page h1 { overflow-wrap: anywhere; }
 .ra-inputs { margin: 0; padding: 0; list-style: none; }

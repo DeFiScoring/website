@@ -320,8 +320,9 @@ const ALLOWED_WRITERS = new Map([
   [path.join("worker", "handlers", "ingest.js"), WRITE_RE],
   // chain_observations, chain_observations_applied, chain_observations_orphaned (#283 checkpoint store)
   [path.join("worker", "lib", "chain", "checkpoint-store-d1.js"), WRITE_RE],
-  // alert_observations (alert rule history)
-  [path.join("worker", "lib", "alert-store-d1.js"), WRITE_RE],
+  // alert_observations and subject_alert_observations (alert rule history),
+  // through one of the two fixed table sets the constructor accepts
+  [path.join("worker", "lib", "alert-store-d1.js"), DYNAMIC_WRITE_RE],
   // account erasure deletes the account's alert_observations (#255)
   [path.join("worker", "lib", "account-delete.js"), WRITE_RE],
   // shared_observations, shared_observation_jobs/_subscriptions/_projections

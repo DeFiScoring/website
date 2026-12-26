@@ -29,6 +29,17 @@ const ACCOUNT_RISK_DELETES = [
   ["alert_preferences", "DELETE FROM alert_preferences WHERE user_id = ?"],
 ];
 
+const inUserSubjectRules = "rule_id IN (SELECT id FROM subject_alert_rules WHERE user_id = ?)";
+// Migration 0071. Before ACCOUNT_RISK_DELETES, which removes the rules these name.
+const SUBJECT_ALERT_DELETES = [
+  ["subject_alert_deliveries", "DELETE FROM subject_alert_deliveries WHERE user_id = ?"],
+  ["subject_alert_events", `DELETE FROM subject_alert_events WHERE ${inUserSubjectRules}`],
+  ["subject_alert_observations", `DELETE FROM subject_alert_observations WHERE ${inUserSubjectRules}`],
+  ["subject_alert_state", `DELETE FROM subject_alert_state WHERE ${inUserSubjectRules}`],
+];
+
+// Migration 0075, on its own: 0071 may be applied without it.
+const ALERT_ACK_DELETES = [["subject_alert_acks", "DELETE FROM subject_alert_acks WHERE user_id = ?"]];
 const SAVED_VIEW_DELETES = [["saved_views", "DELETE FROM saved_views WHERE user_id = ?"]];
 
 // Snapshot jobs and sealed views (#847, migration 0069).
@@ -85,14 +96,14 @@ async function eraseIssuedFiles(db, r2, userId) {
 }
 
 /**
- * Delete migration 0060, 0064, 0066, 0069, 0070 and 0072 data atomically before the route revokes
- * the session. Each migration is checked on its own, so an installation that
+ * Delete migration 0060, 0064, 0066, 0069, 0070, 0071, 0072 and 0075 data atomically before the
+ * route revokes the session. Each migration is checked on its own, so an installation that
  * has one and still awaits another can delete accounts. Archived report files
  * go first: while one cannot be removed, the account stays so its owner can retry.
  */
 export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
   const present = [];
-  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
+  for (const group of [ALERT_ACK_DELETES, SUBJECT_ALERT_DELETES, ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -150,6 +161,8 @@ export const USER_SCOPED = [
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
+  ...ALERT_ACK_DELETES,
+  ...SUBJECT_ALERT_DELETES,
   ...ACCOUNT_RISK_DELETES,
   ...SAVED_VIEW_DELETES,
   ...REPORT_RECORD_DELETES,

@@ -25,7 +25,8 @@ and watchlists **only `coverage` is offered**; the severity metrics are listed
 in `unavailable` with that reason and its text. Portfolio offers nothing yet
 (`portfolio_series_not_recorded`). A watchlist metric takes the worst member;
 some members in a gap make the observation `partial` (usable), all in a gap
-make it `insufficient`.
+make it `insufficient`. If the member that was past the limit is the one in a
+gap, the others do not clear the rule (alert-state.md, `beyond` and `missing`).
 
 ## Observations (#221 words)
 
@@ -75,7 +76,9 @@ session user and the tier limit the handler resolved (`alerts.rules`, S12).
 | `dryRun(user, body)` | the dry run above over `deps.history(subject_type, subject_id)` |
 
 A rule with no verified channel is saved with `warnings: ["no_verified_channel"]`;
-a channel the user does not own is refused (`unknown_channel`).
+a channel the user does not own is refused (`unknown_channel`), and so is a
+watchlist the user does not own (`subject_id: unknown_subject`, the answer a
+missing list gets).
 
 ## Notification content
 

@@ -623,6 +623,22 @@
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   },
   {
+   "slot": "0071",
+   "file": "0071_subject_alert_delivery.sql",
+   "status": "main",
+   "owner_issue": 227,
+   "note": "claimed by DFS-20261223-S02N on #200 (issuecomment-8012711879), first free after 0070 (S07N); state, events, observations and deliveries of subject alert rules; additive, unused while SUBJECT_ALERTS_ENABLED is unset",
+   "sha256": "9da74984086a3519758c7a93dfe6f91dd30d55acf7410159b2ed15ecf53ebd2c"
+  },
+  {
+   "slot": "0075",
+   "file": "0075_subject_alert_acks.sql",
+   "status": "main",
+   "owner_issue": 721,
+   "note": "claimed by DFS-20261223-S02N on #200 (issuecomment-8014091531); when an account acknowledged an alert; additive, unused while ACCOUNT_RISK_API_ENABLED is unset",
+   "sha256": "dc7464fe9e69b5f37822bac1814a8b34913db80bdb2574147bba65933eded0dd"
+    },
+    {
    "slot": "0089",
    "file": "0089_endpoint_health.sql",
    "status": "main",
@@ -1748,6 +1764,36 @@
    "owner_issue": 164,
    "migration": "0074",
    "status": "implemented"
+  },
+  {
+   "name": "subject_alert_state",
+   "owner_issue": 227,
+   "migration": "0071",
+   "status": "implemented"
+  },
+  {
+   "name": "subject_alert_events",
+   "owner_issue": 227,
+   "migration": "0071",
+   "status": "implemented"
+  },
+  {
+   "name": "subject_alert_observations",
+   "owner_issue": 227,
+   "migration": "0071",
+   "status": "implemented"
+  },
+  {
+   "name": "subject_alert_deliveries",
+   "owner_issue": 228,
+   "migration": "0071",
+   "status": "implemented"
+  },
+  {
+   "name": "subject_alert_acks",
+   "owner_issue": 721,
+   "migration": "0075",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -2533,6 +2579,20 @@
    "owner_issue": 243,
    "status": "planned",
    "note": "staff, recovery.execute, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/v1/alerts/events",
+   "method": "GET",
+   "owner_issue": 811,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default. Activation: migrations 0060 and 0071 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/alerts/events/{id}/acknowledge",
+   "method": "POST",
+   "owner_issue": 721,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default. Activation: migrations 0060, 0071 and 0075 applied and the variable set (owner / session 03)"
   }
  ],
  "contracts": [

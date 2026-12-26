@@ -28,6 +28,7 @@ import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
 import { sha256Hex } from "../lib/audit.js";
 import { DEFAULT_POLICY } from "../lib/alert-delivery.js";
+import { readPrefs, heldUntil, sendHeld } from "../lib/held-alerts.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { walletRef, redactAddresses } from "../lib/log-redact.js";
 
@@ -36,7 +37,7 @@ const RULE_BATCH = 100;          // process up to 100 rules per scan
 // the most each step can spend; test/alert-claim-cron.mjs checks that a
 // budgeted tick never exceeds its budget.
 const D1_RESERVE = 4;      // checkpoint write (up to 2) + oldest-waiting read + slack
-const RULE_MIN_D1 = 2;     // channel lookup, reference/cooldown write
+const RULE_MIN_D1 = 3;     // channel lookup, quiet hours, reference/cooldown write
 const STATE_MAX_D1 = 3;    // stored score read, approval cursor read + write
 const CHANNEL_MAX_D1 = 3;  // claim insert, held-claim check, completion write
 
@@ -46,7 +47,10 @@ export function d1Meter(budget) {
   const limit = budget != null && budget !== "" && Number.isFinite(n) && n >= 0 ? n : Infinity;
   let used = 0;
   const count = (fn) => (...a) => { used++; return fn(...a); };
-  const stmt = (st) => ({
+  // batch() needs the binding's own statements, not the counting wrappers.
+  const inner = new WeakMap();
+  const stmt = (st) => { const w = wrapStmt(st); inner.set(w, st); return w; };
+  const wrapStmt = (st) => ({
     bind: (...a) => stmt(st.bind(...a)),
     run: count((...a) => st.run(...a)),
     all: count((...a) => st.all(...a)),
@@ -60,7 +64,7 @@ export function d1Meter(budget) {
     wrap: (db) => db && new Proxy(db, {
       get(t, k) {
         if (k === "prepare") return (sql) => stmt(t.prepare(sql));
-        if (k === "batch") return count((...a) => t.batch(...a));
+        if (k === "batch") return count((list) => t.batch(list.map((x) => inner.get(x) ?? x)));
         const v = t[k];
         return typeof v === "function" ? v.bind(t) : v;
       },
@@ -136,7 +140,11 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
 
   // Shared across every wallet in this tick: one fetch budget, one price map
   // (prices are global, not per-wallet), one block-tip cache per chain.
-  const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map(), approvalScans: new Map() };
+  const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map(), prefs: new Map(), approvalScans: new Map() };
+
+  // Alerts held for quiet hours that are over go out first, one message for each channel (#228).
+  const held = await sendHeld(env.HEALTH_DB, { now: tickStart, send: (ch, m, id) => sendMessage(env, ch, m, id), known: knownRejection, left: meter.left, reserve: D1_RESERVE + RULE_MIN_D1 + CHANNEL_MAX_D1 + STATE_MAX_D1 })
+    .catch((e) => { console.warn("[cron] held alerts could not be sent:", redactAddresses(e.message)); return null; });
   // Rules whose live read the fetch budget refused. The next tick starts at
   // the first of them, or the same wallets would go unread every time.
   let unread = 0, firstUnread = null, previousId = null;
@@ -246,7 +254,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
             }
 
             fired++;
-            const dispatch = await dispatchRule(env, rule, evalRes, meter);
+            const dispatch = await dispatchRule(env, rule, evalRes, meter, shared);
 
             // #757: the cooldown starts only when every eligible channel
             // reached a durable claim. An unclaimed channel (failed insert,
@@ -309,10 +317,19 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
     ...(budgetStop ? { stopped_on: "d1_budget" } : {}),
     d1_calls: meter.used(), ...(Number.isFinite(meter.limit) ? { d1_budget: meter.limit } : {}),
     waiting,
+    ...(held?.messages || held?.waiting || held?.expired || held?.removed ? { held } : {}),
     outcome: capped ? "aborted" : "ok",
     attempted: processed, succeeded: processed,
     ...(firstUnread != null || capped ? { resume_after: firstUnread ?? lastId } : {}),
   };
+}
+
+/** One rendered message to one channel. */
+async function sendMessage(env, ch, m, id) {
+  if (ch.kind === "email") return emailConfigured(env) ? sendEmail(env, { to: ch.destination, subject: m.subject, html: m.html, text: m.text }) : { ok: false, error: "email_not_configured" };
+  if (ch.kind === "telegram") return telegramConfigured(env) ? sendTelegram(env, { chatId: ch.destination, text: m.telegram }) : { ok: false, error: "telegram_not_configured" };
+  // Checks the address again and needs the channel's secret.
+  return sendWebhook(env, { url: ch.destination, secret: ch.secret, deliveryId: id, payload: m.webhook });
 }
 
 /* ---------- per-rule dispatch ---------- */
@@ -328,8 +345,8 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
  * rejected claim defers the channel: zero sends, and the caller keeps the
  * rule's cooldown where it was.
  */
-async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
-  const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [] };
+async function dispatchRule(env, rule, evalRes, meter = d1Meter(), shared = { prefs: new Map() }) {
+  const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [], held: [] };
   // Load this user's verified channels matching the rule's channel kinds
   const placeholders = rule.channels.map(() => "?").join(",");
   const { results } = await env.HEALTH_DB.prepare(
@@ -348,6 +365,9 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
   const tgMsg = formatAlertTelegram(rule, evalRes);
   const subject = `[DeFi Scoring] ${rule.kind.replace(/_/g, " ")} for ${rule.wallet_address.slice(0, 8)}…`;
 
+  if (!shared.prefs.has(rule.user_id)) shared.prefs.set(rule.user_id, await readPrefs(env.HEALTH_DB, rule.user_id));
+  const prefs = shared.prefs.get(rule.user_id);
+
   for (const ch of results) {
     let delivery;
     let deliveryId = null;
@@ -359,6 +379,12 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
       continue;
     }
     try {
+      const until = heldUntil(prefs, ch.id, rule, Date.now());
+      if (until != null) {
+        const claim = await startDelivery(env, rule, ch, evalRes, until);
+        if (claim.id || claim.done) out.held.push(ch.id); else out.deferred.push({ channel: ch.id, reason: claim.reason });
+        continue;
+      }
       if (ch.kind === "email") {
         if (!emailConfigured(env)) {
           await logDelivery(env, rule, ch, "failed", evalRes, "email_not_configured");
@@ -458,7 +484,7 @@ export function claimKey(rule, channel) {
   return "alc_" + sha256Hex(`alert-claim/2|${rule.id}|${channel?.id ?? ""}|${anchor}|${rule.last_value ?? ""}`).slice(0, 32);
 }
 
-async function startDelivery(env, rule, channel, evalRes) {
+async function startDelivery(env, rule, channel, evalRes, until = null) {
   if (!env.HEALTH_DB) return { id: null, reason: "db_unavailable" };
   const id = claimKey(rule, channel);
   const now = Date.now();
@@ -466,14 +492,14 @@ async function startDelivery(env, rule, channel, evalRes) {
     await env.HEALTH_DB.prepare(
       `INSERT INTO alert_deliveries
          (id, rule_id, channel_id, user_id, fired_at, status, payload_json, error_message, delivered_at,
-          event_id, claimed_at)
-       VALUES (?, ?, ?, ?, ?, 'sending', ?, NULL, NULL, ?, ?)`
+          event_id, claimed_at, until_at, reason)
+       VALUES (?, ?, ?, ?, ?, ${until == null ? "'sending'" : "'deferred'"}, ?, NULL, NULL, ?, ?, ?, ?)`
     ).bind(
       // NULL, not a 'none' sentinel — the FK would reject a fabricated id and
       // the row (a suppression, usually) would be lost. See 0011.
       id, rule.id, channel?.id ?? null, rule.user_id, now,
       JSON.stringify({ kind: rule.kind, reason: evalRes.reason, snapshot: evalRes.snapshot }),
-      `${rule.id}:${rule.last_fired_at == null ? 0 : Number(rule.last_fired_at)}`, now,
+      `${rule.id}:${rule.last_fired_at == null ? 0 : Number(rule.last_fired_at)}`, until == null ? now : null, until, until == null ? null : "quiet_period",
     ).run();
     return { id };
   } catch (e) {
@@ -481,10 +507,10 @@ async function startDelivery(env, rule, channel, evalRes) {
     // defer, but only the first is expected under overlapping ticks.
     const held = await env.HEALTH_DB.prepare("SELECT status, claimed_at FROM alert_deliveries WHERE id = ?")
       .bind(id).first().catch(() => null);
-    // A terminal claim (sent, failed) means this logical event already had
+    // A terminal claim (sent, failed), or one held for quiet hours, means this logical event already had
     // its known outcome on this channel, e.g. the cooldown write after it
     // was lost: nothing to send, and nothing left to wait for.
-    if (held && (held.status === "sent" || held.status === "failed")) return { id: null, reason: "claim_done", done: true };
+    if (held && ["sent", "failed", "deferred", "suppressed"].includes(held.status)) return { id: null, reason: "claim_done", done: true };
     if (held && held.status === "sending" && held.claimed_at != null && now - held.claimed_at >= DEFAULT_POLICY.sending_lease_ms) {
       await markOutcomeUnknown(env, id, "interrupted");
       return { id: null, reason: "outcome_unknown", unknown: true };

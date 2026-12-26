@@ -105,6 +105,9 @@ function seedAccount(h, uid, tag) {
   r("INSERT INTO asset_watchlist_items (list_id, asset_id, note, added_at) VALUES (?, 'ast_fixture', ?, ?)", `awl_${tag}`, `item-note-${tag}`, NOW_MS);
   r("INSERT INTO asset_watchlist_visits (user_id, last_visit_at) VALUES (?, ?)", uid, NOW_MS);
   r("INSERT INTO subject_alert_rules (id, user_id, target_type, target_id, metric, comparator, trigger_level, clear_level, status, version, created_at, updated_at) VALUES (?, ?, 'asset', ?, 'price', 'above', 2, 1, 'active', 1, ?, ?)", `sar_${tag}`, uid, `ast_target-${tag}`, NOW_MS, NOW_MS);
+  r("INSERT INTO subject_alert_events (id, rule_id, type, at, event_json, created_at) VALUES (?, ?, 'breached', ?, ?, ?)", `sae_${tag}`, `sar_${tag}`, NOW_MS, `{"content":{"marker":"event-${tag}"}}`, NOW_MS);
+  r("INSERT INTO subject_alert_deliveries (id, rule_id, user_id, fired_at, status, payload_json, event_id) VALUES (?, ?, ?, ?, 'sent', '{}', ?)", `sad_${tag}`, `sar_${tag}`, uid, NOW_MS, `sae_${tag}`);
+  r("INSERT INTO subject_alert_acks (event_id, user_id, at) VALUES (?, ?, ?)", `sae_${tag}`, uid, NOW_MS);
   r("INSERT INTO alert_preferences (user_id, prefs_json, version, updated_at) VALUES (?, ?, 1, ?)", uid, `{"marker":"prefs-${tag}"}`, NOW_MS);
   r("INSERT INTO saved_views (id, user_id, kind, name, params_json, params_schema_version, pin_mode, created_at, updated_at) VALUES (?, ?, 'index', ?, ?, 1, 'live', ?, ?)", `vw_${tag}`, uid, `view-${tag}`, `{"marker":"params-${tag}"}`, NOW_MS, NOW_MS);
   // Stored look-through and scenario runs (#230, #231, migration 0066).
@@ -129,7 +132,7 @@ function seedAccount(h, uid, tag) {
   r("INSERT INTO pro_corrections (correction_id, artifact_id, kind, reason, at) VALUES (?, ?, 'withdrawal', ?, ?)", `co_${tag}`, `art_${tag}`, `reason-${tag}`, NOW_ISO);
   r("INSERT INTO pro_access_grants (grant_id, artifact_id, book_id, recipient_ref, expires_at, created_at) VALUES (?, ?, ?, ?, '2099-01-01T00:00:00.000Z', ?)", `gr_${tag}`, `art_${tag}`, `bk_${tag}`, `rcp_${tag}`, NOW_ISO);
   r("INSERT INTO pro_schedules (schedule_id, book_id, owner_user_id, cadence, tz, template_id, state, created_at, updated_at) VALUES (?, ?, ?, 'weekly', 'UTC', 't', 'active', ?, ?)", `sc_${tag}`, `bk_${tag}`, uid, NOW_ISO, NOW_ISO);
-  return { wallet: w, markers: [`viewjob-${tag}`, `sealed-${tag}`, `bk_${tag}`, `alias-${tag}`, `cr_${tag}`, `rv_${tag}`, `art_${tag}`, `reason-${tag}`, `rcp_${tag}`, `sc_${tag}`, `lkr-${tag}`, `lkt-${tag}`, `totals-${tag}`, `leg-${tag}`, `scenario-${tag}`, `purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `stored-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
+  return { wallet: w, markers: [`viewjob-${tag}`, `sealed-${tag}`, `bk_${tag}`, `alias-${tag}`, `cr_${tag}`, `rv_${tag}`, `art_${tag}`, `reason-${tag}`, `rcp_${tag}`, `sc_${tag}`, `lkr-${tag}`, `lkt-${tag}`, `totals-${tag}`, `leg-${tag}`, `scenario-${tag}`, `purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `sae_${tag}`, `event-${tag}`, `sad_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `stored-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
     `ac-${tag}`, `alerts-${tag}@example.com`, `ad-${tag}`, `delivery-${tag}`, `ak-${tag}`, `key-${tag}`, `pf-${tag}`, `book-${tag}`, `ps-${tag}`, `pr-${tag}`, `asset:${tag}-usdc`] };
 }
 
