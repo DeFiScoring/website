@@ -617,6 +617,9 @@ jobs:
       - name: "Saved exports page (browser, #234)"
         run: node test/exports-page.cjs
 
+      - name: "Client reports, recipient page and recurring reviews (browser, #779)"
+        run: node test/client-reports.cjs
+
       # pro_shell and pro_reports stay off in _config.yml (#809).
       - name: Build the Pro shell copy, flag on
         run: |

@@ -39,7 +39,7 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | `POST /api/v2/reports/consents` | `consent_center` | session, and book owner when a book is named | Body `{scope, book_id?, text_digest}`. `client_share` and `ai` need a book. An outdated digest returns `409 consent_wording_changed`. Giving the same consent twice returns the open receipt. |
 | `DELETE /api/v2/reports/consents/{scope}[?book=]` | `consent_center` | session | Withdraws that scope for that book, or the account-wide one without `book`. Book membership is not needed. Withdrawing `client_share` also ends the book's live links. |
 | `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is rechecked on every request, `If-None-Match` included. Expired, revoked, withdrawn or wrong format all return the same `404` with no body and no ETag. |
-| `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | Returns the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
+| `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | The token alone decides which copy is read; the page sends `shared` as `{artifact}`. Returns `format`, `manifest`, `signature` and `public_key` (`null` when the key is not known), the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
 
 The personal capabilities route can advertise `commentary_available` and an opaque `account_ref` when a verified commentary provider is configured. With `?revision=<sha256 digest>` it asks that provider for the authenticated owner's current acceptance on that revision. Only `id`, `text`, `method`, `evidence_ids`, `accepted_receipt`, `revision_digest` and `authorized` can be returned. The live router leaves the provider unset pending the verification release gate. Preview and export of the frozen facts remain personal plan actions. [#871 verification](../design/issue-713/multi-wallet-reports/README.md)
 
@@ -54,6 +54,7 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 | `GET`, `POST /books/{id}/members` | `client_books` | owner | Body `{user_id, role, expires_at}`; role is `analyst`, `reviewer` or `client_viewer`. A new role replaces the old one. |
 | `DELETE /books/{id}/members/{user_id}` | `client_books` | owner | Ends every role that person holds on the book. The owner's own role is fixed. |
 | `POST /books/{id}/reviews` | `client_books` | owner, analyst | Body `{revision_digest, manifest_digest, replaces?}`. `replaces` ends the approval of the edited revision. |
+| `GET /books/{id}/reviews` | `client_books` | owner, analyst, reviewer | Every review of one book, newest first, at most 200. |
 | `GET /reviews`, `GET /reviews/{id}` | `client_books` | members | The inbox; one review with its history. |
 | `POST /reviews/{id}/state` | `client_books` | by role | Body `{to, expected_version, revision_digest, reason?}`. The version and the revision must be the ones on screen. |
 | `GET /books/{id}/issued` | `client_books` and `report_issuance` | members | A client viewer also needs the owner's `client_share` consent, and does not see withdrawn copies. |
@@ -66,6 +67,21 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 Paths are under `/api/v2/reports`. The limits (50 books, 20 members, 20 schedules, 90-day links) are engineering defaults in `LIMITS`, not plan allowances.
 
 `runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. It prepares an id for the period and nothing else: the member's device builds the report when they open it. No cron calls it yet; the line for `worker/index.js` is requested on #200.
+
+### Screens
+
+| Page | What it does |
+|---|---|
+| `/dashboard/client-reports/` | Clients, people, permissions, reviews, issued copies, links and corrections. Linked from Reports only when `client_books` is on in `_config.yml`. |
+| `/dashboard/report-periods/` | Compares two saved reports, keeps a reminder on this device, and manages server schedules. Comparison and reminder send nothing. |
+| `/trust/shared-report/#<token>` | The recipient's page: status, history, download and a check of a file they already have. |
+
+- The server never receives a report's figures, so the author gives the reviewer a **review file** (`report-review-file/1`). The page compares it with the digest under review and keeps approval closed until it matches. The server cannot know that the reviewer opened it.
+- Opening another client replaces everything held for the previous one and drops answers still on their way.
+- The link's token follows `#`, so no server log holds it. The page removes it from the address and keeps it for the tab only.
+- The file check runs in the browser. "Signature not checked" (unknown key, or a browser without Ed25519) is never shown as altered or as verified. The public key comes from the same server as the file, so the check proves the copy is unchanged since issue, not who runs the server. `PRO_REPORTS_PUBLIC_KEYS` (`{"key id": "public key in hex"}`) keeps retired keys checkable.
+
+Tests: `test/client-work.mjs` and `test/client-reports.cjs` (Chromium against the real router).
 
 ## Storage (`migrations/0070_pro_reports.sql`)
 
