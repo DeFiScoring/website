@@ -25,7 +25,7 @@ import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
 import { outputItems } from "./news-sources.js";
 import { reviewNewsReportSection } from "./news-impact.js";
 import { createClient } from "./client-work.js";
-import { buildScheduled, figuresFor, templateOf, withScenarios } from "./scheduled-draft.js";
+import { beforeClose, buildScheduled, figuresFor, PERSONAL, templateOf, withScenarios } from "./scheduled-draft.js";
 import { SOURCES, ITEMS, fixtureLicenceCheck } from "./news-samples.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -462,11 +462,21 @@ function closeDraft() {
 
 async function openScheduled(id) {
   const box = $("#pr-scheduled") || Object.assign(document.createElement("section"), { id: "pr-scheduled", className: "pr-card" });
+  // The library works while the server is asked, so the answer may come when something else is open or being typed.
+  // Then nothing is replaced and focus stays where it is.
+  const busy = () => !!(state.draft || state.unsaved || document.activeElement?.matches("input,select,textarea"));
   const show = (title, html) => {
+    const quiet = busy() && !box.contains(document.activeElement);
     box.setAttribute("aria-labelledby", "pr-sch-h");
     box.innerHTML = `<h2 class="pr-h" id="pr-sch-h" tabindex="-1">${esc(title)}</h2>${html}<p><a class="pr-link" href="/dashboard/report-periods/">Back to schedules</a></p>`;
     root.prepend(box);
-    $("#pr-sch-h").focus();
+    if (quiet) say(title); else $("#pr-sch-h").focus();
+  };
+  // One unsaved report at a time, here too.
+  const unlessUnsaved = (go) => () => {
+    if (state.unsaved) { $("#pr-continue").focus(); return say("Continue or drop your unsaved report first"); }
+    if (isUnsaved()) { $("#pr-save").focus(); return say("Save or discard the report you have open first"); }
+    go();
   };
   const r = await createClient((...a) => fetch(...a)).call("GET", `/drafts/${encodeURIComponent(id)}`);
   if (!r.ok) {
@@ -478,29 +488,39 @@ async function openScheduled(id) {
   const p = r.body.draft;
   const opened = (d, text) => {
     // Drop ?scheduled= so Back and a reload lead to the library, where the report now is.
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(history.state, "", location.pathname);
     box.remove();
     openDraft(d.id, d.id ? null : d);
     $("#pr-save-status").textContent = text;
   };
-  const saved = state.lib.get(p.draft_id);
-  if (saved) return opened(saved, "Opened from this device, as you last saved it.");
-  if (!templateOf(p.template_id)) return show("This draft did not open", `<p class="pr-warn">Its template is not known here. Start a report from a template below.</p>`);
-  const { inside, other } = figuresFor(state.lib.list().drafts, p);
   const build = (source, from) => {
-    const d = buildScheduled(p, source, { inside: from });
+    const d = buildScheduled(p, source, { inside: from }), { days } = beforeClose(source, p);
     const kept = state.lib.save({ ...d, id: p.draft_id });
-    const made = `Built on this device from figures of ${d.input.cutoff.slice(0, 10)}. Check it before you use it. Nothing was approved or sent.`;
+    const made = `Built on this device from figures of ${d.input.cutoff.slice(0, 10)}${from && days > 0 ? `, ${daysText(days)} before the period closed` : ""}. Check it before you use it. Nothing was approved or sent.`;
     opened(kept.ok ? kept.draft : d, kept.ok ? made : `${made} It is not saved yet: use Save draft.`);
   };
-  if (inside.length === 1) return build(inside[0], true);
-  const list = inside.length ? inside : other.slice(0, 5);
-  const pick = list.map((d, i) => `<li><button type="button" class="pr-btn" data-figures="${i}">Use figures of ${esc(d.input.cutoff.slice(0, 10))}</button> <span class="pr-muted">from “${esc(d.name)}”</span></li>`).join("");
-  if (inside.length) show(`Your draft for ${p.period_key}`, `<p>Figures of more than one book are saved for this period. Choose which one to use.</p><ul class="pr-list">${pick}</ul>`);
-  else show(`No figures for ${p.period_key} on this device`, `<p>The server keeps no figures, and none that you saved here are from this period. If you saved them on another device, open the draft there.</p>
-    ${pick ? `<p>You can use other figures. The report then carries their date, not ${esc(p.period_key)}.</p><ul class="pr-list">${pick}</ul>` : ""}<p><a class="pr-link" href="/dashboard/portfolio/">Start a report from your portfolio today</a></p>`);
-  box.querySelectorAll("[data-figures]").forEach((b) => (b.onclick = () => build(list[Number(b.dataset.figures)], inside.length > 0)));
+  const proceed = () => {
+    const saved = state.lib.get(p.draft_id);
+    if (saved) return opened(saved, "Opened from this device, as you last saved it.");
+    if (!templateOf(p.template_id)) return show("This draft did not open", `<p class="pr-warn">Its template is not known here. Start a report from a template below.</p>`);
+    const { inside, other } = figuresFor(state.lib.list().drafts, p);
+    const early = inside.length === 1 && beforeClose(inside[0], p).early;
+    if (inside.length === 1 && !early) return build(inside[0], true);
+    const list = inside.length ? inside : other.slice(0, 5);
+    const pick = list.map((d, i) => `<li><button type="button" class="pr-btn" data-figures="${i}">Use figures of ${esc(d.input.cutoff.slice(0, 10))}</button> <span class="pr-muted">from “${esc(d.name)}”</span></li>`).join("");
+    const portfolio = `<p><a class="pr-link" href="/dashboard/portfolio/">Start a report from your portfolio today</a></p>`;
+    if (early) show(`Your figures for ${p.period_key} are early`, `<p>The newest figures saved here are from ${daysText(beforeClose(inside[0], p).days)} before the period closed. The report would not show what changed after that.</p><ul class="pr-list">${pick}</ul>${portfolio}`);
+    else if (inside.length) show(`Your draft for ${p.period_key}`, `<p>Figures of more than one book are saved for this period. Choose which one to use.</p><ul class="pr-list">${pick}</ul>`);
+    else if (p.book_id !== PERSONAL) show(`No figures for ${p.period_key} on this device`, `<p>This draft is for a client. Reports saved on a device are not linked to a client yet, so it cannot be built here or on another device.</p>`);
+    else show(`No figures for ${p.period_key} on this device`, `<p>The server keeps no figures, and none that you saved here are from this period. If you saved them on another device, open the draft there.</p>
+    ${pick ? `<p>You can use other figures. The report then carries their date, not ${esc(p.period_key)}.</p><ul class="pr-list">${pick}</ul>` : ""}${portfolio}`);
+    box.querySelectorAll("[data-figures]").forEach((b) => (b.onclick = unlessUnsaved(() => build(list[Number(b.dataset.figures)], inside.length > 0))));
+  };
+  if (!busy()) return proceed();
+  show(`Your draft for ${p.period_key} is ready to open`, `<p>What you are working on stays open until you choose this.</p><button type="button" class="pr-btn" id="pr-sch-open">Open this draft</button>`);
+  $("#pr-sch-open").onclick = unlessUnsaved(proceed);
 }
+const daysText = (n) => `${n} day${n === 1 ? "" : "s"}`;
 
 /* ---------------- boot ---------------- */
 

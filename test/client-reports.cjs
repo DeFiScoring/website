@@ -45,7 +45,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const server = await H.serve(), base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   const calls = [];
-  /** o.env replaces settings, o.gate(path) may delay an answer, o.down(request) answers nothing. */
+  /** o.env replaces settings, o.gate(path) may delay an answer, o.down(request) answers nothing, o.lose(request) is carried out but its answer is lost. */
   async function person(uid, url, o = {}) {
     const api = async (u, route) => {
       const q = route.request(), h = await q.allHeaders(), body = q.postData();
@@ -54,6 +54,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
       const res = await worker.fetch(new Request(ORIGIN + u.pathname + u.search, { method: q.method(), body: body ?? undefined, headers: { ...(q.method() !== "GET" && { origin: ORIGIN }), ...(uid && { cookie: cookies[uid] }), ...(h.authorization && { authorization: h.authorization }), ...(body && { "content-type": "application/json" }) } }), { ...env, ...o.env }, { waitUntil() {}, passThroughOnException() {} });
       const buf = Buffer.from(await res.arrayBuffer());
       await o.gate?.(u.pathname);
+      if (o.lose?.(q)) return route.abort();
       return route.fulfill({ status: res.status, headers: { "content-type": res.headers.get("content-type") || "text/plain" }, body: buf }).catch(() => {});
     };
     const s = await H.newPage(browser, base, { width: o.width || 1280, height: o.height || 900, api });
@@ -378,6 +379,11 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const zone = await pp.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), nextKey = nextPeriodOf(Date.now(), "monthly", zone).key;
   await press(pp, `Skip ${nextKey}`, "#rp-schedules");
   await seen(pp, `${nextKey} will be skipped`, "#rp-schedules");
+  ok("a new schedule has missed nothing yet", /none yet/.test(await inner(pp, "#rp-schedules")) && !/Not prepared for/.test(await inner(pp, "#rp-schedules")), await inner(pp, "#rp-schedules"));
+  // Two days later no run has come.
+  db.db.prepare("UPDATE pro_schedules SET created_at = ?").run(iso(Date.now() - 2 * DAY));
+  await pp.reload();
+  await pp.waitForSelector("#rp-schedules li");
   const missed = /Not prepared for/.test(await inner(pp, "#rp-schedules"));
   await runSchedules(env, iso(Date.now())); await runSchedules(env, iso(Date.now() + 1000));
   await pp.reload();
@@ -417,8 +423,8 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
     await page.waitForFunction(([t, f]) => (!t || document.querySelector("#pro-live").textContent === t) && document.activeElement?.matches(f), [spoken, focus], { timeout: 8000 })
       .catch(async () => { throw new Error(`${sel}: expected “${spoken}” and focus on ${focus}, got “${await page.locator("#pro-live").textContent()}” and ${await at(page)}`); });
   };
-  let cut = () => false;
-  const kb = await person(PERSON, "/dashboard/report-periods/", { width: 390, height: 844, storage: S.rows, down: (q) => cut(q) }), kp = kb.page;
+  let cut = () => false, lose = () => false;
+  const kb = await person(PERSON, "/dashboard/report-periods/", { width: 390, height: 844, storage: S.rows, down: (q) => cut(q), lose: (q) => lose(q) }), kp = kb.page;
   await kp.waitForSelector("#rp-consent");
   await tabTo(kp, "#rp-a");
   const first = await kp.inputValue("#rp-a");
@@ -472,6 +478,16 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   ok("keyboard: pause, resume and skip are announced; the skip is still there after a pause", /will be skipped/.test(await inner(kp, `#rp-schedules ${row(weekly)}`)));
   await enter(kp, `${row(weekly)} [data-act=cancel]`, "Schedule cancelled.", "#rp-server-h");
   ok("keyboard: a schedule is cancelled, the other one stays", mine().map((x) => x.state).join() === "cancelled,active" && await kp.locator(`${row(weekly)} [data-act]`).count() === 0, mine());
+  // The server saves the schedule and only its answer is lost. The person presses Enter once more.
+  await tabTo(kp, "#rp-scad"); await kp.keyboard.press("ArrowDown");
+  lose = (q) => q.method() === "POST";
+  await enter(kp, "#rp-add", "", "#rp-server:has([role=alert]) #rp-add");
+  lose = () => false;
+  const stored = mine().length;
+  await enter(kp, null, "", "#rp-server:has([role=alert]) #rp-add");
+  await seen(kp, "You already have this schedule", "#rp-server [role=alert]");
+  ok("a lost answer and one more Enter: one schedule, and the page says it is already there", stored === 3 && mine().length === 3, mine());
+  db.db.prepare("DELETE FROM pro_schedules WHERE owner_user_id = ? AND cadence = 'quarterly'").run(PERSON);
   ok("keyboard: every control that was used shows where focus is", unseen.length === 0, unseen);
 
   // ── the prepared draft opens on the member's device ───────────────────────
@@ -513,6 +529,65 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await seen(two.page, "more than one book");
   ok("two books in the period: the person chooses", await two.page.locator("[data-figures]").count() === 2 && (await lib(two.page)).length === 2);
   await two.ctx.close();
+  // The sample page's own button, then the draft: a sample is never the member's figures.
+  const demo = await person(PERSON, "/dashboard/inbox/#cases");
+  await demo.page.locator("[data-case]").first().click(); await demo.page.locator("#pc-to-report").click();
+  await demo.page.locator("#pr-preview-btn").click(); await demo.page.locator("#pr-save").click();
+  await seen(demo.page, "Saved on this device", "#pr-save-status");
+  // The sample has a fixed date; it is put inside the period that the draft is for.
+  await demo.page.evaluate((when) => { const k = Object.keys(localStorage).find((x) => /:draft:/.test(x)), d = JSON.parse(localStorage.getItem(k)); d.input.cutoff = when; localStorage.setItem(k, JSON.stringify(d)); }, inside);
+  const kept = await lib(demo.page);
+  await demo.page.goto(base + link); await seen(demo.page, `No figures for ${due.key} on this device`);
+  ok("a saved sample is not used and not offered as the member's figures", kept.length === 1 && kept[0].input.book_id === "bk_sample" && await demo.page.locator("[data-figures], #pr-comp-h").count() === 0 && (await lib(demo.page)).length === 1, kept.map((d) => d.input.book_id));
+  await demo.ctx.close();
+  const first1 = iso(Date.parse(periodOf(Date.parse(due.cutoff) - 1, "monthly", "UTC").cutoff) + 1000).replace(".000Z", "Z");
+  const soon = await person(PERSON, link, { storage: saved(PERSON, [["First day", dated(first1)]]).rows });
+  await seen(soon.page, `Your figures for ${due.key} are early`);
+  ok("figures from the start of the period are not used without asking", /from (27|28|29|30) days before the period closed/.test(await inner(soon.page, "#pr-scheduled")) && (await lib(soon.page)).length === 1 && await at(soon.page) === "#pr-sch-h", await inner(soon.page, "#pr-scheduled"));
+  await tabTo(soon.page, "[data-figures]"); await soon.page.keyboard.press("Enter");
+  await seen(soon.page, "Built on this device", "#pr-save-status");
+  ok("…and once chosen, the report says how early they are", new RegExp(`figures of ${first1.slice(0, 10)}, (27|28|29|30) days before the period closed`).test(await inner(soon.page, "#pr-save-status")), await inner(soon.page, "#pr-save-status"));
+  await soon.ctx.close();
+
+  // The answer comes late, after the person has started another report and is typing in it.
+  const slow = async (o) => { let go; const wait = new Promise((r) => (go = r)); return { ...(await person(PERSON, link, { ...o, gate: async (x) => { if (x.includes("/drafts/")) await wait; } })), go }; };
+  for (const width of [390, 1440]) {
+    const s = await slow({ width, storage: S.rows }), q = s.page;
+    await q.locator('[data-template="lending_stress"]').click();
+    await q.fill("#pr-name", "My work"); await q.locator("#pr-title").focus(); await q.keyboard.type("abc");
+    s.go(); await seen(q, `Your draft for ${due.key} is ready to open`);
+    await q.keyboard.type("def");
+    ok(`${width} px, a late answer: the open report, its text and focus stay`, await inner(q, "#pr-comp-h") === "My work" && await q.inputValue("#pr-title") === "abcdef" && await at(q) === "#pr-title" && !(await lib(q)).some((d) => d.id === DR) && (await H.horizontalOverflow(q)) <= 0, await at(q));
+    await q.locator("#pr-sch-open").click();
+    ok(`${width} px: the draft does not replace unsaved work`, await inner(q, "#pr-comp-h") === "My work" && await at(q) === "#pr-save" && !(await lib(q)).some((d) => d.id === DR), await at(q));
+    await q.keyboard.press("Enter"); await seen(q, "Saved on this device", "#pr-save-status");
+    await q.locator("#pr-sch-open").click(); await seen(q, "Built on this device", "#pr-save-status");
+    const both = await lib(q), work = both.find((d) => d.name === "My work"), sch = both.find((d) => d.id === DR);
+    ok(`${width} px: after saving, the draft opens and neither report has the other's title`, work?.layout.settings.title === "abcdef" && !!sch && !sch.layout.settings.title && await q.inputValue("#pr-title") === "", { work: work?.layout, sch: sch?.layout });
+    await s.ctx.close();
+  }
+  {
+    const s = await slow({ storage: S.rows }), q = s.page;
+    await q.locator('[data-template="lending_stress"]').click(); await q.fill("#pr-title", "Kept"); await q.locator("#pr-close").click();
+    await q.waitForSelector("#pr-unsaved");
+    s.go(); await q.locator("#pr-sch-open").click();
+    ok("a late answer does not drop a report that waits as unsaved", await q.locator("#pr-unsaved").count() === 1 && await at(q) === "#pr-continue" && await q.locator("#pr-comp-h").count() === 0);
+    await s.ctx.close();
+  }
+  for (const [what, o, text] of [["no figures", {}, null], ["an error", { env: { ...env, PRO_REPORT_FLAGS: JSON.stringify({ ...FLAGS, report_sync: false }) } }, "This draft did not open"]]) {
+    const s = await slow(o), q = s.page;
+    await q.locator("#pr-search").focus(); await q.keyboard.type("abc");
+    s.go(); await seen(q, text || "is ready to open", "#pr-scheduled"); await q.keyboard.type("def");
+    ok(`a late answer with ${what} leaves typing alone`, (await q.inputValue("#pr-search")).length === 6 && await at(q) === "#pr-search", await q.inputValue("#pr-search"));
+    await s.ctx.close();
+  }
+  // Only the API makes a schedule for a client; the server's answer for one is used here as it is.
+  const forClient = await person(PERSON, "/dashboard/reports/", { storage: S.rows });
+  await forClient.page.route("**/api/v2/reports/drafts/*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ draft: { draft_id: "dr_client", period_key: due.key, cutoff: due.cutoff, book_id: BOOK, cadence: "monthly", tz: "UTC", template_id: "blank" } }) }));
+  await forClient.page.goto(base + "/dashboard/reports/?scheduled=dr_client");
+  await seen(forClient.page, "This draft is for a client");
+  ok("a client's draft says why it cannot be built, and does not send the person to another device", !/open the draft there/.test(await inner(forClient.page, "#pr-scheduled")) && await forClient.page.locator("[data-figures], #pr-comp-h").count() === 0, await inner(forClient.page, "#pr-scheduled"));
+  await forClient.ctx.close();
   const alien = await person("u-owner", link, { storage: B.rows });
   await seen(alien.page, "This draft did not open");
   ok("another person's draft does not open, and nothing is saved", /not found, or you no longer have access/.test(await inner(alien.page, "#pr-scheduled")) && !(await lib(alien.page)).some((d) => d.id === DR) && await alien.page.locator("#pr-comp-h").count() === 0);

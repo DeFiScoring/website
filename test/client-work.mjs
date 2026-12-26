@@ -8,7 +8,9 @@ import { comparePeriods } from "../assets/js/pro/compare.js";
 import { sha256Hex } from "../assets/js/pro/canon.js";
 import { parseCSV } from "../assets/js/pro/export.js";
 import { SAMPLE_INPUT } from "../assets/js/pro/sample.js";
-import { buildScheduled, figuresFor, layoutId, layoutOf, PERSONAL, templateOf } from "../assets/js/pro/scheduled-draft.js";
+import { INBOX_BOOK } from "../assets/js/pro/screen-samples.js";
+import { FLOW_SAMPLE } from "../assets/js/pro/flow-sample.js";
+import { beforeClose, buildScheduled, figuresFor, layoutId, layoutOf, PERSONAL, templateOf } from "../assets/js/pro/scheduled-draft.js";
 import { TEMPLATES } from "../assets/js/pro/library.js";
 import { TRANSITIONS, REVIEW_STATES } from "../worker/lib/pro/books.js";
 import { ed25519Signer, signManifest, verifyIssued } from "../worker/lib/pro/issuance.js";
@@ -121,6 +123,11 @@ check("a paused, missing or broken reminder is never due", [null, { ...rem, on: 
   const f = figuresFor(all, prepared), names = (l) => l.map((d) => d.name).join();
   check("only figures dated inside the period count as the period's, newest first; a client's and a sample never do", names(f.inside) === "close" && names(f.other) === "after", [names(f.inside), names(f.other)]);
   check("two books are both offered; a client's draft takes only that client's figures", names(figuresFor([...all, kept("second", "2026-11-09T00:00:00Z", "bk_w_2")], prepared).inside) === "close,second" && names(figuresFor(all, { ...prepared, book_id: client }).inside) === "client" && figuresFor(all, { ...prepared, book_id: "bk_none" }).other.length === 0, null);
+  const samples = [INBOX_BOOK.book_id, FLOW_SAMPLE.book.book_id, SAMPLE_INPUT.book_id].map((b) => kept("sample", "2026-11-20T00:00:00Z", b)), empty = kept("empty", "2026-11-30T00:00:00Z");
+  empty.input.positions = [];
+  const none = figuresFor([...samples, empty], prepared);
+  check("a saved sample page and a report without positions are never the member's figures, and do not hide real ones", none.inside.length + none.other.length === 0 && names(figuresFor([...samples, empty, all[1]], prepared).inside) === "early", none);
+  check("figures say how long before the end they are, and which are nearer the start", JSON.stringify([all[1], all[2], kept("x", "2026-11-15T23:00:00Z"), kept("y", "2026-11-16T01:00:00Z")].map((x) => beforeClose(x, prepared))) === JSON.stringify([{ days: 29, early: true }, { days: 0, early: false }, { days: 15, early: true }, { days: 14, early: false }]), null);
   const d = buildScheduled(prepared, f.inside[0], { inside: true });
   check("the draft follows the template, names the period, keeps figures and exclusions, and drops notes, history and approval", d.status === "draft" && d.name === "Lending stress · 2026-11" && d.layout.settings.period === "2026-11" && d.layout.sections.join() === TEMPLATES.find((t) => t.id === "lending_stress").sections.join()
     && d.scenarios.length === 2 && JSON.stringify(d.input.positions) === JSON.stringify(f.inside[0].input.positions) && d.scope.excluded.length === 1 && d.input.notes.length === 0 && d.input.parent_revision === null && d.revision_digest === null && f.inside[0].input.notes.length === 1, d);

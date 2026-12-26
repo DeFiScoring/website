@@ -9,7 +9,9 @@
 //   templateOf(id)                 → { id, label, sections, scenarios, own } | null
 //   withScenarios(sections, input) the sections, with the scenarios a multi-wallet book brings
 //   layoutOf(draft)                the section order of a saved report
-//   figuresFor(drafts, prepared)   → { inside, other }   saved figures of the draft's book, newest first, one per book
+//   figuresFor(drafts, prepared)   → { inside, other }   saved figures of the draft's book, newest first, one per book;
+//                                  sample pages and reports without positions are never figures
+//   beforeClose(source, prepared)  → { days, early }    whole days from the figures to the end of the period; early: nearer its start
 //   buildScheduled(prepared, source, { inside })   a new draft for the library
 // ----------------------------------------------------------------------------
 
@@ -21,6 +23,8 @@ import { periodOf } from "./periods.js";
 export const PERSONAL = "personal";
 // A client's book has a server id (a UUID). Figures under one are never taken for the member's own book.
 const CLIENT_BOOK = /^bk_[0-9a-f]{8}-[0-9a-f-]{27}$/;
+// The books of the sample pages (screen-samples.js, flow-sample.js, sample.js); test/client-work.mjs checks they match.
+const SAMPLE_BOOKS = ["bk_sample", "bk_ex104"];
 
 // A layout is spelled out in the id, so a schedule stores it where it stores a built-in template's id.
 const OWN = "layout/1:";
@@ -51,11 +55,18 @@ export function layoutOf(draft) {
   return Array.isArray(sections) ? sections.filter((s) => s !== "notes" || draft.layout.notes_enabled !== false) : null;
 }
 
+const bounds = (p) => { const end = Date.parse(p.cutoff); return { end, start: Date.parse(periodOf(end - 1, p.cadence, p.tz).cutoff) }; };
+
+export function beforeClose(source, prepared) {
+  const { start, end } = bounds(prepared), at = Date.parse(source.input.cutoff);
+  return { days: Math.floor((end - at) / 864e5), early: at - start < end - at };
+}
+
 export function figuresFor(drafts, prepared) {
-  const end = Date.parse(prepared.cutoff), start = Date.parse(periodOf(end - 1, prepared.cadence, prepared.tz).cutoff);
-  const mine = (id) => (prepared.book_id === PERSONAL ? typeof id === "string" && !CLIENT_BOOK.test(id) : id === prepared.book_id);
+  const { start, end } = bounds(prepared);
+  const mine = (id) => (prepared.book_id === PERSONAL ? typeof id === "string" && !CLIENT_BOOK.test(id) && !SAMPLE_BOOKS.includes(id) : id === prepared.book_id);
   const at = (d) => Date.parse(d.input.cutoff);
-  const rows = drafts.filter((d) => d.input && Array.isArray(d.input.positions) && Number.isFinite(at(d)) && mine(d.input.book_id)).sort((a, b) => at(b) - at(a));
+  const rows = drafts.filter((d) => d.input && Array.isArray(d.input.positions) && d.input.positions.length > 0 && Number.isFinite(at(d)) && mine(d.input.book_id)).sort((a, b) => at(b) - at(a));
   const newest = (list) => [...new Map(list.slice().reverse().map((d) => [d.input.book_id, d])).values()].sort((a, b) => at(b) - at(a));
   return { inside: newest(rows.filter((d) => at(d) > start && at(d) <= end)), other: newest(rows.filter((d) => !(at(d) > start && at(d) <= end))) };
 }
