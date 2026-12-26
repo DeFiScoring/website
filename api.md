@@ -287,7 +287,7 @@ GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
     },
     "liquidity_provision": {
       "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
-      "rationale": "No Uniswap V3 LP positions found — neutral score."
+      "rationale": "No Uniswap V3 LP positions found; Base is not checked yet — neutral score."
     },
     "governance": {
       "weight": 0.1, "real": true, "value": 55, "voteCount": 2, "uniqueDaos": 2,
@@ -403,7 +403,7 @@ GET /api/wallet-score?wallet=0x00000000000000000000000000000000000000e1
     },
     "liquidity_provision": {
       "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
-      "rationale": "No Uniswap V3 LP positions found — neutral score."
+      "rationale": "No Uniswap V3 LP positions found; Base is not checked yet — neutral score."
     },
     "governance": {
       "weight": 0.1, "real": true, "value": 30, "voteCount": 0, "uniqueDaos": 0,

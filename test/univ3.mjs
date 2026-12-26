@@ -198,6 +198,19 @@ check("liquidity on two chains still earns the diversification bonus",
 check("values across chains are summed",
   /\$120K/.test(twoChains.rationale), twoChains.rationale);
 
+// ---- a chain the reader leaves out is named, and moves no score ----------------------
+{
+  const uni = (r) => ({ protocol: "uniswap-v3-lp", ...r });
+  const base = { chain: "base", chainName: "Base", protocols: [uni({ unknown: true, reason: "chain_not_scanned" })] };
+  const cases = [{ lpCount: 0 }, { lpCount: 3, activeLpCount: 0 }, { lpCount: 3 }, { lpCount: 1, activeLpCount: 1, lpValueUsd: 60_000, lpValuedCount: 1, lpUnvaluedCount: 0 }];
+  for (const c of cases) {
+    const alone = pillarLiquidityProvision([{ protocols: [uni(c)] }]), withBase = pillarLiquidityProvision([{ protocols: [uni(c)] }, base]);
+    const { rationale: said, ...rest } = withBase, { rationale: before, ...was } = alone;
+    check(`${JSON.stringify(c)}: only the sentence differs, and it says that Base is not checked`,
+      JSON.stringify(rest) === JSON.stringify(was) && /Base is not checked yet/.test(said) && !/Base/.test(before), { said, before });
+  }
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

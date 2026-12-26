@@ -260,7 +260,7 @@ check("no failed read: a pillar without activity says so, and nothing is called 
 check("no failed read: the reader is told the neutral 50 and what would move it",
   quiet.loan.value === 50 && /held at a neutral 50/.test(quiet.cards) && /^Borrow against collateral/.test(quiet.loan.next) && /^Provide liquidity/.test(quiet.liquidity.next) &&
   /No activity found: loan reliability and liquidity provision\. Held at a neutral 50/.test(quiet.data.notice) && /3 of 5 pillars on live data · no activity found in loan reliability and liquidity provision/.test(quiet.legend), quiet);
-check("the engine's sentence follows the note without repeating the neutral score", /No Uniswap V3 LP positions found\.$/.test(quiet.liquidity.detail) && !/neutral score/.test(quiet.cards), quiet.cards);
+check("the engine's sentence follows the note without repeating the neutral score", /No Uniswap V3 LP positions found; Base is not checked yet\.$/.test(quiet.liquidity.detail) && !/neutral score/.test(quiet.cards), quiet.cards);
 
 // The same wallet, one lending protocol did not answer.
 for (const source of ["aave-v3", "aave-v3:read", "spark", "compound-v3", "compound-v3:price", "compound-v3:collateral", "morpho-blue"]) {
