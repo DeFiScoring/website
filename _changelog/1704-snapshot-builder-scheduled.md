@@ -1,4 +1,4 @@
-## Unreleased — The rank snapshot builder is on the schedule, switched off (#1701, #165)
+## Unreleased — The rank snapshot builder is on the schedule, switched off (#1704, #165)
 
 - The builder from #1601 is now called every 30 minutes, with the ingestion
   trigger. It is off (`RANK_SNAPSHOT_JOB_ENABLED`), so each call is recorded as
