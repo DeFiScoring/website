@@ -183,7 +183,7 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check(`${kind}: no text typed by the account holder is in it`, !/zulu/i.test(JSON.stringify(message) + (message.mime || "")), words);
   if (kind === "email") {
     check("email: the text and the formatted part carry the same code and link to the Alerts page",
-      message.html.includes(code) && message.text.includes(code) && message.html.includes('href="https://defiscoring.com/dashboard/alerts/"') && message.text.includes("https://defiscoring.com/dashboard/alerts/"), message.html);
+      message.html.includes(code) && message.text.includes(code) && [/href="([^"]+)"/g, /(https:\/\/\S+)/g].every((link, i) => [...[message.html, message.text][i].matchAll(link)].some((m) => m[1] === "https://defiscoring.com/dashboard/alerts/")), message.html);
     check("email: the code is not in the subject line, which shows on a locked screen", !message.subject.includes(code) && /DeFi Scoring/.test(message.subject), message.subject);
   }
   if (kind === "telegram") check("telegram: the message is sent as HTML with only the tags it means to have",

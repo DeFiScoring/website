@@ -428,11 +428,12 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
       /0x1{40} may spend any amount of token 0x2{40} on Base[^]*0x2{40} may spend a limited amount[^]*and 2 more/, "/dashboard/approvals/"],
     ["protocol_event", { events: [{ protocol: "<b>x</b>", kind: "implementation_change", class: "observed_event", evidence_ref: "ref-1" }] }, /implementation change, observed_event, reference ref-1/, null],
   ];
+  const linksTo = (m, path) => (m.match(/https:\/\/[^\s"<>]+/g) || []).some((l) => l.replace(/&amp;/g, "&") === "https://defiscoring.com" + path);
   const bad = cases.filter(([kind, snapshot, says, link]) => {
     const rule = { kind, wallet_address: W }, title = whatFired(kind, snapshot);
     const all = [formatAlertText, formatAlertHtml, formatAlertTelegram].map((f) => f(rule, { snapshot }, at));
-    return !all.every((m) => m.includes(title) && m.includes(W) && m.includes("2026-01-02 03:04 UTC") && says.test(m) && m.includes("https://defiscoring.com/dashboard/alerts/") &&
-      (link ? m.includes("https://defiscoring.com" + link) : !/dashboard\/(score|approvals)/.test(m)) && !/[{}]|undefined|null|NaN|threshold/.test(m)) ||
+    return !all.every((m) => m.includes(title) && m.includes(W) && m.includes("2026-01-02 03:04 UTC") && says.test(m) && linksTo(m, "/dashboard/alerts/") &&
+      (link ? linksTo(m, link) : !/dashboard\/(score|approvals)/.test(m)) && !/[{}]|undefined|null|NaN|threshold/.test(m)) ||
       /<b>x/.test(all[1] + all[2]) || alertSubject(rule, { snapshot }) !== `[DeFi Scoring] ${title.replace("\u2026", "...")}, wallet 0xa1a1...a1a1`;
   });
   check("mail and Telegram: the sentence, the whole wallet, the time, what it means and two links; no raw data, and foreign text is escaped", bad.length === 0,
