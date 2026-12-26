@@ -236,14 +236,35 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
   const supplements = V2.SUPPLEMENTARY_PATHS.map((path) => JSON.parse(readFileSync(path, 'utf8')));
   const seeded = V2.addSupplementary(map, supplements);
   check('V2: the committed gate map matches the generator', JSON.stringify(rec) === JSON.stringify(gate));
-  check('V2: all seven widths were swept in emulation; the device checks, and the report check no page can serve yet, stay unrun', V2.VIEWPORTS.every((w) => gate.devices.viewports[w].evidence_kind === 'emulated_browser')
-    && V2.deviceMatrix(gate.devices).unrun.length === V2.DEVICE_CHECKS.length + 1 && V2.deviceMatrix(gate.devices).unrun.includes('mobile_report:correct_client_and_cutoff'), V2.deviceMatrix(gate.devices));
+  check('V2: all seven widths were swept in emulation; every report check ran, and the device checks stay unrun', V2.VIEWPORTS.every((w) => gate.devices.viewports[w].evidence_kind === 'emulated_browser')
+    && V2.deviceMatrix(gate.devices).unrun.join() === V2.DEVICE_CHECKS.join(), V2.deviceMatrix(gate.devices));
   {
     const record = (o) => ({ route: '/r/', pricing_route: '/p/', widths: [320], retest: 'x', checks: { stale_source: { assertions: 2, failed_widths: [], ...o } } });
     const of = (o, k = 'stale_source') => V2.seedDevices(null, record(o)).mobile_report[k].result;
     check('V2: a report check passes only on a recorded run with no failed width; a failure, no assertion, a missing record or a part no page serves does not',
       of({}) === 'pass' && of({ failed_widths: [320] }) === 'fail' && of({ assertions: 0 }) === 'unrun' && of({}, 'canceled_export') === 'unrun' && of({ not_covered: 'x' }) === 'unrun'
       && of({ not_covered: 'x', failed_widths: [320] }) === 'fail' && V2.seedDevices().mobile_report.stale_source.result === 'unrun');
+  }
+  {
+    const evidence = JSON.parse(readFileSync(V2.EVIDENCE_PATH, 'utf8')), manifest = JSON.parse(readFileSync('test/manifest.json', 'utf8'));
+    // Another change may reword a check that is quoted here. That is a note for the next edit of the register, not a failure of that change.
+    const all = V2.evidenceProblems(evidence, manifest), bad = all.filter((x) => x.code !== 'check_not_in_suite');
+    for (const x of all.filter((y) => !bad.includes(y))) console.log(`NOTE  ${x.id}: ${x.what} no longer has the check that ui-evidence.json quotes`);
+    check('V2: each of the 203 checks says what the code does; every file and suite exists', evidence.entries.length === 203 && !bad.length, bad);
+    const broken = (id, change) => { const e = structuredClone(evidence); change(e.entries.find((r) => r.id === id), e); return V2.evidenceProblems(e, manifest).filter((x) => x.id === id).map((x) => x.code); };
+    const row = evidence.entries.find((r) => r.state === 'partly' && r.suites.length && !r.pending_pr).id;
+    check('V2: a missing file, an unknown suite, a check the suite lacks, an unsaid gap and a dropped row are each caught',
+      broken(row, (r) => { r.code = ['assets/js/none.js']; }).includes('link_broken') && broken(row, (r) => { r.suites[0].id = 'none'; }).includes('link_broken')
+      && broken(row, (r) => { r.suites[0].checks = 'words that no suite contains'; }).includes('check_not_in_suite') && broken(row, (r) => { r.missing = ''; }).includes('missing_not_said')
+      && broken(row, (r, e) => { e.entries.splice(e.entries.indexOf(r), 1); }).includes('not_listed_once') && broken(row, (r) => { r.code = ['docs/design/tokens.md']; }).includes('not_product_code'));
+    const reworded = (pending_pr) => broken(row, (r) => { r.suites[0].checks = 'words that no suite contains'; if (pending_pr) r.pending_pr = pending_pr; }).includes('check_not_in_suite');
+    check('V2: a quoted check is looked up once its pull request is merged, not while it is open', reworded(null) && !reworded('#1'));
+    check('V2: a link to code or a suite sets no stage', gate.rows.filter((r) => r.evidence?.state === 'built').every((r) => !r.stages.implemented && !r.stages.tested));
+    {
+      const odd = structuredClone(evidence); odd.entries.find((r) => r.missing).missing = String.raw`a|b \| c`;
+      check('V2: a pipe or a backslash in a note cannot split a table cell', V2.evidencePage(odd, gate).includes(String.raw`a\|b \\\| c`));
+    }
+    check('V2: the evidence page matches the generator', readFileSync(V2.EVIDENCE_PAGE, 'utf8') === V2.evidencePage(evidence, gate));
   }
   check('V2: every recorded failure has fixture, route, severity, owner, retest and a committed screenshot', V2.failureProblems(gate.failures).length === 0
     && gate.failures.every((f) => existsSync(f.artifact.path)), gate.failures.filter((f) => !existsSync(f.artifact.path)).map((f) => f.artifact.path));

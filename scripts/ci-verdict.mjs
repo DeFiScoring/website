@@ -2,7 +2,8 @@
 // One CI verdict (#572). It reads the result of every prerequisite job and
 // fails unless each one that applies to this event succeeded. On a merge-queue
 // commit it also requires that every pull request in the group has a
-// successful Dependency review on its head commit.
+// successful Dependency review on its head commit. It also enforces the
+// migration hold (scripts/migration-hold.mjs).
 //
 // The rules are in .github/ci-verdict.json. A skipped prerequisite passes only
 // where that file names a reason for skipping on this event.
@@ -20,6 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readHold } from "./migration-hold.mjs";
 
 export const RULES_FILE = ".github/ci-verdict.json";
 const RESULTS = new Set(["success", "failure", "cancelled", "skipped"]);
@@ -68,8 +70,8 @@ export function validateRules(rules) {
 // needs: the toJSON(needs) object, { id: { result, outputs } }.
 // constituents: on an evidence event, [{ pr, head_sha, conclusion }] or null
 // when evidence could not be collected; problems from collection are passed
-// in evidenceProblems.
-export function verdict({ event, needs, rules, constituents, evidenceProblems = [] }) {
+// in evidenceProblems. holdProblems: what the migration hold refuses.
+export function verdict({ event, needs, rules, constituents, evidenceProblems = [], holdProblems = [] }) {
   const problems = [];
   const rows = [];
   const p = (code, id, detail) => problems.push({ code, id, detail });
@@ -105,6 +107,7 @@ export function verdict({ event, needs, rules, constituents, evidenceProblems = 
       }
     }
   }
+  for (const h of holdProblems) p(h.code, null, h.detail);
   return { ok: problems.length === 0, problems, rows };
 }
 
@@ -265,21 +268,28 @@ async function main(argv) {
   const event = process.env.GITHUB_EVENT_NAME;
   let needs;
   try { needs = JSON.parse(process.env.NEEDS_JSON || ""); } catch { console.log("::error title=CI verdict::NEEDS_JSON is not JSON"); return 1; }
+  const base = process.env.GITHUB_API_URL || "https://api.github.com";
+  const api = async (p) => {
+    const res = await fetch(base + p, { headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" } });
+    if (!res.ok) throw new Error(`GET ${p}: HTTP ${res.status}`);
+    return res.json();
+  };
+  const payload = () => JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   let constituents = null, evidenceProblems = [];
   if (rules.constituent_evidence?.on.includes(event)) {
     try {
-      const payload = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
-      const mg = payload.merge_group || {};
-      const base = process.env.GITHUB_API_URL || "https://api.github.com";
-      const api = async (p) => {
-        const res = await fetch(base + p, { headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" } });
-        if (!res.ok) throw new Error(`GET ${p}: HTTP ${res.status}`);
-        return res.json();
-      };
+      const mg = payload().merge_group || {};
       ({ constituents, problems: evidenceProblems } = await collectConstituents({ api, repo: process.env.GITHUB_REPOSITORY, baseSha: mg.base_sha, headSha: mg.head_sha, headRef: mg.head_ref, checkName: rules.constituent_evidence.check_name }));
     } catch (e) { evidenceProblems = [{ code: "collection-failed", detail: e.message }]; }
   }
-  const out = verdict({ event, needs, rules, constituents, evidenceProblems });
+  // A push to main is past the point where the hold can stop anything.
+  let holdProblems = [];
+  if (event === "pull_request" || event === "merge_group") {
+    let head;
+    try { const e = payload(); head = e.pull_request?.head?.sha ?? e.merge_group?.head_sha; } catch { /* readHold reports it */ }
+    holdProblems = await readHold({ api, repo: process.env.GITHUB_REPOSITORY, head, root });
+  }
+  const out = verdict({ event, needs, rules, constituents, evidenceProblems, holdProblems });
   const md = renderSummary(event, out);
   process.stdout.write(md);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);

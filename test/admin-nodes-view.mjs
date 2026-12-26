@@ -100,7 +100,7 @@ check("rendered detail never contains a secret-shaped field's value", !renderNod
     dimensions: { transport: "disconnected", scoring_source: "serving" }, read_class: "archive_reads", health_age_ms: 90e3,
     last_verified_block: 120, site: "site-2", replica: "b1" });
   check("S08-33: detail shows read capability, health age and the finalized checkpoint of what serves",
-    /Read capability<\/dt><dd>archive reads/i.test(full) && full.includes("2 min ago") && /Finalized checkpoint<\/dt><dd>Block 120/.test(full), full);
+    /Read capability<\/dt><dd>archive reads/i.test(full) && full.includes("2 min ago") && /Last verified block<\/dt><dd>Block 120/.test(full), full);
   check("S08-37: site and replica are two separate facts", /Site<\/dt><dd>site-2/.test(full) && /Replica<\/dt><dd>b1/.test(full));
   check("S08-34: host location (hosting) and connector transport are worded apart",
     full.includes("On-premises node") && /Connection<\/dt><dd><span[^>]*>disconnected/i.test(full) && !/On-premises node[^<]*disconnected/i.test(full), full);

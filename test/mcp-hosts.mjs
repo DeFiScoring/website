@@ -3,6 +3,7 @@ import { mcpEnv } from "./fixtures/portfolio/mcp-env.mjs";
 import { McpTestClient } from "../scripts/mcp-test-client.mjs";
 import * as Q from "../worker/lib/mcp-hosts.js";
 import * as G from "../worker/lib/mcp-grants.js";
+import { hostConnections } from "./fixtures/portfolio/host-connections.mjs";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)}`); };
@@ -18,7 +19,8 @@ const web = { breached: webRev.loans.scopes.filter((s) => s.state === "breached"
 
 console.log("qualification records");
 for (const p of Q.HOST_PROFILES.filter((x) => x.state === "mock_verified")) {
-  check(`${p.name} ${p.platform}: protocol, client revision, model location and tested date recorded`, !!(p.protocol && p.client_revision && p.model_location && p.tested_at === "2026-12-16" && (p.plan || p.host === "reference_client")), p);
+  check(`${p.name} ${p.platform}: protocol, client revision, model location and tested date recorded`, !!(p.protocol && p.client_revision && p.model_location
+    && /^2026-12-\d{2}$/.test(p.tested_at) && (p.host === "reference_client" || p.plan && p.workspace_policy && p.oauth)), p);
 }
 check("mobile setup is unverified with a desktop hand-off for both hosts", ["chatgpt", "claude"].every((h) => Q.qualification(h, "mobile").state === "unverified" && Q.qualification(h, "mobile").handoff === "desktop_or_web"), null);
 check("Claude desktop is recorded as a remote host behind a desktop interface, not local inference", /not local inference/.test(Q.qualification("claude", "desktop").model_location), null);
@@ -62,6 +64,59 @@ const rc = clientFor(re.token_for_oauth_layer); await rc.connect();
 check("reconnect Claude: a new grant, a fresh read", re.grant_id !== grants.claude.grant_id && (await rc.call("get_portfolio_snapshot", { book: "book_north" })).ok, null);
 check("data quota usage recorded per grant; no inference counters exist", [...env.dataQuota.used.keys()].length >= 3, [...env.dataQuota.used.keys()]);
 
-console.log("\nUNRUN: real ChatGPT and Claude accounts, plans and workspace policies; phone and desktop frames and #833 evidence (Claude Design).");
+console.log("Connections fixture: protected resource discovery, consent and per-host receipts");
+for (const platform of ["web", "desktop"]) {
+  const rehearsal = mcpEnv();
+  const originalFetch = rehearsal.server.fetch;
+  const requestLog = [];
+  rehearsal.server.fetch = async (request) => {
+    const res = await originalFetch(request);
+    requestLog.push([new URL(request.url).pathname, res.status]);
+    return res;
+  };
+  const app = hostConnections({ env: rehearsal, platform });
+  for (const id of platform === "web" ? ["chatgpt", "claude"] : ["claude"]) {
+    const first = requestLog.length;
+    const p = await app.begin(id, "portfolio");
+    check(`${id} ${platform}: protected resource discovery precedes scoped consent`, p.ok && p.preview.recipient === HOSTS[id].id
+      && p.preview.revision === "pr-north-2" && JSON.stringify(requestLog.slice(first)) === JSON.stringify([["/mcp", 401], ["/.well-known/oauth-protected-resource", 200]]), requestLog.slice(first));
+    app.cancel(id);
+    check(`${id} ${platform}: cancellation issues no grant or receipt`, !(await app.approve(id)).ok && app.inspect(id) === null && !app.receipts(id).length, null);
+    await app.begin(id, "portfolio");
+    const allowed = await app.approve(id);
+    const before = app.inspect(id);
+    const answer = await app.ask(id);
+    const denied = await app.denyBook(id);
+    const rows = app.receipts(id);
+    check(`${id} ${platform}: read-only session answers both checks with three data units and zero hosted tokens`, allowed.ok && before.tools.length === 4
+      && !before.tools.includes("get_trade_flows") && app.inspect(id).data_units === 3 && app.inspect(id).hosted_tokens === 0
+      && JSON.stringify(answer.model.data.b.scopes.map((s) => [s.scope, s.health_factor])) === JSON.stringify(web.shocked)
+      && JSON.stringify(answer.claims.data.claims.find((c) => c.disagreement).sources.map((s) => s.value)) === JSON.stringify(web.disagreement), before);
+    check(`${id} ${platform}: receipts identify only that grant, scope, recipient, tool and field count`, rows.length === 3 && denied.code === "not_available"
+      && rows[0].fields === 0 && rows.slice(1).every((r) => r.fields > 0)
+      && rows.every((r) => r.grant_id === before.grant_id && r.book === "book_north" && r.revision === "pr-north-2" && r.recipient === HOSTS[id].name)
+      && !/advisor note|Fixture Client|mcp_[0-9a-f]{8}/.test(JSON.stringify(rows)), rows);
+    app.disconnect(id);
+    check(`${id} ${platform}: revoked read is denied with zero disclosure`, (await app.ask(id)).model.outcome === "revoked" && app.receipts(id)[0].fields === 0, null);
+    await app.begin(id, "portfolio");
+    await app.approve(id);
+    check(`${id} ${platform}: reconnect uses a fresh grant and counter`, app.inspect(id).grant_id !== before.grant_id && app.inspect(id).data_units === 0, null);
+  }
+  if (platform === "web") check("Web grants retain separate approval and receipt histories", app.inspect("chatgpt").active && app.inspect("claude").active
+    && app.receipts("claude").every((r) => r.host === "claude") && app.receipts("chatgpt").every((r) => r.host === "chatgpt"), null);
+}
+const publicOnly = hostConnections({ scenario: "restricted" });
+const publicPreview = await publicOnly.begin("chatgpt", "public");
+await publicOnly.approve("chatgpt");
+const publicAnswer = await publicOnly.ask("chatgpt");
+check("Restricted-client fixture offers public ratings only with a separate data unit and no book", publicPreview.ok && publicPreview.preview.books.length === 0
+  && publicAnswer.rating.ok && publicOnly.inspect("chatgpt").data_units === 1 && publicOnly.receipts("chatgpt")[0].book === null
+  && (await hostConnections({ scenario: "restricted" }).begin("chatgpt", "portfolio")).code === "denied", publicAnswer);
+for (const [settings, id] of [[{ scenario: "strict" }, "chatgpt"], [{ scenario: "workspace" }, "claude"], [{ platform: "mobile" }, "chatgpt"], [{ platform: "mobile" }, "claude"]]) {
+  const app = hostConnections(settings);
+  check(`${id} ${Object.values(settings)[0]}: no approval path, grant or receipts`, !app.card(id, "portfolio").enable && !(await app.begin(id, "portfolio")).ok
+    && app.inspect(id) === null && !app.receipts(id).length, null);
+}
+console.log("\nUNRUN: real ChatGPT and Claude accounts, plans, workspace policies, devices and reviewer sign-off.");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

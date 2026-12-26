@@ -353,7 +353,8 @@ const sup = (o) => appendSupply(db, { subject: A, definition: "circulating", dec
     if (!doc.includes("`" + t + "`")) missing.push(t);
     for (const c of db.db.prepare(`PRAGMA table_info(${t})`).all()) if (!doc.includes("`" + c.name + "`")) missing.push(t + "." + c.name);
   }
-  const idx = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%obs%'").all().map((r) => r.name);
+  // Only the tables of this contract: other contracts have tables with `observations` in the name.
+  const idx = db.db.prepare("SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%obs%'").all().filter((r) => TABLES.includes(r.tbl_name)).map((r) => r.name);
   for (const i of idx) if (!doc.includes("`" + i + "`")) missing.push(i);
   check("contract names every table, column and index", missing.length === 0, missing);
   check("contract: 'what exists today' lists KV spot prices, provider TVL and the mcap pass-through", /What exists today/.test(doc) && doc.includes("llama.mcap") && doc.includes("prices.js") && doc.includes("protocols.js"));

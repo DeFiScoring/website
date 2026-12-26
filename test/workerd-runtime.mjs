@@ -214,6 +214,8 @@ function lowTtlPuts(files) {
 //   retention-prune    ok       needs only D1.
 //   sanctions-refresh  skipped  no feed URL is configured without secrets.
 //   review-queue       ok       needs only D1 (0053); no record is due, so nothing is created.
+//   report-drafts      skipped  the report_sync switch is off.
+//   report-retention   skipped  REPORT_RECORDS_ENABLED is not set.
 //   alert-scan         ok       the scan completes; no rule fires from missing data.
 //   rescore            failed, then skipped. The first tick claims the one due
 //                      watched wallet; with every provider down its score is
@@ -227,7 +229,7 @@ function lowTtlPuts(files) {
 // provider down is the Runtime owner's to confirm (#557); if that changes,
 // change this table with it.
 const CRON_RUNS = {
-  "17 3 * * *": { "retention-prune": ["ok", "ok"], "sanctions-refresh": ["skipped", "skipped"], "review-queue": ["ok", "ok"] },
+  "17 3 * * *": { "retention-prune": ["ok", "ok"], "sanctions-refresh": ["skipped", "skipped"], "review-queue": ["ok", "ok"], "report-drafts": ["skipped", "skipped"], "report-retention": ["skipped", "skipped"] },
   "*/5 * * * *": { "alert-scan": ["ok", "ok"] },
   "*/15 * * * *": { rescore: ["failed", "skipped"] },
   "*/30 * * * *": { ingest: ["skipped", "skipped"], "build-snapshot": ["skipped", "skipped"] },
