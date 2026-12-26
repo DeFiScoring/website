@@ -67,3 +67,13 @@ not a conflict.
 Add `--merges` (about a minute) to list the pull requests that git cannot merge
 with `main` or with each other. Whoever merges second resolves them, so they do
 not change the exit code.
+
+## Which pull requests can merge
+
+`scripts/pr-queue.mjs` prints three lists: ready, waiting for CI, and refused
+with the reason (draft, migration, conflict, contained in another one, stacked,
+stale base, failed verdict). Its header has the commands. A list in a comment is
+out of date within the hour, so run it again before a batch.
+
+"Ready" means ready alone. `CI verdict` ran on each branch, not on `main` with
+all of them, so test the list together before you merge it.

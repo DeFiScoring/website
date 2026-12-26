@@ -6,9 +6,10 @@ There is one instance per registry endpoint (#204).
 
 The module holds the adapter, its offline tests and the `ETH_RPC_URL`
 compatibility profile (below). The registry seed for that profile is proposed
-SQL awaiting a migration slot from session 03. Route wiring, moving
-`lib/providers.js` onto the profile, and the `SECRETS.md`/`DEPLOYMENT.md` notes
-come later (#200).
+SQL awaiting a migration slot from session 03. The [chain reader](chain-reader.md)
+builds these adapters for `GET /api/defi` when it is switched on; it is off by
+default. Moving the other callers of `lib/providers.js`, and the
+`SECRETS.md`/`DEPLOYMENT.md` notes, come later (#200).
 
 ## Construction
 
@@ -49,13 +50,14 @@ The adapter never holds a URL or a credential.
 
 | Concern | Rule |
 |---|---|
-| Method allowlist | `READ_METHODS`: `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getBalance`, `eth_getTransactionCount`, `eth_call`, `eth_getLogs`. Typed operations map only to these, and any other method is refused before sending (defence in depth). Index operations are not offered over plain RPC, so they return `unsupported`. |
+| Method allowlist | `READ_METHODS`: `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getBalance`, `eth_getTransactionCount`, `eth_call`, `eth_getLogs`, `eth_getTransactionReceipt` (owner decision D08; no typed operation sends it yet). `eth_getProof` stays refused. Typed operations map only to these, and any other method is refused before sending (defence in depth). Index operations are not offered over plain RPC, so they return `unsupported`. |
 | Identity | Checks `eth_chainId` and the hash of block 0 against the registry on first use, every `reverifyMs`, and after any transport failure, always before the data read. On a mismatch the endpoint becomes `wrong-network` (`wrong_network_id` / `wrong_genesis`), and every later read is refused without a request until the endpoint is rebuilt. |
 | Capabilities | `probeCapabilities` observes the finalized tag, state at the head, archival state at an old block, the widest accepted log span (a ladder, recorded as "verified up to") and batch. `capabilityRows()` returns #204 rows: `verified`, `not_offered` or `declared`. A `required` capability that is missing gives the state `capability-missing`. |
 | Archive | A non-archival endpoint refuses state reads more than `recentWindow` blocks below the head (`no_archive`) without sending. |
 | Log range | A query wider than the verified `max_log_range` is refused (`range_too_large`) without sending. The node's own range error maps to the same code. |
 | Budget | `dailyCeiling` counts JSON-RPC calls per UTC day, with a batch counting each element. When exhausted, the read returns `rate_limited` with detail `daily_ceiling` and nothing is sent. `rate_limited` is retryable, so the router (#205) falls back. `usage` records counts per method and refused requests for #118. `batchMax` caps batch size. |
 | Read class (#208) | `published`: reads above the endpoint's finalized block are refused (`beyond_finalized`), and an endpoint without a finalized tag cannot serve published reads. `interactive`: any block up to the head. State reads always name a block number or hash and return that block's identity. |
+| Block identity | State is read by number, so the adapter confirms that the block at that number is the one the answer names: a replaced block's hash is `not_canonical`, a block replaced during an interactive read is `reorged_during_read`. This costs one more call per interactive state read. A log outside the asked range or address is `malformed`. |
 | Response integrity | Responses are matched by JSON-RPC id. A missing or different id is `malformed` (`response_id_mismatch`). Malformed quantities, hashes or shapes are `malformed`, never a value. |
 | Timeout | `timeoutMs` per call gives `timeout`, which is retryable. |
 | Revocation | `control.revoke()` refuses every later read and re-verification (`revoked`) without sending. |
@@ -143,8 +145,9 @@ adapter:
 
 It also checks that the binding choice agrees with the legacy fallback, observed
 by which host it called, across five environment combinations. `test/flow2.mjs`
-itself passes unchanged (22/22). Moving `lib/auth.js` / `lib/providers.js` onto
-the profile is shared worker code and comes later.
+itself passes unchanged (22/22). Moving `lib/auth.js` onto the profile is shared
+worker code and comes later. `ethCall` in `lib/providers.js` can use such an
+endpoint through the chain reader.
 
 ## History
 

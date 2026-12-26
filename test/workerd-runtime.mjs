@@ -223,6 +223,7 @@ function lowTtlPuts(files) {
 //                      a failed attempt and backs off (15 minutes by default),
 //                      so the replay finds nothing due (all_fresh).
 //   ingest             skipped  INGEST_ENABLED is not set.
+//   build-snapshot     skipped  RANK_SNAPSHOT_JOB_ENABLED is not set.
 // This is what main does today, pinned so a change is seen. Whether `failed`
 // then `skipped` is the intended record for the re-score job with every
 // provider down is the Runtime owner's to confirm (#557); if that changes,
@@ -231,7 +232,7 @@ const CRON_RUNS = {
   "17 3 * * *": { "retention-prune": ["ok", "ok"], "sanctions-refresh": ["skipped", "skipped"], "review-queue": ["ok", "ok"], "report-drafts": ["skipped", "skipped"], "report-retention": ["skipped", "skipped"] },
   "*/5 * * * *": { "alert-scan": ["ok", "ok"] },
   "*/15 * * * *": { rescore: ["failed", "skipped"] },
-  "*/30 * * * *": { ingest: ["skipped", "skipped"] },
+  "*/30 * * * *": { ingest: ["skipped", "skipped"], "build-snapshot": ["skipped", "skipped"] },
 };
 const expectedRuns = (cron, pass) => Object.entries(CRON_RUNS[cron] || {}).map(([job, o]) => `${job} cron ${o[pass]}`);
 // The scheduled time group C gives every cron: the latest 03:17 UTC (the

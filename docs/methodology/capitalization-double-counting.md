@@ -79,11 +79,14 @@ Every other row is listed in `notInTotal` with its reason (the status, `counted-
 | `cycle-detected` | the asset is on a representation loop | withheld |
 | `partial` | a native leg's supply is unavailable or conflicting | withheld |
 
+## Where the rest is
+
+- **Stored rows:** `worker/lib/cohort-assembly.js` reads the registry relationships and the observations and calls this kernel.
+- **In the API:** `/api/v1/assets/{id}/capitalization` lists every excluded leg with its reason (`representations_netted`) and names the asset a wrapper or receipt is counted through (`represents`). Snapshot metadata links these rules.
+- **In-repo hints:** each `underlying` ticker in `worker/lib/defi-protocols.js` is listed as unmapped in the [seed report](../data-contracts/registry-seed-report.md) (`underlying-named-by-ticker`). A ticker is never turned into a relationship.
+
 ## Not in this version
 
-- Reading `registry_relationships` and `cap_observations` from D1. The kernel takes rows of those shapes; wiring is #160.
-- Surfacing excluded legs in `/api/v1` responses (#157, #166).
-- Mapping the existing in-repo hints (`worker/lib/defi-protocols.js` `underlying` strings, `assets/js/rwa-asset-score.js`) to typed edges (#159). Until then they are `representation-unmapped`.
 - Verifying escrow balances on owner nodes (#115). The bridges' risk treatment.
 - Partial reserves: a receipt whose reserve is only partly another ranked asset. It is netted in full in v1 and needs a rule before it is ranked.
 

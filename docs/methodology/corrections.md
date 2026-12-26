@@ -77,7 +77,8 @@ Each steward action is recorded with:
 - the evidence;
 - for an acceptance, the lifecycle event that applied it.
 
-Steward authorization and audit durability are defined in #117.
+Steward authorization and audit durability are defined in #117. The route is
+described in `docs/data-contracts/corrections-admin.md`.
 
 Concurrent actions: each action is recorded only if the request's latest
 action is still the one it was decided from (compare-and-set on
@@ -85,7 +86,8 @@ action is still the one it was decided from (compare-and-set on
 same request at once, exactly one action is recorded. The other gets
 `rejected-conflict` and must re-read. An acceptance's lifecycle event key
 defaults to `corr:<request_id>`, so two racing acceptances cannot apply
-the correction twice. The loser's event is refused by the unique event key.
+the correction twice. The decision and its registry change are
+stored in one batch, so neither can exist without the other.
 Tested in `test/corrections.mjs` ("concurrent steward updates").
 
 ### Issuer and relationship corrections

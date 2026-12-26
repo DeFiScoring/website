@@ -112,7 +112,7 @@ const SECTIONS = [
       [ob({ id: "depth_1155", leg_id: "pos_1", kind: "depth", value: "250000", source_id: "src_test_dex" })]);
     check("evidence that is exactly an admitted observation runs", good.ok === true, good.error);
     const hf = V.classifyHealth({ collateral_adjusted: "0.9999996", debt: "1" });
-    check("HF 0.9999996 breaches a strict below-one rule though it displays as 1.000000", hf.breach && hf.hf_display === "1.000000");
+    check("HF 0.9999996 breaches a strict below-one rule and never displays as 1", hf.breach && hf.hf_display === "0.999999");
   }),
 
   // ── 15. #762: proceeds, repayment, fees and residual debt reconcile ───────────────

@@ -49,20 +49,30 @@ export class PayerLedgerDO {
     this.sql.exec('INSERT OR IGNORE INTO effect_keys VALUES (?, ?, ?)', kind, id, key);
   }
 
-  readHostedAuthority = ({ member_id, book_id }) => {
+  hostedRecord({ member_id, book_id }) {
     const row = this.sql.exec('SELECT record FROM hosted_authority WHERE member_id = ? AND book_id = ?', member_id, book_id).toArray()[0];
     return row ? JSON.parse(row.record) : null;
+  }
+
+  // A paid period can run out without any event reaching this object, so the end
+  // date is checked here, on this object's own clock. A record that does not say
+  // when the plan ends (written before the field existed) counts as ended.
+  readHostedAuthority = (scope) => {
+    const record = this.hostedRecord(scope);
+    return !record || record.plan_ends_at === null || Date.now() < record.plan_ends_at ? record : { ...record, account_kind: 'expired' };
   };
 
   // Private server-side control operation. Reservations never carry plan,
-  // opt-in or switch values. Versions only move forward.
-  setHostedAuthority({ member_id, book_id, account_kind, policy_version, flag, hosted_opt_in, version }) {
+  // opt-in or switch values. Versions only move forward. plan_ends_at: the ms
+  // instant the paid period ends, or null while the plan renews by itself.
+  setHostedAuthority({ member_id, book_id, account_kind, policy_version, flag, hosted_opt_in, plan_ends_at, version }) {
     if (![member_id, book_id, account_kind, policy_version].every((s) => typeof s === 'string' && s.length > 0)
-        || typeof flag !== 'boolean' || typeof hosted_opt_in !== 'boolean' || !Number.isSafeInteger(version) || version < 0) {
+        || typeof flag !== 'boolean' || typeof hosted_opt_in !== 'boolean' || !Number.isSafeInteger(version) || version < 0
+        || (plan_ends_at !== null && (!Number.isSafeInteger(plan_ends_at) || plan_ends_at < 0))) {
       return refused('invalid_hosted_authority');
     }
-    const next = JSON.stringify({ account_kind, policy_version, flag, hosted_opt_in, version });
-    const current = this.readHostedAuthority({ member_id, book_id });
+    const next = JSON.stringify({ account_kind, policy_version, flag, hosted_opt_in, plan_ends_at, version });
+    const current = this.hostedRecord({ member_id, book_id });
     if (current && version <= current.version) {
       return next === JSON.stringify(current) ? { ok: true, replay: true } : refused('stale_hosted_authority');
     }

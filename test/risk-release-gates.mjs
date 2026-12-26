@@ -26,7 +26,14 @@ const codes = (ps) => ps.map((p) => p.code);
     at(rec, 'ethereum').evidence.kind === 'fixture' && at(rec, 'ethereum').live_methods.test === 0 && at(rec, 'ethereum').live_methods.mainnet === 0 && rec.summary.live_evidence === 0, at(rec, 'ethereum'));
   check('network qualification: a non-EVM network has no adapter and no registry row, even with a numeric id',
     ['aptos', 'xrp-ledger', 'solana'].every((x) => at(rec, x).adapter === null && at(rec, x).registry_chain === null && at(rec, x).missing.includes('adapter')));
-  check('network qualification: every network needs an approved finality policy and a reviewer', rec.networks.every((n) => n.missing.includes('approved_finality_policy') && n.missing.includes('reviewer')));
+  check('network qualification: Ethereum still needs its finality policy row, the other 24 an approved policy', rec.networks.every((n) => n.missing.includes(n.slug === 'ethereum' ? 'finality_policy_row' : 'approved_finality_policy')));
+  check('network qualification: a finality approval without a date does not count', (() => { const i = clone(input); delete i.admission.production[0].finality.approved_on; return at(NQ.build(i), 'ethereum').missing.includes('approved_finality_policy'); })());
+  check('network qualification: a dated refusal, another date or a rule for another network is not a finality approval', [{ effect: 'withholds' }, { effect: null }, { decided_on: '2026-12-22' }, { decided_on: null }, { networks: ['base'] }, { networks: undefined }].every((over) => {
+    const i = clone(input); Object.assign(i.packet.decisions.find((d) => d.id === 'D07-finality-policy'), over);
+    return at(NQ.build(i), 'ethereum').missing.includes('approved_finality_policy');
+  }) && at(rec, 'ethereum').missing.includes('finality_policy_row'));
+  check('network qualification: an approval written on a network the owner did not name does not count', (() => { const i = clone(input); Object.assign(i.admission.production.find((n) => n.slug === 'base').finality, { approved_by: 'role:owner', approved_on: '2026-12-23' }); return at(NQ.build(i), 'base').missing.includes('approved_finality_policy'); })());
+  check('network qualification: a decision without a reviewer or a date still needs one', ['reviewer', 'reviewed_on'].every((k) => { const i = clone(input); i.admission.production[0][k] = null; return at(NQ.build(i), 'ethereum').missing.includes('reviewer'); }));
   const edit = (slug, patch) => { const i = clone(input); Object.assign(i.admission.production.find((n) => n.slug === slug), patch); return codes(NQ.problems(NQ.build(i))); };
   check('network qualification: admitting a network without its evidence is a problem', edit('ethereum', { decision: 'admitted' }).includes('admitted_with_missing_evidence'));
   check('network qualification: a blocked network with any source is a problem', edit('base', { effective_source: 'fixture' }).includes('blocked_network_with_source') && edit('base', { effective_source: 'rpc' }).includes('live_source_without_admission'));
@@ -83,6 +90,8 @@ check('V1: a line without a reviewer is a gap, not hidden', seedChk.gaps.filter(
   const r3 = clone(seed); r3.lines.splice(5, 1);
   check('V1: a missing acceptance line is refused', V1.checkRecord(r3).problems.some((p) => p.code === 'missing_line' && p.line === 'A6'));
 }
+check('V1: the owner direction is narrow, is not a signature and does not decide the record', seed.owner_direction.direction === 'narrow' && seed.signature === null && !seed.authorizes.spending && !seed.authorizes.launch
+  && V1.decide({ ...clone(seed), owner_direction: { direction: 'go' } }).status === 'not_yet_decidable');
 const sign = (decision) => ({ signer: 'Reviewer R', role: 'independent reviewer', signed_on: '2026-12-17', decision, scope: 'Ethereum fixtures', reevaluation_trigger: '#884 merged', stop_condition: 'any C2 gate blocked' });
 {
   const r = clone(seed); r.signature = sign('go');
@@ -95,7 +104,7 @@ const sign = (decision) => ({ signer: 'Reviewer R', role: 'independent reviewer'
   const n = clone(seed); n.signature = sign('narrow');
   check('V1: a signed narrow decision is recorded', V1.decide(n).status === 'narrow');
   const ok = clone(seed); ok.signature = sign('go');
-  ok.lines = ok.lines.map((l) => ({ ...l, status: 'measured', stage: 'licensed_shadow', revision: 'r1', blocker: null }));
+  ok.lines = ok.lines.map((l) => ({ ...l, status: 'measured', stage: 'licensed_shadow', revision: 'r1', blocker: null, reviewer: 'Line reviewer' }));
   ok.verification = Object.fromEntries(V1.VERIFICATION_ITEMS.map((k) => [k, { author: 'A', verified_by: 'B', result: 'pass' }]));
   const go = V1.decide(ok);
   check('V1: a go with measured lines and independent verification is recorded, and still authorizes no spending or launch',
@@ -150,6 +159,17 @@ const registry = JSON.parse(readFileSync(V2.REGISTER_SOURCES.registry, 'utf8'));
   const routed = gate.rows.filter((r) => r.route), page = (r) => wave.get(r.route.split(' · ')[0]);   // "/admin/ · Health" is a tab of /admin/
   check('V2: a routed check takes its capability and flag from the route registry', routed.length === 33 && routed.every((r) => page(r)?.workflow === r.capability && (page(r).flag ?? null) === r.flag),
     routed.filter((r) => page(r)?.workflow !== r.capability).map((r) => r.id));
+  const board = V2.parseCoverage(html), listed = gate.rows.filter((r) => /^U\d/.test(r.id));
+  check('V2: the map and the coverage list agree on all 203 checks: frames that exist, a way back, a recovery case and a result', V2.coverageProblems(board, coverage).length === 0 && gate.summary.unreconciled === 0
+    && listed.length === 203 && listed.every((r) => r.frames.phone.length && r.frames.desktop.length && r.back_path && r.recovery && r.design_test
+      && [...r.frames.phone, ...r.frames.desktop].every((f) => existsSync(`docs/design/issue-713/${f}.dc.html`))), V2.coverageProblems(board, coverage).slice(0, 5));
+  {
+    const list = clone(coverage), rows = clone(board);
+    list.entries[0].status = 'Gap'; list.entries[1].phone = []; list.entries.splice(2, 1); list.entries.push({ ...list.entries[5], id: 'U999' });
+    rows.find((r) => r.id === list.entries[4].id).recovery = '';
+    check('V2: a different status, no phone frame, a check on only one side and an empty recovery case are each named',
+      V2.coverageProblems(rows, list).map((p) => p.code).sort().join() === 'frame_missing,not_in_coverage_list,not_on_the_board,recovery_missing,status_differs', V2.coverageProblems(rows, list));
+  }
   const bad = clone(coverage); bad.entries[0].issue = 999;
   const owned = V2.ownership({ coverage: bad, registry }).get(bad.entries[0].id);
   check('V2: a check of an unregistered issue gets no owner', owned.owner === null, owned);
@@ -216,8 +236,15 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
   const supplements = V2.SUPPLEMENTARY_PATHS.map((path) => JSON.parse(readFileSync(path, 'utf8')));
   const seeded = V2.addSupplementary(map, supplements);
   check('V2: the committed gate map matches the generator', JSON.stringify(rec) === JSON.stringify(gate));
-  check('V2: all seven widths were swept in emulation; the other device and report checks stay unrun', V2.VIEWPORTS.every((w) => gate.devices.viewports[w].evidence_kind === 'emulated_browser')
-    && V2.deviceMatrix(gate.devices).unrun.length === V2.DEVICE_CHECKS.length + V2.MOBILE_REPORT_CHECKS.length, V2.deviceMatrix(gate.devices));
+  check('V2: all seven widths were swept in emulation; the device checks, and the report check no page can serve yet, stay unrun', V2.VIEWPORTS.every((w) => gate.devices.viewports[w].evidence_kind === 'emulated_browser')
+    && V2.deviceMatrix(gate.devices).unrun.length === V2.DEVICE_CHECKS.length + 1 && V2.deviceMatrix(gate.devices).unrun.includes('mobile_report:correct_client_and_cutoff'), V2.deviceMatrix(gate.devices));
+  {
+    const record = (o) => ({ route: '/r/', pricing_route: '/p/', widths: [320], retest: 'x', checks: { stale_source: { assertions: 2, failed_widths: [], ...o } } });
+    const of = (o, k = 'stale_source') => V2.seedDevices(null, record(o)).mobile_report[k].result;
+    check('V2: a report check passes only on a recorded run with no failed width; a failure, no assertion, a missing record or a part no page serves does not',
+      of({}) === 'pass' && of({ failed_widths: [320] }) === 'fail' && of({ assertions: 0 }) === 'unrun' && of({}, 'canceled_export') === 'unrun' && of({ not_covered: 'x' }) === 'unrun'
+      && of({ not_covered: 'x', failed_widths: [320] }) === 'fail' && V2.seedDevices().mobile_report.stale_source.result === 'unrun');
+  }
   check('V2: every recorded failure has fixture, route, severity, owner, retest and a committed screenshot', V2.failureProblems(gate.failures).length === 0
     && gate.failures.every((f) => existsSync(f.artifact.path)), gate.failures.filter((f) => !existsSync(f.artifact.path)).map((f) => f.artifact.path));
   check('V2: emulated widths do not make any capability releasable', [...new Set(gate.rows.map((r) => r.capability))].every((c) => V2.releaseGate(gate, c, gate.devices).decision === 'blocked'));

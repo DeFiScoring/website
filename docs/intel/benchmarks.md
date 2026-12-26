@@ -210,7 +210,7 @@ the INT-051 registry.
 
 | Field | Rule |
 | --- | --- |
-| `measured` | Requires the built-in monotonic clock and collected hardware metadata. Mock, test-double, replay and unknown runtime kinds are unmeasured. |
+| `measured` | Requires the built-in monotonic clock, collected hardware metadata, the runtime kind `local-http` or `local-process`, and the sha256 digest of the model. Any other kind, however it is spelled, is unmeasured. |
 | `runtime_kind` | The adapter's self-declared `kind`. An adapter with no `kind` is `unknown` and is treated as non-mock |
 | `authorization` | The reference given for a non-mock run, otherwise null |
 | `authorization_verified` | `true` only when the caller's injected `verifyAuthorization(ref, {runtime_kind, model_id})` returned exactly `true`. No verifier, `false`, a throw or any other value: `false` |
@@ -279,6 +279,7 @@ None of these steps has been done.
 | Non-mock runtime without authorization | `authorization_required`; exit 3; runtime not called or imported |
 | Non-mock runtime whose authorization the verifier does not confirm, or no verifier | `authorization_unverified` before any call; CLI exit 3 before import |
 | Choice id that is not an opaque label, duplicated, or carries an answer literal | `invalid_task` or `heldout_leak` at load; exit 4 |
+| Runtime blocks the thread and answers late | Trial `timeout`: the elapsed time is checked too, because the timer cannot fire while the thread is blocked |
 | Runtime hangs but honours its abort | Trial `timeout` after `limits.timeout_ms`; the run continues |
 | Runtime keeps running after its abort | Run refused with `runtime_ignored_cancel` once `settle_grace_ms` (default 1000) passes; the next trial never starts |
 | Runtime rejects or throws | Trial `runtime_error` |
