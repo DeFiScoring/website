@@ -186,7 +186,8 @@ rule (no send without a claim) using its own claim row:
   (`onPlanSql` in `worker/lib/tiers.js`, which gives the same answer as
   `getSubscription`). Its rules and channels are kept and go on when there is a
   plan again. A webhook needs Plus: below it the channel gets a `suppressed:
-  webhook_not_in_plan` row and no request.
+  webhook_not_in_plan` row and no request. A rule that reached nobody because of
+  that is set back in the same way when another of its channels is confirmed.
 - **Endpoints that answer late.** The channels of one rule are sent to side by
   side, five at a time, and a webhook has 5 seconds to answer. An endpoint that
   did not, or that has taken 20 seconds of the tick in all, gets nothing more in

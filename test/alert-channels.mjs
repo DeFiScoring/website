@@ -754,6 +754,31 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   await signed.add("email", "signed@example.test");
   check("the address of the sign-in does the same when it is added", held > 0 && (await run()).map((m) => m.to).join() === "signed@example.test", held);
 
+  // The same address was in the list and waited for a code when it signed in.
+  const joined = await person(env), waits = await rule(joined, "liquidation_risk", { threshold: 1.1 });
+  await joined.add("email", "joined@example.test");
+  reading(joined, 700, 1.05);
+  await run();
+  sql("INSERT INTO account_identities (provider, subject, user_id) VALUES ('email', 'joined@example.test', ?)", joined.id);
+  const known = await joined.add("email", "joined@example.test");
+  check("and when it was in the list already: the alert is sent, and it becomes the contact address",
+    known.json.already_added === true && known.json.confirmed_by === "sign_in" && (await run()).map((m) => m.to).join() === "joined@example.test" && joined.contact() === "joined@example.test" && state(waits).last_fired_at > 0, [known.json, joined.contact()]);
+
+  // A webhook that is left from Plus: on Pro nothing is sent there either.
+  for (const [name, others, want] of [["held back", [], true], ["sent by Telegram", ["telegram"], false]]) {
+    const down = await person(env), kinds = ["webhook", "email", ...others], to = name.replace(/ /g, "") + "@example.test";
+    await confirm(down, "webhook", HOOK + "/" + down.id);
+    for (const kind of others) await confirm(down, kind, "717" + down.id.slice(1));
+    sql("UPDATE subscriptions SET tier = 'pro' WHERE user_id = ?", down.id);
+    await rule(down, "liquidation_risk", { threshold: 1.1 }, kinds);
+    reading(down, 700, 1.05);
+    let missed;
+    await confirm(down, "email", to, async () => { missed = await run(); });
+    const now = await run(), after = await run();
+    check(`webhook without Plus, and the alert ${name}: once the address is confirmed it is ${want ? "sent there, once" : "not sent a second time"}`,
+      missed.length === others.length && now.map((m) => m.to).join() === (want ? to : "") && after.length === 0, [missed.length, now.map((m) => m.to), after.length]);
+  }
+
   // The database fails at just that step.
   const unlucky = await person(env), missed = await rule(unlucky, "liquidation_risk", { threshold: 1.1 });
   reading(unlucky, 700, 1.05);

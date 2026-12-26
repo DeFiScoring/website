@@ -234,28 +234,34 @@ async function saveContactEmail(env, channel) {
     .bind(channel.destination, channel.user_id).run().catch(() => {});
 }
 
+// Reasons in the log for an alert that nothing was tried with.
+const UNHEARD = "('no_verified_channel', 'webhook_not_in_plan')";
+
 // A rule that fires while no channel of its kinds is confirmed uses up its event:
 // the scheduled run (handlers/cron.js) sends nothing, stores the reading and
 // starts the cooldown. Once a channel is confirmed, such a rule is set back to
-// where it was before the event, and the next run sends what still holds. A
+// where it was before the event, and the next run sends what still holds. The
+// same goes for one that had only a webhook that the plan does not include. A
 // level then counts as newly crossed, and a score is compared with the one
 // before the change. For approvals only the cooldown ends: what is in the log
 // is not read again and stays there as not sent.
 //
-// This is done once per event. The cooldown that is running must be that
-// event's own, and an earlier one is at least 60 seconds older, the shortest
-// cooldown a rule can have.
+// This is done once per event, and not when another channel had it. The cooldown
+// that is running must be that event's own, and an earlier one is at least 60
+// seconds older, the shortest cooldown a rule can have.
 async function rearmRules(env, channel) {
   await env.HEALTH_DB.prepare(
     `UPDATE alert_rules SET
-       last_fired_at = (SELECT MAX(fired_at) FROM alert_deliveries WHERE rule_id = alert_rules.id AND error_message IS NOT 'no_verified_channel'),
+       last_fired_at = (SELECT MAX(fired_at) FROM alert_deliveries WHERE rule_id = alert_rules.id AND COALESCE(error_message, '') NOT IN ${UNHEARD}),
        last_value = CASE alert_rules.kind
          WHEN 'score_change' THEN json_object('score', json_extract(event.payload_json, '$.snapshot.previous'))
          WHEN 'approval_change' THEN alert_rules.last_value END
      FROM alert_deliveries AS event
      WHERE alert_rules.user_id = ?1 AND EXISTS (SELECT 1 FROM json_each(alert_rules.channels_json) WHERE value = ?2)
        AND event.id = (SELECT id FROM alert_deliveries WHERE rule_id = alert_rules.id ORDER BY fired_at DESC LIMIT 1)
-       AND event.error_message = 'no_verified_channel' AND alert_rules.last_fired_at > event.fired_at - 60000`
+       AND event.error_message IN ${UNHEARD} AND alert_rules.last_fired_at > event.fired_at - 60000
+       AND NOT EXISTS (SELECT 1 FROM alert_deliveries AS other WHERE other.rule_id = alert_rules.id
+         AND other.fired_at > event.fired_at - 60000 AND COALESCE(other.error_message, '') NOT IN ${UNHEARD})`
   ).bind(channel.user_id, channel.kind).run().catch(() => console.warn("[alerts] rules that fired before a channel was confirmed could not be set back"));
 }
 
