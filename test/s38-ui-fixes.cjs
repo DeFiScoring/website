@@ -5,6 +5,11 @@
 // the admin suite read `hidden` on a DOM stub while CSS kept the card on
 // screen.
 //
+// Then what a phone or a small window changes on every kind of page: the score
+// first on the Overview, the audit directory, the sticky headers, the scroll
+// boxes of the reading pages. Whether every page fits a phone is
+// test/page-width.cjs.
+//
 //   SITE_DIR=dist node test/s38-ui-fixes.cjs     (after npm run build)
 //
 // Emulated Chromium with /api/* stubbed. Not a device or screen-reader run.
@@ -19,6 +24,7 @@ const WALLET = "0x" + "a1".repeat(20);
 const ME = {
   admin: { success: true, user: { id: "a", primary_wallet: WALLET, email: "ops@example.test", is_admin: true }, subscription: { tier: "pro", status: "active" } },
   member: { success: true, user: { id: "m", primary_wallet: WALLET, email: "m@example.test", is_admin: false }, subscription: { tier: "pro", status: "active" } },
+  free: { success: true, user: { id: "f", primary_wallet: WALLET, email: "f@example.test", is_admin: false }, subscription: { tier: "free", status: "none" } },
 };
 const json = (route, status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
@@ -46,12 +52,13 @@ function contrastOf(sel) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
-  const open = async (route, { me = null, api, width = 1440, height = 900 } = {}) => {
+  const open = async (route, { me = null, api, width = 1440, height = 900, wallets = [] } = {}) => {
     const { ctx, page, errors } = await H.newPage(browser, base, {
       width, height,
       api: (u, r) => {
+        if (r.request().resourceType() === "document") return r.continue(); // /api/ and /api/migration/ are pages
         if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthenticated" });
-        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [] });
+        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets });
         if (api) return api(u, r);
         return json(r, 404, { success: false, error: "stubbed" });
       },
@@ -65,8 +72,13 @@ function contrastOf(sel) {
   // A script listed twice runs twice: every Alerts button was bound twice, so
   // "+ Add rule" opened the form and closed it again.
   {
-    const twice = [], unguarded = [];
+    const twice = [], unguarded = [], mute = [], says = new Map();
     const fs = require("fs"), path = require("path");
+    // Does this script show messages with DefiToast(), which toast.js defines?
+    const usesToast = (src) => {
+      if (!says.has(src)) { const f = path.join(H.SITE, src); says.set(src, !src.endsWith("/toast.js") && fs.existsSync(f) && /\bDefiToast\(/.test(fs.readFileSync(f, "utf8"))); }
+      return says.get(src);
+    };
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
       const f = path.join(d, e.name);
       if (e.isDirectory()) return walk(f);
@@ -74,6 +86,7 @@ function contrastOf(sel) {
       const srcs = [...fs.readFileSync(f, "utf8").matchAll(/<script\b[^>]*\bsrc="([^"?]+)/g)].map((m) => m[1]);
       const dup = srcs.filter((s, i) => srcs.indexOf(s) !== i);
       if (dup.length) twice.push([path.relative(H.SITE, f), ...dup]);
+      if (srcs.filter(usesToast).length && !srcs.includes("/assets/js/toast.js")) mute.push(path.relative(H.SITE, f));
       // auth.js anywhere, or private-page.js before the first script that reads as the member.
       const reads = srcs.findIndex((s) => /^\/assets\/js\//.test(s) && !/\/(auth|private-page)\.js$/.test(s) && /credentials:\s*["'](include|same-origin)/.test(fs.readFileSync(path.join(H.SITE, s), "utf8")));
       const guard = srcs.indexOf("/assets/js/private-page.js");
@@ -81,6 +94,7 @@ function contrastOf(sel) {
     });
     walk(H.SITE);
     ok("no built page loads the same script twice", twice.length === 0, twice);
+    ok("every page whose scripts show messages loads the message box", mute.length === 0 && [...says.values()].filter(Boolean).length >= 3, mute);
     ok("#1043 every page that reads private data handles Back after signing out", unguarded.length === 0, unguarded);
     for (const kind of ["rule", "channel"]) {
       const posts = [];
@@ -168,12 +182,38 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // First-run step 3: the rule it makes is the one it describes, and without an
+  // address that mail can go to it makes none and says so.
+  for (const [name, channels, posts, says] of [
+    ["a confirmed address", [{ id: "c", kind: "email", is_verified: 1 }], 1, /Rule active/],
+    ["an address that is not confirmed", [{ id: "c", kind: "email", is_verified: 0 }], 0, /not confirmed yet, so no rule was made/],
+    ["no address", [{ id: "c", kind: "telegram", is_verified: 1 }], 0, /no email address for alerts yet, so no rule was made/],
+    ["settings that cannot be read", null, 0, /could not be read, so no rule was made/],
+  ]) {
+    const made = [];
+    const { ctx, page } = await open("/account/privacy/", { me: ME.member, api: (u, r) => {
+      if (u.pathname === "/api/alerts/channels") return channels ? json(r, 200, { success: true, channels }) : json(r, 500, { success: false, error: "internal_error" });
+      if (u.pathname === "/api/alerts/rules" && r.request().method() === "POST") { made.push(r.request().postDataJSON()); return json(r, 200, { success: true, id: "r" }); }
+      return json(r, 404, { success: false });
+    } });
+    await ctx.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"in_progress","step":3}'));
+    await page.goto(base + "/dashboard/");
+    await page.click("#ob-create-rule", { timeout: 5000 });
+    const text = await page.waitForFunction(() => document.getElementById("ob-alert-result").textContent.trim(), null, { timeout: 5000 }).then((h) => h.jsonValue(), () => "");
+    ok(`first-run alert, ${name}: ${posts ? "one rule at the value shown" : "no rule, and the reason"}`,
+      says.test(text) && made.length === posts && made.every((m) => m.kind === "health_factor" && JSON.stringify(m.params) === '{"threshold":1.3,"direction":"below"}'), { text, made });
+    await ctx.close();
+  }
+
   // #1038 badge reflow
   {
     const { ctx, page } = await open("/badge/", { width: 320, height: 568 });
     ok("#1038 /badge/ at 320: no horizontal overflow", (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
     await ctx.close();
   }
+
+  // Reads again until the answer is the expected one, for two seconds at most.
+  const until = async (read, right) => { let v; for (let i = 0; i < 40; i++) { v = await read(); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
 
   // #1043 Alerts: a failed load is not an empty list
   const alertsWith = async (status, label) => {
@@ -196,6 +236,13 @@ function contrastOf(sel) {
     const { ctx, page } = await alertsWith(503, "unavailable");
     const t = await page.locator("#channels-error").innerText({ timeout: 3000 }).catch(() => "");
     ok("#1043 alerts 503: says nothing changed and offers retry", /could not be loaded just now/.test(t) && (await page.locator("#channels-error [data-alerts-retry]").count()) === 1, t);
+    // The button is replaced each time, so focus is moved: never back to the top.
+    const gap = await page.evaluate(() => { const box = document.querySelector("#rules-error"), b = box.querySelector("button"), text = document.createRange(); text.setStart(box, 0); text.setEndBefore(b); return b.getBoundingClientRect().top - text.getBoundingClientRect().bottom; });
+    await page.focus("#rules-error [data-alerts-retry]");
+    await page.keyboard.press("Enter");
+    const again = await until(() => page.evaluate(() => ({ focus: document.activeElement.textContent, inside: document.activeElement.parentNode.id, alert: document.querySelector(".defi-toast [role=alert]").textContent })), (v) => v.alert);
+    ok("alerts 503: a second failure is said, and focus is on the new Try again, clear of the text above it",
+      again.alert === "Your alert rules still could not be loaded. Try again in a few minutes." && again.focus === "Try again" && again.inside === "rules-error" && gap >= 8, { again, gap });
     // Retry after recovery: the real (empty) state replaces the failure.
     await page.unroute("**/*").catch(() => {});
     await page.route("**/*", (r) => {
@@ -211,6 +258,433 @@ function contrastOf(sel) {
     if (canRetry) { await page.click("#channels-error [data-alerts-retry]"); await page.waitForTimeout(600); }
     ok("#1043 alerts retry: failure cleared, true empty state shown",
       canRetry && await page.locator("#channels-error").isHidden() && await page.locator("#channels-empty").isVisible());
+    ok("alerts retry: focus is on the title of the list that loaded", await page.evaluate(() => document.activeElement.textContent) === "Delivery channels");
+    await ctx.close();
+  }
+
+  // The message box of the dashboard pages (assets/js/toast.js). The page clock
+  // is held, so that "how long" is measured and not waited for.
+  for (const [width, height] of [[1440, 900], [320, 568]]) {
+    const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, width, height });
+    const name = (n) => `message box@${width}: ${n}`;
+    await page.emulateMedia({ reducedMotion: "reduce" }); // no fade to wait for
+    await page.clock.install();
+    const say = (text, kind, id) => page.evaluate((a) => window.DefiToast(...a), [text, kind, id]);
+    const box = () => page.evaluate(() => {
+      const e = document.querySelector(".defi-toast"), r = e.getBoundingClientRect(), bar = document.querySelector(".defi-topbar").getBoundingClientRect();
+      const button = e.querySelector("button"), text = (role) => e.querySelector(`[role=${role}]`).textContent;
+      return { boxes: document.querySelectorAll(".defi-toast").length, shown: getComputedStyle(e).opacity === "1", status: text("status"), alert: text("alert"),
+        button: getComputedStyle(button).visibility === "visible" && button.offsetWidth >= 24 && button.offsetHeight >= 24 && button.getAttribute("aria-label"),
+        inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, clearOfTopBar: r.top >= bar.bottom || r.bottom <= bar.top, focus: document.activeElement.id };
+    });
+    const rest = await box();
+    ok(name("both live regions are there, empty, before the first message; nothing to tab to"), rest.boxes === 1 && !rest.shown && rest.status === "" && rest.alert === "" && !rest.button, rest);
+
+    await say("Saved.");
+    let b = await box();
+    ok(name("a success is a polite status, with a named way to dismiss it"), b.shown && b.status === "Saved." && b.alert === "" && b.button === "Dismiss message", b);
+    await page.clock.runFor(4500);
+    ok(name("a short message is still there after 4.5 seconds"), (await box()).shown);
+    await page.clock.runFor(2000);
+    b = await box();
+    ok(name("then it goes, and its text with it"), !b.shown && b.status === "", b);
+
+    const long = "The rule was not turned on because of a problem on our side. Try again in a few minutes.";
+    await say(long, "bad");
+    b = await box();
+    ok(name("a failure is an alert, inside the screen and clear of the top bar"), b.shown && b.alert === long && b.status === "" && b.inside && b.clearOfTopBar, b);
+    await page.hover(".defi-toast");
+    await page.clock.runFor(60000);
+    ok(name("it stays while the pointer is on it"), (await box()).shown);
+    await page.mouse.move(2, 2);
+    await page.clock.runFor(60000);
+    ok(name("and goes after the pointer has left"), !(await box()).shown);
+
+    await say(long, "bad", "one");
+    await say("Rule turned off: health factor below 1.3 for 0x2222\u20262222.", "ok", "two");
+    b = await box();
+    ok(name("a success about something else stands under a failure that is still there"), b.shown && b.alert === long && /^Rule turned off/.test(b.status) && b.inside && b.clearOfTopBar, b);
+    await say("Rule turned on.", "ok", "one");
+    b = await box();
+    ok(name("a success about the same thing takes its place"), b.shown && b.alert === "" && b.status === "Rule turned on.", b);
+
+    await page.focus("#defi-wallet-picker-toggle, .defi-wallet-picker button, .defi-topbar button");
+    const from = await page.evaluate(() => { document.activeElement.id = document.activeElement.id || "from-here"; return document.activeElement.id; });
+    await say("Not saved.", "bad");
+    await page.focus(".defi-toast button");
+    await page.clock.runFor(60000);
+    ok(name("it stays while it has focus"), (await box()).shown);
+    await page.keyboard.press("Enter");
+    b = await box();
+    ok(name("dismissing by keyboard hides it and gives focus back"), !b.shown && b.focus === from, b);
+    await say("Not saved.", "warn");
+    await page.keyboard.press("Escape");
+    ok(name("Escape hides it"), !(await box()).shown);
+    ok(name("no page errors"), errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  // Alerts: channels and rules, with the Worker's answers and plan limits.
+  const [W1, W2] = ["1", "2"].map((c) => "0x" + c.repeat(40));
+  const HF = "Rule active: health factor below 1.3 for 0x1111\u20261111";
+  const someRules = () => [
+    { id: "r1", wallet_address: W1, kind: "health_factor", params: { threshold: 1.3, direction: "below" }, channels: ["email", "webhook"], is_active: true, last_value: { hf: 1.62 }, last_fired_at: 1765000000000, updated_at: 1765000000000 },
+    { id: "r2", wallet_address: W2, kind: "score_change", params: { delta: 30, direction: "down" }, channels: ["email"], is_active: false, last_value: null, last_fired_at: null, updated_at: 1765000000000, is_cooling_down: true, next_eligible_at: 1765003600000 },
+  ];
+  const someChannels = () => [
+    { id: "c1", kind: "email", destination: "member@example.test", label: "Personal", is_verified: 1, created_at: 1765000000000 },
+    { id: "c2", kind: "webhook", destination: "https://hooks.example.test/a/long/path/that/goes/on?token=" + "0123456789".repeat(5), label: null, is_verified: 0, created_at: 1765000000000 },
+  ];
+  // answer(method, pathname, body) may return [status, body] or "drop"; else
+  // the request is carried out on the lists above.
+  const alertsPage = async ({ tier = "plus", width = 1440, height = 900, rules = someRules(), channels = someChannels(), answer = () => null } = {}) => {
+    const sent = [], said = [];
+    const s = await open("/dashboard/alerts/", { me: { ...ME.member, subscription: { tier, status: "active" } }, width, height, wallets: [{ wallet_address: W1, is_primary: 1 }], api: async (u, r) => {
+      const m = r.request().method(), p = u.pathname, body = r.request().postDataJSON(), id = p.split("/").pop();
+      if (m !== "GET") sent.push([m, p, body]);
+      const a = await answer(m, p, body);
+      if (a === "drop") return r.abort();
+      if (a) return json(r, a[0], a[1]);
+      if (m === "PUT") rules.find((x) => x.id === id).is_active = body.is_active;
+      if (m === "DELETE") for (const list of [rules, channels]) { const i = list.findIndex((x) => x.id === id); if (i >= 0) list.splice(i, 1); }
+      if (m === "POST" && p.endsWith("/channels")) channels.unshift({ id: "c9", ...body, is_verified: 0, created_at: 1765000000000 });
+      return json(r, 200, { success: true, rules, channels, deliveries: [] });
+    } });
+    s.page.on("dialog", (d) => { said.push(d.message()); d.accept(); });
+    const message = () => s.page.evaluate(() => { const t = document.querySelector(".defi-toast"); return { status: t.querySelector("[role=status]").textContent, alert: t.querySelector("[role=alert]").textContent }; });
+    const announced = async (role, text) => (await until(message, (m) => m[role] === text))[role] === text;
+    return { ...s, sent, said, message, announced };
+  };
+
+  // On a desktop a table, on a phone a card for each row, in both cases with
+  // rows and headers and with every control inside the screen.
+  for (const [width, height, cards] of [[1440, 900, false], [768, 1024, true], [390, 844, true], [320, 568, true]]) {
+    const { ctx, page, errors } = await alertsPage({ width, height });
+    for (const [table, headers] of [["Delivery channels", ["Type", "Destination", "Status", "Added", "Actions"]], ["Alert rules", ["Wallet", "Trigger", "Threshold", "Now", "Channels", "Active", "Last fired", "Actions"]]]) {
+      const t = page.getByRole("table", { name: table });
+      const roles = { rows: await t.getByRole("row").count(), headers: await t.getByRole("columnheader").count(), named: await t.getByRole("columnheader", { name: "Actions" }).count(), cells: await t.getByRole("row").nth(1).getByRole("cell").count() };
+      ok(`alerts@${width}: "${table}" has its rows, headers and cells`, roles.rows === 3 && roles.headers === headers.length && roles.named === 1 && roles.cells === headers.length, roles);
+      const look = await t.evaluate((el) => ({ row: getComputedStyle(el.querySelector("tbody tr")).display, side: el.parentElement.scrollWidth - el.parentElement.clientWidth,
+        labels: [...el.querySelectorAll("tbody tr:first-child td")].map((c) => getComputedStyle(c, "::before").content.replace(/^"|"$/g, "")),
+        out: [...el.querySelectorAll("button, [role=switch]")].filter((b) => { const r = b.getBoundingClientRect(); return r.width === 0 || r.left < 0 || r.right > innerWidth; }).length }));
+      ok(`alerts@${width}: "${table}" shows ${cards ? "a card for each row, a name beside each value" : "a table"}; no control off the screen`, (look.row === "table-row") === !cards && look.side <= 0 && look.out === 0 &&
+        (cards ? look.labels.slice(0, -1).join() === headers.slice(0, -1).join() : look.labels.every((l) => l === "none")), look);
+    }
+    const size = await page.evaluate(() => { const px = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.width, r.height]; }; return { knob: px("[data-rule-toggle]"), label: px(".defi-switch"), remove: px("[data-rule-del]") }; });
+    ok(`alerts@${width}: the switch is 44 by 24 with a 44px target${cards ? ", and so is Remove" : ""}`, size.knob[0] === 44 && size.knob[1] === 24 && size.label[1] >= 44 && (!cards || size.remove[1] >= 44), size);
+    ok(`alerts@${width}: the page does not scroll sideways`, (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
+    await page.click("#channel-new-btn");
+    await page.click("#rule-new-btn");
+    await page.waitForSelector("#rule-channels input:checked");
+    const forms = await page.evaluate(() => ({
+      narrow: [...document.querySelectorAll("#alerts-app form :is(.defi-input, .defi-select)")].filter((e) => e.offsetWidth && e.offsetWidth < 140).map((e) => `${e.id} ${e.offsetWidth}`),
+      cut: [...document.querySelectorAll("#rule-channels label")].filter((e) => e.getBoundingClientRect().right > innerWidth).length }));
+    forms.side = await H.horizontalOverflow(page);
+    ok(`alerts@${width}: both forms fit as well: no field is squeezed and a long destination wraps`, forms.side <= 0 && forms.narrow.length === 0 && forms.cut === 0, forms);
+    ok(`alerts@${width}: no page errors`, errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  // The switch of a rule: named after the rule, moved by keyboard, announced,
+  // and back where it was when the change was not saved.
+  {
+    let reply = null;
+    const { ctx, page, sent, message } = await alertsPage({ answer: (m) => (m === "PUT" ? reply : null) });
+    const hf = page.getByRole("switch", { name: HF, exact: true }), drop = page.getByRole("switch", { name: "Rule active: score drop of 30 points or more for 0x2222\u20262222", exact: true });
+    const word = (l) => l.evaluate((e) => getComputedStyle(e.nextElementSibling, "::after").content.replace(/"/g, ""));
+    ok("alerts: each switch says which rule it is for, and its state in a word", await hf.isChecked() && !(await drop.isChecked()) && await word(hf) === "On" && await word(drop) === "Off");
+    await hf.focus();
+    await page.keyboard.press("Space");
+    let m = await until(message, (v) => v.status);
+    ok("alerts: Space turns the rule off, and that is announced", !(await hf.isChecked()) && await word(hf) === "Off" && JSON.stringify(sent) === '[["PUT","/api/alerts/rules/r1",{"is_active":false}]]' && m.status === "Rule turned off: health factor below 1.3 for 0x1111\u20261111." && m.alert === "", { sent, m });
+    ok("alerts: the switch keeps focus", await hf.evaluate((e) => e === document.activeElement));
+
+    let go;
+    reply = new Promise((r) => { go = r; });
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(200);
+    ok("alerts: a second press waits for the answer to the first", sent.length === 2 && await hf.isChecked(), sent);
+    go([500, { success: false, error: "internal_error" }]);
+    m = await until(message, (v) => v.alert);
+    ok("alerts: not saved: the switch goes back and says so in plain words", !(await hf.isChecked()) && await word(hf) === "Off" && m.alert === "The rule \u201chealth factor below 1.3 for 0x1111\u20261111\u201d was not turned on because of a problem on our side. Try again in a few minutes." && m.status === "", m);
+    reply = "drop";
+    await page.keyboard.press("Space");
+    m = await until(message, (v) => /^No answer/.test(v.alert));
+    ok("alerts: no answer: does not claim to know whether it was saved", !(await hf.isChecked()) && /^No answer from DeFi Scoring, so we can't tell whether the rule \u201chealth factor below 1\.3 for 0x1111\u20261111\u201d was turned on\./.test(m.alert), m);
+    reply = [403, { success: false, error: "wallet_not_linked_to_user" }];
+    await drop.click();
+    m = await until(message, (v) => /linked/.test(v.alert));
+    ok("alerts: a rule for a wallet that is no longer linked stays off, and says why", !(await drop.isChecked()) && /still off, because 0x2222\u20262222 is no longer linked/.test(m.alert), m);
+    reply = [404, { success: false, error: "rule_not_found" }];
+    await drop.click();
+    m = await until(message, (v) => /already removed/.test(v.alert));
+    ok("alerts: a rule that was removed elsewhere says so", m.alert === "That rule was already removed, so there is nothing to turn on.", m);
+    reply = [503, { success: false, error: "unavailable" }];
+    await hf.click();
+    await until(message, (v) => /health factor/.test(v.alert));
+    reply = null;
+    await drop.click();
+    m = await until(message, (v) => v.status);
+    ok("alerts: the failure of one rule stays to be read when another one is switched", /^The rule \u201chealth factor below 1\.3 .* was not turned on/.test(m.alert) && /^Rule turned on: score drop/.test(m.status), m);
+    await hf.click();
+    m = await until(message, (v) => !v.alert);
+    ok("alerts: and goes when the same rule is switched after all", m.alert === "" && /^Rule turned on: health factor/.test(m.status) && await hf.isChecked(), m);
+    await ctx.close();
+  }
+
+  // Removing: the question names the item, and focus goes to the next one.
+  {
+    const { ctx, page, said, sent, announced } = await alertsPage();
+    const focus = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.id);
+    await page.getByRole("button", { name: /^Remove rule: health factor below 1\.3/ }).press("Enter");
+    ok("alerts: removing a rule names it, says it is done and moves focus to the next one", await announced("status", "Rule removed: health factor below 1.3 for 0x1111\u20261111.") && /Health factor below 1\.3 for 0x1111\u20261111/.test(said[0]) && /^Remove rule: score drop/.test(await focus()), { said, focus: await focus() });
+    await page.getByRole("button", { name: /^Remove rule:/ }).press("Enter");
+    ok("alerts: after the last rule, focus is on + Add rule", await announced("status", "Rule removed: score drop of 30 points or more for 0x2222\u20262222.") && await focus() === "rule-new-btn" && await page.isVisible("#rules-empty"), await focus());
+    await page.getByRole("button", { name: "Remove member@example.test" }).press("Enter");
+    ok("alerts: removing a channel names it", await announced("status", "Email channel removed.") && /^Remove member@example\.test\?/.test(said[2]) && sent.length === 3, { said, sent });
+    await ctx.close();
+  }
+
+  // What each plan allows, in the Worker's own numbers.
+  {
+    const { ctx, page } = await alertsPage({ tier: "free" });
+    ok("alerts, Free: the Pro offer, and no empty lists or forms", await page.isVisible("#alerts-paywall") && await page.isHidden("#alerts-app"));
+    await ctx.close();
+  }
+  for (const [tier, limits, more] of [["pro", { rules: 10, channels: 2 }, ", or choose a larger plan."], ["plus", { rules: 100, channels: 10 }, "."]]) {
+    const over = (error, limit) => [402, { success: false, error, current: limit, limit, current_tier: tier, upgrade_url: "/pricing/" }];
+    const { ctx, page, message, announced } = await alertsPage({ tier, answer: (m, p, body) => (m !== "POST" ? null
+      : p.endsWith("/rules") ? over("alert_limit_reached", limits.rules)
+      : body.kind === "webhook" && tier === "pro" ? [402, { success: false, error: "upgrade_required", current_tier: tier, required_tier: "plus", upgrade_url: "/pricing/" }]
+      : over("channel_limit_reached", limits.channels)) });
+    const Plan = tier === "pro" ? "Pro" : "Plus", full = (n, things) => `Your ${Plan} plan includes ${n} ${things} and you have ${n}, so nothing was added. Remove one to make room${more}`;
+    await page.click("#channel-new-btn");
+    await page.fill("#channel-destination", "second@example.test");
+    await page.click("#channel-form button[type=submit]");
+    ok(`alerts, ${Plan}: a channel too many says what the plan includes and keeps the address`, await announced("alert", full(limits.channels, "delivery channels")) && await page.inputValue("#channel-destination") === "second@example.test", await message());
+    if (tier === "pro") {
+      await page.selectOption("#channel-kind", "webhook");
+      await page.fill("#channel-destination", "https://hooks.example.test/defiscoring");
+      await page.click("#channel-form button[type=submit]");
+      ok("alerts, Pro: a webhook says which plan has it", await announced("alert", "Webhook channels are part of the Plus plan. You are on Pro, so nothing was added."), await message());
+    }
+    await page.click("#rule-new-btn");
+    await page.waitForSelector("#rule-channels input:checked");
+    await page.fill("#rule-threshold", "1.4");
+    await page.click("#rule-form button[type=submit]");
+    ok(`alerts, ${Plan}: a rule too many says what the plan includes and keeps the form`, await announced("alert", full(limits.rules, "alert rules")) && await page.inputValue("#rule-threshold") === "1.4", await message());
+    await ctx.close();
+  }
+
+  // What the rows say about a rule: which token it is about, and the last value
+  // we could read, never rounded to the other side of the limit and with the
+  // time it was read. Then the same page with things that are already gone.
+  {
+    const T1 = "0x" + "a0".repeat(20), T2 = "0x" + "b0".repeat(20), AT = 1764000000000;
+    const row = (id, kind, params, last_value) => ({ id, wallet_address: W1, kind, params, channels: ["email"], is_active: true, last_value, last_fired_at: null, updated_at: 1765000000000 });
+    const { ctx, page, sent, announced } = await alertsPage({ answer: (m) => (m === "DELETE" ? [404, { success: false, error: "rule_not_found" }] : null), rules: [
+      row("p1", "price", { token: T1, chain: "ethereum", threshold: 0.00001, direction: "below" }, { price: 0.0000123, at: AT }),
+      row("p2", "price", { token: T2, chain: "ethereum", threshold: 0.995, direction: "below" }, { price: 0.9951, at: AT }),
+      row("p3", "price", { token: T2, chain: "ethereum", threshold: 1800, direction: "below" }, { price: 68123.456, at: AT }),
+      row("h1", "health_factor", { threshold: 1, direction: "below" }, { hf: 0.9962, at: AT }),
+      row("h2", "health_factor", { threshold: 1.3, direction: "below" }, { hf: 1.2963 }),
+      row("s1", "score_change", { drop: 30 }, null),
+    ] });
+    const rows = await page.evaluate(() => [...document.querySelectorAll("#rules-tbody tr")].map((tr) => ({ limit: tr.cells[2].textContent, now: tr.cells[3].textContent, fired: tr.cells[6].textContent, name: tr.querySelector("[role=switch]").getAttribute("aria-label") })));
+    ok("alerts: the last value is never rounded to nothing, nor to the other side of the limit", rows.map((r) => r.now).join(" | ") === "$0.0000123 | $0.9951 | $68,123.46 | HF 0.99 | HF 1.29 | not evaluated yet", rows.map((r) => r.now));
+    const when = await page.evaluate((ms) => new Date(ms).toLocaleString(), AT);
+    ok("alerts: a value has the time it was read; without one no time is claimed", rows.map((r) => r.fired).join(" | ") === [when, when, when, when].map((t) => "\u2014last reading " + t).concat("\u2014", "\u2014").join(" | "), rows.map((r) => r.fired));
+    ok("alerts: a price rule says which token it is about, in its row and in its name", rows[0].limit === "< $0.00001 (token 0xa0a0\u2026a0a0)" && rows[1].limit === "< $0.995 (token 0xb0b0\u2026b0b0)" && rows[1].name === "Rule active: price of token 0xb0b0\u2026b0b0 below $0.995 for 0x1111\u20261111", rows.slice(0, 2));
+    ok("alerts: a rule from the first version of the form is called a drop, as its row says", rows[5].name === "Rule active: score drop of 30 points or more for 0x1111\u20261111", rows[5]);
+    await page.getByRole("button", { name: /^Remove rule: score drop/ }).press("Enter");
+    ok("alerts: removing a rule that is already gone is no failure", await announced("status", "Rule removed: score drop of 30 points or more for 0x1111\u20261111.") && sent.length === 1, sent);
+    await ctx.close();
+  }
+
+  // The rule form: which number is meant is never guessed, and what is hidden
+  // does not hold it back. An answer that got lost is not a rule that was not
+  // added, and one that comes late does not take the focus.
+  {
+    const mine = [], TOKEN = "0x" + "a0".repeat(20);
+    let act = null, letGo;
+    const { ctx, page, sent, message, announced } = await alertsPage({ width: 390, height: 844, rules: mine, answer: async (m, p, body) => {
+      if (m !== "POST") return null;
+      const how = act;
+      if (how === "held") await new Promise((r) => { letGo = r; });
+      if (p.endsWith("/rules") && how !== "lost") mine.push({ id: "n" + mine.length, ...body, last_value: null, last_fired_at: null, updated_at: 1765000000000 });
+      return how === "unheard" || how === "lost" ? "drop" : null;
+    } });
+    const see = () => page.evaluate(() => { const f = document.querySelector("#rule-threshold"), e = document.querySelector("#rule-threshold-error"); return { error: e.textContent, seen: e.getBoundingClientRect().top >= 0 && f.getBoundingClientRect().bottom <= innerHeight, invalid: f.getAttribute("aria-invalid"), value: f.value, focus: document.activeElement.id, open: f.form.getClientRects().length > 0, rows: document.querySelectorAll("#rules-tbody tr").length }; });
+    const openForm = async (kind) => { if (!(await see()).open) await page.click("#rule-new-btn"); await page.waitForSelector("#rule-channels input:checked"); await page.selectOption("#rule-kind", kind); };
+    const add = async (text) => { await page.fill("#rule-threshold", text); await page.press("#rule-threshold", "Enter"); return see(); };
+    const last = () => JSON.stringify(sent.length ? sent[sent.length - 1][2].params : null);
+
+    await openForm("health_factor");
+    await page.evaluate(() => scrollBy(0, document.querySelector("#rule-threshold").getBoundingClientRect().bottom - innerHeight)); // at the edge of the screen
+    let s = await add("abc");
+    ok("rule form: letters are refused at the field, which is marked and has the focus", s.error === "Enter a number above 0, such as 1.5." && s.seen && s.invalid === "true" && s.focus === "rule-threshold" && sent.length === 0, { s, sent });
+    await page.keyboard.press("End"); await page.keyboard.type("1");
+    s = await see();
+    ok("rule form: typing takes the reason away", s.error === "" && s.invalid === null, s);
+    await add("1,3");
+    ok("rule form: 1,3 is 1.3, and the message says which rule was added", await announced("status", "Rule added and turned on: health factor below 1.3 for 0x1111\u20261111.") && last() === '{"threshold":1.3,"direction":"below"}' && sent.length === 1, { sent, m: await message() });
+    await openForm("price");
+    await page.fill("#rule-token", TOKEN);
+    s = await add("1,800");
+    ok("rule form: 1,800 as a price is not guessed", s.error === "Enter a price above 0 without a thousands separator, such as 1800 or 0.95." && sent.length === 1 && (await until(message, (m) => !m.status)).status === "", { s, sent, m: await message() });
+    await page.fill("#rule-token", "0xa0a0"); // half an address, then another trigger
+    await openForm("score_change");
+    ok("rule form: another trigger takes the reason away", (await see()).error === "");
+    for (const text of ["-30", "0", "30.5"]) {
+      s = await add(text);
+      ok(`rule form: ${text} points are refused`, s.error === "Enter a whole number of points above 0, such as 30." && sent.length === 1, { s, sent });
+    }
+    await add("30");
+    ok("rule form: a token field that is hidden does not hold the form back", await announced("status", "Rule added and turned on: score drop of 30 points or more for 0x1111\u20261111.") && last() === '{"delta":30,"direction":"down"}', { sent, s: await see() });
+
+    act = "unheard";
+    await openForm("liquidation_risk");
+    await add("1.1");
+    ok("rule form: a rule that was saved without an answer counts as added", await announced("status", "Rule added and turned on: liquidation risk, health factor below 1.1 for 0x1111\u20261111.") && (await until(see, (v) => v.rows === 3)).rows === 3 && !(await see()).open && sent.length === 3, { sent, s: await see() });
+    act = "lost";
+    await openForm("health_factor");
+    await add("1.2");
+    ok("rule form: when the list does not have it either, nothing is claimed and the form stays", (await until(message, (v) => v.alert)).alert === "No answer from DeFi Scoring, so we can't tell whether the rule was added. Check your connection and try again." && (await see()).open && (await see()).value === "1.2", await message());
+
+    // The person is somewhere else when the answer comes.
+    act = "held";
+    await page.press("#rule-threshold", "Enter");
+    await until(() => letGo, Boolean);
+    await page.click("#channel-new-btn");
+    await page.focus("#channel-destination");
+    await page.keyboard.type("second@exam");
+    if (letGo) letGo();
+    await announced("status", "Rule added and turned on: health factor below 1.2 for 0x1111\u20261111.");
+    await page.keyboard.type("ple.test");
+    ok("alerts: a rule that was added does not take the focus from the other form", await page.inputValue("#channel-destination") === "second@example.test", await see());
+    letGo = null;
+    await openForm("health_factor");
+    await page.press("#channel-destination", "Enter");
+    await until(() => letGo, Boolean);
+    await page.focus("#rule-threshold");
+    if (letGo) letGo();
+    ok("alerts: nor does a channel that was added", await announced("status", "Email channel added. It is pending: no alerts are sent to it until it is verified.") && (await see()).focus === "rule-threshold", await see());
+    await ctx.close();
+  }
+  {
+    // While one rule is being removed, the next one is typed: Enter must not
+    // land on the Remove button of another rule.
+    let letGo;
+    const { ctx, page, said, sent, announced } = await alertsPage({ answer: async (m) => { if (m === "DELETE") await new Promise((r) => { letGo = r; }); return null; } });
+    await page.click("#rule-new-btn");
+    await page.waitForSelector("#rule-channels input:checked");
+    await page.getByRole("button", { name: /^Remove rule: health factor below 1\.3/ }).press("Enter");
+    await until(() => letGo, Boolean);
+    await page.fill("#rule-threshold", "1.4");
+    if (letGo) letGo();
+    await announced("status", "Rule removed: health factor below 1.3 for 0x1111\u20261111.");
+    await page.keyboard.press("Enter");
+    ok("alerts: a removal that is done does not take the focus from the rule that is being typed", await announced("status", "Rule added and turned on: health factor below 1.4 for 0x1111\u20261111.") && said.length === 1 && sent.length === 2, { said, sent });
+    await ctx.close();
+  }
+  {
+    // The channel form and its answers, and a channel that is already gone.
+    const mine = someChannels(), secret = "whsec_" + "0123456789abcdef".repeat(3);
+    let reply = [400, { success: false, error: "invalid_email" }];
+    const { ctx, page, message, announced } = await alertsPage({ channels: mine, answer: (m) => {
+      if (m !== "DELETE") return m === "POST" ? reply : null;
+      mine.shift();
+      return [404, { success: false, error: "channel_not_found" }];
+    } });
+    const focus = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.id);
+    await page.click("#channel-new-btn");
+    await page.fill("#channel-destination", "second@example.test");
+    await page.press("#channel-destination", "Enter");
+    ok("alerts: an address that the server refuses is called one, and its field has the focus", await announced("alert", "That is not an email address, so nothing was added.") && await focus() === "channel-destination", await message());
+    reply = [200, { success: true, id: "c10", secret, secret_notice: "Shown once." }];
+    await page.selectOption("#channel-kind", "webhook");
+    await page.fill("#channel-destination", "https://hooks.example.test/defiscoring");
+    await page.press("#channel-destination", "Enter");
+    const box = await until(() => page.evaluate(() => { const e = document.querySelector("#webhook-secret"); return { text: e.getClientRects().length ? e.textContent : "", focus: e.contains(document.activeElement) }; }), (v) => v.text);
+    ok("alerts: the signing secret of a new webhook is on the page, with the focus on it", box.text.includes(secret) && box.focus, box);
+    await page.getByRole("button", { name: "Remove member@example.test" }).press("Enter");
+    ok("alerts: removing a channel that is already gone is no failure, and the focus goes to the next one", await announced("status", "Email channel removed.") && /^Remove https:/.test(await until(focus, (v) => /^Remove /.test(v))), [await message(), await focus()]);
+    await ctx.close();
+  }
+  {
+    // A new channel is pending: nothing sends a verification message.
+    const { ctx, page, message, announced } = await alertsPage({ channels: [] });
+    await page.click("#channel-new-btn");
+    await page.fill("#channel-destination", "second@example.test");
+    await page.click("#channel-form button[type=submit]");
+    ok("alerts: a channel that was added is called pending, and no e-mail is promised", await announced("status", "Email channel added. It is pending: no alerts are sent to it until it is verified.") &&
+      await until(() => page.getByRole("cell", { name: /Pending/ }).count(), (n) => n === 1) === 1, await message());
+    await ctx.close();
+  }
+
+  // The wallet menu of every dashboard page shows its results in the same box:
+  // what happened and what to do next, never a code.
+  {
+    const W3 = "0x" + "3".repeat(40), linked = [W1, W2].map((wallet_address, i) => ({ wallet_address, label: null, tags: [], is_primary: i === 0 }));
+    let answer; // [status, body], or null for no answer at all
+    const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, wallets: linked, api: (u, r) => {
+      if (u.pathname === "/api/auth/nonce") return json(r, 200, { success: true, nonce: "n12345678", address_checksum: W3 });
+      if (u.pathname !== "/api/auth/logout" && !u.pathname.startsWith("/api/wallets/")) return json(r, 404, { success: false, error: "stubbed" });
+      return answer ? json(r, ...answer) : r.abort();
+    } });
+    const asked = [];
+    page.on("dialog", (d) => { asked.push(d.message()); d.accept(d.type() === "prompt" ? "Cold storage" : undefined); });
+    await page.clock.install();
+    const press = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+    const link = async (signs) => {
+      await page.evaluate(([wallet, ok]) => Object.assign(window.DefiWallet, { connect: async () => wallet, signMessage: async () => { if (ok) return "0x1234"; throw { code: 4001, message: "User rejected the request." }; } }), [W3, signs]);
+      await press("#defi-wallet-picker-add");
+    };
+    const box = () => page.evaluate(() => document.querySelector(".defi-toast [role=status]").textContent + document.querySelector(".defi-toast [role=alert]").textContent);
+    const no = (status, error, more) => [status, { success: false, error, ...more }];
+    for (const [what, act, reply, want] of [
+      ["unlink, the only way to sign in", () => press("[data-unlink]"), no(409, "last_signin_method"), "That wallet is your only way to sign in, so it was not unlinked. Add another way under Manage account first."],
+      ["unlink, an old session", () => press("[data-unlink]"), no(403, "recent_signin_required"), "That needs a recent sign-in, so nothing was changed. Sign out, sign in again, then try within 10 minutes."],
+      ["unlink, a server error", () => press("[data-unlink]"), no(500, "internal_error"), "The wallet was not unlinked because of a problem on our side. Try again in a few minutes."],
+      ["unlink, no answer", () => press("[data-unlink]"), null, "No answer from DeFi Scoring, so we can't tell whether the wallet was unlinked. Check your connection and try again."],
+      ["unlink", () => press("[data-unlink]"), [200, { success: true, removed: 1, deactivated_alert_rules: 0 }], "Unlinked 0x2222\u20262222."],
+      ["unlink, a wallet with alert rules", () => press("[data-unlink]"), [200, { success: true, removed: 1, deactivated_alert_rules: 2 }], "Unlinked 0x2222\u20262222. 2 alert rules for it turned off."],
+      ["rename, a server error", () => press("[data-rename]"), no(500), "The change was not saved because of a problem on our side. Try again in a few minutes."],
+      ["rename, unlinked in another tab", () => press("[data-rename]"), no(404, "wallet_not_found"), "That wallet is no longer linked to your account, so nothing was saved."],
+      ["sign out, a server error", () => press("#defi-wallet-picker-signout"), no(500), "You were not signed out because of a problem on our side. Try again in a few minutes."],
+      ["sign out, no answer", () => press("#defi-wallet-picker-signout"), null, "No answer from DeFi Scoring, so we can't tell whether you were signed out. Check your connection and try again."],
+      ["link, declined in the wallet", () => link(false), null, "Your wallet did not sign the request, so nothing was linked. Try again and approve it there."],
+      ["link, another account's wallet", () => link(true), no(409, "wallet_owned_by_another_user"), "That wallet is linked to another account, so it was not linked to yours."],
+      ["link, one too many", () => link(true), no(402, "wallet_limit_reached", { current: 3, limit: 3, current_tier: "pro", upgrade_url: "/pricing/" }), "Your Pro plan includes 3 linked wallets and you have 3, so nothing was linked. Unlink one to make room, or choose a larger plan."],
+      ["link, after the plan got smaller", () => link(true), no(402, "wallet_limit_reached", { current: 7, limit: 3, current_tier: "pro", upgrade_url: "/pricing/" }), "Your Pro plan includes 3 linked wallets and you have 7, so nothing was linked. Unlink 5 to make room, or choose a larger plan."],
+    ]) {
+      answer = reply;
+      await act();
+      const got = await until(box, (v) => v === want);
+      ok(`wallet menu: ${what}: says so in words`, got === want, got);
+    }
+    ok("wallet menu: unlinking says first what happens to the alert rules", asked[0] === "Unlink 0x2222\u20262222? Alert rules for it are turned off. You can link it again later, but its rules stay off until you turn them on.", asked[0]);
+    // How the buttons wrap depends on the width, and the menu hangs from one of them.
+    if (!(await page.isVisible("#defi-wallet-picker-menu"))) await press("#defi-wallet-picker-toggle");
+    const menus = [];
+    for (const width of [320, 360, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      menus.push(await page.evaluate(() => { const r = document.querySelector("#defi-wallet-picker-menu").getBoundingClientRect(); return [r.left, r.right, innerWidth]; }));
+    }
+    ok("wallet menu: it opens inside a phone's screen", menus.every(([left, right, screen]) => left >= 0 && right > left && right <= screen), menus);
+    await page.clock.runFor(5000);
+    ok("wallet menu: the message about the plan stays to be read: the page does not leave", new URL(page.url()).pathname === "/dashboard/watchlist/" && /^Your Pro plan/.test(await box()), page.url());
+    for (const [what, act, reply, want] of [
+      ["link, a signature that is not accepted, which is not an ended session", () => link(true), no(401, "unknown_or_expired_nonce"), "The signature was not accepted, so nothing was linked. Reload this page, then try again and approve the request within 5 minutes."],
+      ["unlink, a session that has ended", () => press("[data-unlink]"), no(401, "unauthorized"), "The wallet was not unlinked because your session has ended. Sign in again first."],
+    ]) {
+      answer = reply;
+      await act();
+      const got = await until(box, (v) => v === want);
+      ok(`wallet menu: ${what}: says so in words`, got === want, got);
+    }
+    ok("wallet menu: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
 
@@ -433,7 +907,7 @@ function contrastOf(sel) {
     });
     // Signed in again without a reload (another tab, or Back to a kept page):
     // the page must drop "session ended" and reload, for this account only.
-    for (const [route, at] of [["/dashboard/", "#defi-home-grid"], ["/dashboard/score/", "#score-main"], ["/dashboard/portfolio/", "#port-main"], ["/dashboard/risk-profiler/", "#defi-main"]]) jobs.push(async () => {
+    for (const [route, at] of [["/dashboard/", "#defi-home-score, #defi-home-grid"], ["/dashboard/score/", "#score-main"], ["/dashboard/portfolio/", "#port-main"], ["/dashboard/risk-profiler/", "#defi-main"]]) jobs.push(async () => {
       let status = 200, who = ME.member, down = false;
       const reads = [];
       const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
@@ -444,7 +918,7 @@ function contrastOf(sel) {
         return answer(status)(u, r);
       } });
       await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
-      const text = () => page.locator(at).first().innerText();
+      const text = async () => (await page.locator(at).allInnerTexts()).join("\n");
       const show = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
       const back = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
       const end = async () => {
@@ -548,6 +1022,110 @@ function contrastOf(sel) {
       await ctx.close();
     });
     await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
+  }
+
+  // Phones and small windows, two pages at a time.
+  {
+    const jobs = [];
+
+    // The score is the first thing on the Overview: gauge and verdict on the
+    // first screen of a phone, the promotion after them in the page itself.
+    for (const plan of ["free", "member"]) jobs.push(async () => {
+      const { ctx, page } = await open("/dashboard/", { me: ME[plan], width: 390, height: 844, api: (u, r) => u.pathname === "/api/wallet-score"
+        ? json(r, 200, { success: true, wallet: WALLET, scored: true, score: 701, factors: {}, coverage: 0.6 }) : json(r, 404, { success: false, error: "stubbed" }) });
+      const m = await page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        // A row of account controls starts below the bottom of the last one.
+        const controls = [...document.querySelectorAll(".defi-topbar__actions > :not(.defi-topbar__buttons), .defi-topbar__buttons > *")].filter((e) => e.checkVisibility());
+        let rows = 0, bottom = 0;
+        for (const r of controls.map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top)) { if (r.top >= bottom) rows++; bottom = Math.max(bottom, r.bottom); }
+        return { shown: box("#score-mini-circle").height > 100, gauge: Math.round(box("#score-mini-circle").bottom), verdict: Math.round(box("#score-headline").bottom), text: document.getElementById("score-headline").textContent, rows,
+          order: !!(document.getElementById("score-mini-circle").compareDocumentPosition(document.querySelector(".defi-cta-card")) & Node.DOCUMENT_POSITION_FOLLOWING) };
+      });
+      ok(`overview on a phone, ${plan}: the gauge and its verdict are on the first screen`, m.shown && m.gauge <= 844 && m.verdict <= 844 && !/Loading/.test(m.text), m);
+      ok(`overview on a phone, ${plan}: the promotion follows the score, and the account controls take three rows at most`, m.order && m.rows <= 3, m);
+      await ctx.close();
+    });
+
+    // The audit directory once its scores have loaded.
+    for (const width of [390, 320]) jobs.push(async () => {
+      const at = "2026-01-02T03:04:05.000Z";
+      const { ctx, page } = await open("/audits/", { width, height: 844, api: (u, r) => u.pathname.startsWith("/api/score/") ? json(r, 200, {
+        success: true, protocol: { slug: u.pathname.split("/").pop(), name: "Example", category: "Lending", contract: null }, score: 88, band: "green", status: "observed", status_version: "1", coverage: 1, min_coverage: 0.5,
+        pillars: { trust: { weight: 0.4, value: 100 }, liveness: { weight: 0.3, value: 100 }, security: { weight: 0.3, value: 60, real: true } }, sources: ["defillama", "etherscan"], timestamp: at, as_of: at }) : json(r, 404, { success: false }) });
+      const heads = await page.$$eval(".defi-audit-group__head", (hs) => hs.map((h) => {
+        const range = document.createRange(), card = h.getBoundingClientRect();
+        range.selectNodeContents(h);
+        const pill = h.querySelector(".defi-risk-badge");
+        return { text: h.innerText.replace(/\s+/g, " ").trim(), past: Math.round(Math.max(...[...range.getClientRects()].map((r) => r.right)) - card.right), pill: pill && Math.round(pill.getBoundingClientRect().height) };
+      }));
+      ok(`audit directory@${width}: score, date and method link stay inside their card, the score on one line`,
+        heads.length > 0 && heads.every((h) => /88/.test(h.text) && h.past <= 0 && h.pill && h.pill < 30), heads);
+      await ctx.close();
+    });
+
+    // The sticky bar: shorter than half the window, and never over the control
+    // that has the focus. Backwards, because then the browser brings each
+    // control in at the top edge, which is where the bar is.
+    for (const [width, height] of [[1280, 800], [1024, 768], [844, 390]]) jobs.push(async () => {
+      const { ctx, page } = await open("/dashboard/", { me: ME.member, width, height });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const covered = [];
+      await page.evaluate(() => [...document.querySelectorAll("footer a[href]")].filter((e) => e.checkVisibility()).pop().focus());
+      let stops = 0;
+      for (; stops < 80; stops++) {
+        await page.keyboard.press("Shift+Tab");
+        const r = await page.evaluate(() => {
+          const e = document.activeElement, bar = document.querySelector(".defi-topbar");
+          if (!e || e === document.body || e.closest(".defi-topbar, .defi-sidebar")) return null;
+          const edge = getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().bottom : 0;
+          return { under: e.getBoundingClientRect().top < edge - 1, name: (e.textContent || e.id).trim().slice(0, 30) };
+        });
+        if (!r) break;
+        if (r.under) covered.push(r.name);
+      }
+      const bar = await page.evaluate(() => { const b = document.querySelector(".defi-topbar"); return getComputedStyle(b).position === "sticky" ? b.offsetHeight : 0; });
+      ok(`dashboard@${width}x${height}: no focused control is under the top bar, which leaves half the window free`, stops > 10 && covered.length === 0 && bar < height / 2, { stops, bar, covered });
+      await ctx.close();
+    });
+
+    // Reading pages: a section link lands with its heading just below the
+    // header, whether it is followed or arrives with the page.
+    for (const [width, height] of [[1440, 900], [390, 844]]) jobs.push(async () => {
+      const { ctx, page } = await open("/methodology/#model-versioning", { width, height });
+      const gap = async (id) => { for (let y = -1, i = 0; i < 30; i++) { const now = await page.evaluate(() => scrollY); if (now === y) break; y = now; await page.waitForTimeout(150); }
+        return page.evaluate((h) => Math.round(document.getElementById(h).getBoundingClientRect().top - document.querySelector(".ds-nav").getBoundingClientRect().bottom), id); };
+      const arrived = await gap("model-versioning");
+      await page.locator('main a[href="#protocol-safety-score-0100"]').first().click();
+      const followed = await gap("protocol-safety-score-0100");
+      ok(`methodology@${width}: a linked heading is just below the header`, [arrived, followed].every((g) => g >= 8 && g <= 40), { arrived, followed });
+      await ctx.close();
+    });
+
+    // Reading pages: a table or code block that is too wide is reached with Tab
+    // and scrolled with the arrow keys, and one that fits is no Tab stop.
+    for (const [route, width, wide] of [["/api/", 1440, true], ["/api/", 390, true], ["/methodology/", 1440, false], ["/methodology/", 390, true], ["/api/migration/", 390, true]]) jobs.push(async () => {
+      const { ctx, page } = await open(route, { width, height: 844 });
+      const m = await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll(".legal-page .mh-scroll, .legal-page pre")].map((e) => ({ wide: e.scrollWidth > e.clientWidth + 1, stop: e.tabIndex === 0, name: e.getAttribute("aria-label"), role: e.getAttribute("role") }));
+        const lines = (e) => new Set([...e.getClientRects()].map((r) => Math.round(r.top))).size;
+        return { all: boxes.length, wide: boxes.filter((b) => b.wide).length, wrong: boxes.filter((b) => b.wide !== b.stop || !b.name || !b.role).slice(0, 3),
+          broken: [...document.querySelectorAll(".legal-page td code")].filter((e) => e.textContent.length <= 16 && lines(e) > 1).map((e) => e.textContent).slice(0, 3),
+          hidden: [...document.querySelectorAll(".legal-page table")].filter((t) => t.querySelectorAll("th").length === 2 && [...t.querySelectorAll("td")].some((e) => e.getBoundingClientRect().right > innerWidth)).length };
+      });
+      ok(`${route}@${width}: the wide boxes, and only those, are named Tab stops`, m.all > 0 && (m.wide > 0) === wide && m.wrong.length === 0, m);
+      if (width === 390) ok(`${route}@${width}: short codes stay on one line, and a table of two columns shows both`, m.broken.length === 0 && m.hidden === 0, m);
+      if (wide) {
+        await page.evaluate(() => document.querySelector(".legal-page [tabindex='0'][aria-label]")?.focus());
+        await page.keyboard.press("ArrowRight");
+        await page.waitForTimeout(400);
+        const s = await page.evaluate(() => ({ left: document.activeElement.scrollLeft, ring: getComputedStyle(document.activeElement).outlineStyle }));
+        ok(`${route}@${width}: the arrow keys scroll a wide box, which shows that it has the focus`, s.left > 0 && s.ring !== "none", s);
+      }
+      await ctx.close();
+    });
+
+    await Promise.all([0, 1].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
   }
 
   await browser.close();

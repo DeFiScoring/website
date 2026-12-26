@@ -45,6 +45,19 @@ const PARAM_DEFAULTS = {
 };
 
 /**
+ * A rule's settings under the names the evaluators read. The first alert form
+ * and, until now, the first-run steps stored `lt` and `drop`; the evaluators
+ * did not know them, so such a rule fired at the default and not at the value
+ * its owner was told. A setting without a value counts as left out.
+ */
+function namedParams(rule) {
+  const p = Object.fromEntries(Object.entries(rule.params || {}).filter(([, v]) => v != null));
+  if (rule.kind === "health_factor" && p.lt != null) p.threshold ??= p.lt;
+  if (rule.kind === "score_change" && p.drop != null) { p.delta ??= p.drop; p.direction ??= "down"; }
+  return p;
+}
+
+/**
  * Evaluate a single rule. Returns:
  *   { fire: boolean, reason: string, snapshot: any }
  *
@@ -52,7 +65,7 @@ const PARAM_DEFAULTS = {
  * it's stored as `last_value` and embedded in delivery payloads.
  */
 export function evaluateRule(rule, state) {
-  const params = { ...(PARAM_DEFAULTS[rule.kind] || {}), ...(rule.params || {}) };
+  const params = { ...(PARAM_DEFAULTS[rule.kind] || {}), ...namedParams(rule) };
   const previous = safeParseJson(rule.last_value) || {};
   const res = evaluateKind(rule.kind, params, state, previous);
   // #124: a tick whose input is unavailable, stale or withheld is not a

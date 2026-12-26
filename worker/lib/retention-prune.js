@@ -1,8 +1,15 @@
 // Retention job shared by the existing scheduled and manual handlers.
 import { pruneJobRuns } from "./jobs.js";
+import { TIERS } from "./tiers.js";
 
 /** Saved scenario runs are kept for one year (owner decision, 2026-12-23, #231). */
 export const SCENARIO_RUN_RETENTION_DAYS = 365;
+
+/**
+ * Days that scores are kept for: the longest history a plan sells as a number of
+ * days. "Unlimited" is written as a hundred years in tiers.js and is not one.
+ */
+export const SOLD_HISTORY_DAYS = Math.max(...Object.values(TIERS).map((t) => t.limits["history.days"]).filter((days) => days < 36500));
 
 export async function runRetentionPrune(env) {
   if (!env.HEALTH_DB) return { ok: false, reason: "no HEALTH_DB binding" };
@@ -20,12 +27,13 @@ export async function runRetentionPrune(env) {
     summary.ok = false;
     summary.intel_events_error = "retention_query_failed";
   }
-  // health_scores — raw per-computation snapshots. Keep aggregates path open
-  // for a future rollup table; for now, prune raw history past the window.
+  // health_scores — raw per-computation snapshots, and the score history of the
+  // paid plans. Never shorter than a plan shows, whatever the setting says.
+  // Keep aggregates path open for a future rollup table.
   try {
     const r = await env.HEALTH_DB
       .prepare("DELETE FROM health_scores WHERE computed_at < ?")
-      .bind(cutoffMs)
+      .bind(Date.now() - Math.max(days, SOLD_HISTORY_DAYS) * 24 * 60 * 60 * 1000)
       .run();
     summary.deleted.health_scores = (r && r.meta && r.meta.changes) || 0;
   } catch {

@@ -76,14 +76,15 @@
     var wrap = el("score-factors");
     if (!wrap) return;
     // Every row keeps the four data-factor-* attributes score-breakdown.js
-    // delegates on, plus data-factor-real so the modal can tell an estimated
-    // pillar from an observed one. The attribute is always emitted — an absent
-    // one becomes NaN through Number() and renders "NaN / 100".
+    // delegates on, plus data-factor-real and data-factor-failed so the modal
+    // can tell an observed pillar, one the wallet has no activity in and one
+    // that could not be read apart. The attributes are always emitted — an
+    // absent one becomes NaN through Number() and renders "NaN / 100".
     wrap.innerHTML = factors.map(function (f) {
-      var src = B.sourceFor(f.real, f.value != null);
+      var src = B.sourceFor(f.real, f.value != null, f.failed);
       var tier = B.pillarTier(f.value);
       var improve = window.DefiScoreBreakdown
-        ? window.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null)
+        ? window.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null, f.failed)
         : "";
       var fill = f.value == null ? 0 : Math.max(0, Math.min(100, Number(f.value) || 0));
       return '<div class="defi-factor' + (src.key === "observed" ? "" : " is-" + src.key) + '"' +
@@ -93,6 +94,7 @@
         ' data-factor-weight="' + esc(f.weight) + '"' +
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
+        ' data-factor-failed="' + (f.failed === false ? "false" : "true") + '"' +
         ' data-factor-as-of="'  + esc(asOf) + '"' +
         ' data-factor-model="'  + esc(model) + '"' +
         ' title="Click for breakdown">' +
@@ -108,7 +110,7 @@
             '</span>' +
           '</div>' +
           '<div class="defi-factor__bar"><div class="defi-factor__fill" style="width:' + fill + '%"></div></div>' +
-          (f.detail ? '<div class="defi-factor__detail">' + esc(f.detail) + '</div>' : "") +
+          C.foundHtml("defi-factor__detail", src, f.detail) +
           (improve ? '<div class="defi-factor__improve"><span>Next</span> ' + esc(improve) + '</div>' : "") +
         '</div>';
     }).join("");
@@ -225,6 +227,7 @@
         { credentials: "include" });
       if (!res.ok) return;
       var j = await res.json();
+      if (movedOn(wallet)) return;
       var history = (j && j.history) || [];
       if (history.length < 2) return;
 
@@ -303,22 +306,26 @@
 
   /* ---------------- share ---------------- */
 
-  function drawShare(wallet, scored) {
+  // The card is drawn from the stored score, so a score that was not stored has none.
+  function drawShare(wallet, data, scored) {
     var btn = el("score-share-btn");
     var note = el("score-share-note");
     if (!btn) return;
-    if (!scored) {
+    if (!scored || !data.saved) {
       btn.disabled = true;
       btn.textContent = "Share unavailable";
-      if (note) note.textContent = "There is no number to share yet.";
+      if (note) note.textContent = !scored ? "There is no number to share yet."
+        : data.incomplete ? "Some sources did not answer, so this score was not saved and has no card. Scan again later."
+        : "This score could not be saved, so it has no card yet. Scan again later.";
       return;
     }
     btn.disabled = false;
     btn.textContent = "Share score card";
-    if (note) note.textContent = "A 1200×630 image. Truncated address only — no balances, no full address.";
+    if (note) note.textContent = "A 1200×630 image with a shortened address and no balances. The link to it contains the full address.";
     btn.onclick = function () {
       var base = (window.DefiAPI && window.DefiAPI.apiBase) || "";
-      window.open(base + "/share/" + encodeURIComponent(wallet), "_blank", "noopener");
+      // `stay`: the card itself. Without it the page sends people on to the score.
+      window.open(base + "/share/" + encodeURIComponent(wallet) + "?stay=1", "_blank", "noopener");
     };
   }
 
@@ -337,7 +344,7 @@
           : data.reason === "access_denied" ? "Score access denied."
           : data.reason === "score_paused" ? "Current scores are paused — a price feed has stopped."
           : data.unavailable ? "Score unavailable — our sources did not answer. This is not a zero."
-          : "No score yet — nothing has been read on-chain for this wallet.";
+          : C.unscoredHeadline(data);
       } else {
         // #523: the Excellent floor comes from the shared band table
         // (score-bands.js), never a typed 720.
@@ -388,23 +395,40 @@
 
   /* ---------------- orchestration ---------------- */
 
-  async function refresh() {
+  // /dashboard/score/?wallet=0x…: score-lookup.js shows another address's
+  // public score, and nothing here may read or draw the reader's own.
+  function showsAnotherAddress() {
+    return !!(window.DefiScoreLookup && window.DefiScoreLookup.active());
+  }
+
+  // The page moved on to another address while something about this one was being read.
+  function movedOn(wallet) { return showsAnotherAddress() || window.DefiState.wallet !== wallet; }
+
+  // The page before any score, and the wallet it is about now.
+  var untouched = el("score-main").innerHTML, drawn = null;
+
+  async function refresh(ev) {
+    if (showsAnotherAddress()) return;
     var wallet = window.DefiState.wallet;
     var empty = el("score-empty");
     var main = el("score-main");
     if (!wallet) { empty.style.display = ""; main.style.display = "none"; return; }
     empty.style.display = "none"; main.style.display = "";
+    // Another wallet: nothing of the last one stays under the new address.
+    if (drawn && drawn !== wallet) main.innerHTML = untouched;
+    drawn = wallet;
 
     setNotice("score-notice", "Computing on-chain score…");
     try {
-      var data = await window.DefiAPI.getScore(wallet);
+      var data = await window.DefiAPI.getScore(wallet, !!ev && ev.type === "defi:scan");
+      if (movedOn(wallet)) return;
       var scored = data.scored !== false && data.score != null;
       var meta = drawGauge(scored ? data.score : null);
       drawCoverage(data.factors, data.coverage, scored);
       drawFactors(data.factors, data);
       var ledgerShown = drawLedger(data);
       drawSummary(data, meta);
-      drawShare(wallet, scored);
+      drawShare(wallet, data, scored);
       drawUpdated(data, scored);
       // mapWalletScore pre-joins its notes with " • ", and one of them is a
       // prose flattening of the adjustments — which is exactly what the ledger
@@ -444,7 +468,8 @@
       });
       if (!res.ok) return;
       var j = await res.json();
-      if (!j.success || !j.explanation) return;
+      if (movedOn(wallet) || !j.success || !j.explanation) return;
+      if (j.based_on && j.based_on.score !== data.score) return; // written about an earlier score
       host.textContent = "";
       var tag = document.createElement("span");
       tag.textContent = "AI-generated summary";
@@ -460,4 +485,5 @@
   document.addEventListener("DOMContentLoaded", refresh);
   document.addEventListener("defi:wallet-changed", refresh);
   document.addEventListener("defi:scan", refresh);
+  document.addEventListener("defi:score-own", refresh); // score-lookup.js gave the page back
 })();

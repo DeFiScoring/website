@@ -12,6 +12,26 @@ sitemap: false
 {% assign audits = site.audits | sort: "date" | reverse %}
 {% assign protocols_grouped = audits | group_by: "protocol" %}
 
+{%- comment -%}
+  Name, then the score. The score keeps its pill and its citation together
+  and moves under the name when the row is too short for both. The badge script
+  indents the citation; here the gap does that, and a citation on its own line
+  starts level with the pill.
+{%- endcomment %}
+<style>
+  .defi-audit-group__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    margin-bottom: 10px;
+  }
+  .defi-audit-group__head h3 { flex: 1 1 9rem; min-width: 0; margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+  .defi-audit-group__score { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+  .defi-audit-group__score .defi-risk-badge__cite { margin-left: 0; }
+</style>
+
 <div class="defi-card" style="margin-bottom:18px">
   <div class="defi-card__title">Why this matters</div>
   <p style="margin:6px 0 0;color:var(--defi-text-dim);line-height:1.6">
@@ -23,13 +43,13 @@ sitemap: false
   </p>
 </div>
 
-<div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px">
+<div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px">
   {% for group in protocols_grouped %}
     {% assign first = group.items | first %}
     <div class="defi-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
-        <h3 style="margin:0;font-size:16px">{{ group.name }}</h3>
-        <span data-protocol="{{ first.protocol_slug }}" class="defi-badge defi-badge--loading">Loading…</span>
+      <div class="defi-audit-group__head">
+        <h3>{{ group.name }}</h3>
+        <span class="defi-audit-group__score"><span data-protocol="{{ first.protocol_slug }}" class="defi-badge defi-badge--loading">Loading…</span></span>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">
         {% for audit in group.items %}

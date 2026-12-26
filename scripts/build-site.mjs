@@ -179,14 +179,23 @@ const escAttr = (s) => esc(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 /** Render markdown exactly as page bodies are rendered (exported for tests). */
 export const renderMarkdown = (src) => md.render(src);
 md.renderer.rules.code_inline = (tokens, i) =>
-  `<code class="language-plaintext highlighter-rouge">${esc(tokens[i].content)}</code>`;
+  `<code class="language-plaintext highlighter-rouge${tokens[i].meta?.short ? " mh-short" : ""}">${esc(tokens[i].content)}</code>`;
+// A table or code block wider than the screen scrolls in a box of its own, which
+// needs a name and a place in the tab order: .mh-scroll, as on the model pages.
+// A table is a region there and here. The API page has over a hundred code
+// blocks, too many to list as landmarks, so those are groups. reading.css draws
+// the box, and reading.js takes one with nothing to scroll out of the tab order.
+const scrollBox = (role, token) => ` role="${role}" tabindex="0" aria-label="${escAttr(token.meta.name)}"`;
+md.renderer.rules.table_open = (tokens, i, options, env, self) =>
+  `<div class="mh-scroll${tokens[i].meta.codes ? " mh-codes" : ""}"${scrollBox("region", tokens[i])}>\n${self.renderToken(tokens, i, options)}`;
+md.renderer.rules.table_close = (tokens, i, options, env, self) => `${self.renderToken(tokens, i, options)}</div>\n`;
 md.renderer.rules.fence = (tokens, i) => {
   // The fence's info string lands in a class attribute. Keep only the
   // characters a Rouge lexer name can have, so a quote in a fence cannot
   // close the attribute.
   const lang = ((tokens[i].info || "").trim().split(/\s+/)[0] || "").replace(/[^\w+#.-]/g, "") || "plaintext";
   return `<div class="language-${escAttr(lang)} highlighter-rouge"><div class="highlight">` +
-    `<pre class="highlight"><code>${esc(tokens[i].content)}</code></pre></div></div>\n`;
+    `<pre class="highlight"${scrollBox("group", tokens[i])}><code>${esc(tokens[i].content)}</code></pre></div></div>\n`;
 };
 md.core.ruler.push("kramdown_ids", (state) => {
   const used = new Map();
@@ -215,6 +224,32 @@ md.core.ruler.push("kramdown_ids", (state) => {
       id = kramdownId(raw, used);
     }
     t.attrSet("id", id);
+  }
+});
+// What a scroll box is called: the heading above it, then the columns of a
+// table, because some may be out of view, or the number of a code block.
+// .mh-codes marks a list of codes with their meaning in which one code is too
+// long to stand beside its meaning on a phone, such as the /api/v1 routes.
+// .mh-short marks a code in a table that is short enough to stay on one line.
+md.core.ruler.push("scroll_box_names", (state) => {
+  const T = state.tokens;
+  const text = (i) => T[i].children.filter((c) => c.type === "text" || c.type === "code_inline").map((c) => c.content).join("").trim();
+  let heading = "", blocks = 0;
+  for (let i = 0; i < T.length; i++) {
+    if (T[i].type === "heading_open") { heading = text(i + 1); blocks = 0; }
+    if (T[i].type === "fence") T[i].meta = { name: `${heading ? `${heading}, code` : "Code"} example ${++blocks}` };
+    if (T[i].type !== "table_open") continue;
+    const columns = [], first = [];
+    for (let j = i; T[j].type !== "table_close"; j++) {
+      if (T[j].type === "th_open") columns.push(text(j + 1));
+      if (T[j].type === "td_open" && T[j - 1].type === "tr_open") first.push(...T[j + 1].children);
+      for (const c of T[j].children || []) if (c.type === "code_inline" && c.content.length <= 16) c.meta = { short: true };
+    }
+    T[i].meta = {
+      name: `${heading ? `${heading} table` : "Table"}: ${columns.filter(Boolean).join(", ")}`,
+      codes: columns.length === 2 && first.some((c) => c.type === "code_inline" && c.content.length > 20) &&
+        first.every((c) => c.type === "code_inline" || !/\w/.test(c.content)),
+    };
   }
 });
 

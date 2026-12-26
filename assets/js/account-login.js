@@ -45,9 +45,17 @@
     history.replaceState(null, "", location.pathname);
   }
 
+  // The pricing page sends people here to sign in before a checkout. Say that
+  // it goes on afterwards, for the two plans that have one.
+  var comeBack = new URL(destination || "/", location.origin);
+  var checkout = comeBack.pathname === "/pricing/" ? comeBack.searchParams.get("checkout") : null;
+  var plan = checkout === "pro" ? "Pro" : checkout === "plus" ? "Plus" : null;
+  if (plan) byId("account-return").textContent = "After you sign in you will return to checkout for " + plan + ".";
+
   async function showSession(session) {
     ended = Boolean(session.isSignedIn && session.sessionExpired);
     signedIn = session.isSignedIn && !ended;
+    byId("account-return").hidden = signedIn || !plan;
     byId("account-title").textContent = signedIn ? "Your account" : "Sign in to your account";
     byId("account-session").hidden = !signedIn;
     // Do not offer an already-linked method until its state is known.

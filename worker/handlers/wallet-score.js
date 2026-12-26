@@ -21,7 +21,7 @@ import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
-import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
+import { failedInputs, markFailedInputs, hasFailedInputs, unreadInputs } from '../lib/score-inputs.js';
 import { scoringBudgetExhausted } from '../lib/scoring-fetch.js';
 import { walletSubject } from '../lib/subject.js';
 import { walletAdditive } from '../lib/legacy-additive.js';
@@ -75,13 +75,15 @@ export async function handleWalletScore(request, env, baseHeaders = {}) {
     return jsonRes({ success: false, error: 'no known chains in ?chains= filter' }, 400, baseHeaders);
   }
 
-  const { result } = await scoreAndPersistWallet(env, url.origin, address, { chainFilter, allChains, chainsToScan, requestedFiat });
+  const { result, unread } = await scoreAndPersistWallet(env, url.origin, address, { chainFilter, allChains, chainsToScan, requestedFiat });
   // Additive fields only (#180): quantity and scale, stated scored or not.
   // The result itself is what was persisted; it is not changed.
   // #146: `as_of` (the time the score describes, its own `timestamp`) and
   // `freshness` (the wallet_score budget's label for it), scored or not.
+  // `inputs_unread` names position reads nobody answered (see unreadInputs).
   // Added to the served body only, never to the stored row.
-  return jsonRes(walletAdditive({ ...result, ...scoreFreshness(result.timestamp), ...(await heldScore(env, result)) }), 200, baseHeaders);
+  return jsonRes(walletAdditive({ ...result, ...(unread.length ? { inputs_unread: unread } : {}),
+    ...scoreFreshness(result.timestamp), ...(await heldScore(env, result)) }), 200, baseHeaders);
 }
 
 /** #820: tells a page not to present this score as current while a price feed is stopped. Adds nothing otherwise. */
@@ -95,7 +97,7 @@ export async function heldScore(env, result) {
  * Score a wallet with the current engine and persist it (only when scored).
  * Shared by GET /api/wallet-score and the legacy POST /api/health-score
  * (#173), so the two routes cannot disagree on scored vs unscored or write
- * rows without a model identifier. Returns { result, persisted }.
+ * rows without a model identifier. Returns { result, persisted, unread }.
  */
 export async function scoreAndPersistWallet(env, origin, address, { chainFilter = null, allChains = false, chainsToScan = null, requestedFiat = SCORING_CURRENCY, source = 'wallet-score' } = {}) {
   if (!chainsToScan) {
@@ -146,7 +148,7 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
   });
   const persisted = scope.complete ? await persistWalletScore(env, address, result, source) : false;
   result.scan_scope = { ...scope, positions: lp.summary, persisted };
-  return { result, persisted };
+  return { result, persisted, unread: unreadInputs(defiByChain) };
 }
 
 async function persistWalletScore(env, wallet, payload, source = 'wallet-score') {

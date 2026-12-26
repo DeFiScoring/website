@@ -51,6 +51,12 @@ screen to the number above it.
 A wallet at 850 shows the clamp row; most will not. Do not treat its absence
 as a failure unless the wallet is actually at a clamp.
 
+Then sign out and open `/dashboard/score/?wallet=<addr>` for any address with
+some history. It must show "Public score for 0x…" with the score, the coverage
+and the five pillars, without a sign-in and without a dialog in front of it.
+No balance, position or history may appear. The same page opens from the
+address field on the home page.
+
 ## 3. The unscored state
 
 Same page and `/dashboard/`, with a wallet that has never been scored. It must
@@ -74,6 +80,10 @@ Check the chip row (`Coverage … · Band … · Model …`) and the SVG mark in
 the gauge. Then an **unscored** address: 200, grey card, and **no chip row at
 all** — three chips asserting ignorance make an unscanned wallet look like a
 data failure.
+
+`/share/<addr>` must send you on to `/dashboard/score/?wallet=<addr>`, the
+public score of that address. With `?stay=1`, which is how the Share button on
+the score page opens it, the page must stay and show the card.
 
 Then paste a card URL into Slack or Discord. The mark is `<path>` geometry
 precisely because their renderers have no font we control; `★` and `◆` are
@@ -102,9 +112,23 @@ regressed.
   rule-kind `<select>`.
 - On a below-Plus account the webhook row is **visible and locked**, not
   hidden — the capability should be visible before it is bought.
-- Create a rule; the table renders `last_value`, `updated_at`, and the
-  cooling-down state. A rule that is armed, matching and still silent is the
-  state that confuses people most, so it must not read as "not firing".
+- Create a rule with the health factor `1,3`; the message and the row name
+  1.3. A price of `1,800` is refused at its field.
+- The table renders `last_value`, when that was read ("last reading"), and the
+  cooling-down state. While nothing can be read, both stay as they were. A rule
+  that is armed, matching and still silent is the state that confuses people
+  most, so it must not read as "not firing".
+- Turn a rule off and on again. Its switch reads **Off**, then **On**, and a
+  message at the bottom of the screen names the rule each time.
+- At 390px every channel and rule is a card, with the switch and Remove in
+  view. Nothing scrolls sideways.
+
+`/dashboard/watchlist/`:
+
+- "N of LIMIT watched" stands under the form. One wallet more than the plan
+  includes is refused right there, with the plan's number and **See plans**.
+- Remove asks first, in the row: "Remove 0x1234…abcd?" with **Remove** and
+  **Keep**. The next wallet, or the form after the last one, then has focus.
 
 ## 8. Chrome
 
@@ -140,8 +164,13 @@ Sidebar shows `Curated dossiers · not live feeds` on the RWA group and
 `/pricing/` at 390px: **no horizontal scroll**, compare table restacks per
 tier, Enterprise in its own strip.
 
-Signed in: `#pr-current-plan` appears and the current tier's CTA reads
-"Current plan". Signed out: it stays hidden.
+Signed in: `#pr-current-plan` names the plan, and that plan's card shows the
+words "Current plan" in place of its button. On a paid plan the other cards
+read "Change plan" and open the Stripe billing portal; "Upgrade to …" appears
+only on Free. Signed out: the plan line stays hidden, and "Upgrade to Pro"
+leads to `/account/`, which says that you will return to checkout for Pro.
+After signing in there the checkout opens by itself. `/pricing/?checkout=pro`
+opened from any other link opens none: it shows "Continue to Pro checkout".
 
 ## 12. API keys — unblocked (migrations applied 2026-09-16, see §B)
 

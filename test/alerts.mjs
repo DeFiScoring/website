@@ -84,6 +84,8 @@ async function signIn(env, call, n) {
 const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
   "UPDATE subscriptions SET tier=? WHERE user_id=(SELECT id FROM users WHERE primary_wallet=?)"
 ).bind(tier, addr).run();
+// What the Alerts page shows as the last value of a rule.
+const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELECT last_value FROM alert_rules WHERE id = ?").bind(id).first()).last_value);
 
 (async () => {
   // =========================================================================
@@ -153,6 +155,20 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
   });
   check("approval_change rule is accepted", goodAppr.json.success === true, goodAppr.json);
 
+  // A limit that is no number, or not above 0, never fires or fires on every
+  // change, so the person would wait for an alert that cannot come. One that is
+  // left out gets the default.
+  const limits = [];
+  for (const [kind, params, status] of [
+    ["health_factor", { threshold: 0 }, 400], ["health_factor", { threshold: null }, 400], ["liquidation_risk", { threshold: "-1" }, 400],
+    ["score_change", { delta: -30 }, 400], ["score_change", { drop: "abc" }, 400],
+    ["health_factor", { threshold: 1.3 }, 200], ["score_change", { delta: "30" }, 200], ["liquidation_risk", {}, 200],
+  ]) {
+    const r = await call("POST", "/api/alerts/rules", { wallet_address: wallet, kind, params, channels: ["email"], is_active: false });
+    limits.push([kind, params, r.status, r.json.error, r.status === status && (status === 200 || r.json.error === "invalid_params")]);
+  }
+  check("the limit of a rule is a number above 0, or left out", limits.every((l) => l[4]), limits.filter((l) => !l[4]));
+
   const bogus = await call("POST", "/api/alerts/rules", {
     wallet_address: wallet, kind: "nonsense", params: {}, channels: ["email"],
   });
@@ -186,6 +202,20 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
   const proAttempt = await call("POST", "/api/alerts/channels", { kind: "webhook", destination: HOOK });
   check("webhook channel needs Plus (Pro gets 402)",
     proAttempt.status === 402 && proAttempt.json.required_tier === "plus", proAttempt.json);
+
+  // The Alerts page says these answers in words: a full plan, a channel that
+  // is still pending, and a row that another tab has removed already.
+  const pair = [];
+  for (const n of [1, 2]) pair.push((await call("POST", "/api/alerts/channels", { kind: "email", destination: `ops${n}@example.test` })).json.id);
+  const third = await call("POST", "/api/alerts/channels", { kind: "email", destination: "ops3@example.test" });
+  check("a third channel on Pro is refused with the plan, its limit and the count",
+    third.status === 402 && third.json.error === "channel_limit_reached" && third.json.current_tier === "pro" && third.json.limit === 2 && third.json.current === 2, third.json);
+  const fresh = (await call("GET", "/api/alerts/channels")).json.channels;
+  check("a new channel is not verified", fresh.length === 2 && fresh.every((c) => c.is_verified === 0), fresh);
+  for (const id of pair) await call("DELETE", "/api/alerts/channels/" + id);
+  const gone = [await call("DELETE", "/api/alerts/channels/" + pair[0]), await call("DELETE", "/api/alerts/rules/none"), await call("PUT", "/api/alerts/rules/none", { is_active: true })];
+  check("a channel or rule that is gone already is named as such",
+    gone.map((r) => r.status + " " + r.json.error).join() === "404 channel_not_found,404 rule_not_found,404 rule_not_found", gone.map((r) => r.json));
 
   await setTier(env, wallet, "plus");
 
@@ -385,9 +415,12 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
       return J({});
     };
 
+    const from7 = Date.now();
     const scan1 = await scanAlertRules(env7, { waitUntil() {} });
     check("fires on live HF 0.95 despite a persisted snapshot saying 2.5",
       scan1.ok && scan1.fired === 1, scan1);
+    const live = await reading(env7, rule7.json.id);
+    check("a live reading is stored with the time it was taken", live.hf === 0.95 && live.at >= from7 && live.at <= Date.now(), live);
 
     const pos = await env7.DEFI_CACHE.get("hfpos:v1:" + w.toLowerCase(), "json");
     check("discovery sweep cached where the position lives",
@@ -419,6 +452,7 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     check("price rule created", rule8.json.success === true, rule8.json);
 
     let price = 1.05;
+    const from8 = Date.now();
     const realFetch8 = globalThis.fetch;
     globalThis.fetch = async (input) => {
       const u = String(input?.url || input);
@@ -436,6 +470,8 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
 
     const s1 = await scanAlertRules(env8, { waitUntil() {} });
     check("price below threshold fires", s1.ok && s1.fired === 1, s1);
+    const first8 = await reading(env8, rule8.json.id);
+    check("a price is stored with the time it was read", first8.price === 1.05 && first8.at >= from8 && first8.at <= Date.now(), first8);
 
     await resetFired();
     const s2 = await scanAlertRules(env8, { waitUntil() {} });
@@ -451,6 +487,13 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     await resetFired();
     const s4 = await scanAlertRules(env8, { waitUntil() {} });
     check("crossing back below fires again", s4.fired === 1, s4);
+
+    const last8 = await reading(env8, rule8.json.id);
+    price = undefined; // the feed no longer knows it
+    await new Promise((r) => setTimeout(r, 5));
+    await scanAlertRules(env8, { waitUntil() {} });
+    check("a price that could not be read again keeps the time of its last reading",
+      JSON.stringify(await reading(env8, rule8.json.id)) === JSON.stringify(last8), { last8, now: await reading(env8, rule8.json.id) });
     globalThis.fetch = realFetch8;
   }
 
@@ -525,6 +568,7 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
       "UPDATE alert_rules SET last_fired_at = NULL WHERE id = ?").bind(rule9.json.id).run();
     const t3 = await scanAlertRules(env9, { waitUntil() {} });
     check("a quiet range does not re-fire", t3.fired === 0, t3);
+    const quiet = await reading(env9, rule9.json.id);
 
     // A failed scan must keep its cursor so the range is retried — advancing
     // past a range we never read would silently drop the events in it.
@@ -537,6 +581,8 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     logsFail = true;
     const t4 = await scanAlertRules(env9, { waitUntil() {} });
     check("a failed log scan does not fire", t4.fired === 0, t4);
+    const failed9 = await reading(env9, rule9.json.id);
+    check("approvals have a time only when a chain answered", quiet.at > 0 && !("at" in failed9), { quiet, failed9 });
     const curAfterFail = await env9.DEFI_CACHE.get("apprcur:v1:ethereum:" + w.toLowerCase());
     check("a failed log scan keeps its cursor for retry", curAfterFail === curBefore,
       { before: curBefore, after: curAfterFail });
@@ -560,8 +606,8 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     await setTier(env10, w, "pro");
     await env10.HEALTH_DB.prepare(
       "INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)"
-    ).bind(w.toLowerCase(), 700, JSON.stringify({ health_factor: 2.5 }), Date.now()).run();
-    await call10("POST", "/api/alerts/rules", {
+    ).bind(w.toLowerCase(), 700, JSON.stringify({ health_factor: 2.5 }), Date.now() - 3600000).run();
+    const rule10 = await call10("POST", "/api/alerts/rules", {
       wallet_address: w, kind: "health_factor",
       params: { threshold: 1.5, direction: "below" }, channels: ["email"],
     });
@@ -573,6 +619,16 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     check("budget 0: scan completes on the snapshot without firing",
       s10.ok && s10.fired === 0, s10);
     check("budget 0: no live fetches attempted", fetches === 0, fetches);
+    check("budget 0: a rule nobody read for has no reading and no time", await reading(env10, rule10.json.id) == null, await reading(env10, rule10.json.id));
+
+    // Asked this time, and nothing usable came back: the snapshot stands in.
+    delete env10.ALERT_LIVE_BUDGET;
+    globalThis.fetch = async () => new Response("{}", { status: 200 });
+    await scanAlertRules(env10, { waitUntil() {} });
+    globalThis.fetch = realFetch10;
+    const row10 = await env10.HEALTH_DB.prepare("SELECT computed_at FROM health_scores").first();
+    const kept = await reading(env10, rule10.json.id);
+    check("live read failed: the reading has the time of the snapshot, not of this pass", kept?.hf === 2.5 && kept?.at === row10.computed_at, kept);
   }
 
   // =========================================================================

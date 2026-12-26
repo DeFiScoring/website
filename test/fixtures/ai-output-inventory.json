@@ -27,7 +27,7 @@
       "rule": "keep_as_narrative", "rule_detail": "Already narrator-not-scorer over persisted numbers; add language-model id, prompt version, generated_at and input hash." }
   ],
   "client_consumers": [
-    { "file": "assets/js/ai-auditor.js", "endpoint": "audit", "renders": ["safetyScore as number with Low/Medium/High risk band", "three sub-scores with bands", "summary", "tags"], "surface": "AI Insights box on every dashboard page (_layouts/dashboard.html)" },
+    { "file": "assets/js/ai-auditor.js", "endpoint": "audit", "renders": ["safetyScore as number with Low/Medium/High risk band", "three sub-scores with bands", "summary", "tags"], "surface": "AI Insights box, only on a page with data-audit; none has one today (_layouts/dashboard.html)" },
     { "file": "assets/js/risk-chatbot.js", "endpoint": "chatbot", "renders": ["riskProfile chip", "recommendations with riskLevel chips", "summary", "PDF export of riskProfile"], "surface": "risk profiler chatbot and PDF" },
     { "file": "assets/js/rwa-chatbot.js", "endpoint": "chatbot", "renders": ["Profile chip", "AI score chip (overallPortfolioScore)", "PDF AI score", "context: scraped three-digit numbers averaged into a composite"], "surface": "RWA chatbot and PDF" },
     { "file": "assets/js/dashboard-score.js", "endpoint": "explain", "renders": ["explanation text under the score"], "surface": "dashboard score page" }

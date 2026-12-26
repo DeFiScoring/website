@@ -14,6 +14,7 @@ That is the intended state, not yet the only one. Every path that can publish, i
 | API | `https://defiscoring.com/api/…` (same origin) |
 | Badge SVG | `https://defiscoring.com/badge/{wallet}.svg` |
 | Share card | `https://defiscoring.com/card/{wallet}.svg` |
+| Public score of an address | `https://defiscoring.com/dashboard/score/?wallet={wallet}` |
 | Health | `https://defiscoring.com/health` |
 | `workers.dev` alias | `defiscoring.<account>.workers.dev`: **the production Worker** with production D1, KV, AI and secrets. It is not a staging environment and must not be used as one (#80, #134). |
 

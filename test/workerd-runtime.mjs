@@ -46,6 +46,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as H from "../scripts/workerd-harness.mjs";
+import { SOLD_HISTORY_DAYS } from "../worker/lib/retention-prune.js";
 import { D1, KV } from "./d1.mjs";
 
 const GROUPS = ["A", "N", "R", "B", "C", "D", "M"]; // run order
@@ -236,13 +237,14 @@ const CRON_RUNS = {
 };
 const expectedRuns = (cron, pass) => Object.entries(CRON_RUNS[cron] || {}).map(([job, o]) => `${job} cron ${o[pass]}`);
 // The scheduled time group C gives every cron: the latest 03:17 UTC (the
-// daily cron's minute) at or before `now`. The retention prune cuts at the
-// real clock minus DATA_RETENTION_DAYS (a var in wrangler.jsonc, which the
-// local config carries), so a fixed date here would leave the "recent" score
+// daily cron's minute) at or before `now`. The retention prune cuts scores at
+// the real clock minus DATA_RETENTION_DAYS (a var in wrangler.jsonc, which the
+// local config carries) or the longest history a plan sells, whichever is
+// longer, so a fixed date here would leave the "recent" score
 // the group inserts an hour before the tick outside the window once enough
 // days had passed.
 const DAY_MS = 86_400_000;
-const retentionMs = () => parseInt(H.readProdConfig().vars?.DATA_RETENTION_DAYS || "180", 10) * DAY_MS;
+const retentionMs = () => Math.max(parseInt(H.readProdConfig().vars?.DATA_RETENTION_DAYS || "180", 10), SOLD_HISTORY_DAYS) * DAY_MS;
 function dailyTick(now) {
   const d = new Date(now);
   const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 3, 17);
@@ -315,8 +317,8 @@ if (SELF_TEST) {
     check("self-test: group C's tick is the latest 03:17 UTC at or before the clock (either side of the minute, year end, leap day)", wrongTick.length === 0, wrongTick);
     const window = retentionMs();
     const survives = (now, computedAt) => computedAt >= now - window; // the prune deletes computed_at < cutoff
-    check(`self-test: at each of those clocks the score inserted an hour before the tick is inside the ${window / DAY_MS}-day retention window, and the seeded 2026-01-01 one is outside it`,
-      window >= 2 * DAY_MS && ticks.every(([now]) => survives(at(now), dailyTick(at(now)) - 3600_000) && !survives(at(now), at("2026-01-01T00:00:00Z"))));
+    check(`self-test: at each of those clocks the score inserted an hour before the tick is inside the ${window / DAY_MS}-day retention window, and the seeded 2025-01-01 one is outside it`,
+      window >= 2 * DAY_MS && ticks.every(([now]) => survives(at(now), dailyTick(at(now)) - 3600_000) && !survives(at(now), at("2025-01-01T00:00:00Z"))));
 
     // The report: a crash in one group must not lose the others, the JSON or the summary.
     const out = path.join(tree, "report.json");
@@ -561,7 +563,7 @@ await group("C", "every cron, then a replay of the same tick: no secrets, every 
   check(`all ${H.migrationFiles().length} migrations applied in workerd D1 (seeded at ${SEED_AT})`, !m.failedAt, m);
   // The clock is read once; every cron in both ticks gets this scheduled time.
   const T = dailyTick(Date.now());
-  // A recent score must survive the daily prune; the seeded 2026-01-01 one is past retention.
+  // A recent score must survive the daily prune; the seeded 2025-01-01 one is past retention.
   await db.prepare("INSERT INTO health_scores (wallet, score, computed_at) VALUES (?, 700, ?)").bind("0x4444444444444444444444444444444444444444", T - 3600_000).run();
   const crons = H.readProdConfig().triggers.crons;
   const runRows = async (afterId = 0) => (await db.prepare("SELECT id, job, trigger, scheduled_at, started_at, finished_at, outcome, items_attempted, items_failed, error_class, detail FROM job_runs WHERE id > ? ORDER BY id").bind(afterId).all()).results;

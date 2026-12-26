@@ -4,11 +4,16 @@
 // What has to hold: a delivery that fails leaves nothing behind that makes the
 // retry look already-processed; a duplicate that arrives while the first copy
 // is still in flight is told to retry rather than acked; a replay after success
-// is a no-op; and the subscriptions row reflects Stripe's canonical state.
+// is a no-op; and the subscriptions row reflects Stripe's canonical state. When
+// one person has had several subscriptions, the row stays with the paid one.
+//
+// The last part asks for a checkout on top of the rows the webhook wrote: an
+// account with a live subscription must not get a second one.
 import { D1, KV } from "./d1.mjs";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import worker from "../worker/index.js";
+import { createIdentityCookie } from "../worker/handlers/account-session.js";
 import { getSubscription, requireTier, tierLimit } from "../worker/lib/tiers.js";
 
 const ORIGIN = "https://defiscoring.com";
@@ -29,13 +34,19 @@ function sign(raw, secret = SECRET, t = Math.floor(Date.now() / 1000)) {
 // Stripe API stub. Each test sets `stripe.next` to decide how the next
 // /v1/subscriptions/<id> GET answers: a canonical subscription object, an
 // HTTP error status, or a promise the test resolves later (in flight).
-const stripe = { calls: 0, next: null };
-globalThis.fetch = async (input) => {
+// `stripe.byId` answers for one subscription instead, whatever was asked last.
+// Checkout sessions are recorded with the form fields they were asked for.
+const stripe = { calls: 0, next: null, byId: {}, sessions: [] };
+globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.url;
+  if (url === "https://api.stripe.com/v1/checkout/sessions") {
+    stripe.sessions.push(Object.fromEntries(new URLSearchParams(init.body)));
+    return Response.json({ id: "cs_2", url: "https://checkout.example.test/cs_2" });
+  }
   const m = url.match(/^https:\/\/api\.stripe\.com\/v1\/subscriptions\/([^/?]+)/);
   if (!m) throw new Error("unexpected fetch " + url);
   stripe.calls++;
-  let r = stripe.next;
+  let r = stripe.byId[m[1]] || stripe.next;
   if (r && typeof r.then === "function") r = await r;
   if (typeof r === "number") {
     return new Response(JSON.stringify({ error: { message: "stub_" + r } }), { status: r });
@@ -312,6 +323,11 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
         r.status === 200 && (await subRow())?.tier === "plus", { r, row: await subRow() });
       check("without STRIPE_SECRET_KEY subscription.updated makes no Stripe call", stripe.calls === calls, stripe.calls - calls);
 
+      const other = invoiceFailed("evt_nokey_other");
+      other.data.object.subscription = "sub_older";
+      await deliver(other);
+      check("without STRIPE_SECRET_KEY payment_failed about another subscription leaves the row alone", (await subRow())?.status === "active", await subRow());
+
       const r2 = await deliver(invoiceFailed("evt_nokey_pd"));
       check("without STRIPE_SECRET_KEY payment_failed marks the row past_due from the invoice",
         r2.status === 200 && (await subRow())?.status === "past_due", { r2, row: await subRow() });
@@ -409,6 +425,193 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     g = await gate("plus");
     check("entitlement: a downgrade back to Pro removes Plus on the next request",
       r.status === 200 && g.status === 402 && g.body.current_tier === "pro", g);
+  }
+
+  // --- checkout on top of what the webhook recorded --------------------------
+  {
+    const aenv = { ...env, ACCOUNT_API_ORIGIN: ORIGIN, ACCOUNT_APP_ORIGIN: ORIGIN };
+    const cookie = (await createIdentityCookie(aenv, new Request(ORIGIN), "google", "billing-checkout-guard")).split(";")[0];
+    const call = async (path, body) => {
+      const r = await worker.fetch(new Request(ORIGIN + path, {
+        method: body ? "POST" : "GET", headers: { origin: ORIGIN, cookie, "content-type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }), aenv);
+      return { status: r.status, json: await r.json() };
+    };
+    const id = (await call("/api/auth/me")).json.user.id;
+    const nowS = Math.floor(Date.now() / 1000), DAY_S = 86400;
+    // Stripe's status, as its webhook records it, then a request for a checkout.
+    const checkoutAfter = async (event, o, tier = "plus") => {
+      const s = { ...canonicalSub({ userId: id, ...o }), current_period_end: nowS + (o.days ?? 20) * DAY_S, cancel_at_period_end: !!o.cancelAtEnd };
+      stripe.next = s;
+      const hook = await deliver({ id: "evt_guard_" + event, type: "customer.subscription.updated", data: { object: s } });
+      if (hook.status !== 200) throw new Error("webhook not applied: " + JSON.stringify(hook));
+      const before = stripe.sessions.length;
+      const r = await call("/api/billing/checkout", { tier });
+      return { ...r, asked: stripe.sessions.length - before };
+    };
+    const refused = (r) => r.status === 409 && r.json.success === false && r.json.error === "already_subscribed" && r.asked === 0;
+    const opened = (r) => r.status === 200 && r.json.url === "https://checkout.example.test/cs_2" && r.asked === 1;
+
+    let r = await call("/api/billing/checkout", { tier: "pro" });
+    check("checkout: a new account on the Free plan can start one", r.status === 200 && r.json.success && stripe.sessions.length === 1 &&
+      stripe.sessions[0]["metadata[user_id]"] === id && !stripe.sessions[0].customer, { r, sessions: stripe.sessions });
+
+    for (const status of ["active", "trialing", "past_due", "unpaid", "paused"]) {
+      r = await checkoutAfter(status, { status, price: "price_pro" });
+      check(`checkout: refused with 409 while Stripe says ${status}, and Stripe is not asked for a session`, refused(r), r);
+    }
+    check("checkout: the refusal says in words that nothing was charged and where to change the plan",
+      /nothing was charged/.test(r.json.message) && /billing portal/.test(r.json.message) && r.json.portal_endpoint === "/api/billing/portal", r.json);
+    r = await checkoutAfter("same_plan", { status: "active", price: "price_pro" }, "pro");
+    check("checkout: refused for the plan the account already has", refused(r), r);
+    r = await checkoutAfter("unknown_price", { status: "active", price: "price_not_ours" });
+    check("checkout: refused for a live subscription to a price we no longer list", refused(r), r);
+    r = await checkoutAfter("ending", { status: "active", price: "price_pro", cancelAtEnd: true });
+    check("checkout: refused while a cancelled plan still runs", refused(r), r);
+
+    r = await checkoutAfter("ended_unreported", { status: "active", price: "price_pro", cancelAtEnd: true, days: -1 });
+    check("checkout: allowed once a cancelled plan has run out, even without the deleted event", opened(r), r);
+    for (const status of ["canceled", "incomplete", "incomplete_expired"]) {
+      r = await checkoutAfter(status, { status, price: "price_pro" });
+      check(`checkout: allowed again when Stripe says ${status}, for the same Stripe customer`, opened(r) && stripe.sessions.at(-1).customer === "cus_1", { r, session: stripe.sessions.at(-1) });
+    }
+    await aenv.HEALTH_DB.prepare("UPDATE subscriptions SET tier = 'pro', status = 'active', stripe_customer_id = NULL, stripe_subscription_id = NULL, metadata = ? WHERE user_id = ?")
+      .bind(JSON.stringify({ manual_override: true }), id).run();
+    const before = stripe.sessions.length;
+    r = await call("/api/billing/checkout", { tier: "plus" });
+    check("checkout: allowed for a plan set by hand, which has no Stripe subscription", r.status === 200 && stripe.sessions.length === before + 1, r);
+    await aenv.HEALTH_DB.prepare("UPDATE subscriptions SET status = 'incomplete', stripe_subscription_id = 'sub_1', metadata = 'not json' WHERE user_id = ?").bind(id).run();
+    r = await call("/api/billing/checkout", { tier: "plus" });
+    check("checkout: unreadable metadata does not break the request", r.status === 200 && stripe.sessions.length === before + 2, r);
+
+    // The guard reads D1. If it cannot, no session may be created on a guess.
+    const noRead = { ...aenv, HEALTH_DB: { prepare: (sql) => {
+      if (/stripe_subscription_id/.test(sql)) throw new Error("D1_ERROR: unavailable");
+      return aenv.HEALTH_DB.prepare(sql);
+    } } };
+    const err = console.error; console.error = () => {};
+    const res = await worker.fetch(new Request(ORIGIN + "/api/billing/checkout", {
+      method: "POST", headers: { origin: ORIGIN, cookie, "content-type": "application/json" }, body: JSON.stringify({ tier: "plus" }),
+    }), noRead);
+    console.error = err;
+    check("checkout: an unreadable subscription row fails instead of starting a checkout", res.status === 500 && stripe.sessions.length === before + 2, res.status);
+
+    // --- several subscriptions of one person, reported in any order ----------
+    // The older one is Pro and the one paid for now is Plus, so that a mix-up
+    // shows in the plan as well. Stripe answers with what is true at the time.
+    let n = 0;
+    const own = (sid, tier, status, o = {}) => (stripe.byId[sid] = { ...canonicalSub({ id: sid, status, price: "price_" + tier, userId: id }), customer: "cus_2", metadata: { user_id: id, tier }, current_period_end: nowS + 20 * DAY_S, ...o });
+    const report = async (type, sid) => {
+      const object = type === "payment_failed" ? { id: "in_2", customer: "cus_2", subscription: sid } : stripe.byId[sid];
+      const res = await deliver({ id: `evt_order_${++n}`, type: type === "payment_failed" ? "invoice.payment_failed" : "customer.subscription." + type, data: { object } });
+      if (res.status !== 200) throw new Error("webhook not applied: " + JSON.stringify(res));
+    };
+    const held = async () => { const x = await env.HEALTH_DB.prepare("SELECT tier, status, stripe_subscription_id AS sub FROM subscriptions WHERE user_id = ?").bind(id).first(); return x ? `${x.tier}/${x.status} ${x.sub}` : "none"; };
+    const forget = () => env.HEALTH_DB.prepare("DELETE FROM subscriptions WHERE user_id = ?").bind(id).run();
+    const orders = (list) => (list.length < 2 ? [list] : list.flatMap((x, i) => orders([...list.slice(0, i), ...list.slice(i + 1)]).map((rest) => [x, ...rest])));
+    const over = { cancel_at_period_end: true, current_period_end: nowS - 60 };
+    const PAID = "plus/active sub_new", paid = ["created", "plus", "active"];
+    const stories = {
+      "a first try that was never paid and expired": [["created", "pro", "incomplete"], paid, ["updated", "pro", "incomplete_expired"]],
+      "a failed payment of the first try": [["created", "pro", "incomplete"], paid, ["payment_failed", "pro", "incomplete"]],
+      "an older plan that was cancelled and ended": [["updated", "pro", "active", over], paid, ["deleted", "pro", "canceled", over]],
+      "an older plan that is overdue and then ends": [["updated", "pro", "past_due"], paid, ["payment_failed", "pro", "past_due"], ["deleted", "pro", "canceled"]],
+      "an older plan that stays unpaid or is paused": [["updated", "pro", "unpaid"], paid, ["payment_failed", "pro", "unpaid"], ["updated", "pro", "paused"]],
+    };
+    for (const [story, steps] of Object.entries(stories)) {
+      const sidOf = (step) => (step === paid ? "sub_new" : "sub_old"), wrong = [];
+      await forget();
+      let seen = false;
+      for (const step of steps) { // as it happens
+        own(sidOf(step), step[1], step[2], step[3]);
+        await report(step[0], sidOf(step));
+        seen ||= step === paid;
+        if (seen && await held() !== PAID) wrong.push(["as it happened, after " + step.slice(0, 3).join(" "), await held()]);
+      }
+      const again = await call("/api/billing/checkout", { tier: "plus" });
+      if (again.status !== 409) wrong.push(["another checkout", again.status]);
+      for (const order of orders(steps)) { // late, all of them, in every order
+        await forget();
+        seen = false;
+        for (const step of order) {
+          await report(step[0], sidOf(step));
+          seen ||= step === paid;
+          if (seen && await held() !== PAID) wrong.push([order.map((x) => x[0] + " " + x[2]).join(", ") + ": after " + step[0], await held()]);
+        }
+      }
+      check(`several subscriptions: ${story} never replaces the paid one, in any order`, wrong.length === 0, wrong.slice(0, 3));
+    }
+
+    // Both reports read the row before either has written it.
+    own("sub_old", "pro", "incomplete_expired"); own("sub_new", "plus", "active");
+    const together = [];
+    for (const [slow, quick] of [["sub_old", "sub_new"], ["sub_new", "sub_old"]]) {
+      await forget();
+      const prepare = env.HEALTH_DB.prepare;
+      env.HEALTH_DB.prepare = (sql) => {
+        const statement = prepare.call(env.HEALTH_DB, sql);
+        if (!/^\s*INSERT INTO subscriptions\b/.test(sql)) return statement;
+        env.HEALTH_DB.prepare = prepare;
+        return { bind: (...values) => ({ run: async () => { await report("updated", quick); return statement.bind(...values).run(); } }) };
+      };
+      await report("updated", slow);
+      together.push(await held());
+    }
+    check("several subscriptions: nor when both reports are handled at the same moment, whichever is written first", together.every((x) => x === PAID), together);
+
+    own("sub_old", "pro", "active"); await report("updated", "sub_old");
+    check("several subscriptions: one that is paid does take the row", await held() === "pro/active sub_old", await held());
+    own("sub_old", "pro", "canceled"); await report("deleted", "sub_old");
+    own("sub_new", "plus", "incomplete"); await report("created", "sub_new");
+    check("several subscriptions: a row whose plan has ended is free for the next one", await held() === "plus/incomplete sub_new", await held());
+
+    // --- two reports about one subscription, handled at the same moment -------
+    // The first asks Stripe while the plan is still active; Stripe's answer is
+    // on its way when the person cancels, and the report of that is handled
+    // first. What the first one was told is then out of date.
+    {
+      await reset();
+      const report = (id, type) => ({ id, type, data: { object: canonicalSub() } });
+      stripe.byId = {}; stripe.next = canonicalSub();
+      await deliver(report("evt_same_0", "customer.subscription.created"));
+      let answer; stripe.next = new Promise((r) => { answer = r; });
+      const asked = stripe.calls, slow = deliver(report("evt_same_1", "customer.subscription.updated"));
+      while (stripe.calls === asked) await tick(1);
+      stripe.next = canonicalSub({ status: "canceled" });
+      const fast = await deliver(report("evt_same_2", "customer.subscription.deleted"));
+      answer(canonicalSub());
+      const late = await slow, row = await subRow();
+      check("an answer from Stripe that is older than the stored one does not bring a cancelled plan back",
+        fast.status === 200 && late.status === 200 && row.status === "canceled", { fast, late, row });
+    }
+
+    // --- the owner sets a new price for a plan --------------------------------
+    // Subscriptions keep the price they started with, and so their plan.
+    const renewedAt = async (tier, price, setup) => {
+      const names = { pro: "STRIPE_PRICE_ID_PRO", plus: "STRIPE_PRICE_ID_PLUS" }, was = env[names[tier]];
+      await forget();
+      await setup();
+      env[names[tier]] = price;
+      await report("updated", "sub_new");
+      env[names[tier]] = was;
+      return held();
+    };
+    const wantPro = await renewedAt("pro", "price_pro_2", async () => { own("sub_new", "pro", "active"); await report("created", "sub_new"); });
+    check("a new price for Pro: a customer at the old one stays on Pro", wantPro === "pro/active sub_new", wantPro);
+    // Changed in the billing portal: the note from the checkout still says Pro.
+    const moved = { items: { data: [{ price: { id: "price_plus" } }] } };
+    let upgraded;
+    const wantPlus = await renewedAt("plus", "price_plus_2", async () => {
+      own("sub_new", "pro", "active"); await report("created", "sub_new");
+      own("sub_new", "pro", "active", moved); await report("updated", "sub_new");
+      upgraded = await held();
+    });
+    check("an upgrade in the same subscription counts, although its first note says Pro", upgraded === PAID, upgraded);
+    check("a new price for Plus: somebody who moved up from Pro stays on Plus", wantPlus === PAID, wantPlus);
+    const unseen = await renewedAt("plus", "price_plus_2", async () => { own("sub_new", "plus", "active"); });
+    check("a new price: a subscription we have no row for is what its checkout says", unseen === PAID, unseen);
+    stripe.byId = {};
   }
 
   // --- the ledger is unavailable: 503, nothing applied -----------------------

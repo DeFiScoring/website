@@ -26,7 +26,8 @@ Every request shown in a `http` block on this page, and the response beneath it,
 ## 2. Authentication
 
 **No key is required to read a score.** `GET /api/wallet-score` is public and
-stays that way, under a shared per-IP rate limit.
+stays that way, under a shared per-IP rate limit. To look at one address in a
+browser instead, use the [public score page](/dashboard/score/?wallet=).
 
 A key changes *which budget you spend*, not what you can reach. Present one and
 your requests are metered against your plan's own daily quota instead of the
@@ -290,7 +291,7 @@ GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
     },
     "liquidity_provision": {
       "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
-      "rationale": "No Uniswap V3 LP positions found — neutral score."
+      "rationale": "No Uniswap V3 LP positions found; Base is not checked yet — neutral score."
     },
     "governance": {
       "weight": 0.1, "real": true, "value": 55, "voteCount": 2, "uniqueDaos": 2,
@@ -336,6 +337,13 @@ five pillars are real, but they weigh 0.25 + 0.10 + 0.15, so `coverage` is
 placeholders. A 720 at `coverage: 1.0` and a 720 at `coverage: 0.4` are not
 the same claim, and the API tells you which one you have.
 
+**Why a pillar is `real: false`.** For loan reliability, portfolio health and
+liquidity provision it means that nothing was found, unless `inputs_failed` or
+`inputs_unread` (both below) names one of that pillar's reads. Then nobody
+knows, and the pillar must not be read as "no loans" or "no liquidity".
+Governance and account age are `false` only when their read failed: zero votes
+and a wallet without transactions are results of their own, with `real: true`.
+
 **`as_of` and `freshness` (#146).** Every wallet score response, scored or
 not, carries `as_of`, the time the score describes (the same instant as
 `timestamp`), and `freshness`, the label the `wallet_score` budget of the
@@ -352,13 +360,19 @@ and never stored with the score.
 wallet's score can move without its on-chain position changing.
 
 **Failed inputs.** A scored response carries `status`. It is `observed`
-when every portfolio, DeFi, governance and account-age read answered. It is
+when every portfolio, DeFi, governance and account-age read answered, apart
+from the position reads named in `inputs_unread`. It is
 `partial` when any of those reads failed; the response then lists
 `inputs_failed`, each entry an `{ input, chain, source }` failure class with
 no provider message. A failed read is scored like an empty one (a neutral
 pillar), so a `partial` number can differ from the wallet's real score. It
 is therefore **not stored**: score history, the badge and `score_change`
-alerts only ever compare complete observations.
+alerts only ever compare scores with the status `observed`.
+
+**Unread positions.** `inputs_unread` lists, in the same form, the position
+reads that got no answer and that `status` does not count as failed. The score
+treats them as "no position". The field is absent when there are none, and it
+is not stored with the score.
 
 **Unscored wallets.** A wallet with no on-chain footprint, or one for which
 every data source failed, is not given a number. The response is still `200`,
@@ -394,7 +408,7 @@ GET /api/wallet-score?wallet=0x00000000000000000000000000000000000000e1
     },
     "liquidity_provision": {
       "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
-      "rationale": "No Uniswap V3 LP positions found — neutral score."
+      "rationale": "No Uniswap V3 LP positions found; Base is not checked yet — neutral score."
     },
     "governance": {
       "weight": 0.1, "real": true, "value": 30, "voteCount": 0, "uniqueDaos": 0,

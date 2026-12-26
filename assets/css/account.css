@@ -1,0 +1,127 @@
+/* The account page and the privacy preferences. Only those two pages load this
+   file: in landing.css every public page, the home page included, paid for it. */
+.account-page,
+.privacy-page {
+  max-width: 820px;
+  margin: 0 auto;
+}
+.account-page h1,
+.privacy-page h1 {
+  font-size: clamp(28px, 3.4vw, 40px);
+  margin: 0 0 8px;
+  color: var(--ds-text);
+}
+.account-page .meta,
+.privacy-page .meta {
+  color: var(--ds-text-muted);
+  font-size: 13px;
+  margin-bottom: 32px;
+}
+.account-page p,
+.account-page li,
+.privacy-page p {
+  color: var(--ds-text-dim);
+  font-size: 15px;
+  line-height: 1.7;
+}
+/* 44px to press, in the height of one line. */
+.privacy-page__back { display: inline-block; margin: -10px 0; padding: 10px 0; }
+.account-card {
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+  padding: 18px 22px;
+  margin: 18px 0;
+}
+.account-access [hidden] { display: none; }
+.account-access h2 { margin-top: 0; }
+.account-access button { margin: 3px 4px 3px 0; min-height: 44px; cursor: pointer; white-space: normal; }
+.account-access button:disabled { opacity: .55; cursor: default; }
+.account-access label { display: block; font-weight: 600; margin-bottom: .35rem; }
+.account-access input { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: .6rem; font: inherit; color: var(--ds-text); background: var(--ds-bg); border: 1px solid var(--ds-text-muted); border-radius: 6px; }
+.account-access :is(a, button, input):focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 3px; }
+.account-access #account-error:empty, .account-access #account-availability:empty { display: none; }
+.account-access #account-status { overflow-wrap: anywhere; }
+.account-card h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--ds-text);
+}
+.account-card a.btn-link {
+  color: var(--ds-cyan);
+  text-decoration: none;
+  font-weight: 600;
+}
+.account-card a.btn-link:hover { text-decoration: underline; color: #fff; }
+.pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.pill-live {
+  background: var(--ds-cyan-soft);
+  color: var(--ds-cyan);
+  border: 1px solid rgba(0, 245, 255, 0.4);
+}
+.pref-row {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  margin: 14px 0;
+}
+.pref-row__copy { flex: 1; min-width: 0; }
+.pref-row__title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.pref-row__copy h2 { margin: 0; font-size: 16px; }
+.pref-row__copy p { margin: 6px 0 0; color: var(--ds-text-dim); font-size: 14px; line-height: 1.55; }
+.pref-row__copy .pref-note { color: var(--ds-text); }
+.pref-row__copy .pref-note:empty { margin: 0; }
+.switch { position: relative; width: 46px; height: 26px; flex-shrink: 0; }
+/* The checkbox lies over the drawn track and reaches 44px in height, so a finger
+   or touch exploration finds the control itself. */
+.switch input { position: absolute; z-index: 1; top: -9px; left: -6px; width: 58px; height: 44px; margin: 0; opacity: 0; cursor: pointer; }
+.switch input:disabled { cursor: default; }
+.switch input:disabled + .switch-slider { opacity: .55; }
+.switch-slider {
+  position: absolute; inset: 0;
+  background: var(--ds-bg-2); border-radius: 999px;
+  transition: background .2s ease;
+  border: 1px solid var(--ds-text-muted);
+}
+.switch-slider::before {
+  content: ""; position: absolute; left: 3px; top: 2px;
+  width: 20px; height: 20px; background: var(--ds-text-dim);
+  border-radius: 50%; transition: transform .2s ease, background .2s ease;
+}
+.switch input:checked + .switch-slider { background: var(--ds-cyan); border-color: var(--ds-cyan); }
+.switch input:checked + .switch-slider::before { transform: translateX(20px); background: var(--tok-bg); }
+.switch input:focus-visible + .switch-slider { outline: 2px solid var(--ds-gold); outline-offset: 2px; }
+.pref-status {
+  display: inline-block; padding: 2px 8px;
+  border-radius: 999px; font-size: 12px; font-weight: 600;
+}
+.pref-status:empty { display: none; }
+.pref-status[data-on="true"]  { background: var(--ds-cyan-soft); color: var(--ds-cyan); }
+.pref-status[data-on="false"] { background: var(--ds-surface-2); color: var(--ds-text-dim); }
+.legal-note {
+  background: var(--ds-gold-soft);
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: 10px;
+  padding: 14px 18px;
+  color: #f5e4c5;
+  font-size: 14px;
+  margin: 24px 0;
+}
+.legal-note strong { color: var(--ds-gold); }
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-slider, .switch-slider::before { transition: none; }
+}

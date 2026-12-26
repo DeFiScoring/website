@@ -111,10 +111,11 @@ const WL_CASES = [
 ];
 async function watchedWallets(browser, base, vp) {
   for (const c of WL_CASES) {
-    let calls = 0;
+    let calls = 0, back = false;
     const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: (u, route) => {
       if (u.pathname !== "/api/watched-wallets") return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
       calls++;
+      if (back) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, count: 1, entries: [{ id: 1, wallet: WL_W, label: null, score: 700, scored_at: "2026-12-01T00:00:00Z" }] }) });
       if (c.status === 0) return route.abort();
       return route.fulfill({ status: c.status, contentType: "application/json", body: typeof c.body === "string" ? c.body : JSON.stringify(c.body) });
     } });
@@ -135,6 +136,14 @@ async function watchedWallets(browser, base, vp) {
         if (hasRetry) { await page.focus("#wl-retry"); await page.keyboard.press("Enter"); }
         await page.waitForTimeout(200);
         ok(`${vp.name}: watched wallets, Try again by keyboard reads the list again`, hasRetry && calls === before + 1, { hasRetry, before, after: calls });
+        const see = () => page.evaluate(() => ({ focus: document.activeElement.id || document.activeElement.getAttribute("aria-label"), alert: document.querySelector(".defi-toast [role=alert]").textContent }));
+        await page.waitForFunction(() => document.querySelector(".defi-toast [role=alert]").textContent, null, { timeout: 3000 }).catch(() => {});
+        const again = await see();
+        ok(`${vp.name}: watched wallets, a second failure is said and focus stays on Try again`, again.focus === "wl-retry" && again.alert === "Your watchlist still could not be loaded. Try again in a few minutes.", again);
+        back = true;
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => document.activeElement.id !== "wl-retry" && document.activeElement !== document.body, null, { timeout: 3000 }).catch(() => {});
+        ok(`${vp.name}: watched wallets, when the list loads, focus is on the first wallet`, /^0x1111\u20261111, open/.test((await see()).focus), await see());
       }
     }
     ok(`${vp.name}: watched wallets, ${c.name}: no page errors`, errors.length === 0, errors);
@@ -177,6 +186,266 @@ async function invalidWatch(browser, base, vp) {
   ok(`${vp.name}: invalid watch reason is plain words in an alert, not the error code`,
     r.role === "alert" && /not a wallet address/.test(r.error) && !/invalid_wallet_address/.test(r.error) && /does not mean you own it/.test(r.error), r.error);
   ok(`${vp.name}: invalid watch: no page errors`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+// Adding and removing on a Free plan that is full: every refusal is said beside
+// the form in plain words, the count follows, and Remove takes two steps in the
+// row, all of it by keyboard. The routes answer as worker/handlers/watched-wallets.js
+// and quota.js do.
+async function watchlistChanges(browser, base, vp) {
+  const A = (n) => "0x" + String(n).repeat(40), name = (n) => `0x${String(n).repeat(4)}\u2026${String(n).repeat(4)}`;
+  let list = [1, 2, 3, 4, 5].map((n) => ({ id: "w" + n, wallet: A(n), label: n === 3 ? "A long label, as long as one can be, that somebody typed for a wallet they follow" : null, score: n === 4 ? null : 500 + n, scored_at: n === 4 ? null : "2026-12-01T00:00:00Z", coverage: 0.9 }));
+  let next = null, quota = "known", asked = [];
+  const held = {}; // "quota" or "DELETE": the next answer to it waits for this promise
+  const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: async (u, route) => {
+    const m = route.request().method(), p = u.pathname, what = p === "/api/quota" ? "quota" : m, wait = held[what];
+    delete held[what];
+    const json = async (body, status = 200) => { body = JSON.stringify(body); await wait; return route.fulfill({ status, contentType: "application/json", body }); };
+    if (p === "/api/quota") return quota === 503 ? json({ success: false, error: "quota_unavailable" }, 503)
+      : json({ success: true, tier: "free", quotas: { "watchlist.size": { kind: "cardinality", used: quota === "known" ? list.length : quota === "over" ? 7 : null, limit: 5, remaining: 0, reset_at: null, status: quota === "over" ? "known" : quota } } });
+    if (!p.startsWith("/api/watched-wallets")) return json({}, 404);
+    if (m !== "GET") asked.push(m + " " + p.split("/").pop());
+    const lost = next === "lost"; // done, but nobody hears of it
+    if (m !== "GET" && next) { const n = next; next = null; if (!lost) return n === "drop" ? route.abort() : json(...n); }
+    if (m === "DELETE") { const id = p.split("/").pop(); list = list.filter((e) => e.id !== id); return json({ success: true, id }); }
+    if (m === "POST") {
+      const wallet = route.request().postDataJSON().wallet;
+      if (list.some((e) => e.wallet === wallet)) return json({ success: false, error: "already_watching", wallet }, 409);
+      if (list.length >= 5) return json({ success: false, error: "watchlist_limit_reached", current: list.length, limit: 5, current_tier: "free", upgrade_url: "/pricing/" }, 402);
+      list = [{ id: "w9", wallet, label: null, score: null, scored_at: null }, ...list];
+      return lost ? route.abort() : json({ success: true, id: "w9", wallet });
+    }
+    return json({ success: true, entries: list, count: list.length });
+  } });
+  await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped" })); } catch (_) {} });
+  const say = (n) => `${vp.name}: watched wallets: ${n}`;
+  const see = () => page.evaluate(() => { const $ = (s) => document.querySelector(s), a = document.activeElement; return {
+    error: $("#wl-error").textContent, invalid: $("#wl-address").getAttribute("aria-invalid"), address: $("#wl-address").value, count: $("#wl-quota").textContent,
+    rows: document.querySelectorAll("#wl-table tbody tr").length, asking: document.querySelectorAll("#wl-table [role=group]").length,
+    focus: a.id || a.getAttribute("aria-label") || a.textContent, group: a.closest("[role=group]") && a.closest("[role=group]").getAttribute("aria-label"),
+    status: $(".defi-toast [role=status]").textContent, alert: $(".defi-toast [role=alert]").textContent }; });
+  const until = async (test) => { let s; for (let i = 0; i < 40; i++) { s = await see(); if (test(s)) break; await page.waitForTimeout(50); } return s; };
+  const add = async (address) => { await page.fill("#wl-address", address); await page.focus("#wl-address"); await page.keyboard.press("Enter"); };
+  await page.goto(base + WL_PATH);
+  let s = await until((v) => v.count);
+  ok(say("the count beside the form"), s.count === "5 of 5 watched", s.count);
+
+  // As a table or as cards: rows, headers, a link that says what it opens, and
+  // nothing off the screen.
+  const table = page.getByRole("table", { name: "Watched wallets" });
+  const roles = { rows: await table.getByRole("row").count(), headers: await table.getByRole("columnheader").count(), cells: await table.getByRole("row").nth(1).getByRole("cell").count() };
+  ok(say("the list has its rows, headers and cells for a screen reader"), roles.rows === 6 && roles.headers === 5 && roles.cells === 5, roles);
+  ok(say("each address links to its score and says so"), await page.getByRole("link", { name: `${name(1)}, open this wallet's score` }).getAttribute("href") === `/dashboard/score/?wallet=${A(1)}`);
+  const look = await page.evaluate(() => ({ box: document.querySelector("#wl-table").scrollWidth - document.querySelector("#wl-table").clientWidth,
+    out: [...document.querySelectorAll("#wl-table a, #wl-table button")].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).length,
+    row: getComputedStyle(document.querySelector("#wl-table tbody tr")).display,
+    labels: [...document.querySelectorAll("#wl-table tbody tr:first-child td")].map((c) => getComputedStyle(c, "::before").content.replace(/"/g, "")).join() }));
+  ok(say(vp.width <= 720 ? "one card for each wallet, a name beside each value" : "a table"), vp.width <= 720 ? look.row === "flex" && look.labels === "Wallet,Label,Latest score,Last scored,none" : look.row === "table-row", look);
+  look.page = await H.horizontalOverflow(page);
+  ok(say("nothing is off the screen"), look.page <= 0 && look.box <= 0 && look.out === 0, look);
+
+  // Twice the text size: the name of a value must not lie over the value.
+  if (vp.width === 390) {
+    const over = await page.evaluate(() => {
+      const style = document.createElement("style"), span = document.createElement("span"), out = [];
+      style.textContent = "#wl-table td, #wl-table td * { font-size: 26px !important } #wl-table td::before { font-size: 26px !important }";
+      document.head.append(style);
+      for (const td of document.querySelectorAll("#wl-table tbody tr:first-child td[data-label]")) {
+        if (!td.textContent) continue;
+        const name = getComputedStyle(td, "::before"), value = document.createRange();
+        span.textContent = td.dataset.label; span.style.cssText = "position:absolute;white-space:nowrap;font:" + name.font;
+        document.body.append(span);
+        value.selectNodeContents(td);
+        const cell = td.getBoundingClientRect(), first = value.getClientRects()[0];
+        if (first.left < cell.left + span.offsetWidth && first.top < cell.top + parseFloat(name.lineHeight)) out.push(td.dataset.label);
+        span.remove();
+      }
+      style.remove();
+      return out;
+    });
+    ok(say("with text twice as large no name lies over its value"), over.length === 0, over);
+  }
+
+  await add(A(6));
+  s = await until((v) => v.error);
+  ok(say("a full plan says what it includes, that nothing was added and where to see plans"), s.error === "Your Free plan includes 5 watched wallets and you have 5, so nothing was added. Remove one to make room, or choose a larger plan. See plans" &&
+    await page.getAttribute("#wl-error a", "href") === "/pricing/" && s.address === A(6) && s.invalid === null, s);
+  ok(say("the reason is an alert, tied to the field"), await page.evaluate(() => document.querySelector("#wl-error").getAttribute("role") === "alert" && document.querySelector("#wl-address").getAttribute("aria-describedby") === "wl-error"));
+  await add(A(2));
+  s = await until((v) => /already/.test(v.error));
+  ok(say("a wallet that is on the list already says so and marks the field"), s.error === `You already watch ${name(2)}, so nothing was added.` && s.invalid === "true" && s.focus === "wl-address" && s.address === A(2), s);
+  await page.keyboard.press("End"); await page.keyboard.type("0");
+  s = await see();
+  ok(say("typing takes the reason away"), s.error === "" && s.invalid === null, s);
+  const before = asked.length;
+  await add("0x123");
+  s = await until((v) => v.error);
+  ok(say("half an address is refused without asking the server"), asked.length === before && /^That is not a wallet address\./.test(s.error) && s.invalid === "true" && s.address === "0x123", s);
+  for (const [n, answer, want] of [["no answer", "drop", /^No answer from DeFi Scoring, so we can't tell whether the wallet was added\. Check your connection/], ["a server error", [{ success: false, error: "internal_error" }, 500], /^The wallet was not added because of a problem on our side\. Try again/]]) {
+    next = answer;
+    await add(A(7));
+    s = await until((v) => want.test(v.error));
+    ok(say(`${n}: said beside the form, address kept, no code`), want.test(s.error) && !/internal_error/.test(s.error) && s.address === A(7) && s.invalid === null, s);
+  }
+
+  next = [{ success: false, error: "watchlist_limit_reached", current: 7, limit: 5, current_tier: "free", upgrade_url: "/pricing/" }, 402];
+  await add(A(7));
+  s = await until((v) => /7/.test(v.error));
+  ok(say("more wallets than the plan includes: says how many have to go"), s.error === "Your Free plan includes 5 watched wallets and you have 7, so nothing was added. Remove 3 to make room, or choose a larger plan. See plans", s.error);
+
+  // Remove, in two steps.
+  asked = [];
+  const button = (n) => page.getByRole("button", { name: `Remove ${name(n)}`, exact: true });
+  await button(2).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(600); // a second press within half a second is a double click, not an answer
+  s = await see();
+  ok(say("Remove first asks, naming the wallet, with focus on Remove"), asked.length === 0 && s.rows === 5 && s.asking === 1 && s.group === `Remove ${name(2)}?` && s.focus === "Remove", s);
+  await page.keyboard.press("Escape");
+  s = await see();
+  ok(say("Escape keeps the wallet and returns to its button"), asked.length === 0 && s.asking === 0 && s.focus === `Remove ${name(2)}`, s);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  ok(say("Keep comes next"), (await see()).focus === "Keep");
+  await page.keyboard.press("Enter");
+  ok(say("Keep keeps it"), asked.length === 0 && (await see()).focus === `Remove ${name(2)}`);
+  await button(2).dblclick();
+  await page.waitForTimeout(600);
+  ok(say("a double click does not remove"), asked.length === 0 && (await see()).rows === 5);
+  await page.keyboard.press("Escape");
+  // Its second click can meet either answer, depending on the layout.
+  for (const [n, nth] of [["Remove", 0], ["Keep", 1]]) {
+    await button(2).evaluate((b, i) => { b.click(); document.querySelectorAll("#wl-table [role=group] button")[i].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })); }, nth);
+    await page.waitForTimeout(100);
+    s = await see();
+    ok(say(`the second half of a double click on ${n} answers nothing`), asked.length === 0 && s.asking === 1 && s.rows === 5, { ...s, asked });
+    await page.keyboard.press("Escape");
+  }
+  await page.keyboard.down("Enter"); await page.waitForTimeout(600); await page.keyboard.down("Enter"); await page.keyboard.up("Enter");
+  await page.waitForTimeout(100);
+  ok(say("a held Enter key only asks"), asked.length === 0 && (await see()).asking === 1, asked);
+  await page.getByRole("button", { name: "Keep" }).click();
+  ok(say("and Keep keeps it by pointer as well"), asked.length === 0 && (await see()).asking === 0);
+
+  const remove = async (n) => { await button(n).focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(600); await page.keyboard.press("Enter"); };
+  next = [{ success: false, error: "internal_error" }, 500];
+  await remove(2);
+  s = await until((v) => v.alert);
+  ok(say("a removal that failed is announced and the wallet stays"), s.alert === `${name(2)} was not removed because of a problem on our side. Try again in a few minutes.` && s.rows === 5 && s.asking === 0 && s.focus === `Remove ${name(2)}`, s);
+  await remove(2);
+  s = await until((v) => v.count === "4 of 5 watched");
+  ok(say("a removal is announced, the count follows and focus goes to the next wallet"), s.status === `Stopped watching ${name(2)}.` && s.rows === 4 && s.focus === `Remove ${name(3)}` && s.count === "4 of 5 watched" && asked.join() === "DELETE w2,DELETE w2", { ...s, asked });
+
+  await add(A(6));
+  s = await until((v) => v.count === "5 of 5 watched");
+  ok(say("a wallet that was added is announced and the form is empty again"), s.status === `Watching ${name(6)}. Its score is updated automatically.` && s.rows === 5 && s.address === "" && s.count === "5 of 5 watched", s);
+
+  // What happened elsewhere, and answers that got lost or come late.
+  list = list.filter((e) => e.wallet !== A(6));
+  next = [{ success: false, error: "not_found" }, 404];
+  await remove(6);
+  s = await until((v) => /already removed/.test(v.status));
+  ok(say("a wallet that was removed elsewhere leaves the list"), s.status === `${name(6)} was already removed.` && s.alert === "" && s.rows === 4, s);
+  let late;
+  held.quota = new Promise((r) => { late = r; });
+  next = "lost";
+  await add(A(6));
+  s = await until((v) => v.rows === 5 && v.address === "");
+  ok(say("a wallet that was added without an answer counts as added"), s.status === `Watching ${name(6)}. Its score is updated automatically.` && s.error === "" && s.rows === 5 && s.address === "", s);
+  let removed;
+  held.DELETE = new Promise((r) => { removed = r; });
+  await remove(6);
+  await page.focus("#wl-address"); await page.keyboard.type("0x7");
+  removed();
+  s = await until((v) => v.count === "4 of 5 watched" && v.rows === 4);
+  ok(say("a removal that is done does not take the focus from the form"), s.rows === 4 && s.focus === "wl-address" && s.address === "0x7", s);
+  late(); await page.waitForTimeout(200);
+  s = await see();
+  ok(say("an older count does not replace a newer one"), s.count === "4 of 5 watched", s.count);
+  list = [{ id: "w9", wallet: A(6), label: null, score: null, scored_at: null }, ...list];
+  await add(A(6));
+  s = await until((v) => v.rows === 5);
+  ok(say("a wallet that was added elsewhere is on the list when the page says so"), /^You already watch/.test(s.error) && s.rows === 5, s);
+  quota = "over";
+  await page.reload();
+  s = await until((v) => v.count);
+  ok(say("more than the plan includes is said in words"), s.count === "7 watched. Your plan includes 5.", s.count);
+
+  // A count that could not be read is left out, not guessed.
+  for (const q of ["unknown", 503]) {
+    quota = q;
+    await page.reload();
+    await until((v) => v.rows === 5);
+    await page.waitForTimeout(200);
+    ok(say(`no count when it could not be read (${q})`), (await see()).count === "");
+  }
+  list = list.slice(0, 1);
+  await page.reload();
+  await until((v) => v.rows === 1);
+  await remove(6);
+  s = await until((v) => v.rows === 0);
+  ok(say("after the last wallet, focus is on the form"), s.focus === "wl-address" && await page.isVisible("#wl-empty"), s);
+  ok(say("no page errors"), errors.length === 0, errors);
+  await ctx.close();
+}
+
+// The page follows signing in and out, here or in another tab.
+async function watchlistAccount(browser, base) {
+  const A = (n) => "0x" + String(n).repeat(40);
+  const entry = (n) => ({ id: "w" + n, wallet: A(n), label: null, score: 500 + n, scored_at: "2026-12-01T00:00:00Z", coverage: 1 });
+  const lists = { u1: [entry(1), entry(2)], u2: [entry(3)] };
+  let who = "u1", ended = false, held = null;
+  const { ctx, page, errors } = await H.newPage(browser, base, { api: async (u, route) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const p = u.pathname, no = () => json({ success: false, error: "unauthenticated" }, 401);
+    if (p === "/api/auth/logout") { who = null; return json({ success: true }); }
+    if (p === "/api/auth/me") return who ? json({ success: true, user: { id: who, primary_wallet: A(1) }, subscription: { tier: "free", status: "active" } }) : no();
+    if (p === "/api/wallets") return who ? json({ success: true, wallets: [{ wallet_address: A(1), is_primary: 1 }] }) : no();
+    if (p === "/api/quota") return who ? json({ success: true, tier: "free", quotas: { "watchlist.size": { kind: "cardinality", used: lists[who].length, limit: 5, status: "known" } } }) : no();
+    if (p !== "/api/watched-wallets") return json({}, 404);
+    const entries = !ended && lists[who], wait = held;
+    held = null; await wait;
+    return entries ? json({ success: true, entries, count: entries.length }) : no();
+  } });
+  await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped" })); } catch (_) {} });
+  const say = (n) => `watched wallets: ${n}`;
+  const see = () => page.evaluate(() => { const on = (s) => document.querySelector(s).getClientRects().length > 0; return {
+    rows: document.querySelectorAll("#wl-table tbody tr").length, first: (document.querySelector("#wl-table tbody a") || {}).textContent, list: on("#wl-main"), signIn: on("#wl-signin-required"),
+    unavailable: on("#wl-unavailable"), count: document.querySelector("#wl-quota").textContent, typed: document.querySelector("#wl-address").value, asking: document.querySelectorAll("#wl-table [role=group]").length }; });
+  const until = async (test) => { let s; for (let i = 0; i < 40; i++) { s = await see(); if (test(s)) break; await page.waitForTimeout(50); } return s; };
+  const account = (what) => page.evaluate((f) => window.DefiAuth[f]().then(() => {}), what);
+  await page.goto(base + WL_PATH);
+  await until((v) => v.rows === 2 && v.count);
+  await page.evaluate(() => window.DefiAuth.init().then(() => {}));
+  await page.fill("#wl-address", "0x12");
+  await page.locator("[data-wl-remove]").first().press("Enter");
+  await account("listWallets");
+  let s = await see();
+  ok(say("other news about the account leaves the page as it is"), s.asking === 1 && s.rows === 2 && s.typed === "0x12", s);
+  await account("signOut");
+  s = await see();
+  ok(say("signing out: the page asks to sign in"), s.signIn && !s.list && !s.unavailable && s.rows === 0 && s.count === "" && s.typed === "", s);
+  who = "u2";
+  await account("refresh");
+  s = await until((v) => v.rows && v.count);
+  ok(say("signing in: the list is read again"), s.list && !s.signIn && s.rows === 1 && s.first === "0x3333\u20263333" && s.count === "1 of 5 watched", s);
+  ended = true;
+  await page.reload();
+  s = await until((v) => v.signIn);
+  ended = false;
+  await account("refresh");
+  const again = await until((v) => v.rows);
+  ok(say("a session that ended and was renewed: the list comes back"), s.signIn && !s.list && again.list && !again.signIn && again.rows === 1, { s, again });
+  let late;
+  held = new Promise((r) => { late = r; });
+  await page.reload();
+  await page.evaluate(() => window.DefiAuth.init().then(() => {}));
+  await account("signOut");
+  late(); await page.waitForTimeout(200);
+  s = await see();
+  ok(say("an answer that comes after signing out changes nothing"), s.signIn && !s.list && s.rows === 0, s);
+  ok(say("signing in and out: no page errors"), errors.length === 0, errors);
   await ctx.close();
 }
 
@@ -225,6 +494,68 @@ function overviewApi(fixture) {
   };
 }
 
+// Another wallet chosen on the Overview: nothing of the first one stays under the
+// new address, and the score does not wait for the balances or fail with them.
+async function overviewWallets(browser, base) {
+  const SECOND = "0x" + "33".repeat(20), rest = overviewApi("full");
+  let hold = null, down = false;
+  const scores = [];
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: 1280, height: 800, api: async (u, route) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const second = u.href.toLowerCase().includes(SECOND);
+    if (u.pathname === "/api/wallet-score") { scores.push(u.href); return json({ success: true, wallet: second ? SECOND : OV_WALLET, scored: true, score: second ? 642 : 701, factors: {}, coverage: 0.6 }); }
+    if (u.pathname === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }, { wallet_address: SECOND }] });
+    if (u.pathname.endsWith("/history")) return json({ success: true, history: [{ score: second ? 611 : 688, computed_at: "2026-12-01T00:00:00Z" }, { score: second ? 642 : 701, computed_at: "2026-12-02T00:00:00Z" }] });
+    if (u.pathname !== "/api/portfolio") return rest(u, route);
+    if (hold) await hold;
+    if (down) return json({ success: false, error: "upstream" }, 503);
+    const value = second ? 90 : 1500;
+    return json({ wallet: second ? SECOND : OV_WALLET, fiat: "USD", portfolioFiat: value, activeChains: 1, totalTokens: 1, chains: CHAINS.map((name) => ({ chainName: name, tokens: [{}], total_value_usd: value / 5 })),
+      positions: [{ name: second ? "Second token" : "First token", symbol: second ? "TWO" : "ONE", chain: "ethereum", amount: 1, value_usd: value }] });
+  } });
+  await ctx.addInitScript((wallet) => {
+    if (!localStorage.getItem("defi.wallet")) localStorage.setItem("defi.wallet", wallet);
+    localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
+  }, OV_WALLET);
+  const shown = () => page.evaluate(() => ({ score: (document.querySelector("#score-mini-circle .defi-cred__score") || {}).textContent || "", all: ["defi-home-score", "defi-home-grid"].map((id) => document.getElementById(id).innerText).join(" ").replace(/\s+/g, " ") }));
+  const until = async (test) => { let v; for (let i = 0; i < 50; i++) { v = await shown(); if (test(v)) return v; await page.waitForTimeout(100); } return v; };
+  const settled = (v) => !/Loading/.test(v.all) && /snapshots?;|lowest/.test(v.all);
+  await page.goto(base + "/dashboard/");
+  let v = await until((x) => /First token|ONE/.test(x.all) && settled(x));
+  ok("overview, one wallet: its score, balances, holdings and history", v.score === "701" && /\$1,500/.test(v.all) && /688/.test(v.all), v);
+
+  let go; hold = new Promise((r) => { go = r; });
+  await page.evaluate((w) => window.DefiState.setWallet(w), SECOND);
+  v = await until((x) => x.score === "642");
+  ok("overview, another wallet: its score is there before its balances are", v.score === "642" && /Loading/.test(v.all), v);
+  ok("overview, another wallet: and nothing of the first one is left", !/701|688|1,500|First token|ONE/.test(v.all), v.all);
+  go(); hold = null;
+  v = await until((x) => /Second token|TWO/.test(x.all) && settled(x));
+  ok("overview, another wallet: then its own balances, holdings and history", v.score === "642" && /\$90/.test(v.all) && /611/.test(v.all) && !/688|1,500|First token/.test(v.all), v.all);
+  const before = scores.length;
+  await page.click("#score-refresh-btn");
+  await page.waitForTimeout(300);
+  ok("overview, another wallet: Refresh still reads the score again", scores.length === before + 1 && scores[before].toLowerCase().includes(SECOND), scores.slice(before));
+
+  await page.setViewportSize({ width: 768, height: 900 });
+  const title = await page.evaluate(() => Math.round(document.querySelector(".defi-topbar__title").getBoundingClientRect().width));
+  ok("overview at 768px: the page title keeps its room in the bar", title > 200, title);
+
+  // No balances from us, and the script that would read them in the browser did not load.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ctx.route("**/defi-onchain.js*", (route) => route.abort());
+  down = true;
+  await page.reload();
+  v = await until((x) => x.score && !/Loading/.test(x.all));
+  ok("overview, balances could not be read: the score stays, and the cards say Unavailable", v.score === "642" && /Unavailable/.test(v.all) && !/could not be loaded/.test(v.all), v);
+  await ctx.addInitScript(() => { let api; Object.defineProperty(window, "DefiAPI", { get: () => api, set: (x) => { x.getScore = async () => { throw new Error("synthetic"); }; api = x; } }); });
+  await page.reload();
+  v = await until((x) => /could not be loaded/.test(x.all));
+  ok("overview, the score itself could not be read: the card says so and what to do", v.score === "\u2014" && /The score could not be loaded\. Press Refresh to try again\./.test(v.all) && !/Loading/.test(v.all), v);
+  ok("overview, two wallets: no page errors", errors.length === 0, errors);
+  await ctx.close();
+}
+
 async function overview(browser, base, vp) {
   // score_down (S21): only /api/wallet-score fails; the portfolio reads succeed.
   // The browser used to build a "Preliminary" 300–850 number from those reads;
@@ -252,7 +583,7 @@ async function overview(browser, base, vp) {
       return {
         busy: window.__busy.slice(), busyNow: document.getElementById("home-stats") ? document.getElementById("home-stats").getAttribute("aria-busy") : "missing",
         cards: Object.fromEntries(ids.map((id) => [id, card(id)])),
-        grid: document.getElementById("defi-home-grid").innerText,
+        grid: ["defi-home-score", "defi-home-grid"].map((id) => document.getElementById(id).innerText).join("\n"),
         head: (document.getElementById("score-headline") || {}).textContent || "",
         band: (document.getElementById("stat-band") || {}).textContent || "",
         gaugeValue: (document.querySelector("#score-mini-circle .defi-cred__score") || {}).textContent || "",
@@ -319,8 +650,13 @@ async function overview(browser, base, vp) {
       await gallery(browser, base, vp);
       await watchedWallets(browser, base, vp);
       await invalidWatch(browser, base, vp);
+      await watchlistChanges(browser, base, vp);
       await overview(browser, base, vp);
     }
+    console.log("\nwatched wallets, signing in and out");
+    await watchlistAccount(browser, base);
+    console.log("\nother wallets");
+    await overviewWallets(browser, base);
   } finally {
     await browser.close();
     server.close();

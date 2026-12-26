@@ -28,13 +28,12 @@ noindex: true
   .pd-news-summary{min-height:44px;padding:10px 0;cursor:pointer}
   .pd-news-summary:focus-visible,.pd-news-back:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   .pd-news-back{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline}
-  .pd-news-scroll{scroll-margin:140px 0 20px}
+  .pd-news-scroll{scroll-margin-bottom:20px}
   .pd-news-dialog{box-sizing:border-box;width:min(420px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:#0b1624;color:#f5f9ff}
   .pd-news-dialog::backdrop{background:rgba(0,0,0,.66)}
   #pd-news-receipt:empty{display:none}
   #pd-news-evidence table{min-width:30rem}
   @media(min-width:900px){.pd-news-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:720px){.pd-news-scroll{scroll-margin-top:12px}}
 </style>
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
 <div class="pw" id="pd-root" data-news-reports="{{ site.pro_reports }}">

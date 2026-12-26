@@ -77,9 +77,6 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
 .rs-more dl { margin: 6px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 12px; }
 .rs-more dt { color: var(--ds-text-dim); }
 .rs-more dd { margin: 0; }
-/* The sticky site nav is about 69px tall: keep focused and scrolled-to
-   controls clear of it (#139). research.css loads on research pages only. */
-html { scroll-padding-top: 88px; }
 .rs-sort {
   font: inherit; color: inherit; background: none; border: 0; padding: 2px 4px; cursor: pointer;
   text-transform: inherit; letter-spacing: inherit; display: inline-flex; gap: 4px; align-items: center;

@@ -19,13 +19,13 @@
     "colour": 24
   },
   "assets/css/landing.css": {
-    "colour": 87
+    "colour": 77
   },
   "assets/css/onboarding.css": {
     "colour": 22
   },
   "assets/css/pricing.css": {
-    "colour": 43
+    "colour": 39
   },
   "assets/css/research.css": {
     "colour": 31,
@@ -196,5 +196,11 @@
   },
   "assets/js/pro/screen-samples.js": {
     "colour": 28
+  },
+  "assets/css/reading.css": {
+    "colour": 5
+  },
+  "assets/css/account.css": {
+    "colour": 4
   }
 }

@@ -634,6 +634,15 @@ jobs:
       - name: "Design tokens on built pages (browser)"
         run: SITE_DIR=_site node test/design-tokens-browser.cjs
 
+      - name: Plan buttons, checkout and the usage-data switch (browser)
+        run: node test/checkout-ui.cjs
+
+      - name: Public score of any address (browser)
+        run: node test/score-lookup.cjs
+
+      - name: Every page fits a phone, 390 and 320 px (browser)
+        run: node test/page-width.cjs
+
       # These flags stay off in _config.yml (#809).
       - name: Build the Pro shell copy, flags on
         run: |

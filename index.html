@@ -144,6 +144,21 @@ changefreq: "weekly"
         <a class="ds-btn ds-btn--ghost ds-btn--lg" href="#how">See how it works</a>
       </div>
       {%- comment -%}
+        The score of any address, before anybody connects anything. A plain GET
+        form: the score page reads the address from its own URL, so nothing on
+        this page needs a script for it.
+      {%- endcomment %}
+      <form class="ds-check" action="/dashboard/score/" method="get">
+        <label class="ds-check__label" for="ds-check-address">Check any wallet address</label>
+        <div class="ds-check__row">
+          <input class="ds-check__input" id="ds-check-address" name="wallet" type="text" required maxlength="120"
+                 autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"
+                 aria-describedby="ds-check-hint">
+          <button class="ds-btn ds-btn--ghost" type="submit">Check score</button>
+        </div>
+        <p class="ds-check__hint" id="ds-check-hint">0x addresses only: ENS names are not supported. No wallet or account needed.</p>
+      </form>
+      {%- comment -%}
         Two figures, not a slogan row. "0 invented numbers" is the claim the
         rest of the page is built to earn: when a source is unreachable the
         pillar falls back to a neutral 50 and is marked estimated everywhere,

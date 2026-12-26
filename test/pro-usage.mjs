@@ -103,6 +103,8 @@ const page = fs.readFileSync(new URL("../dashboard/usage.html", import.meta.url)
 check("the page is noindex, out of the sitemap, labelled Sample, and loads no remote script", /noindex: true/.test(page) && /sitemap: false/.test(page) && /pr-sample">Sample/.test(page) && !/src="https?:/.test(page));
 const app = fs.readFileSync(new URL("../assets/js/pro/usage-app.js", import.meta.url), "utf8");
 check("the screen makes no request (no fetch, XHR or beacon)", !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket/.test(app));
+const tables = (page + app).match(/<table class="pr-table[^>]*>/g) || [], sheet = fs.readFileSync(new URL("../assets/css/dashboard.css", import.meta.url), "utf8");
+check("every table of the page uses the shared card layout for phones", tables.length === 7 && tables.every((t) => t.includes('class="pr-table defi-cards"')) && /@media \(max-width: 640px\) \{\s+table\.defi-cards /.test(sheet), tables);
 
 console.log(`\npro-usage: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

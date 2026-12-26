@@ -269,6 +269,19 @@ function keysDeep(v, out = []) {
   check("the audit layout's evidence block carries as-of (report date), source (report link), correspondence and what was not reviewed (scope is shown beside it)",
     /page\.date/.test(block) && /page\.report_url/.test(block) && /page\.correspondence\s*\|\s*default:\s*"not-assessed"/.test(block)
     && /page\.scope/.test(layout) && /page\.not_reviewed\s*\|\s*default:\s*"unknown"/.test(block));
+  // What a reader sees: the two defaults are sentences, and a value the page
+  // does record is printed as it is.
+  const { Liquid } = await import("liquidjs");
+  const shown = (page) => new Liquid().parseAndRenderSync(block, { page: { date: "2026-01-02", report_url: "https://example.test/report", ...page } })
+    .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const nothing = shown({}), recorded = shown({ correspondence: "changed-since", not_reviewed: "The oracle adapter" });
+  check("with nothing recorded, the evidence block says so in words and shows no internal default",
+    /Does the deployed code match what was reviewed\? Not checked by DeFi Scoring/.test(nothing)
+    && /Parts the report says it did not review Not recorded here; see the report/.test(nothing)
+    && !/not-assessed|unknown/.test(nothing), nothing);
+  check("a recorded correspondence and a recorded unreviewed part are printed as they are",
+    /reviewed\? changed-since/.test(recorded) && /did not review The oracle adapter/.test(recorded)
+    && !/Not checked by DeFi Scoring|Not recorded here/.test(recorded), recorded);
   check("no audit page sets correspondence: matches (none has a recorded basis)",
     readdirSync("_audits").filter((f) => f.endsWith(".md")).every((f) => !/^correspondence:\s*["']?matches/m.test(readFileSync(path.join("_audits", f), "utf8"))));
   const dash = readFileSync("dashboard/audits.html", "utf8");

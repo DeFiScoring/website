@@ -26,6 +26,12 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
    polite `role="status"` region per view (`DefiStatus.announce`), created on
    first use. Loading regions carry `aria-busy="true"` until they resolve
    (`DefiStatus.render` sets and clears it).
+   The result of an action (saved, removed, not saved) is not a data state. On
+   a dashboard page it goes through the one message box,
+   `DefiToast(message, kind)` in `assets/js/toast.js`: a success is a status, a
+   failure an alert. `DefiToast.whyNot` says in words why a change was not made
+   and keeps the code in the console. What is wrong with a field stands beside
+   that field.
 5. **`.defi-empty` means empty.** The legacy placeholder class stays only for
    the `empty` meaning; every other meaning moves to a state-block as pages
    adopt it.
@@ -94,6 +100,42 @@ Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
 
 `DefiStatus.freshness(asOf, now, budgetMs)` returns `stale` past a budget the
 caller supplies; it holds no thresholds of its own.
+
+## Pillars of a wallet score
+
+A pillar that is not a reading is held at a neutral 50. There are two reasons
+for it, and they never share a word (`SOURCES` in `assets/js/score-bands.js`):
+
+- **no activity found** (∅): every read for the pillar answered, and the wallet
+  has nothing there.
+- **could not be read, estimated** (◔): a read for the pillar failed or got no
+  answer. The response names those reads in `inputs_failed` and `inputs_unread`.
+
+When a page does not know whether the read worked, the second one applies. It
+also applies to a debt whose collateral or prices could not be read: the engine
+counts that pillar as read, but without a health factor its 50 is no reading, so
+the page leaves its weight out of the live data.
+
+A pillar for which only some of the sources answered keeps its value and its
+weight, and the page says "Partly read" and that the real value can differ.
+
+### The public score of any address
+
+`/dashboard/score/?wallet=0x…` (`assets/js/score-lookup.js`) shows a stranger's
+score to a reader who may have no account, so it says less than the reader's own
+page. A pillar has its value, weight and state, and a pillar that is a reading
+says "Read from live data." or "Partly read" instead of the engine's sentence,
+which quotes balances, positions and health factors. When there is no score to show:
+
+| What happened | What the page says | Try again |
+|---|---|---|
+| no transaction, balance, position or vote found | no score yet, no on-chain activity was found | no |
+| no source answered | score unavailable, not a zero | yes |
+| more than 30 reads a minute from one network, or 10 for one address | too many checks, try again in a minute | yes |
+| the service failed or could not be reached | could not be read just now; says nothing about the wallet | yes |
+| a price feed has stopped | current scores are paused, and since when | no |
+| the address is refused | we cannot show a score for this address | no |
+| not an address | next to the field, and nothing is requested | |
 
 ## API
 

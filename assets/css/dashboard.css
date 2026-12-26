@@ -19,6 +19,10 @@
 
 * { box-sizing: border-box; }
 
+/* Keeps what the browser scrolls to (a focused control, a section link) clear of
+   the sticky bar. _layouts/dashboard.html measures it; 124px until it has. */
+html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
+
 .defi-body {
   margin: 0;
   background: var(--defi-bg);
@@ -197,6 +201,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--defi-market-strip-h); transition: padding-bottom .25s ease; }
 .defi-topbar {
   display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px;
   padding: 22px 32px; border-bottom: 1px solid var(--defi-border);
   background: rgba(10, 10, 10, 0.6); backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -204,13 +209,16 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 }
 .defi-topbar__title h1 { margin: 0; font-size: 20px; font-weight: 600; }
 .defi-topbar__title p { margin: 4px 0 0; color: var(--defi-text-dim); font-size: 13px; }
-.defi-topbar__title { min-width: 0; flex: 1 1 auto; }
+/* With less room than this for the title, the account controls move under it.
+   Squeezed beside them it became a column of words and the sticky bar covered
+   most of a small laptop screen. */
+.defi-topbar__title { min-width: 0; flex: 1 1 270px; }
 .defi-breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 6px; line-height: 1; color: var(--defi-text-dim); }
 .defi-breadcrumb__section { color: #00f5ff; }
 .defi-breadcrumb__sep { opacity: .5; }
 .defi-breadcrumb__page { color: var(--defi-text-dim); }
 @media (max-width: 700px) { .defi-breadcrumb { font-size: 10px; } }
-.defi-topbar__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: nowrap; }
+.defi-topbar__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
 .defi-topbar__buttons { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .defi-wallet-status {
   font-size: 12px; padding: 6px 12px; border-radius: 999px;
@@ -259,7 +267,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 
 .defi-grid { display: grid; gap: 18px; }
 .defi-grid--stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.defi-grid--two { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+.defi-grid--two { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
 .defi-card {
   background: var(--defi-card);
   border: 1px solid var(--defi-border);
@@ -286,6 +294,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   border-bottom: 1px solid var(--defi-border);
 }
 .defi-cred__gauge { position: relative; flex: 0 0 auto; width: 240px; height: 255px; }
+/* The tick label at the top of the arc sits a hair above the drawing. */
+.defi-cred__gauge svg { overflow: visible; }
 /* No rotate() here, unlike the old full-circle gauge: this arc is positioned
    in polar coordinates by dashboard-score.js, so the SVG stays upright and
    the tick labels stay readable. */
@@ -336,6 +346,9 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   background: repeating-linear-gradient(45deg, #33333d 0 4px, #26262e 4px 8px);
 }
 .defi-cov__seg.is-live { background: linear-gradient(90deg, rgba(0,245,255,.55), var(--defi-accent)); }
+/* Read, and the wallet does nothing there: an empty slot, not the hatch of a
+   pillar nobody could read. The legend names both in words. */
+.defi-cov__seg.is-inactive { background: none; box-shadow: inset 0 0 0 1px var(--defi-text-muted); }
 .defi-cov__legend { margin-top: 7px; font-size: 11.5px; color: var(--defi-text-dim); line-height: 1.45; }
 
 /* ---------- Pillar rows ---------- */
@@ -343,7 +356,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-factor { display: flex; flex-direction: column; gap: 7px; }
 .defi-factor__row { display: flex; justify-content: space-between; gap: 14px; font-size: 13px; align-items: baseline; }
 .defi-factor__name { display: inline-flex; align-items: baseline; gap: 7px; min-width: 0; }
-.defi-factor__src { font-size: 11px; line-height: 1; flex: 0 0 auto; }
+/* One width for every source mark, so the names start on one line. */
+.defi-factor__src { font-size: 11px; line-height: 1; flex: 0 0 12px; text-align: center; }
 .defi-factor__num { flex: 0 0 auto; white-space: nowrap; font-family: var(--defi-font-mono); font-size: 12.5px; }
 .defi-factor__num b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .defi-factor__of { color: var(--defi-text-muted); }
@@ -351,15 +365,17 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-factor__bar { height: 8px; background: var(--defi-bg-2); border-radius: 999px; overflow: hidden; }
 .defi-factor__fill { height: 100%; background: linear-gradient(90deg, var(--defi-accent), var(--defi-accent-2)); border-radius: 999px; }
 .defi-factor__detail { font-size: 12px; color: var(--defi-text-dim); line-height: 1.5; }
+.defi-pillar-note { color: var(--defi-text); }
 .defi-factor__improve { font-size: 12px; color: var(--defi-text-muted); line-height: 1.5; }
 .defi-factor__improve span {
   font-family: var(--defi-font-mono); font-size: 9px; font-weight: 700;
   letter-spacing: .12em; text-transform: uppercase; color: var(--defi-accent);
   margin-right: 6px;
 }
-/* An estimated pillar is hatched, not tinted: the bar must not read as a
-   measured length when nothing was measured. */
-.defi-factor.is-estimated .defi-factor__fill {
+/* A pillar held at the neutral 50 is hatched, not tinted: the bar must not read
+   as a measured length when nothing was measured. */
+.defi-factor.is-estimated .defi-factor__fill,
+.defi-factor.is-inactive .defi-factor__fill {
   background: repeating-linear-gradient(45deg, #3a3a45 0 4px, #2a2a33 4px 8px);
 }
 .defi-factor.is-absent .defi-factor__fill { background: transparent; }
@@ -376,6 +392,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-contrib:hover { background: rgba(0, 245, 255, 0.05); }
 .defi-contrib__row { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; font-size: 13px; }
 .defi-contrib__name { min-width: 0; }
+.defi-contrib__src { display: inline-block; min-width: 1em; text-align: center; }
 .defi-contrib__weight {
   font-family: var(--defi-font-mono); font-size: 10px; color: var(--defi-text-muted);
   margin-left: 8px; letter-spacing: .06em;
@@ -384,7 +401,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-contrib__pts b { font-size: 14px; color: var(--defi-text); font-variant-numeric: tabular-nums; }
 .defi-contrib__track { height: 8px; background: var(--defi-bg-2); border-radius: 999px; overflow: hidden; }
 .defi-contrib__fill { height: 100%; background: linear-gradient(90deg, rgba(0,245,255,.55), var(--defi-accent)); border-radius: 999px; }
-.defi-contrib.is-estimated .defi-contrib__fill {
+.defi-contrib.is-estimated .defi-contrib__fill,
+.defi-contrib.is-inactive .defi-contrib__fill {
   background: repeating-linear-gradient(45deg, #3a3a45 0 4px, #2a2a33 4px 8px);
 }
 .defi-contrib.is-absent .defi-contrib__fill { background: transparent; }
@@ -472,6 +490,11 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   box-shadow: 0 0 0 3px rgba(0, 245, 255, 0.18);
   background: rgba(255, 255, 255, 0.05);
 }
+.defi-input[aria-invalid="true"] { border-color: var(--defi-bad); }
+/* What is wrong with a field, between its label and the field: there it keeps
+   the fields of one row in line, and a message at the bottom does not cover it. */
+.defi-field-error { margin: 0; color: var(--defi-bad); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.defi-field-error:empty { margin-top: -8px; } /* no gap for a line that says nothing */
 .defi-select {
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -498,6 +521,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   font-size: 11px; color: var(--defi-text-dim);
   text-transform: uppercase; letter-spacing: .06em; font-weight: 600;
 }
+/* It brings the field under it along when it scrolls into view. */
+.defi-field-error { scroll-margin-bottom: min(140px, 33vh); }
 .defi-alert-item {
   display: flex; align-items: flex-start; gap: 14px;
   padding: 14px; border: 1px solid var(--defi-border); border-radius: 10px;
@@ -577,14 +602,18 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 
 /* ---- Responsive ---------------------------------------------------------- */
 
-/* Tablet: shrink rails, allow topbar to wrap. */
+/* Tablet: shrink rails. */
 @media (max-width: 900px) {
   .defi-sidebar { width: 200px; }
   .defi-content { padding: 22px 20px; }
-  .defi-topbar { padding: 16px 20px; flex-wrap: wrap; gap: 12px; }
-  .defi-topbar__actions { max-width: 100%; flex-wrap: wrap; }
-  .defi-topbar__actions { flex-wrap: wrap; max-width: 100%; }
+  .defi-topbar { padding: 16px 20px; }
+  .defi-topbar__title { flex-basis: auto; }
 }
+
+/* On a phone held sideways a bar that stays would cover half the window. */
+@media (max-height: 560px) { .defi-topbar { position: static; } }
+/* Nothing sticks here, nor on a phone held upright (the 720px block below). */
+@media (max-width: 720px), (max-height: 560px) { html { scroll-padding-top: 12px; } }
 
 /* Phone: hamburger drawer + clean stacked topbar. */
 @media (max-width: 720px) {
@@ -653,7 +682,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
     opacity: 1;
   }
 
-  /* Topbar: title on its own row, actions wrap cleanly below. */
+  /* Topbar: title on its own row, then the account controls in as few rows as
+     they need. */
   .defi-topbar {
     padding: 14px 16px;
     gap: 12px;
@@ -661,15 +691,16 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
     align-items: stretch;
     position: static;
   }
+  .defi-topbar__title { flex: 0 0 auto; }
   .defi-topbar__title h1 { font-size: 18px; }
   .defi-topbar__title p  { font-size: 12px; }
-  .defi-topbar__actions {
-    width: 100%;
-    gap: 10px;
-    flex-direction: column;
-    align-items: stretch;
-    flex-wrap: nowrap;
-  }
+  .defi-topbar__actions { width: 100%; gap: 8px; }
+  .defi-topbar__actions .defi-tier-pill { margin-right: 0; }
+  .defi-topbar__actions .defi-fiat-pref__select { min-height: 32px; }
+  /* Takes the rest of its row, so that its menu, which hangs from the right
+     edge, stays on the screen. */
+  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; }
+  .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
   .defi-topbar__gas {
     width: 100%;
     overflow-x: auto;
@@ -677,10 +708,6 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
     scrollbar-width: none;
   }
   .defi-topbar__gas::-webkit-scrollbar { display: none; }
-  .defi-wallet-status {
-    align-self: flex-start;
-    flex: 0 0 auto;
-  }
   .defi-topbar__buttons {
     display: flex;
     gap: 8px;
@@ -689,6 +716,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-topbar__buttons .defi-btn {
     flex: 1 1 0;
     min-width: 0;
+    min-height: 44px;
     padding: 11px 12px;
     font-size: 13px;
     white-space: nowrap;
@@ -827,6 +855,58 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   color: var(--defi-text-muted); line-height: 1.5; text-wrap: pretty;
 }
 
+/* ---------- Tables as cards ----------
+   Where the columns do not fit, each row becomes a card and each cell a line
+   named by its data-label. Some browsers drop a table's meaning along with its
+   display, so give these tables their roles (table, rowgroup, row, cell).
+
+   .defi-cards, on the table: on a phone, the name above the value. */
+@media (max-width: 640px) {
+  table.defi-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.defi-cards, table.defi-cards :is(caption, tbody, tr, td, th) { display: block; width: 100%; }
+  table.defi-cards tr { margin: 0 0 10px; padding: 8px; border: 1px solid var(--cards-line, var(--defi-border-hi)); border-radius: 10px; }
+  table.defi-cards :is(td, th) { padding: 3px 0; border: 0; }
+  table.defi-cards td[data-label]:not(:empty)::before { content: attr(data-label); display: block; font-size: 12px; color: var(--cards-label, var(--defi-text-dim)); }
+}
+
+/* .defi-cards-box, around a .defi-table: the name beside the value, while the
+   box is no wider than 800px. The box is measured, not the screen, because the
+   sidebar takes its share of a tablet. */
+.defi-cards-box { container-type: inline-size; overflow-x: auto; }
+.defi-cards-box td:last-child { text-align: right; }
+@container (max-width: 800px) {
+  .defi-cards-box .defi-table { display: block; overflow: visible; }
+  .defi-cards-box thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .defi-cards-box tbody { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+  .defi-cards-box tr { display: flex; flex-direction: column; padding: 10px 14px; border: 1px solid var(--defi-border-hi); border-radius: 10px; }
+  .defi-cards-box td { display: block; padding: 4px 0; border: 0; overflow-wrap: anywhere; }
+  .defi-cards-box td[data-label] { display: flow-root; padding-left: 100px; }
+  .defi-cards-box td[data-label]::before { content: attr(data-label); float: left; min-width: 92px; margin: 0 8px 0 -100px; font: 13px/1.5 var(--defi-font-sans); color: var(--defi-text-dim); }
+  .defi-cards-box td:empty::after { content: "—"; }
+  .defi-cards-box td:last-child { margin-top: auto; text-align: left; }
+  .defi-cards-box .defi-btn { min-height: 44px; }
+}
+
+/* ---------- On/off switch ----------
+   A checkbox with role="switch" and an empty span beside it for the word, so
+   the state never rests on colour alone. The label's padding makes the target
+   44px high without moving what is around it. */
+.defi-switch { display: inline-flex; align-items: center; gap: 8px; margin: -10px 0; padding: 10px 0; cursor: pointer; }
+.defi-switch input {
+  appearance: none; flex: none; position: relative; width: 44px; height: 24px; margin: 0;
+  border: 1px solid var(--defi-text-dim); border-radius: 999px; background: var(--defi-bg-3); cursor: inherit;
+}
+.defi-switch input::before {
+  content: ""; position: absolute; top: 3px; left: 3px;
+  border: 8px solid var(--defi-text-dim); border-radius: 50%; transition: transform 200ms ease;
+}
+.defi-switch input:checked { background: var(--defi-accent); border-color: var(--defi-accent); }
+.defi-switch input:checked::before { border-color: var(--defi-bg); transform: translateX(20px); }
+.defi-switch input:focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 2px; }
+.defi-switch span::after { content: "Off"; }
+.defi-switch input:checked + span::after { content: "On"; }
+@media (prefers-reduced-motion: reduce) { .defi-switch input::before { transition: none; } }
+
 /* ---------- Bottom Live Market strip ---------- */
 .defi-market-strip {
   position: fixed; left: 0; right: 0; bottom: 0;
@@ -950,7 +1030,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 }
 
 .defi-provenance__meta {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   color: var(--ds-muted, #9ca3af);

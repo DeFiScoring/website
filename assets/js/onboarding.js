@@ -354,7 +354,7 @@
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 2 of 4</div>' +
       '<h2 class="defi-ob__title" id="defi-ob-title">Your free DeFi credit score</h2>' +
-      '<p class="defi-ob__desc">Scoring your on-chain activity now — repayments, liquidations, age, diversification…</p>' +
+      '<p class="defi-ob__desc">Reading what your wallet does on-chain: loans, balances, Uniswap positions, governance votes and its first transaction…</p>' +
       '<div id="ob-score-area" class="defi-ob__loading">Computing your score…</div>' +
       '<div class="defi-ob__actions">' +
         '<button class="defi-ob__skip" id="ob-skip2">Skip</button>' +
@@ -381,6 +381,21 @@
       var score = (r && r.score) || (r && r.data && r.data.score);
       // The band's name comes from the shared table, like every other surface.
       var band = typeof score === "number" && window.DefiBands ? window.DefiBands.forScore(score).label : (r && r.score_band) || "—";
+      // No number while scores are paused (#820). And with a read missing nobody
+      // knows that there is no history, only that no score could be made.
+      var unread = [].concat((r && r.inputs_failed) || [], (r && r.inputs_unread) || []);
+      var noScore = r && r.current_score_hold
+        ? "Current scores are paused because a price feed has stopped. This is not about your wallet."
+        : r && r.scored === false && r.reason !== "data_unavailable" && unread.length
+        ? "Some of our data sources did not answer, and the others found no activity, so no score was computed." : "";
+      if (noScore) {
+        var said = document.getElementById("ob-score-area");
+        said.classList.remove("defi-ob__loading");
+        said.innerHTML = '<p style="margin:0 0 18px;text-align:center">' + noScore + " You can still continue.</p>";
+        document.getElementById("ob-next2").disabled = false;
+        bumpScanCount();
+        return;
+      }
       if (r && r.scored === false) {
         // #173: the score was withheld (no on-chain history, or no source
         // answered) — say that, not "backend unreachable", and show no number.
@@ -483,15 +498,17 @@
     var resultEl = document.getElementById("ob-alert-result");
     btn.disabled = true; btn.textContent = "Creating…";
 
-    // Best-effort: ensure the user has at least one email channel. If not,
-    // we surface a hint pointing them to the alerts page rather than asking
-    // for an email here (keeps the modal simple).
+    // Mail goes to a confirmed address only (handlers/cron.js). Without one the
+    // rule could not reach anyone, so none is made here and the Alerts page, where
+    // an address is added and confirmed, is the next step.
     var chans = await api("/api/alerts/channels");
-    var emailChan = (chans && chans.channels || []).find(function (c) { return c.kind === "email"; });
-    if (!emailChan) {
+    var emails = (chans.channels || []).filter(function (c) { return c.kind === "email"; });
+    if (!emails.some(function (c) { return c.is_verified; })) {
       resultEl.innerHTML =
         '<div style="color:var(--defi-warn);font-size:13px">' +
-        'No email channel set up yet. We\'ll save the rule once you add one on the ' +
+        (!chans.success ? "Your alert settings could not be read, so no rule was made. Try again, or make it on the " :
+          emails.length ? "Your alert email address is not confirmed yet, so no rule was made. Confirm it, then make the rule on the " :
+          "There is no email address for alerts yet, so no rule was made. Add one, then make the rule on the ") +
         '<a href="/dashboard/alerts/" style="color:var(--defi-accent)">Alerts page</a>.' +
         '</div>';
       btn.disabled = false; btn.textContent = "Create rule →";
@@ -503,7 +520,7 @@
       body: JSON.stringify({
         wallet_address: snap.primaryWallet,
         kind: "health_factor",
-        params: { lt: 1.3 },
+        params: { threshold: 1.3, direction: "below" },
         channels: ["email"],
         cooldown_secs: 3600,
       }),
@@ -553,7 +570,14 @@
     return n;
   }
 
+  // /dashboard/score/?wallet=… is where badges and shared cards lead, for a
+  // reader who may have no wallet: nothing may stand in front of it.
+  function isAddressLookup() {
+    return /^\/dashboard\/score\/?$/.test(location.pathname) && new URLSearchParams(location.search).has("wallet");
+  }
+
   function shouldShowNudge() {
+    if (isAddressLookup()) return false;
     var snap = window.DefiAuth ? window.DefiAuth.snapshot() : { tier: "free" };
     if (snap.tier && snap.tier !== "free") return false;
     var n = parseInt(localStorage.getItem(KEY_SCAN) || "0", 10);
@@ -616,6 +640,7 @@
     // visit there is not met with a wallet prompt (#108). Someone already part
     // way through the steps still resumes them.
     if (st.status === "new" && /^\/audits(\/|$)/.test(location.pathname)) return;
+    if (isAddressLookup()) return;
     ensureModal();
     renderStep(st.step || 1);
     openModal();
