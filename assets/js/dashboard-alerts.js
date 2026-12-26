@@ -1016,6 +1016,15 @@
     return (c ? channelName(c.kind) + " " + shortPlace(c) : "Removed channel") + " · ";
   }
 
+  // Which wallet a line is about: its label, or else its address in short. ""
+  // when the rule is gone or the rules could not be read.
+  function aboutWallet(d) {
+    var rl = byId(rules, String(d.rule_id));
+    if (!rl) return "";
+    var w = window.DefiAuth.snapshot().wallets.find(function (x) { return x.wallet_address.toLowerCase() === rl.wallet_address; });
+    return '<span style="white-space:' + (w && w.label ? 'normal">' + escapeHtml(w.label) : 'nowrap">' + fmtAddr(rl.wallet_address)) + "</span> · ";
+  }
+
   async function renderDeliveries() {
     var r = await readList("deliveries", "/api/alerts/deliveries?limit=25");
     if (showLoadFailure("deliveries", r)) return;
@@ -1033,7 +1042,7 @@
           '<div class="defi-alert-item__body">' +
             '<div class="defi-alert-item__title">' + escapeHtml(v.summary) + "</div>" +
             '<div class="defi-alert-item__meta" style="overflow-wrap:anywhere">' +
-              fmtDate(d.fired_at) + " · " + escapeHtml(wentTo(d) + v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
+              fmtDate(d.fired_at) + " · " + aboutWallet(d) + escapeHtml(wentTo(d) + v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
             "</div>" +
           "</div>" +
         "</div>"

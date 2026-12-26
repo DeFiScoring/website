@@ -180,7 +180,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await w.scan();
     ok(n("the scheduled run sends the alert to the confirmed address"), w.sent.length === 2 && w.sent[1].to === MAIL && /score/i.test(w.sent[1].text), w.sent.map((m) => [m.kind, m.to]));
     await page.reload();
-    ok(n("and the page lists it in plain words, with the address it went to"), await until(() => page.locator("#deliveries-list").innerText(), (t) => /Sent/.test(t)).then((t) => /^Score fell 60 points, from 700 to 640\n[^·\n]+ · Email reader@example\.test · Sent$/.test(t.trim())), await page.locator("#deliveries-list").innerText());
+    ok(n("and the page lists it in plain words, with the address it went to"), await until(() => page.locator("#deliveries-list").innerText(), (t) => /Sent/.test(t)).then((t) => /^Score fell 60 points, from 700 to 640\n[^·\n]+ · 0x1111\u20261111 · Email reader@example\.test · Sent$/.test(t.trim())), await page.locator("#deliveries-list").innerText());
     ok(n("no page errors, and the browser never opened a window of its own"), x.errors.length === 0 && x.windows.length === 0, [x.errors, x.windows]);
     ok(n("a page view without the tour does not load what only the tour needs"), x.files === 0, x.files);
     await x.ctx.close();
@@ -206,7 +206,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await w.scan();
     await page.reload();
     const lines = () => page.locator("#deliveries-list").innerText(), cools = () => page.locator('#rules-tbody td[data-label="Active"]').innerText();
-    ok("telegram: a rule that fires now is listed as not sent, with the reason", /^Score fell 60 points, from 700 to 640\n[^·\n]+ · Not sent · no confirmed channel$/.test((await until(lines, (t) => t)).trim()) && w.sent.length === 0, await lines());
+    ok("telegram: a rule that fires now is listed as not sent, with the reason", /^Score fell 60 points, from 700 to 640\n[^·\n]+ · 0x1111\u20261111 · Not sent · no confirmed channel$/.test((await until(lines, (t) => t)).trim()) && w.sent.length === 0, await lines());
     ok("telegram: and it cools down", /Cooling down/.test(await cools()), await cools());
     w.refuse.telegram = 0;
     await page.locator("[data-channel-resend]").focus();
@@ -217,13 +217,19 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     ok("telegram: the rule does not wait for the end of its cooldown, and the list shows that", !/Cooling down/.test(await until(cools, (t) => !/Cooling down/.test(t))), await cools());
     await w.scan();
     await page.reload();
-    ok("telegram: the next run sends what the rule fired for, and the list says where", /^Score fell 60 points, from 700 to 640\n[^·\n]+ · Telegram 4242424242 · Sent\n/.test(await until(lines, (t) => /Sent/.test(t))) && w.sent.length === 2 && w.sent[1].to === CHAT, await lines());
+    ok("telegram: the next run sends what the rule fired for, and the list says where", /^Score fell 60 points, from 700 to 640\n[^·\n]+ · 0x1111\u20261111 · Telegram 4242424242 · Sent\n/.test(await until(lines, (t) => /Sent/.test(t))) && w.sent.length === 2 && w.sent[1].to === CHAT, await lines());
     await page.click("[data-channel-del]");
     await page.waitForTimeout(520);
     await page.keyboard.press("Enter");
     await page.waitForSelector("#channels-empty", { state: "visible" });
     await page.reload();
-    ok("telegram: once the channel is removed, the line says that", /^[^·]+ · Removed channel · Sent\n[^·]+ · Not sent · no confirmed channel$/.test((await until(lines, (t) => /Sent/.test(t))).trim()), await lines());
+    w.run("UPDATE wallet_connections SET label = 'Vault <b>1</b>'");
+    const unnamed = await until(lines, (t) => /Sent/.test(t));
+    await page.reload();
+    ok("a wallet with a name of its own is listed by it, as text", (await until(lines, (t) => /Sent/.test(t))).trim() === unnamed.trim().replace(/0x1111\u20261111/g, "Vault <b>1</b>"), await lines());
+    w.run("UPDATE wallet_connections SET label = NULL");
+    await page.reload();
+    ok("telegram: once the channel is removed, the line says that", /^[^·]+ · 0x1111\u20261111 · Removed channel · Sent\n[^·]+ · 0x1111\u20261111 · Not sent · no confirmed channel$/.test((await until(lines, (t) => /Sent/.test(t))).trim()), await lines());
     await x.ctx.close();
   }
   {
@@ -532,8 +538,8 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     const x = await open(w, { width: 390, height: 844 }), { page } = x, app = page.locator("#alerts-app"), ids = (table) => w.all(`SELECT id FROM ${table} ORDER BY id`).map((r) => r.id).join();
     await page.waitForSelector("#alerts-plan-ended");
     ok("a plan that ended: the page says what happens to the alerts", (await page.innerText("#alerts-paywall")).includes("Your paid plan has ended, so your alerts are paused. Your rules and channels are kept below. They start again when you have a paid plan, and you can remove them at any time."), await page.innerText("#alerts-paywall"));
-    const text = await until(() => app.innerText(), (t) => /No alert deliveries yet/.test(t));
-    ok("a plan that ended: both lists are there, without a way to add or confirm something that would be refused", await page.locator("#channels-tbody tr").count() === 2 && await page.locator("#rules-tbody tr").count() === 2 && await app.locator(more).count() === 0 && !/Nothing is sent|\bAdd a|5-minute|you'll see/.test(text), text);
+    const text = await until(() => app.innerText(), (t) => /No alerts yet/.test(t));
+    ok("a plan that ended: both lists are there, without a way to add or confirm something that would be refused", await page.locator("#channels-tbody tr").count() === 2 && await page.locator("#rules-tbody tr").count() === 2 && await app.locator(more).count() === 0 && !/Nothing is sent|\bAdd a|5-minute|you see it here/.test(text), text);
     const fits = await x.fits();
     ok("a plan that ended: it fits a phone", fits.side <= 0 && !fits.out.length, fits);
     await page.locator("[data-rule-toggle=r2]").focus();
@@ -555,7 +561,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
       if (title) ok(`a plan that ended: so can the last one, and the focus goes to the title "${title}"`, gone === "" && await until(() => page.evaluate(() => document.activeElement.textContent), (t) => t === title) === title && await x.clear(), [gone, await page.evaluate(() => document.activeElement.outerHTML)]);
     }
     await x.reread();
-    ok("a plan that ended: the empty lists do not say to add anything", /No delivery channels yet\.\n[^]*No rules configured yet\.\n[^]*No alert deliveries yet\.$/.test((await app.innerText()).trim()), await app.innerText());
+    ok("a plan that ended: the empty lists do not say to add anything", /No delivery channels yet\.\n[^]*No rules configured yet\.\n[^]*No alerts yet\.$/.test((await app.innerText()).trim()), await app.innerText());
     const read = page.waitForResponse((r) => r.url().includes("/api/alerts/deliveries"));
     await page.reload();
     await read;

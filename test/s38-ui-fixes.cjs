@@ -649,7 +649,7 @@ function contrastOf(sel) {
     };
     // Each surface: what it says when truly empty, and what it says on a refusal.
     const SURFACES = [
-      { route: "/dashboard/alerts/", at: "#alerts-app", empty: /No alert deliveries yet/, 401: /session has ended, so your delivery history/, 403: /delivery history could not be loaded/ },
+      { route: "/dashboard/alerts/", at: "#alerts-app", empty: /No alerts yet/, 401: /session has ended, so your delivery history/, 403: /delivery history could not be loaded/ },
       { route: "/dashboard/", at: "#defi-watchlist", empty: /No items yet/, 401: /session has ended, so your watchlist/, 403: /do not have access to this watchlist/ },
       { route: "/dashboard/score/", at: "#score-main", empty: /No score yet/, 401: /Session ended — sign in again/, 403: /Score access denied/ },
       { route: "/dashboard/portfolio/", at: "#port-main", empty: /\$0\.00|No native balances/, 401: /session has ended.*see your balances/i, 403: /do not have access to these balances/ },

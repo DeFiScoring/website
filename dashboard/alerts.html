@@ -118,9 +118,9 @@ sitemap: false
       <button type="button" id="rule-new-btn" class="defi-btn defi-btn--ghost" data-needs-plan>+ Add rule</button>
     </div>
     <p class="defi-card__delta" style="margin:0 0 12px;font-size:12px;color:var(--defi-text-dim)" data-needs-plan>
-      Rules are evaluated on a 5-minute schedule; watched wallets are re-scored every 15.
-      <strong>Now</strong> is what the evaluator read on its last pass — a rule can be active and
-      matching yet still silent while it is cooling down.
+      Rules are evaluated on a 5-minute schedule. The score of a wallet is usually worked out again once a day, and
+      when you scan it. <strong>Now</strong> is the last reading. After an alert a rule is quiet for its cooldown time,
+      even while its reading is still past the threshold.
     </p>
     <div id="rules-loading" class="defi-empty" role="status">Loading your alert rules…</div>
     <div id="rules-error" class="defi-empty" role="status" style="display:none"></div>
@@ -186,7 +186,7 @@ sitemap: false
     <div id="deliveries-loading" class="defi-empty" role="status">Loading your recent triggers…</div>
     <div id="deliveries-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="deliveries-empty" class="defi-empty" style="display:none">
-      No alert deliveries yet. <span data-needs-plan>When a rule fires, you'll see the audit log here.</span>
+      No alerts yet. <span data-needs-plan>When a rule is triggered, you see it here.</span>
     </div>
     <div id="deliveries-list"></div>
   </div>
