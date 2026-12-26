@@ -230,7 +230,9 @@ check("the riskiest position sets the band even when it is the Morpho one",
     blind.r.hasPosition === true && blind.r.healthFactor === null && blind.failed === "morpho-blue:read" && blind.pillar.value === 50 && /borrower/.test(blind.pillar.rationale) && !/Compound|no outstanding/.test(blind.pillar.rationale), blind);
   {
     let asked = 0;
-    const refuse = (times, status = 200) => { asked = 0; globalThis.fetch = async () => { asked++; const down = asked <= times;
+    const refuse = (times, status = 200) => { asked = 0; globalThis.fetch = async (u) => {
+      if (!String(u?.url || u).includes("etherscan")) return { ok: false, status: 429, json: async () => ({}), text: async () => "" };   // the node cannot answer either
+      asked++; const down = asked <= times;
       return { ok: status === 200, status, json: async () => (down ? { status: "0", message: "NOTOK", result: "Max calls per sec rate limit reached (3/sec)" } : { status: "0", message: "No records found", result: [] }), text: async () => "" }; }; };
     refuse(1);
     const again = await getMorphoPosition(CHAIN, ENV, WALLET);
@@ -242,6 +244,42 @@ check("the riskiest position sets the band even when it is the Morpho one",
     const out = await getMorphoPosition(CHAIN, ENV, WALLET);
     check("an outage is not asked again", asked === 1 && out.readFailed === true, { asked, out });
     globalThis.fetch = realFetch;
+  }
+  {
+    // The node as second source. `primary` is the Etherscan answer, `node` the node's JSON-RPC entry.
+    const LIMIT = { status: "0", message: "NOTOK", result: "Max calls per sec rate limit reached (3/sec)" };
+    const through = async (primary, node, { env = ENV, status = 200 } = {}) => {
+      const seen = { etherscan: 0, node: [] };
+      globalThis.fetch = async (u, init) => {
+        if (String(u?.url || u).includes("etherscan")) { seen.etherscan++; return { ok: status === 200, status, json: async () => primary, text: async () => "" }; }
+        const calls = JSON.parse(init.body); seen.node.push(...calls);
+        return { ok: true, status: 200, json: async () => calls.map((c) => ({ jsonrpc: "2.0", id: c.id, ...node })), text: async () => "" };
+      };
+      const found = await discoverMarkets(CHAIN, env, WALLET);
+      globalThis.fetch = realFetch;
+      return { found, seen };
+    };
+    const two = { result: [logFor(MARKET_A), logFor(MARKET_B)] };
+    const limited = await through(LIMIT, two);
+    check("a refused discovery is answered by the node, newest market first, with no second wait",
+      limited.found.ok && limited.found.ids.join() === [MARKET_B, MARKET_A].join() && limited.seen.etherscan === 1 && limited.seen.node.length === 1, limited);
+    const q = limited.seen.node[0];
+    check("the node is asked for this wallet's Borrow logs, over the whole chain",
+      q.method === "eth_getLogs" && JSON.stringify(q.params) === JSON.stringify([{ fromBlock: "0x0", toBlock: "latest", address: MORPHO_BLUE.ethereum, topics: [BORROW_TOPIC, null, "0x" + "0".repeat(24) + WALLET.slice(2)] }]), q);
+    const down = await through({}, two, { status: 503 });
+    check("the node also answers in an outage", down.found.ok && down.found.ids.length === 2 && down.seen.etherscan === 1, down);
+    const odd = await through({ status: "1", result: "busy" }, two);
+    check("an answer that is no list is not 'no borrows': the node is asked", odd.found.ok && odd.found.ids.length === 2, odd);
+    const none = await through(LIMIT, { result: [] });
+    check("an empty list from the node is a real empty answer", none.found.ok && none.found.ids.length === 0, none);
+    for (const [what, node] of [["refuses the block range", { error: { code: -32600, message: "block range" } }], ["answers null", { result: null }], ["answers no list", { result: {} }]]) {
+      const x = await through({}, node, { status: 503 });
+      check(`the node ${what}: a failed read, never 'no borrows'`, x.found.ok === false && x.seen.node.length === 1, x);
+    }
+    const fine = await through({ status: "0", message: "No records found", result: [] }, two);
+    check("the node is not asked when the first source answers", fine.found.ok && fine.found.ids.length === 0 && fine.seen.node.length === 0, fine);
+    const keyless = await through({}, two, { env: { ETHERSCAN_API_KEY: "stub" }, status: 503 });
+    check("without a node key the discovery fails as before", keyless.found.ok === false && keyless.seen.node.length === 0, keyless);
   }
   const src = (p) => failedInputs({ defiByChain: [{ chain: "ethereum", protocols: [p] }] }).map((f) => f.source).join();
   check("a failed market discovery is a failed input", src(unknown) === "morpho-blue:read", unknown);
