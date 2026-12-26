@@ -188,6 +188,11 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   work.sort((a, b) => rank(a) - rank(b) || (a.cp.updatedAt ?? -1) - (b.cp.updatedAt ?? -1) || a.key.localeCompare(b.key));
 
   let used = 0, pages = 0, written = 0, aborted = false;
+  // What this run cost (#162, #114). A sink that counts its reads says so; one
+  // that does not leaves rows_read null, never a zero nobody measured.
+  const clock = opts.clock || Date.now;
+  const started = clock();
+  const cost = { rows_read: null, raw_stored: null };
   const report = [];
   for (const w of work) {
     let cp = w.cp;
@@ -227,9 +232,9 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       } else if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
-        let n, dead;
+        let n, spent, dead;
         try {
-          ({ written: n, dead_letters: dead = 0 } = await w.sink.write(env, {
+          ({ written: n, metrics: spent, dead_letters: dead = 0 } = await w.sink.write(env, {
             source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
             // Page identity: stable across a re-read of the same page, so a sink
             // can key an idempotent attempt to it (#197).
@@ -251,6 +256,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
           }
         }
         written += n; r.written += n;
+        for (const k of Object.keys(cost)) if (Number.isFinite(spent?.[k])) cost[k] = (cost[k] || 0) + spent[k];
         if (dead) r.dead_letters = (r.dead_letters || 0) + dead;
         const partialReason = page.status === "partial" ? page.reason ?? "partial" : dead ? "dead_letters" : null;
         const pagePartial = partialReason !== null || (st.cycle_partial && st.cursor);
@@ -313,6 +319,8 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     exhausted: attempted.filter((r) => r.state === "exhausted").length,
     errorClass: failedParts[0]?.reason ?? null,
     refused,
+    // job_runs.detail, beside subrequests_used. A run that asked nothing has none.
+    ...(pages ? { detail: JSON.stringify({ rows_read: cost.rows_read, rows_written: written, wall_ms: Math.max(0, clock() - started), raw_stored: cost.raw_stored }) } : {}),
   });
 }
 
