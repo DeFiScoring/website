@@ -93,6 +93,13 @@
       "date": "2026-12-24",
       "reason": "dispatch and schedule lines only, no handler: subject alerts (#227), reviewer incidents (#232), console reads (#244), step-up (#242), staff governance (#239, #243), alert reconciliation (#757) and the revocation ledger (#751). The same entry is in each of those pull requests so they merge in any order",
       "ref": "#227 #232 #244 #242 #239 #243 #757 #751"
+    },
+    {
+      "lines": 1102,
+      "functions": 9,
+      "date": "2026-12-26",
+      "reason": "two daily schedule lines, their comment and one import, no handler: recurring report drafts (#782) and removal of saved reports past their date (#234). The room above was used by the snapshot job (#165)",
+      "ref": "#782 #234"
     }
   ]
 }

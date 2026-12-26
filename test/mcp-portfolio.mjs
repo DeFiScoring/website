@@ -14,6 +14,8 @@ let seq = 0;
 const random = (n) => (++seq).toString(16).padStart(n * 2, "0").slice(-n * 2);
 
 const { store } = buildStore();
+// The source stays confirmed as this suite moves its clock; outages are tested in channel-policy.mjs.
+Object.defineProperty(store.publication, "checked_at", { get: () => clock });
 const pstore = buildPortfolioStore();
 const dataQuota = (() => { const used = new Map(); let limit = 1000; return { used, setLimit: (l) => (limit = l),
   consume({ grant_id, units }) { const n = used.get(grant_id) || 0; if (n + units > limit) return { ok: false, retry_after_s: 3600 }; used.set(grant_id, n + units); return { ok: true }; } }; })();
@@ -26,7 +28,7 @@ const before = JSON.stringify(ledger.snapshot());
 const gs = G.emptyGrantStore();
 const tenants = new Map([["ten_fixture_a", { id: "ten_fixture_a", strict: false }], ["ten_fixture_b", { id: "ten_fixture_b", strict: false }]]);
 const opts = { resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: [],
-  store, grants: gs, tenants, quota: quotaCounter({ limit: 1000 }), now: () => clock, portfolio: { pstore, dataQuota } };
+  store, grants: gs, tenants, quota: quotaCounter({ limit: 1000 }), now: () => clock, mayRead: ({ tenant, user, book }) => (book === null ? pstore.accountKinds.get(tenant)?.has(user) === true : pstore.books.get(book)?.holders.has(user) === true), portfolio: { pstore, dataQuota } };
 let aiRefused = false;
 try { createMcpServer({ ...opts, AI }); } catch (e) { aiRefused = /refuses a AI dependency/.test(e.message); }
 const server = createMcpServer(opts);

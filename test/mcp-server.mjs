@@ -15,7 +15,7 @@ const { S, EX104, store } = buildStore();
 const gs = G.emptyGrantStore();
 const tenants = new Map([["ten_fixture_a", { id: "ten_fixture_a", strict: false }], ["ten_strict", { id: "ten_strict", strict: true }]]);
 const server = createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: ["https://claude.ai"],
-  store, grants: gs, tenants, quota: quotaCounter({ limit: 1000 }), now: () => clock });
+  store, grants: gs, tenants, quota: quotaCounter({ limit: 1000 }), now: () => clock, mayRead: () => true });
 const claude = { id: "host_claude", name: "Claude", external: true };
 const rpc = async (token, method, params, { headers = {} } = {}) => {
   const res = await server.fetch(new Request("https://mcp.invalid/mcp", { method: "POST",
@@ -82,7 +82,7 @@ const rep = await call(tok, "get_report_status", { report_id: "rpt_fixture_north
 check("report status returns only id, status and version", JSON.stringify(Object.keys(rep.body.result.structuredContent).sort()) === '["report_id","status","version"]', rep.body.result.structuredContent);
 const limited = createMcpServer({
   resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"],
-  store, grants: gs, tenants, quota: quotaCounter({ limit: 1 }), now: () => clock,
+  store, grants: gs, tenants, quota: quotaCounter({ limit: 1 }), now: () => clock, mayRead: () => true,
 });
 const statusRequest = () => new Request("https://mcp.invalid/mcp", { method: "POST",
   headers: { authorization: `Bearer ${tok}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
