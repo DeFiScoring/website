@@ -8,6 +8,8 @@ import { comparePeriods } from "../assets/js/pro/compare.js";
 import { sha256Hex } from "../assets/js/pro/canon.js";
 import { parseCSV } from "../assets/js/pro/export.js";
 import { SAMPLE_INPUT } from "../assets/js/pro/sample.js";
+import { buildScheduled, figuresFor, layoutId, layoutOf, PERSONAL, templateOf } from "../assets/js/pro/scheduled-draft.js";
+import { TEMPLATES } from "../assets/js/pro/library.js";
 import { TRANSITIONS, REVIEW_STATES } from "../worker/lib/pro/books.js";
 import { ed25519Signer, signManifest, verifyIssued } from "../worker/lib/pro/issuance.js";
 import { readFileSync } from "node:fs";
@@ -108,6 +110,25 @@ check("a paused, missing or broken reminder is never due", [null, { ...rem, on: 
   const none = await checkIssuedFile(bytes, ok, { importKey: async () => { throw new DOMException("x", "NotSupportedError"); } });
   check("a browser without this signature type says so and never 'verified'", none.result === "not_supported" && !none.ok && none.file_ok, none);
   check("a changed file or a bad signature is never handed over", !(await checkIssuedFile(other, { ...ok, public_key: null })).file_ok && !(await checkIssuedFile(bytes, { ...ok, signature: "00" })).file_ok, null);
+}
+
+// ── a draft that a schedule prepared (#782) ─────────────────────────────────
+{
+  const prepared = { draft_id: "dr_s", book_id: PERSONAL, period_key: "2026-11", cutoff: "2026-12-01T00:00:00.000Z", cadence: "monthly", tz: "UTC", template_id: "lending_stress" };
+  const client = "bk_1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed";
+  const kept = (name, cutoff, book_id = "bk_w_1") => ({ name, scope: { cutoff, subjects: [], excluded: [{ id: "x", reason: "filtered_out" }] }, layout: { sections: base.sections }, input: input((x) => { x.cutoff = cutoff; x.book_id = book_id; x.notes = [{ id: "n", text: "earlier note", visibility: "owner" }]; x.parent_revision = base.digest; }) });
+  const all = [kept("start", "2026-11-01T00:00:00Z"), kept("early", "2026-11-02T00:00:00Z"), kept("close", "2026-12-01T00:00:00Z"), kept("after", "2026-12-02T00:00:00Z"), kept("client", "2026-11-20T00:00:00Z", client), { name: "sample", input: null }];
+  const f = figuresFor(all, prepared), names = (l) => l.map((d) => d.name).join();
+  check("only figures dated inside the period count as the period's, newest first; a client's and a sample never do", names(f.inside) === "close" && names(f.other) === "after", [names(f.inside), names(f.other)]);
+  check("two books are both offered; a client's draft takes only that client's figures", names(figuresFor([...all, kept("second", "2026-11-09T00:00:00Z", "bk_w_2")], prepared).inside) === "close,second" && names(figuresFor(all, { ...prepared, book_id: client }).inside) === "client" && figuresFor(all, { ...prepared, book_id: "bk_none" }).other.length === 0, null);
+  const d = buildScheduled(prepared, f.inside[0], { inside: true });
+  check("the draft follows the template, names the period, keeps figures and exclusions, and drops notes, history and approval", d.status === "draft" && d.name === "Lending stress · 2026-11" && d.layout.settings.period === "2026-11" && d.layout.sections.join() === TEMPLATES.find((t) => t.id === "lending_stress").sections.join()
+    && d.scenarios.length === 2 && JSON.stringify(d.input.positions) === JSON.stringify(f.inside[0].input.positions) && d.scope.excluded.length === 1 && d.input.notes.length === 0 && d.input.parent_revision === null && d.revision_digest === null && f.inside[0].input.notes.length === 1, d);
+  const o = buildScheduled(prepared, f.other[0], { inside: false });
+  check("other figures keep their own date and never the period's name", o.name === "Lending stress · 2026-12-02" && !o.layout.settings && o.input.cutoff === "2026-12-02T00:00:00Z", o);
+  const own = layoutId(["coverage", "summary", "methodology", "loans"]), b = buildScheduled({ ...prepared, template_id: own }, f.inside[0], { inside: true });
+  check("the member's own section order is built as it was saved", b.layout.sections.join() === "coverage,summary,methodology,loans" && b.layout.notes_enabled === false && b.name === "Your own layout · 2026-11", b);
+  check("every built-in order fits; an unknown template builds nothing; notes that are off are not in the order", TEMPLATES.every((t) => templateOf(layoutId(t.sections)).own) && buildScheduled({ ...prepared, template_id: "gone" }, f.inside[0], { inside: true }) === null && layoutOf({ layout: { sections: ["summary", "notes"], notes_enabled: false } }).join() === "summary", null);
 }
 
 console.log(`\nclient-work: ${pass}/${pass + fail} passed`);

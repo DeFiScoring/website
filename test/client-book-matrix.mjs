@@ -62,6 +62,8 @@ async function world() {
   ids.link = (await createGrant(db, { artifact_id: ids.copy, book_id: book, recipient_ref: SECRET, expires_at: iso(T + 7 * DAY), now, random: () => "t".repeat(43) })).grant_id;
   ids.schedule = "sc_1";
   await createSchedule(db, { schedule_id: ids.schedule, book_id: book, owner_user_id: "analyst", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now });
+  ids.draft = "dr_1";
+  db.db.prepare("INSERT INTO pro_schedule_periods (schedule_id, schedule_version, book_id, period_key, cutoff, state, draft_id, created_at) VALUES (?, 1, ?, '2020-01', '2020-02-01T00:00:00.000Z', 'draft_created', ?, ?)").run(ids.schedule, book, ids.draft, now);
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV(), SESSION_HMAC_KEY: KEY, ALLOWED_ORIGINS: ORIGIN, PRO_REPORT_FLAGS: JSON.stringify(FLAGS), PRO_CLIENT_BOOK_ACCOUNTS: '["owner"]', PRO_ISSUANCE_ACCOUNTS: '["owner"]', PRO_REPORTS_R2: r2 };
   const call = async (who, method, path, body, e = env) => {
     const res = await worker.fetch(new Request(ORIGIN + "/api/v2/reports/" + path, { method, headers: { origin: ORIGIN, "content-type": "application/json", ...(who ? { cookie: "ds_session=" + signSessionToken("ses_" + who, KEY) } : {}) },
@@ -96,6 +98,7 @@ const ROWS = {
   "GET schedules": { path: "schedules", own: true, sees: [] },
   "POST schedules": { path: "schedules", body: { ...plan, book_id: "{book}" }, want: [201, 201, 403, 403, 403, 403, 403] },
   "POST schedules/:id/state": { path: "schedules/{schedule}/state", body: { action: "pause" }, want: [404, 200, 404, 404, 404, 404, 404] },   // the schedule is the analyst's
+  "GET drafts/:id": { path: "drafts/{draft}", want: [404, 200, 404, 404, 404, 404, 404] },   // and so is its draft
 };
 const source = fs.readFileSync(new URL("../worker/handlers/client-books.js", import.meta.url), "utf8");
 const routes = [...source.slice(source.indexOf("const ROUTES = {")).matchAll(/^ {2}"((?:GET|POST|PUT|PATCH|DELETE) [^"]+)":/gm)].map((m) => m[1]);
@@ -104,7 +107,7 @@ check("every route of the handler has a row, and every row a route", routes.leng
 
 const fill = (s, ids) => s.replace(/\{(\w+)\}/g, (_, k) => ids[k]);
 const ask = (w, who, route, ids = w.ids, env) => { const r = ROWS[route]; return w.call(who, route.split(" ")[0], fill(r.path, ids), r.body && JSON.parse(fill(JSON.stringify(r.body), ids).replace(/"\{|\}"/g, '"')), env); };
-const never = { book: "bk_z", open: "rv_z", copy: "art_z", copy2: "art_y", link: "gr_z", schedule: "sc_z" };
+const never = { book: "bk_z", open: "rv_z", copy: "art_z", copy2: "art_y", link: "gr_z", schedule: "sc_z", draft: "dr_z" };
 const shared = await world();
 const everyId = Object.values(shared.ids);
 for (const [route, row] of Object.entries(ROWS)) {

@@ -48,7 +48,7 @@ const errs = (rs) => rs.map((r) => `${r.status} ${r.body?.error}`);
 
 // ── off by default ──────────────────────────────────────────────────────────
 {
-  const paths = [["GET", "/books"], ["POST", "/books", {}], ["GET", "/reviews"], ["GET", "/issued/x/links"], ["POST", "/issued/x/corrections", {}], ["DELETE", "/links/x"], ["GET", "/schedules"], ["POST", "/schedules", {}]];
+  const paths = [["GET", "/books"], ["POST", "/books", {}], ["GET", "/reviews"], ["GET", "/issued/x/links"], ["POST", "/issued/x/corrections", {}], ["DELETE", "/links/x"], ["GET", "/schedules"], ["POST", "/schedules", {}], ["GET", "/drafts/x"]];
   seen.length = 0;
   const rs = [];
   for (const [m, p, b] of paths) rs.push(await call("u-owner", m, p, b, { e: base }));
@@ -183,6 +183,35 @@ const act = (action, extra = {}, uid = "u-analyst") => call(uid, "POST", `/sched
 const ticks = [await runSchedules(env, iso(T)), await runSchedules(env, iso(T)), await runSchedules(env, iso(T + 60e3))];
 check("three runs in one period make one draft each", ticks[0].created === 2 && ticks[1].created === 0 && ticks[2].created === 0 && one("SELECT COUNT(*) AS n FROM pro_schedule_periods").n === 2, ticks);
 check("a draft is an id only: no figure is stored and nothing is issued", /^dr_[a-f0-9]{24}$/.test(one("SELECT draft_id FROM pro_schedule_periods WHERE schedule_id = ?", SID).draft_id) && one("SELECT COUNT(*) AS n FROM pro_issue_jobs").n === 2, null);
+{
+  // Opening a prepared draft (#782): the server names period, book and template, and asks for the permission each time.
+  const draftOf = (sid) => one("SELECT draft_id FROM pro_schedule_periods WHERE schedule_id = ?", sid).draft_id, open = (uid, d) => call(uid, "GET", `/drafts/${d}`);
+  const mine = draftOf(SID), client = draftOf(s2.body.schedule.schedule_id), good = await open("u-analyst", mine);
+  check("the owner opens a prepared draft: period, cutoff, book and template, no figure and no person", good.status === 200 && Object.keys(good.body.draft).sort().join() === "book_id,cadence,cutoff,draft_id,period_key,template_id,tz" && good.body.draft.book_id === "personal" && !JSON.stringify(good.body).includes("u-analyst"), good.body);
+  const other = await open("u-stranger", mine), none = await open("u-stranger", "dr_none");
+  check("another person's draft looks like one that does not exist", other.status === 404 && JSON.stringify(other.body) === JSON.stringify(none.body), other);
+  run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'u-analyst'");
+  const free = await open("u-analyst", mine);
+  run("UPDATE subscriptions SET tier = 'pro' WHERE user_id = 'u-analyst'");
+  await call("u-analyst", "DELETE", "/consents/sync");
+  const withdrawn = await open("u-analyst", mine);
+  await call("u-analyst", "POST", "/consents", { scope: "sync", text_digest: consentDigest("sync") });
+  run("UPDATE pro_mandates SET expires_at = ? WHERE user_id = 'u-analyst' AND revoked_at IS NULL", iso(T - DAY));
+  const ended = await open("u-analyst", client);
+  run("UPDATE pro_mandates SET expires_at = ? WHERE user_id = 'u-analyst' AND revoked_at IS NULL", iso(T + 60 * DAY));
+  check("after a downgrade, a withdrawn consent or ended access to the client the draft does not open", free.status === 403 && free.body.error === "plan_required" && withdrawn.body.error === "sync_consent_required" && ended.body.error === "mandate_expired" && ![free, withdrawn, ended].some((r) => r.body.draft), [free, withdrawn, ended]);
+  check("once each is back, both drafts open again", (await open("u-analyst", mine)).status === 200 && (await open("u-analyst", client)).status === 200, null);
+  check("reports sync off: no draft opens", (await call("u-analyst", "GET", `/drafts/${mine}`, undefined, { e: { ...env, PRO_REPORT_FLAGS: JSON.stringify({ ...JSON.parse(env.PRO_REPORT_FLAGS), report_sync: false }) } })).body.error === "feature_disabled", null);
+  // A schedule may carry the member's own section order, within limits.
+  const base = { cadence: "quarterly", tz: "UTC" }, order = ["coverage", "summary", "loans", "methodology"];
+  const own = await sched("u-analyst", { ...base, layout: order });
+  check("a schedule keeps the member's own section order", own.status === 201 && own.body.schedule.template_id === "layout/1:coverage,summary,loans,methodology", own.body);
+  const bad = [["summary"], [...order, "loans"], [...order, "<b>"], "summary", null, [...order, ["notes"]], Array(500).fill("summary")];
+  const answers = await Promise.all([...bad.map((layout) => sched("u-analyst", { ...base, layout })), sched("u-analyst", { ...base, layout: order, template_id: "blank" })]);
+  const spelled = await Promise.all(["layout/1:summary", "layout/1:", "layout/1:summary,coverage,methodology,x", "layout/2:summary,coverage,methodology"].map((template_id) => sched("u-analyst", { ...base, template_id })));
+  check("unknown, repeated or missing sections, other types and two templates at once are refused", answers.every((r) => r.status === 400 && r.body.error === "invalid_layout") && spelled.every((r) => r.body.error === "unknown_template"), [answers, spelled]);
+  run("DELETE FROM pro_schedules WHERE schedule_id = ?", own.body.schedule.schedule_id);
+}
 check("another member cannot change it; a bad period is refused", (await act("pause", {}, "u-stranger")).status === 404 && (await act("skip", { period_key: "next" })).body.error === "invalid_period", null);
 await call("u-owner", "DELETE", `/books/${BOOK}/members/u-analyst`);
 const T2 = T + 35 * DAY;
