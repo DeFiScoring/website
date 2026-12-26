@@ -37,7 +37,7 @@
     var band = meta.glyph + " " + meta.label;
     var cov = window.DefiState.coverageLabel && window.DefiState.coverageLabel(entry.coverage);
     var covHtml = cov && entry.coverage != null && entry.coverage < 1
-      ? ' <span style="color:' + cov.color + ';font-size:11px">· ' + cov.pct + "% data</span>"
+      ? ' <span style="color:' + cov.color + ';font-size:12px">· ' + cov.pct + "% data</span>"
       : "";
     return '<span style="font-family:var(--defi-font-mono);font-weight:700">' + entry.score + "</span> " +
       '<span class="defi-band--' + esc(band) + '">' + esc(band) + "</span>" + covHtml;

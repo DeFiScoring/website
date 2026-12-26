@@ -634,7 +634,7 @@
   const METHODOLOGY_URL = "/methodology/";
   function citeHtml(scored) {
     const ok = typeof scored.as_of === "string" && /^\d{4}-\d{2}-\d{2}/.test(scored.as_of) && !isNaN(Date.parse(scored.as_of));
-    return `<div style="margin-top:8px;font-size:11px;color:var(--defi-text-dim)" data-citation data-as-of="${ok ? esc(scored.as_of) : ""}">` +
+    return `<div style="margin-top:8px;font-size:12px;color:var(--defi-text-dim)" data-citation data-as-of="${ok ? esc(scored.as_of) : ""}">` +
       (ok ? `As of <time datetime="${esc(scored.as_of)}">${esc(scored.as_of.slice(0, 10))}</time>` : "As of: date unavailable") +
       ` · model ${esc(scored.model_version || MODEL_VERSION)} · <a href="${METHODOLOGY_URL}" data-methodology>Methodology</a></div>`;
   }
@@ -654,7 +654,7 @@
           <div style="height:6px;background:rgba(148,163,184,.15);border-radius:999px;overflow:hidden">
             <div style="height:100%;width:${ok ? pct : 0}%;background:#5b8cff;border-radius:999px"></div>
           </div>
-          <div style="font-size:11px;color:var(--defi-text-dim);margin-top:3px">${meta}</div>
+          <div style="font-size:12px;color:var(--defi-text-dim);margin-top:3px">${meta}</div>
         </div>`;
     }).join("");
   }
@@ -669,7 +669,7 @@
         <div class="defi-card" style="min-width:0">
           ${cardTitle("Score breakdown")}
           <div style="margin-top:14px">${factorsHtml(scored)}</div>
-          <div style="margin-top:14px;font-size:11px;color:var(--defi-text-dim);line-height:1.5">
+          <div style="margin-top:14px;font-size:12px;color:var(--defi-text-dim);line-height:1.5">
             Range 300–850. Each factor is scored only from its own dated, sourced evidence record; a factor without one earns no points,
             and an overall score is shown only when all six are evidenced. The score describes the documented evidence at the dates
             shown — it is not a recommendation or an assessment of suitability. Model ${MODEL_VERSION}.
@@ -724,7 +724,7 @@
       : `<div class="defi-empty" data-status="observed_zero" style="margin-top:12px">No RWA protocols returned.</div>`;
     return `
         <div class="defi-card" style="min-width:0" data-part="market">
-          <h2 class="defi-card__title" style="margin-top:0">Top RWA market data <span style="font-weight:400;font-size:11px;color:var(--defi-text-dim)" data-provenance="live_third_party">live read · DeFiLlama${feed.as_of ? " · " + esc(fmtTime(feed.as_of)) : ""}</span></h2>
+          <h2 class="defi-card__title" style="margin-top:0">Top RWA market data <span style="font-weight:400;font-size:12px;color:var(--defi-text-dim)" data-provenance="live_third_party">live read · DeFiLlama${feed.as_of ? " · " + esc(fmtTime(feed.as_of)) : ""}</span></h2>
           ${marketBody}
         </div>`;
   }
@@ -758,7 +758,7 @@
       <div style="overflow-x:auto">
         <table style="width:100%;border-collapse:collapse;font-size:13px">
           <thead>
-            <tr style="text-align:left;color:var(--defi-text-dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em">
+            <tr style="text-align:left;color:var(--defi-text-dim);font-size:12px;text-transform:uppercase;letter-spacing:.06em">
               <th scope="col" style="${th}">Protocol</th><th scope="col" style="${th}">Category</th>
               <th scope="col" style="${th};text-align:right">TVL</th>${rated ? `<th scope="col" style="${th};text-align:right">Risk Score</th>` : ""}
             </tr>

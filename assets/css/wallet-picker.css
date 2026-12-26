@@ -5,7 +5,7 @@
   align-items: center;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -82,7 +82,7 @@
 .defi-wallet-picker__menu.is-open { display: block; }
 .defi-wallet-picker__heading {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--defi-text-muted);
@@ -132,7 +132,7 @@
 }
 .defi-wallet-item__flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .defi-wallet-flag {
-  font-size: 10px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   background: rgba(0, 245, 255, 0.18);
@@ -235,7 +235,7 @@
   background: var(--tok-surface-2);
   border: 1px solid var(--tok-border);
   border-radius: 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--tok-text);
   vertical-align: middle;
 }
@@ -251,7 +251,7 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--tok-text-muted);
-  font-size: 10px;
+  font-size: 12px;
 }
 .defi-quota-widget__nums {
   font-variant-numeric: var(--tok-numeric);

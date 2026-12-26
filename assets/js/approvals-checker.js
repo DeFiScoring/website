@@ -214,9 +214,9 @@
       html +=     '<tr>' +
                     '<td><strong>' + escapeHtml(r.token.symbol) + "</strong> " +
                       '<span style="color:var(--defi-text-dim);font-size:12px">' + escapeHtml(r.token.name) + "</span> " +
-                      '<span style="display:block;color:var(--defi-text-dim);font-size:11px;font-family:monospace">' + shorten(r.tokenAddr) + "</span></td>" +
+                      '<span style="display:block;color:var(--defi-text-dim);font-size:12px;font-family:monospace">' + shorten(r.tokenAddr) + "</span></td>" +
                     '<td>' + escapeHtml(r.spender.name) +
-                      ' <span style="display:block;color:var(--defi-text-dim);font-size:11px;font-family:monospace">' + shorten(r.spenderAddr) + "</span></td>" +
+                      ' <span style="display:block;color:var(--defi-text-dim);font-size:12px;font-family:monospace">' + shorten(r.spenderAddr) + "</span></td>" +
                     '<td style="text-align:right;font-family:monospace">' +
                       (r.isUnlimited ? "∞" : fmtAllowance(r.allowance, r.token.decimals) + " " + escapeHtml(r.token.symbol)) +
                     "</td>" +

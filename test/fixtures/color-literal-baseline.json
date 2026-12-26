@@ -11,12 +11,12 @@
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 102,
+    "colour": 100,
     "font": 4,
     "numeric": 6
   },
   "assets/css/footer.css": {
-    "colour": 24
+    "colour": 22
   },
   "assets/css/landing.css": {
     "colour": 76
@@ -73,7 +73,7 @@
     "numeric": 3
   },
   "assets/js/dashboard-portfolio.js": {
-    "colour": 2
+    "colour": 1
   },
   "assets/js/dashboard-score.js": {
     "colour": 3
@@ -146,7 +146,7 @@
     "font": 1
   },
   "assets/js/watchlist.js": {
-    "colour": 26
+    "colour": 25
   },
   "assets/js/yield-risk-adjusted.js": {
     "colour": 13
@@ -155,7 +155,7 @@
     "colour": 6
   },
   "_includes/dashboard/pro-styles.html": {
-    "colour": 32
+    "colour": 31
   },
   "assets/css/methodology-hub.css": {
     "colour": 17

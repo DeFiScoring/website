@@ -25,19 +25,19 @@
     .defi-dataagg__card{border:1px solid var(--defi-border,rgba(148,163,184,.25));border-radius:14px;padding:18px;background:var(--defi-card-bg,rgba(15,23,42,.4));color:var(--defi-text,#e6ebff);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
     .defi-dataagg__head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
     .defi-dataagg__title{margin:0;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
-    .defi-dataagg__source{font-size:10px;color:var(--defi-text-dim,#94a3b8);font-weight:600}
+    .defi-dataagg__source{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-weight:600}
     .defi-dataagg__list{margin:0;padding:0;list-style:none}
     .defi-dataagg__row{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px solid rgba(148,163,184,.1);font-size:13px}
     .defi-dataagg__row:last-child{border-bottom:none}
     .defi-dataagg__label{color:var(--defi-text,#e6ebff)}
-    .defi-dataagg__sublabel{display:block;font-size:11px;color:var(--defi-text-dim,#94a3b8);margin-top:2px}
+    .defi-dataagg__sublabel{display:block;font-size:12px;color:var(--defi-text-dim,#94a3b8);margin-top:2px}
     .defi-dataagg__value{font-variant-numeric:tabular-nums;font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
     .defi-dataagg__value--up{color:#4ade80}
     .defi-dataagg__value--down{color:#fca5a5}
-    .defi-dataagg__delta{display:block;font-size:11px;font-weight:500;margin-top:2px}
+    .defi-dataagg__delta{display:block;font-size:12px;font-weight:500;margin-top:2px}
     .defi-dataagg__loading{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-style:italic}
     .defi-dataagg__error{font-size:12px;color:#fca5a5;line-height:1.5}
-    .defi-dataagg__meta{font-size:10px;color:var(--defi-text-dim,#94a3b8);margin-top:12px;text-align:right}
+    .defi-dataagg__meta{font-size:12px;color:var(--defi-text-dim,#94a3b8);margin-top:12px;text-align:right}
   `;
 
   function injectStyle() {

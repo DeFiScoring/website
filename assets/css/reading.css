@@ -109,6 +109,7 @@
   margin: 18px 0;
   font-size: 14px;
 }
+.legal-page .callout p { color: var(--ds-text); }
 .legal-page .callout p:last-child { margin-bottom: 0; }
 .legal-page .callout strong { color: var(--ds-gold); }
 
@@ -168,7 +169,7 @@
   background: var(--ds-green);
   color: #03110a;
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 8px;
   border-radius: 4px;
   margin-right: 6px;
@@ -240,6 +241,7 @@ h1 + .doc-toc .doc-toc__fold { margin-top: 20px; }
 .doc-toc__fold summary { padding: 11px 16px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--ds-text); cursor: pointer; }
 .doc-toc__fold > ul { padding: 0 16px 10px; }
 .doc-toc__fold li a { padding: 8px 0; font-size: 14px; }
+@media (pointer: coarse) { .doc-toc__fold li a { padding: 12px 0; } }
 .doc-toc__fold a[aria-current] { font-weight: 600; }
 .doc-toc__rail { display: none; }
 

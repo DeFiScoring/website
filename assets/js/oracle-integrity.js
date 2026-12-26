@@ -174,7 +174,7 @@
 
     const factsRow = (label, value) => `
       <div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid rgba(148,163,184,.1)">
-        <span style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim);flex:0 0 38%">${esc(label)}</span>
+        <span style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim);flex:0 0 38%">${esc(label)}</span>
         <span style="font-size:13px;text-align:right;flex:1">${esc(value)}</span>
       </div>`;
 
@@ -246,7 +246,7 @@
       </div>
 
       <div class="defi-card">
-        <div style="font-size:11px;color:var(--defi-text-dim);line-height:1.5">
+        <div style="font-size:12px;color:var(--defi-text-dim);line-height:1.5">
           Oracle assessments combine provider track record, median update latency, NAV deviation vs. reference,
           and recent stale-feed / deviation incidents. Live PoR feeds (Chainlink, RedStone) and cross-chain attestation
           (CCIP, LayerZero) are weighted higher than internal-only NAV publication. Not investment advice.

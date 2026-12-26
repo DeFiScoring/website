@@ -167,6 +167,11 @@ check("fixture: a new file with literals is reported", DT.compareLiterals({ "new
 section("7. palette record for the owner");
 const doc = read("docs/design/tokens.md");
 check("docs/design/tokens.md records the options and the approval state", /## Palette options/.test(doc) && /## Approval/.test(doc) && /owner/i.test(doc));
+{
+  const kinds = Object.entries(baseline).filter(([f]) => !f.startsWith("$")).map(([, k]) => Object.values(k).reduce((a, b) => a + b, 0));
+  const says = `The baseline is ${kinds.reduce((a, b) => a + b, 0)} literals in ${kinds.length} files`;
+  check("the document gives the number of literals the check allows", doc.includes(says), says);
+}
 check("the record does not claim approval while palette_status is proposed", T.palette_status !== "proposed" || !/^Approved by/m.test(doc));
 
 suiteResult(passed, failed);

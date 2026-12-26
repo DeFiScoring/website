@@ -1,5 +1,7 @@
 /* DeFiScoring – Admin SPA styles. Standalone (does not load dashboard.css).
-   Uses the same dark/cyan/purple/gold tokens as the rest of the site. */
+   Uses the same dark/cyan/purple/gold tokens as the rest of the site; the
+   names tokens.css shares with it are set again below. */
+@import url("tokens.css");
 
 :root {
   --ds-bg:        #0a0a0a;
@@ -109,7 +111,7 @@ body.ds-admin {
 .ds-admin__filters select {
   background: var(--ds-surface);
   color: var(--ds-text);
-  border: 1px solid var(--ds-border);
+  border: 1px solid var(--tok-border-control);
   border-radius: 6px;
   padding: 7px 10px;
   font-size: 13px;
@@ -203,7 +205,7 @@ body.ds-admin {
   background: var(--ds-surface-2);
   color: var(--ds-muted);
   font-weight: 500;
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: .06em;
   padding: 10px 12px;
@@ -226,7 +228,7 @@ body.ds-admin {
   display: inline-block;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: .04em;
@@ -323,7 +325,7 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 .ds-admin__modal-body textarea {
   width: 100%;
   background: var(--ds-bg); color: var(--ds-text);
-  border: 1px solid var(--ds-border); border-radius: 6px;
+  border: 1px solid var(--tok-border-control); border-radius: 6px;
   padding: 8px 10px; font-size: 13px; margin-bottom: 14px;
   font-family: inherit;
 }
@@ -395,7 +397,7 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
   padding: 2px 9px;
   border-radius: 999px;
   border: 1px solid;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: .04em;
   white-space: nowrap;

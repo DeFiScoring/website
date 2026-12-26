@@ -31,7 +31,7 @@
     .defi-health__gauge-fill{stroke-linecap:round;transition:stroke-dasharray .8s ease,stroke .4s ease}
     .defi-health__gauge-center{position:absolute;left:0;right:0;bottom:6px;text-align:center}
     .defi-health__score{font-size:42px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
-    .defi-health__band{font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:700;margin-top:4px;color:var(--defi-text-dim,#94a3b8)}
+    .defi-health__band{font-size:12px;text-transform:uppercase;letter-spacing:.12em;font-weight:700;margin-top:4px;color:var(--defi-text-dim,#94a3b8)}
     /* Band colours are appended below from score-bands.js, not typed here.
        They used to read #4ade80/#86efac/#facc15/#fca5a5 — two greens for
        Excellent and Good, which is the exact ambiguity the glyphs exist to
@@ -40,17 +40,17 @@
     .defi-health__pillar{padding:12px 14px;border-radius:10px;background:rgba(148,163,184,.06);border:1px solid var(--defi-border,rgba(148,163,184,.18))}
     .defi-health__pillar-row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px}
     .defi-health__pillar-name{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim,#94a3b8);font-weight:700}
-    .defi-health__pillar-weight{font-size:10px;color:var(--defi-text-dim,#94a3b8);font-weight:600}
+    .defi-health__pillar-weight{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-weight:600}
     .defi-health__pillar-bar{height:6px;border-radius:3px;background:rgba(148,163,184,.15);overflow:hidden;margin:6px 0 8px}
     .defi-health__pillar-bar-fill{height:100%;border-radius:3px;transition:width .6s ease,background .3s ease}
     .defi-health__pillar-finding{font-size:12px;line-height:1.45;color:var(--defi-text-dim,#cbd5e1)}
-    .defi-health__pillar-unreal{font-size:10px;color:#facc15;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-top:4px;display:block}
+    .defi-health__pillar-unreal{font-size:12px;color:#facc15;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-top:4px;display:block}
     .defi-health__adjustments{padding:10px 14px;border-radius:8px;background:rgba(91,140,255,.06);border:1px solid rgba(91,140,255,.25);margin-bottom:16px;font-size:12px;line-height:1.6;color:var(--defi-text,#e6ebff)}
-    .defi-health__adjustments strong{display:block;margin-bottom:4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim,#93c5fd)}
+    .defi-health__adjustments strong{display:block;margin-bottom:4px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim,#93c5fd)}
     .defi-health__trend{margin-bottom:14px}
     .defi-health__trend-title{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim,#94a3b8);font-weight:700;margin-bottom:8px}
     .defi-health__trend-empty{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-style:italic;margin-top:8px}
-    .defi-health__methodology{font-size:11px;color:var(--defi-text-dim,#94a3b8);margin:0;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    .defi-health__methodology{font-size:12px;color:var(--defi-text-dim,#94a3b8);margin:0;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
   `;
 
   const PILLAR_META = {

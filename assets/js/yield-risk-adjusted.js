@@ -167,7 +167,7 @@
   // The caption every curated drawdown figure carries (#231): what it is,
   // where it came from, and when.
   function illustrativeCaption(g) {
-    return `<p data-caption="illustrative-curated" style="margin:8px 0 0;font-size:11px;color:var(--defi-text-dim);line-height:1.5">` +
+    return `<p data-caption="illustrative-curated" style="margin:8px 0 0;font-size:12px;color:var(--defi-text-dim);line-height:1.5">` +
       `Illustrative curated values from ${esc(g.source)}, as of ${esc(g.as_of)}. They are research judgements, not the output ` +
       `of a scenario run or a risk model: no horizon, assumptions or uncertainty range stands behind them.</p>`;
   }
@@ -232,7 +232,7 @@
       </div>
 
       <div class="defi-card">
-        <div style="font-size:11px;color:var(--defi-text-dim);line-height:1.5">
+        <div style="font-size:12px;color:var(--defi-text-dim);line-height:1.5">
           Risk-adjusted scoring rewards Sharpe ratio (+30 / unit) and penalizes the curated drawdown figure (−4 / pp) and
           BTC correlation above 0.5 (−50, with an additional −30 above 0.7). The five drawdown bars (Mild, Moderate,
           Severe, Extreme and Recovery) are illustrative curated values from the research record, not a modelled

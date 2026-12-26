@@ -34,6 +34,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 88px; }
 
 a { color: inherit; text-decoration: none; }
 img { display: block; max-width: 100%; }
+small { font-size: max(12px, .83em); }
 code {
   font-family: var(--ds-font-mono);
   font-size: 0.88em;
@@ -383,7 +384,6 @@ code {
   color: var(--ds-text); background: var(--ds-surface);
   border: 1px solid var(--ds-text-muted);
 }
-.ds-check__input::placeholder { color: var(--ds-text-muted); opacity: 1; }
 .ds-check__input:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
 .ds-check__row .ds-btn { flex: 1 0 auto; min-height: 44px; }
 .ds-check__hint { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--ds-text-dim); }
@@ -404,7 +404,7 @@ code {
   color: var(--ds-text);
 }
 .ds-figure__label {
-  font-size: 11px; font-weight: 600;
+  font-size: 12px; font-weight: 600;
   text-transform: uppercase; letter-spacing: 0.11em;
   color: var(--ds-text-muted);
 }
@@ -417,7 +417,7 @@ code {
   margin: 22px 0 0;
 }
 .ds-sources__label {
-  font-size: 10px; font-weight: 700;
+  font-size: 12px; font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.14em;
   color: var(--ds-text-muted);
 }
@@ -455,8 +455,8 @@ code {
   text-align: center;
 }
 .ds-gauge__label {
-  font-size: 10px; font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.16em;
+  font-size: 12px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em;
   color: var(--ds-text-dim);
 }
 .ds-gauge__value {
@@ -478,7 +478,7 @@ code {
 .ds-gauge__bands {
   display: grid; grid-template-columns: repeat(4, 1fr);
   gap: 6px; width: 100%;
-  font-size: 10px; font-weight: 600; text-align: center;
+  font-size: 12px; font-weight: 600; text-align: center;
 }
 .ds-gauge__band {
   padding: 6px 4px; border-radius: 8px;
@@ -492,7 +492,7 @@ code {
 .ds-gauge__band--good   { border-color: rgba(0, 245, 255, 0.35);  color: var(--ds-cyan); }
 .ds-gauge__band--great  { border-color: rgba(168, 85, 247, 0.4);  color: var(--ds-purple); }
 .ds-gauge__caption {
-  font: 500 11px/1 var(--ds-font-mono);
+  font: 500 12px/1 var(--ds-font-mono);
   color: var(--ds-text-muted);
   letter-spacing: 0.04em;
 }
@@ -518,13 +518,13 @@ code {
 }
 .ds-pillar__name {
   grid-area: name;
-  font-size: 11.5px; color: var(--ds-text-dim);
+  font-size: 12px; color: var(--ds-text-dim);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ds-pillar__glyph { color: var(--ds-green); }
 .ds-pillar__value {
   grid-area: value;
-  font: 500 11px/1 var(--ds-font-mono);
+  font: 500 12px/1 var(--ds-font-mono);
   font-variant-numeric: var(--tok-numeric);
   color: var(--ds-text);
 }
@@ -553,14 +553,14 @@ code {
 }
 .ds-pillar__tag {
   margin-left: 4px;
-  font: 600 9px/1 var(--ds-font-mono);
+  font: 600 12px/1 var(--ds-font-mono);
   text-transform: uppercase; letter-spacing: 0.1em;
   color: var(--ds-gold);
 }
 
 .ds-gauge__note {
   margin: 0; width: 100%;
-  font-size: 11.5px; line-height: 1.55;
+  font-size: 12px; line-height: 1.55;
   color: var(--ds-text-muted);
 }
 .ds-gauge__note b { color: var(--ds-text-dim); font-weight: 600; }
@@ -580,7 +580,7 @@ code {
 }
 .ds-guarantee:last-child { border-right: 0; }
 .ds-guarantee__eyebrow {
-  font: 700 10px/1 var(--ds-font-mono);
+  font: 700 12px/1 var(--ds-font-mono);
   text-transform: uppercase; letter-spacing: 0.16em;
   color: var(--ds-cyan);
   margin-bottom: 12px;
@@ -610,7 +610,7 @@ code {
 }
 .ds-trust__label {
   margin: 0 0 14px;
-  font-size: 11px; text-transform: uppercase; letter-spacing: 0.16em;
+  font-size: 12px; text-transform: uppercase; letter-spacing: 0.16em;
   color: var(--ds-text-muted); font-weight: 700; text-align: center;
 }
 .ds-trust__row {
@@ -676,7 +676,7 @@ code {
   display: inline-block;
   padding: 6px 14px;
   border-radius: 999px;
-  font-size: 11px; font-weight: 700;
+  font-size: 12px; font-weight: 700;
   letter-spacing: 0.16em; text-transform: uppercase;
   color: var(--ds-cyan);
   background: rgba(0, 245, 255, 0.06);
@@ -859,7 +859,7 @@ code {
   font-weight: 800; letter-spacing: -0.02em;
   color: #fff; margin: 0 0 8px;
 }
-.ds-cta__copy p { color: var(--ds-text-dim); margin: 0; font-size: 16px; }
+.ds-cta__copy p { color: var(--ds-text); margin: 0; font-size: 16px; }
 
 /* ---------- Responsive -------------------------------------------------*/
 
@@ -897,7 +897,6 @@ code {
   .ds-gauge { padding: 28px 18px; }
   .ds-gauge__frame { width: 220px; height: 220px; }
   .ds-gauge__value { font-size: 54px; }
-  .ds-gauge__bands { font-size: 9px; }
 
   .ds-section { padding: 56px 0; }
   .ds-section__head { margin-bottom: 36px; }

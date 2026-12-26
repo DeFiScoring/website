@@ -362,7 +362,7 @@ ${p.rated ? "" : `
           ${cardTitle("📊 Portfolio stats", mark)}
           <div style="margin-top:8px">${facts}
           </div>
-          ${basisNote ? `<div style="font-size:11px;color:var(--defi-text-dim);margin-top:8px">${esc(basisNote)}</div>` : ""}
+          ${basisNote ? `<div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(basisNote)}</div>` : ""}
         </div>`;
     const classes = `
         <div class="defi-card" style="min-width:0">
@@ -386,7 +386,7 @@ ${p.rated ? "" : `
       <div class="defi-card">
         ${cardTitle("Holdings detail", mark)}
         ${holdingsHtml(p)}
-        <div style="margin-top:12px;font-size:11px;color:var(--defi-text-dim);line-height:1.5">${p.rated ? `
+        <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim);line-height:1.5">${p.rated ? `
           Portfolio score = value-weighted average of ${p.source === "demo" ? "sample issuer scores" : "curated per-issuer composite scores"} over holdings that are both priced
           and assigned to an issuer profile, plus diversification bonuses for distinct issuers (+15 each, cap +60) and asset
           classes (+12 each, cap +30), minus a Herfindahl–Hirschman concentration penalty when HHI > 5000. Unpriced holdings
@@ -422,7 +422,7 @@ ${p.rated ? "" : `
         <div style="overflow-x:auto;margin-top:8px" tabindex="0" role="region" aria-label="Holdings detail">
           <table style="width:100%;border-collapse:collapse;font-size:13px">
             <thead>
-              <tr style="color:var(--defi-text-dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em">
+              <tr style="color:var(--defi-text-dim);font-size:12px;text-transform:uppercase;letter-spacing:.06em">
                 ${head.map(([text, right]) => `<th scope="col" style="padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.15);text-align:${right ? "right" : "left"}">${text}</th>`).join("")}
               </tr>
             </thead>
@@ -475,7 +475,7 @@ ${p.rated ? "" : `
         maintainAspectRatio: false,
         cutout: "60%",
         plugins: {
-          legend: { position: "bottom", labels: { color: T.text, boxWidth: 10, font: { size: 11 } } },
+          legend: { position: "bottom", labels: { color: T.text, boxWidth: 10, font: { size: 12 } } },
           tooltip: {
             callbacks: {
               label: (ctx) => {

@@ -24,7 +24,7 @@
 .mh-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mh-table caption { caption-side: top; text-align: left; padding: 0 0 8px; color: var(--ds-text-dim, #8b8b99); font-size: 12px; }
 .mh-table th, .mh-table td { text-align: left; vertical-align: top; padding: 9px 8px; border-bottom: 1px solid var(--ds-border, rgba(255,255,255,0.08)); }
-.mh-table thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ds-text-dim, #8b8b99); font-weight: 600; }
+.mh-table thead th { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--ds-text-dim, #8b8b99); font-weight: 600; }
 .mh-table tbody th { font-weight: 600; }
 
 .mh-gate { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--ds-border, rgba(255,255,255,0.16)); }
@@ -35,7 +35,7 @@
 .mh-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px 18px; margin: 0 0 16px; padding: 12px 14px;
   border: 1px solid var(--ds-border, rgba(255,255,255,0.08)); border-radius: 10px; background: var(--ds-surface, rgba(255,255,255,0.035)); }
 .mh-facts div { min-width: 0; }
-.mh-facts dt { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--ds-text-dim, #8b8b99); }
+.mh-facts dt { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--ds-text-dim, #8b8b99); }
 .mh-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 
 .mh-toc ul { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; padding: 0; margin: 0 0 8px; font-size: 13px; }
@@ -55,7 +55,7 @@
   .mh-index, .mh-index tbody, .mh-index tr, .mh-index caption { display: block; width: 100%; }
   .mh-index tr { border: 1px solid var(--ds-border, rgba(255,255,255,0.08)); border-radius: 10px; margin-bottom: 10px; padding: 8px 10px; box-sizing: border-box; }
   .mh-index th, .mh-index td { display: block; border: 0; padding: 4px 0; }
-  .mh-index td[data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim, #8b8b99); font-size: 11px; text-transform: uppercase; letter-spacing: .3px; font-weight: 600; }
+  .mh-index td[data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim, #8b8b99); font-size: 12px; text-transform: uppercase; letter-spacing: .3px; font-weight: 600; }
   .mh-toc ul { gap: 0 14px; }
   .mh-toc a { min-height: 44px; display: inline-flex; align-items: center; }
   .mh-index tbody th a { display: inline-flex; align-items: center; min-height: 44px; }
