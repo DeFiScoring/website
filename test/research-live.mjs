@@ -168,7 +168,7 @@ const RANK = "/api/v1/rankings/fungible";
   } }).S.asset(w.rated);
   const early = await kind();
   check("asset, real-world, no list of its kind yet: said so, not that a request was refused", early.ok && early.snapshot.cap_usd === null && early.snapshot.rank === null && /No ranking is published for this kind of asset yet/.test(early.snapshot.rank_reason), early.snapshot);
-  const old = await kind((p, q) => (/^rwa-/.test(q.get("cohort") || "") ? json(400, { error: "invalid_query", message: "cohort" }) : null));
+  const old = await kind((p, q) => (/^rwa-/.test(q.get("cohort") || "") ? answer(w, p + "?cohort=no-such-list") : null));
   check("asset, real-world, an API that does not know the lists: the same words", old.ok && old.snapshot.rank_reason === early.snapshot.rank_reason, old.snapshot);
   const lost = await kind((p) => (/capitalization$/.test(p) ? json(503, {}) : null));
   check("asset, real-world, lists down: still a service that did not answer", /did not answer/.test(lost.snapshot.rank_reason), lost.snapshot);
