@@ -81,7 +81,7 @@
     "rpc_url_chain_1": "http://rpc-chain-1.invalid/"
   },
   "expected": {
-    "hf": { "A": "1.2500", "B": "1.0000", "C": "0.8000" },
+    "hf": { "A": "1.2500", "B": "0.9999", "C": "0.8000" },
     "state": { "A": "healthy", "B": "breached", "C": "breached" },
     "deficit": { "C": "400.00" },
     "b_exact_hf": "0.9999996",
@@ -93,5 +93,5 @@
     "external_inflow_total": "500",
     "net_pnl": "17.40"
   },
-  "fixture_digest": "sha256:f87e02168547ecc99c30d14dbc680d6242f246634e88bb2dc893a7657fa2684b"
+  "fixture_digest": "sha256:37672efa7e6b495ab5079c5174598c6d9aa7b50f5ba1846b9e026b2fb7961708"
 }

@@ -9,6 +9,12 @@
 import * as L from "../worker/lib/loan-health.js";
 import { reconcile, netPnl } from "../worker/lib/flow-reconcile.js";
 import * as C from "../worker/lib/model-compare.js";
+import { readFileSync } from "node:fs";
+import { dec, fixedHealth } from "../assets/js/pro/canon.js";
+import { healthFactor } from "../worker/lib/correction-cases.js";
+import { stressedHealthFactor } from "../worker/lib/ratings-v2.js";
+import { classifyHealth } from "../worker/lib/risk/scenario-inputs.js";
+import { healthText } from "../worker/lib/health-text.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -105,8 +111,45 @@ property("loans: another account's collateral never improves a breached one", 40
 {
   const p = (o) => ({ claim_id: "c", account_id: "a", protocol: "lend", scope: "account", asset_id: "x", side: "collateral", threshold: "1", ...o });
   const s = L.scopeHealth([p({ value_usd: "99.9999" }), p({ claim_id: "d", side: "debt", value_usd: "100" })]).scopes[0];
-  check("loans: a breach by 0.0001 is a breach, though its figures round to 1.0000 and 0.00 (the four-place half-up rule)", s.state === "breached" && s.health_factor === "1.0000" && s.deficit_usd === "0.00", s);
+  check("loans: a breach by 0.0001 is a breach, and its figures say so: 0.9999 and 0.01, not 1.0000 and 0.00", s.state === "breached" && s.health_factor === "0.9999" && s.deficit_usd === "0.01", s);
 }
+
+/* ---------- a health factor below 1 never shows as 1 (#850) ---------- */
+// Every place that writes one, on loans close to the boundary. The oracle rounds
+// the exact fraction half-even; only a breach that would then read 1 differs.
+const even = (x, dp) => { const n = x[0] * 10n ** BigInt(dp), d = x[1]; let k = n / d; const t = 2n * (n % d); if (t > d || (t === d && k % 2n)) k++; const s = k.toString().padStart(dp + 1, "0"); return s.slice(0, -dp) + "." + s.slice(-dp); };
+const shows = (x, dp) => { const s = even(x, dp); return cmp(x, ONE) < 0 && Number(s) >= 1 ? "0." + "9".repeat(dp) : s; };
+const same = (a, b) => a !== null && cmp(Q(a), Q(b)) === 0;
+const inline = (file, name) => { const src = readFileSync(new URL(file, import.meta.url), "utf8"), i = src.indexOf(`function ${name}(`); return new Function(`${src.slice(i, src.indexOf("\n  }", i) + 4)}; return ${name};`)(); };
+const alertsPage = inline("../assets/js/dashboard-alerts.js", "healthText");
+const edge = (r) => {
+  const debt = `${int(r, 1, 9999)}.${String(int(r, 0, 99)).padStart(2, "0")}`, off = 10n ** BigInt(int(r, 0, 9)) * BigInt(int(r, -30, 30));
+  const n = BigInt(debt.replace(".", "")) * 10n ** 10n + off, s = (n < 0n ? 0n : n).toString().padStart(13, "0");
+  return { debt, collateral: `${s.slice(0, -12)}.${s.slice(-12)}` };
+};
+const seen = new Set();
+property("health factor: the loan page, Pro report, stress route, correction, scenario input and position record all show the exact value's rounding, and never 1 for a breach", 3000, (r) => {
+  const { debt, collateral } = edge(r), x = div(Q(collateral), Q(debt)), below = cmp(x, ONE) < 0;
+  seen.add(cmp(x, ONE)); if (below && Number(even(x, 4)) >= 1) seen.add("would read 1");
+  const row = (o) => ({ claim_id: "c", account_id: "a", protocol: "lend", scope: "account", asset_id: "x", side: "collateral", threshold: "1", value_usd: collateral, ...o });
+  const page = L.scopeHealth([row(), row({ claim_id: "d", side: "debt", value_usd: debt })]).scopes[0];
+  const stored = dec.divBelowOne(collateral, debt, 6);
+  const got = {
+    page: [page.health_factor, shows(x, 4)],
+    stored: [stored, shows(x, 6)],
+    correction: [healthFactor({ collateral, threshold: "1", debt }).value, shows(x, 4)],
+    stress: [stressedHealthFactor({ collateral_usd: collateral, debt_usd: debt, liquidation_threshold: "1" }, "0").value, shows(x, 4)],
+    scenario: [classifyHealth({ collateral_adjusted: collateral, debt }).hf_display, shows(x, 6)],
+  };
+  for (const [k, [a, b]] of Object.entries(got)) if (!same(a, b)) return { k, a, b, collateral, debt };
+  const shown = { ...got, report: [fixedHealth(stored, 4)], score: [healthText(Number(collateral) / Number(debt))], alerts: [alertsPage(Number(collateral) / Number(debt), 1.5)] };
+  // A number of 16 digits cannot tell 1 from the nearest values below it, so the plain-number places are held to what they were given.
+  for (const [k, [a]] of Object.entries(shown)) if (below && Number(collateral) / Number(debt) < 1 && Number(a) >= 1) return { k, a, collateral, debt };
+  if (page.state === "breached" && Number(page.deficit_usd) === 0) return { deficit: page.deficit_usd };
+});
+check("the cases lie on both sides of the boundary, on it, and where plain rounding would read 1", [-1, 0, 1, "would read 1"].every((k) => seen.has(k)), [...seen]);
+check("alerts: 0.997 reads 0.99, a reading just under the rule's own limit stays under it, and others are rounded as before",
+  [[0.997, 1.5, "0.99"], [1.4996, 1.5, "1.49"], [1.4996, undefined, "1.50"], [1, 1.5, "1.00"], [1.004, 1.5, "1.00"], [0.29, 1.5, "0.29"]].every(([a, l, b]) => alertsPage(a, l) === b && healthText(a, 2, l) === b));
 
 /* ---------- movements (#849) ---------- */
 const MEM = ["0x" + "a1".repeat(20), "0x" + "a2".repeat(20), "0x" + "a3".repeat(20)], OUT = ["0x" + "e1".repeat(20), "0x" + "e2".repeat(20)];
@@ -237,6 +280,12 @@ property("shock: sales never exceed the asset's depth, and debt = sold + shortfa
   check("shock: a negative price, debt or size, or a threshold over 1, is excluded", ["price", "debt_usd", "collateral_units"].every((k) => C.jointShock([{ ...p, [k]: "-1" }], {}).exclusions.length === 1) && C.jointShock([{ ...p, threshold: "1.2" }], {}).exclusions.length === 1);
   const none = C.jointShock([p], { depth: { x: null } });
   check("shock: depth that was not read stays unknown", none.rows[0].shortfall_usd === null && none.depth_remaining.x === null, none);
+  // d is a safe position whose debt grows past its collateral under the shock.
+  const d = { ...p, price: "150", debt_asset_id: "e" }, unnamed = { ...d, debt_asset_id: undefined }, e = { debt_shock: { e: "0.5" }, depth: { x: "100" } };
+  check("shock: a debt whose asset is not stated is excluded under a debt shock, not called safe", C.jointShock([d], e).rows[0].driver !== "none" && [unnamed, { ...d, debt_asset_id: null }, { ...d, debt_asset_id: "" }].every((x) => {
+    const r = C.jointShock([x], e); return r.rows.length === 0 && /debt_asset_id/.test(r.exclusions[0]?.reason) && r.depth_remaining.x === "100.00"; }), C.jointShock([unnamed], e));
+  check("shock: the same for a price shock and an unstated collateral asset", /asset_id/.test(C.jointShock([{ ...d, asset_id: undefined }], { price_shock: { x: "-0.5" } }).exclusions[0]?.reason));
+  check("shock: an unstated debt asset does not matter without a debt shock or without a debt", [[unnamed, {}], [unnamed, { debt_shock: { e: "0" } }], [{ ...unnamed, debt_usd: "0" }, e]].every(([x, o]) => { const r = C.jointShock([x], o); return r.exclusions.length === 0 && r.rows[0].driver === "none"; }));
   check("shock: depth of zero is a known zero", C.jointShock([p], { depth: { x: "0" } }).rows[0].shortfall_usd === "90.00");
 }
 {

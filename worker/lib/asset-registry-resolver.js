@@ -13,17 +13,18 @@
  *     not hold is null (`unknown_asset`).
  *   - bySymbol(ticker): resolveTicker. Several current holders give several
  *     assets, which the store reports as `ambiguous`; none is chosen.
- *   - bySlug and byContract are not offered: the registry has no slug key,
- *     and a "chain:0x…" legacy item names a chain by slug, not by CAIP-2
- *     reference. Those items are reported `unknown_asset` with the store's
- *     reason text, never guessed.
+ *   - byContract(chain, 0x…): resolveContract, only for contracts the caller
+ *     lists with a chain id (portfolio file imports, #229).
+ *   - bySlug is not offered: the registry has no slug key. A legacy
+ *     "chain:0x…" watchlist item is not listed as a contract either, so it is
+ *     reported `unknown_asset`, never guessed.
  *
  * If the registry tables are absent, prefetch returns { available: false }
  * and the handler answers 503 `registry_unavailable`; no item is treated as
  * matched or as absent.
  */
 
-import { resolveAsset, resolveTicker, nameAt } from "./registry-lifecycle.js";
+import { resolveAsset, resolveContract, resolveTicker, nameAt } from "./registry-lifecycle.js";
 import { registryAvailable } from "./registry.js";
 
 const ASSET_RE = /^ast_[0-9a-z]{26}$/;
@@ -51,9 +52,10 @@ async function assetRecord(db, id, opts) {
 
 /**
  * ids: canonical asset ids to resolve. tickers: symbols an import names.
- * Returns { available: false } or { available: true, byId, bySymbol }.
+ * contracts: [{ chain, chain_id, contract }] for ERC-20 rows of a file import.
+ * Returns { available: false } or { available: true, byId, bySymbol, byContract }.
  */
-export async function prefetchAssetResolver(db, { ids = [], tickers = [] } = {}, opts = {}) {
+export async function prefetchAssetResolver(db, { ids = [], tickers = [], contracts = [] } = {}, opts = {}) {
   if (!db || !(await registryAvailable(db))) return { available: false };
   const byId = new Map();
   const bySym = new Map();
@@ -64,10 +66,19 @@ export async function prefetchAssetResolver(db, { ids = [], tickers = [] } = {},
     bySym.set(t.toLowerCase(), cands);
     cands.forEach((c) => want.add(c));
   }
+  const byCon = new Map();
+  for (const c of contracts) {
+    const key = `${c.chain}|${String(c.contract).toLowerCase()}`;
+    if (byCon.has(key)) continue;
+    const r = await resolveContract(db, { chainNamespace: "eip155", chainReference: String(c.chain_id), assetNamespace: "erc20", assetReference: String(c.contract).toLowerCase() }, opts);
+    const found = r.status === "resolved" || r.status === "resolved-historical";
+    byCon.set(key, found ? { asset_id: r.assetId, chain: c.chain } : null);
+  }
   for (const id of want) byId.set(id, await assetRecord(db, id, opts));
   return {
     available: true,
     byId: (id) => byId.get(id) ?? null,
+    byContract: (chain, contract) => byCon.get(`${chain}|${String(contract).toLowerCase()}`) ?? null,
     bySymbol: (s) => (bySym.get(String(s).trim().toLowerCase()) || []).map((id) => byId.get(id)).filter(Boolean),
   };
 }

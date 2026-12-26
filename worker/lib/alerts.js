@@ -33,6 +33,8 @@
  *   }
  */
 
+import { healthText } from "./health-text.js";
+
 const PARAM_DEFAULTS = {
   health_factor:    { threshold: 1.5,  direction: "below" },
   price:            { token: null, chain: "ethereum", threshold: null, direction: "below" },
@@ -180,7 +182,7 @@ function evalLiquidationRisk(params, state) {
   if (hf >= params.threshold) return { fire: false, reason: "safe", snapshot: { hf } };
   return {
     fire: true,
-    reason: `liquidation_risk_hf_${hf.toFixed(3)}`,
+    reason: `liquidation_risk_hf_${healthText(hf, 3, params.threshold)}`,
     snapshot: { hf, threshold: params.threshold },
   };
 }

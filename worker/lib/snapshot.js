@@ -35,6 +35,7 @@
 import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_REASON, INTEGRITY_LOOKUP_STATUSES } from './model-registry.js';
 import { classReadiness, exclusionFor } from './class-gate.js';
 import { decide, REASON_CODES, ABSENT_LABEL, ABSTENTION_CONTRACT_VERSION } from './asset-bands.js';
+import { contradictionsAsOf, applyContradictions } from './evidence.js';
 import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
 import { assertRevisionKind, revisionKindStatement } from './model-history.js';
 import { activeOverrides, applyOverrides, conditionSummary } from './overrides.js';
@@ -81,6 +82,9 @@ export function previousBand(prev, version_id, params) {
   return prev.item.overall?.band ?? null;
 }
 
+/** What decide() reads of each dimension. #178: an undated one stays undated; it reads as stale, never as fresh at publication time. */
+const dimensionInputs = (dims) => dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null }));
+
 /**
  * Evaluate one cohort and publish it. `evaluators[family_id](params, features)`
  * returns [{ key, state, severity?, top_features? }]; `contextFor(subject)`
@@ -90,25 +94,28 @@ export function previousBand(prev, version_id, params) {
  * Evaluate one subject under one parameter document without recording it.
  * Shared by the publication job, reconstruction and shadow runs (#185).
  */
-export function decideFor({ params, features, evaluator, subject, ctx, class_label, as_of, gate_passed, state, overrides = [], prev_band = null }) {
+export function decideFor({ params, features, evaluator, subject, ctx, class_label, as_of, gate_passed, state, overrides = [], contradictions = [], prev_band = null }) {
   const applied = applyOverrides(evaluator(params, features), overrides);
   const dims = applied.dims;
+  // #184: an unresolved material contradiction. Only the published decision is held to it.
+  const shown = applyContradictions(dims, contradictions);
+  const counterevidence = contradictions.filter((m) => dims.some((d, i) => d.key === m.dimension && shown[i] !== d));
   const model = { subject_types: [subject.subject_type], classes: [class_label], gate_passed, state };
   const decision_inputs = {
     now: as_of, subject: { type: subject.subject_type, class: ctx.class, excluded_by: ctx.excluded_by || null,
       // Only when an exclusion names its reason code (#186), so inputs without one stay byte-identical.
       ...(ctx.exclusion_reason != null ? { exclusion_reason: ctx.exclusion_reason } : {}), tombstoned: !!ctx.tombstoned },
     model, override: ctx.override || applied.decisionOverride, coverage: ctx.coverage, sources: ctx.sources, history_days: ctx.history_days,
-    // #178: an undated dimension stays undated; decide() reads it as stale, never as fresh at publication time.
-    dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })),
+    dimensions: dimensionInputs(dims),
     // Only when a band is held against (#250), so inputs without one stay byte-identical.
     ...(prev_band ? { prev_band } : {}),
   };
-  const decision = decide(decision_inputs, params);
   // The evaluation is a function of the version and its features alone, so it keeps the band
-  // the table gives. Only the published decision is held to the previous band.
-  const evaluated_overall = prev_band ? decide({ ...decision_inputs, prev_band: null }, params).overall : decision.overall;
-  return { dims, decision, decision_inputs, evaluated_overall, override_markers: applied.markers };
+  // the table gives. Only the published decision is held to the previous band and to contradicting evidence.
+  if (counterevidence.length) decision_inputs.dimensions = dimensionInputs(shown);
+  const decision = decide(decision_inputs, params);
+  const evaluated = prev_band || counterevidence.length ? decide({ ...decision_inputs, dimensions: dimensionInputs(dims), prev_band: null }, params) : decision;
+  return { dims, decision, decision_inputs, evaluated, evaluated_overall: evaluated.overall, override_markers: applied.markers, counterevidence };
 }
 
 /**
@@ -160,6 +167,9 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     perClass.set(cls, { readiness, previous });
     return perClass.get(cls);
   };
+  // #179: a snapshot states what was known at its as-of, so both times must be readable and in that order.
+  if (!Number.isFinite(Date.parse(as_of)) || !/^\d{4}-\d{2}-\d{2}T/.test(String(as_of))) throw new SnapshotError('as_of_invalid', String(as_of));
+  if (!(Date.parse(published_at) >= Date.parse(as_of))) throw new SnapshotError('published_before_as_of', `${published_at} < ${as_of}`);
   // #185: a canary publication evaluates exactly the recorded plan's subjects, all of them in this cohort run.
   if (canary) {
     const plan = await db.prepare('SELECT subjects_json FROM model_canary_plans WHERE version_id = ? ORDER BY plan_id DESC LIMIT 1').bind(canary.version_id).first();
@@ -217,12 +227,13 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
     // A canary version is evaluated as live for its subset only; it passed the gate to reach canary.
     const live = onCanary ? lookup.state === 'canary' && readiness.ready : readiness.ready;
     const overrides = await activeOverrides(db, s, as_of);
+    const contradictions = await contradictionsAsOf(db, s, as_of);
     const priorItem = prior.get(`${s.subject_type}|${s.subject_id}`);
-    const { dims, decision, decision_inputs, evaluated_overall, override_markers } = decideFor({ params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of,
-      gate_passed: live, state: live ? 'active' : lookup.state, overrides, prev_band: previousBand(priorItem, lookup.version_id, params) });
+    const { dims, decision, decision_inputs, evaluated, evaluated_overall, override_markers, counterevidence } = decideFor({ params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of,
+      gate_passed: live, state: live ? 'active' : lookup.state, overrides, contradictions, prev_band: previousBand(priorItem, lookup.version_id, params) });
     let attribution = null;
     if (!onCanary && previous) {
-      const before = decideFor({ params: previous.params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of, gate_passed: true, state: 'active', overrides,
+      const before = decideFor({ params: previous.params, features, evaluator: evaluators[fam], subject: s, ctx, class_label: cls, as_of, gate_passed: true, state: 'active', overrides, contradictions,
         prev_band: previousBand(priorItem, previous.version_id, previous.params) });
       if (before.decision.label !== decision.label) {
         attribution = { kind: 'model_change', cause: previous.cause, previous_version_id: previous.version_id, previous_label: before.decision.label,
@@ -230,10 +241,10 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       }
     }
     if (!attribution && !onCanary) attribution = dataAttribution(priorItem, lookup.version_id, decision, priorPtr?.snapshot_id);
-    const status = evaluationStatus(decision);
+    const status = evaluationStatus(evaluated);
     const ev = await recordEvaluation(db, {
       subject_type: s.subject_type, subject_id: s.subject_id, version_id: lookup.version_id, params_hash: lookup.params_hash, as_of,
-      status, abstention_reason: status === 'abstained' ? decision.reasons[0] : null,
+      status, abstention_reason: status === 'abstained' ? evaluated.reasons[0] : null,
       resolved_weights: resolvedWeightsFor(params),
       evaluated_at: published_at,
       confidence_level: ctx.confidence_level || null,
@@ -244,7 +255,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       overall: evaluated_overall,
     });
     items.push({ ...s, class_label: cls, version_id: lookup.version_id, evaluation_id: ev.evaluation_id, decision, decision_inputs,
-      model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers });
+      model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers, counterevidence });
   }
   const result = revision_of
     ? await publishRevision(db, { revision_of, revision_reason, revision, as_of, published_at, subjects, items })
@@ -305,6 +316,7 @@ function buildItem(it) {
     ...(it.model_role === 'canary' ? { model_role: 'canary' } : {}),
     ...(it.attribution ? { attribution: it.attribution } : {}),
     ...(it.overrides && it.overrides.length ? { overrides: it.overrides } : {}),
+    ...(it.counterevidence?.length ? { counterevidence: it.counterevidence } : {}),
     // #178: the abstention vocabulary this item was decided under. Recorded on
     // newly built items only; stored items keep their item_json and item_hash.
     abstention_contract: ABSTENTION_CONTRACT_VERSION,
@@ -331,6 +343,8 @@ export async function validateCohort(db, { subjects, items, as_of }) {
       const ev = await db.prepare('SELECT * FROM model_evaluations WHERE evaluation_id = ?').bind(it.evaluation_id).first();
       if (!ev) { problems.push(`evaluation_missing:${k}`); continue; }
       if (ev.subject_type !== it.subject_type || ev.subject_id !== it.subject_id || ev.version_id !== it.version_id || ev.as_of !== as_of) problems.push(`evaluation_mismatch:${k}`);
+      // #179: a rating names what it was computed from. An evaluation with no stored input cannot be traced or recomputed.
+      if (d.state === 'rated' && !(await db.prepare('SELECT 1 FROM evaluation_inputs WHERE evaluation_id = ? LIMIT 1').bind(it.evaluation_id).first())) problems.push(`rating_without_inputs:${k}`);
       const out = JSON.parse(ev.output_json);
       const stored = Object.fromEntries(out.dimensions.map((x) => [x.key, x.severity]));
       for (const dim of d.dimensions || []) {
@@ -630,6 +644,8 @@ function publicItem(snap, r, withdrawn = null) {
     // #525: the critical-condition summary, derived at read time from the stored override markers (not hashed).
     // An item without markers reads 'no critical condition recorded as of <date>', never "none" or "safe".
     critical_condition: conditionSummary(item.overrides || [], r.as_of),
+    // #184: the contradictions that withhold a dimension. Absent when there are none.
+    ...(item.counterevidence ? { counterevidence: item.counterevidence } : {}),
     // S05-068: class, model and coverage stay visible on every public item, rated or withheld.
     class_label: item.class_label ?? item.decision_inputs?.subject?.class ?? null,
     coverage: item.decision_inputs ? { value: item.decision_inputs.coverage ?? null, sources: item.decision_inputs.sources ?? null, history_days: item.decision_inputs.history_days ?? null } : null,
@@ -723,9 +739,8 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   if (typeof evaluator !== 'function') return { status: 'evaluator_unavailable', family_id: v.family_id, model_version: row.version_id };
   const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_type, subject_id }));
   // Overrides in force at publication are recorded on the item; re-apply them from the markers.
-  const dims = applyOverrides(evaluator(params, features), (stored.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
-  // #178: an undated dimension stays undated; decide() reads it as stale, never as fresh at publication time.
-  const inputs = { ...stored.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })) };
+  const dims = applyContradictions(applyOverrides(evaluator(params, features), (stored.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims, stored.counterevidence);
+  const inputs = { ...stored.decision_inputs, dimensions: dimensionInputs(dims) };
   const recomputed = decide(inputs, params);
   const pub = { state: stored.state, overall: stored.overall, dimensions: stored.dimensions, reasons: stored.reasons };
   const rec = { state: recomputed.state, overall: recomputed.overall, dimensions: recomputed.dimensions, reasons: recomputed.reasons };

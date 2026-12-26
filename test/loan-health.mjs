@@ -85,8 +85,8 @@ console.log("exact isolated thresholds, totals and invalid valuation domains");
     pos("a-c", "acct_A", "collateral", "99.999", { threshold: "1" }), pos("a-d", "acct_A", "debt", "100"),
     pos("z-c", "acct_Z", "collateral", "99.997", { threshold: "1" }), pos("z-d", "acct_Z", "debt", "100"),
   ]);
-  check("two breaches with the same displayed HF order by exact unrounded risk",
-    near.scopes.every((s) => s.health_factor === "1.0000" && s.state === "breached") && near.scopes[0].account_id === "acct_Z", near.scopes);
+  check("two breaches with the same displayed HF order by exact unrounded risk, and neither shows 1.0000",
+    near.scopes.every((s) => s.health_factor === "0.9999" && s.deficit_usd === "0.01" && s.state === "breached") && near.scopes[0].account_id === "acct_Z", near.scopes);
   const rounded = L.portfolioLoans([
     pos("a-c", "acct_A", "collateral", "0.004"), pos("a-d", "acct_A", "debt", "0.004"),
     pos("b-c", "acct_B", "collateral", "0.004"), pos("b-d", "acct_B", "debt", "0.004"),
