@@ -2,20 +2,9 @@
  * Wallet connect (EIP-1193) + DefiAPI client backed by REAL on-chain reads
  * via window.DefiOnchain. No fabricated values.
  *
- * API base: the Worker serves this site AND its /api/* routes from one origin
- * (wrangler.jsonc — assets.directory + run_worker_first), so the default ""
- * is the SAME ORIGIN, not "no backend". A relative /api/... reaches the
- * worker; dashboard-watchlist.js and quota-widget.js have always relied on
- * that. Setting window.DEFI_API_BASE points the client at a different origin
- * instead (local wrangler dev, a preview deployment).
- *
- * This distinction is load-bearing. Guards of the form `if (API_BASE)` read
- * the default "" as "no backend configured" and silently routed every score,
- * portfolio and alert read to the client-side fallback — so the dashboard
- * rendered DefiOnchain.preliminaryScore()'s six-factor approximation instead
- * of the worker's five-pillar model, and coverage, per-pillar rationales and
- * the adjustments ledger never reached the UI at all. Do not reintroduce a
- * truthiness check on API_BASE.
+ * API base: "" is the SAME ORIGIN (the Worker serves this site and /api/*), not
+ * "no backend": never test API_BASE for truth, or every read skips the Worker.
+ * window.DEFI_API_BASE points at another origin (wrangler dev, a preview).
  */
 (function () {
   const DEFAULT_API_BASE = "";
@@ -112,13 +101,7 @@
   }
 
   // The 300–850 → label mapping lives in assets/js/score-bands.js, the browser
-  // mirror of worker/lib/score.js's BANDS. It used to be copied inline here
-  // and drifted: this bandFor read 750/670/580 while the backend and the badge
-  // read 720/660/580, so one wallet could show "Excellent" here and "Good" on
-  // its own badge. There is still no bundler to import across the
-  // server/browser boundary, so the copy is structural — what is new is that
-  // test/facts.mjs loads both halves and fails the build if they disagree
-  // about any score from 300 to 850.
+  // copy of BANDS in worker/lib/score.js; test/facts.mjs compares the two.
   //
   // Kept as a named function, and still exported on DefiState below, because
   // several dashboard-*.js files call DefiState.bandFor and none of them
@@ -304,11 +287,8 @@
       } catch (e) {
         console.warn("wallet-score call failed:", e.message);
       }
-      // #173: there is no second server fallback any more. POST
-      // /api/health-score used to answer here with a different, gate-less
-      // model under the same label; it now runs the same engine as
-      // /api/wallet-score, so calling it after that failed would only repeat
-      // the failure.
+      // #173: /api/health-score runs the same engine as /api/wallet-score, so
+      // calling it after that failed would only repeat the failure.
       // S21 (owner decision 2026-12-18): no client-side score either. The
       // browser used to compute an unregistered composite here and show it on
       // the wallet scale. When the scoring service does not answer, the score
