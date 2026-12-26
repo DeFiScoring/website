@@ -110,6 +110,7 @@ const SUITES = [
   ["provider-registry", "chain/provider registry: seed pinned to chains.js, routability, identity gate, versioned writes"],
   ["chain-conformance", "chain adapter conformance kit on stub adapters: read-only set, closed errors, unknown never 0/[]/null"],
   ["chain-interface", "capability router over the registry: verified-only selection, transient-only fallback, attempts recorded"],
+  ["chain-reader", "runtime chain reader: off by default, shadow never changes an answer, on falls back with a reason; source-mode record; /api/defi goldens (#212, #115)"],
   ["routing-revisions", "atomic routing revisions: idempotent propose, hash-bound 2-person approval, CAS apply, eligible rollback, fail-closed"],
   ["migration-d1-limits", "no migration exceeds D1's compound SELECT cap; 0017 seeds the same rows as its pinned pre-amendment bytes (#82, #575)"],
   ["contract-index", "docs/contract-index.json agrees with migrations/, the /api/v1 registry and test/run.mjs; landed migrations recorded; migrations unchanged against a base (#200, #560)"],

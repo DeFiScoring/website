@@ -77,6 +77,7 @@
   {"id": "causal-outage", "file": "test/causal-outage.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#393", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "chain-conformance", "file": "test/chain-conformance.mjs", "lane": "runner", "prerequisites": [], "owner": "#307", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "chain-interface", "file": "test/chain-interface.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#307", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "chain-reader", "file": "test/chain-reader.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#212", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "challenge-journey", "file": "test/challenge-journey.mjs", "lane": "runner", "prerequisites": [], "owner": "#752", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 240},
   {"id": "changelog", "file": "test/changelog.mjs", "lane": "runner", "prerequisites": ["git-history"], "owner": "#598", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "chart-tables-a11y", "file": "test/chart-tables-a11y.cjs", "lane": "workflow-step", "workflows": [".github/workflows/tests.yml"], "prerequisites": ["chromium", "site-build"], "owner": "#137", "exit": {"code": 0, "total": "none"}, "budget_s": 120, "timeout_s": 240},

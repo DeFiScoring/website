@@ -1,0 +1,223 @@
+// Runtime chain reader (NODE-02, NODE-04, #212) and the source-mode record it
+// obeys (NODE-01, #115). Offline: endpoints are the fixture chain of test/sim,
+// the registry is the real migrations on node:sqlite. Synthetic data only.
+//   node --no-warnings test/chain-reader.mjs
+import fs from "node:fs";
+import * as iface from "../worker/lib/chain/interface.js";
+import { chainReader, permittedPlan, shadowCompare, READER_LIMITS } from "../worker/lib/chain/reader.js";
+import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
+import { checkSourceModes, renderSourceModes } from "../scripts/rating-source-modes.mjs";
+import { createChain } from "./sim/chain.mjs";
+import { createEndpoint } from "./sim/endpoints.mjs";
+import { createSimulator205Adapter } from "./sim/adapter-205.mjs";
+import { D1 } from "./d1.mjs";
+import { approvedRecord, seedRegistry } from "./lib/chain-reader-registry.mjs";
+
+let pass = 0, total = 0;
+const check = (name, ok, detail) => {
+  total++; if (ok) pass++;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `  →  ${JSON.stringify(detail)?.slice(0, 700)}`}`);
+};
+const read = (f) => fs.readFileSync(new URL("../" + f, import.meta.url), "utf8");
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+/* ---------- the record (NODE-01) ---------- */
+const RECORD = JSON.parse(read("docs/decisions/rating-source-modes.json"));
+const ADMISSION = JSON.parse(read("docs/decisions/cloudflare-network-admission.json"));
+const codes = (r) => checkSourceModes(r, { admission: ADMISSION }).map((p) => p.code);
+{
+  check(`record: ${Object.keys(RECORD.families).length} families on all ${ALL_CHAIN_IDS.length} chains, every cell present and valid`, codes(RECORD).length === 0 && RECORD.rows.length === Object.keys(RECORD.families).length * 11, codes(RECORD));
+  check("record: it is proposed, no approval is recorded and no row is approved", RECORD.status === "proposed" && RECORD.approval === null && RECORD.rows.every((r) => r.approved === false) && RECORD.questions.every((q) => q.answer === null));
+  check("record: the committed view is current and says the values are not approved", read("docs/decisions/rating-source-modes.md") === renderSourceModes(RECORD) && /Nothing in this record is approved/.test(renderSourceModes(RECORD)));
+  const edit = (fn) => { const r = clone(RECORD); fn(r); return codes(r); };
+  const cell = (r, f, c) => r.rows.find((x) => x.family === f && x.chain === c);
+  const cases = {
+    missing_cell: edit((r) => r.rows.splice(3, 1)),
+    duplicate_cell: edit((r) => r.rows.push(clone(r.rows[0]))),
+    source_forbidden_by_strict_mode: edit((r) => { cell(r, "lending_pilot", "ethereum").uses.self_hosted_node = "shadow"; }),
+    strict_source_outside_strict_mode: edit((r) => { cell(r, "lending", "ethereum").uses.strict_gateway = "shadow"; }),
+    strict_network_blocked: edit((r) => { cell(r, "lending_pilot", "base").uses.strict_gateway = "shadow"; }),
+    strict_network_not_admitted: edit((r) => { cell(r, "lending_pilot", "ethereum").uses.strict_gateway = "publish"; }),
+    approved_without_decision: edit((r) => { r.rows[0].approved = true; }),
+    none_without_reason: edit((r) => { delete cell(r, "gas", "base").reason; }),
+    approval: edit((r) => { r.status = "approved"; }),
+    invalid_uses: edit((r) => { r.rows[0].uses.managed_provider = "yes"; }),
+  };
+  check(`record: ${Object.keys(cases).length} wrong records are refused, each with its own code`, Object.entries(cases).every(([k, v]) => v.includes(k)), cases);
+}
+
+/* ---------- a registry with two fixture endpoints on Ethereum ---------- */
+const A = "0x" + "aa".repeat(20);
+const chain = createChain({ seed: "chain-reader", networkId: "eip155:1" });
+chain.mint(A, 500n); chain.advance(3);
+const TOKEN = chain.token.address, BALANCE = "0x70a08231" + A.slice(2).padStart(64, "0");
+const LEGACY = "0x" + (500n).toString(16).padStart(64, "0");
+const chains = new Map([["ethereum", chain]]);
+const db = await seedRegistry({ chains });
+const FLAGS = { CHAIN_READER_MODE: "on", CHAIN_READER_FAMILIES: "lending", CHAIN_READER_CHAINS: "ethereum" };
+const APPROVED = approvedRecord();
+const expected = { networkId: chain.networkId, genesisHash: chain.genesisHash };
+
+/** A reader whose endpoints are simulated views of the chain; `views` sets their behaviour. */
+async function mk({ flags = {}, views = {}, database = db, record = APPROVED, wrap = (x) => x, ...rest } = {}) {
+  const lines = [], ends = {};
+  const reader = await chainReader({ ...FLAGS, HEALTH_DB: database, ...flags }, {
+    family: "lending", record, log: (l) => lines.push(l),
+    buildAdapter: (e) => { ends[e.id] = createEndpoint(chain, { id: e.id, ...(views[e.provider_id] || {}) }); return wrap(createSimulator205Adapter(iface, ends[e.id], { expected })); },
+    ...rest,
+  });
+  return { reader, lines, ends };
+}
+const countingDb = (d) => { const o = { n: 0, prepare(q) { o.n++; return d.prepare(q); } }; return o; };
+const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async (served) => { f.calls++; if (value !== null) served(tier); return value; }; f.calls = 0; return f; };
+
+/* ---------- off ---------- */
+{
+  const spy = countingDb(db);
+  const cases = [
+    [{ CHAIN_READER_MODE: undefined }, "flag_off"], [{ CHAIN_READER_MODE: "off" }, "flag_off"],
+    [{ CHAIN_READER_MODE: "ON" }, "unknown_mode"], [{ CHAIN_READER_MODE: "true" }, "unknown_mode"], [{ CHAIN_READER_MODE: "" }, "unknown_mode"],
+    [{ CHAIN_READER_FAMILIES: undefined }, "family_not_listed"], [{ CHAIN_READER_FAMILIES: "wallet_score,alerts" }, "family_not_listed"], [{ CHAIN_READER_FAMILIES: "lending_pilot" }, "family_not_listed"],
+    [{ CHAIN_READER_CHAINS: undefined }, "no_chain_listed"], [{ CHAIN_READER_CHAINS: "atlantis" }, "no_chain_listed"],
+    [{ CHAIN_READER_CHAINS: "zksync,bnb" }, "not_permitted"],
+  ];
+  const got = [];
+  for (const [flags, want] of cases) { const { reader } = await mk({ flags, database: spy }); got.push([want, reader]); }
+  check("off: an absent or unknown flag, an unlisted family or chain, and a cell of the record that says none all answer { mode: off } with a reason", got.every(([want, r]) => r.mode === "off" && r.reason === want && Object.keys(r).join() === "mode,reason"), got);
+  check("off: none of these makes a database read", spy.n === 0, spy.n);
+  const strict = await mk({ flags: { CHAIN_READER_FAMILIES: "lending_pilot" }, family: "lending_pilot", record: RECORD });
+  check("off: a strict-mode family is never read by this reader, even when it is listed", strict.reader.mode === "off" && strict.reader.reason === "not_permitted", strict.reader);
+  check("off: without a database binding", (await mk({ database: null })).reader.reason === "no_database");
+}
+{
+  const noRegistry = { prepare() { return { all: async () => { throw new Error("D1_ERROR: no such table: chains: SQLITE_ERROR"); }, first: async () => null }; } };
+  const old = new D1("./migrations"); old.db.exec("PRAGMA foreign_keys = OFF; DROP TABLE routing_active");
+  const broken = { prepare() { return { all: async () => { throw new Error("D1_ERROR: internal error"); }, first: async () => null }; } };
+  const slow = { prepare: () => ({ all: () => new Promise(() => {}), first: () => new Promise(() => {}) }) };
+  const why = [];
+  for (const database of [noRegistry, old, broken, slow]) why.push((await mk({ database, limits: { loadMs: 40 } })).reader);
+  check("off: a schema without the registry or the routing tables, a failing database and a slow one", why.every((r) => r.mode === "off") && why.map((r) => r.reason).join() === "migration_not_applied,migration_not_applied,registry_unavailable,registry_timeout", why);
+}
+
+/* ---------- the record caps the flag ---------- */
+{
+  const { reader } = await mk({ record: RECORD });
+  check("on, while the record is only proposed: the reader runs in shadow and says why", reader.mode === "shadow" && reader.modeOf("ethereum") === "shadow" && reader.reason === "record_not_approved", reader.mode);
+  const half = clone(APPROVED); half.rows.find((r) => r.family === "lending" && r.chain === "ethereum").approved = false;
+  const plans = [permittedPlan(half, "lending", "ethereum", "on"), permittedPlan(approvedRecord({ uses: { external_rpc: "shadow", managed_provider: "none" } }), "lending", "ethereum", "on"), permittedPlan(APPROVED, "lending", "bnb", "on"), permittedPlan(null, "lending", "ethereum", "on")];
+  check("on needs the record and the row approved, and a source that may be published", plans[0].mode === "shadow" && plans[1].mode === "shadow" && plans[1].reason === "shadow_only" && plans[2] === null && plans[3] === null, plans);
+  const owner = await seedRegistry({ chains, owner: "designated_owner" });
+  const { reader: r2, ends } = await mk({ database: owner, views: { "fx-a": { connected: false } } });
+  const v = await r2.callLatest("ethereum", TOKEN, BALANCE);
+  check("on: a node of the owner that the record allows in shadow only is never asked for a published value", !v.ok && !ends["fx-b:ethereum"] && !!ends["fx-a:ethereum"], v);
+}
+
+/* ---------- on ---------- */
+{
+  const { reader, ends, lines } = await mk();
+  const legacy = legacyOf("0xdead");
+  const v = await reader.call("ethereum", TOKEN, BALANCE, legacy);
+  check("on: the routed value is used, the legacy path is not called, and the source is the endpoint", v === LEGACY && legacy.calls === 0 && JSON.stringify(reader.sourceOf("ethereum")) === '{"source":{"requested":"chain_reader","effective":"fx-a:ethereum"}}' && lines.length === 0, [v, reader.sourceOf("ethereum"), lines]);
+  await Promise.all([1, 2, 3].map(() => reader.call("ethereum", TOKEN, BALANCE, legacy)));
+  check("on: the head is read once per chain and request", ends["fx-a:ethereum"].stats.byOp.head === 1, ends["fx-a:ethereum"].stats);
+  check("on: a chain that is not listed keeps the legacy path and gets no source", (await reader.call("base", TOKEN, BALANCE, legacy)) === "0xdead" && reader.sourceOf("base") === null && reader.modeOf("base") === "off" && (await reader.read("base", "getHead", { tag: "latest" })).reason === "not_permitted");
+  const a = await reader.adapterFor("ethereum", "state_at_block"), none = await reader.adapterFor("ethereum", "logs");
+  check("adapterFor: the adapter the active revision asks first; null for a capability nobody verified and for a chain that is not on", a?.id === "fx-a:ethereum" && none === null && (await reader.adapterFor("base", "state_at_block")) === null && (await (await mk({ record: RECORD })).reader.adapterFor("ethereum", "state_at_block")) === null, [a?.id, none]);
+
+  const standby = await mk({ views: { "fx-a": { connected: false } } });
+  const sv = await standby.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead"));
+  check("on: when the primary is down the standby answers, and the source says so", sv === LEGACY && standby.reader.sourceOf("ethereum").source.effective === "fx-b:ethereum", standby.reader.trace());
+}
+{
+  const hang = (a) => ({ ...a, callAt: () => new Promise(() => {}) });
+  const wrong = { wrongNetwork: true };
+  const unpublished = await seedRegistry({ chains, publish: false });
+  const empty = new D1("./migrations");
+  const cases = [
+    ["unavailable", { views: { "fx-a": { connected: false }, "fx-b": { connected: false } } }],
+    ["wrong_network", { views: { "fx-a": wrong, "fx-b": wrong } }],
+    ["timeout", { wrap: hang, limits: { readMs: 40 } }],
+    ["no_routable_endpoint", { database: empty }],
+    ["no_routing_revision", { database: unpublished }],
+    ["no_routable_endpoint", { isHealthy: () => false }],
+    ["read_limit", { limits: { maxReads: 1 } }],
+    ["time_limit", { limits: { totalMs: 0 } }],
+  ];
+  const out = [];
+  for (const [want, opts] of cases) {
+    const { reader, lines } = await mk(opts), legacy = legacyOf();
+    const t = Date.now(), values = [await reader.call("ethereum", TOKEN, BALANCE, legacy), await reader.call("ethereum", TOKEN, BALANCE, legacy)];
+    const s = reader.sourceOf("ethereum");
+    out.push({ want, ok: values.every((v) => v === LEGACY) && legacy.calls === 2 && s.source.effective === "legacy_alchemy" && s.source.reason === want
+      && lines.filter((l) => l.event === "chain_reader_fallback").length === 1 && lines.find((l) => l.event === "chain_reader_fallback").reason === want && Date.now() - t < 1500, s, lines });
+  }
+  check(`on: ${cases.length} kinds of failure give the legacy value with their reason, logged once per chain (${[...new Set(cases.map((c) => c[0]))].join(", ")})`, out.every((o) => o.ok), out.filter((o) => !o.ok));
+
+  const w = await mk({ views: { "fx-a": wrong } });
+  const v = await w.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead"));
+  const used = w.ends["fx-a:ethereum"].stats.byOp;
+  check("on: an endpoint that answers for another network is never used: it is asked for its identity only, and the standby answers", v === LEGACY && w.reader.sourceOf("ethereum").source.effective === "fx-b:ethereum" && Object.keys(used).join() === "identity" && w.lines.some((l) => l.event === "chain_reader_wrong_network" && l.endpoint_id === "fx-a:ethereum"), [v, used, w.lines]);
+
+  const nothing = await mk({ views: { "fx-a": { connected: false }, "fx-b": { connected: false } } });
+  const nv = await nothing.reader.call("ethereum", TOKEN, BALANCE, legacyOf(null));
+  check("on: when neither the reader nor the legacy path answers, the value stays null and the source is none", nv === null && nothing.reader.sourceOf("ethereum").source.effective === "none", nothing.reader.trace());
+  const pub = await mk({ database: empty });
+  await pub.reader.call("ethereum", TOKEN, BALANCE, legacyOf(LEGACY, "legacy_alchemy"));
+  await pub.reader.call("ethereum", TOKEN, BALANCE, legacyOf(LEGACY, "legacy_public"));
+  const ps = pub.reader.sourceOf("ethereum");
+  check("on: a chain with one answer from the public RPC names that source and is marked unverified", ps.source.effective === "legacy_public" && ps.source.mixed === true && ps.unverified_source === true, ps);
+
+  const batch = await mk();
+  const calls = [{ to: TOKEN, data: BALANCE }, { to: TOKEN, data: "0x313ce567" }];
+  const good = await batch.reader.callMany("ethereum", calls, async () => { throw new Error("not reached"); });
+  const bad = await batch.reader.callMany("ethereum", [...calls, { to: TOKEN, data: "0xffffffff" }], async (served) => { served("legacy_alchemy"); return ["L", "L", "L"]; });
+  check("on: a batch is answered whole by the reader or whole by the legacy path, never half and half", good.length === 2 && good[0] === LEGACY && bad.join() === "L,L,L" && batch.reader.sourceOf("ethereum").source.mixed === true, [good, bad]);
+  let threw = null;
+  try { await nothing.reader.callMany("ethereum", calls, async () => { throw new Error("legacy batch failed"); }); } catch (e) { threw = e.message; }
+  check("on: a legacy path that throws still throws", threw === "legacy batch failed", threw);
+}
+
+/* ---------- shadow ---------- */
+{
+  const order = [];
+  const { reader, lines, ends } = await mk({ flags: { CHAIN_READER_MODE: "shadow" } });
+  const v = await reader.call("ethereum", TOKEN, BALANCE, async () => { order.push("legacy"); return LEGACY; });
+  const before = ends["fx-a:ethereum"]?.stats.requests ?? 0;
+  const m = await reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead"));
+  await reader.settle();
+  const shadow = lines.filter((l) => l.event === "chain_reader_shadow");
+  check("shadow: the legacy value is returned on a match and on a mismatch, and no endpoint is asked before it is", v === LEGACY && m === "0xdead" && before === 0 && reader.sourceOf("ethereum") === null, [v, m, before]);
+  check("shadow: one log line per comparison, with match, endpoint and latency", shadow.length === 2 && shadow.map((l) => l.match).join() === "true,false" && shadow.every((l) => l.endpoint_id === "fx-a:ethereum" && Number.isFinite(l.latency_ms) && l.chain === "ethereum"), shadow);
+  check("shadow: no log line holds an address, call data or an answer", !/aa{8,}|0x[0-9a-f]{9,}/i.test(JSON.stringify(lines)), lines);
+
+  const slow = await mk({ flags: { CHAIN_READER_MODE: "shadow" }, wrap: (a) => ({ ...a, callAt: () => new Promise(() => {}) }), limits: { shadowMs: 80 } });
+  const t = Date.now(), vals = [];
+  for (let i = 0; i < 12; i++) vals.push(await slow.reader.call("ethereum", TOKEN, BALANCE, legacyOf()));
+  const legacyMs = Date.now() - t;
+  await slow.reader.settle();
+  const all = Date.now() - t;
+  check(`shadow: twelve reads against an endpoint that never answers add one bound, not twelve (bound 80 ms, took ${all} ms)`, vals.every((x) => x === LEGACY) && legacyMs < 60 && all < 400 && slow.lines.some((l) => l.reason === "timeout"), [legacyMs, all, slow.lines]);
+  const dead = await mk({ flags: { CHAIN_READER_MODE: "shadow" }, views: { "fx-a": { connected: false }, "fx-b": { connected: false } } });
+  const dv = await dead.reader.call("ethereum", TOKEN, BALANCE, legacyOf()); await dead.reader.settle();
+  check("shadow: a reader error is logged and the legacy value stands", dv === LEGACY && dead.lines.length === 1 && dead.lines[0].match === null && dead.lines[0].reason === "unavailable", dead.lines);
+  const many = await mk({ flags: { CHAIN_READER_MODE: "shadow" }, limits: { maxShadowReads: 4 } });
+  for (let i = 0; i < 9; i++) await many.reader.call("ethereum", TOKEN, BALANCE, legacyOf());
+  await many.reader.settle();
+  check("shadow: at most the allowed number of routed reads leaves, and what was skipped is counted", many.ends["fx-a:ethereum"].stats.byOp.call <= 4 && many.lines.some((l) => l.event === "chain_reader_shadow_skipped" && l.skipped > 0 && l.reason === "read_limit"), many.lines);
+}
+{
+  const lines = [], log = (l) => lines.push(l);
+  const vals = [
+    await shadowCompare("x", async () => 7, async () => ({ ok: true, value: 7, endpointId: "e" }), { log }),
+    await shadowCompare("x", async () => 7, async () => ({ ok: true, value: 8, endpointId: "e" }), { log }),
+    await shadowCompare("x", async () => 7, async () => { throw new Error("secret detail"); }, { log }),
+    await shadowCompare("x", async () => 7, () => new Promise(() => {}), { log, boundMs: 20 }),
+    await shadowCompare("x", async () => 7, async () => ({ ok: true, value: 7 }), { log: () => { throw new Error("log"); } }),
+  ];
+  let thrown = null; try { await shadowCompare("x", async () => { throw new Error("legacy"); }, async () => ({ ok: true, value: 1 }), { log }); } catch (e) { thrown = e.message; }
+  check("shadowCompare: the legacy value on match, mismatch, reader error, reader timeout and a failing log; a legacy failure is unchanged", vals.every((v) => v === 7) && thrown === "legacy" && lines.map((l) => l.reason ?? l.match).join() === "true,false,reader_error,timeout" && !JSON.stringify(lines).includes("secret"), [vals, thrown, lines]);
+  check("the limits are fixed numbers, so no flag can lift them", Object.isFrozen(READER_LIMITS) && Object.values(READER_LIMITS).every(Number.isFinite));
+}
+
+console.log(`\n${pass}/${total} passed`);
+process.exit(pass === total ? 0 : 1);
