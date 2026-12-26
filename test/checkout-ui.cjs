@@ -105,6 +105,12 @@ const read = (page) => page.evaluate(() => {
     const { ctx, page, errors } = await pricing(account);
     const s = await read(page);
     same(`plan buttons, ${who}`, { pill: s.pill, cards: s.cards }, { pill, cards });
+    if (who === "Free") {
+      await page.locator('a[href="#plan-pro"]').click();
+      await page.waitForFunction(() => { const y = scrollY, still = y > 0 && y === window.lastY; window.lastY = y; return still; }, null, { polling: 200 });
+      const gap = await page.evaluate(() => document.getElementById("plan-pro").getBoundingClientRect().top - document.querySelector(".ds-nav").getBoundingClientRect().bottom);
+      ok("the link to a plan stops with the plan just below the bar", gap >= 0 && gap <= 40, gap);
+    }
     if (who === "Pro") {
       ok("the current plan is text, not a button that does nothing", (await page.getByRole("button", { name: OWN }).count()) === 0);
       ok("no page errors", errors.length === 0, errors);

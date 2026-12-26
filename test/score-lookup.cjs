@@ -208,7 +208,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     let s = await look(page);
     ok("the address is in the link, without the pasted spaces", s.path === at(OTHER) && s.field === OTHER && s.view && !s.signedOut, s);
     const top = await page.evaluate(() => document.getElementById("score-public").getBoundingClientRect().top);
-    ok("focus moves to the result, and it is on the screen", s.focus === "score-public" && top >= 60 && top < 422, [s.focus, top]);
+    ok("focus moves to the result, and it is at the top of the screen", s.focus === "score-public" && top >= 0 && top <= 40, [s.focus, top]);
     const next = []; for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); next.push(await page.evaluate(() => { const a = document.activeElement, o = getComputedStyle(a); return [a.textContent.trim(), !!a.closest("#score-public"), o.outlineStyle !== "none" && parseFloat(o.outlineWidth) > 0]; })); }
     ok("Tab goes on through the links of the result, each with a visible outline", next.map((n) => n[0]).join() === "Methodology,methodology,Sign in to track your own wallet" && next.every((n) => n[1] && n[2]), next);
     await page.fill("#score-lookup-address", THIRD); await page.keyboard.press("Enter");
@@ -235,10 +235,14 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("signed in, own address: the normal page", s.own && !s.view && s.h1 === "My Score" && about().some((c) => c.startsWith("GET /api/health-score/" + OWN)), s);
     await page.click('a[href="#score-lookup-address"]');
     ok("own page: \"Check another address\" leads to the field", await page.waitForFunction(() => document.activeElement.id === "score-lookup-address", null, { timeout: 3000 }).then(() => true, () => false) && (await look(page)).own);
+    const below = (sel) => page.evaluate((q) => Math.round(document.querySelector(q).getBoundingClientRect().top - document.querySelector(".defi-topbar").getBoundingClientRect().bottom), sel);
+    ok("own page: and the field's label is not under the bar", await below("label[for=score-lookup-address]") >= 0, await below("label[for=score-lookup-address]"));
     const n = about().length;
     await page.keyboard.insertText(OTHER); await page.keyboard.press("Enter");
     await shows(page, "#score-public-body", /694/); s = await look(page);
     ok("signed in, another address: the public view with a way back", s.view && !s.own && s.back && !s.signIn && s.h1 === "Public score for 0x1111…1111", s);
+    const gap = await below("#score-public");
+    ok("signed in, another address: the result starts just below the bar", gap >= 0 && gap <= 40, gap);
     ok("signed in, another address: only its public score is read", about().slice(n).join() === ASKED(OTHER), about().slice(n));
     ok("signed in, another address: the dashboard keeps the reader's own wallet", s.wallet === OWN && !/0x11/.test(s.stored), [s.wallet, s.stored]);
     await page.click("#defi-scan-btn"); await page.waitForTimeout(300);
