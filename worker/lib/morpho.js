@@ -57,7 +57,9 @@ const WAD = 10n ** 18n;
 // budget on one chain.
 const MAX_MARKETS = 8;
 
-const DISCOVERY_RETRY_MS = 1100;
+// The account-age lookups leave at the same moment as this call. The pause outlasts the slowest of
+// them: a retry in the same second as they are is refused like the first try.
+const DISCOVERY_RETRY_MS = 1400;
 
 /**
  * Which chains we spend a discovery call on.
