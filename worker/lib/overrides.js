@@ -196,6 +196,19 @@ export async function storedEvidence(db, refs) {
 }
 
 /**
+ * The type a condition's evidence was stored with must be the type the override
+ * declares (#525): a stored computation declared as `chain_state` would confirm
+ * a condition that nothing confirms. A reference held outside the evidence store
+ * (a resolver's own ids) has no stored type here; its resolver answers for it.
+ */
+async function conditionEvidenceProblem(db, o) {
+  let row = null;
+  try { row = await db.prepare('SELECT evidence_type FROM evidence_objects WHERE ref = ?').bind(o.condition_evidence_ref).first(); } catch { return null; }
+  if (!row || row.evidence_type === o.condition_evidence_type) return null;
+  return `condition_evidence_type_mismatch: declared ${o.condition_evidence_type}, stored as ${row.evidence_type ?? 'no type'}`;
+}
+
+/**
  * Store an override and its audit record in one batch. A failed audit write
  * rolls the override back, and application additionally joins on the audit
  * row (fail closed twice).
@@ -216,6 +229,8 @@ export async function createOverride(db, o, { max_seconds, at = new Date().toISO
   // overrides without one are exactly what they were before #525.
   const condition = o.condition_code != null;
   if (condition) {
+    const mismatch = await conditionEvidenceProblem(db, o);
+    if (mismatch) throw new OverrideError('override_invalid', mismatch);
     if (!(await conditionColumnsPresent(db))) throw new OverrideError('condition_storage_unavailable', 'risk_overrides has no condition columns yet (migration 0048 not applied)');
     Object.assign(record, { condition_code: o.condition_code, condition_evidence_type: o.condition_evidence_type, condition_evidence_ref: o.condition_evidence_ref, conditions_version: CONDITIONS_VERSION });
   }
