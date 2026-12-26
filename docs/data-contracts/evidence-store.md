@@ -10,7 +10,7 @@ Every published figure needs the bytes behind it, so that a reviewer can reconst
 |---|---|---|---|
 | `evidence` | `evidence/` | `evidence_raw` | Raw upstream responses (asset-level only in M1). |
 | `artifacts` | `artifacts/` | `model_artifact` | Model parameters and cards by version (#112). |
-| `replay` | `replay/` | `replay_frozen` | Frozen replay datasets (#199, #118), referenced by hash. |
+| `replay` | `replay/` | `replay_frozen` | Frozen replay datasets (#199, #118), referenced by hash, and the copy of each published rank snapshot (#165, [snapshot-builder.md](snapshot-builder.md)). |
 
 The duration of each retention class is fixed in #193. Here a class is only a name that a lifecycle rule refers to.
 
@@ -92,3 +92,16 @@ Tests: `test/evidence-store.mjs` (fakes) and one round trip over the D1 and R2 a
 - A publisher that writes `observations.raw_hash` from a stored object. The release-checklist orphan query ("every published observation reference has a manifest row") is in `docs/smoke-checklist.md` and is run against migrations `0020` and `0032` in `test/evidence-runtime.mjs`. That proves the query, not production coverage: until a publisher exists, a zero result says nothing about real data.
 
 The `evidence_objects` migration was listed here in earlier revisions. It now exists as `migrations/0032_evidence_objects.sql`.
+
+## Release check: every market row has a manifest row
+
+`evidenceCoverage(db)` in `worker/lib/raw-evidence.js` counts the price and
+supply rows whose `evidence_hash` has no row in `evidence_objects`:
+
+| State | Meaning |
+|---|---|
+| `complete` | Every row has one |
+| `incomplete` | At least one does not; `tables` says how many in each table |
+| `no_rows` | Nothing has been ingested, so there is nothing to confirm |
+
+It has not been run on production data. Ingestion is off there.

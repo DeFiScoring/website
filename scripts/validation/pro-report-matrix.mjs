@@ -18,6 +18,13 @@ export const FIXTURE_URL = new URL("../../test/fixtures/pro-reports/ex-104.json"
 export const loadFixture = () => JSON.parse(fs.readFileSync(FIXTURE_URL, "utf8"));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
+/** The same book with symbols and figures as long and as odd as real ones get. */
+export function wideFixture(ex = loadFixture()) {
+  const names = ["aEthwstETHwBTCdebtVariableCompositeLP-V3-" + "c0ffee".repeat(6), "PT-sUSDe-31JUL2025", "USD\u20ae0", "\u03a3\u03a4\u0391\u0398-\u03b5\u03c5\u03c1\u03ce", "=SUM(A1:A9)", "+USDX", "@import", "-NEG", "A&B<i>C\"D'", "x,y;z|q"];
+  const quantities = ["123456789012345678901.5", "98765432109876543210", "0.75"], holding = ex.positions.find((p) => p.kind === "holding" && p.status === "assessed");
+  return { ...ex, positions: [...ex.positions, ...names.map((asset, i) => ({ ...holding, id: `wide-${i}`, asset, quantity: quantities[i] ?? String(i), price: "1.01" }))] };
+}
+
 /** Book states derived from the fixture. Each one is a different revision state. */
 export const BOOK_STATES = Object.freeze({
   // Only assessed rows: the revision is complete.

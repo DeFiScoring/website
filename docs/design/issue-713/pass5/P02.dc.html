@@ -130,7 +130,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
               <h2 id="dir-h" style="margin: 0; font-size: 18px; font-weight: 700">More</h2>
               <ul style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
                 <li><a href="P13{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Research</a></li><li><a href="P06{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Methodology and evidence</a></li>
-                <li><a href="P09{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Plans</a></li><li><a href="P00{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Settings and system</a></li>
+                <li><a href="P09{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px; min-width: 44px">Plans</a></li><li><a href="P00{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Settings and system</a></li>
                 <li><a href="https://claude.ai/artifact/Pf2TDCdGSNkda7Y4UmWFnP#artboard-Connections" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Connections</a></li><li><button type="button" onClick="{{ reopen }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Getting started</button></li>
               </ul>
               <label for="rsearch" style="font-size: 14px; color: #A3A3B2">Search the research directory</label>
@@ -150,12 +150,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
           <sc-if value="{{ wide }}" hint-placeholder-val="{{ false }}">
             <table style="width: 100%; border-collapse: collapse; font-size: 14px">
               <thead><tr><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Old path</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">New entry</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Role</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Flag</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Back goes to</th></tr></thead>
-              <tbody><sc-for list="{{ routes }}" as="r" hint-placeholder-count="22"><tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left; font-weight: 500"><code>{{ r.old }}</code></th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.entry }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.role }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.flag }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.back }}</td></tr></sc-for></tbody>
+              <tbody><sc-for list="{{ routes }}" as="r" hint-placeholder-count="38"><tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left; font-weight: 500"><code>{{ r.old }}</code></th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.entry }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.role }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.flag }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.back }}</td></tr></sc-for></tbody>
             </table>
           </sc-if>
           <sc-if value="{{ narrow }}" hint-placeholder-val="{{ true }}">
             <ul style="margin: 0; padding: 0; list-style: none">
-              <sc-for list="{{ routes }}" as="r" hint-placeholder-count="22"><li style="border-bottom: 1px solid #26262E; padding: 8px 0; display: flex; flex-direction: column; gap: 2px"><code style="word-break: break-all; font-size: 14px">{{ r.old }}</code><span>→ {{ r.entry }}</span><span style="margin: 0; font-size: 14px; color: #A3A3B2">{{ r.role }} · flag {{ r.flag }} · back: {{ r.back }}</span></li></sc-for>
+              <sc-for list="{{ routes }}" as="r" hint-placeholder-count="38"><li style="border-bottom: 1px solid #26262E; padding: 8px 0; display: flex; flex-direction: column; gap: 2px"><code style="word-break: break-all; font-size: 14px">{{ r.old }}</code><span>→ {{ r.entry }}</span><span style="margin: 0; font-size: 14px; color: #A3A3B2">{{ r.role }} · flag {{ r.flag }} · back: {{ r.back }}</span></li></sc-for>
             </ul>
           </sc-if>
         </section>
@@ -171,9 +171,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"welcome":{"editor":"enum","options":["inline","sheet"],"default":"inline"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"welcome":{"editor":"enum","options":["inline","sheet"],"default":"inline"},"view":{"editor":"enum","options":["review","gaps","all"],"default":"review"},"sort":{"editor":"enum","options":["buffer","debt","change","owner"],"default":"buffer"},"start":{"editor":"enum","options":["open","dismissed"],"default":"open"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { welcome: (p && p.welcome) || 'inline', dismissed: false, filter: 'review', sort: 'buffer', linking: false, linkMsg: '', watchOpen: false, net: 'eth', waddr: '', wMsg: '', wKind: '', q: '' }); }
+  constructor(p) { super(p);
+    // An unknown value in a link opens the default view, never a blank one.
+    const pick = (v, ok) => (ok.indexOf(v) >= 0 ? v : ok[0]);
+    this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { welcome: (p && p.welcome) || 'inline', dismissed: !!p && p.start === 'dismissed', filter: pick(p && p.view, ['review', 'gaps', 'all']), sort: pick(p && p.sort, ['buffer', 'debt', 'change', 'owner']), linking: false, linkMsg: '', watchOpen: false, net: 'eth', waddr: '', wMsg: '', wKind: '', q: '' }); }
 
   baseVals(active, over, extra) {
     const vw = Number(this.props.vw ?? 390), vh = Number(this.props.vh ?? 844);
@@ -214,6 +217,16 @@ class Component extends DCLogic {
       span: wide ? '1 / -1' : 'auto'
     };
   }
+  // The address bar carries the state, view, sort and dismissed onboarding, so
+  // Back, reload and a copied link reopen the same screen. A typed address or
+  // search is never put in it.
+  setState(patch, cb) { super.setState(patch, () => { this.syncUrl(); if (cb) cb(); }); }
+  syncUrl() {
+    const s = this.state, u = new URL(window.location.href);
+    [['scenario', s.sc, 'default'], ['welcome', s.welcome, 'inline'], ['view', s.filter, 'review'], ['sort', s.sort, 'buffer'], ['start', s.dismissed ? 'dismissed' : 'open', 'open']]
+      .forEach(([k, v, d]) => { if (v === d) u.searchParams.delete(k); else u.searchParams.set(k, v); });
+    if (u.href !== window.location.href) { try { window.history.replaceState(null, '', u.href); } catch (e) { /* an embedded canvas may refuse; the board still works */ } }
+  }
   focusId(id) { const el = document.getElementById(id); if (el) el.focus(); }
 
 
@@ -227,8 +240,55 @@ class Component extends DCLogic {
     const wstyles = [['inline', 'Inline'], ['sheet', 'Sheet']].map(([k, l]) => Object.assign(mk(s.welcome === k), { label: l, pick: () => this.setState({ welcome: k }) }));
     const FL = { review: 'Needs review', gaps: 'Data gaps', all: 'All' };
     const filters = Object.keys(FL).map((k) => Object.assign(mk(s.filter === k), { label: FL[k], pick: () => this.setState({ filter: k }) }));
-    const RT = [["/dashboard/","Overview","Member","none","top level"],["/dashboard/watchlist/","Positions › Watched","Member","none","Positions"],["/dashboard/portfolio/","Positions › Heatmap","Member","none","Positions"],["/dashboard/alerts/","Alerts","Member","none","top level"],["/dashboard/reports/","Reports","Pro","pro_reports","top level"],["/dashboard/audit-toolkit/","Reports › Local toolkit","Member","none","Reports"],["/research/","More › Research › Asset index","Visitor","[RESEARCH FLAG NOT SET]","More › Research"],["/dashboard/score/","More › Research › Wallet scoring","Member","none","More › Research"],["/methodology/","More › Methodology","Visitor","none","More"],["/dashboard/settings/","More › Settings › Connections","Member","none","More › Settings"],["/pricing/","More › Plans","Visitor","none","More"],["/dashboard/settings/","More › Settings","Member","none","More"]].concat([["RWA Asset Risk Score","/dashboard/rwa-asset-score/"],["AI RWA Advisor","/dashboard/rwa-chatbot/"],["Portfolio RWA Exposure","/dashboard/portfolio-rwa-exposure/"],["Issuer Due Diligence","/dashboard/issuer-due-diligence/"],["Custody & PoR","/dashboard/custody-por/"],["Legal & Regulatory","/dashboard/legal-compliance/"],["Liquidity & Redemption","/dashboard/liquidity-redemption/"],["Oracle & Data Integrity","/dashboard/oracle-integrity/"],["Yield & Risk-Adjusted","/dashboard/yield-risk-adjusted/"],["Audit & Export Toolkit","/dashboard/audit-toolkit/"]].map(([n, p]) => [p, 'More › Research › RWA › ' + n, 'Member', 'none', 'More › Research']));
-    const DIR = [['Asset index', '/research/', 'Research'], ['Wallet scoring', '/dashboard/score/', 'Research']].concat([["RWA Asset Risk Score","/dashboard/rwa-asset-score/"],["AI RWA Advisor","/dashboard/rwa-chatbot/"],["Portfolio RWA Exposure","/dashboard/portfolio-rwa-exposure/"],["Issuer Due Diligence","/dashboard/issuer-due-diligence/"],["Custody & PoR","/dashboard/custody-por/"],["Legal & Regulatory","/dashboard/legal-compliance/"],["Liquidity & Redemption","/dashboard/liquidity-redemption/"],["Oracle & Data Integrity","/dashboard/oracle-integrity/"],["Yield & Risk-Adjusted","/dashboard/yield-risk-adjusted/"],["Audit & Export Toolkit","/dashboard/audit-toolkit/"]].map(([n, p]) => [n, p, 'RWA research']));
+    // Every destination in the product's sidebar (_data/nav.yml) and the public pages More links to.
+    // [current path, proposed entry, role, flag, back]. test/prototype-713-pass5.cjs compares it with nav.yml.
+    const rwa = 'More › Research › RWA › ', risk = 'More › Research › Risk tools › ', R = 'More › Research';
+    const RT = [
+      ['/dashboard/', 'Overview', 'Member', 'none', 'top level'],
+      ['/dashboard/watchlist/', 'Positions › Watched', 'Member', 'none', 'Positions'],
+      ['/dashboard/portfolio/', 'Positions › Heatmap', 'Member', 'none', 'Positions'],
+      ['/dashboard/portfolios/', 'Positions › Portfolios', 'Member', 'portfolios_page', 'Positions'],
+      ['/dashboard/flows/', 'Positions › Flows', 'Member', 'pro_shell', 'Positions'],
+      ['/dashboard/alerts/', 'Alerts', 'Member', 'none', 'top level'],
+      ['/dashboard/inbox/', 'Alerts › Risk inbox', 'Member', 'pro_shell', 'Alerts'],
+      ['/dashboard/reports/', 'Reports', 'Pro', 'pro_reports', 'top level'],
+      ['/dashboard/workspace/', 'Reports › Workspace', 'Member', 'pro_shell', 'Reports'],
+      ['/dashboard/dossiers/', 'Reports › Dossiers', 'Member', 'pro_shell', 'Reports'],
+      ['/research/review/verify/', 'Reports › Verify a report', 'Visitor', 'research_entry', 'Reports'],
+      ['/research/', 'More › Research › Asset index', 'Visitor', 'research_entry', R],
+      ['/research/changelog/', 'More › Research › Changelog', 'Visitor', 'research_entry', R],
+      ['/research/watchlists/', 'More › Research › Asset watchlists', 'Member', 'research_entry', R],
+      ['/research/views/', 'More › Research › Saved views', 'Member', 'research_entry', R],
+      ['/dashboard/score/', 'More › Research › Wallet scoring', 'Member', 'none', R],
+      ['/dashboard/audits/', 'More › Research › Audit directory', 'Member', 'none', R],
+      ['/dashboard/risk-profiler/', risk + 'Risk Profiler', 'Member', 'none', R],
+      ['/dashboard/stress-lab/', risk + 'Stress lab', 'Member', 'stress_lab', R],
+      ['/dashboard/risk-chatbot/', risk + 'AI Risk Advisor', 'Member', 'none', R],
+      ['/dashboard/scanner/', risk + 'Wallet Scanner', 'Member', 'none', R],
+      ['/dashboard/approvals/', risk + 'Token Approvals', 'Member', 'none', R],
+      ['/dashboard/rwa-asset-score/', rwa + 'RWA Asset Risk Score', 'Member', 'none', R],
+      ['/dashboard/rwa-chatbot/', rwa + 'AI RWA Advisor', 'Member', 'none', R],
+      ['/dashboard/portfolio-rwa-exposure/', rwa + 'Portfolio RWA Exposure', 'Member', 'none', R],
+      ['/dashboard/issuer-due-diligence/', rwa + 'Issuer Due Diligence', 'Member', 'none', R],
+      ['/dashboard/custody-por/', rwa + 'Custody & PoR', 'Member', 'none', R],
+      ['/dashboard/legal-compliance/', rwa + 'Legal & Regulatory', 'Member', 'none', R],
+      ['/dashboard/liquidity-redemption/', rwa + 'Liquidity & Redemption', 'Member', 'none', R],
+      ['/dashboard/oracle-integrity/', rwa + 'Oracle & Data Integrity', 'Member', 'none', R],
+      ['/dashboard/yield-risk-adjusted/', rwa + 'Yield & Risk-Adjusted', 'Member', 'none', R],
+      ['/dashboard/audit-toolkit/', rwa + 'Audit & Export Toolkit', 'Member', 'none', R],
+      ['/methodology/', 'More › Methodology', 'Visitor', 'none', 'More'],
+      ['/pricing/', 'More › Plans', 'Visitor', 'none', 'More'],
+      ['/dashboard/settings/', 'More › Settings and Connections', 'Member', 'none', 'More'],
+      ['/account/', 'More › Settings › Account', 'Member', 'none', 'More › Settings'],
+      ['/account/privacy/', 'More › Settings › Privacy', 'Member', 'none', 'More › Settings'],
+      ['/dashboard/usage/', 'More › Settings › Usage and AI costs', 'Member', 'pro_shell', 'More › Settings'],
+      ['/dashboard/report-issue/', 'More › Report an issue', 'Member', 'none', 'More'],
+    ];
+    // The directory is the part of the map under More › Research, so the two cannot differ.
+    const DIR = RT.filter((d) => d[1].indexOf(R + ' › ') === 0).map(([path, entry]) => {
+      const at = entry.slice(R.length + 3).split(' › ');
+      return [at[at.length - 1], path, at.length === 1 ? 'Research' : at[0] === 'RWA' ? 'RWA research' : at[0]];
+    });
     const q = s.q.trim().toLowerCase();
     const dir = DIR.filter((d) => !q || d[0].toLowerCase().indexOf(q) >= 0 || d[2].toLowerCase().indexOf(q) >= 0).map(([name, path, group]) => ({ name, path, group }));
     const known = '0x7a3d5e2b9c41f08d6a7e3b1c2d4f5a6b7c8d91f2';

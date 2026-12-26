@@ -121,7 +121,7 @@ INT-014's validator routes on `record_type`, `schema_version` and `record_id`, a
 One full `npm test` with coverage on 2026-12-25 (551 suites, 34,372 records, 13.7 MB, 2.2 MB zipped) fits every limit and becomes 18 batches. Its bytes were made locally; only the run's identity was filled in for the test.
 
 - Until contract 1.3.0 none of it could be collected: the coverage workflow was not a listed source, and the V8 version refused its batch as customer data.
-- **Open: 208 test names (0.6 % of the records) look like credentials**, for example `0013_api_keys.sql: replayed` or a sample asset id in a URL. Ingest redacts them, their 13 batches are held as `restricted`, and so the artifact never becomes evidence. The rule is deliberate ([redaction.md](redaction.md)) and a definite detector cannot be waived. The way out is an owner's decision: rename those tests, have the test runner write a neutral name, or leave such records out and admit the rest.
+- 208 test names (0.6 % of the records) looked like credentials, for example `0013_api_keys.sql: replayed`, and held 13 of the 18 batches as `restricted`. Since #1659 the test runner withholds such a name before it writes the file ([ci-instrumentation.md](ci-instrumentation.md)). The detectors and the ingestion rules did not change.
 
 ## Test
 

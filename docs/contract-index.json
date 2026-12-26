@@ -2094,6 +2094,13 @@
    "pr": 1009
   },
   {
+   "route": "/api/v1/report-sections",
+   "method": "POST",
+   "owner_issue": 783,
+   "status": "planned",
+   "note": "signed-in, Pro; declared in REPORT_SECTION_ROUTES (worker/handlers/report-sections.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REPORT_SECTIONS_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Stores nothing and needs no migration. Activation: the variable set (owner)"
+   },
+   {
    "route": "/api/v1/status",
    "method": "GET",
    "owner_issue": 820,
@@ -2188,6 +2195,13 @@
    "route": "/api/v1/portfolios/{id}/lookthrough",
    "method": "GET",
    "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/lookthrough/runs",
+   "method": "GET",
+   "owner_issue": 233,
    "status": "planned",
    "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
   },
@@ -2346,6 +2360,20 @@
    "status": "planned",
    "note": "universe.read; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
    "pr": 1218
+  },
+  {
+   "route": "/api/admin/corrections",
+   "method": "GET",
+   "owner_issue": 158,
+   "status": "planned",
+   "note": "corrections.apply; worker/handlers/admin/corrections.js. Not yet dispatched from worker/index.js: wiring is requested on #200"
+  },
+  {
+   "route": "/api/admin/corrections/{request_id}/decisions",
+   "method": "POST",
+   "owner_issue": 158,
+   "status": "planned",
+   "note": "corrections.apply, step-up class override; worker/handlers/admin/corrections.js. Not yet dispatched from worker/index.js: wiring is requested on #200"
   },
   {
    "route": "/api/admin/incidents",
@@ -2592,7 +2620,7 @@
    "id": "reliability-restore-fencing",
    "owner_issue": 755,
    "status": "merged",
-   "doc": "docs/data-contracts/reliability-reconciliation.md"
+   "doc": "docs/data-contracts/recovery-fence.md"
   },
   {
    "id": "reliability-version-compat",
@@ -2623,6 +2651,12 @@
    "owner_issue": 241,
    "status": "draft",
    "doc": "docs/data-contracts/universe-change.md"
+  },
+  {
+   "id": "corrections-admin",
+   "owner_issue": 158,
+   "status": "draft",
+   "doc": "docs/data-contracts/corrections-admin.md"
   },
   {
    "id": "intel-d1-schema",

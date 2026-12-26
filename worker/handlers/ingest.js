@@ -43,7 +43,7 @@
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { ADAPTERS } from "../lib/ingest-adapters.js";
 import { contractSink } from "../lib/ingest-contract-sink.js";
-import { runBackfillTick } from "../lib/backfill.js";
+import { runBackfillTick, addCost } from "../lib/backfill.js";
 import { admitCall, settleCall, opId } from "../lib/workload-isolation.js";
 
 export const INGEST_JOB = "ingest";
@@ -99,9 +99,13 @@ function decodeState(cp) {
 // trigger, budget, checkpoints, retry and order; a sink owns only the write.
 // Contract: async write(env, { source, partition, observations, runId, now, page })
 // (page = { cursor, next_cursor, as_of }: the page's identity)
+// Optional: async before(env, { source, partition }) runs before each request
+// and returns { value, metrics } or null: write() gets the value as `before`,
+// and the metrics count even if the request then fails. It must not write.
 // → { written: number, dead_letters?: number } and must be idempotent (a
 // replayed page writes 0). A page with dead letters is partial (#197).
-// It throws only on a storage failure; the scheduler then leaves the
+// It throws only when the page could not be stored; the error's `reason` is
+// reported, "sink_failed" without one. The scheduler then leaves the
 // checkpoint where it was so the page is read again. A source names its sink
 // in INGEST_SOURCES ("sink": "<id>"); the default is the staging table.
 // #162 (market ingestion, #354) is expected to register its #160 writer here.
@@ -159,17 +163,31 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   }
   // Backfill (#145) runs after forward ingestion, on what forward left of
   // this tick's budget, so it can never starve the forward schedule.
+  //
+  // What this run cost (#162, #114), forward work and backfill together, goes
+  // in job_runs.detail beside subrequests_used. A sink that counts its reads
+  // says so; one that does not leaves rows_read null, never a zero nobody
+  // measured. A run that asked nothing has no cost record.
+  const clock = opts.clock || Date.now;
+  const started = clock();
+  const cost = { rows_read: null, raw_stored: null };
+  let used = 0, pages = 0, written = 0, aborted = false;
+  const withCost = (r, bf = {}) => {
+    addCost(cost, bf.cost);
+    if (!pages && !bf.pages) return r;
+    return { ...r, detail: JSON.stringify({ rows_read: cost.rows_read, rows_written: written + (bf.written || 0), wall_ms: Math.max(0, clock() - started), raw_stored: cost.raw_stored }) };
+  };
   const withBackfill = async (fwd) => {
-    if (opts.backfill === false) return fwd;
+    if (opts.backfill === false) return withCost(fwd);
     const left = Math.max(0, budget - (fwd.subrequests || 0));
     const cap = env.BACKFILL_SUBREQUEST_BUDGET != null ? Math.min(left, Number(env.BACKFILL_SUBREQUEST_BUDGET)) : left;
-    if (cap <= 0 || fwd.outcome === "aborted") return { ...fwd, backfill: { outcome: "skipped", reason: "no_budget_left" } };
+    if (cap <= 0 || fwd.outcome === "aborted") return withCost({ ...fwd, backfill: { outcome: "skipped", reason: "no_budget_left" } });
     const disabledSources = new Set(sources.filter((s) => s && s.enabled === false).map((s) => s.source_id));
     const configuredSources = new Set(sources.filter((s) => s && s.source_id).map((s) => s.source_id));
     const bf = await runBackfillTick(env, { adapters, budget: cap, now, fetch: fetchImpl, run: opts.run, disabledSources, configuredSources, admission: opts.admission });
-    if (bf.outcome === "skipped") return { ...fwd, backfill: bf };
+    if (bf.outcome === "skipped") return withCost({ ...fwd, backfill: bf });
     const outcome = fwd.outcome === "skipped" ? (bf.outcome === "failed" ? "failed" : bf.outcome) : fwd.outcome;
-    return { ...fwd, ok: outcome !== "failed", skipped: undefined, outcome, subrequests: (fwd.subrequests || 0) + bf.subrequests, backfill: bf };
+    return withCost({ ...fwd, ok: outcome !== "failed", skipped: undefined, outcome, errorClass: fwd.errorClass ?? bf.errorClass ?? null, subrequests: (fwd.subrequests || 0) + bf.subrequests, backfill: bf }, bf);
   };
 
   if (refused.length) console.warn("[ingest] sources refused:", JSON.stringify(refused));
@@ -187,7 +205,6 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   const rank = (w) => (w.st.cursor ? 0 : w.st.state === "never_ingested" ? 1 : 2);
   work.sort((a, b) => rank(a) - rank(b) || (a.cp.updatedAt ?? -1) - (b.cp.updatedAt ?? -1) || a.key.localeCompare(b.key));
 
-  let used = 0, pages = 0, written = 0, aborted = false;
   const report = [];
   for (const w of work) {
     let cp = w.cp;
@@ -205,7 +222,15 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         op: opId("ingest", w.key, st.cursor ?? "start", now),
       }, { env });
       if (lane && !lane.admitted) { r.reason = "lane:" + lane.reason; break; }
-      let page;
+      let page, noted = null;
+      try { noted = await w.sink.before?.(env, { source: w.source, partition: w.partition }) ?? null; }
+      catch (e) {
+        console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed before the request:`, e && e.message);
+        await settleCall(opts.admission, lane, { now, used: 0 });
+        r.reason = "sink_failed"; r.state = "sink_failed";
+        break;
+      }
+      addCost(cost, noted?.metrics);
       try {
         page = await w.adapter.fetchObservations(w.source, w.partition, st.cursor, { fetch: fetchImpl, now });
       } catch (e) {
@@ -227,10 +252,10 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       } else if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
-        let n, dead;
+        let n, spent, dead;
         try {
-          ({ written: n, dead_letters: dead = 0 } = await w.sink.write(env, {
-            source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
+          ({ written: n, metrics: spent, dead_letters: dead = 0 } = await w.sink.write(env, {
+            source: w.source, partition: w.partition, observations: page.observations || [], runId, now, before: noted?.value ?? null,
             // Page identity: stable across a re-read of the same page, so a sink
             // can key an idempotent attempt to it (#197).
             page: { cursor: st.cursor ?? null, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
@@ -238,20 +263,32 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
           // A block read now under a new hash replaces the one stored at that height (#197).
           if (w.sink.reconcile) await w.sink.reconcile(env, { source: w.source, observations: page.observations || [], block: page.block, runId, now });
         } catch (e) {
-          // Storage failed after a good page: the source is not at fault, so no
-          // backoff; the checkpoint stays put and the page is read again.
-          console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
-          r.reason = "sink_failed"; r.state = "sink_failed";
-          break;
+          // Rows stored before the failure were still spent (#162).
+          const lost = e?.metrics?.rows_written || 0;
+          written += lost; r.written += lost; addCost(cost, e?.metrics);
+          // The evidence store refused the body itself (a credential in it, for
+          // example). Reading the page again at once gives the same answer, so
+          // it backs off like a failed source, and nothing is published.
+          if (typeof e?.refused === "string") { n = 0; page = { ...page, status: "unavailable", reason: e.refused }; }
+          else {
+            // Storage failed after a good page: the source is not at fault, so no
+            // backoff; the checkpoint stays put and the page is read again.
+            console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
+            r.reason = typeof e?.reason === "string" ? e.reason : "sink_failed"; r.state = "sink_failed";
+            break;
+          }
         }
         written += n; r.written += n;
+        addCost(cost, spent);
         if (dead) r.dead_letters = (r.dead_letters || 0) + dead;
         const partialReason = page.status === "partial" ? page.reason ?? "partial" : dead ? "dead_letters" : null;
         const pagePartial = partialReason !== null || (st.cycle_partial && st.cursor);
         // Rows the source returned this cycle (received, not newly written:
         // a replayed page writes nothing but is still not empty).
         const cycleRows = (st.cursor ? st.cycle_rows || 0 : 0) + (page.observations || []).length;
-        if (page.nextCursor == null) {
+        if (page.status === "unavailable") {
+          next = failureState(st, page, now, policy);
+        } else if (page.nextCursor == null) {
           const empty = !pagePartial && cycleRows === 0;
           // A partial cycle is not promoted: its rows are stored, but the
           // partition's complete as-of stays at the last complete cycle, so

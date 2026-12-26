@@ -44,14 +44,20 @@ export function gateStatus(gate, now) {
   if (!gate.reviewer) return { status: "unresolved", reason: "no_reviewer" };
   if (Number.isNaN(day(gate.reviewed_on))) return { status: "unresolved", reason: "no_review_date" };
   if (Number.isNaN(day(gate.expires_on))) return { status: "unresolved", reason: "no_expiry" };
+  if (!Number.isFinite(now)) return { status: "unresolved", reason: "time_unknown" };
   if (day(gate.reviewed_on) > now) return { status: "unresolved", reason: "review_in_future" };
   if (day(gate.expires_on) <= now) return { status: "blocked", reason: "lapsed" };
   return { status: "pass", reason: "pass" };
 }
 
+/** One gate by id. Two records for one gate do not say which one stands. */
+export function gateById(gates, id, now) {
+  const found = (gates ?? []).filter((g) => g?.id === id);
+  return found.length > 1 ? { status: "unresolved", reason: "duplicate_record" } : gateStatus(found[0], now);
+}
+
 function decide(record, gateIds, now) {
-  const gates = new Map((record?.gates ?? []).map((g) => [g.id, g]));
-  const detail = gateIds.map((id) => ({ id, ...gateStatus(gates.get(id), now) }));
+  const detail = gateIds.map((id) => ({ id, ...gateById(record?.gates, id, now) }));
   const verdict = detail.some((d) => d.status === "blocked") ? "blocked" : detail.every((d) => d.status === "pass") ? "pass" : "unresolved";
   return { verdict, permitted: verdict === "pass", gates: detail };
 }

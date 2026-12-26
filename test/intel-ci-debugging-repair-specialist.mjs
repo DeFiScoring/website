@@ -1,3 +1,4 @@
+import { specialistAnswers } from './lib/intel-specialist-answers.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ANSWERS_FORMAT, DATASET_FORMAT, HELDOUT_FLAGS, loadDataset, renderPrompt, runBenchmark } from '../tools/intel/lib/bench.js';
@@ -237,11 +238,7 @@ const dataset = loadDataset({
     limits: { max_output_tokens: 32, timeout_ms: 5000 }, input: { prompt } })),
 }, {
   format: ANSWERS_FORMAT, metadata,
-  answers: {
-    match: { value: 'fixture-fixed', canary: 'ci-repair-match-scorer-canary' },
-    unsuccessful: { value: 'fixture-failed', canary: 'ci-repair-failure-scorer-canary' },
-    'no-repair': { value: 'no_verified_repair', canary: 'ci-repair-cutoff-scorer-canary' },
-  },
+  answers: specialistAnswers('ci-debugging-repair'),
 });
 const byPrompt = new Map(dataset.tasks.map((task, index) => [renderPrompt(task), examples[index]]));
 const runtime = createMockRuntime({ respond: ({ prompt }) => {

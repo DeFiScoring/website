@@ -205,9 +205,10 @@ marker to the quarantine bucket.
 - **A removal hides a later loss.** Once retention has removed a batch, neither
   the backup check nor reconcile reports that digest as missing, also when the
   batch was sent again and then lost.
-- **A name that looks like a credential holds its whole artifact.** Measured on a
-  real run: 208 of 34,372 records, in 13 of 18 batches
-  ([collector.md](collector.md)).
+- **One record that looks like a credential holds its whole artifact.** The test
+  runner withholds such check names before the file is written
+  ([ci-instrumentation.md](ci-instrumentation.md)); an artifact from before that
+  change, or from another producer, is still held.
 - **Quota entries are counted by listing them.** Near the limit, many requests at
   the same moment can all be refused; more than the limit are never admitted.
   At the daily limit a count takes 20 list calls per request.

@@ -186,7 +186,7 @@ Rules for the figures:
 
 The library's Exceptions-only template passes `output_mode: "exceptions_only"` to the preview. This narrows the presentation of a complete book; it never changes financial facts or the frozen digest. Historical and withheld revision states take precedence. A historical Exceptions-only selection states both limitations. All three file formats and the preview use the same label and existing section-scope rules.
 
-Preview as recipient removes owner-only notes and `restricted_fields` **before** rendering, and records `redactions[]`. The four mandatory disclosures are locked. Notes are `commentary`; every other section is `computed`.
+Preview as recipient removes owner-only notes and `restricted_fields` **before** rendering, and records `redactions[]`. The four mandatory disclosures are locked. Notes are `commentary`; every other section is `computed`. An owner-only note is in the owner's CSV and JSON but never on the printed page, which says how many were left out.
 
 ## Exports (`report-export/1`)
 

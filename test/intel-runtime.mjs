@@ -151,7 +151,7 @@ await expectFail("a remote provider", createMockProvider({ id: "m-rem", locality
   const getter = { ...base };
   Object.defineProperty(getter, "max_output_tokens", { get: () => 16, enumerable: true });
   const g = await rt.generate(getter);
-  check("request: a getter is not read (treated as missing)", !g.ok && g.error.code === "invalid-request");
+  check("request: a getter is refused, not read", !g.ok && g.error.code === "invalid-request" && /not a getter/.test(g.error.message));
   const msg = { role: "user", content: "first" };
   const { req } = R.validateRequest({ ...base, messages: [msg] });
   msg.content = "changed";
@@ -360,6 +360,66 @@ await expectFail("a remote provider", createMockProvider({ id: "m-rem", locality
     generate() { return { text: this.id, finish_reason: "stop", usage: { prompt_tokens: 1, output_tokens: 1 } }; } };
   const tr = await rtWith(thisProv).generate({ ...base, max_output_tokens: 10 });
   check("register: provider methods are called with the provider as this", tr.ok && tr.result.text === "this-prov", tr);
+}
+
+// ---------------------------------------------------------------- second independent check (2026-12-22)
+{
+  const SECRET = "SECRET PROMPT";
+  const caps = { contract: R.RUNTIME_CONTRACT, models: [{ id: MOCK_MODEL, context_tokens: 4096, max_output_tokens: 1024, features: ["chat"] }] };
+  const good = { text: "ok", finish_reason: "stop", usage: { prompt_tokens: 1, output_tokens: 1 } };
+  const prov = (o) => ({ id: "p", locality: "in-process", capabilities: () => caps, generate: () => good, ...o });
+  const run = async (p, req = base, opts, extra = {}) => {
+    try { return await R.createRuntime({ providers: [prov(p)], authorizeModel: allow, ...extra }).generate(req, opts); } catch (e) { return { threw: String(e && e.message) }; }
+  };
+  const code = (r) => r.error?.code ?? (r.threw !== undefined ? "THREW" : "ok");
+  const boom = () => { throw new Error(SECRET); };
+  const trap = new Proxy({}, { getPrototypeOf: boom, ownKeys: boom, getOwnPropertyDescriptor: boom, get: (_, k) => (k === "then" ? undefined : boom()) });
+  check("check2: the baseline provider works", (await run({})).ok);
+
+  const hostile = [
+    ["capabilities with a throwing Proxy", await run({ capabilities: () => trap }), "capabilities-invalid"],
+    ["capabilities with a throwing getter", await run({ capabilities: () => ({ contract: R.RUNTIME_CONTRACT, get models() { return boom(); } }) }), "capabilities-invalid"],
+    ["a result Proxy that throws", await run({ generate: () => trap }), "malformed-output"],
+    ["a rejection whose message getter throws", await run({ generate: () => Promise.reject({ get message() { return boom(); } }) }), "provider-error"],
+    ["a rejection that is a throwing Proxy", await run({ generate: () => Promise.reject(trap) }), "provider-error"],
+    ["a rejection with undefined", await run({ generate: () => Promise.reject(undefined) }), "provider-error"],
+    ["a log sink that throws", await run({ generate: boom }, base, undefined, { log: boom }), "provider-error"],
+    ["a request Proxy that throws", await run({}, trap), "invalid-request"],
+    ["options that throw", await run({}, base, trap), "invalid-request"],
+  ];
+  for (const [label, r, want] of hostile) check(`check2: ${label} gives ${want}; generate() does not throw or leak`, code(r) === want && !JSON.stringify(r).includes(SECRET), r);
+  let made = false;
+  try { made = R.createRuntime({ providers: [trap, prov({})] }).providers().length === 1; } catch { /* stays false */ }
+  check("check2: a provider Proxy that throws is rejected at registration, others stay", made);
+
+  class Flip extends R.RuntimeError {}
+  const flip = new Flip("provider-error", "x");
+  let reads = 0;
+  Object.defineProperty(flip, "code", { get: () => (reads++ ? SECRET : "provider-error") });
+  const f = await run({ generate: () => Promise.reject(flip) });
+  check("check2: an error whose code changes between reads cannot put provider text in the result", code(f) === "provider-error" && !JSON.stringify(f).includes(SECRET), f);
+
+  let n = 0;
+  const grow = { id: MOCK_MODEL, max_output_tokens: 1024, features: ["chat"], get context_tokens() { return n++ ? 1e15 : 10; } };
+  check("check2: a context limit behind a getter is refused, so it cannot grow after the check", code(await run({ capabilities: () => ({ contract: R.RUNTIME_CONTRACT, models: [grow] }) })) === "capabilities-invalid");
+
+  const block = await run({ generate: () => { const t = performance.now(); while (performance.now() - t < 60) { /* blocks the timer */ } return good; } }, { ...base, deadline_ms: 20 });
+  check("check2: a result from a provider that blocked past the deadline is discarded as timeout", code(block) === "timeout", block);
+
+  const hung = R.createRuntime({ providers: [prov({ capabilities: () => new Promise(() => {}) })], authorizeModel: allow });
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), 10);
+  check("check2: capabilities() on a hung provider ends at its deadline, or when cancelled", (await hung.capabilities("p", { deadline_ms: 20 })).error?.code === "timeout" && (await hung.capabilities("p", { signal: ctl.signal })).error?.code === "cancelled");
+  check("check2: capabilities() refuses a bad deadline or signal", (await hung.capabilities("p", { deadline_ms: 0 })).error?.code === "invalid-request" && (await hung.capabilities("p", { signal: {} })).error?.code === "invalid-request");
+
+  const withGetter = (o, k, v) => Object.defineProperty({ ...o }, k, { get: () => v, enumerable: true });
+  const two = R.createRuntime({ providers: [prov({}), createMockProvider({ id: "q" })], authorizeModel: allow });
+  const named = await two.generate(withGetter(base, "provider", "q")), sig = await run({}, base, withGetter({}, "signal", ctl.signal));
+  check("check2: a provider or signal behind a getter is refused, not ignored", /provider must be a data property/.test(named.error?.message) && /signal must be a data property/.test(sig.error?.message), [named, sig]);
+
+  const at = (expires_at) => R.validateRemoteApproval({ provider_id: "cloud", approved_by: "owner-login", issue: "#1117", scope: "explicit-only", expires_at }, "cloud", Date.parse("2026-12-22T00:00:00Z"));
+  check("check2: an approval expiry must be a real UTC time", at("2027-01-01T00:00:00Z") === null && at("2027-01-01T00:00:00.5Z") === null &&
+    ["Dec 31 2099", "2099", "2099-01-01", "2099-01-01T00:00:00", "2099-02-30T00:00:00Z", "2099-01-01T24:00:01Z", "2099-01-01T00:00:00+01:00", 4102444800000].every((t) => /must be an ISO UTC time/.test(at(t))));
 }
 
 check("offline: nothing called fetch", fetchCalls === 0);

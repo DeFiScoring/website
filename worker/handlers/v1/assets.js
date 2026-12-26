@@ -74,6 +74,7 @@ export async function handleV1Directory(request, env, opts = {}) {
   if (!knownP.ok) return fail('invalid_as_of', 'known_at must be ISO-8601 or unix ms');
   const ctx = {
     db, url, now, self, request, asOf: asOfP.ms, explicitAsOf: asOfP.explicit && knownP.explicit, knownAt: knownP.ms,
+    inPast: asOfP.explicit || knownP.explicit, asOfGiven: asOfP.explicit,
     withheld: opts.withheldFields instanceof Set ? opts.withheldFields : new Set(opts.withheldFields || []), fail,
   };
   try {
@@ -282,7 +283,7 @@ async function listAssets(ctx) {
   const coverage = {
     scope: 'catalogue',
     wording: COVERAGE_WORDING,
-    catalogued: rows.length, ...counts,
+    catalogued: rows.length, ...counts, inclusion_policy_url: POLICY_URL,
   };
   const body = envelope({
     data: page, status: matched.length ? 'populated' : 'empty', asOf: ctx.asOf, knownAt: ctx.knownAt, now: ctx.now,
@@ -311,6 +312,7 @@ async function getAsset(ctx, raw) {
         reason: t.reason, effective_at: iso(t.effective_at), successor: t.successor,
         successors: t.successors, successor_links: t.successors.map((s) => canonicalPath(s, { api: true })), evidence: t.evidence,
       },
+      corrections_policy_url: CORRECTIONS_POLICY_URL,
       null_reasons: t.successors.length ? {} : { successor: 'not-applicable' },
       provenance: [],
     };
@@ -415,17 +417,22 @@ async function resolve(ctx) {
 
 async function excluded(ctx) {
   const q = ctx.url.searchParams;
-  const r = await inclusionQueue(ctx.db, { reason: q.get('reason') || undefined, class: q.get('class') || undefined, chain: q.get('chain') || undefined });
+  const r = await inclusionQueue(ctx.db, { reason: q.get('reason') || undefined, class: q.get('class') || undefined, chain: q.get('chain') || undefined,
+    ...(ctx.inPast ? { asOf: ctx.asOf, knownAt: ctx.knownAt } : {}) });
   if (r.status === 'unavailable') return ctx.fail('registry_unavailable', r.reason);
   const data = r.rows.map((x) => ({
     subject: { subject_type: x.subject_type, subject_id: x.subject_id }, status: x.decision,
     reasons: x.reasons, policy_version: x.policy_version, decided_at: iso(x.decided_at), class: x.class ?? null, chains: x.chains,
+    under_review: x.under_review, as_of: iso(ctx.asOf),
+    // Who decided is a kind (the job or a steward), never a person's id.
+    provenance: [{ field: 'decision', source_ref: x.decided_by_kind === 'steward' ? 'steward' : `inclusion-policy/${x.policy_version}`,
+      observed_at: iso(x.decided_at), recorded_at: iso(x.decided_at), evidence_locator: `inclusion-decision:${x.decision_id}`, evidence_hash: null }],
   }));
   const body = envelope({
-    data, status: data.length ? 'populated' : 'empty', asOf: ctx.now, knownAt: ctx.knownAt, now: ctx.now,
+    data, status: data.length ? 'populated' : 'empty', asOf: ctx.asOf, knownAt: ctx.knownAt, now: ctx.now,
     policyVersion: POLICY_V1.version,
     // #157: every list states how many catalogued subjects matched its filters, beside the queue totals.
-    coverage: { scope: 'catalogue', wording: COVERAGE_WORDING, matched: data.length, ...r.counts }, self: ctx.self, methodologyUrl: r.policy_url,
+    coverage: { scope: 'catalogue', wording: COVERAGE_WORDING, matched: data.length, ...r.counts, inclusion_policy_url: r.policy_url }, self: ctx.self, methodologyUrl: r.policy_url,
   });
   return respond(body, { request: ctx.request });
 }
@@ -460,6 +467,9 @@ function subjectOfId(id) {
   return p.status === PARSE_STATUS.valid ? { subject_type: KIND_SUBJECT[p.kind] ?? p.kind, subject_id: p.id } : null;
 }
 
+// When a change took effect, as each item states it: from its row, else when it was observed.
+const EFFECTIVE_SQL = "COALESCE(json_extract(after_json, '$.effective_at'), json_extract(after_json, '$.valid_from'), observed_at)";
+
 async function changes(ctx) {
   const q = ctx.url.searchParams;
   const lim = limitOf(ctx);
@@ -472,9 +482,12 @@ async function changes(ctx) {
     if (!c || !/^\d+$/.test(c.after)) return ctx.fail('invalid_cursor', 'cursor is not valid');
     afterId = Number(c.after); ctx.knownAt = c.known_at;
   }
-  const rows = await all(ctx.db, `SELECT id, op, subject_id, reason, after_json, recorded_at, observed_at, evidence_locator
-    FROM registry_events WHERE recorded_at > ? AND recorded_at <= ? AND id > ? ORDER BY id LIMIT ?`,
-  sinceP.ms, ctx.knownAt, afterId, lim.n + 1);
+  // ?as_of= keeps the changes that had taken effect by then: the same date each item shows.
+  const where = `recorded_at > ? AND recorded_at <= ?${ctx.asOfGiven ? ` AND ${EFFECTIVE_SQL} <= ?` : ''}`;
+  const binds = [sinceP.ms, ctx.knownAt, ...(ctx.asOfGiven ? [ctx.asOf] : [])];
+  const rows = await all(ctx.db, `SELECT id, op, subject_id, reason, after_json, source_ref, recorded_at, observed_at, evidence_locator, evidence_hash
+    FROM registry_events WHERE ${where} AND id > ? ORDER BY id LIMIT ?`, ...binds, afterId, lim.n + 1);
+  const total = await one(ctx.db, `SELECT COUNT(*) AS events, COUNT(DISTINCT subject_id) AS subjects FROM registry_events WHERE ${where}`, ...binds);
   const more = rows.length > lim.n;
   const page = rows.slice(0, lim.n);
   const data = page.map((e) => {
@@ -482,13 +495,16 @@ async function changes(ctx) {
     return {
       seq: e.id, op: e.op, subject: subjectOfId(e.subject_id), subject_id: e.subject_id, reason: e.reason,
       effective_at: iso(after.effective_at ?? after.valid_from ?? e.observed_at), recorded_at: iso(e.recorded_at),
-      evidence_locator: e.evidence_locator,
+      evidence_locator: e.evidence_locator, as_of: iso(ctx.asOf), provenance: [provenanceOf(e, 'change')],
     };
   });
   const nextQ = new URLSearchParams(q);
   if (more) nextQ.set('cursor', encodeCursor({ after: String(page[page.length - 1].id), as_of: ctx.now, known_at: ctx.knownAt }));
   const body = envelope({
-    data, status: data.length ? 'populated' : 'empty', asOf: ctx.now, knownAt: ctx.knownAt, now: ctx.now,
+    data, status: data.length ? 'populated' : 'empty', asOf: ctx.asOf, knownAt: ctx.knownAt, now: ctx.now,
+    // Events and subjects with an event, of the whole feed and not of this page.
+    coverage: { scope: 'registry-changes', matched_events: total.events, matched_subjects: total.subjects,
+      wording: 'counts are of changes to catalogued subjects, not of every change that happened' },
     self: ctx.self, next: more ? `${ctx.url.pathname}?${nextQ}` : null,
   });
   return respond(body, { request: ctx.request });

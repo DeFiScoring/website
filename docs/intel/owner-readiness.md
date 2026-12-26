@@ -69,8 +69,6 @@ deploy refused.
 - [ ] **Name who may decide**, in the Worker secret `INTEL_REVIEWER_GRANTS`
   on `intel-engine`, never in the config: each person's roles or duties, who granted them, and until when. At least two people are needed,
   because nobody can approve their own submission. Nothing is granted today.
-- [ ] **Decide what happens to test names that look like credentials.** Until
-  then real test records are collected but held ([collector.md](collector.md)).
 - [ ] **Schedule backups.** Your target is 24 h of loss at most and 4 h to
   restore. The library and rehearsal exist; no job runs them, and a restore from
   real D1 and R2 has never been timed.

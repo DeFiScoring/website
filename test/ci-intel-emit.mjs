@@ -17,6 +17,9 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { validateArtifact, testKey } from "../tools/intel/ci/schema.mjs";
 import { buildRecords, provenanceFromEnv, writeArtifact, emitFromRunner, toJsonl, PRODUCER, clip, redactPaths, ASSERTION_BUDGET } from "../tools/intel/ci/emit.mjs";
+import { safeNames, withheldBy, dropCutTail } from "../tools/intel/ci/safe-text.mjs";
+import { DETECTORS, classifyRecord } from "../tools/intel/lib/redaction.js";
+import { toEnvelope, CI_ALLOW } from "../tools/intel/lib/ci-envelope.js";
 import { createScanner, ASSERTION_CAP, checkName } from "./lib/run-summary.mjs";
 import { LIMITS } from "../tools/intel/ci/schema.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
@@ -35,6 +38,7 @@ fs.mkdirSync(path.join(box, "test"), { recursive: true });
 fs.mkdirSync(path.join(box, "tools/intel"), { recursive: true });
 fs.symlinkSync(path.join(root, "test/lib"), path.join(box, "test/lib"));
 fs.symlinkSync(path.join(root, "tools/intel/ci"), path.join(box, "tools/intel/ci"));
+fs.symlinkSync(path.join(root, "tools/intel/lib"), path.join(box, "tools/intel/lib"));
 const runner = fs.readFileSync(path.join(root, "test/run.mjs"), "utf8");
 const m = /\nconst SUITES = \[\n[\s\S]*?\n\];\n/.exec(runner);
 check("the runner's SUITES list can be located for the sandbox", !!m);
@@ -185,6 +189,66 @@ const kept = big.filter((r) => r.schema === "ci-intel/assertion/1" || (r.schema 
 check("the record budget counts failure records too, stops at the first check that does not fit, and the artifact still validates",
   big.filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.name).join() === "c0,c1,c2" && kept.length === 4 && big.dropped === 7 && validateArtifact(toJsonl(big)).ok, { names: big.filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.name), dropped: big.dropped });
 check("the default budget leaves room under the schema's record limit", ASSERTION_BUDGET <= LIMITS.records - 10000);
+
+// ---- names that look like credentials or customer data never leave the runner (#1083)
+{
+  // Synthetic canaries, put together here so that no file holds one.
+  const X = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb3dEf6h", J = (...p) => p.join("");
+  const CANARIES = {
+    private_key: J("-----BEGIN ", "PRIVATE KEY----- ", X), github_token: J("gh", "p_", X), aws_access_key_id: J("AK", "IA", "ABCDEFGH12345678"),
+    slack_token: J("xo", "xb-", "1234567890-abcdef"), stripe_key: J("sk", "_live_", X.slice(0, 24)), google_api_key: J("AI", "za", X.slice(0, 35)),
+    npm_token: J("np", "m_", X.slice(0, 36)), jwt: J("ey", "JhbGciOiJI", ".", "eyJzdWIiOiIx", ".", "c2lnbmF0dXJl"), url_credentials: J("https://user", ":", "hunter22", "@", "host.invalid/x"),
+    authorization_header: J("Authorization: ", "Bearer ", X), secret_assignment: J("pass", "word: ", "correct-horse"), email: J("someone", "@", "customer-mail.com"),
+    ipv4_public: J("8.8", ".8.8"), high_entropy: X,
+  };
+  const needed = [...DETECTORS.filter((d) => d.class !== "ci-internal").map((d) => d.id), "high_entropy"];
+  check("#1083 there is a canary for every detector that holds or refuses a record", needed.every((id) => CANARIES[id]), needed.filter((id) => !CANARIES[id]));
+  const ingest = (recs) => recs.map((r) => classifyRecord(toEnvelope(r), { allow: CI_ALLOW }).disposition);
+  const suite = (names, outcome = "failed", reason) => one({ name: "x", code: 1, status: "failed", passed: 0, total: names.length, ms: 1, reason: reason ?? names[0], assertions: names.map((name) => ({ outcome, name })) });
+  for (const [id, secret] of Object.entries(CANARIES)) {
+    const name = `refuses ${secret} zzresidue`, recs = suite([name]), text = toJsonl(recs);
+    const asr = recs.find((r) => r.schema === "ci-intel/assertion/1");
+    // Control: without the change the same name is held or refused at ingestion.
+    const raw = classifyRecord({ ...toEnvelope(asr), name }, { allow: CI_ALLOW }).disposition;
+    check(`#1083 ${id}: no part of the name is in the name, message or reason; the record says so, validates and is accepted`,
+      ["quarantine", "refuse"].includes(raw) && !text.includes(secret) && !text.includes("zzresidue") && asr.name === `(name withheld: ${withheldBy(name)}, 1 of 1)` && recs.withheld === 1
+        && asr.outcome === "failed" && validateArtifact(text).ok && ingest(recs).every((d) => d === "accept"), { raw, asr, ingest: ingest(recs) });
+  }
+  const spaced = J("pass", "word: ", '"first-part second-part"');
+  check("#1083 the part of a secret that a detector does not match is withheld too", !/first-part|second-part/.test(toJsonl(suite([spaced]))));
+  check("#1083 a crash reason that holds a token is withheld, with no failing check to name", !toJsonl(suite([], "failed", `crashed: Error: ${CANARIES.github_token}`)).includes(X.slice(0, 8)));
+  // Nothing in the record depends on the secret: two secrets in one place give the same bytes.
+  check("#1083 no digest or length of the text is kept: two different secrets give identical records", toJsonl(suite([`a ${CANARIES.github_token}`])) === toJsonl(suite([J("other text gh", "p_", [...X].reverse().join(""))])));
+  // A text cut by the runner before the scan.
+  const partial = J("gh", "p_", X.slice(0, 12));
+  const cutName = "n ".repeat(500).slice(0, 1000 - partial.length) + partial, cutReason = "r ".repeat(100).slice(0, 200 - partial.length) + partial;
+  check("#1083 control: half a token is not recognised by the detectors", withheldBy(cutName) === null && withheldBy(cutReason) === null);
+  check("#1083 half a token at the runner's cut is dropped, from a name and from a reason", cutName.length === 1000 && cutReason.length === 200 && !toJsonl(suite([cutName], "passed", cutReason)).includes(partial));
+  check("#1083 a cut value after ':' is dropped, an uncut text and a cut plain word are kept", !dropCutTail("x ".repeat(95) + "pass: abcd", 200).includes("abcd") && dropCutTail(partial, 200) === partial && dropCutTail("word ".repeat(40) + "end", 200).endsWith("end"));
+  // Ordinary names keep their text, addresses included (ingestion redacts those).
+  const plain = ["adds two numbers", "cli: ready → 0", "GET /api/v1/users returns 200", `commit ${"0123456789abcdef".repeat(4).slice(0, 40)}`, "0x" + "11".repeat(20), "mail to a@example.com", "127.0.0.1 is local", "token_count is 3"];
+  check("#1083 ordinary names are kept exactly", JSON.stringify(safeNames(plain)) === JSON.stringify(plain), safeNames(plain));
+  // Identity: a withheld history is cut when the set changes, never joined to another check's.
+  const S = [CANARIES.secret_assignment, CANARIES.jwt, "plain"];
+  const keys = (names) => suite(names, "passed").filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.key);
+  const three = keys(S), four = keys([CANARIES.npm_token, ...S]);
+  check("#1083 withheld checks have distinct keys that repeat between runs", new Set(three).size === 3 && three.join() === keys(S).join());
+  check("#1083 when a withheld check is added every withheld key changes and the plain one stays", three.slice(0, 2).every((k) => !four.includes(k)) && four.includes(three[2]));
+  // The record still leads a reviewer to the source line, in the public file.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ci-intel-src-")); fs.mkdirSync(path.join(dir, "test"));
+  fs.writeFileSync(path.join(dir, "test/x.mjs"), `// one\ncheck(${JSON.stringify(CANARIES.secret_assignment)}, true);\n`);
+  const at = buildRecords({ results: [{ name: "x", code: 0, status: "passed", passed: 1, total: 1, ms: 1, assertions: [{ outcome: "passed", name: CANARIES.secret_assignment }] }], provenance: prov, startedAt: 0, finishedAt: 1, exitCode: 0, root: dir }).find((r) => r.schema === "ci-intel/assertion/1");
+  fs.rmSync(dir, { recursive: true, force: true });
+  check("#1083 a withheld name keeps its source line and outcome", at.source_line === 2 && at.source_line_status === "found" && at.outcome === "passed" && /withheld/.test(at.name), at);
+  // The real runner: the console is untouched, the file is clean, one line counts it.
+  fs.writeFileSync(path.join(box, "test/s-pass.mjs"), `console.log("PASS  adds"); console.log("PASS  " + ${JSON.stringify(Object.values(CANARIES).slice(0, 3))}.join(" zz ")); console.log("2/2 passed");`);
+  const file = path.join(box, "out", "withheld.jsonl"), real = run({ ...ACTIONS, CI_INTEL_JSONL: file }), body = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  check("#1083 the real runner prints the check as before and writes a file without it, saying how many were withheld",
+    real.status === 0 && real.stdout.includes(CANARIES.github_token) && validateArtifact(body).ok && !body.includes(X.slice(0, 8)) && /^ci-intel: wrote \d+ records to .* \(1 check name\(s\) withheld\)$/m.test(real.stderr),
+    { status: real.status, printed: real.stdout.includes(CANARIES.github_token), valid: validateArtifact(body).errors, clean: !body.includes(X.slice(0, 8)), err: real.stderr.slice(-300) });
+  // Defence in depth: ingestion does not rely on this. No waiver covers a name, a message or a reason.
+  check("#1083 ingestion has no waiver for names, messages or reasons", !CI_ALLOW.some((r) => ["name", "message", "reason"].includes(r.path)));
+}
 
 // ---- workflow: the artifact is uploaded without changing the gate
 const wf = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");

@@ -10,9 +10,8 @@
 //   GET  /api/v1/assets/{id}/corrections the subject's marker and public log
 //   GET  /api/v1/corrections             global log and counts (#118)
 //
-// Steward actions are not routes here: they are library calls
-// (worker/lib/corrections.js stewardAction) to be wired behind admin auth
-// (#117). Returns null for any other path.
+// Steward actions are not routes here: they are in
+// worker/handlers/admin/corrections.js, behind admin authorization (#117). Returns null for any other path.
 // ----------------------------------------------------------------------------
 
 import { parseId, PARSE_STATUS } from '../../lib/ids.js';
