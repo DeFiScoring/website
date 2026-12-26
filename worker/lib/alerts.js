@@ -82,6 +82,9 @@ function evaluateKind(kind, params, state, previous) {
 
 function evalHealthFactor(params, state, previous) {
   const hf = state?.health?.healthFactor;
+  // Every position was read and none has debt: "below" is over, so a later loan
+  // under the threshold is a new crossing. "Above" keeps its last figure.
+  if (state?.health?.noDebt && params.direction !== "above") return { fire: false, reason: "no_debt", snapshot: { hf: null, no_debt: true } };
   if (hf == null || !Number.isFinite(hf)) return notReady("missing_health_factor");
 
   const crossed = params.direction === "above"

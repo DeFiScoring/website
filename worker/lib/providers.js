@@ -148,6 +148,8 @@ export async function etherscanCall(chain, env, params) {
     if (data && data.error) {
       throw new Error('etherscan-rpc: ' + (data.error.message || JSON.stringify(data.error)));
     }
+    // A rate limit or a bad key comes in the other envelope, with its text in `result`. That is not an answer from the chain.
+    if (data?.status === '0') throw new Error('etherscan-rpc: ' + (data.result || data.message || 'refused'));
     if (typeof data?.result === 'undefined') {
       throw new Error('etherscan-rpc: empty result');
     }

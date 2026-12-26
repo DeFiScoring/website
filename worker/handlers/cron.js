@@ -585,7 +585,8 @@ async function readAaveHealth(chain, env, wallet) {
   const pool = AAVE_V3_POOLS[chain.id];
   if (!pool) return { status: "none" };
   const r = await ethCall(chain, env, pool, abiEncodeSingleAddr(SEL_GET_USER_ACCOUNT_DATA, wallet));
-  if (!r || r === "0x") return { status: "unknown" };
+  // Shorter than its six words: nobody observed the zeros it would decode to.
+  if (typeof r !== "string" || r.length < 2 + 6 * 64) return { status: "unknown" };
   const collateral = abiHexWord(r, 0);
   const debt = abiHexWord(r, 1);
   if (collateral === 0n && debt === 0n) return { status: "none" };
@@ -823,7 +824,7 @@ async function fetchWalletState(env, wallet, kinds, shared, approvalRules = []) 
     if (live.source === "live") {
       state.health = live.healthFactor != null
         ? { healthFactor: live.healthFactor, source: "live", ...(live.partial ? { partial: true } : {}) }
-        : null; // no leveraged positions — nothing to alert on, honestly
+        : { healthFactor: null, noDebt: true, source: "live" }; // read completely: no debt, so no figure
     } else {
       const snap = src.health_factor ?? src.healthFactor;
       if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot" };

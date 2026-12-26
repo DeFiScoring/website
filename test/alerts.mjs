@@ -357,7 +357,7 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     check("live-HF test rule created", rule7.json.success === true, rule7.json);
 
     const word = (v) => BigInt(v).toString(16).padStart(64, "0");
-    let ethCalls = 0;
+    let ethCalls = 0, aave7 = "loan";
     const realFetch7 = globalThis.fetch;
     globalThis.fetch = async (input) => {
       const u = String(input?.url || input);
@@ -369,7 +369,9 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
           const data = (q.get("data") || "").toLowerCase();
           // Aave position with HF 0.95 on Ethereum only; every other read
           // (other chains, Comet) answers cleanly with zeros.
+          if (aave7 === "down" && data.startsWith("0xbf92857c")) return J({ status: "0", message: "NOTOK", result: "busy" });
           if (data.startsWith("0xbf92857c") && q.get("chainid") === "1") {
+            if (aave7 === "repaid") return J({ jsonrpc: "2.0", id: 1, result: "0x" + [1000000n * 10n ** 8n, 0n, 0n, 8000n, 7500n, (1n << 256n) - 1n].map(word).join("") });
             const words = [
               1000000n * 10n ** 8n,        // collateral
               400000n * 10n ** 8n,         // debt
@@ -378,7 +380,8 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
             ];
             return J({ jsonrpc: "2.0", id: 1, result: "0x" + words.map(word).join("") });
           }
-          return J({ jsonrpc: "2.0", id: 1, result: "0x" + word(0n) });
+          // The pool answers six words, also for a wallet without a position.
+          return J({ jsonrpc: "2.0", id: 1, result: "0x" + word(0n).repeat(data.startsWith("0xbf92857c") ? 6 : 1) });
         }
         return J({ status: "0", message: "No records found", result: [] });
       }
@@ -400,6 +403,14 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
       scan2.ok && scan2.fired === 0, scan2);
     check("second tick reads only the cached position (1 eth_call, not a 15-call sweep)",
       ethCalls - callsAfterSweep === 1, { sweep: callsAfterSweep, tick2: ethCalls - callsAfterSweep });
+    // The debt is repaid and later there is a new loan under the threshold.
+    const last7 = async () => JSON.parse((await env7.HEALTH_DB.prepare("SELECT last_value FROM alert_rules WHERE id = ?").bind(rule7.json.id).first()).last_value);
+    const tick7 = async (how) => { aave7 = how; await env7.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = NULL WHERE id = ?").bind(rule7.json.id).run(); return scanAlertRules(env7, { waitUntil() {} }); };
+    await env7.HEALTH_DB.prepare("DELETE FROM health_scores WHERE wallet = ?").bind(w.toLowerCase()).run();
+    const outage = await tick7("down"), held = await last7(), back = await tick7("loan");
+    check("a failed read between two readings is not a recovery: no second alert", outage.fired === 0 && held.hf === 0.95 && back.fired === 0, { outage, held, back });
+    const repaid = await tick7("repaid"), clear = await last7(), again = await tick7("loan");
+    check("debt repaid ends the alert, and a new loan under the threshold fires again", repaid.fired === 0 && clear.hf === null && clear.no_debt === true && again.fired === 1, { repaid, clear, again });
     globalThis.fetch = realFetch7;
   }
 
