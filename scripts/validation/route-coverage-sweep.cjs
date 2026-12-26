@@ -130,7 +130,8 @@ function probe(isPhone) {
     }
     return false;
   };
-  const docW = document.documentElement.scrollWidth;
+  // <body> clips on a phone, so a page that is too wide shows it there.
+  const docW = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
   const offenders = [];
   if (docW > vw + 1) {
     for (const el of document.querySelectorAll("body *")) {
