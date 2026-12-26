@@ -188,8 +188,9 @@ export async function handleAudit(request, env) {
   try {
     const cleaned = String(raw).replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
     report = JSON.parse(cleaned);
+    if (!report || typeof report !== "object" || Array.isArray(report)) throw new Error("not a JSON object");
   } catch {
-    report = { safetyScore: null, summary: "AI returned non-JSON output. Please retry.", tags: [], _raw: typeof raw === "string" ? raw.slice(0, 500) : null };
+    report = { safetyScore: null, summary: "The AI answer could not be read, so this contract was not reviewed. Try again.", tags: [], _raw: typeof raw === "string" ? raw.slice(0, 500) : null };
   }
 
   const payload = {

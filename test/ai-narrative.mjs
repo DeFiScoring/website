@@ -245,6 +245,14 @@ check("input hash is deterministic and input-sensitive", (await inputHash("a")) 
   for (const v of [101, -1, "40", {}, true]) { const r = await ask({ wallet, alignmentScore: v }); bad.push([r.status, r.prompts.length]); }
   check("profile: an alignment score that is not a number from 0 to 100 is refused before the model is called", bad.every(([s, n]) => s === 400 && n === 0), bad);
   check("profile: 0 is a score, not a missing one", (await ask({ wallet, alignmentScore: 0 })).prompts[0].includes(": 0 out of 100"));
+  const unread = [];
+  for (const response of ["hello", "", "null", "[]", "7", '"Moderate"', '{"riskProfile":"Aggr']) {
+    const store = kv();
+    const res = await handleProfile(new Request("https://example.test/api/profile", { method: "POST", body: JSON.stringify({ wallet, alignmentScore: 40 }) }), { AI: { run: async () => ({ response }) }, PROFILE_CACHE: store });
+    unread.push([response, res.status, await res.text(), store.m.size]);
+  }
+  check("profile: an answer of the model that cannot be read is a failure, names no profile and is not cached",
+    unread.every(([, status, text, stored]) => status === 502 && text === '{"success":false,"error":"The AI answer could not be read. Try again."}' && stored === 0), unread);
   const missing = await ask({ wallet });
   check("profile: a request without a score names the field that is missing", missing.status === 400 && missing.body.error === "wallet and alignmentScore are required", missing);
 }

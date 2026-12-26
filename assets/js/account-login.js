@@ -213,8 +213,7 @@
       fail("That method is already linked to an account. Use your existing sign-in method.", at);
       return true;
     }
-    if (result.__status === 401 || result.__status === 403) {
-      if (result.error === "invalid_or_expired_code") return false;
+    if (result.error === "recent_signin_required") {
       fail("Sign out and sign in again with your existing method before linking another.", at);
       return true;
     }
@@ -329,8 +328,13 @@
         try {
           await auth.linkWallet(address, window.DefiWallet.signMessage);
         } catch (e) {
-          if (e.detail && handleLinkError(e.detail, { after: wallet, focus: wallet })) return;
-          throw e;
+          var said = e.detail || {}, at = { after: wallet, focus: wallet };
+          if (auth.isSessionExpired()) return showEnded(true);
+          if (handleLinkError(said, at)) return;
+          if (said.__status !== 401 || said.error === "unauthorized") throw e;
+          console.warn("[account] signature not accepted:", said.error);
+          fail("The signature was not accepted, so the wallet was not linked. You are still signed in. Try again and approve the request within 5 minutes.", at);
+          return;
         }
       } else {
         await auth.signIn(address, window.DefiWallet.signMessage);

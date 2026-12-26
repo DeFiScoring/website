@@ -233,7 +233,9 @@ Telegram's API does not sign webhook payloads.
   user_id, last login, etc.).
 - The OFAC deny-list match returns a *generic* `403 Request blocked.`
   with no detail about why, so an attacker cannot probe membership of
-  the list.
+  the list. A browser that opens a page gets the same words and status as
+  a small page that repeats nothing from the request
+  (`worker/lib/blocked-response.js`).
 
 ### Denial of Service
 

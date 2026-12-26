@@ -27,6 +27,16 @@ The page names the account by the address it signs in with. `GET
 (`null` without an email method), because `users.email` is a contact address
 and may be another one. Without it the page shows the shortened wallet.
 
+## Linking a wallet, and when a 401 ends the session
+
+`401` alone does not mean that the session has ended. The pages
+(`assets/js/auth.js`) take it as ended only for the answer `requireSession()`
+gives without one: `unauthorized`, with any reason but
+`session_hmac_key_unset`. `POST /api/wallets/link` also answers `401` for a
+signature that does not verify, such as `signature_address_mismatch` or
+`unknown_or_expired_nonce`. The person then stays signed in, reads that the
+wallet was not linked, and can sign again.
+
 ## Removing email or Google
 
 `DELETE /api/auth/identities/{provider}`, where `provider` is `email` or

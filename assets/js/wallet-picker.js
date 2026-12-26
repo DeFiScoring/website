@@ -215,7 +215,7 @@
     var tierPill = $("#defi-tier-pill");
     var quota = $("#defi-quota-widget");
     var notice = $("#defi-session-ended");
-    var lost = menuHasFocus();
+    var lost = menuHasFocus() || (document.activeElement || {}).id === "defi-wallet-picker-toggle"; // hidden with the menu
     closePicker();
     if (status) {
       status.hidden = false;
@@ -301,10 +301,8 @@
         console.warn("[dashboard] not signed:", e);
         toast("Your wallet did not sign the request, so nothing was linked. Try again and approve it there.", "warn");
       } else if (d.__status === 401 && d.error !== "unauthorized") {
-        // Not an ended session, although auth.js takes every 401 of this route
-        // for one: the menu comes back when the page is loaded again.
         console.warn("[dashboard] signature not accepted:", d.error);
-        toast("The signature was not accepted, so nothing was linked. Reload this page, then try again and approve the request within 5 minutes.", "bad");
+        toast("The signature was not accepted, so nothing was linked. You are still signed in. Try again and approve the request within 5 minutes.", "bad");
       } else sayFailed(e, "the wallet", "linked");
     }
   }
