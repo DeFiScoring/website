@@ -301,6 +301,18 @@ const VIEWS = [
     await r.btn("Try again").click();
     ok("error → retry → registry", /Registry loaded at/.test(await r.text()) && /Active: hf-demo\.1/.test(await r.text()));
     await r.ctx.close();
+
+    console.log("\n#740 queue growth and unquoted cost (M25Usage)");
+    r = await open("M25Usage");
+    t = await r.text();
+    ok("queue growth: depth and change per reading", /13 Dec 24:00\s+55\s+\+15/.test(t) && /15 Dec 12:02\s+2,640\s+\+1,460/.test(t), t.slice(t.indexOf("Queue growth"), t.indexOf("Queue growth") + 300));
+    ok("a missing reading makes both neighbouring changes unknown, never zero", /14 Dec 12:00\s+No reading\s+Unknown/.test(t) && /14 Dec 24:00\s+1,180\s+Unknown/.test(t));
+    ok("an unquoted line is unavailable and the day total is not stated", /S-ORC-2 \(oracle\)\s+12,400 calls\s+Not quoted\s+Unavailable · not quoted/.test(t) && /Cannot be stated until S-ORC-2 and S-ARCH-1 are quoted/.test(t));
+    ok("no overflow at 390", await r.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await r.btn("Support", true).click();
+    t = await r.text();
+    ok("support sees no queue or cost data", !/Queue growth/.test(t) && /Refusal logged as AUD-5527/.test(t));
+    await r.ctx.close();
   }
 
   await browser.close();

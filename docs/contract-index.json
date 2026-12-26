@@ -637,6 +637,14 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200; trigger only: model_validations (0065) refuses an author or validator that is not a role name, as 0078 does for the other model decision tables",
    "sha256": "2128ec3fca8c9c4240ff386abb4e2a6bffe4ed90e0b01765591af5ee6d4063dc"
+  },
+  {
+   "slot": "0089",
+   "file": "0089_endpoint_health.sql",
+   "status": "main",
+   "owner_issue": 209,
+   "note": "endpoint_health_daily: stored endpoint health, one bounded row per endpoint per UTC day; additive, read by the admin node routes, nothing in the Worker writes it yet",
+   "sha256": "2aae69de325d53c1e497d90feec89247ac4d9087760ce3de4c970a0427c54ec6"
   }
  ],
  "tables": [
@@ -1168,6 +1176,12 @@
    "name": "endpoint_events",
    "owner_issue": 214,
    "migration": "0035",
+   "status": "implemented"
+  },
+  {
+   "name": "endpoint_health_daily",
+   "owner_issue": 209,
+   "migration": "0089",
    "status": "implemented"
   },
   {
@@ -2814,6 +2828,105 @@
    "owner_issue": 1113,
    "status": "draft",
    "doc": "docs/intel/chain-accounting.md"
+  },
+  {
+   "id": "ratings-v2",
+   "owner_issue": 797,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/ratings-v2.js",
+    "docs/api/v2/openapi.json",
+    "scripts/v2-openapi.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 799
+    },
+    {
+     "issue": 800
+    },
+    {
+     "issue": 807
+    },
+    {
+     "issue": 872
+    }
+   ]
+  },
+  {
+   "id": "developer-keys",
+   "owner_issue": 798,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/dev-keys.js",
+    "docs/api/v2/client.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 797
+    }
+   ]
+  },
+  {
+   "id": "distribution",
+   "owner_issue": 799,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/distribution-batch.js",
+    "worker/lib/distribution-events.js",
+    "worker/lib/rating-card.js"
+   ]
+  },
+  {
+   "id": "mcp-read-only",
+   "owner_issue": 800,
+   "status": "draft",
+   "doc": "docs/api/v2/mcp.md",
+   "files": [
+    "worker/mcp/server.js",
+    "worker/mcp/portfolio-tools.js",
+    "worker/lib/mcp-grants.js",
+    "worker/lib/mcp-hosts.js",
+    "docs/api/v2/mcp-tools.schema.json",
+    "scripts/mcp-schema.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 867
+    },
+    {
+     "issue": 868
+    },
+    {
+     "issue": 869
+    },
+    {
+     "issue": 872
+    }
+   ]
+  },
+  {
+   "id": "offline-packet",
+   "owner_issue": 870,
+   "status": "draft",
+   "doc": "docs/data-contracts/offline-packet.md",
+   "files": [
+    "worker/lib/offline-packet.js",
+    "worker/lib/pro/offline-export.js",
+    "assets/js/pro/offline-reader.js",
+    "scripts/offline-reader.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 869
+    },
+    {
+     "issue": 872
+    }
+   ]
   }
  ],
  "shared_files": [
@@ -6297,6 +6410,54 @@
    "pr": 1194,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "distribution-batch-events",
+   "test": "test/distribution-batch-events.mjs",
+   "status": "requested",
+   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "mcp-portfolio",
+   "test": "test/mcp-portfolio.mjs",
+   "status": "main",
+   "note": "DFS-20261223-S15: runner line applied by #1673",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "mcp-hosts",
+   "test": "test/mcp-hosts.mjs",
+   "status": "main",
+   "note": "DFS-20261223-S15: runner line applied by #1673",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "channel-policy",
+   "test": "test/channel-policy.mjs",
+   "status": "requested",
+   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "api-v2-canonical",
+   "test": "test/api-v2-canonical.mjs",
+   "status": "requested",
+   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "workerd-distribution",
+   "test": "test/workerd-distribution.mjs",
+   "status": "requested",
+   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "pr": 1438
   },
   {
    "file": "test/run.mjs",

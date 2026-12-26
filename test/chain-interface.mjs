@@ -16,6 +16,7 @@ import { D1 } from "./d1.mjs";
 import { loadRegistry } from "../worker/lib/provider-registry.js";
 import { defineAdapter, ChainError } from "../worker/lib/chain/interface.js";
 import { createRouter } from "../worker/lib/chain/router.js";
+import { healthGate } from "../worker/lib/chain/health.js";
 import { runConformance } from "./chain-conformance.mjs";
 
 const results = [];
@@ -131,6 +132,8 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   // Health and eligibility.
   const healthy = createRouter({ registry, adapters, isHealthy: (id) => id !== "A" });
   check("health: an unhealthy endpoint is skipped", (await healthy.read("fixture-evm", "getHead", { tag: "latest" })).endpointId === "B", null);
+  const sick = [{ endpoint_id: "A", health: "unhealthy" }], head = async (o) => (await createRouter({ registry, adapters, isHealthy: healthGate(sick, o).isHealthy }).read("fixture-evm", "getHead", { tag: "latest" })).endpointId;
+  check("health gate (#209): off by default the order is unchanged (A); switched on, unhealthy A is skipped (B)", await head() === "A" && await head({ enabled: true, unknown: "allow" }) === "B");
   const none = await router.read("fixture-evm", "getLogs", { fromBlock: 1, toBlock: 2 });
   check("no endpoint verified for logs → no_eligible_endpoint (unavailable, not empty)",
     !none.ok && none.routing.outcome === "no_eligible_endpoint" && none.error.code === "unavailable", none.routing);
