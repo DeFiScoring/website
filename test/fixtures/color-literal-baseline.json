@@ -11,9 +11,9 @@
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 109,
+    "colour": 105,
     "font": 4,
-    "numeric": 7
+    "numeric": 6
   },
   "assets/css/footer.css": {
     "colour": 24
