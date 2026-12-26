@@ -16,12 +16,12 @@ None of these recommendations is legal advice.
 
 ## Answer sheet
 
-Reply with the number and a letter, for example "1 A, 2 A". Anything you skip stays as it is, and the features that depend on it stay off. Sessions may not fill this in for you.
+Reply with the number and a letter, for example "2 A, 3 A". Anything you skip stays as it is, and the features that depend on it stay off. Sessions may not fill this in for you.
 
 | # | Question | Options, recommended first | What it unlocks |
 |---|---|---|---|
 | **Quick answers** | | | |
-| 1 | How are health factors rounded on an exact tie? (#797) | **A** ties to even (0.1596). **B** ties up (0.1597) | Closes the last question on #797 |
+| 1 | **Settled, nothing to answer.** How are health factors rounded on an exact tie? (#797) | Ties to even (0.1596), everywhere, since DeFiScoring/website#1693 | #797 has no open question left |
 | 2 | What does the daily API limit count? (#798) | **A** per customer. **B** per key, so a second key brings a second allowance | Closes the last decision on #798 |
 | 3 | Which plans export a personal report? ([D2](design-owner-decisions-2026-12-22.md#d2-report-exports-by-plan)) | **A** Pro and above. **B** Plus and above. **C** Pro gets data files, Plus adds PDF | U078, the last undecided plan design |
 | 4 | Who writes the assistant's answers? (#806) | **A** fixed wording until people have rated drafts (#804). **B** an approved model may draft | Which version of #806 is finished first |
@@ -56,7 +56,6 @@ The same questions with their background.
 | One person to write their own answers to 15 news cases | The last open item on #854 |
 | A retention period for review telemetry | Lets the #802 store be connected |
 | Contact and incident wording for the trust page | Two of the blanks on #541 |
-| One rounding rule for health factors: ties to even (0.1596) or ties up (0.1597). Recommended: ties to even, which the API and reports already use | The last open question on #797 |
 | Whether the daily API limit counts per customer or per key. Recommended: per customer. Today a second key brings a second allowance | The last owner decision on #798 |
 | "The file owners proposed in `docs/contract-index.json` are confirmed". Only DeFiScoring/website#1438 is still to land | The first criterion of #1025 |
 | Whether answers from the research assistant stay in fixed wording, or an approved Workers AI model may draft them. Recommended: fixed wording until the human ratings of #804 exist | Which version of #806 is finished first |

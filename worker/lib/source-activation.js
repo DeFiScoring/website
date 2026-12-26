@@ -17,7 +17,7 @@
 // which owner decisions are still missing. Silence is never approval: an
 // absent, undated, future-dated or repeated record blocks.
 import { fieldDecision } from "./licence-register.js";
-import { gateStatus, RIGHTS_GATE, USE_GATES } from "./gateway-eligibility.js";
+import { gateById, RIGHTS_GATE, USE_GATES } from "./gateway-eligibility.js";
 
 export const USES = Object.freeze(["private_review", "exported_report", "public_rating", "institutional_api", "connected_assistant"]);
 // The licence channel each use publishes through (private review publishes nothing).
@@ -36,11 +36,6 @@ const dayOf = (s) => {
   const t = Date.parse(`${s}T00:00:00Z`);
   return Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== s ? NaN : t;
 };
-/** One gate by id: exactly one record, judged by the Gateway rules (#786): reviewer, review date, expiry ahead. */
-function gateOf(gates, id, now) {
-  const found = gates.filter((g) => g?.id === id);
-  return found.length > 1 ? { status: "unresolved", reason: "duplicate_record" } : gateStatus(found[0], now);
-}
 /** Why one owner decision does not clear the gate, or null when it does. */
 function decisionProblem(d, slug, now) {
   if (!d.decided_on) return "";
@@ -49,7 +44,9 @@ function decisionProblem(d, slug, now) {
   if (day > now) return "_date_in_future";
   // A date says the owner answered, not that the answer was yes.
   if (d.effect !== "permits") return d.effect === "withholds" ? "_withholds" : "_effect_unrecorded";
-  if (d.networks && !d.networks.includes(slug)) return "_other_network";
+  // A finality rule belongs to one chain (#208): one that names none covers none.
+  if (d.id === "D07-finality-policy" && d.networks == null) return "_networks_unstated";
+  if (d.networks != null && !(Array.isArray(d.networks) && d.networks.includes(slug))) return "_other_network";
   return null;
 }
 
@@ -61,11 +58,13 @@ function decisionProblem(d, slug, now) {
  */
 export function evaluateSource(ctx, { use, now }) {
   if (!USES.includes(use)) throw new TypeError(`use ${use}`);
+  // Without a time, an expired gate or a decision dated ahead cannot be told apart from a current one.
+  if (!Number.isFinite(now)) throw new TypeError("now must be a time in milliseconds");
   const reach = REACHABILITY.includes(ctx.reachability?.status) ? ctx.reachability.status : "unverified";
 
   // ---- permission (never reads reachability) ----
   const gates = Array.isArray(ctx.gates) ? ctx.gates : [];
-  const own = gateOf(gates, RIGHTS_GATE[use], now);
+  const own = gateById(gates, RIGHTS_GATE[use], now);
   const rights = { status: own.status, ...(own.reason === "pass" ? {} : { reason: own.reason === "no_record" ? "no_rights_gate" : own.reason === "lapsed" ? "rights_gate_lapsed" : own.reason }) };
   const channel = USE_CHANNEL[use];
   const licence = channel ? fieldDecision(ctx.register, ctx.licence_id, channel, now) : { decision: "not_redistributed" };
@@ -78,7 +77,7 @@ export function evaluateSource(ctx, { use, now }) {
   // that is not another use's right (that one is not inherited, and does not block this one).
   const others = gates.map((g) => g?.id).filter((id) => typeof id === "string" && !id.startsWith("rights."));
   for (const id of new Set([...USE_GATES[use], ...others])) {
-    const g = gateOf(gates, id, now);
+    const g = gateById(gates, id, now);
     if (g.status !== "pass") blockers.push(`gate_${id}_${g.reason === "lapsed" ? "lapsed" : g.status}`);
   }
   if (licence.decision === "withheld") blockers.push(`licence_${licence.reason}`);
@@ -89,6 +88,9 @@ export function evaluateSource(ctx, { use, now }) {
     if (!same.length) blockers.push(`owner_decision_${id}_missing`);
     else if (same.length > 1 && same.every((d) => decisionProblem(d, ctx.admission?.slug, now) === null)) blockers.push(`owner_decision_${id}_duplicate`);
   }
+  // "d11-…", "D11" or "D11-… " is a second record of D11 under a misspelt id. It is never skipped.
+  const numberOf = (id) => /^\s*(D\d{2})(?!\d)/i.exec(String(id ?? ""))?.[1].toUpperCase();
+  for (const id of REQUIRED_DECISIONS) if (decisions.some((d) => d?.id !== id && numberOf(d?.id) === numberOf(id))) blockers.push(`owner_decision_${id}_ambiguous_id`);
   for (const d of decisions) {
     if (!REQUIRED_DECISIONS.includes(d?.id) && !(d?.required_for ?? []).includes("live_activation")) continue;
     const why = decisionProblem(d, ctx.admission?.slug, now);

@@ -24,7 +24,7 @@ what must hold for *every* position in a declared domain, generate a few
 hundred positions per invariant from a fixed seed (over-sampling the boundaries:
 0, 1, the largest value, one step at a scale, values exactly equal to a
 threshold), and report the smallest counterexample they can find. A mutation
-check then applies a fixed list of 48 mutants (17 written with the suite, 31
+check then applies a fixed list of 49 mutants (18 written with the suite, 31
 from an independent review) and shows that each one is detected by an invariant
 in its own area. That is evidence about these 48 changes only: it does not show
 that every realistic bug in the lending math would be caught. The review of the
@@ -198,8 +198,8 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | PM-04 | Liquidation boundary | below iff exact W < D, at iff equal, above iff greater; HF < 1 iff below | outcome `computed`; debt > 0 | none |
 | PM-05 | Scaling | moving decimals between amount and price, trailing zeros, rescaling all prices by 10^m leave ratios, relation and displays unchanged | outcome `computed`; protocol (8-place base) fields excluded under rescaling, by design | none |
 | PM-06 | Permutation | every aggregate is invariant to leg order | unique leg ids; for non-computed outcomes only the kind is compared | DIV-005 |
-| PM-07 | Conservation | W = Σ per-leg weighted = reference; same for eligible and debt; disabled collateral contributes 0 | outcome `computed` | none |
-| PM-08 | Display rounding | displays are the exact value rounded half even, once; the relation follows the exact comparison even when HF displays 1.00 | outcome `computed` | none |
+| PM-07 | Conservation | W = Σ per-leg weighted = reference; same for eligible and debt; disabled or zero-threshold collateral contributes 0 | outcome `computed` | none |
+| PM-08 | Display rounding | displays are the exact value rounded half even, once; an HF below 1 displays 0.99, never 1.00; the relation follows the exact comparison | outcome `computed` | none |
 | PM-09 | Protocol rounding | protocol HF equals the Aave V3 style reference (8-place base truncation, truncated average threshold, half-up percentMul and wadDiv) | outcome `computed`; debt > 0; reference provisional until #1112 | none |
 | PM-10 | Applicability | a stale or unknown price is never computed through; first offending leg in input order is reported; no measures | at least one stale / unknown / null price | — |
 | PM-11 | Shock | under collateral, debt and threshold shocks, every leg value, eligibility and weight, W, E, D, exact HF and protocol HF equal the reference; a −100% shock is valid | basis hypothetical; valid observed legs; collateral_pct in [−100, 50], debt_pct in [−50, 100], lt_bps in [0, 10000]; #791 table as examples | none |
@@ -209,7 +209,7 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | LH-02 | Rounding direction | rounding is conservative except DIV-003: an exactly breached scope is never reported better; a worse state only within DIV-002 | 18-place values, 4-place thresholds (products below one step), collateral and debt shocks; a quarter of cases are `mirrorGen` scopes | DIV-002, DIV-003 |
 | LH-03 | Scope netting | one result per (protocol, account, isolated market); each scope equals itself computed alone; no cross-scope field | unique claim ids; scope identity from the reference | — |
 | LH-04 | Shock | a deeper collateral shock never raises a scope's HF or improves its state; under any shock, gross, weighted and debt totals are the reference's to the cent | the deepened asset is not held as debt; collateral and debt shocks; no missing price | — |
-| LH-05 | Display rounding | 4-place HF and 2-place deficit/buffer within half a step (plus 18-place resolution) of exact; breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000; a deficit only when breached, a buffer only when at_threshold or healthy | no missing price; debt > 0; half the cases on the boundary | — |
+| LH-05 | Display rounding | 4-place HF and 2-place deficit/buffer within half a step (plus 18-place resolution) of exact; a breached scope shows at most 0.9999 and at least 0.01 short; healthy ⇒ HF ≥ 1.0000; a deficit only when breached, a buffer only when at_threshold or healthy | no missing price; debt > 0; half the cases on the boundary | — |
 | LH-06 | Permutation | `scopeHealth` is invariant to position order | unique claim ids (LH-08 covers repeated ids) | — |
 | LH-07 | Applicability | missing price or threshold ⇒ scope `unknown`, no HF, every missing input counted; other scopes unaffected | missing = `null`, more than 18 places, or no threshold | — |
 | LH-08 | Scope netting | rows with one claim id that agree count once, in any order, and are listed in `duplicate_claims`; when they disagree, every scope they name is `unknown` and the id is in `conflicting_claims`; other scopes are unchanged | copies placed at random among the originals, sometimes with another scope or value | — |
@@ -259,7 +259,7 @@ replay reports the entry as resolved and it moves to `fixed`.
 
 ## Mutation check
 
-48 mutants of the real modules, applied one at a time to a temporary copy by
+49 mutants of the real modules, applied one at a time to a temporary copy by
 `runMutants`; the suite is re-run with `--properties-only`. All 48 are detected
 in their own area at seeds 1114, 2, 77 and 123456. The run takes about 30 s.
 
@@ -284,6 +284,7 @@ Suite mutants:
 | FM15 | Applicability | position-math.js | stale prices no longer refused | PM-10 |
 | FM16 | Applicability | loan-health.js | a missing debt price no longer makes the scope unknown | LH-07 |
 | FM17 | Decimal rounding | decimal.js | half even → half up on ties | DEC-01, DEC-02 |
+| FM18 | Display rounding | position-math.js | an HF below 1 may display 1.00 | PM-08 |
 
 Reviewer mutants (independent review of `e554e5f4`; R01–R07, R14, R17, R18,
 R23, R27, R28, R30 and R31 survived that version):

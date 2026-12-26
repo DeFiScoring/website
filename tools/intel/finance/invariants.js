@@ -116,8 +116,9 @@ function legTerms(legs, shocks = {}) {
   const c = shockFactor(shocks.collateral_pct), d = shockFactor(shocks.debt_pct);
   return legs.map((l) => {
     const value = qMul(qMul(qDec(l.amount), qDec(l.price)), l.side === "collateral" ? c : d);
-    const eligible = l.side === "collateral" && l.collateral_enabled !== false;
     const lt = l.side === "collateral" ? (shocks.lt_bps ?? l.lt_bps) : null;
+    // Aave V3 skips a reserve with a zero liquidation threshold in every collateral total.
+    const eligible = l.side === "collateral" && l.collateral_enabled !== false && lt !== 0;
     return { id: l.id, side: l.side, value, eligible, lt, weighted: eligible ? qMul(value, q(BigInt(lt), PERCENT)) : q(0n) };
   });
 }
@@ -406,9 +407,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const withAmounts = (legs, f) => legs.map((l) => ({ ...l, amount: f(l.amount, l) }));
 const scaleStr = (s, k) => qToDecimal(qMul(qDec(s), qPow10(k)));
 
-/** Exact display under the module's documented rule. Rounding twice (to 8 places, then 2) fails: it was DIV-001. */
-function displayCheck(label, shown, exact, factor) {
-  const want = qFixed(qMul(exact, factor), 2);
+/** Exact display under the module's documented rule. Rounding twice (to 8 places, then 2) fails: it was DIV-001. An HF below 1 never displays as 1 (`belowOne`). */
+function displayCheck(label, shown, exact, factor, belowOne = false) {
+  const rounded = qFixed(qMul(exact, factor), 2), want = belowOne && qCmp(exact, q(1n)) < 0 && rounded === "1.00" ? "0.99" : rounded;
   if (shown === want) return null;
   return { fail: { label, shown, want, exact: qStr(exact) } };
 }
@@ -592,7 +593,7 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-07", area: "Conservation", sut: "position-math",
-    statement: "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral contributes nothing.",
+    statement: "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral and collateral with a zero threshold contribute nothing.",
     applicability: [...PM_APPLIES],
     units: "base currency", rounding: "exact", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference),
@@ -613,7 +614,7 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-08", area: "Display rounding", sut: "position-math",
-    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
+    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
     applicability: PM_APPLIES,
     units: "HF dimensionless; LTV and threshold in percent", rounding: "half even, 2 places", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference),
@@ -622,7 +623,7 @@ export const INVARIANTS = Object.freeze([
       if (A.early) return A.early;
       const r = A.r, t = ref.positionTotals(x);
       const checks = [];
-      if (r.health_factor.defined) checks.push(displayCheck("hf", r.health_factor.display, qDiv(t.weighted, t.debt), q(1n)));
+      if (r.health_factor.defined) checks.push(displayCheck("hf", r.health_factor.display, qDiv(t.weighted, t.debt), q(1n), true));
       if (r.ltv.defined) checks.push(displayCheck("ltv", r.ltv.display_pct, qDiv(t.debt, t.eligible), q(100n)));
       if (r.weighted_threshold.defined) checks.push(displayCheck("threshold", r.weighted_threshold.display_pct, qDiv(t.weighted, t.eligible), q(100n)));
       const bad = checks.find((c) => c?.fail);
@@ -841,9 +842,9 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "LH-05", area: "Display rounding", sut: "loan-health",
-    statement: "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values; the display is consistent with the state (breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
+    statement: "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values, except that a breached scope never displays an HF of 1.0000 or a deficit of 0.00: it displays 0.9999 and 0.01; the display is consistent with the state (breached ⇒ HF < 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
     applicability: ["the scope has no missing price and positive debt", "tolerance adds (2·collateral + debt positions) × 1e-18 / debt for 18-place truncation"],
-    units: "HF dimensionless; USD", rounding: "half up (away from zero), 4 places HF, 2 places USD", fixture: "positions", known_divergences: [],
+    units: "HF dimensionless; USD", rounding: "half even, 4 places HF; half up (away from zero), 2 places USD", fixture: "positions", known_divergences: [],
     gen: (ctx) => G.weighted([[1, scopesGen(ctx.reference, { shocks: "collateral" })], [1, scopesGen(ctx.reference, { mode: "boundary" })]]),
     check(x, sut, { reference: ref }) {
       const res = sut.scopeHealth(x.positions, { shock: x.shock }), totals = ref.scopeTotals(x.positions, { shock: x.shock });
@@ -856,11 +857,13 @@ export const INVARIANTS = Object.freeze([
         const res18 = qMul(q(BigInt(2 * t.nCol + t.nDebt + 1)), ULP18);
         const tolHf = qAdd(q(5n, 100_000n), qDiv(res18, t.D)), tolUsd = qAdd(q(5n, 1000n), res18);
         const hf = qDec(s.health_factor), exact = qDiv(t.W, t.D);
-        if (qCmp(qAbs(qSub(hf, exact)), tolHf) > 0) return fail("HF display is more than half a step from the exact HF", { scope: s.scope, display: s.health_factor, exact: qFixed(exact, 8) });
-        if (s.state === "breached" && qCmp(hf, q(1n)) > 0) return fail("breached but HF displays above 1", s);
+        const nearest = s.state === "breached" && s.health_factor === "0.9999" ? q(1n) : hf; // the one display that is not the nearest
+        if (qCmp(qAbs(qSub(hf, exact)), tolHf) > 0 && qCmp(qAbs(qSub(nearest, exact)), tolHf) > 0) return fail("HF display is more than half a step from the exact HF", { scope: s.scope, display: s.health_factor, exact: qFixed(exact, 8) });
+        if (s.state === "breached" && (qCmp(hf, q(1n)) >= 0 || qIsZero(qDec(s.deficit_usd)))) return fail("breached but HF displays 1 or more, or the deficit 0", s);
         if (s.state === "healthy" && qCmp(hf, q(1n)) < 0) return fail("healthy but HF displays below 1", s);
         const gap = qSub(t.D, t.W), shown = s.deficit_usd ?? (s.buffer_usd == null ? null : `-${s.buffer_usd}`.replace(/^--/, ""));
-        if (shown != null && qCmp(qAbs(qSub(qDec(shown), gap)), tolUsd) > 0) return fail("deficit/buffer is more than half a cent from exact", { scope: s.scope, shown, exact: qFixed(gap, 8) });
+        const least = s.deficit_usd === "0.01" ? q(0n) : null; // nor is this one
+        if (shown != null && qCmp(qAbs(qSub(qDec(shown), gap)), tolUsd) > 0 && !(least && qCmp(qAbs(qSub(least, gap)), tolUsd) <= 0)) return fail("deficit/buffer is more than half a cent from exact", { scope: s.scope, shown, exact: qFixed(gap, 8) });
       }
       return PASS;
     },

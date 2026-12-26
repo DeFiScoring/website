@@ -21,3 +21,10 @@ Escrow balances, a later change:
   gate checks each bridged leg against the balances it cites. The table is empty:
   no bridge account is approved and nothing collects them, so bridged assets stay
   unranked.
+
+What a reader of the API sees, also a later change:
+
+- The capitalization read names the asset a wrapped token or receipt is counted
+  through, in a new field `represents`.
+- An asset without a whole-asset supply figure still lists its bridged parts and
+  why they are not counted. They were left out.

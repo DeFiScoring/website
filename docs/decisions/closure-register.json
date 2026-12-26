@@ -2238,10 +2238,10 @@
      ],
      "blockers": [
       {
-       "kind": "owner_decision",
-       "missing": "Health factors use two rounding rules that differ on exact ties, 0.1596 and 0.1597.",
-       "owner": "designated owner",
-       "next": "Choose one rule for every surface."
+       "kind": "engineering",
+       "missing": "One rounding rule is on main since DeFiScoring/website#1693 (ties to even). The API page that still describes two rules is corrected in DeFiScoring/website#1438.",
+       "owner": "Session 08",
+       "next": "Merge that pull request, then recheck."
       }
      ]
     }

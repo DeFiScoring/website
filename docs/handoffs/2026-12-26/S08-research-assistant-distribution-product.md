@@ -41,7 +41,6 @@ DeFiScoring/website#1340 is contained in #1407 and closes when #1407 merges.
 - `assets/js/reviewer-report.js` posts to `/regenerate`, which no route serves (Session 07).
 - `/research/portfolio/` asks for `/api/v1/portfolios/{id}/analysis`, which no route serves (Sessions 06 and 07).
 - One person with two accounts could review their own answer. The account check can't see that; the reviewer list the owner approves has to.
-- Two rules for rounding health factors on an exact tie still exist (answer 1).
 
 ## Next steps
 

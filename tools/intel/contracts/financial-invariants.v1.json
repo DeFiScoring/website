@@ -210,7 +210,7 @@
       "id": "PM-07",
       "area": "Conservation",
       "sut": "position-math",
-      "statement": "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral contributes nothing.",
+      "statement": "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral and collateral with a zero threshold contribute nothing.",
       "applicability": [
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
         "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
@@ -224,7 +224,7 @@
       "id": "PM-08",
       "area": "Display rounding",
       "sut": "position-math",
-      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
+      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
       "applicability": [
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
         "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"
@@ -380,13 +380,13 @@
       "id": "LH-05",
       "area": "Display rounding",
       "sut": "loan-health",
-      "statement": "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values; the display is consistent with the state (breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
+      "statement": "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values, except that a breached scope never displays an HF of 1.0000 or a deficit of 0.00: it displays 0.9999 and 0.01; the display is consistent with the state (breached ⇒ HF < 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
       "applicability": [
         "the scope has no missing price and positive debt",
         "tolerance adds (2·collateral + debt positions) × 1e-18 / debt for 18-place truncation"
       ],
       "units": "HF dimensionless; USD",
-      "rounding": "half up (away from zero), 4 places HF, 2 places USD",
+      "rounding": "half even, 4 places HF; half up (away from zero), 2 places USD",
       "fixture": "positions",
       "known_divergences": []
     },

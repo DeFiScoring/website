@@ -42,7 +42,7 @@ export function buildPacket({ book, rev, positions, valuation, returnPeriods, la
     book: { alias: book.alias },
     revision: rev.revision, cutoff: rev.cutoff, method: { id: rev.method.id, version: rev.method.version },
     correction_at_export: rev.revision === latest_revision ? { status: 'current_at_export' } : { status: 'superseded_at_export', superseded_by: latest_revision },
-    units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-up', threshold: 'ratio',
+    units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-even; below 1 never shows as 1', threshold: 'ratio',
       linked_return_pct: 'percent, 4 dp, half-up' },
     scope_aliases: [...new Set(positions.map((p) => p.account_id))],
     holdings: rev.holdings.map((h) => ({ id: h.id, alias: h.alias, asset: h.asset, value_usd: h.value_usd, supported: h.supported, ...(h.reason ? { reason: h.reason } : {}) })),

@@ -86,7 +86,7 @@ const REGISTER = { schema: "source-licences/1", licences: [{
   effective: "2026-12-01", expires: null, decision_ref: "#195-fixture", reviewer: "data_steward" }] };
 const ACTIVATION = { admission: { decision: "admitted", slug: "fixture" },
   gates: USE_GATES.public_rating.map((id) => ({ id, status: "pass", reviewer: "role:owner", reviewed_on: "2026-12-01", expires_on: "2027-12-01" })),
-  packet: { decisions: REQUIRED_DECISIONS.map((id) => ({ id, required_for: ["live_activation"], decided_on: "2026-12-02", effect: "permits" })) } };
+  packet: { decisions: REQUIRED_DECISIONS.map((id) => ({ id, required_for: ["live_activation"], decided_on: "2026-12-02", effect: "permits", ...(id.startsWith("D07") ? { networks: ["fixture"] } : {}) })) } };
 const SOURCE_DEPS = { register: REGISTER, activation: ACTIVATION };
 
 const exclude = (over = {}) => ({ kind: "subject.set", base_version: 1, subject: SUBJ, decision: "excluded",

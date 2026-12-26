@@ -10,8 +10,8 @@ This register closes nothing and approves nothing. A criterion is met only when 
 
 | Kind | Criteria waiting |
 |---|---|
-| Unbuilt work | 32 |
-| Owner decision | 30 |
+| Unbuilt work | 33 |
+| Owner decision | 29 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
@@ -267,7 +267,7 @@ Queue growth was missing from the usage board and is added with this register.
 |---|---|---|---|
 | 1 | All four kinds, unavailable part, denied book, 422, 429, 503, supersession and history; null never becomes a score | Fixture test: `test/ratings-v2.mjs` | Nothing. Met. |
 | 2 | EX-104 at -15% gives 1.0625 and matches the report; cross-book and unfinal evidence refused | Fixture test: `test/ratings-v2.mjs` | **Unbuilt work:** Withholding evidence and stress results that would reveal a licensed value is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 3 | Older paths keep their meaning; no private caching, raw upstream data or unbounded work; versions explained | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md` | **Owner decision:** Health factors use two rounding rules that differ on exact ties, 0.1596 and 0.1597. *Owner: designated owner.* Next: Choose one rule for every surface. |
+| 3 | Older paths keep their meaning; no private caching, raw upstream data or unbounded work; versions explained | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md` | **Unbuilt work:** One rounding rule is on main since DeFiScoring/website#1693 (ties to even). The API page that still describes two rules is corrected in DeFiScoring/website#1438. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
 
 ### #798 Distribution I2: developer sandbox and keys
 

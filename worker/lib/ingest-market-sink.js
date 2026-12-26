@@ -143,15 +143,20 @@ export function marketSink(opts = {}) {
       const ctx = { db: env.HEALTH_DB, env, now: () => now, m, opts: { evidence: opts.evidence } };
       const stored = new Map(); // body hash → object key
       const outcomes = {};
-      for (const o of observations) {
-        const ev = o.evidence;
-        // Raw evidence first: no row is written without the body it came from.
-        if (!stored.has(ev.hash)) {
-          stored.set(ev.hash, await storeRawResponse(opts.evidence, src, { sub_kind: partition === "price" ? "spot_price" : "supply", res: ev, now }));
-          m.raw_stored++;
+      try {
+        for (const o of observations) {
+          const ev = o.evidence;
+          // Raw evidence first: no row is written without the body it came from.
+          if (!stored.has(ev.hash)) {
+            stored.set(ev.hash, await storeRawResponse(opts.evidence, src, { sub_kind: partition === "price" ? "spot_price" : "supply", res: ev, now }));
+            m.raw_stored++;
+          }
+          const res = { hash: ev.hash, received_at: ev.received_at, locator: ev.locator };
+          outcomes[o.subject_id] = await writeRecord(ctx, src, partition, { subject_type: o.subject_type, subject_id: o.subject_id }, o.record, res, stored.get(ev.hash));
         }
-        const res = { hash: ev.hash, received_at: ev.received_at, locator: ev.locator };
-        outcomes[o.subject_id] = await writeRecord(ctx, src, partition, { subject_type: o.subject_type, subject_id: o.subject_id }, o.record, res, stored.get(ev.hash));
+      } catch (e) {
+        if (e && typeof e === "object") e.metrics = { ...m }; // what the page cost before it failed
+        throw e;
       }
       if (opts.metrics) for (const k of Object.keys(m)) opts.metrics[k] = (opts.metrics[k] || 0) + m[k];
       return { written: m.rows_written, outcomes, metrics: m };
