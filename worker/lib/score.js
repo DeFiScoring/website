@@ -204,6 +204,11 @@ export function bandForScore(score) {
 // Pillar 1: Loan reliability — Aave V3 health factor + debt utilization.
 // =============================================================================
 
+// Chain names in a sentence: "Base", "Base and Polygon", "Optimism, Base and Polygon".
+const chainList = (names) => [...new Set(names.filter(Boolean))].join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+const LENDERS = new Set(['aave-v3', 'spark', 'compound-v3', 'morpho-blue']);
+
 export function pillarLoanReliability(defiByChain) {
   // Score the riskiest lending position the wallet holds anywhere, across
   // both supported lenders. A wallet that is comfortable on four chains and
@@ -282,11 +287,18 @@ export function pillarLoanReliability(defiByChain) {
 
   const protocols = [...seen];
   const named = protocols.length ? protocols.join(' + ') : 'Aave V3, Spark, Compound V3 or Morpho Blue';
+  // "None found" is only said of reads that answered.
+  const lenders = defiByChain.flatMap((c) => (c.protocols || []).filter((p) => LENDERS.has(p.protocol)));
+  const noAnswer = (p) => Boolean(p.error || p.readFailed);
+  const unread = chainList(defiByChain.filter((c) => c.error || (c.protocols || []).some((p) => LENDERS.has(p.protocol) && noAnswer(p))).map((c) => c.chainName || c.chain));
 
   if (!hasAnyPosition) {
     return { real: false, value: 50, lowestHealthFactor: null, totalCollateralUsd: 0, totalDebtUsd: 0,
              protocols: [],
-             rationale: 'No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score.' };
+             rationale: !unread ? 'No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score.'
+               : lenders.some((p) => !noAnswer(p) && !p.unknown && p.deployed !== false)
+                 ? `No Aave V3, Spark, Compound V3 or Morpho Blue positions found where they could be read; not every position on ${unread} could be read — neutral score.`
+                 : `Aave V3, Spark, Compound V3 and Morpho Blue positions on ${unread} could not be read — neutral score.` };
   }
   // No debt? Wallet is supplying as a saver — that's a positive signal but
   // not as informative as a successfully managed leveraged position.
@@ -301,7 +313,8 @@ export function pillarLoanReliability(defiByChain) {
   if (totalDebt === 0 && lowestHf == null && unpricedDebtPositions === 0 && unassessedMorpho === 0) {
     return { real: true, value: 80, lowestHealthFactor: null, totalCollateralUsd: totalCollateral,
              totalDebtUsd: 0, protocols,
-             rationale: `${named} supplier with no outstanding debt.` };
+             rationale: unread ? `${named} supplier; no debt found where it could be read. Not every position on ${unread} could be read.`
+               : `${named} supplier with no outstanding debt.` };
   }
 
   const utilization = totalCollateral > 0 ? totalDebt / totalCollateral : null;
@@ -355,10 +368,21 @@ export function pillarLoanReliability(defiByChain) {
 
 const EXACT_TOP_BP = Symbol('topPositionShareBp');
 
+// Why there is no value to score: nothing held, nothing read, or nothing priced.
+function emptyPortfolioText(portfolio) {
+  if (!portfolio || !portfolio.success) return 'Token balances could not be read — neutral score.';
+  const chains = portfolio.chains || [], failed = chains.filter((c) => c.errors && c.errors.length), unread = chainList(failed.map((c) => c.chainName || c.chain));
+  const unpriced = chains.some((c) => (c.tokens || []).some((t) => t.priceStatus === 'unpriced'));
+  if (unpriced) return `Tokens found, but no price for them could be read${unread && `; not every balance on ${unread} could be read`} — neutral score.`;
+  if (!unread) return 'No portfolio value detected — neutral score.';
+  return failed.length === chains.length ? `Token balances on ${unread} could not be read in full — neutral score.`
+    : `No portfolio value detected where balances could be read; not every balance on ${unread} could be read — neutral score.`;
+}
+
 export function pillarPortfolioHealth(portfolio) {
   if (!portfolio || !portfolio.success || (portfolio.portfolioFiat || 0) === 0) {
     return { real: false, value: 50, totalUsd: 0, activeChains: 0,
-             rationale: 'No portfolio value detected — neutral score.' };
+             rationale: emptyPortfolioText(portfolio) };
   }
   const total = portfolio.portfolioFiat;
   const activeChains = portfolio.activeChains || 0;
@@ -484,7 +508,7 @@ export function pillarLiquidityProvision(defiByChain) {
     // Distinguish "holds NFTs but every one is closed" from "never provided
     // liquidity" — the first is an observation about a former LP.
     const rationale = verified && heldNfts > 0
-      ? `${heldNfts} Uniswap V3 position NFT(s) held, but none currently hold liquidity${unread && `; positions on ${unread} could not be read`}${limit && '; ' + limit} — neutral score.`
+      ? `${heldNfts} Uniswap V3 position NFT(s) held, but none ${truncated ? 'of those checked (the first 20 per chain) hold' : 'currently hold'} liquidity${unread && `; positions on ${unread} could not be read`}${limit && '; ' + limit} — neutral score.`
       : unread && !answered
         ? `Uniswap V3 LP positions on ${unread} could not be read${limit && '; ' + limit} — neutral score.`
         : `No Uniswap V3 LP positions found${unread && ` where they could be read; positions on ${unread} could not be read`}${limit && '; ' + limit} — neutral score.`;
