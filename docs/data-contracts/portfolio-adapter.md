@@ -23,7 +23,7 @@ The resolver is read-only: `byId`, `byContract(chain, contract)` and `bySymbol(s
 
 | Case | Result |
 |---|---|
-| negative, exponent or non-numeric quantity; missing identifier; malformed contract or date | `400 invalid_row` with `rows[{ row, field, code }]`; **nothing imported** |
+| negative, exponent or non-numeric quantity; a comma in the quantity (`has_comma` on `quantity`, also when it split the CSV cell in two); missing identifier; malformed contract or date | `400 invalid_row` with `rows[{ row, field, code }]`; **nothing imported** |
 | only unsupported-chain errors | `422 unsupported_chain` |
 | JSON quantity that is a number | row error `must_be_string`, because `JSON.parse` has already rounded it |
 | contract does not resolve | position kept with `asset_id: null`; warning `unknown_asset` |

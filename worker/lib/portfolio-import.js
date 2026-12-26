@@ -9,7 +9,7 @@
  *   - Quantities are decimal strings and are kept byte for byte, so an
  *     import followed by an export is unchanged. A JSON number quantity is
  *     refused, because JSON.parse has already rounded it.
- *   - Negative, exponent or non-numeric quantities, a missing identifier and
+ *   - Negative, exponent or non-numeric quantities, one with a comma in it, a missing identifier and
  *     an unsupported chain are row errors. Any row error means nothing is
  *     imported (`400 invalid_row`, with row numbers), or `422
  *     unsupported_chain` when that is the only kind of error.
@@ -93,12 +93,13 @@ export function validateImport(rows, ctx) {
 
   for (const r of rows) {
     const rowErr = (field, code) => errors.push({ row: r.row, field, code });
-    if (r._shape) { rowErr("row", r._shape); continue; }
+    if (r._shape) { rowErr(r._shape === "has_comma" ? "quantity" : "row", r._shape); continue; }
     const before = errors.length;
 
     const q = r.quantity;
     if (q === undefined || q === "") rowErr("quantity", "required");
     else if (typeof q !== "string") rowErr("quantity", "must_be_string");
+    else if (q.includes(",")) rowErr("quantity", "has_comma");
     else if (!D.isDecimal(q)) rowErr("quantity", /^-/.test(q) && D.isDecimal(q.slice(1)) ? "negative" : "not_decimal");
     else if (D.cmp(q, "0") < 0) rowErr("quantity", "negative");
 
@@ -235,6 +236,10 @@ function parseCsv(text) {
     const row = { row: idx + 1 };
     header.forEach((h, j) => { const v = (cells[j] ?? "").trim(); if (v !== "") row[h] = v; });
     if (cells.length > header.length) row._shape = "too_many_cells";
+    // 1,5 without quotes arrives as two cells: the surplus cells are the rest of
+    // the quantity when they and the quantity itself are all numbers.
+    const at = header.indexOf("quantity"), parts = cells.slice(at, at + 1 + cells.length - header.length);
+    if (row._shape && parts.every((v) => /^\s*\d+(\.\d+)?\s*$/.test(v))) row._shape = "has_comma";
     return row;
   });
   return { ok: true, rows };
