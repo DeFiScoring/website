@@ -62,6 +62,8 @@ async function world() {
   ids.link = (await createGrant(db, { artifact_id: ids.copy, book_id: book, recipient_ref: SECRET, expires_at: iso(T + 7 * DAY), now, random: () => "t".repeat(43) })).grant_id;
   ids.schedule = "sc_1";
   await createSchedule(db, { schedule_id: ids.schedule, book_id: book, owner_user_id: "analyst", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now });
+  ids.draft = "dr_1";
+  db.db.prepare("INSERT INTO pro_schedule_periods (schedule_id, schedule_version, book_id, period_key, cutoff, state, draft_id, created_at) VALUES (?, 1, ?, '2020-01', '2020-02-01T00:00:00.000Z', 'draft_created', ?, ?)").run(ids.schedule, book, ids.draft, now);
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV(), SESSION_HMAC_KEY: KEY, ALLOWED_ORIGINS: ORIGIN, PRO_REPORT_FLAGS: JSON.stringify(FLAGS), PRO_CLIENT_BOOK_ACCOUNTS: '["owner"]', PRO_ISSUANCE_ACCOUNTS: '["owner"]', PRO_REPORTS_R2: r2 };
   const call = async (who, method, path, body, e = env) => {
     const res = await worker.fetch(new Request(ORIGIN + "/api/v2/reports/" + path, { method, headers: { origin: ORIGIN, "content-type": "application/json", ...(who ? { cookie: "ds_session=" + signSessionToken("ses_" + who, KEY) } : {}) },
@@ -96,6 +98,7 @@ const ROWS = {
   "GET schedules": { path: "schedules", own: true, sees: [] },
   "POST schedules": { path: "schedules", body: { ...plan, book_id: "{book}" }, want: [201, 201, 403, 403, 403, 403, 403] },
   "POST schedules/:id/state": { path: "schedules/{schedule}/state", body: { action: "pause" }, want: [404, 200, 404, 404, 404, 404, 404] },   // the schedule is the analyst's
+  "GET drafts/:id": { path: "drafts/{draft}", want: [404, 200, 404, 404, 404, 404, 404] },   // and so is its draft
 };
 const source = fs.readFileSync(new URL("../worker/handlers/client-books.js", import.meta.url), "utf8");
 const routes = [...source.slice(source.indexOf("const ROUTES = {")).matchAll(/^ {2}"((?:GET|POST|PUT|PATCH|DELETE) [^"]+)":/gm)].map((m) => m[1]);
@@ -104,7 +107,7 @@ check("every route of the handler has a row, and every row a route", routes.leng
 
 const fill = (s, ids) => s.replace(/\{(\w+)\}/g, (_, k) => ids[k]);
 const ask = (w, who, route, ids = w.ids, env) => { const r = ROWS[route]; return w.call(who, route.split(" ")[0], fill(r.path, ids), r.body && JSON.parse(fill(JSON.stringify(r.body), ids).replace(/"\{|\}"/g, '"')), env); };
-const never = { book: "bk_z", open: "rv_z", copy: "art_z", copy2: "art_y", link: "gr_z", schedule: "sc_z" };
+const never = { book: "bk_z", open: "rv_z", copy: "art_z", copy2: "art_y", link: "gr_z", schedule: "sc_z", draft: "dr_z" };
 const shared = await world();
 const everyId = Object.values(shared.ids);
 for (const [route, row] of Object.entries(ROWS)) {
@@ -126,6 +129,22 @@ for (const [route, row] of Object.entries(ROWS)) {
   const env = { ...w.env, HEALTH_DB: new Proxy(real, { get(t, p) { if (p === "prepare") return (sql) => { if (/\bpro_/.test(sql)) throw new Error("D1_ERROR " + SECRET); return t.prepare(sql); }; const v = t[p]; return typeof v === "function" ? v.bind(t) : v; } }) };
   const r = await ask(w, who, route, w.ids, env); cells++;
   check(`${route} × ${who}, storage down: an error without detail`, r.status >= 500 && !/D1_ERROR|PRIVATE/.test(r.text) && w.digest() === w.first, r);
+}
+
+/* The daily cron calls the recurring run through the real Worker and records what happened. */
+{
+  const w = await world(), pending = [], log = console.log, warn = console.warn, error = console.error;
+  const cron = async (env) => {
+    pending.length = 0; console.log = console.warn = console.error = () => {};
+    try { await worker.scheduled({ cron: "17 3 * * *", scheduledTime: T }, env, { waitUntil: (p) => pending.push(p) }); await Promise.all(pending); } finally { Object.assign(console, { log, warn, error }); }
+    return w.db.db.prepare("SELECT outcome FROM job_runs WHERE job = 'report-drafts' ORDER BY rowid DESC LIMIT 1").get()?.outcome;
+  };
+  const drafts = () => w.db.db.prepare("SELECT COUNT(*) AS n FROM pro_schedule_periods WHERE draft_id IS NOT NULL").get().n, before = drafts();
+  const broken = { ...w.env, HEALTH_DB: new Proxy(w.db, { get(t, p) { if (p === "prepare") return (sql) => { if (/FROM pro_consent_receipts\b/.test(sql)) throw new Error("D1_ERROR"); return t.prepare(sql); }; const v = t[p]; return typeof v === "function" ? v.bind(t) : v; } }) };
+  const off = await cron({ ...w.env, PRO_REPORT_FLAGS: "{}" }), none = drafts() - before, bad = await cron(broken), still = w.db.db.prepare("SELECT state FROM pro_schedules").get().state;
+  const on = await cron(w.env), made = drafts() - before; await cron(w.env);
+  check("daily cron: skipped while the switch is off, failed when a permission cannot be read, one draft once it can, none for a repeat",
+    off === "skipped" && none === 0 && bad === "failed" && still === "active" && on === "ok" && made === 1 && drafts() - before === 1, { off, none, bad, still, on, made, end: drafts() - before });
 }
 
 /* The daily run and the issue queue, while one permission table cannot be read: unknown is not refused. */

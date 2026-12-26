@@ -1,7 +1,7 @@
 {
-  "$comment": "INT-011 (#1079): trusted artifact collector. Provides intel.collector-upload.v1 (tools/intel/contracts/interfaces.v1.json, #1141). The collector runs in a trusted workflow_run job, reads provenance from the GitHub API (never from the artifact), downloads one Actions artifact with bounded size and manual redirects, verifies its SHA-256 digest and its run, attempt, commit and name, inspects the archive within limits, never executes or writes artifact content, and builds an upload envelope for the ingest Worker (INT-013). It does not send it. Checked by test/intel-collector.mjs. Since 1.1.0 the ingest request follows INT-013 (#1081), INT-014 (#1082), INT-018 (#1086, Ed25519) and INT-007 (#1075) records; the provisional HMAC signature of 1.0.0 is gone. Since 1.2.0 INT-007 records are sent in the INT-014 envelope, and an artifact over one batch is split.",
+  "$comment": "INT-011 (#1079): trusted artifact collector. Provides intel.collector-upload.v1 (tools/intel/contracts/interfaces.v1.json, #1141). The collector runs in a trusted workflow_run job, reads provenance from the GitHub API (never from the artifact), downloads one Actions artifact with bounded size and manual redirects, verifies its SHA-256 digest and its run, attempt, commit and name, inspects the archive within limits, never executes or writes artifact content, and builds an upload envelope for the ingest Worker (INT-013). It does not send it. Checked by test/intel-collector.mjs. Since 1.1.0 the ingest request follows INT-013 (#1081), INT-014 (#1082), INT-018 (#1086, Ed25519) and INT-007 (#1075) records; the provisional HMAC signature of 1.0.0 is gone. Since 1.2.0 INT-007 records are sent in the INT-014 envelope, and an artifact over one batch is split. Since 1.3.0 the coverage workflow (INT-009, #1077) is a listed source.",
   "schema": "intel.collector-upload",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "status": "provisional",
   "issue": 1079,
   "collector_context": {
@@ -14,7 +14,7 @@
     "signing_secret": "INTEL_COLLECTOR_SIGNING_KEY"
   },
   "trusted_source": {
-    "workflow_paths": [".github/workflows/ci.yml", ".github/workflows/tests.yml"],
+    "workflow_paths": [".github/workflows/ci.yml", ".github/workflows/tests.yml", ".github/workflows/intel-coverage.yml"],
     "branches": ["main"],
     "events": ["push", "schedule", "workflow_dispatch", "merge_group"]
   },

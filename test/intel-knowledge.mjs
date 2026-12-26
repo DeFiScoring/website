@@ -1,0 +1,204 @@
+/* Knowledge decisions on the durable logs (INT-022 #1090, INT-023 #1091,
+ * INT-025 #1093, INT-026 #1094): one item from its first observation to its
+ * approval and revocation through the processor Worker's /review paths, on the
+ * real intel migrations, with races, hostile requests and a damaged log.
+ *
+ * Synthetic people, tokens and items only. No network, no Cloudflare account.
+ *   node --no-warnings test/intel-knowledge.mjs
+ */
+import { createHash } from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1 } from "./d1.mjs";
+import { MemoryR2 } from "../tools/intel/lib/backup.js";
+import worker from "../tools/intel/worker/index.js";
+import { COMMANDS, OPEN_LIMIT, createKnowledge, loadGrants } from "../tools/intel/lib/knowledge.mjs";
+import { loadLog, saveLogs } from "../tools/intel/lib/event-log.mjs";
+import { ADMISSION_CONTRACT, admissionRecord, verifyAudit } from "../tools/intel/lib/admission.mjs";
+import { pending } from "../tools/intel/lib/crosswalk.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const results = [];
+function check(name, ok, detail) {
+  results.push(!!ok);
+  console.log(`${ok ? "  ok  " : "  FAIL"} ${name}${!ok && detail !== undefined ? `\n        ${JSON.stringify(detail)?.slice(0, 700)}` : ""}`);
+}
+const sha = (s) => createHash("sha256").update(s).digest("hex"), dg = (s) => "sha256:" + sha(s);
+const DAY = 86400_000, iso = (days, ms = false) => { const t = new Date(Date.now() + days * DAY).toISOString(); return ms ? t : t.slice(0, 19) + "Z"; };
+const logs = [], realLog = console.log;
+const quiet = async (fn) => { console.log = (l) => logs.push(String(l)); try { return await fn(); } finally { console.log = realLog; } };
+
+const token = (id) => `synthetic-${id}-` + "t".repeat(24);
+const PEOPLE = { "reviewer-a": ["engineering-reviewer"], "reviewer-b": ["revocation-reviewer"], "reviewer-f": ["financial-reviewer"], "steward-s": [], "submitter-p": ["engineering-reviewer"], "nobody-n": null };
+const TOKENS = JSON.stringify(Object.fromEntries(Object.keys(PEOPLE).map((id) => [`key-${id}`, { reviewer: id, sha256: sha(token(id)), status: "active", not_before: iso(-1), not_after: iso(20) }])));
+const grants = (over = {}) => ({ version: 1, grants: Object.entries(PEOPLE).filter(([, r]) => r).map(([id, roles]) => ({ id, roles, ...(id === "steward-s" ? { duties: ["rights-steward"] } : {}), granted_by: "owner-designate", granted_at: iso(-1), expires_at: iso(20), ...over[id] })) });
+
+function system(over = {}) {
+  const db = new D1(path.join(root, "tools/intel/infra/migrations"));
+  const env = { INTEL_DB: db, INTEL_QUARANTINE: new MemoryR2("q"), INTEL_EVIDENCE: new MemoryR2("e"), INTEL_PROCESSING: {}, INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "0", INTEL_INGEST_STATE: "drain",
+    INTEL_COLLECTOR_VERIFY_KEYS: "{}", INTEL_REVIEWER_TOKEN_HASHES: TOKENS, INTEL_REVIEWER_GRANTS: JSON.stringify(grants()), ...over };
+  const k = createKnowledge({ db, registry: loadGrants(env.INTEL_REVIEWER_GRANTS), environment: "intel-local" });
+  const send = async (p, who, body) => {
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    const r = await quiet(() => worker.fetch(new Request("https://engine.invalid/review/" + p, { method: "POST", body: text, headers: { "content-length": String(new TextEncoder().encode(text).length), ...(who ? { authorization: `Bearer ${token(who)}` } : {}) } }), env));
+    return { status: r.status, body: await r.json(), code: null };
+  };
+  return { db, env, k, open: (who = "reviewer-a") => send("open", who, {}), raw: send,
+    decide: async (who, body) => { const r = await send("decide", who, body); return { ...r, code: r.body.error?.code ?? (r.body.ok ? "ok" : "?") }; },
+    rows: () => db.db.prepare("SELECT count(*) AS n FROM ei_event_log").get().n };
+}
+const observation = (n, o = {}) => ({ kind: "knowledge", agent_id: "intel-processor", agent_ref: `rp-${n}`, source: { system: "synthetic", uri: `kb://synthetic/${n}` }, source_revision: "r1", content_digest: dg(`content-${n}`), observed_at: iso(-0.5), ...o });
+const EV = [{ kind: "ci-artifact", digest: dg("evidence-1") }];
+/** An observed, submitted and promoted item. */
+async function candidate(s, n = "1", submitter = "submitter-p") {
+  const id = (await s.k.observe(observation(n))).canonical_id;
+  const sub = await s.k.submit("intel-processor", { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind: "repair-pattern", id, digest: dg(`content-${n}`), data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: submitter }, evidence: [] } });
+  const pro = await s.k.submit("intel-processor", { command: "promote", item_id: sub.item.item_id, evidence: EV });
+  return { id, item_id: sub.item.item_id, digest: dg(`content-${n}`), ok: pro.ok };
+}
+const right = (id, use, o = {}) => ({ command: "record_right", subject: id, use, state: "granted", source: "internal_authored", licence_ref: "INTERNAL-SYN-1", grantor: "synthetic-owner", valid_from: iso(-0.4), ...o });
+const approve = (c, o = {}) => ({ command: "approve", item_id: c.item_id, digest: c.digest, evidence: EV, rationale: "Evidence reproduced.", ...o });
+
+console.log("one item, from observation to revocation");
+{
+  const s = system(), c = await candidate(s);
+  check("the processor's steps are saved: identity, submission, promotion", c.ok && s.rows() >= 3);
+  const o = await s.open();
+  check("open: the item waits for a reviewer, with its digest and submitter", o.status === 200 && o.body.admission.total === 1 && o.body.admission.rows[0].digest === c.digest && o.body.admission.rows[0].submitter === "submitter-p" && o.body.held.total === 0, o);
+  check("approve before the review is opened: refused", (await s.decide("reviewer-a", approve(c))).code === "illegal-transition");
+  check("the submitter cannot open the review", (await s.decide("submitter-p", { command: "open_review", item_id: c.item_id })).code === "self-approval");
+  check("a reviewer of another field cannot either", (await s.decide("reviewer-f", { command: "open_review", item_id: c.item_id })).code === "reviewer-not-authorized");
+  check("a valid token without a grant decides nothing", (await s.decide("nobody-n", { command: "open_review", item_id: c.item_id })).code === "reviewer-not-authorized");
+  const opened = await s.decide("reviewer-a", { command: "open_review", item_id: c.item_id });
+  check("an authorized, independent reviewer opens it", opened.status === 200 && opened.body.item.reviewer === "reviewer-a", opened);
+  check("no right recorded: approval refused", (await s.decide("reviewer-a", approve(c))).code === "rights-not-permitted");
+  check("a reviewer cannot record a right", (await s.decide("reviewer-a", right(c.id, "rag"))).code === "not_authorized");
+  for (const u of ["storage", "indexing", "rag"]) check(`the rights steward grants ${u}`, (await s.decide("steward-s", right(c.id, u))).code === "ok");
+  check("the steward cannot approve", (await s.decide("steward-s", approve(c))).code === "reviewer-not-authorized");
+  check("approval of another digest: refused", (await s.decide("reviewer-a", approve(c, { digest: dg("other") }))).code === "digest-mismatch");
+  const ok = await s.decide("reviewer-a", approve(c));
+  check("approved", ok.status === 200 && ok.body.item.state === "approved", ok);
+  const st = await s.k.load(), log = st.adm.log;
+  check("the stored log replays to an admitted record naming the reviewer", admissionRecord(st.adm, c.item_id).state === "admitted" && admissionRecord(st.adm, c.item_id).reviewer === "reviewer-a" && verifyAudit(log).ok);
+  check("the refused attempts are in the audit too, with the authorization answers", log.filter((e) => e.outcome === "refused").length === 7 && st.audit.log.some((e) => e.reason === "unknown-reviewer") && st.audit.log.some((e) => e.reason === "out-of-scope"), log.map((e) => [e.command, e.reason]));
+  check("times are the Worker's own", log.every((e) => Math.abs(Date.parse(e.at) - Date.now()) < 60000));
+  const w = await s.decide("steward-s", { command: "revoke_right", subject: c.id, uses: ["rag"], reason: "licence withdrawn" });
+  check("a revoked right returns what must be purged", w.status === 200 && w.body.plan.items[0].canonical_id === c.id, w);
+  check("the approving role cannot revoke the item; the revocation reviewer can", (await s.decide("reviewer-a", { command: "revoke", item_id: c.item_id, rationale: "r" })).code === "reviewer-not-authorized" && (await s.decide("reviewer-b", { command: "revoke", item_id: c.item_id, rationale: "right withdrawn" })).code === "ok");
+  check("a revoked item stays revoked", (await s.decide("reviewer-b", { command: "revoke", item_id: c.item_id, rationale: "again" })).code === "terminal-state" && admissionRecord((await s.k.load()).adm, c.item_id).state === "revoked");
+}
+
+console.log("identity questions");
+{
+  const s = system();
+  const a = (await s.k.observe(observation("a"))).canonical_id;
+  const dup = await s.k.observe(observation("b", { content_digest: dg("content-a") }));
+  check("the same content from another source asks a question and merges nothing", dup.result === "pending_candidate" && dup.canonical_id !== a, dup);
+  const q = (await s.open()).body.crosswalk;
+  const id = q.rows[0].candidate_id;
+  check("open lists it", q.total === 1);
+  check("replaying the observation changes nothing", await (async () => { const n = s.rows(); await s.k.observe(observation("a")); return s.rows() === n; })());
+  check("a steward without a reviewing role cannot merge", (await s.decide("steward-s", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "reviewer_not_authorized");
+  check("a reviewer who only revokes cannot merge", (await s.decide("reviewer-b", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "reviewer_not_authorized");
+  check("a reviewer merges", (await s.decide("reviewer-a", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "ok");
+  check("the reviewer who merged cannot split it", (await s.decide("reviewer-a", { command: "crosswalk", candidate_id: id, decision: "split", reason: "wrong" })).code === "reviewer_is_merge_reviewer");
+  const sp = await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ" });
+  check("another one splits it, and is told what to look at again", sp.status === 200 && sp.body.recheck.canonical_ids.length === 2, sp);
+}
+
+console.log("decisions made at the same moment");
+{
+  // The right is revoked between the approval's read and its save.
+  const s = system(), c = await candidate(s);
+  await s.decide("reviewer-a", { command: "open_review", item_id: c.item_id });
+  for (const u of ["storage", "indexing", "rag"]) await s.decide("steward-s", right(c.id, u));
+  const real = s.db.batch.bind(s.db);
+  let once = true;
+  s.db.batch = async (q) => { if (once) { once = false; const w = await s.decide("steward-s", { command: "revoke_right", subject: c.id, uses: ["rag"], reason: "withdrawn" }); check("(the revocation is saved first)", w.code === "ok", w); } return real(q); };
+  const n = await s.decide("reviewer-a", approve(c));
+  check("an approval is not saved on a right revoked meanwhile: 409 conflict", n.status === 409 && n.code === "conflict", n);
+  s.db.batch = real;
+  check("nothing of it was kept, and deciding again meets the revocation", admissionRecord((await s.k.load()).adm, c.item_id).state === "review" && (await s.decide("reviewer-a", approve(c))).code === "rights-not-permitted");
+  const many = await Promise.all(Array.from({ length: 6 }, () => s.decide("reviewer-a", { command: "reject", item_id: c.item_id, rationale: "no right" })));
+  const applied = (await s.k.load()).adm.log.filter((e) => e.command === "reject" && e.outcome === "applied").length;
+  // Two that are the same to the millisecond are one event, so both may truthfully hear "saved".
+  check("six rejections at once: exactly one is applied", applied === 1 && many.some((r) => r.code === "ok") && many.every((r) => ["ok", "conflict", "terminal-state"].includes(r.code)), [applied, many.map((r) => r.code)]);
+  check("and the logs still verify", verifyAudit((await s.k.load()).adm.log).ok);
+}
+{
+  const s = system(), z = "0".repeat(64), h0 = { seq: 0, hash: z };
+  const first = await saveLogs(s.db, { rights: { head: h0, log: [{ a: 1 }] }, crosswalk: { head: h0, log: [] } });
+  check("saveLogs: a stream that did not move is only checked", first.rights.seq === 1 && first.crosswalk.seq === 0);
+  check("saveLogs: a moved stream that was only read refuses the whole save", await saveLogs(s.db, { crosswalk: { head: h0, log: [{ b: 1 }] }, rights: { head: h0, log: [] } }) === null && (await loadLog(s.db, "crosswalk")).log.length === 0);
+  check("saveLogs: a save whose answer was lost is recognised", (await saveLogs(s.db, { rights: { head: h0, log: [{ a: 1 }] }, crosswalk: { head: h0, log: [] } })).rights.hash === first.rights.hash);
+  check("saveLogs: two streams, all or none", await saveLogs(s.db, { crosswalk: { head: h0, log: [{ b: 1 }] }, rights: { head: h0, log: [{ c: 1 }] } }) === null && s.rows() === 1);
+  s.db.batch = async () => { throw new Error("d1 unavailable"); };
+  check("saveLogs: a store failure is an error, not a conflict", await saveLogs(s.db, { crosswalk: { head: h0, log: [{ b: 1 }] } }).then(() => false, (e) => /unavailable/.test(e.message)));
+}
+
+console.log("closed by default");
+{
+  const s = system(), c = await candidate(s), ask = { command: "open_review", item_id: c.item_id }, before = s.rows();
+  const other = async (over) => (await quiet(() => worker.fetch(new Request("https://engine.invalid/review/decide", { method: "POST", body: JSON.stringify(ask), headers: { "content-length": String(JSON.stringify(ask).length), authorization: `Bearer ${token("reviewer-a")}` } }), { ...s.env, ...over })));
+  for (const [name, v] of [["missing", undefined], ["not JSON", "{"], ["with a self-grant", JSON.stringify(grants({ "reviewer-a": { granted_by: "reviewer-a" } }))], ["with a reviewer who also signs releases", JSON.stringify(grants({ "reviewer-b": { duties: ["release-signer"] } }))], ["with an endless grant", JSON.stringify(grants({ "reviewer-b": { expires_at: iso(4000) } }))]]) {
+    const r = await other({ INTEL_REVIEWER_GRANTS: v });
+    check(`grant list ${name}: refused for everyone, nothing saved`, r.status === 409 && (await r.json()).error.code === "no_grants" && s.rows() === before);
+  }
+  for (const [name, g] of [["expired", { granted_at: iso(-5), expires_at: iso(-1) }], ["revoked", { revoked_at: iso(-0.5) }], ["not yet valid", { granted_at: iso(1) }]]) {
+    const r = await other({ INTEL_REVIEWER_GRANTS: JSON.stringify(grants({ "reviewer-a": g })) });
+    check(`grant ${name}: refused`, r.status === 409 && (await r.json()).error.code === "reviewer-not-authorized");
+    const x = system({ INTEL_REVIEWER_GRANTS: JSON.stringify(grants({ "steward-s": g })) }), id = (await x.k.observe(observation("1"))).canonical_id;
+    check(`grant ${name}: the steward is refused as well`, (await x.decide("steward-s", right(id, "rag"))).code === "not_authorized");
+  }
+  check("stopped: no decision, no list", (await other({ INTEL_INGEST_STATE: "stopped" })).status === 503);
+  check("no token: 401", (await s.raw("decide", null, ask)).status === 401 && (await s.raw("open", null, {})).status === 401);
+}
+
+console.log("hostile requests");
+{
+  const s = system(), c = await candidate(s), before = s.rows();
+  const bad = [[], null, 1, {}, { command: "submit" }, { command: "promote", item_id: c.item_id }, { command: ["approve"] }, { command: "constructor" }, { command: "__proto__" },
+    { command: "open_review", item_id: c.item_id, actor: { role: "reviewer", id: "reviewer-b" } }, { command: "open_review", item_id: c.item_id, at: iso(-3) },
+    { command: "crosswalk", candidate_id: "x", decision: "merge", reviewer: "reviewer-b" }, { ...right(c.id, "rag"), recorded_by: "steward-s" }];
+  const r = []; for (const b of bad) r.push(await s.decide("reviewer-a", b));
+  check("unknown commands, processor commands and any claimed person or time: 400, nothing saved", r.every((x) => x.status === 400) && s.rows() === before, r.map((x) => [x.status, x.code]));
+  const pem = "-----BEGIN PRIVATE " + "KEY-----";
+  const sec = [approve(c, { rationale: pem }), { command: "crosswalk", candidate_id: "x", decision: "merge", reason: pem }, right(c.id, "rag", { note: pem }), approve(c, { evidence: [{ kind: pem, digest: "x" }] })];
+  const rs = []; for (const b of sec) rs.push(await s.decide("reviewer-a", b));
+  check("a credential in any text is refused before it is stored", rs.every((x) => x.status === 400 && x.code === "contains_secret") && s.rows() === before && !logs.some((l) => l.includes("BEGIN PRIVATE")), rs.map((x) => x.code));
+  // Every field of every command with values of the wrong type: refused, never a crash or a grant.
+  const odd = [null, 0, true, [], {}, { agent_id: 1 }, { kind: {}, system: [], uri: null }, "\u0000", "x".repeat(3000)];
+  const shapes = { open_review: { item_id: c.item_id }, approve: approve(c), reject: { item_id: c.item_id, rationale: "r" }, revoke: { item_id: c.item_id, rationale: "r" }, crosswalk: { candidate_id: "x", decision: "merge", reason: "r", survivor: "x", alias: "x" }, record_right: { ...right(c.id, "rag"), valid_until: iso(5), note: "n" }, revoke_right: { subject: c.id, uses: ["rag"], reason: "r" } };
+  check("the fuzz covers every command", COMMANDS.every((x) => shapes[x]) && Object.keys(shapes).length === COMMANDS.length);
+  const out = [];
+  s.db.db.prepare("DELETE FROM ei_quota_counters").run();
+  for (const [command, shape] of Object.entries(shapes)) for (const f of Object.keys(shape).filter((x) => x !== "command")) for (const v of odd) {
+    const x = await s.k.decide({ id: command.endsWith("right") ? "steward-s" : "reviewer-a", key_id: "k1", issued_at: iso(-1) }, { ...shape, command, [f]: v }).catch((e) => ({ ok: false, reason: `threw ${e.message}` }));
+    if (/threw/.test(x.reason ?? "")) out.push([command, f, v, x.reason]);
+  }
+  check("wrong types in every field: an answer, never an exception", out.length === 0, out.slice(0, 6));
+  check("and the logs still load and verify", verifyAudit((await s.k.load()).adm.log).ok);
+  check("a decision over 32 KB is refused unread; the other paths keep 4 KB", (await s.raw("decide", "reviewer-a", { command: "reject", item_id: c.item_id, rationale: "x".repeat(33000) })).status === 413 && (await s.raw("open", "reviewer-a", { x: "y".repeat(5000) })).status === 413);
+}
+
+console.log("a damaged log");
+{
+  const s = system(), c = await candidate(s);
+  s.db.db.exec("DROP TRIGGER trg_ei_event_log_no_update");
+  s.db.db.prepare("UPDATE ei_event_log SET event_json = replace(event_json, 'submitter-p', 'someone-else') WHERE stream = 'admission'").run();
+  const n = s.rows(), r = await s.decide("reviewer-a", { command: "open_review", item_id: c.item_id });
+  check("a changed event stops every decision and list: 503, nothing saved", r.status === 503 && r.code === "store_error" && (await s.open()).status === 503 && s.rows() === n, r);
+}
+
+console.log("how much is listed");
+{
+  const s = system();
+  for (let i = 0; i < OPEN_LIMIT + 3; i++) await s.k.observe(observation(`m${i}`, { content_digest: dg("same") }));
+  const o = (await s.open()).body.crosswalk;
+  check("open returns a bounded page and the true total", o.rows.length === OPEN_LIMIT && o.total === pending((await s.k.load()).xw).length && o.total > OPEN_LIMIT, o.total);
+}
+
+check("nothing a reviewer typed reaches the Worker's log", !logs.some((l) => /Evidence reproduced|licence withdrawn|synthetic-reviewer/.test(l)));
+const failed = results.filter((x) => !x).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);
