@@ -88,6 +88,9 @@ export function lendingAdversarialChecks({ check, fx }) {
     check("#795 the pilot vault itself is still looked through", look({}).nav != null);
     const over = String(mk[m1].supplyShares + 1n);
     check("#795 a vault cannot hold more shares than the market issued, or fewer than none", look({ allocations: { ...vault.allocations, [m1]: over } }).reason === "allocation_exceeds_market_supply" && look({ allocations: { ...vault.allocations, [m1]: "-1" } }).reason === "allocation_exceeds_market_supply" && look({ allocations: { [m1]: String(mk[m1].supplyShares) } }).nav != null);
+    const { "holder-1": _mine, ...others } = vault.holders;
+    check("#795 a holder who was not read is withheld, not counted as holding nothing", look({ holders: others }).reason === "vault_holder_not_read" && look({ holders: others }).unread_shares === String(BigInt(vault.total_shares) - Object.values(others).reduce((a, v) => a + BigInt(v), 0n)) && look({ holders: others }).nav === undefined, look({ holders: others }));
+    check("#795 a holder missing from a list that accounts for every share holds nothing", look({ holders: { ...others, someone_else: String(BigInt(vault.total_shares) - Object.values(others).reduce((a, v) => a + BigInt(v), 0n)) } }).vault_value === "0", null);
     check("#795 holders who together hold more than the vault issued are withheld", look({ holders: { ...vault.holders, extra: "1" } }).reason === "vault_shares_inconsistent");
   }
 

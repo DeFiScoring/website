@@ -280,6 +280,22 @@ check("no wrangler binding is added by this slice", !/"r2_buckets"/.test(fs.read
   check("the tombstone kept rule and reason through the retries", s.manifest.all()[0].tombstone_rule === opts.rule && s.manifest.all()[0].tombstone_reason === opts.reason);
 }
 
+/* ---------- the same bytes under a second licence ---------- */
+{
+  const s = mk(), put = (store, licence_class, body = BODY) => putObject(store, { body, envelope: { ...ENV, licence_class, licence_id: "licence-x" } }, { now: NOW });
+  const first = await put(s, "synthetic"), second = await put(s, "vendor_terms_restricted");
+  check("bytes stored as open, delivered again under a restricted licence: refused, not counted as covered", first.state === OBJECT_STATE.STORED && second.state === OBJECT_STATE.REJECTED && second.reason === "licence_conflict", second);
+  check("…an unknown licence is refused too; the same licence is a duplicate", (await put(s, undefined)).reason === "licence_conflict" && (await put(s, "synthetic")).state === OBJECT_STATE.DUPLICATE);
+  const t = mk(); await put(t, "vendor_terms_restricted");
+  check("…restricted twice is a duplicate", (await put(t, "vendor_terms_restricted")).state === OBJECT_STATE.DUPLICATE);
+  const later = await put(t, "synthetic"), shown = await publicReference(t, later.ref);
+  check("…restricted first, open later: a duplicate, and still shown as restricted", later.state === OBJECT_STATE.DUPLICATE && shown.availability === REFERENCE_AVAILABILITY.RESTRICTED, shown);
+  const r = mk(); await put(r, "synthetic");
+  let looked = false;
+  const raced = { bucket: r.bucket, manifest: { get: async (ref) => { if (looked) return r.manifest.get(ref); looked = true; return null; }, insertIfAbsent: (row) => r.manifest.insertIfAbsent(row) } };
+  check("…also when the open row appears between the look and the write", (await put(raced, "vendor_terms_restricted")).reason === "licence_conflict");
+}
+
 /* ---------- provisional licence classes (worker/lib/licence-class.js) ---------- */
 check("five licence classes", Object.keys(LICENCE_CLASSES).length === 5, Object.keys(LICENCE_CLASSES));
 check("committable classes are a subset of the classes", COMMITTABLE_LICENCE_CLASSES.every((c) => c in LICENCE_CLASSES));
