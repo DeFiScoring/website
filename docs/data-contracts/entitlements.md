@@ -16,6 +16,7 @@ Nothing on this page sets a price or turns a feature on. Every switch below is o
 |---|---|---|---|---|---|---|---|
 | Public research, local toolkit export | `capabilities.js` | none | yes | yes | yes | yes | an account |
 | Personal reports: create, save, preview, PDF, CSV, JSON | `personal-report-rights.js` | `pro_reports` on | no | yes | yes | yes | AI balance, reviewer seat, mandate |
+| Treasury and performance sections, JSON and CSV | `personal-report-rights.js`, then `sectionAccess()` | `pro_reports` and `REPORT_SECTIONS_ENABLED` on | preview | yes | yes | yes | AI balance, reviewer seat, mandate |
 | Personal reports, PDF only | `personal-report-rights.js` | `pro_reports` off | no | no | yes | yes | AI balance, reviewer seat, mandate |
 | Linked wallets | `tiers.js` via `wallet-capacity.js` | none | 1 | 3 | 10 | by contract | a report right |
 | Watched wallets | `tiers.js` via `wallet-capacity.js` | none | 5 | 50 | 500 | by contract | a report right |
@@ -30,12 +31,13 @@ Nothing on this page sets a price or turns a feature on. Every switch below is o
 
 ## One switch for personal reports
 
-`pro_reports` decides when personal reports become a plan right. Four places read it:
+`pro_reports` decides when personal reports become a plan right. Five places read it:
 
 | Reader | Source of the value |
 |---|---|
 | Pricing table, sidebar and page entry points | `pro_reports` in `_config.yml` |
 | `GET /api/v2/reports/capabilities` | `pro_reports` in the Worker's `PRO_REPORT_FLAGS` JSON |
+| `POST /api/v1/report-sections` | the same `PRO_REPORT_FLAGS` JSON, through `worker/lib/pro/flags.js` |
 | `capabilities.js` | `ctx.flags.pro_reports` |
 | `plan-rights.js` | `ctx.flags.pro_reports` |
 

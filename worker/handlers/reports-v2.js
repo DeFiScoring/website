@@ -21,17 +21,18 @@
 // 404 feature_disabled while off, so nothing new is reachable in production.
 // ----------------------------------------------------------------------------
 
-import { resolveCapabilities, can, DEFAULT_FLAGS, DENIAL_REASONS } from "../../assets/js/pro/capabilities.js";
+import { resolveCapabilities, can, DENIAL_REASONS } from "../../assets/js/pro/capabilities.js";
 import { authorizeBook, transition, activeConsent, recordConsent, revokeConsent, listConsents, consentDigest, CONSENT_TEXT, BOOK_ONLY_CONSENTS } from "../lib/pro/books.js";
 import { approvalRecheck, consumeIssueQueue, createIssueJob, ed25519Signer, publicJob } from "../lib/pro/issuance.js";
 import { reportStore } from "../lib/pro/report-store.js";
 import { retrieve, history } from "../lib/pro/distribution.js";
 import { accountFor } from "../lib/pro/account.js";
+import { flagsOf } from "../lib/pro/flags.js";
 import { approvalRefusal } from "../lib/pro/release-gate.js";
 import { opaqueRef } from "../lib/pi-hash.js";
 import { CLIENT_ROUTES, handleClientBooks, runReportSchedules } from "./client-books.js";
 
-export { accountFor };
+export { accountFor, flagsOf };
 
 const NO_STORE = { "content-type": "application/json", "cache-control": "no-store, private" };
 const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: { ...NO_STORE, ...extra } });
@@ -48,11 +49,6 @@ async function commentaryCapability(provider, user, digest, now) {
       || ![accepted.id, accepted.text, accepted.method, accepted.accepted_receipt].every((s) => typeof s === "string" && s.trim())) return outcome;
   const { id, text, method, evidence_ids, accepted_receipt } = accepted;
   return { ...outcome, accepted_commentary: { id, text, method, evidence_ids, accepted_receipt, revision_digest: digest, authorized: true } };
-}
-
-export function flagsOf(env) {
-  try { return { ...DEFAULT_FLAGS, ...(env.PRO_REPORT_FLAGS ? JSON.parse(env.PRO_REPORT_FLAGS) : {}) }; }
-  catch { return { ...DEFAULT_FLAGS }; }
 }
 
 /**

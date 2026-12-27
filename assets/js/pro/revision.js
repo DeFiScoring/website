@@ -335,10 +335,19 @@ export function buildRevision(input) {
 /** A conversion rate must be a positive decimal: zero would print every figure as 0.00. */
 export const usableRate = (rate) => isDecimal(rate) && dec.cmp(rate, "0") > 0;
 
+/**
+ * Whether text holds an EVM address (with or without 0x), a run of characters
+ * shaped like a base58 address, or a bech32 one. `_` ends a run, so an address
+ * in Markdown emphasis or after a prefix is found. No lookbehind: older Safari
+ * cannot load a file that has one.
+ */
+export const holdsAddress = (text) =>
+  /0x[0-9a-f]{40}|(?:^|[^a-z0-9])(?:[0-9a-f]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}|[a-z]{2,15}1[02-9ac-hj-np-z]{38,})(?![a-z0-9])/i.test(text);
+
 /** A report alias is a short label, never a pasted wallet address or identity. */
 export function scopedLabel(value, fallback) {
   return typeof value === "string" && /^[\p{L}\p{N}][\p{L}\p{N} _.'’-]{0,63}$/u.test(value)
-    && !/0x[0-9a-f]{40}|\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/i.test(value) ? value : fallback;
+    && !holdsAddress(value) ? value : fallback;
 }
 
 function walletScopeOf(rows, positions) {
