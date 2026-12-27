@@ -10,7 +10,7 @@
 //   * The same detectors decide, called with no waiver, so the two cannot
 //     disagree. Ingestion still scans every record; this replaces nothing.
 //   * The WHOLE text is withheld, not only the match: a detector may match
-//     part of a secret (`password: "two words"` stops at the space).
+//     part of a secret (an unquoted value ends at its first space).
 //   * Nothing derived from the text is kept: no hash, no length, no excerpt.
 //     A digest of a short secret can be confirmed by guessing.
 //   * A detector that throws stops the artifact (emitFromRunner's

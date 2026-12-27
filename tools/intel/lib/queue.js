@@ -46,6 +46,7 @@
  * the two drift.
  */
 import { IDENTITIES, LOCAL_CLIENT_IDENTITIES, PATTERNS as Q_PATTERNS, REASONS as Q_REASONS, sha256Hex, snapshotPlain } from "./quarantine.js";
+import { classifyText } from "./redaction.js";
 
 export const QUEUE_CONTRACT_VERSION = "1";
 export const MESSAGE_VERSION = 1;
@@ -227,21 +228,23 @@ const SECRET_WORDS = "secret|token|passw(?:or)?d|pwd|api[_-]?key|apikey|access[_
 /* Header-style names that are also used with a bare space separator ("X-Api-Key abc"). */
 const SECRET_HEADERS = "(?:x-)?api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|secret[_-]?key|private[_-]?key|privkey";
 /* Each rule is independently tested: test/intel-queue.mjs has a fixture that only
- * that rule catches (the mutation check comments each rule out in turn). */
+ * that rule catches (the mutation check comments each rule out in turn). Each is
+ * linear in the text: the name in an assignment is read from its last secret
+ * word, a JWT once per run of its characters. */
 export const SECRET_RULES = Object.freeze([
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[redacted]"],
   [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, "[redacted]"],
   [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[redacted]"],
   [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[redacted]"],
-  [/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/g, "[redacted]"],
+  [/(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{9,}\.)[A-Za-z0-9_-]*?eyJ[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]{6,}){2,}/g, "[redacted]"],
   [/\b((?:sk|rk|pk)_(?:live|test)_)[A-Za-z0-9]{8,}/g, "[redacted]"],
-  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi, "$1[redacted]@"],
+  [/([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/:@]+:[^\s/@]+@/gi, "$1[redacted]@"],
   // Provider RPC URLs carry the key as a path segment (alchemy /v2/<key>, infura /v3/<key>).
   [/(\/v[0-9]{1,2}\/)(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{8,}/g, "$1[redacted]"],
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 [redacted]"],
   // Seed phrases: the words after a mnemonic/seed keyword (best effort, 12 to 24 words).
-  [/\b(mnemonic|seed[ _-]?phrase|recovery[ _-]?phrase|seed[ _-]?words|seed)(\s*["']?\s*[:=]?\s*["']?\s*)(?:[a-z]+[\s,]+){11,23}[a-z]+/gi, "$1$2[redacted]"],
-  [new RegExp(`\\b([A-Za-z0-9_.-]*(?:${SECRET_WORDS})[A-Za-z0-9_.-]*)(\\s*["']?\\s*[:=]\\s*["']?)[^\\s"',;&]+`, "gi"), "$1$2[redacted]"],
+  [/\b(mnemonic|seed[ _-]?phrase|recovery[ _-]?phrase|seed[ _-]?words|seed)(\s*(?:["']\s*)?(?:[:=]\s*)?(?:["']\s*)?)(?:[a-z]+[\s,]+){11,23}[a-z]+/gi, "$1$2[redacted]"],
+  [new RegExp(`((?:${SECRET_WORDS})(?:(?!${SECRET_WORDS})[A-Za-z0-9_.-])*)(\\s*(?:["']\\s*)?[:=]\\s*["']?)[^\\s"',;&]+`, "gi"), "$1$2[redacted]"],
   [new RegExp(`\\b(${SECRET_HEADERS})(\\s+)[^\\s"',;&:=]{6,}`, "gi"), "$1$2[redacted]"],
 ]);
 const GIT_SHA = /^[0-9a-f]{40}$/;
@@ -251,9 +254,10 @@ const GIT_SHA = /^[0-9a-f]{40}$/;
  * private key; digests in free text included). The only exemption is a
  * 40-character lowercase hex git commit SHA. Structured fields (effect_key,
  * body.digest) are never passed through redact(). */
+const MAX_REDACT_CHARS = 8192;
+const decodeEscapes = (s) => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 export function redact(text) {
-  let s = String(text).slice(0, 8192);
-  s = s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+  let s = decodeEscapes(String(text).slice(0, MAX_REDACT_CHARS));
   for (const [re, rep] of SECRET_RULES) s = s.replace(re, rep);
   s = s.replace(/[A-Za-z0-9+/_=-]{32,}/g, (m) => (GIT_SHA.test(m) ? m : "[redacted]"));
   return s;
@@ -262,7 +266,17 @@ function truncate(s, n) {
   s = String(s);
   return s.length > n ? s.slice(0, n - 1) + "…" : s;
 }
-const cleanText = (s, n) => truncate(redact(s), n);
+/* Free text as stored: redact(), then INT-015's detectors, which also know
+ * customer data (e-mail and public IP addresses) and quoted values with spaces. */
+const cleanText = (s, n) => truncate(classifyText(redact(s)).value, n);
+/* The raw body of a poison message is a stranger's text. When INT-015 finds a
+ * credential or customer data in it, none of it is kept: a detector may match
+ * only part of the value. An uncertain token is masked by redact() instead. */
+function rawAsStored(raw, kind) {
+  const text = decodeEscapes(raw.slice(0, MAX_REDACT_CHARS));
+  const by = [...new Set(classifyText(text).findings.filter((f) => f.class !== "ci-internal" && f.detector !== "high_entropy").map((f) => f.detector))];
+  return by.length ? `(body withheld: ${by.join(", ")}; ${kind}, ${raw.length} characters)` : cleanText(raw, MAX_RAW_CHARS);
+}
 
 /* Classification reads arbitrary thrown values; a hostile one (throwing getters,
  * Proxy traps) makes these throw. classifyError() contains that. */
@@ -487,7 +501,7 @@ export function createConsumer({ ledger, dlq, handler, audit = null, producer = 
     const raw = rawText(msg.body);
     const dlq_id = "poison_" + (await sha256Hex(enc.encode(raw))).slice(0, 32);
     await dlq.put(dlqRecord({
-      dlq_id, message_id, poison: true, raw: cleanText(raw, MAX_RAW_CHARS), reason,
+      dlq_id, message_id, poison: true, raw: rawAsStored(raw, typeof msg.body), reason,
       error_class: "PoisonMessage", error_message: detail === undefined ? null : cleanText(typeof detail === "string" ? detail : JSON.stringify(detail), MAX_ERROR_CHARS),
       attempts: 0, platform_attempts: platformAttempts(msg), at,
     }));
