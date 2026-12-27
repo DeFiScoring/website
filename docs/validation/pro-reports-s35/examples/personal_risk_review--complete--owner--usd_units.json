@@ -194,12 +194,14 @@
     {
       "id": "n1",
       "text": "Owner-only note: consider repaying 1,000 USDC.",
-      "visibility": "owner"
+      "visibility": "owner",
+      "kind": "commentary"
     },
     {
       "id": "n2",
       "text": "Recipient note: figures as of the cutoff.",
-      "visibility": "recipient"
+      "visibility": "recipient",
+      "kind": "commentary"
     }
   ],
   "redactions": [],
@@ -217,6 +219,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:1d8ee294890eeb7219844c53747dc3fe57b070a376435af32a95f797ee6f33aa"
+    "content_digest": "sha256:78cd84aa93e45dbf9ba7e52a80138a5d6306482b7a65356292b4b905f93dea77"
   }
 }

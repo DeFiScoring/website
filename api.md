@@ -353,15 +353,39 @@ wallet's score can move without its on-chain position changing.
 
 **Failed inputs.** A scored response carries `status`. It is `observed`
 when every portfolio, DeFi, governance and account-age read answered. It is
-`partial` when any of those reads failed; the response then lists
+`partial` when any of those reads failed, with the exceptions for the account
+age described below; the response then lists
 `inputs_failed`, each entry an `{ input, chain, source }` failure class with
 no provider message. A failed read is scored like an empty one (a neutral
-pillar), so a `partial` number can differ from the wallet's real score. It
+pillar; the account age is neutral only when no date is known), so a `partial` number can differ from the wallet's real score. It
 is therefore **not stored**: score history, the badge and `score_change`
 alerts only ever compare complete observations.
 
+**When the account age is a lower bound.** The first transaction is looked up
+on the five Tier 1 chains. When only some of them could be read, `account_age`
+carries `chainsUnread`, a list of `{ chain, reason }` for the others, and the
+`rationale` names them. `reason` is `read_failed` (no answer) or
+`chain_not_scanned` (the explorer's plan leaves the chain out).
+
+- With a date from another chain, `ageDays` and `firstTxAt` are a **lower
+  bound**: the wallet is at least that old and may be older.
+- With no date, `real` is `false`, `value` is 50 and there is no `ageDays`. The
+  age is unknown, which is not the same as no history.
+
+A `read_failed` chain is also listed in `inputs_failed`, as
+`{ "input": "account_age", "chain": "base", "source": "first_tx" }`, unless
+`value` is already 100: no older transaction could raise that. A
+`chain_not_scanned` chain is listed there only when there is no date. When no
+chain could be read at all, there is one entry with `"chain": null` and no
+`chainsUnread`.
+
+`chainsQueried` and `chainsAnswered` count the chains asked in this scan. Once a
+date is known, a chain that has answered is not asked again for 30 days, and a
+chain that the plan leaves out is asked about once a day, so both can be 0.
+
 **Unscored wallets.** A wallet with no on-chain footprint, or one for which
-every data source failed, is not given a number. The response is still `200`,
+too little could be read to tell, is not given a number. `explanation` says what
+was not read. The response is still `200`,
 with `scored: false`, `score: null`, `score_band: "unscored"`, no `coverage`,
 and a machine-readable `reason` (`no_onchain_history` or `data_unavailable`).
 `pillars` still carries all five pillar objects, so you can see what was
@@ -409,6 +433,10 @@ GET /api/wallet-score?wallet=0x00000000000000000000000000000000000000e1
   "timestamp": "2026-12-08T16:00:00.000Z"
 }
 ```
+
+When nothing was found and only some chains gave their transaction history, the
+`reason` is still `no_onchain_history`, and the `explanation` names the chains
+that were not read.
 
 An address that is not 40 hex characters:
 
