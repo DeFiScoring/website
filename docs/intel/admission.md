@@ -88,7 +88,7 @@ The shape was coordinated with INT-039 (#1183):
   - that every applied transition is legal and made by an allowed, independent actor;
   - that every applied entry carries what its command needs: evidence, rationale, an admissible class, a changed or matching digest, and the identity and rights answers.
 
-  A log whose hashes were all recomputed after an edit is still caught when the edit breaks a rule. Three things it cannot show: an end that was cut off, whether a gate answer was true, and whether the optional INT-026 gate was wired (a release build asks for that one). For the first, compare with a head recorded elsewhere: `createKnowledge({ recorded })`, or the previous release (`docs/intel/releases.md`).
+  A log whose hashes were all recomputed after an edit is still caught when the edit breaks a rule. Three things it cannot show: an end that was cut off, whether a gate answer was true, and whether the optional INT-026 gate was wired (a release build asks for that one). For the first, compare with a head recorded elsewhere: `createKnowledge({ recorded })` ([log-heads.md](log-heads.md)), or the previous release (`docs/intel/releases.md`).
 - **`replay(log)`** rebuilds byte-identical state and refuses a log that does not verify.
 - **`auditTrail(adm, item_id)`** lists one item's entries.
 

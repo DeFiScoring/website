@@ -1,0 +1,37 @@
+# Running the intelligence system locally (INT-019 #1087, INT-020 #1088)
+
+Everything under `tools/intel/lib` can run on one machine, without a hosted
+account and without a network. This is for trying out, restoring and qualifying
+the system. It is not a production store: it has one user and no copy.
+
+## The workspace
+
+`tools/intel/local/workspace.mjs` keeps the database and the three buckets as
+SQLite files in one directory. The library code gets the same bindings as in
+the Workers.
+
+| Hosted binding | Local file | Same as hosted | Not the same |
+|---|---|---|---|
+| `INTEL_DB` (D1) | `intel.sqlite` | All migrations, triggers and foreign keys; `batch` is all or nothing; 100 parameters and 2 MB a value at most | No limit on time or database size |
+| `INTEL_EVIDENCE` | `evidence.r2.sqlite` | Conditional and checksummed puts; pages of 1000 | No lifecycle rules, locks or versions |
+| `INTEL_QUARANTINE` | `quarantine.r2.sqlite` | As above | As above |
+| releases | `releases.r2.sqlite` | As above | As above |
+
+- Its files can only be read by the user who made them.
+- A workspace inside a git checkout is refused, because its records could then be committed.
+- A missing directory is an error. Only `init` makes a workspace.
+- Opening a workspace applies the migrations it does not have yet. One that is newer than the checkout is refused.
+- To throw a workspace away, delete its directory.
+
+`test/intel-r2-cas.mjs` runs the same scenarios against this bucket and
+Miniflare's R2, so the local one isn't kinder.
+
+## Commands
+
+| Command | What it does | Page |
+|---|---|---|
+| `tools/intel/local/register.mjs` | Imports a Master Register export and links its rows | [master-register.md](master-register.md) |
+| `tools/intel/local/backup.mjs` | Backs up a workspace and restores it into a new one | [backup-restore.md](backup-restore.md#a-restore-exercise-on-a-workspace) |
+
+Every command prints a JSON report without record text, tokens or keys. Exit
+codes: 0 done, 1 refused or failed, 2 wrong usage.
