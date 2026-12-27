@@ -48,6 +48,7 @@ const REQUESTS = Object.freeze({
   crosswalk: ["candidate_id", "decision", "reason", "survivor", "alias", "evidence"],
   record_right: ["subject", "use", "state", "source", "licence_ref", "grantor", "valid_from", "valid_until", "note"],
   revoke_right: ["subject", "uses", "reason"],
+  record_derivation: ["child", "parents"],
 });
 export const COMMANDS = Object.freeze(Object.keys(REQUESTS));
 
@@ -77,9 +78,9 @@ export function createKnowledge({ db, registry = null, environment, revocations,
       xw: crosswalk.replay(x.log), ledger: { ...rights.createLedger(), log: r.log }, adm: admission.replay(a.log), audit: { log: z.log },
     };
   }
-  async function save({ heads, xw, ledger, adm, audit }) {
+  async function save({ heads, xw, ledger, adm, audit }, also) {
     const log = { crosswalk: xw.log, rights: ledger.log, admission: adm.log, "reviewer-authz": audit.log };
-    return saveLogs(db, Object.fromEntries(Object.entries(log).map(([s, l]) => [s, { head: heads[s], log: l }])), { now });
+    return saveLogs(db, Object.fromEntries(Object.entries(log).map(([s, l]) => [s, { head: heads[s], log: l }])), { now, also });
   }
   /** Which of the cited artifacts are staged or admitted evidence. A cited kind has to be the recorded one. */
   async function collected(cited) {
@@ -88,12 +89,20 @@ export function createKnowledge({ db, registry = null, environment, revocations,
     const { results } = await db.prepare("SELECT artifact_digest, kind FROM ei_evidence WHERE state <> 'rejected' AND artifact_digest IN (SELECT value FROM json_each(?))").bind(JSON.stringify(digests)).all();
     return new Set(results.map((r) => `${r.kind} sha256:${r.artifact_digest}`));
   }
+  /**
+   * The approved evidence, marked admitted in the same transaction as the approval. Retention keeps the
+   * source of admitted evidence, and reconciliation calls damage to it critical. It stays admitted
+   * after a revocation: the record of what a decision rested on is kept. A row rejected meanwhile
+   * aborts the transaction, because the table lets no rejected row change.
+   */
+  const admit = (list) => db.prepare(`UPDATE ei_evidence SET state = 'admitted', decided_at = ?2 WHERE state <> 'admitted'
+    AND kind || ' sha256:' || artifact_digest IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(list.map((e) => `${e.kind} ${e.digest}`)), now());
   /** Runs fn on the current state and saves what it appended, refusals included. cited: the evidence the command rests on. */
   async function change(fn, cited) {
     const s = await load();
     s.collected = await collected(cited);
     const r = fn(s, clock());
-    return (await save(s)) ? r : no("conflict");
+    return (await save(s, r.ok && r.item?.state === "approved" ? [admit(r.item.evidence)] : [])) ? r : no("conflict");
   }
 
   const gates = (s) => ({
@@ -123,11 +132,12 @@ export function createKnowledge({ db, registry = null, environment, revocations,
       // After a split, everything that rested on the merge has to be looked at again.
       return r.recheck ? { ...r, recheck: { ...r.recheck, ...rights.splitRecheck(s.ledger, s.xw, r.recheck) } } : r;
     }
-    if (c.command === "record_right" || c.command === "revoke_right") {
+    if (c.command === "record_right" || c.command === "revoke_right" || c.command === "record_derivation") {
       const authorize = () => steward(grantOf(who, at));
       const { command, ...f } = c;
       const r = command === "record_right"
         ? rights.recordRight(s.ledger, s.xw, { ...f, recorded_by: who.id, recorded_at: at }, { authorize })
+        : command === "record_derivation" ? rights.recordDerivation(s.ledger, s.xw, { ...f, recorded_by: who.id, recorded_at: at }, { authorize })
         : rights.revoke(s.ledger, s.xw, { ...f, revoked_by: who.id, at }, { authorize });
       return r.ok ? r : no(r.rejection.code, r.rejection.field);
     }

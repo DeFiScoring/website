@@ -149,6 +149,7 @@ The suite is offline apart from loopback HTTP servers. It is in the `deferred` l
 
 ## Limitations
 
+- **Requests.** Each record is one request. A record that a kept generation already holds is not downloaded again: its bytes are hashed, and go through the same checks as a download. The first sync fetches every record. The proposed quota of 120 requests an hour is too small for that above about 118 records, and no Worker applies it yet (D8 in [owner-readiness.md](owner-readiness.md)).
 - The manifest shape is proposed here until INT-027 lands. If INT-027 changes it, the contract and the client must follow, and the INT-027 suite should then drive the client directly.
 - The release-channel route is not wired into the intel Worker, and nothing is provisioned. Keys, tokens and the operator's token store are owner actions; the identities contract records this as open decision #1096.
 - Retrieval here is keyword matching for verification only. Ranking and context assembly belong to INT-036 and INT-052.

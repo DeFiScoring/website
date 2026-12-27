@@ -255,7 +255,7 @@ not reproduced because they carry account identifiers.
 
 | Item | Observed | Contract or note |
 |---|---|---|
-| GitHub environments | `intel-production`, `intel-collector`, `intel-review`, `intel-release`: required reviewer guillaumelauzier, admin bypass off, deployment branches exactly `main`. Only `intel-production` holds a secret (`INTEL_CLOUDFLARE_DEPLOY_TOKEN`) and a variable (`INTEL_CLOUDFLARE_ACCOUNT_ID`). | As designed (#1072, #1073). |
+| GitHub environments | `intel-production`, `intel-collector`, `intel-review`, `intel-release`: the owner as required reviewer, admin bypass off, deployment branches exactly `main`. Only `intel-production` holds a secret (`INTEL_CLOUDFLARE_DEPLOY_TOKEN`) and a variable (`INTEL_CLOUDFLARE_ACCOUNT_ID`). | As designed (#1072, #1073). |
 | Deploys | No deployment to `intel-production`. All 58 retained runs of the intel workflow are pull requests. The deploy job was skipped in the first and latest runs; the audit did not open the runs between. | As designed. |
 | Worker | No `intel-engine` Worker exists. | Not deployed. |
 | Queues | `intel-work-queue` and `intel-work-queue-dlq`: retention 345600 s (4 days), delivery delay 0, no consumer. **Each shows one HTTP Push producer entry.** | The provisioning receipt said zero producers. HTTP Push lets any holder of a token with Queues write (including the kept deploy token) put messages on the queue, bypassing the Worker's ingestion switch. Nothing consumes them today. Whether the entry is a default display or an enabled producer is unverified. |

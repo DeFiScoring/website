@@ -19,6 +19,7 @@ import { loadExport, planImport } from "../tools/intel/lib/register.mjs";
 import { loadLog, saveLogs } from "../tools/intel/lib/event-log.mjs";
 import { ADMISSION_CONTRACT, admissionRecord, verifyAudit } from "../tools/intel/lib/admission.mjs";
 import { pending } from "../tools/intel/lib/crosswalk.js";
+import { permits } from "../tools/intel/lib/rights.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -80,8 +81,11 @@ console.log("one item, from observation to revocation");
   for (const u of ["storage", "indexing", "rag"]) check(`the rights steward grants ${u}`, (await s.decide("steward-s", right(c.id, u))).code === "ok");
   check("the steward cannot approve", (await s.decide("steward-s", approve(c))).code === "reviewer-not-authorized");
   check("approval of another digest: refused", (await s.decide("reviewer-a", approve(c, { digest: dg("other") }))).code === "digest-mismatch");
+  const row = () => ({ ...s.db.db.prepare("SELECT state, decided_at FROM ei_evidence").get() });
+  check("refused approvals leave the evidence staged", row().state === "staged");
   const ok = await s.decide("reviewer-a", approve(c));
   check("approved", ok.status === 200 && ok.body.item.state === "approved", ok);
+  check("the approval marks its evidence admitted, which keeps its source past the retention time", row().state === "admitted" && row().decided_at > 0, row());
   const st = await s.k.load(), log = st.adm.log;
   check("the stored log replays to an admitted record naming the reviewer", admissionRecord(st.adm, c.item_id).state === "admitted" && admissionRecord(st.adm, c.item_id).reviewer === "reviewer-a" && verifyAudit(log).ok);
   check("the refused attempts are in the audit too, with the authorization answers", log.filter((e) => e.outcome === "refused").length === 7 && st.audit.log.some((e) => e.reason === "unknown-reviewer") && st.audit.log.some((e) => e.reason === "out-of-scope"), log.map((e) => [e.command, e.reason]));
@@ -106,6 +110,29 @@ console.log("evidence that was never collected");
   const id = (await s.k.observe(observation("2"))).canonical_id;
   const sub = await s.k.submit("intel-processor", { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind: "repair-pattern", id, digest: dg("content-2"), data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: "submitter-p" }, evidence: [] } });
   check("the processor cannot promote on it either", (await s.k.submit("intel-processor", { command: "promote", item_id: sub.item.item_id, evidence: [{ kind: "ci-artifact", digest: dg("invented") }] })).reason === "evidence-not-collected");
+  // Rejected between the check and the save: the approval has to go with it.
+  const batch = s.db.batch.bind(s.db);
+  s.db.batch = (list) => { s.db.batch = batch; s.db.db.prepare("UPDATE ei_evidence SET state = 'rejected', decided_at = 2 WHERE artifact_digest = ?").run(EV[0].digest.slice(7)); return batch(list); };
+  const raced = await s.k.decide({ id: "reviewer-a", key_id: "k1", issued_at: iso(-1) }, approve(c)).then((r) => r.ok, () => false);
+  check("evidence rejected while the approval is saved: nothing is approved", raced === false && (await s.k.load()).adm.items.get(c.item_id).state === "review");
+}
+
+console.log("derived items");
+{
+  const s = system(), c = await candidate(s), child = (await s.k.observe(observation("child"))).canonical_id;
+  const derive = (who) => s.decide(who, { command: "record_derivation", child, parents: [c.id] });
+  for (const use of ["storage", "indexing", "rag"]) await s.decide("steward-s", right(child, use));
+  const may = async () => { const { ledger, xw } = await s.k.load(); return permits(ledger, xw, child, ["rag"], iso(0)).permitted; };
+  check("control: the item has its own rights", await may());
+  check("a reviewer cannot record a derivation", (await derive("reviewer-a")).code === "not_authorized" && await may());
+  check("the steward can, and the item then has no more rights than its parent", (await derive("steward-s")).status === 200 && !(await may()));
+}
+
+console.log("the collected evidence");
+{
+  const s = system(), c = await candidate(s);
+  await s.decide("reviewer-a", { command: "open_review", item_id: c.item_id });
+  for (const use of ["storage", "indexing", "rag"]) await s.decide("steward-s", right(c.id, use));
   check("control: the collected evidence is accepted", (await s.decide("reviewer-a", approve(c))).code === "ok");
 }
 
@@ -191,12 +218,12 @@ console.log("hostile requests");
   check("a credential in any text is refused before it is stored", rs.every((x) => x.status === 400 && x.code === "contains_secret") && s.rows() === before && !logs.some((l) => l.includes("BEGIN PRIVATE")), rs.map((x) => x.code));
   // Every field of every command with values of the wrong type: refused, never a crash or a grant.
   const odd = [null, 0, true, [], {}, { agent_id: 1 }, { kind: {}, system: [], uri: null }, "\u0000", "x".repeat(3000)];
-  const shapes = { open_review: { item_id: c.item_id }, approve: approve(c), reject: { item_id: c.item_id, rationale: "r" }, revoke: { item_id: c.item_id, rationale: "r" }, crosswalk: { candidate_id: "x", decision: "merge", reason: "r", survivor: "x", alias: "x" }, record_right: { ...right(c.id, "rag"), valid_until: iso(5), note: "n" }, revoke_right: { subject: c.id, uses: ["rag"], reason: "r" } };
+  const shapes = { open_review: { item_id: c.item_id }, approve: approve(c), reject: { item_id: c.item_id, rationale: "r" }, revoke: { item_id: c.item_id, rationale: "r" }, crosswalk: { candidate_id: "x", decision: "merge", reason: "r", survivor: "x", alias: "x" }, record_right: { ...right(c.id, "rag"), valid_until: iso(5), note: "n" }, revoke_right: { subject: c.id, uses: ["rag"], reason: "r" }, record_derivation: { child: c.id, parents: [c.id] } };
   check("the fuzz covers every command", COMMANDS.every((x) => shapes[x]) && Object.keys(shapes).length === COMMANDS.length);
   const out = [];
   s.db.db.prepare("DELETE FROM ei_quota_counters").run();
   for (const [command, shape] of Object.entries(shapes)) for (const f of Object.keys(shape).filter((x) => x !== "command")) for (const v of odd) {
-    const x = await s.k.decide({ id: command.endsWith("right") ? "steward-s" : "reviewer-a", key_id: "k1", issued_at: iso(-1) }, { ...shape, command, [f]: v }).catch((e) => ({ ok: false, reason: `threw ${e.message}` }));
+    const x = await s.k.decide({ id: /right$|derivation$/.test(command) ? "steward-s" : "reviewer-a", key_id: "k1", issued_at: iso(-1) }, { ...shape, command, [f]: v }).catch((e) => ({ ok: false, reason: `threw ${e.message}` }));
     if (/threw/.test(x.reason ?? "")) out.push([command, f, v, x.reason]);
   }
   check("wrong types in every field: an answer, never an exception", out.length === 0, out.slice(0, 6));

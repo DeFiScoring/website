@@ -73,6 +73,7 @@ export const CREDENTIAL_SHAPES = Object.freeze([
   ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/],
   ["jwt", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/],
   ["aws-key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
+  ["gitlab-token", /\bgl(?:pat|dt|rt|cbt|ptt|ft|soat|oas|agent|imt)-[A-Za-z0-9_.-]{20,}/],
   ["slack-token", /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/],
   ["url-credentials", /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i],
   ["bearer", /\b(?:Bearer|Basic)\s+(?!\[REDACTED:)[A-Za-z0-9._~+/=-]{12,}/i],
