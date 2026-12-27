@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { makePassage, openSource, PROCESSOR, verifyPassage } from "../tools/intel/local/passages.mjs";
 import { dir, makeSystem, RATES, REF, REPOSITORY, reporter } from "./lib/intel-local-system.mjs";
@@ -36,7 +37,7 @@ const s = await makeSystem({ files: {
   const p = await makePassage(source, { repository: REPOSITORY, kind: "repair-pattern", commit: s.first, path: "src/rates.js", line_start: 2, line_end: 4 });
   check("the text is the commit's, not the working tree's or the index's", p.data.text === RATES.split("\n").slice(1, 4).join("\n") && p.digest === c.report.digest, p.data);
   check("the data holds the five fields of a passage and nothing else", Object.keys(p.data).sort().join() === "commit,line_end,line_start,path,text");
-  check("the evidence is the digest of the whole file at the commit", p.evidence.length === 1 && p.evidence[0].digest === sha(RATES));
+  check("the digest of the whole file is reported, and is not called evidence", p.file_digest === sha(RATES) && c.report.file_digest === sha(RATES) && !("evidence" in c.report));
   check("the digest that admission approves is the one of the candidate's bytes", p.digest === sha(p.bytes));
   const other = async (o) => (await makePassage(source, { repository: REPOSITORY, kind: "repair-pattern", commit: s.first, path: "src/rates.js", line_start: 2, line_end: 4, ...o })).digest;
   const second = s.git("commit-tree", "-p", s.first, "-m", "same tree", `${s.first}^{tree}`); s.git("update-ref", REF, second);
@@ -131,9 +132,42 @@ const s = await makeSystem({ files: {
   s.tamper("evidence.r2.sqlite", "UPDATE objects SET bytes = ? WHERE key = ?", stored.bytes, "sha256/" + p.report.digest.slice(7));
 
   const other = s.commit({ "docs/more.md": "words\n" });
+  check("a later commit needs a run of its own", err(await s.propose("src/rates.js", "2-4", other)) === "no-evidence");
+  s.collect({ commit: other });
   const q = await s.propose("src/rates.js", "2-4", other);
   const questions = await s.knowledge((k) => k.open());
   check("the same text at a later commit is a new item and a question of identity, not a merge", q.code === 0 && q.report.item_id !== id && questions.crosswalk.total === 1 && questions.crosswalk.rows[0].reason === "same_content_other_source", questions.crosswalk);
+}
+
+// ── the evidence a proposal cites ───────────────────────────────────────────
+{
+  const t = await makeSystem({ collected: false }), propose = () => t.propose("src/rates.js", "2-4");
+  const inWorkspace = () => t.passages(["check", ...t.source, ...t.cite("src/rates.js", "2-4"), "--workspace", t.at.workspace]);
+  const none = await propose(), logged = async () => t.knowledge(async (k) => (await k.load()).adm.log.length);
+  check("nothing collected: refused, with what to do first", err(none) === "no-evidence" && /collect a CI run of that commit first/.test(none.report.message) && await logged() === 0, none);
+  t.collect({ commit: "b".repeat(40) });
+  check("evidence of another commit does not count", err(await propose()) === "no-evidence");
+  t.collect({ repository: "synthetic/other" });
+  check("nor does the same commit id in another repository", err(await propose()) === "no-evidence");
+  t.collect({ state: "rejected" });
+  check("nor does evidence that was rejected", err(await propose()) === "no-evidence" && await logged() === 0);
+  check("check says the same when it is given the workspace, and nothing without it", err(await inWorkspace()) === "no-evidence" && (await t.check("src/rates.js", "2-4")).code === 0);
+  const a = t.collect({ repository: "Synthetic/Repo", state: "admitted" }), b = t.collect();
+  const seen = await inWorkspace(), p = await propose();
+  check("staged and admitted evidence of the commit is cited, newest first, whatever the repository's case", p.code === 0 && JSON.stringify(seen.report.evidence) === JSON.stringify([b, a]) && p.report.evidence.map((e) => e.digest).sort().join() === [a.digest, b.digest].sort().join(), [seen, p]);
+  const rows = () => { const d = new DatabaseSync(path.join(t.at.workspace, "intel.sqlite")); try { return d.prepare("SELECT COUNT(*) AS n FROM ei_evidence").get().n; } finally { d.close(); } };
+  check("proposing writes no evidence", rows() === 5, rows());
+
+  await t.license(p.report.record_id); await t.decide("eng-1", { command: "open_review", item_id: p.report.item_id });
+  const before = await logged();
+  t.collect();
+  const again = await propose();
+  check("more evidence collected during the review: a repeat changes nothing and reports what is under review", again.code === 0 && again.report.status === "unchanged" && again.report.state === "review" && JSON.stringify(again.report.evidence) === JSON.stringify(p.report.evidence) && await logged() === before, again);
+  check("and the reviewer can approve on it", (await t.approve(again.report)).ok);
+  for (let i = 0; i < 20; i++) t.collect();
+  const many = (await inWorkspace()).report.evidence;
+  const last = t.collect();
+  check("only the newest 16 are cited", many.length === 16 && (await inWorkspace()).report.evidence[0].digest === last.digest, many.length);
 }
 {
   // Stopped between the submission and the promotion.
@@ -141,8 +175,9 @@ const s = await makeSystem({ files: {
   const p = await makePassage(real, { repository: REPOSITORY, kind: "repair-pattern", commit: t.first, path: "src/rates.js", line_start: 2, line_end: 4 });
   const { proposePassage } = await import("../tools/intel/local/passages.mjs");
   const stop = await t.knowledge((k, ws) => proposePassage({ ws, passage: p, submitter: "author-1", now: t.now, k: { ...k, submit: (a, c) => { if (c.command === "promote") throw new Error("stopped"); return k.submit(a, c); } } }).catch((e) => e.message));
+  t.collect();
   const next = await t.propose("src/rates.js", "2-4");
-  check("a proposal stopped half way is finished by the next one", stop === "stopped" && next.report.status === "proposed" && next.report.state === "candidate", [stop, next]);
+  check("a proposal stopped half way is finished by the next one, also when more was collected since", stop === "stopped" && next.report.status === "proposed" && next.report.state === "candidate" && next.report.evidence.length === 2, [stop, next]);
 }
 
 // ── the repository moves on ─────────────────────────────────────────────────
@@ -169,7 +204,7 @@ const s = await makeSystem({ files: {
 
 // ── the command ─────────────────────────────────────────────────────────────
 {
-  check("wrong usage: 2", (await Promise.all([[], ["check"], ["other", ...s.source], ["check", ...s.source, ...s.cite("src/rates.js", "2")], ["check", ...s.source, ...s.cite("src/rates.js", "2-4"), ...s.store], ["propose", ...s.source, ...s.cite("src/rates.js", "2-4"), ...s.store]].map((a) => s.passages(a)))).every((r) => r.code === 2));
+  check("wrong usage: 2", (await Promise.all([[], ["check"], ["other", ...s.source], ["check", ...s.source, ...s.cite("src/rates.js", "2")], ["check", ...s.source, ...s.cite("src/rates.js", "2-4"), ...s.store], ["check", ...s.source, ...s.cite("src/rates.js", "2-4"), "--submitter", "x"], ["propose", ...s.source, ...s.cite("src/rates.js", "2-4"), ...s.store]].map((a) => s.passages(a)))).every((r) => r.code === 2));
   const cli = spawnSync(process.execPath, ["--no-warnings", CLI, "check", ...s.source, ...s.cite("src/rates.js", "2-4")], { encoding: "utf8" });
   check("the command line prints the report and ends with its code", cli.status === 0 && JSON.parse(cli.stdout).status === "acceptable", cli);
   const inGit = path.join(s.repo, "w");

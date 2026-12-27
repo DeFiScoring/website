@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
+import { stageEvidence } from "./intel-evidence.mjs";
 import { loadGrants } from "../../tools/intel/lib/knowledge.mjs";
 import { guardedKnowledge, openHeads } from "../../tools/intel/local/heads.mjs";
 import { main as passages } from "../../tools/intel/local/passages.mjs";
@@ -51,7 +53,8 @@ export const GRANTS = (() => {
   return { version: 1, grants: [g("author-1", ["engineering-reviewer"]), g("eng-1", ["engineering-reviewer"]), g("steward-1", [], ["rights-steward"]), g("rev-1", ["revocation-reviewer"]), g("signer-1", [], ["release-signer"])] };
 })();
 
-export async function makeSystem({ files } = {}) {
+/** collected: whether a CI run of the first commit is on record already. */
+export async function makeSystem({ files, collected = true } = {}) {
   const r = makeRepo(files), clock = { t: T0 };
   const now = () => clock.t, tick = (ms = 60_000) => { clock.t += ms; };
   const at = { workspace: dir("w"), heads: dir("h"), state: dir("s"), keys: dir("k") };
@@ -66,9 +69,17 @@ export async function makeSystem({ files } = {}) {
   const place = [...store, "--state", at.state, "--keyring", keyring, "--channel", CHANNEL];
   const signer = ["--key-id", KEY_ID, "--key-file", key, "--by", "signer-1", "--grants", grants, "--notice-hours", "48"];
   const cite = (p, lines, commit = r.first, kind = "repair-pattern") => ["--repository", REPOSITORY, "--commit", commit, "--path", p, "--lines", lines, "--kind", kind];
+  let runs = 0;
   const sys = {
     ...r, at, clock, now, tick, keyring, key, grants, store, source, place, signer, cite,
     passages: run(passages), release: run(release), sync: run(sync),
+    /** Puts one synthetic CI artifact on record, as the intake would, and returns its citation. */
+    collect(options = {}) {
+      const run = ++runs, e = { kind: "ci-artifact", digest: "sha256:" + createHash("sha256").update(`run ${run}`).digest("hex") };
+      const d = new DatabaseSync(path.join(at.workspace, "intel.sqlite"));
+      try { stageEvidence(d, e, { n: run, commit: r.first, repository: REPOSITORY, at: run, ...options }); } finally { d.close(); }
+      return e;
+    },
     check: (...a) => sys.passages(["check", ...source, ...cite(...a)]),
     propose: (...a) => sys.passages(["propose", ...source, ...cite(...a), ...store, "--submitter", "author-1"]),
     publish: (extra = [], deps) => sys.release(["publish", ...place, ...signer, "--valid-days", "10", ...extra], deps),
@@ -119,5 +130,6 @@ export async function makeSystem({ files } = {}) {
       try { return d.prepare(sql).run(...args).changes; } finally { d.close(); }
     },
   };
+  if (collected) sys.collect();
   return sys;
 }

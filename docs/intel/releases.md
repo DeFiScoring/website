@@ -112,7 +112,7 @@ $R status   $PLACE
 - **Releaser.** `--by` needs a live grant with the duty `release-signer`. The registry refuses that duty to a reviewer. Whoever reviewed an item cannot sign its release, also not after changing duties. The command has no way to approve anything.
 - **Logs.** They must still hold the heads kept in `--heads` ([log-heads.md](log-heads.md)). A log that was cut short releases nothing.
 - **State.** `--state` is a directory apart from the workspace. It holds the last release, the last notice and which records were published. A bucket that lost or changed its pointers is refused; `--repair` writes them again.
-- **Withdrawals.** A published record goes into the next notice by itself when its admission is revoked or its right ends. Notices are cumulative, so a withdrawn record id never returns. If a right is granted again, propose the passage again from a later commit.
+- **Withdrawals.** A published record goes into the next notice by itself when its admission is revoked or its right ends. Notices are cumulative, so a withdrawn record id never returns. If a right is granted again, propose the passage again from a later commit that has a collected CI run.
 - **Notices expire** after 48 hours at most. Then clients serve nothing. Run `notice` before that.
 - **Interruption.** The next run looks at what clients can already read and goes on from there. It says so in `interrupted_run`.
 - **Not decided here.** A notice hides a record, but only a reviewer can end its admission. `reviewers_must_revoke` lists those items.
@@ -139,6 +139,6 @@ The owner must provide the bucket and its binding, the environment and its revie
 ## Limitations
 
 - **Nothing hosted publishes.** No job signs with a real key or writes to a hosted releases bucket. That waits on the owner-provisioned resources and the `intel-release` environment (INT-002, INT-005).
-- **The local command releases no evidence quotes.** A record with quotes needs someone to vouch for their source, and there is no such input. Passages have none.
+- **The local command releases no evidence quotes.** A record with quotes needs someone to vouch for their source, and there is no such input. Passages have no quotes. The CI evidence their approval cites stays in the admission log.
 - **The local command does not write the `ei_releases` and `ei_release_members` rows** (see D1).
 - **Live admission check is optional.** `isAdmitted` is optional in `verifyRelease` because a local client may not reach the admission log. Revocation reaching clients is INT-029.

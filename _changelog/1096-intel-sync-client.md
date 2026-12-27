@@ -9,6 +9,6 @@
 - The accepted manifest shape is in `tools/intel/contracts/sync-client.v1.json`, proposed for INT-027 (#1095) to adopt or amend. The suites use a test double for the INT-027 publisher.
 - Nothing is published, deployed or provisioned, and no key or token is stored.
 - `test/intel-channel-store.mjs` runs the client over the read handler and a local R2 bucket: interruption, damaged objects, rolled-back pointers, bad signatures and competing publishers.
-- `tools/intel/local/passages.mjs` proposes lines of a git commit as knowledge. The text is read from the commit, never from the working tree. Someone else must still approve it.
+- `tools/intel/local/passages.mjs` proposes lines of a git commit as knowledge. The text is read from the commit, never from the working tree. The proposal must cite evidence collected from a CI run of the same commit. Someone else must still approve it.
 - `tools/intel/local/sync.mjs` runs the client on one machine: sync, status, context, verify, rollback and recover. A rollback needs a signed notice that names the generation.
 - `docs/intel/releases.md`, `sync.md` and `context.md` say what the hosted parts need. Nothing is deployed.

@@ -21,7 +21,7 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 P="node tools/intel/local/passages.mjs"
 WHERE="--repo DIR --trusted-ref refs/remotes/origin/main"
 WHAT="--repository OWNER/NAME --commit FULL_ID --path PATH --lines A-B --kind KIND"
-$P check   $WHERE $WHAT
+$P check   $WHERE $WHAT [--workspace W]
 $P propose $WHERE $WHAT --workspace W --heads H --submitter ID
 $P verify  $WHERE --workspace W --heads H [--item ID]
 ```
@@ -29,6 +29,9 @@ $P verify  $WHERE --workspace W --heads H [--item ID]
 - **The text comes from the commit**, never from the working tree. The commit must be reachable from the trusted ref you name. Replacement refs are ignored, and grafts are refused.
 - **Refused:** paths the repository index leaves out (secrets, dependencies, held-out evaluation material and copies of it), links, submodules, binary or non-UTF-8 files, lines that do not exist, text over the record limit, and anything the redaction or the release check would block.
 - **The digest binds everything.** Text, path, commit, lines and kind are in the candidate's bytes. Reviewers approve the SHA-256 of those bytes, and the publisher and the client compute it again. Changed text has another digest, which nobody approved.
+- **It cites collected evidence.** That is what a CI run of the same commit of the same repository left on record in the workspace and nobody rejected; the newest 16 at most. If there is none, `propose` refuses with `no-evidence`: collect a CI run of that commit first. The command does not collect runs or write evidence. `check` looks for evidence only with `--workspace`.
+- **What the evidence shows** is that CI ran on that commit. It does not show that the passage is right; the reviewer judges that. `file_digest` in the report is the SHA-256 of the whole file at the commit. It is not evidence.
+- **Proposing again** changes nothing once the item is submitted, also when more evidence was collected since.
 - **It only proposes.** A candidate still needs a right for each use from a rights steward, and an approval by someone other than the submitter. The producer is named as a processor of the item and cannot review it.
 - **`verify`** compares each passage with the trusted ref: `current`, `moved` (with the new place), `edited`, `deleted`, `excluded`, `not-in-commit` or `unverifiable`. It changes nothing. Whether a moved passage is proposed again is a person's decision.
 
@@ -44,13 +47,13 @@ Nothing of this is provisioned.
 
 | Part | Contract |
 |---|---|
-| Inputs | A full clone (not shallow) of the repository, and the trusted ref |
+| Inputs | A full clone (not shallow) of the repository, and the trusted ref; the evidence rows of the collected CI runs, read only |
 | Identity | A submitter that cannot review, with no signing key |
 | Secret name | None of its own. The clone uses the job's own read-only repository token |
-| Order | 1. check the passage, 2. store the candidate in the evidence bucket, 3. record its identity, 4. submit it. It stops there |
+| Order | 1. check the passage, 2. find the collected evidence of its commit, 3. store the candidate in the evidence bucket, 4. record its identity, 5. submit it. It stops there |
 | Afterwards | Rights and approvals through the review service, each person with their own token |
 
-The owner must provide the submitter's identity, the trusted refs, the stewards' and reviewers' grants, and the rule for which passages are worth proposing.
+A collected CI run of a commit must be there before a passage of it is proposed. The owner must provide the submitter's identity, the trusted refs, the stewards' and reviewers' grants, and the rule for which passages are worth proposing.
 
 ## Using it locally
 

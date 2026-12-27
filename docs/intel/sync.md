@@ -77,7 +77,7 @@ The time is recorded only when the client runs. A clock set back between two run
 
 `contextGeneration()` returns the live records as the `generation` that `assembleContext()` (INT-052, `docs/intel/context.md`) takes. It runs the same checks as every read just before it sets `verified`, so ask again for each assembly. Without revocation hooks it is refused as `stale`.
 
-A record names the passage it holds in its signed `data`: `text`, `path`, `commit`, `line_start` and `line_end`. A record without them is passed on without provenance and is excluded there as `provenance_invalid`. `tools/intel/local/passages.mjs` writes these fields, see [context.md](context.md#where-a-passage-comes-from).
+A record names the passage it holds in its signed `data`: `text`, `path`, `commit`, `line_start` and `line_end`. A record without them is passed on without provenance and is excluded there as `provenance_invalid`. `tools/intel/local/passages.mjs` writes these fields, for commits with a collected CI run, see [context.md](context.md#where-a-passage-comes-from).
 
 ## Authentication and transport
 

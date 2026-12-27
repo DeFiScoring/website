@@ -2,8 +2,8 @@
 // tools/intel/local/passages.mjs: proposes a passage of a git repository as
 // knowledge (INT-052 #1120, INT-028 #1096, INT-025 #1093).
 //
-//   node tools/intel/local/passages.mjs check   --repo DIR --trusted-ref REF --repository NAME --commit SHA --path P --lines A-B --kind KIND
-//   node tools/intel/local/passages.mjs propose <the same> --workspace DIR --heads DIR --submitter ID
+//   node tools/intel/local/passages.mjs check   --repo DIR --trusted-ref REF --repository NAME --commit SHA --path P --lines A-B --kind KIND [--workspace DIR]
+//   node tools/intel/local/passages.mjs propose <the same without that> --workspace DIR --heads DIR --submitter ID
 //   node tools/intel/local/passages.mjs verify  --repo DIR --trusted-ref REF --workspace DIR --heads DIR [--item ID]
 //
 // The text is read from the commit's object, never from the working tree, and
@@ -11,6 +11,11 @@
 // read is the repository index's decision (repo-index-policy.v1.json): secret
 // files, held-out evaluation material, vendored and generated files, links,
 // submodules and binary files are refused there.
+//
+// A proposal cites collected evidence: CI runs of the same commit of the same
+// repository that are on record in the workspace. Without one it is refused.
+// Nothing here collects a run or writes evidence. `check` looks for that
+// evidence only when it is given the workspace.
 //
 // `propose` stores the candidate, records where it comes from and submits it.
 // That is all it can do. A rights steward and a reviewer, neither of them the
@@ -43,6 +48,7 @@ import { openWorkspace, WorkspaceError } from "./workspace.mjs";
 /** The program's own name in the logs. It is a processor of every item it submits, so it can never review one. */
 export const PROCESSOR = "passage-producer";
 export const PASSAGE_FIELDS = Object.freeze(["commit", "line_end", "line_start", "path", "text"]);
+const MAX_EVIDENCE = 16;
 const SYSTEM = "git", MEDIA_TYPE = "application/json";
 const COMMIT = /^[0-9a-f]{40}$/, REPOSITORY = /^[a-z0-9][a-z0-9_.-]{0,99}(?:\/[a-z0-9][a-z0-9_.-]{0,99}){0,3}$/;
 const TRUSTED_REF = /^refs\/(?:heads|remotes|tags)\/(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.\/-]{0,199}$/;
@@ -116,9 +122,9 @@ export async function makePassage(source, { repository, kind, ...where }) {
   const res = await checkCandidate({ records: [{ record, digest }], admissions: new Map([[record.provenance.candidate_id, { state: "admitted", submitter_id: "submitter", processor_id: PROCESSOR, reviewer_id: "reviewer", approved_digest: digest }]]) });
   if (!res.ok) refuse(res.blocked.every((f) => f.code === "record-data-value") ? "passage-too-long" : "release-would-block", [...new Set(res.blocked.map((f) => `${f.detector}:${f.code}`))].sort().join(", "));
   return {
-    item_id, record_id, kind, digest, bytes, data, uri,
+    item_id, record_id, kind, digest, bytes, data, uri, repository,
     // The whole file at the commit: `git show <commit>:<path> | sha256sum` gives it again.
-    evidence: [{ kind: "source-file", digest: digestOf(source.snapshot(data.commit).read(data.path)) }],
+    file_digest: digestOf(source.snapshot(data.commit).read(data.path)),
     text_digest: digestOf(data.text),
     injection_suspect: injectionSuspect(data.text),
   };
@@ -158,21 +164,32 @@ export function verifyPassage(source, data) {
   return { ok: false, status: here === undefined ? "deleted" : "edited" };
 }
 
+/** What was collected from CI runs of one commit of one repository and not rejected, newest first. One entry an artifact, because admission takes a digest once. */
+export async function evidenceFor(db, { repository, commit }) {
+  const { results } = await db.prepare(`SELECT MIN(e.kind) AS kind, e.artifact_digest AS digest FROM ei_evidence e JOIN ei_provenance p ON p.id = e.provenance_id
+    WHERE e.state <> 'rejected' AND p.commit_sha = ? AND lower(p.repository) = lower(?)
+    GROUP BY e.artifact_digest ORDER BY MAX(e.staged_at) DESC, e.artifact_digest LIMIT ?`).bind(commit, repository, MAX_EVIDENCE).all();
+  if (!results.length) refuse("no-evidence", "no evidence of this commit is on record; collect a CI run of that commit first");
+  return results.map((r) => ({ kind: r.kind, digest: `sha256:${r.digest}` }));
+}
+
 /** Stores and submits a candidate. Running it again after an interruption finishes the job. */
 export async function proposePassage({ ws, k, passage: p, submitter, now }) {
-  const answer = async (status, item) => ({ status, item_id: p.item_id, state: item.state, heads: await k.keep() });
+  const answer = async (status, item) => ({ status, item_id: p.item_id, state: item.state, evidence: item.evidence.map((e) => ({ ...e })), heads: await k.keep() });
   const must = (r) => (r.ok ? r : refuse("not-accepted", r.reason));
   // The kind is part of the digest, so the same passage under another kind is refused here too.
   let item = [...(await k.load()).adm.items.values()].find((i) => i.subject.id === p.record_id);
   if (item && (item.digest !== p.digest || item.submitter.id !== submitter)) refuse("already-proposed", "this passage was proposed before, by someone else, or with another kind or content");
+  // What was submitted for review keeps the evidence it was submitted with.
   if (item && item.state !== "quarantine") return answer("unchanged", item);
+  const evidence = await evidenceFor(ws.db, { repository: p.repository, commit: p.data.commit });
   await storeArtifact({ cas: createCas({ bucket: ws.buckets.evidence, bucketName: "evidence" }), db: ws.db, bytes: p.bytes, mediaType: MEDIA_TYPE, now });
   if (!item) {
     // The same text from another commit or path becomes a question for a reviewer, never a merge.
     must(await k.observe({ kind: "knowledge", agent_id: PROCESSOR, agent_ref: p.record_id, source: { system: SYSTEM, uri: p.uri }, source_revision: p.data.commit, content_digest: p.text_digest, observed_at: new Date(now()).toISOString() }));
-    item = must(await k.submit(PROCESSOR, { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind: p.kind, id: p.record_id, digest: p.digest, data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: submitter }, evidence: p.evidence } })).item;
+    item = must(await k.submit(PROCESSOR, { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind: p.kind, id: p.record_id, digest: p.digest, data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: submitter }, evidence } })).item;
   }
-  item = must(await k.submit(PROCESSOR, { command: "promote", item_id: item.item_id, evidence: p.evidence })).item;
+  item = must(await k.submit(PROCESSOR, { command: "promote", item_id: item.item_id, evidence })).item;
   return answer("proposed", item);
 }
 
@@ -196,7 +213,7 @@ export async function verifyItems({ ws, k, source, item = null }) {
   return { items: out, not_passages: skipped };
 }
 
-const USAGE = "usage: passages.mjs check|propose|verify --repo DIR --trusted-ref REF; check and propose also --repository NAME --commit SHA --path P --lines A-B --kind KIND; propose and verify also --workspace DIR --heads DIR; propose --submitter ID; verify [--item ID]";
+const USAGE = "usage: passages.mjs check|propose|verify --repo DIR --trusted-ref REF; check and propose also --repository NAME --commit SHA --path P --lines A-B --kind KIND; check [--workspace DIR]; propose and verify also --workspace DIR --heads DIR; propose --submitter ID; verify [--item ID]";
 const PLACE = ["repository", "commit", "path", "lines", "kind"], STORE = ["workspace", "heads"];
 const NEED = { check: PLACE, propose: [...PLACE, ...STORE, "submitter"], verify: STORE };
 
@@ -206,7 +223,7 @@ export async function main(argv, { now = () => Date.now(), env = process.env } =
     const p = parseArgs({ args: argv, allowPositionals: true, options: Object.fromEntries(["repo", "trusted-ref", ...NEED.propose, "item"].map((n) => [n, { type: "string" }])) });
     [cmd] = p.positionals; o = p.values;
     if (p.positionals.length !== 1 || !Object.hasOwn(NEED, cmd)) throw new Error("usage");
-    const need = ["repo", "trusted-ref", ...NEED[cmd]], may = cmd === "verify" ? ["item"] : [];
+    const need = ["repo", "trusted-ref", ...NEED[cmd]], may = { check: ["workspace"], propose: [], verify: ["item"] }[cmd];
     if (need.some((n) => !o[n]) || Object.keys(o).some((n) => !need.includes(n) && !may.includes(n))) throw new Error("usage");
     if (cmd !== "verify") { range = /^(\d{1,7})-(\d{1,7})$/.exec(o.lines); if (!range) throw new Error("usage"); }
   } catch { return { code: 2, report: { status: "usage", message: USAGE } }; }
@@ -217,10 +234,10 @@ export async function main(argv, { now = () => Date.now(), env = process.env } =
     if (cmd !== "verify") {
       passage = await makePassage(source, { repository: o.repository, kind: o.kind, commit: o.commit, path: o.path, line_start: Number(range[1]), line_end: Number(range[2]) });
       const { text, ...cited } = passage.data;
-      shown = { record_id: passage.record_id, digest: passage.digest, kind: passage.kind, ...cited, characters: text.length, evidence: passage.evidence, injection_suspect: passage.injection_suspect };
-      if (cmd === "check") return { code: 0, report: { status: "acceptable", item_id: passage.item_id, ...shown } };
+      shown = { record_id: passage.record_id, digest: passage.digest, kind: passage.kind, ...cited, characters: text.length, file_digest: passage.file_digest, injection_suspect: passage.injection_suspect };
     }
-    ws = openWorkspace(o.workspace, { now });
+    if (o.workspace) ws = openWorkspace(o.workspace, { now });
+    if (cmd === "check") return { code: 0, report: { status: "acceptable", item_id: passage.item_id, ...shown, ...(ws ? { evidence: await evidenceFor(ws.db, { repository: passage.repository, commit: passage.data.commit }) } : {}) } };
     const k = await guardedKnowledge({ heads: openHeads(o.heads, { workspace: ws.dir, now }), db: ws.db, environment: "intel-local", now });
     if (cmd === "propose") return { code: 0, report: { ...await proposePassage({ ws, k, passage, submitter: o.submitter, now }), ...shown } };
     const r = await verifyItems({ ws, k, source, item: o.item ?? null }), ok = r.items.every((i) => i.ok);
