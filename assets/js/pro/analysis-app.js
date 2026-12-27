@@ -28,7 +28,7 @@ const pct = (shock) => (Number(shock.slice(1)) / 100).toFixed(2);
 export function choicesOf(assets) {
   const priced = assets.filter((a) => a.priced);
   if (!priced.length) return [];
-  return [...(priced.length > 1 ? [{ key: "all", text: "Every asset with a price falls, stablecoins too", ids: priced.map((a) => a.id) }] : []), ...priced.map((a) => ({ key: a.id, text: `${a.label} falls`, ids: [a.id] }))];
+  return [...(priced.length > 1 ? [{ key: "all", text: "Everything here that has a price falls, stablecoins too", ids: priced.map((a) => a.id) }] : []), ...priced.map((a) => ({ key: a.id, text: `${a.label} falls`, ids: [a.id] }))];
 }
 /** The one request the included choice can send for an own portfolio. */
 export const runBody = (portfolio, shock, ids) => ({ template_id: "price_shock", template_version: 1, subject: { type: "portfolio", id: portfolio }, horizon: HORIZON, parameters: { direction: "down", magnitude: pct(shock), asset_ids: ids } });
