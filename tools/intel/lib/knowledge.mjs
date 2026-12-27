@@ -62,10 +62,11 @@ export function loadGrants(text) {
 /**
  * registry:    INT-026 grants, or null (then every reviewer decision is refused)
  * revocations: INT-004 shape, optional
+ * evidence:    the evidence bucket, optional: an approval then also needs the cited objects to be there.
  * recorded:    { stream: { seq, hash } }, optional: heads kept outside this database (load() returns
  *              them). A log cut short of one, or different at it, is not read: its own hashes cannot show that.
  */
-export function createKnowledge({ db, registry = null, environment, revocations, recorded = {}, now = () => Date.now() }) {
+export function createKnowledge({ db, registry = null, environment, revocations, recorded = {}, evidence = null, now = () => Date.now() }) {
   if (!isObj(recorded) || Object.entries(recorded).some(([s, h]) => !STREAMS.includes(s) || !Number.isSafeInteger(h?.seq) || h.seq < 0 || !/^[0-9a-f]{64}$/.test(h.hash))) throw new TypeError("recorded heads are malformed");
   const clock = () => new Date(now()).toISOString();
 
@@ -82,16 +83,17 @@ export function createKnowledge({ db, registry = null, environment, revocations,
     return saveLogs(db, Object.fromEntries(Object.entries(log).map(([s, l]) => [s, { head: heads[s], log: l }])), { now });
   }
   /** Which of the cited artifacts are staged or admitted evidence. A cited kind has to be the recorded one. */
-  async function collected(cited) {
+  async function collected(cited, stored) {
     const digests = Array.isArray(cited) ? cited.map((e) => String(e?.digest ?? "").replace(/^sha256:/, "")).slice(0, 256) : [];
     if (!digests.length) return new Set();
     const { results } = await db.prepare("SELECT artifact_digest, kind FROM ei_evidence WHERE state <> 'rejected' AND artifact_digest IN (SELECT value FROM json_each(?))").bind(JSON.stringify(digests)).all();
-    return new Set(results.map((r) => `${r.kind} sha256:${r.artifact_digest}`));
+    const there = evidence && stored ? await Promise.all(results.map((r) => evidence.head(`sha256/${r.artifact_digest}`))) : null;
+    return new Set(results.filter((_, i) => !there || there[i]).map((r) => `${r.kind} sha256:${r.artifact_digest}`));
   }
   /** Runs fn on the current state and saves what it appended, refusals included. cited: the evidence the command rests on. */
-  async function change(fn, cited) {
+  async function change(fn, cited, { stored = false } = {}) {
     const s = await load();
-    s.collected = await collected(cited);
+    s.collected = await collected(cited, stored);
     const r = fn(s, clock());
     return (await save(s)) ? r : no("conflict");
   }
@@ -156,7 +158,7 @@ export function createKnowledge({ db, registry = null, environment, revocations,
       if (Object.keys(request).some((k) => k !== "command" && !fields.includes(k))) return no("bad_request");
       if (secretIn(request)) return no("contains_secret");
       if (!registry) return no("no_grants");
-      return change((s, at) => run(s, who, request, at), request.command === "approve" ? request.evidence : undefined);
+      return change((s, at) => run(s, who, request, at), request.command === "approve" ? request.evidence : undefined, { stored: true });
     },
     /** What waits for a person: identity questions and admission items, oldest first. */
     async open() {

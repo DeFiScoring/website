@@ -103,7 +103,7 @@ The shape was coordinated with INT-039 (#1183):
 
 ## Reason codes
 
-`applied`, `malformed-command`, `unknown-command`, `invalid-time`, `time-went-backwards`, `invalid-actor`, `unknown-item`, `duplicate-subject`, `invalid-submission`, `data-class-not-admissible`, `illegal-transition`, `terminal-state`, `role-not-allowed`, `evidence-required`, `invalid-evidence`, `evidence-not-collected`, `evidence-check-unavailable`, `rationale-required`, `rationale-contains-secret`, `self-approval`, `reviewer-not-independent`, `digest-mismatch`, `digest-unchanged`, `identity-unresolved`, `identity-check-unavailable`, `rights-not-permitted`, `rights-check-unavailable`, `reviewer-not-authorized`.
+`applied`, `malformed-command`, `unknown-command`, `invalid-time`, `time-went-backwards`, `invalid-actor`, `unknown-item`, `duplicate-subject`, `invalid-submission`, `data-class-not-admissible`, `illegal-transition`, `terminal-state`, `role-not-allowed`, `evidence-required`, `invalid-evidence`, `evidence-not-collected`, `evidence-check-unavailable`, `evidence-incomplete`, `rationale-required`, `rationale-contains-secret`, `self-approval`, `reviewer-not-independent`, `digest-mismatch`, `digest-unchanged`, `identity-unresolved`, `identity-check-unavailable`, `rights-not-permitted`, `rights-check-unavailable`, `reviewer-not-authorized`.
 
 ## Limitations
 

@@ -51,6 +51,8 @@ A crash before `fetch-revocation` or `apply-revocation` leaves the previous noti
 
 **Keep an ended release key in the clients' keyring, marked `revoked`.** Do not delete its entry while a client may still hold a notice it signed. Without the entry the client cannot check that notice, so it applies no other one and answers `key-unknown`, also after `recoverState()`. Putting the entry back as `revoked` is enough; it never makes the key usable.
 
+**A damaged stored notice** has the same effect when `state.json` is lost as well: `local-tampered`, and no other notice is applied. Restore the file, or start a new client directory. A new directory has no floor of its own, so check first that the channel serves the newest notice.
+
 ## Reasons
 
 - **Notice shape and time:** `notice-malformed`, `notice-wrong-channel`, `notice-expired`, `notice-not-yet-valid`, `notice-validity-too-long`, `notice-over-limits`.

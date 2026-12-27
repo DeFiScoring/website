@@ -41,6 +41,7 @@ function system(over = {}) {
   for (const e of EV) stageEvidence(db.db, e);
   const env = { INTEL_DB: db, INTEL_QUARANTINE: new MemoryR2("q"), INTEL_EVIDENCE: new MemoryR2("e"), INTEL_PROCESSING: {}, INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "0", INTEL_INGEST_STATE: "drain",
     INTEL_COLLECTOR_VERIFY_KEYS: "{}", INTEL_REVIEWER_TOKEN_HASHES: TOKENS, INTEL_REVIEWER_GRANTS: JSON.stringify(grants()), ...over };
+  for (const e of EV) env.INTEL_EVIDENCE.map.set(`sha256/${e.digest.slice(7)}`, { bytes: new Uint8Array(1) });
   const k = createKnowledge({ db, registry: loadGrants(env.INTEL_REVIEWER_GRANTS), environment: "intel-local" });
   const send = async (p, who, body) => {
     const text = typeof body === "string" ? body : JSON.stringify(body);
@@ -103,6 +104,14 @@ console.log("evidence that was never collected");
   check("so is a real digest under another kind", await refused([{ ...EV[0], kind: "test-result" }]) === "evidence-not-collected");
   stageEvidence(s.db.db, { kind: "ci-artifact", digest: dg("rejected") }, { state: "rejected", n: 2 });
   check("so is evidence that was rejected", await refused([{ kind: "ci-artifact", digest: dg("rejected") }]) === "evidence-not-collected");
+  const more = { kind: "ci-artifact", digest: dg("more") }, key = `sha256/${EV[0].digest.slice(7)}`, kept = s.env.INTEL_EVIDENCE.map.get(key);
+  stageEvidence(s.db.db, more, { n: 3 });
+  check("so is a recorded one whose object is not in storage", await refused([...EV, more]) === "evidence-not-collected");
+  s.env.INTEL_EVIDENCE.map.set(`sha256/${more.digest.slice(7)}`, { bytes: new Uint8Array(1) });
+  check("an approval cannot leave out what the item was proposed with", await refused([more]) === "evidence-incomplete");
+  s.env.INTEL_EVIDENCE.map.delete(key);
+  check("nor rest on it once its object is lost", await refused(EV) === "evidence-not-collected");
+  s.env.INTEL_EVIDENCE.map.set(key, kept);
   const id = (await s.k.observe(observation("2"))).canonical_id;
   const sub = await s.k.submit("intel-processor", { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind: "repair-pattern", id, digest: dg("content-2"), data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: "submitter-p" }, evidence: [] } });
   check("the processor cannot promote on it either", (await s.k.submit("intel-processor", { command: "promote", item_id: sub.item.item_id, evidence: [{ kind: "ci-artifact", digest: dg("invented") }] })).reason === "evidence-not-collected");
