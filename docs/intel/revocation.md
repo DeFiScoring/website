@@ -49,6 +49,8 @@ A crash before `fetch-revocation` or `apply-revocation` leaves the previous noti
 
 **A replaced release key.** Once the key that signed the applied notice is revoked in the client's keyring, or its window has ended, nothing is served. The old notice still counts as the floor: its bytes must match the digest in `state.json` and its signature must be that key's, so an edited store gives `local-tampered` as before. The next notice must be signed by a usable key and must succeed the old one: a higher sequence, every earlier entry, the same or a higher `min_generation`. Whoever holds the old key can therefore neither issue a notice nor lower the floor. The current notice signed again by the new key, unchanged, is accepted too.
 
+**Keep an ended release key in the clients' keyring, marked `revoked`.** Do not delete its entry while a client may still hold a notice it signed. Without the entry the client cannot check that notice, so it applies no other one and answers `key-unknown`, also after `recoverState()`. Putting the entry back as `revoked` is enough; it never makes the key usable.
+
 ## Reasons
 
 - **Notice shape and time:** `notice-malformed`, `notice-wrong-channel`, `notice-expired`, `notice-not-yet-valid`, `notice-validity-too-long`, `notice-over-limits`.

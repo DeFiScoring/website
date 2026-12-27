@@ -285,7 +285,10 @@ export function revocationHooks({ keyring, channel, root, policy }) {
     return { ok: true, notice: v.payload, sha };
   }
 
-  /** The highest-sequence notice stored locally whose signature verifies, as a floor: expired or with an ended key too. */
+  /**
+   * The highest-sequence notice stored locally whose signature verifies, as a floor: expired or with an ended key too.
+   * { ok: false, reason } when the keyring cannot check one of them: it may be the newest, so nothing older may pass for it.
+   */
   async function bestStored(nowS) {
     let best = null;
     let names = [];
@@ -293,6 +296,7 @@ export function revocationHooks({ keyring, channel, root, policy }) {
     for (const n of names) {
       const sha = n.slice(7, 71);
       const a = await loadApplied({ revocation: { notice_sha256: sha, failed_closed: false } }, nowS, { asFloor: true });
+      if (!a.ok && a.reason.startsWith("key-")) return a;
       if (a.ok && (!best || a.notice.sequence > best.notice.sequence)) best = a;
     }
     return best;
@@ -302,7 +306,7 @@ export function revocationHooks({ keyring, channel, root, policy }) {
     /** For recoverState(): the revocation state rebuilt from stored notices, or null. */
     async recover(nowS) {
       const b = await bestStored(nowS);
-      return b ? { notice_sha256: b.sha, failed_closed: true } : null;
+      return b?.ok ? { notice_sha256: b.sha, failed_closed: true } : null;
     },
 
     validState(r) {
@@ -366,6 +370,7 @@ export function revocationHooks({ keyring, channel, root, policy }) {
       } else {
         // state.json lost the applied notice: the stored notices are the floor.
         prev = await bestStored(nowS);
+        if (prev && !prev.ok) return { ok: false, reason: prev.reason };
       }
       const succ = checkSuccession(prev?.notice, prev?.sha, n, v.payload_sha256);
       if (!succ.ok) return { ok: false, reason: succ.reason };
