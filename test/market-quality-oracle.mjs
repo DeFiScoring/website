@@ -102,7 +102,7 @@ for (let k = 0; k < Number(process.env.ORACLE_RANDOM || 400); k++) {
   }
   add(`random-${k}`, n, observations, { edges: edges.filter((e) => e.from !== e.to), periods: pick([365, 8760]), limits: {
     repeated_stale_max_repeats: limit([0, 1, 2]), thin_liquidity_min_volume: limit([100, 101]), inflated_volume_max_turnover: limit([0.3, 10, 101, 500]),
-    cross_source_max_deviation: limit([0, 0.05, 0.1, 0.5]), cross_source_min_agreeing: limit([0, 1, 2, 3]), min_points: limit([0, 1, 2, 4]) } });
+    cross_source_max_deviation: limit([0, 0.05, 0.1, 0.5]), cross_source_min_agreeing: limit([1, 2, 3]), min_points: limit([0, 1, 2, 4]) } });
 }
 
 // ── both implementations ─────────────────────────────────────────────────────

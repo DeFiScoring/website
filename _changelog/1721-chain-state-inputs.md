@@ -20,3 +20,4 @@ Documents and one offline suite. No route, job, model or read changes.
   count as not implemented on every chain.
 - [index-read-fallback](docs/decisions/index-read-fallback.md) puts the choice
   for token lists and wallet age to the owner. Nothing is decided in it.
+- `npm test` now runs `test/chain-state-inputs.mjs`.

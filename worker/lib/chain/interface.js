@@ -134,7 +134,7 @@ const nextAttempt = () => "att_" + Date.now().toString(36) + "_" + (++attemptSeq
  * throws, and validates the result shape — a non-conforming answer becomes
  * `malformed`, never a value.
  *
- *   const adapter = defineAdapter({ id: "alchemy:ethereum", operations: {
+ *   const adapter = defineAdapter({ id: "node-a:ethereum", operations: {
  *     async getHead(req, ctx) { return { value: { number, hash }, block: { number, hash }, finality: "latest" }; },
  *   }});
  *

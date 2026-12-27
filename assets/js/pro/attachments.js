@@ -48,10 +48,14 @@ export function protocolAttachment(s, { book_id }) {
   const L = s.liquidity || {};
   const rows = [
     { label: "Current implementation", value: s.implementation, state: s.implementation ? "current" : "unknown" },
+    // A row's own time never lies after the section's. A later start is written out as text.
+    ...s.deployments.map((x) => ({ label: `Implementation ${x.implementation}`, value: `from ${x.effective_from} to ${x.effective_to ?? "—"}`, state: x.state, at: x.state === "scheduled" ? null : toIso(x.effective_from), reason: x.state === "scheduled" ? "Scheduled — not in effect" : null })),
+    ...s.incidents.map((x) => ({ label: "Incident", value: x.title, state: x.state ?? "reported", at: toIso(x.at) })),
     ...s.assessments.map((a) => ({ label: `Assessment ${a.id} (${a.implementation})`, value: a.date, state: a.status, at: toIso(a.date), reason: a.reason || null })),
-    ...s.parameters.map((p) => ({ label: `Parameter ${p.name}`, value: p.value, state: p.state, at: toIso(p.effective_at || p.proposed_at), reason: p.state === "proposed" ? "Proposed — not in effect" : null })),
+    ...s.parameters.map((p) => ({ label: `Parameter ${p.name}`, value: p.value, state: p.state, at: toIso(p.state === "scheduled" ? p.proposed_at : p.effective_at || p.proposed_at),
+      reason: p.state === "effective" ? null : p.state === "scheduled" ? `${p.label}, starts ${p.effective_at}` : p.label })),
     ...[["tvl", "TVL"], ["available_withdrawals", "Available withdrawals"], ["credit_limits", "Credit limits"], ["debt_outstanding", "Debt outstanding"]]
-      .map(([k, label]) => ({ label, value: L[k] ?? null, state: L[k] == null ? "unknown" : "reported" })),
+      .map(([k, label]) => ({ label, value: L[k] ?? null, state: L[k] != null ? "reported" : s.conflicts.some((c) => c.field === k) ? "withheld" : "unknown", reason: L[k] == null && s.conflicts.some((c) => c.field === k) ? "Sources disagree" : null })),
     ...s.audits.map((a) => ({ label: `Audit ${a.ref}`, value: a.date, state: a.covers_current ? "covers_current_version" : "does_not_cover_current_version", at: toIso(a.date) })),
     ...s.conflicts.map((c) => ({ label: `Conflicting sources: ${c.field}`, value: c.values.join(" vs "), state: "conflicting" })),
   ].map(clean);

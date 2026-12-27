@@ -11,7 +11,7 @@ index of addresses. It cannot list the tokens of a wallet, its transfers or its
 first transaction, however many nodes there are. Those reads come from a
 provider.
 
-Alchemy leaves with [#1753](https://github.com/DeFiScoring/website/pull/1753).
+Alchemy left with [#1753](https://github.com/DeFiScoring/website/pull/1753).
 After that:
 
 | Read | First source | Second source in the present code | Second source in the chain reader |
