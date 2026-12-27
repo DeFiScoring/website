@@ -92,8 +92,53 @@ A keys file that holds a private key (`d`) is refused.
 
 `ei_release_members` cites `cnd_*` candidate ids and decision row ids. Mapping INT-025 `adm_*` item ids onto those rows is left to the persistence work.
 
+## Releasing from a local workspace
+
+`tools/intel/local/release.mjs` joins the libraries for a [local workspace](local.md).
+
+```
+R="node tools/intel/local/release.mjs"
+$R keygen --key-out KEYFILE --keyring RING.json --key-id release-local-1 --valid-days 90
+PLACE="--workspace W --heads H --state S --keyring RING.json --channel intel-knowledge"
+SIGNER="--key-id release-local-1 --key-file KEYFILE --by RELEASER --grants GRANTS.json"
+$R publish  $PLACE $SIGNER --valid-days 7 --notice-hours 48 [--item ID]
+$R withdraw $PLACE $SIGNER --notice-hours 48 --reason incorrect --record RECORD_ID
+$R withdraw $PLACE $SIGNER --notice-hours 48 --reason poisoned --generation 3 --rollback-to 2
+$R notice   $PLACE $SIGNER --notice-hours 48
+$R status   $PLACE
+```
+
+- **Key.** It comes from the file (mode 0600, outside any checkout) or the environment variable (`--key-env`) you name. Only `keygen` makes one. No command prints it. It must match the public key in the keyring.
+- **Releaser.** `--by` needs a live grant with the duty `release-signer`. The registry refuses that duty to a reviewer. Whoever reviewed an item cannot sign its release, also not after changing duties. The command has no way to approve anything.
+- **Logs.** They must still hold the heads kept in `--heads` ([log-heads.md](log-heads.md)). A log that was cut short releases nothing.
+- **State.** `--state` is a directory apart from the workspace. It holds the last release, the last notice and which records were published. A bucket that lost or changed its pointers is refused; `--repair` writes them again.
+- **Withdrawals.** A published record goes into the next notice by itself when its admission is revoked or its right ends. Notices are cumulative, so a withdrawn record id never returns. If a right is granted again, propose the passage again from a later commit.
+- **Notices expire** after 48 hours at most. Then clients serve nothing. Run `notice` before that.
+- **Interruption.** The next run looks at what clients can already read and goes on from there. It says so in `interrupted_run`.
+- **Not decided here.** A notice hides a record, but only a reviewer can end its admission. `reviewers_must_revoke` lists those items.
+
+`--by` is a name, not a login. On one machine it stops mistakes, not a person who controls the files.
+
+### Contract for the hosted release job
+
+Nothing of this is provisioned.
+
+| Part | Contract |
+|---|---|
+| Identity | `release`, in the GitHub environment `intel-release`, with required reviewers. It cannot review, and reviewers cannot start it |
+| Secret name | `INTEL_RELEASE_SIGNING_KEY`: a private Ed25519 JWK. Its public half is in `INTEL_RELEASE_PUBLIC_KEYS` and in every client's keyring. Rotated after 180 days, with 14 days of overlap |
+| Inputs | Read access to the knowledge logs and the evidence bucket; the newest log heads; the reviewers' grant registry; the state of the last run |
+| Output | Objects, then the notice, then the manifest, in the releases bucket, through `writeChannel()` |
+| State | Kept where the bucket's writer cannot change it, for at least the release validity |
+| Order | 1. settle the last run, 2. check the heads, 3. load the logs, 4. build the notice, 5. build, sign and check the release, 6. store the planned state, 7. write the channel, 8. store the state, 9. report the digests |
+| One at a time | A concurrency group. The conditional writes refuse a second publisher, too |
+| Schedule | A `notice` run at least every 24 hours, so that one failed run does not stop the clients |
+
+The owner must provide the bucket and its binding, the environment and its reviewers, the key pair, the grant of the release signer, the place for the heads and the state, and the validity periods.
+
 ## Limitations
 
-- **Library and verifier only.** Nothing writes to the releases bucket, signs with a real key or publishes. Those steps wait on the owner-provisioned resources and the `intel-release` environment (INT-002, INT-005).
-- **No build CLI.** A build needs the live admission log, rights ledger and CAS, which are not persisted yet. The library is the interface.
+- **Nothing hosted publishes.** No job signs with a real key or writes to a hosted releases bucket. That waits on the owner-provisioned resources and the `intel-release` environment (INT-002, INT-005).
+- **The local command releases no evidence quotes.** A record with quotes needs someone to vouch for their source, and there is no such input. Passages have none.
+- **The local command does not write the `ei_releases` and `ei_release_members` rows** (see D1).
 - **Live admission check is optional.** `isAdmitted` is optional in `verifyRelease` because a local client may not reach the admission log. Revocation reaching clients is INT-029.
