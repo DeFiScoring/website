@@ -70,6 +70,8 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   pointer-events: none;
 }
 .defi-shell, .defi-mobile-header { position: relative; z-index: 1; }
+/* Never holds the page wide before it is redrawn. */
+.defi-shell canvas { max-width: 100%; }
 
 .defi-shell {
   display: flex;
@@ -183,7 +185,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-breadcrumb__page { color: var(--defi-text-dim); }
 .defi-topbar__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
 .defi-topbar__buttons { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
-/* Until the session is known these keep their room and are not offered. */
+/* Until the session is known: room kept, not offered. */
 [data-session-unknown] { visibility: hidden; }
 .defi-topbar__buttons [hidden] { display: none; }
 .defi-topbar__buttons:not(:has(> :not([hidden]))) { display: none; } /* an empty row on a phone */
@@ -541,7 +543,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-gate [hidden] { display: none; }
 /* The one with a sample is high from the start, so the page below it stays put. */
 .defi-gate:has([data-gate-sample]) { min-height: 474px; display: grid; align-content: center; }
-/* On a phone the button comes first, so it is on the first screen. */
+/* On a phone the button comes first: on the first screen. */
 @media (max-width: 480px) {
   .defi-gate > :has(> .defi-gate__sample):not([hidden]) { display: flex; flex-direction: column; }
   .defi-gate > div > .defi-gate__sample { order: 1; margin: 18px 0 0; }
@@ -720,7 +722,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   .defi-topbar__actions { position: relative; width: 100%; gap: 8px; }
   .defi-topbar__actions .defi-tier-pill { margin-right: 0; }
   .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; position: static; }
-  /* As wide as the bar and under all of it: the button can be anywhere in the row. */
+  /* As wide as the bar and under all of it. */
   .defi-topbar__actions .defi-wallet-picker__menu { left: 0; width: auto; max-width: none; max-height: none; }
   .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
   .defi-topbar__buttons {
@@ -841,7 +843,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-sidebar__chevron svg { width: 14px; height: 14px; }
 .defi-sidebar__group[open] > summary > .defi-sidebar__chevron { transform: rotate(180deg); }
 
-/* ---------- Sidebar footer: gas pill and what the scores read ---------- */
+/* Sidebar footer: gas pill and what the scores read */
 .defi-sidebar__footer { display: flex; flex-direction: column; gap: 10px; }
 /* The three chains and the unit need more than one line at some widths and text
    sizes, and the pill has to hold them. */

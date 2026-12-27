@@ -45,6 +45,7 @@ export const REVIEWED_LOADERS = {
   "assets/js/onboarding.js": "loads one file of this site next to itself",
   "assets/js/research-source.js": "loads the script paths its own page passes in",
   "assets/js/subject-search.js": "loads one file of this site next to itself",
+  "assets/js/wallet-connect.js": "loads the wallet dialog from the path that its own tag in the layout names",
 };
 
 // Files of the old theme's slider. They hold two video-player loaders, and nothing
