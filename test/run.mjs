@@ -474,6 +474,8 @@ const SUITES = [
   ["residual-verification", "frozen-fixture checks for #222 snapshot identity, #234 hash coverage and incomplete inputs, #746 restatement, #750 version-bound approval, #752 correction links"],
   ["operational-verification", "frozen-fixture checks: divergence records compared sources and times (#201), review-due rule and override expiry before publication (#235), correction retention, freshness age with budget (#241), delayed vs failed work with owner and recovery action (#148)"],
   ["review-queue-producers", "daily review-queue producers over migration 0053: due evidence and expiring overrides become items once per cause, audit-first, capped per run (#235)"],
+  ["query-plans", "every literal SQL statement of the deployed code is planned; a new scan of a whole table needs a reason on the list (#1732)"],
+  ["wiring-report", "a Worker module that nothing deployed imports needs an entry with a reason; the list may not grow (#1733)"],
   ["market-data-verification", "market-data residual checks (#153–#172, #512): schema provenance, unrounded quantity and FX precision, rank-change attribution, stability across supply revisions, finalized rows across a backfill"],
   ["reliability-coverage", "reconcile scheduled coverage vs real service outcomes when telemetry is incomplete; error-budget replay; missing telemetry never improves the level (#753)"],
   ["reliability-authority", "current publication authority before cached/conditional/historical reads; revoked packages never endorsed; tenant-isolated private variants (#754)"],
