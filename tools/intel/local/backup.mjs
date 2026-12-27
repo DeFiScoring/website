@@ -44,7 +44,9 @@ export async function createBundle({ workspace, out, now }) {
       }
       fs.renameSync(part, target);
     } catch (e) { fs.rmSync(part, { recursive: true, force: true }); throw e; }
-    return { status: "created", manifest_sha256: backup.manifest.manifest_sha256, findings: backup.findings };
+    // A bundle holds no ingest keys, so a receipt still waiting could never be verified again.
+    const waiting = (await ws.buckets.quarantine.list({ prefix: "inbox/", limit: 1000 })).objects.length;
+    return { status: "created", ...(waiting ? { waiting_receipts: waiting, warning: "a run was interrupted: finish it by collecting it again, then back up; restored, these receipts are lost" } : {}), manifest_sha256: backup.manifest.manifest_sha256, findings: backup.findings };
   } finally { ws.close(); }
 }
 

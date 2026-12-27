@@ -49,9 +49,9 @@ export function openHeads(dir, { workspace = null, now = () => Date.now() } = {}
   if (workspace && (within(workspace, real) || within(real, workspace))) throw new WorkspaceError("heads-inside-workspace", "heads kept with the logs prove nothing; name a directory apart from the workspace");
   fs.mkdirSync(real, { recursive: true, mode: 0o700 });
 
-  /** Reads and checks the whole chain. */
+  /** Reads and checks the whole chain. Hidden files are not entries: a synchronised folder adds its own, and .tmp- is ours. */
   function read() {
-    const files = fs.readdirSync(real).filter((f) => !f.startsWith(".tmp-")).sort();
+    const files = fs.readdirSync(real).filter((f) => !f.startsWith(".")).sort();
     let last = null;
     files.forEach((f, i) => {
       if (f !== nameOf(i + 1)) throw new WorkspaceError("heads-broken", `expected ${nameOf(i + 1)}, found ${f}`);
