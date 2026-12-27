@@ -10,7 +10,8 @@
 //   run          repository, workflow, job, event, run id and run attempt
 //   assertions   suite and check totals from test/run.mjs (RUN_SUMMARY_JSON)
 //   prerequisites  each named step or job with its result
-//   browser      each browser script the job ran, with its result
+//   browser      each test script the browser jobs ran, with its result
+//   site, shards the digest of the built site they tested, and the record of each job (#1729)
 //   digest       sha256 of the canonical JSON of everything above
 // It is written once (create-only: an existing file is never overwritten) and
 // uploaded as an Actions artifact without `overwrite`, so a later step cannot
@@ -21,16 +22,20 @@
 //   sha-not-full, sha-mismatch, lockfile-mismatch, run-mismatch,
 //   attempt-older, attempt-newer, prerequisite-not-success,
 //   assertions-missing, assertions-failed, assertions-incomplete,
-//   assertions-zero, suites-mismatch, browser-missing, browser-not-success.
+//   assertions-zero, suites-mismatch, browser-missing, browser-not-success,
+//   site-mismatch. `merge` adds shard-missing, shard-unknown and script-twice.
 //
 //   node scripts/validation-evidence.mjs write --out <file> [--summary-json <run-summary.json>]
 //        [--prereq <name>=<result> ...] [--browser-workflow <file> --browser-job <id> --job-status <status>]
+//        [--site-digest <digest of the built-site artifact>]
+//   node scripts/validation-evidence.mjs merge --out <file> --dir <folder with <job>.json> --workflow <file>
+//        --site-digest <digest> --shard <job>=<digest> ...
 //   node scripts/validation-evidence.mjs verify --evidence <file> --sha <40-hex> --lockfile <path>
 //        [--digest <hex>] [--run-id <id>] [--attempt <n>] [--suites-from runner|<file>]
-//        [--require-prereq a,b] [--require-browser a,b | --require-browser-from <workflow>:<job>]
+//        [--require-prereq a,b] [--require-browser a,b | --require-browser-from <workflow>:<job>[,<job>]]
 //
 // Pure functions (buildEvidence, digestOf, canonical, verifyEvidence,
-// browserScripts) are exported for test/validation-evidence.mjs.
+// browserScripts, mergeShards) are exported for test/validation-evidence.mjs.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -53,26 +58,28 @@ export function digestOf(evidence) {
   return sha256(canonical(body));
 }
 
-// Browser scripts a workflow job runs: `node test/<name>.cjs` (and .mjs files
-// whose name ends in -ui or -a11y), in step order, with any SITE_DIR prefix
-// kept so the flag-on rehearsal runs count separately.
-export function browserScripts(workflow, jobId) {
-  const job = workflow?.jobs?.[jobId];
-  if (!job) throw new Error(`job ${jobId} not found`);
+// Test scripts a browser job runs: every `node test/<file>` in step order. A
+// SITE_DIR prefix is kept as `rehearsal:`, so a run on a flag-on copy counts
+// separately. `job` may be a list, as "a,b" or an array. A step with a
+// condition is left out, because a deploy may skip it: test/validation-evidence.mjs
+// names the few that may have one.
+export function browserScripts(workflow, job) {
   const out = [];
-  for (const st of job.steps || []) {
-    const run = String(st.run || "");
-    for (const m of run.matchAll(/(?:^|\n)\s*((?:SITE_DIR="[^"]*"\s+)?)node\s+(test\/[A-Za-z0-9_.-]+\.(?:cjs|mjs))((?:\s+--[a-z-]+)*)/g)) {
-      const file = m[2];
-      if (!/\.cjs$/.test(file) && !/-(ui|a11y)\.mjs$/.test(file)) continue;
-      const id = (m[1] ? "rehearsal:" : "") + file + (m[3] ? m[3].replace(/\s+/g, " ") : "");
-      out.push({ id: id.trim(), continue_on_error: st["continue-on-error"] === true || typeof st["continue-on-error"] === "string" });
+  for (const jobId of Array.isArray(job) ? job : String(job).split(",")) {
+    const j = workflow?.jobs?.[jobId];
+    if (!j) throw new Error(`job ${jobId} not found`);
+    for (const st of j.steps || []) {
+      if (st.if !== undefined) continue;
+      for (const m of String(st.run || "").matchAll(/(?:^|\n)\s*((?:[A-Z_]+=(?:"[^"]*"|[^\s"]*)\s+)*)node\s+(test\/[A-Za-z0-9_./-]+\.(?:cjs|mjs))((?:[ \t]+[^\s|&;]+)*)/g)) {
+        const id = (/\bSITE_DIR="?\$/.test(m[1]) ? "rehearsal:" : "") + m[2] + m[3].replace(/\s+/g, " ");
+        out.push({ id: id.trim(), job: jobId, continue_on_error: st["continue-on-error"] === true || typeof st["continue-on-error"] === "string" });
+      }
     }
   }
   return out;
 }
 
-export function buildEvidence({ commit, lockSha256, runtime, run, summary, prerequisites = {}, browser = [], createdAt }) {
+export function buildEvidence({ commit, lockSha256, runtime, run, summary, prerequisites = {}, browser = [], site = null, shards = null, createdAt }) {
   const body = {
     schema: SCHEMA,
     commit,
@@ -87,13 +94,14 @@ export function buildEvidence({ commit, lockSha256, runtime, run, summary, prere
     } : null,
     prerequisites,
     browser,
+    ...(site ? { site } : {}), ...(shards ? { shards } : {}),
     created_at: createdAt,
   };
   return { ...body, digest: sha256(canonical(body)) };
 }
 
 // expect: { sha, lockSha256, digest?, runId?, attempt?, suites? (names),
-//           requirePrereq? [names], requireBrowser? [ids], requireAssertions? (default true when suites given) }
+//           requirePrereq? [names], requireBrowser? [ids], siteDigest?, requireAssertions? (default true when suites given) }
 export function verifyEvidence(ev, expect = {}) {
   const problems = [];
   const p = (code, detail) => problems.push({ code, detail });
@@ -132,6 +140,7 @@ export function verifyEvidence(ev, expect = {}) {
       }
     }
   }
+  if (expect.siteDigest != null && (!expect.siteDigest || ev.site?.artifact_digest !== expect.siteDigest)) p("site-mismatch", { expected: expect.siteDigest || "(empty)", evidence: ev.site?.artifact_digest ?? null });
   const ran = new Map((ev.browser || []).map((b) => [b.id, b.result]));
   for (const id of expect.requireBrowser || []) {
     if (!ran.has(id)) p("browser-missing", id);
@@ -141,14 +150,40 @@ export function verifyEvidence(ev, expect = {}) {
   return problems;
 }
 
+// One record out of the records of several browser jobs. `shards` is
+// [{ job, digest, evidence }]; `scripts` is the workflow's list per job. Each
+// record must stand on its own first: same commit, lockfile, run and built
+// site, its own digest, its own job green, every script of its job passed. A
+// job may be older than this one, because GitHub re-runs only failed jobs.
+export function mergeShards({ shards, scripts, expect }) {
+  const problems = [], seen = new Map();
+  if (!shards.length) problems.push({ code: "shard-missing", detail: "no shard" });
+  for (const { job, digest, evidence } of shards) {
+    const add = (q) => problems.push({ code: q.code, detail: { job, detail: q.detail } });
+    if (!evidence) { add({ code: "shard-missing", detail: "no record" }); continue; }
+    const mine = scripts.filter((b) => b.job === job).map((b) => b.id);
+    if (!mine.length) add({ code: "shard-unknown", detail: "the workflow lists no script for this job" });
+    verifyEvidence(evidence, { ...expect, digest: digest || "(empty)", requirePrereq: ["job"], requireBrowser: mine }).forEach(add);
+    if (evidence.run?.job !== job) add({ code: "shard-unknown", detail: `written by ${evidence.run?.job ?? "no job"}` });
+    if (Number(evidence.run?.run_attempt) > Number(expect.maxAttempt)) add({ code: "attempt-newer", detail: evidence.run.run_attempt });
+    for (const b of evidence.browser || []) { if (seen.has(b.id)) add({ code: "script-twice", detail: `${b.id}, also in ${seen.get(b.id)}` }); seen.set(b.id, job); }
+  }
+  return {
+    problems,
+    prerequisites: Object.fromEntries(shards.map((x) => [x.job, x.evidence?.prerequisites?.job ?? "absent"])),
+    browser: shards.flatMap((x) => (x.evidence?.browser || []).map((b) => ({ ...b, job: x.job }))),
+    shards: shards.map((x) => ({ job: x.job, digest: x.evidence?.digest ?? null, attempt: x.evidence?.run?.run_attempt ?? null })),
+  };
+}
+
 // ── CLI ──────────────────────────────────────────────────────────────────────
 function args(argv) {
-  const o = { _: [], prereq: [] };
+  const o = { _: [], prereq: [], shard: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) { o._.push(a); continue; }
     const k = a.slice(2), v = argv[i + 1];
-    if (k === "prereq") { o.prereq.push(v); i++; continue; }
+    if (k === "prereq" || k === "shard") { o[k].push(v); i++; continue; }
     o[k] = v; i++;
   }
   return o;
@@ -160,14 +195,15 @@ async function runnerSuiteNames(file) {
   return runnerSuites(fs.readFileSync(file, "utf8"));
 }
 
-async function write(o, env = process.env) {
+async function write(o, env = process.env, merged = null) {
   if (!o.out) throw new Error("--out is required");
   const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   const summary = o["summary-json"] && fs.existsSync(o["summary-json"]) ? JSON.parse(fs.readFileSync(o["summary-json"], "utf8")) : null;
   const prerequisites = {};
   for (const kv of o.prereq) { const i = kv.indexOf("="); prerequisites[kv.slice(0, i)] = kv.slice(i + 1) || "absent"; }
   if (o["summary-json"] && !summary) prerequisites["run-summary"] = "absent";
-  let browser = [];
+  let browser = merged?.browser ?? [];
+  if (merged) Object.assign(prerequisites, merged.prerequisites);
   if (o["browser-workflow"]) {
     const status = o["job-status"] || "unknown";
     // A step with continue-on-error could fail without failing the job, so its
@@ -188,7 +224,7 @@ async function write(o, env = process.env) {
       head_sha: env.PR_HEAD_SHA || null, base_sha: env.PR_BASE_SHA || null,
       run_id: env.GITHUB_RUN_ID || null, run_attempt: env.GITHUB_RUN_ATTEMPT || null,
     },
-    summary, prerequisites, browser, createdAt: new Date().toISOString(),
+    summary, prerequisites, browser, site: "site-digest" in o ? { artifact_digest: o["site-digest"] || null } : null, shards: merged?.shards, createdAt: new Date().toISOString(),
   });
   // Create-only: a record that exists is never replaced.
   fs.writeFileSync(o.out, JSON.stringify(ev, null, 2) + "\n", { flag: "wx" });
@@ -202,6 +238,24 @@ async function write(o, env = process.env) {
   return 0;
 }
 
+async function merge(o, env = process.env) {
+  if (!o.dir || !o.workflow) throw new Error("--dir and --workflow are required");
+  const read = (job) => { try { return JSON.parse(fs.readFileSync(path.join(o.dir, `${job}.json`), "utf8")); } catch { return null; } };
+  const shards = o.shard.map((x) => { const i = x.indexOf("="); return { job: x.slice(0, i), digest: x.slice(i + 1), evidence: read(x.slice(0, i)) }; });
+  const m = mergeShards({
+    shards, scripts: browserScripts(await loadYaml(o.workflow), shards.map((x) => x.job)),
+    expect: {
+      sha: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(), lockSha256: lockDigest(o.lockfile || "package-lock.json"),
+      runId: env.GITHUB_RUN_ID || "(none)", maxAttempt: env.GITHUB_RUN_ATTEMPT, siteDigest: o["site-digest"] || "",
+    },
+  });
+  if (m.problems.length) {
+    for (const q of m.problems) console.log(`::error title=browser evidence ${q.code}::${JSON.stringify(q.detail)}`);
+    return 1;
+  }
+  return write(o, env, m);
+}
+
 async function verify(o, env = process.env) {
   if (!o.evidence) throw new Error("--evidence is required");
   let ev;
@@ -209,8 +263,8 @@ async function verify(o, env = process.env) {
   const list = (s) => (s ? String(s).split(",").map((x) => x.trim()).filter(Boolean) : undefined);
   let requireBrowser = list(o["require-browser"]);
   if (o["require-browser-from"]) {
-    const [wf, job] = o["require-browser-from"].split(":");
-    requireBrowser = browserScripts(await loadYaml(wf), job).map((b) => b.id);
+    const [wf, jobs] = o["require-browser-from"].split(":");
+    requireBrowser = browserScripts(await loadYaml(wf), jobs).map((b) => b.id);
   }
   const problems = ev ? verifyEvidence(ev, {
     sha: o.sha, lockSha256: o.lockfile ? lockDigest(o.lockfile) : undefined,
@@ -236,8 +290,9 @@ async function main(argv) {
   const o = args(argv);
   const cmd = o._[0];
   if (cmd === "write") return write(o);
+  if (cmd === "merge") return merge(o);
   if (cmd === "verify") return verify(o);
-  console.error("usage: validation-evidence.mjs write|verify …");
+  console.error("usage: validation-evidence.mjs write|merge|verify …");
   return 2;
 }
 
