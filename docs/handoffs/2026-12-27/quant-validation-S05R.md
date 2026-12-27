@@ -9,7 +9,7 @@ Session `DFS-20261227-S05R`. Base: `main` `79c4a56f`. Nothing was merged, deploy
 | [#1818](https://github.com/DeFiScoring/website/pull/1818) | Every figure in the comparison and evidence responses says what it measures (#174). Migration notes for `POST /api/health-score` are complete (#180). Peer rows show a critical condition (#525). The owner's acceptance of the legal-advice risk is recorded (#527). |
 | [#1822](https://github.com/DeFiScoring/website/pull/1822) | Typed network facts: control of block production, finality, halts and settlement paths. No score (#514). |
 | [#1827](https://github.com/DeFiScoring/website/pull/1827) | Longer NFT wash circles, source inputs for the NFT and derivative classes, and a reference for the other real-world asset figures (#192, #182, #190). |
-| This one | Second check of the study mapping, and review packets (#821). |
+| [#1831](https://github.com/DeFiScoring/website/pull/1831) | Second check of the study mapping, and review packets (#821). |
 
 None adds a migration, and their order does not matter.
 
