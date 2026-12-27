@@ -106,6 +106,13 @@ portfolios_page: false
 # releases both. Rollback: set false.
 stress_lab: false
 
+# Analysis (#865). Builds /dashboard/analysis/ and puts an Analyze link on the
+# pages it can start from. The included calculation on an own portfolio also
+# needs the Worker's PORTFOLIO_RISK_API_ENABLED. Hosted specialists are not
+# offered and no page can start or charge one. Off until the owner releases it.
+# Rollback: set false.
+analysis_studio: false
+
 # Research assistant (#806). Builds /dashboard/research-assistant/, links it in
 # the sidebar and points to it from the Risk Profiler and the AI Risk Advisor.
 # Answers also need the Worker's PORTFOLIO_RISK_API_ENABLED. No AI service is

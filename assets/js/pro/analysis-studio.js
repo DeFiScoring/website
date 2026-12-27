@@ -120,7 +120,7 @@ export function mountAnalysisStudio(root, service, { entry, initial = 'studio', 
     event.preventDefault();
     const { action, value, task, claim } = target.dataset;
     const { role, canPay } = service.viewer();
-    if (action === 'leave' || action === 'canceled') return navigate('entry');
+    if (action === 'leave' || action === 'canceled') return service.leave ? service.leave(entry) : navigate('entry');
     if (action === 'analyze' || action === 'resume') return navigate('studio');
     if (busy || page !== 'studio') return;
     switch (action) {
@@ -133,7 +133,8 @@ export function mountAnalysisStudio(root, service, { entry, initial = 'studio', 
         if (state === 'stale_revision') return;
         return effect(() => service.included(entry, selection), (result) => {
           included = result;
-          announce('Included calculation ready. No charge.');
+          if (service.scopeAfterIncluded) scope = service.scope(entry); // the snapshot the result used
+          announce(result?.unavailable ? 'The calculation did not run.' : 'Included calculation ready. No charge.');
           return '#as-review-title';
         });
       case 'get-quote':
