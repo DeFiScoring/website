@@ -80,13 +80,18 @@ const ok = (kind, name, pass, detail) => {
     return r;
   }
   const text = (page, s) => page.locator(s).first().innerText();
+  // The words of the report that would be printed.
   const reportDoc = async (page) => {
     await page.waitForSelector("#pr-comp-h");
     if (!await page.locator("#pr-doc").count()) await page.locator("#pr-preview-btn").click();
     await page.waitForSelector("#pr-doc");
-    return page.locator("#pr-doc").getAttribute("srcdoc");
+    return page.locator("#pr-doc").evaluate((frame) => {
+      const doc = new DOMParser().parseFromString(frame.getAttribute("srcdoc"), "text/html"), words = [];
+      const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) if (!walk.currentNode.parentElement.closest("style, script")) words.push(walk.currentNode.data);
+      return words.join(" ").replace(/\s+/g, " ");
+    });
   };
-  const plain = (html) => html.replace(/<(style|script)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
   const screens = {
     async 757() {
@@ -191,7 +196,7 @@ const ok = (kind, name, pass, detail) => {
       await shot(k.page, "810-loan-refused-390", "#pi-custom");
       await k.page.locator('[data-shock="-0.15"]').click();
       await k.page.locator("#pi-to-report").click();
-      const doc = plain(await reportDoc(k.page));
+      const doc = await reportDoc(k.page);
       ok("working path", "the report holds the scenario that was on screen", /1\.0625/.test(doc), doc.slice(0, 300));
       await shot(k.page, "810-report-390", "#pro-preview");
       await k.page.goBack(); await k.page.waitForURL(/inbox/); await ready(k.page);
@@ -243,7 +248,7 @@ const ok = (kind, name, pass, detail) => {
       const at = await tabTo(k.page, "#pd-class-report", "#pd-class");
       ok("keyboard", "Tab reaches “Add to report” with a visible mark", at && at.marked && at.seen, at);
       await k.page.keyboard.press("Enter"); await k.page.waitForURL(/reports/);
-      const doc = plain(await reportDoc(k.page));
+      const doc = await reportDoc(k.page);
       ok("working path", "the printed report has every field of the phone's table", cells.length > 0 && cells.every((c) => doc.includes(c)), cells.filter((c) => !doc.includes(c)));
       await shot(k.page, "814-report-390", "#pro-preview");
       await k.page.goBack(); await k.page.waitForURL(/dossiers/); await ready(k.page);
@@ -281,7 +286,7 @@ const ok = (kind, name, pass, detail) => {
       const at = await tabTo(k.page, "#pd-lt-report", "#pd-fixture");
       ok("keyboard", "Tab reaches “Add to report” with a visible mark", at && at.marked && at.seen, at);
       await k.page.keyboard.press("Enter"); await k.page.waitForURL(/reports/);
-      const doc = plain(await reportDoc(k.page));
+      const doc = await reportDoc(k.page);
       ok("working path", "the report has the look-through with its unresolved leg", /Position look-through/.test(doc) && /cycle/i.test(doc), doc.slice(0, 300));
       await shot(k.page, "815-report-390", "#pro-preview");
       await k.page.goBack(); await k.page.waitForURL(/dossiers/); await ready(k.page);
