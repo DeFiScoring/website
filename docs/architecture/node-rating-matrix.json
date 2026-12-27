@@ -155,6 +155,19 @@
       "issues": [1715, 1753]
     },
     {
+      "title": "Decide who answers when an index read fails",
+      "who": "owner",
+      "why": "A node cannot list the tokens of a wallet or its first transaction. Without Alchemy each of these reads has one source in the chain reader, so it cannot route them.",
+      "steps": [
+        "Answer A, B or C in docs/decisions/index-read-fallback.md. Recommended: A, one source, and unknown when it fails."
+      ],
+      "after": "Nothing. It can be decided now.",
+      "issues": [
+        1717,
+        1753
+      ]
+    },
+    {
       "title": "Decide the final block for the chains other than Ethereum",
       "who": "owner",
       "why": "Only Ethereum has an approved rule (D07). Every other chain publishes nothing from a node until it has one.",
@@ -174,7 +187,7 @@
         "Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.",
         "Hand the result to somebody who did not build the reader, and record the review in this file."
       ],
-      "after": "The first four actions.",
+      "after": "The first five actions.",
       "issues": [1718, 215]
     }
   ]

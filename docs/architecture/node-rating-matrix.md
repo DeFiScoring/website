@@ -180,7 +180,15 @@ Each action says what it needs first. Nothing here is done by merging code.
 
 **Needs first:** Nothing. It can be decided now. [#1715](https://github.com/DeFiScoring/website/issues/1715), [#1753](https://github.com/DeFiScoring/website/issues/1753)
 
-### 4. Decide the final block for the chains other than Ethereum
+### 4. Decide who answers when an index read fails
+
+**Who:** owner. **Why:** A node cannot list the tokens of a wallet or its first transaction. Without Alchemy each of these reads has one source in the chain reader, so it cannot route them.
+
+- Answer A, B or C in docs/decisions/index-read-fallback.md. Recommended: A, one source, and unknown when it fails.
+
+**Needs first:** Nothing. It can be decided now. [#1717](https://github.com/DeFiScoring/website/issues/1717), [#1753](https://github.com/DeFiScoring/website/issues/1753)
+
+### 5. Decide the final block for the chains other than Ethereum
 
 **Who:** owner. **Why:** Only Ethereum has an approved rule (D07). Every other chain publishes nothing from a node until it has one.
 
@@ -188,7 +196,7 @@ Each action says what it needs first. Nothing here is done by merging code.
 
 **Needs first:** Nothing. It can be decided now. [#208](https://github.com/DeFiScoring/website/issues/208)
 
-### 5. Qualify one real endpoint in comparison mode
+### 6. Qualify one real endpoint in comparison mode
 
 **Who:** infrastructure operator. **Why:** Every result so far comes from a simulator. That shows the code, not a node.
 
@@ -197,7 +205,7 @@ Each action says what it needs first. Nothing here is done by merging code.
 - Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.
 - Hand the result to somebody who did not build the reader, and record the review in this file.
 
-**Needs first:** The first four actions. [#1718](https://github.com/DeFiScoring/website/issues/1718), [#215](https://github.com/DeFiScoring/website/issues/215)
+**Needs first:** The first five actions. [#1718](https://github.com/DeFiScoring/website/issues/1718), [#215](https://github.com/DeFiScoring/website/issues/215)
 
 ## Chain reads outside the ratings
 

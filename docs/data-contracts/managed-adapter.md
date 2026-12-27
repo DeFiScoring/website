@@ -65,7 +65,8 @@ index operation through it.
 
 - **A second source.** A routing revision needs two endpoints. Without Alchemy
   each index read has one provider, so no revision can be made (`no_fallback`).
-  This needs a second source or a decision by the owner.
+  This needs a second source or a decision by the owner. The options are in
+  [index-read-fallback](../decisions/index-read-fallback.md).
 - **Completeness of the token list.** The code takes the list that
   `getErc20Balances` takes today. Whether the provider cuts it short for an
   address with very many tokens has not been checked against the live service.
