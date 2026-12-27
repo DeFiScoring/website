@@ -66,7 +66,7 @@ export async function handleAdminAlertDeliveries(request, env, url) {
 
   const where = []; const binds = [];
   if (status) { where.push("d.status = ?"); binds.push(status); }
-  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const condition = where.join(" AND ") || "1";
 
   binds.push(limit, offset);
   // `reason` arrives with migration 0040; before it, no delivery has one (#82).
@@ -77,7 +77,7 @@ export async function handleAdminAlertDeliveries(request, env, url) {
      FROM alert_deliveries d
      LEFT JOIN users u ON u.id = d.user_id
      LEFT JOIN alert_channels c ON c.id = d.channel_id
-     ${whereSql}
+     WHERE ${condition}
      ORDER BY d.fired_at DESC LIMIT ? OFFSET ?`
   ).bind(...binds).all(), ["reason"]);
 
