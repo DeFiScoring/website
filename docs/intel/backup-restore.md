@@ -239,3 +239,38 @@ retention of past bundles are separate work that needs owner authorization.
 No live job exists. The rehearsal (section 6) runs in well under a second on
 synthetic data. Its time says nothing yet about meeting the 4-hour RTO on
 real volumes; that needs a timed rehearsal at realistic size.
+
+## A restore exercise on a workspace
+
+The rehearsal above uses made-up rows in memory. This exercise uses a
+[local workspace](local.md), so files on disk, with whatever it holds.
+
+1. Back up. Write down `manifest_sha256` and keep it apart from the bundle.
+
+   ```bash
+   node tools/intel/local/backup.mjs create --workspace <dir> --out <bundle-dir>
+   ```
+
+2. Check the bundle against that value.
+
+   ```bash
+   node tools/intel/local/backup.mjs verify --from <bundle-dir> --pin <sha256>
+   ```
+
+3. Restore into a new directory. An existing one is never written into.
+
+   ```bash
+   node tools/intel/local/backup.mjs restore --from <bundle-dir> --pin <sha256> --workspace <new-dir> --heads <heads-dir>
+   ```
+
+4. Compare. `register.mjs status` lists snapshots, identities and heads; `register.mjs link` compares each register row with its raw file and must create nothing.
+
+With `--heads`, a bundle older than the newest [recorded heads](log-heads.md)
+is refused, because decisions made after it would be lost without a word. To
+accept that loss, restore without `--heads`, look at what is missing, and start
+a new heads directory with `--first-heads`.
+
+A restore that fails or is stopped leaves no usable workspace.
+`test/intel-local-backup.mjs` runs all of this, with damaged, exchanged and old
+bundles, and with a reviewed merge and its split (#1166), which come back
+exactly and also follow from the event log alone.

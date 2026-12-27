@@ -127,7 +127,8 @@ export function r2Over(sqlite, { now = () => Date.now() } = {}) {
       try {
         const cur = head(key);
         const met = !(onlyIf?.etagDoesNotMatch === "*" && cur) && !(onlyIf?.etagMatches !== undefined && cur?.etag !== onlyIf.etagMatches);
-        if (met) sqlite.prepare("INSERT INTO objects (key, bytes, etag, sha256, http_metadata, custom_metadata, uploaded) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET bytes = excluded.bytes, etag = excluded.etag, sha256 = excluded.sha256, http_metadata = excluded.http_metadata, custom_metadata = excluded.custom_metadata, uploaded = excluded.uploaded")
+        // node:sqlite binds an empty array as NULL, hence the COALESCE.
+        if (met) sqlite.prepare("INSERT INTO objects (key, bytes, etag, sha256, http_metadata, custom_metadata, uploaded) VALUES (?, COALESCE(?, x''), ?, ?, ?, ?, ?) ON CONFLICT (key) DO UPDATE SET bytes = excluded.bytes, etag = excluded.etag, sha256 = excluded.sha256, http_metadata = excluded.http_metadata, custom_metadata = excluded.custom_metadata, uploaded = excluded.uploaded")
           .run(key, bytes, actual.slice(0, 32), sha256 === undefined ? null : actual, JSON.stringify(httpMetadata), JSON.stringify(customMetadata), now());
         const row = met ? head(key) : null;
         sqlite.exec("COMMIT");
@@ -157,20 +158,9 @@ function applyMigrations(sqlite, dir) {
   }
 }
 
-/** Opens a workspace. A missing one is made only with `create`, so a mistyped path is an error and not an empty system. */
-export function openWorkspace(dir, { create = false, now = () => Date.now(), migrations = MIGRATIONS_DIR } = {}) {
-  const real = outsideGit(dir, "the workspace");
-  const marker = path.join(real, MARKER);
-  if (!fs.existsSync(marker)) {
-    if (!create) throw new WorkspaceError("no-workspace", `${dir} is not an intel workspace; create it first`);
-    if (fs.existsSync(real) && fs.readdirSync(real).length) throw new WorkspaceError("not-empty", `${dir} holds other files`);
-    fs.mkdirSync(real, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(marker, JSON.stringify({ schema: "intel.local-workspace", version: FORMAT, created_at: new Date(now()).toISOString() }) + "\n", { flag: "wx", mode: 0o600 });
-  }
-  let m;
-  try { m = JSON.parse(fs.readFileSync(marker, "utf8")); } catch { m = null; }
-  if (m?.schema !== "intel.local-workspace" || m.version !== FORMAT) throw new WorkspaceError("bad-marker", `${MARKER} is not one of this version`);
+function openFiles(real, now) {
   const open = [];
+  const close = () => { for (const d of open.splice(0)) d.close(); };
   const file = (name) => {
     const p = path.join(real, name);
     if (!fs.existsSync(p)) fs.closeSync(fs.openSync(p, "wx", 0o600));
@@ -179,10 +169,41 @@ export function openWorkspace(dir, { create = false, now = () => Date.now(), mig
     db.exec(`PRAGMA busy_timeout = ${BUSY_MS}; PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;`);
     return db;
   };
-  const close = () => { for (const d of open.splice(0)) d.close(); };
   try {
     const sqlite = file("intel.sqlite");
-    applyMigrations(sqlite, migrations);
-    return { dir: real, sqlite, db: d1Over(sqlite), buckets: Object.fromEntries(BUCKETS.map((b) => [b, r2Over(file(`${b}.r2.sqlite`), { now })])), close };
+    return { sqlite, buckets: Object.fromEntries(BUCKETS.map((b) => [b, r2Over(file(`${b}.r2.sqlite`), { now })])), close };
   } catch (e) { close(); throw e; }
+}
+const writeMarker = (real, now) => fs.writeFileSync(path.join(real, MARKER), JSON.stringify({ schema: "intel.local-workspace", version: FORMAT, created_at: new Date(now()).toISOString() }) + "\n", { flag: "wx", mode: 0o600 });
+
+/**
+ * A new workspace without tables, for a restore to fill. It becomes a workspace
+ * only with finish(): stopped before that, it has no marker and nothing opens it.
+ */
+export function blankWorkspace(dir, { now = () => Date.now() } = {}) {
+  const real = outsideGit(dir, "the workspace");
+  if (fs.existsSync(real)) throw new WorkspaceError("not-empty", `${dir} exists; a restore needs a new directory`);
+  fs.mkdirSync(real, { recursive: true, mode: 0o700 });
+  const f = openFiles(real, now);
+  return { dir: real, ...f, finish() { f.close(); writeMarker(real, now); }, discard() { f.close(); fs.rmSync(real, { recursive: true, force: true }); } };
+}
+
+/** Opens a workspace. A missing one is made only with `create`, so a mistyped path is an error and not an empty system. */
+export function openWorkspace(dir, { create = false, now = () => Date.now(), migrations = MIGRATIONS_DIR } = {}) {
+  const real = outsideGit(dir, "the workspace");
+  const marker = path.join(real, MARKER);
+  if (!fs.existsSync(marker)) {
+    if (!create) throw new WorkspaceError("no-workspace", `${dir} is not an intel workspace; create it first`);
+    if (fs.existsSync(real) && fs.readdirSync(real).length) throw new WorkspaceError("not-empty", `${dir} holds other files`);
+    fs.mkdirSync(real, { recursive: true, mode: 0o700 });
+    writeMarker(real, now);
+  }
+  let m;
+  try { m = JSON.parse(fs.readFileSync(marker, "utf8")); } catch { m = null; }
+  if (m?.schema !== "intel.local-workspace" || m.version !== FORMAT) throw new WorkspaceError("bad-marker", `${MARKER} is not one of this version`);
+  const f = openFiles(real, now);
+  try {
+    applyMigrations(f.sqlite, migrations);
+    return { dir: real, ...f, db: d1Over(f.sqlite) };
+  } catch (e) { f.close(); throw e; }
 }
