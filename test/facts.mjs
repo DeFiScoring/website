@@ -542,8 +542,8 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
       Math.abs(rest - circle * (1 - (expected - 300) / 550)) < 0.01, { circle, rest });
 
     // Only the arc moves, in CSS. No script may write another number or word there.
-    const scripts = [...landing.matchAll(/<script\b[^>]*\ssrc=[^>]*?\/([A-Za-z0-9_-]+\.js)/g)].map((m) => m[1]);
-    const writers = [...scripts.map((f) => read("assets/js/" + f)), ...[...landing.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])].filter((src) => /ds-gauge/i.test(src));
+    const scripts = [...landing.matchAll(/<script\b[^>]*\ssrc=[^>]*?\/([A-Za-z0-9_-]+\.js)/gi)].map((m) => m[1]);
+    const writers = [...scripts.map((f) => read("assets/js/" + f)), ...[...landing.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/gi)].map((m) => m[1])].filter((src) => /ds-gauge/i.test(src));
     check("no script on the home page touches the gauge", scripts.includes("landing.js") && writers.length === 0, scripts);
     const sweep = (read("assets/css/landing.css").match(/@keyframes ds-gauge-sweep \{ from \{ stroke-dashoffset: ([\d.]+); \} \}/) || [])[1];
     check("the arc sweeps up from an empty circle, and not under reduced motion",

@@ -167,6 +167,8 @@ check("RWA bullet matches the table's open-beta status",
     [/API budget/, "Daily requests with your own API key"], [/^Dedicated CSM/, "Support"], [/^Annual invoicing/, "Annual billing"],
     [/^OFAC/, "OFAC screening"], [/^Custom scoring/, "Custom scoring weights"], [/^SSO/, "SSO &amp; user roles"], [/^White-label/, "White-label embeds"],
   ];
+  // The text between the tags of a piece of our own page.
+  const words = (html) => [...`>${html}<`.matchAll(/>([^<>]+)</g)].map((m) => m[1]);
   for (const on of [false, true]) {
     const page = await new Liquid().parseAndRender(pricing.replace(/^---[\s\S]*?\n---\n/, "").replace(/\{\{[^}]*relative_url[^}]*\}\}|\{\{[^}]*date:[^}]*\}\}/g, ""), { site: { pro_reports: on } });
     const rows = [...page.matchAll(/<tr><th>([\s\S]*?)<\/th>([\s\S]*?)<\/tr>/g)];
@@ -175,7 +177,7 @@ check("RWA bullet matches the table's open-beta status",
     for (const card of page.split('<article class="pr-tier').slice(1)) {
       const tier = cap(/data-tier="(\w+)"/.exec(card)[1]);
       for (const [, li] of card.slice(0, card.indexOf("</ul>")).matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)) {
-        const text = li.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+        const text = words(li).join("").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
         if (/^Everything in/.test(text)) continue;
         const where = ANSWERED.filter(([re]) => re.test(text)).map(([, label]) => cell(label, tier));
         if (!where.length || where.some((v) => !v || v === "—")) open.push([tier, text, where]);
@@ -186,8 +188,8 @@ check("RWA bullet matches the table's open-beta status",
     check(`pricing: Plus lists nothing under "Everything in Pro, plus" that Pro has as well (reports switch ${on ? "on" : "off"})`,
       !/RWA/.test(plus) && /PDF report exports/.test(plus) === !on && cell("RWA research suite", "Free") === "✓" && /The RWA research suite \(open beta\) is part of every plan\./.test(page), plus);
   }
-  const strip = pricing.slice(pricing.indexOf('class="pr-ent"'), pricing.indexOf('class="pr-compare"')).replace(/<[^>]+>/g, " ");
-  check("pricing: the Enterprise strip promises nothing about scans, whose limit is the same for every plan", !/scan/i.test(strip), strip);
+  const strip = pricing.slice(pricing.indexOf('class="pr-ent"'), pricing.indexOf('class="pr-compare"'));
+  check("pricing: the Enterprise strip promises nothing about scans, whose limit is the same for every plan", !/scan/i.test(words(strip).join(" ")), strip);
   const figure = (label, tier) => new RegExp(`<tr><th>${label}[\\s\\S]*?data-tier-label="${tier}">([^<]*)<`).exec(pricing)?.[1];
   check("pricing: the watchlist and API key figures are the ones tiers.js enforces",
     ["free", "pro", "plus"].every((t) => figure("Watchlists", cap(t)) === String(TIERS[t].limits["watchlist.size"]) && figure("Daily requests with your own API key", cap(t)) === (String(apiDay(t) || "—"))),
