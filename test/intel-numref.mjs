@@ -155,8 +155,10 @@ check("tolerances file: contract version matches numref", TOL.contract === N.CON
   }
   check("normCdf: within 1e-14 relative (2 subnormal steps when subnormal) on 910 grid points and the series/CF branch edges", bad.length === 0, bad.slice(0, 3));
   const pb = [];
-  for (const x of [0, 0.5, 1, 2.5, 5, 10, 20, 37, 38.5]) { const e = cmp("normPdf", F.normPdf(x), toNum(N.normPdfRef(x, 40)), x); if (e) pb.push(e); }
-  check("normPdf: within 2e-15 relative", pb.length === 0, pb);
+  const pxs = [0, 0.5, 1, 2.5, 5, 10, 20, 37, 1e-300];
+  for (let x = -37; x <= 37; x += 0.1373) pxs.push(x); // squares that round, where exp(-x*x/2) alone loses x^2 eps
+  for (const x of pxs) { const e = cmp("normPdf", F.normPdf(x), toNum(N.normPdfRef(x, 40)), x); if (e) pb.push(e); }
+  check(`normPdf: within 2e-15 relative on ${pxs.length} points, and 0 where no double is small enough`, pb.length === 0 && [40, -1e200, Number.MAX_VALUE].every((x) => F.normPdf(x) === 0), pb.slice(0, 3));
 }
 
 // #norm_inv
