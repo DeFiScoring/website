@@ -10,7 +10,7 @@ import {
   validateLesson, makeLesson, build, verifyGeneration, serve, pathsOverlap, digestOf, lessonId, canonicalJson,
 } from "../tools/intel/experience/consolidate.mjs";
 import { lessonInputs, lessonObservation, gapKnowledge, trainingSet, TRAINING_REFUSALS, TRAINING_EXCLUSIONS } from "../tools/intel/experience/knowledge-adapter.mjs";
-import { eligibility } from "../tools/intel/experience/promotion.mjs";
+import { eligibility, newLog, promote, reconcile, current, decide, digestOf as evidenceDigestOf, BASELINE } from "../tools/intel/experience/promotion.mjs";
 import * as crosswalk from "../tools/intel/lib/crosswalk.js";
 import * as rightsLedger from "../tools/intel/lib/rights.js";
 import * as admission from "../tools/intel/lib/admission.mjs";
@@ -286,8 +286,24 @@ const g1 = base().generation;
       /^revoked/.test(why(buildFrom(w, [own, plainLesson], { notice: later(id), parent: g, built_at: LATER }), l)) && verifyGeneration(g, later(id)).some((x) => /revoked/.test(x))
       && eligibility({ kind: "experience_generation", generation: g }, later(id)).includes("candidate_contains_revoked"));
   }
+  // INT-072: a promoted generation is rolled back by the real notice, which knows only crosswalk ids.
+  const N = "2026-12-20T12:00:00Z", part = (o) => { const e = { candidate_digest: g.digest, produced_at: "2026-12-20T00:00:00Z", ...o }; return { ...e, digest: evidenceDigestOf(e) }; };
+  const input = { candidate: { kind: "experience_generation", generation: g }, baseline: BASELINE, notice: null, now: N, requester: "synthetic-requester", evidence: {
+    comparison: part({ schema: "intel.longitudinal-report/1", baseline_digest: BASELINE.digest, verdict: "improved", source_kinds: ["measured", "measured"], evaluator: "synthetic-evaluator" }),
+    qualification: part({ contract_status: "provisional", gates: [{ id: "regression_rate", mandatory: true, status: "passed" }] }),
+    negative_tests: part({ details: [{ id: "NT-RET-01", mandatory: true, status: "passed" }] }),
+    regression_fixtures: part({ results: [{ slug: "synthetic", verdict: "reproduced" }] }) } };
+  const approval = { decision_digest: decide({ ...input, approval: null }).decision_digest, approver: "synthetic-owner", role: "owner", approved_at: "2026-12-20T06:00:00Z", expires_at: "2026-12-27T00:00:00Z" };
+  const promoted = promote(newLog("rehearsal"), { ...input, approval }, N);
+  const undone = promoted.ok && reconcile(promoted.log, buildNotice({ channel: "intel-knowledge", issuedAt: "2026-12-20T11:30:00Z", ttlS: 86400, addRecords: [{ record_id: src.id, reason_code: "incorrect" }] }), N);
+  check("INT-072: a real notice that names a source by its crosswalk id rolls the promoted generation back", promoted.ok && current(promoted.log).candidate_digest === g.digest && undone.changed === true && current(undone.log) === null, promoted.ok ? undone : promoted);
   const cut = clone(g); for (const e of cut.lessons) delete e.record_ids; cut.digest = digestOf(cut);
   check("a generation without record ids does not verify", verifyGeneration(cut).length > 0);
+
+  for (const bad of ["int:x", [1], [a.id, a.id], null]) {
+    const odd = clone(g); odd.lessons[0].record_ids = bad; odd.digest = digestOf(odd);
+    check(`record ids ${JSON.stringify(bad).slice(0, 20)} do not verify`, verifyGeneration(odd).some((x) => /record ids/.test(x)));
+  }
 
   const NOWISH = "2026-12-20T00:00:00Z";
   const before = trainingSet(g, w.s, { at: NOWISH });

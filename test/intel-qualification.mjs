@@ -150,6 +150,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   const is = (r, status, reason) => r.status === status && r.reason === reason;
   check("windows: one run submitted three times is not three windows", is(w(win(0, 60), win(0, 60), win(0, 60)), "rejected", "windows_not_distinct"));
   check("windows: one run relabelled with other dates is not another window", is(w(win(0, 60), win(1, 60, { run_digest: "0".repeat(64) }), win(2, 60)), "rejected", "windows_not_distinct"));
+  check("windows: a run that ended after the evidence was measured is refused", is(w(win(0, 60), win(1, 60), win(2, 60, { ended_at: "2026-12-15T00:00:00Z" })), "rejected", "future_evidence"));
   check("windows: overlapping windows are refused in any order", is(w(win(2, 60), win(1, 60, { ended_at: "2026-11-24T01:00:00Z" }), win(0, 60)), "rejected", "windows_not_distinct"));
   check("windows: windows that only touch are distinct", w(win(0, 60, { ended_at: "2026-11-17T00:00:00Z" }), win(1, 60), win(2, 60)).status === "pass");
   check("windows: a missing or non-object window is refused, never thrown", [null, undefined, "x", 3].every((x) => { try { return is(w(win(0, 60), x, win(2, 60)), "rejected", "malformed_evidence"); } catch { return false; } }));
@@ -200,6 +201,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("negative tests: a report has its own subject and age bounds", verdict(reportFor(mandatoryTests, { subject: "model:other" })).reason === "wrong_subject"
     && verdict(reportFor(mandatoryTests, { produced_at: "2026-08-01T00:00:00Z" })).reason === "stale_evidence"
     && verdict(reportFor(mandatoryTests, { produced_at: "2026-12-20T00:00:00Z" })).reason === "future_evidence"
+    && g(run({ ...PASSING, negative_tests: ev("negative_tests", { report: reportFor(mandatoryTests, { produced_at: "2026-12-15T00:00:00Z" }) }) }), "negative_tests").reason === "future_evidence" // after the evidence that holds it
     && verdict(reportFor(mandatoryTests, { produced_at: undefined })).reason === "report_schema");
   const forged = { ...NEG, tests: NEG.tests.map((t) => ({ ...t, status: "passed" })) };
   check("negative tests: an edited report (digest no longer matches) is rejected", g(run({ ...PASSING, negative_tests: ev("negative_tests", { report: forged }) }), "negative_tests").reason === "report_schema");
