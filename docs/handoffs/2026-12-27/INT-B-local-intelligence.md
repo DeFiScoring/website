@@ -8,18 +8,18 @@ Session `DFS-20261227-INT-B`. Base: `main` @ `79c4a56f`. [Claim](https://github.
 
 | Pull request | Issues | Head |
 |---|---|---|
-| [#1835](https://github.com/DeFiScoring/website/pull/1835) repository search | #1099 to #1104 | `9befc9436` |
-| [#1841](https://github.com/DeFiScoring/website/pull/1841) repair history | #1106 to #1110 | `8d42e35a8` |
-| [#1842](https://github.com/DeFiScoring/website/pull/1842) qualification and improvement | #1132 to #1140 | `1f634893a` |
-| [#1844](https://github.com/DeFiScoring/website/pull/1844) financial mathematics | #1111 to #1116, #1124 | `de537c5e4` |
-| [#1845](https://github.com/DeFiScoring/website/pull/1845) model runtime | #1117 to #1123, #1129 | `d0d1cfb5d` |
+| [#1835](https://github.com/DeFiScoring/website/pull/1835) repository search | #1099 to #1104 | `23bd5eed6` |
+| [#1841](https://github.com/DeFiScoring/website/pull/1841) repair history | #1106 to #1110 | `251340039` |
+| [#1842](https://github.com/DeFiScoring/website/pull/1842) qualification and improvement | #1132 to #1140 | `040087745` |
+| [#1844](https://github.com/DeFiScoring/website/pull/1844) financial mathematics | #1111 to #1116, #1124 | `dad182bc6` |
+| [#1845](https://github.com/DeFiScoring/website/pull/1845) model runtime | #1117 to #1123, #1129 | `836c92dc5` |
 
 The five merge onto `main` in this order without a conflict. They do not depend on each other.
 
 ## Tests of everything together
 
 - **Full suite:** the five branches merged on `main` @ `79c4a56f`, every suite of the runner and every intelligence suite: 651 of 652 pass. The four last commits, which change test helpers only, came after this run.
-- **The one failure is on `main` too.** `revoked-reads` fails there with the same five checks. [#1815](https://github.com/DeFiScoring/website/pull/1815) changes that test, and with it 165 of 165 pass. It has to merge first, or every open pull request stays red.
+- **The one failure came from `main`.** `revoked-reads` failed there with the same five checks. [#1815](https://github.com/DeFiScoring/website/pull/1815) corrected that test and is merged (`main` @ `0802d1de6`). The heads above contain it.
 - **With the other open intelligence pull requests** (#1819, #1830, #1839, #1843) and #1815 merged in: 94 of 95 suites pass. #1830 makes admission ask whether cited evidence is on record. Seven suites here failed on that, and the last commits adapt them. They pass with it and without it, so the order of merging is free.
 - **The other failure belongs to #1843.** `intel-local-sync`, "a changed object: refused", fails in about one of three runs on #1843 alone. The test changes the first object of the manifest. In 8 of 24 runs that was an object the client already held, so it was never downloaded. In the other 16 it was refused, as it should be. The test has to choose an object that is not held yet. The sync code is not at fault.
 
@@ -114,7 +114,7 @@ Nothing was written there. Pin each file by commit and SHA-256, and copy no code
 
 ## How to continue
 
-1. Merge #1815. Then get the five pull requests to a green `CI verdict` on their current heads, and mark them ready.
+1. Get the five pull requests to a green `CI verdict` on their current heads, and mark them ready.
 2. After they merge, run the intelligence suites again on `main`, and post the result on each issue.
 3. Take the answers to Q1 to Q14, and set only the switches they name.
 4. Close an issue only when its row has nothing left in the last column and its review is recorded.
