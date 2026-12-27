@@ -34,7 +34,7 @@ columns say what else is missing; "—" means nothing.
 | #1074 | Limits and shutdown | `intel-limits`, `intel-pipeline` | Stop and recovery on real Workers; budget alerts have no source of figures | D2 budget, D6, D8 |
 | #1076 | Test records | `ci-intel-emit` | — | — |
 | #1077 | Coverage records | `ci-intel-coverage` | — | — |
-| #1078 | Failure capture | `intel-failures`, `intel-failure-fingerprint` | A real failed run | — |
+| #1078 | Failure capture | `intel-failures`, `intel-failure-fingerprint`, `intel-local-failures` | A real failed run | — |
 | #1079 | Trusted collector | `intel-collector`, `intel-local-collect` | Live GitHub API and ingest | Collector environment, key, two variables |
 | #1080 | Backfill | `intel-backfill`, `intel-local-backfill` | Live GitHub API | — |
 | #1081 | Signed ingest | `intel-ingest`, `intel-pipeline` | Real route | Route, collector key |
@@ -62,6 +62,7 @@ columns say what else is missing; "—" means nothing.
 | Issue | What |
 |---|---|
 | #1074 | Budget alerts are computed by a function that nothing calls |
+| #1078 | The capture command does not read job logs, so failures from real runs have no message and no fingerprint |
 | #1081, #1095, #1096 | The ingest and release Workers have no deploy path, by design until the owner decides on routes |
 | #1089 | A very large register is imported in one piece |
 | #1090, #1166 | A name can be pending with no question to decide (below) |
