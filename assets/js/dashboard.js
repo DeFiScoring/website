@@ -180,8 +180,9 @@
       // stays true), so there a neutral value means a failed read, named or not.
       const failed = !real && (!pl || held || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
       if (failed && !unread.has(key)) unnamed.push(short || name);
-      // The engine words an unread pillar like an empty one, so its sentence is
-      // only passed on as a finding. An age that names its unread chains is one. Its "neutral score" ending repeats our note.
+      // The engine words an unread pillar like an empty one, so its sentence is only
+      // passed on as a finding (an age that names its unread chains is one), and
+      // without its "neutral score" ending, which repeats our note.
       const named = key === "account_age" && pl && (pl.chainsUnread || []).length;
       let detail = (failed && !held && !named) || !pl ? "" : String(pl.rationale || pl.finding || "");
       if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
@@ -196,14 +197,9 @@
         detail,
       };
     };
-    // The parenthetical names the pillar's live sources, so it has to track
-    // what the worker actually reads: loan reliability gained Spark and Morpho
-    // Blue, account age went multichain in 2026.09, and liquidity provision
-    // moved from counting positions to valuing them in 2026.10.
-    //
-    // The leading phrase before " (" is also the lookup key into
-    // score-breakdown.js's EXPLAIN_TEMPLATES — keep it exactly equal to a
-    // template key or the factor modal falls back to generic copy.
+    // The parenthetical names the sources the worker reads for the pillar.
+    // The phrase before " (" is the key into score-breakdown.js's
+    // EXPLAIN_TEMPLATES: any other text makes the modal fall back to generic copy.
     const factors = [
       mk("loan_reliability",    "Loan reliability (Aave V3, Spark, Compound V3, Morpho Blue)", "loan reliability"),
       mk("portfolio_health",    "Portfolio health (size + diversification)",                   "portfolio health"),
@@ -227,10 +223,8 @@
     }
     const inactive = factors.filter(function (f) { return !f.real && !f.failed; });
     const unreadable = factors.filter(function (f) { return f.failed; });
-    // Keep the adjustments as structured {name, delta, reason} rows. They used
-    // to be flattened into the notice string here, which meant the ledger — the
-    // step from the weighted pillar score to the final number, including the
-    // −150 liquidation penalty — could never be rendered as anything but prose.
+    // Keep the adjustments as {name, delta, reason} rows: the ledger shows each
+    // step from the weighted pillar score to the final number.
     const adjustments = (Array.isArray(data.adjustments) ? data.adjustments : [])
       .map(function (a) {
         if (typeof a === "string") return { name: a, delta: null, reason: a };

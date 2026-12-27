@@ -1,11 +1,8 @@
 /* DeFiScoring — the shared pieces of the score credential.
  *
  * The gauge and the coverage meter appear on two pages that load different
- * scripts (/dashboard/ and /dashboard/score/), and they are genuinely the SAME
- * drawing: same 240° arc, same band ring, same ticks, same readout. That is
- * worth sharing — unlike the four gauges score-bands.js deliberately left
- * alone, which differ on rotation, radius, paint and fill mechanism and only
- * looked alike.
+ * scripts (/dashboard/ and /dashboard/score/), and they are the SAME drawing.
+ * The four gauges that score-bands.js left alone only look alike.
  *
  * Assigns to globalThis (not window) so Node can load it, which is what lets
  * test/facts.mjs check the geometry rather than trusting a screenshot. Every
