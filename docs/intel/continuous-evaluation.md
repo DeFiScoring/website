@@ -19,11 +19,13 @@ flowchart LR
 | Research gaps | INT-068, #1136 | `tools/intel/eval/gaps.mjs`, `skills.mjs`, CLI `gaps-cli.mjs` | `research-gaps.v1.json` (`intel.research-gaps.v1`) | `test/intel-research-gaps.mjs` |
 | Curriculum | INT-069, #1137 | `tools/intel/eval/curriculum.mjs`, CLI `curriculum-cli.mjs` | `curriculum.v1.json` (`intel.curriculum.v1`) | `test/intel-curriculum.mjs` |
 
-Dependencies that are not on main are consumed as declared interfaces:
-- INT-062 (#1130), held-out datasets: unclaimed. Cohorts carry a `split` per task until INT-062 defines a registry.
-- INT-064 (#1132), qualification: Session 22, not on main. Reports here never qualify anything; they are inputs to it. The Wilson interval uses the same z (1.959964) and formula as INT-064's `wilson()`, pinned by a test, until both can import one helper.
-- INT-066 (#1134), negative tests: Session 22.
-- INT-022 (#1090), identity crosswalk: Session 08, PR #1150. Source resolution is an injected adapter with the same statuses as its `resolve()` (`resolved`, `pending` or `unknown`).
+Dependencies, all on main:
+- INT-062 (#1130), held-out datasets. Cohorts still carry their own `split` per task.
+- INT-064 (#1132), qualification. Reports here never qualify anything; they are inputs to it. The Wilson interval is INT-064's `wilson()`.
+- INT-066 (#1134), negative tests.
+- INT-022, INT-023 and INT-025 (#1090, #1091, #1093). `gapKnowledge()` in `tools/intel/experience/knowledge-adapter.mjs` reads the real logs. It returns the knowledge items and `resolveSource` for `discover()`, with the current revision of each source.
+
+**Open decision: two labels for measured results.** Runs here say `measured`. INT-064's gates accept only `measured-local`, so no result crosses over unnoticed. The owner has to say which label is evidence for a gate, and what a run must show to carry it.
 
 ## INT-067: longitudinal model and specialist evaluation
 
@@ -155,7 +157,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 
 - **Per-skill signals are exploratory.** No multiple-comparison correction is applied; they are inputs for a person to prioritise, not findings.
 - **Latest report only.** Candidate timestamps are compared by UTC instant, then by report digest for matching instants. An earlier regression can disappear when a later report shows a recovery.
-- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. The INT-022 crosswalk returns `resolved`, `pending` or `unknown`. To also check for a superseded revision, an adapter must supply the current revision for a resolved source. Without a resolver, only verification time is checked.
+- **Staleness.** It depends on caller-declared `verified_at` and revisions and on the injected resolver. `gapKnowledge()` supplies all three from the real logs. Without a resolver, only verification time is checked.
 - **Priority weights** are provisional and need the owner's calibration.
 - **Absence is relative.** "Missing evidence" means missing from the knowledge set given; it does not mean the knowledge does not exist anywhere.
 
@@ -277,7 +279,7 @@ The sections above are separate tools. `checkCycle()` in `tools/intel/eval/cycle
 
 **Why a new baseline.** The run that revealed the gap was picked because it was bad. Compared with it, the next run looks better by chance alone. The cycle therefore refuses that run as its baseline (`baseline_is_discovery_run`).
 
-**Outcomes:** `refused`, `gap_open` (better, but the criterion still holds), `gap_closed`, `promotion_eligible`. The qualification contract on `main` is provisional, so nothing can reach `promotion_eligible` today.
+**Outcomes:** `refused`, `gap_open` (better, but the criterion still holds), `gap_closed`, `promotion_rehearsal`, `promotion_eligible`. Only the installed qualification contract can give `promotion_eligible`; a contract the caller brings gives `promotion_rehearsal`. The installed one is provisional, so nothing can reach `promotion_eligible` today.
 
 **The record** cites each piece by digest. Its `admission` is always `candidate`: it admits no knowledge and changes no level. Admission stays with INT-023, and submission of the patch with INT-065.
 
