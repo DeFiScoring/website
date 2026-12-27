@@ -1,4 +1,4 @@
-## Unreleased — The restore rehearsal counts events it had never seen (#1820, #531)
+## Unreleased — The restore rehearsal counts events it had never seen (#1821, #531)
 
 - A billing event first received after the restore point is now recorded as processed after a restore. Before, the rehearsal passed although the event was lost.
 - A corrective-ledger entry of an unknown kind refuses the restore. An append-only trigger that guards only some rows is found.
