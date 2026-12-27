@@ -9,3 +9,5 @@
 - Tests: lending and the wallet score give the same numbers through the chain reader on all
   eleven chains, on simulated chains only. No chain is switched on, and the committed record
   still permits none of the six tier-2 chains.
+- Changed inside: the addresses of Moralis and Etherscan requests are built in
+  `worker/lib/chain/managed-urls.js`, no longer in `worker/lib/providers.js`. The requests are the same.
