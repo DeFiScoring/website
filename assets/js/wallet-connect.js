@@ -24,6 +24,7 @@
     selectedProvider: null,
     providers: [],
   };
+  const bound = new WeakSet(); // providers whose events are already read
 
   function shorten(addr) { return addr ? addr.slice(0, 6) + "…" + addr.slice(-4) : ""; }
 
@@ -47,6 +48,8 @@
     if (!detail || !detail.info || !detail.provider) return;
     if (state.providers.find((p) => p.info.uuid === detail.info.uuid)) return;
     state.providers.push({ info: detail.info, provider: detail.provider });
+    // After a reload, follow the wallet that was picked and not another one.
+    if (!state.selectedProvider && detail.info.rdns === localStorage.getItem(PROVIDER_KEY)) bindProviderEvents(detail.provider);
   });
   // Trigger re-announcement of any previously-loaded wallets.
   window.dispatchEvent(new Event("eip6963:requestProvider"));
@@ -82,10 +85,20 @@
   function bindProviderEvents(provider) {
     if (!provider || state.selectedProvider === provider) return;
     state.selectedProvider = provider;
-    if (typeof provider.on !== "function") return;
-    provider.on("accountsChanged", (accs) => setAddress(accs && accs[0] ? accs[0] : null));
+    if (typeof provider.on !== "function" || bound.has(provider)) return;
+    bound.add(provider);
+    // A wallet that is no longer the picked one must not change the address.
+    const follow = (addr) => { if (state.selectedProvider === provider) setAddress(addr); };
+    provider.on("accountsChanged", (accs) => follow(accs && accs[0] ? accs[0] : null));
     provider.on("chainChanged", () => { /* leave address; pages re-derive */ });
-    provider.on("disconnect", () => setAddress(null));
+    provider.on("disconnect", () => follow(null));
+  }
+
+  // Keep the picked wallet's name for the next visit; one without a name keeps none.
+  function remember(provider) {
+    const known = provider && state.providers.find((p) => p.provider === provider);
+    if (known && known.info.rdns) localStorage.setItem(PROVIDER_KEY, known.info.rdns);
+    else localStorage.removeItem(PROVIDER_KEY);
   }
 
   async function connectWith(provider) {
@@ -97,10 +110,12 @@
       const accounts = await provider.request({ method: "eth_requestAccounts" });
       const addr = accounts && accounts[0] ? accounts[0] : null;
       bindProviderEvents(provider);
+      remember(provider);
       setAddress(addr);
       return addr;
     } catch (err) {
       console.warn("Wallet connect rejected", err);
+      remember(state.address ? state.selectedProvider : null); // the earlier wallet stays
       return null;
     }
   }
@@ -132,8 +147,9 @@
   }
 
   // Bind events on legacy provider too, so accountsChanged still fires when
-  // the user connected via injected window.ethereum.
-  if (window.ethereum && typeof window.ethereum.on === "function") {
+  // the user connected via injected window.ethereum. Not when another wallet was
+  // picked: that one is bound when it announces itself.
+  if (window.ethereum && typeof window.ethereum.on === "function" && !state.selectedProvider && !localStorage.getItem(PROVIDER_KEY)) {
     bindProviderEvents(window.ethereum);
   }
 
