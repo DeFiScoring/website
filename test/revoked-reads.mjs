@@ -72,7 +72,7 @@ const secret = {
   market: [...new Set([...await rows("SELECT cap_value AS v FROM rank_snapshot_rows WHERE cap_value IS NOT NULL"), ...await rows("SELECT amount_base AS v FROM supply_observations WHERE amount_base IS NOT NULL")])],
 };
 // A figure as a whole token, so 1000 is not found inside 10000 or a hash.
-const has = (text, v) => new RegExp(`(?<![\\w.])${v.replace(/[.]/g, "\\.")}(?![\\w])(?!\\.\\d)`).test(text);
+const has = (text, v) => new RegExp(`(?<![\\w.])${v.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}(?![\\w])(?!\\.\\d)`).test(text);
 const shown = (kind, text) => secret[kind].filter((v) => has(text, v));
 
 async function readAll(kind, headersOf = () => ({})) {
