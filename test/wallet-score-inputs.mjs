@@ -374,7 +374,7 @@ check("public score: the number, its date and model, and each pillar's value, we
   pub.state === "scored" && pub.score === gov.data.score && pub.coverage === gov.data.coverage && pub.model === s3.model && pub.updated_at === s3.timestamp &&
   JSON.stringify(pub.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])) === JSON.stringify(gov.data.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])), pub);
 check("public score: nothing that quotes the wallet's holdings is handed on (engine sentences, bonuses, notices)",
-  Object.keys(pub).sort().join() === "asked,coverage,factors,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "failed,name,partly,real,short,value,weight") &&
+  Object.keys(pub).sort().join() === "asked,coverage,factors,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "bound,failed,name,partly,real,short,value,weight") &&
   !Object.values(partial.pillars).some((p) => JSON.stringify(pub).includes(p.rationale)) && !/2\.41/.test(JSON.stringify(pub)), pub);
 check("public score: one request to the public route, with no session of its own", pub.asked.length === 1 && pub.asked[0].url === "/api/wallet-score?wallet=" + W && pub.asked[0].credentials === undefined && pub.asked[0].cache === "default", pub.asked);
 check("public score: asking again skips the copy the browser keeps", (await publicScore(says(s3), { fresh: true })).asked[0].cache === "reload");
