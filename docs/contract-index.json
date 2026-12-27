@@ -6536,6 +6536,38 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "label-audit",
+   "test": "test/label-audit.mjs",
+   "pr": 1776,
+   "status": "main",
+   "note": "runner line added by the integrator (#1728, 2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "closure-register",
+   "test": "test/closure-register.mjs",
+   "pr": 1776,
+   "status": "main",
+   "note": "runner line added by the integrator (#105, 2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "purpose-gate",
+   "test": "test/purpose-gate.mjs",
+   "pr": 1776,
+   "status": "main",
+   "note": "runner line added by the integrator (#745, 2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "process-docs",
+   "test": "test/process-docs.mjs",
+   "pr": 1776,
+   "status": "main",
+   "note": "runner line added by the integrator (#1727, 2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "portfolio-d1",
    "test": "test/portfolio-d1.mjs",
    "pr": 1605,
