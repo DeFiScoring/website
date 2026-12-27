@@ -126,6 +126,32 @@ const leakCases = [
   ["regex example in the prompt", (t, a) => { t.tasks.find((k) => k.task_id === "lt-04").input.prompt += " e.g. fixture-repo/test/vault-economics.mjs"; }],
 ];
 for (const [name, mut] of leakCases) { const t = tasksDoc(), a = answersDoc(); mut(t, a); check(`leakage refused at load: ${name}`, refusedWith(() => B.loadDataset(t, a), "heldout_leak")); }
+
+// ── Loader: every field is checked on its own ────────────────────────────────
+{
+  const code = (mut) => { const t = tasksDoc(), a = answersDoc(); const [t2, a2] = mut(t, a) ?? [t, a]; try { B.loadDataset(t2, a2); return "loaded"; } catch (e) { return e.code ?? e.message; } };
+  const first = (scorer) => tasksDoc().tasks.find((t) => t.scorer === scorer && !t.input.choices)?.task_id ?? tasksDoc().tasks.find((t) => t.scorer === scorer).task_id;
+  const answer = (scorer, over) => (t, a) => { Object.assign(a.answers[first(scorer)], over); };
+  const task = (over) => (t) => { t.tasks[0] = { ...t.tasks[0], ...over }; };
+  const cases = [
+    ["invalid_dataset", (t, a) => [null, a]], ["invalid_dataset", (t, a) => [{ ...t, format: "x" }, a]], ["invalid_dataset", (t) => [t, null]], ["invalid_dataset", (t, a) => [t, { ...a, format: "x" }]],
+    ["invalid_dataset", (t) => { t.tasks = []; }], ["invalid_dataset", (t) => { t.tasks = "x"; }],
+    ["dataset_mismatch", (t, a) => { a.metadata.dataset_id = "other"; }], ["dataset_mismatch", (t, a) => { a.metadata.version = 99; }],
+    ["not_synthetic", (t) => { t.metadata.synthetic = false; }], ["not_synthetic", (t, a) => { a.metadata.synthetic = false; }], ["not_synthetic", (t) => { t.metadata.synthetic = "true"; }],
+    ["invalid_task", (t) => { t.tasks[0] = null; }], ["invalid_task", task({ task_id: 7 })], ["invalid_task", task({ task_id: "two words" })], ["invalid_task", (t) => { t.tasks.push(structuredClone(t.tasks[0])); }],
+    ["unknown_scorer", task({ scorer: "opinion" })], ["invalid_task", task({ input: null })], ["invalid_task", task({ input: { prompt: 7 } })],
+    ["invalid_task", (t) => { t.tasks[0].input.context = [{ path: 7, text: "x" }]; }], ["invalid_task", (t) => { t.tasks[0].input.context = [{ path: "x" }]; }],
+    ["invalid_task", (t) => { t.tasks[0].input.choices = "ab"; }], ["invalid_task", (t) => { t.tasks[0].input.choices = [{ id: 1, description: "x" }]; }], ["invalid_task", (t) => { t.tasks[0].input.choices = [{ id: "a" }]; }],
+    ["invalid_task", (t) => { delete t.tasks[0].limits.timeout_ms; }],
+    ["invalid_answer", answer("exact", { canary: 7 })], ["invalid_answer", answer("exact", { canary: "c".repeat(15) })],
+    ["invalid_answer", answer("exact", { value: 7 })], ["invalid_answer", answer("exact", { value: " " })],
+    ["invalid_answer", answer("set_f1", { value: "x" })], ["invalid_answer", answer("set_f1", { value: ["a", 7] })], ["invalid_answer", answer("set_f1", { value: [""] })],
+    ["invalid_answer", answer("citation", { path: 7 })], ["invalid_answer", answer("citation", { line: 1.5 })], ["invalid_answer", answer("citation", { line: 0 })],
+    ["invalid_answer", answer("regex", { pattern: 7 })], ["invalid_answer", answer("regex", { example: 7 })],
+  ];
+  const wrong = cases.map(([want, mut]) => { const got = code(mut); return got === want ? null : `${want} got ${got}: ${String(mut).slice(0, 90)}`; }).filter(Boolean);
+  check(`loader: ${cases.length} malformed datasets are each refused with their own code`, wrong.length === 0, wrong);
+}
 { const t = tasksDoc(); t.tasks.find((k) => k.task_id === "cf-03").input.choices = t.tasks.find((k) => k.task_id === "cf-03").input.choices.filter((c) => c.id !== "FP-ASSERT");
   check("a closed-set task whose answer is not among its choices is refused", refusedWith(() => B.loadDataset(t, answersDoc()), "invalid_answer")); }
 { const a = answersDoc(); a.answers["lt-01"].example = "test/other.mjs"; check("an answer key that does not score its own canonical answer correct is refused", refusedWith(() => B.loadDataset(tasksDoc(), a), "invalid_answer")); }
