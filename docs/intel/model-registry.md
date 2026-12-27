@@ -73,7 +73,7 @@ selectModel(registry, { use, model_id?, version?, features?, context_tokens }, {
 ```
 
 A model is selectable only when **all** of these hold:
-1. Its status is `qualified`. For the use `evaluation`, `rights-qualified` is enough: the `qualify` step needs an evaluation run as evidence, so the run must come first. The owner's authorization of that run is a separate check in INT-054. Otherwise the reason is `not-qualified`, `suspended` or `revoked`.
+1. Its status is `qualified`. The `qualify` step needs an evaluation run as evidence, so somebody has to allow that run before the model is qualified. This is an open owner decision, `owner_decisions.evaluate_before_qualification` in the contract. It is `null`, so every such run is refused and no model can be qualified yet. If it becomes `true`, `rights-qualified` is enough for the use `evaluation` and for nothing else. The owner's authorization of that run is a separate check in INT-054. Otherwise the reason is `not-qualified`, `suspended` or `revoked`.
 2. In operational mode, its evidence is not synthetic. Otherwise: `synthetic-evidence`.
 3. `permitted_uses[use]` is `granted`. Unresolved counts as denied. Otherwise: `use-not-granted`.
 4. The INT-023 rights evaluator permits `storage` plus the mapped rights use (`fine-tuning → training`, `commercial`, `redistribution`) at time `at`. Otherwise: `rights-denied`. In operational mode, a missing evaluator gives `rights-unavailable`.

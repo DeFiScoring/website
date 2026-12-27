@@ -29,3 +29,4 @@ results are marked as not capability evidence.
 - Internal tooling only. No site, Worker, schema or deployment change.
 - A late answer from a runtime that blocked the thread is a timeout and is not scored.
 - A result counts as measured only for the two local runtime kinds and a model pinned by its SHA-256 digest.
+- A benchmark result can become the evidence of a qualification, and a mock or unmeasured one stays marked as synthetic.

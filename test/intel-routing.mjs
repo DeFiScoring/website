@@ -419,13 +419,14 @@ for (const outcome of ['cancelled', 'halted']) {
   const registry = createRegistry();
   event(registry, 'register', { by: { role: 'processor', id: 'processor-1' }, entry });
   const budget = computeBudget(profile);
-  const select = (use) => selectModel(registry, { use, model_id: entry.model_id, version: 1, context_tokens: 4096 }, { budget, rights: modelRights, at: at() });
+  const decisions = { evaluate_before_qualification: true }; // a test value: the owner has not decided this
+  const select = (use) => selectModel(registry, { use, model_id: entry.model_id, version: 1, context_tokens: 4096 }, { budget, rights: modelRights, at: at(), decisions });
   const proposed = select('evaluation');
   event(registry, 'qualify-rights');
   check('joined: an unreviewed model is not evaluated; a rights-qualified one may be, and may do nothing else',
     !proposed.ok && select('evaluation').ok && !select('local-inference').ok && !select('output-in-repository').ok);
   const provider = createMockProvider({ behaviour: 'echo' });
-  const gate = (use) => createRuntime({ providers: [provider], authorizeModel: runtimeAuthorizer(registry, { use, context_tokens: 4096, budget, rights: modelRights, at, resolveBinding }) });
+  const gate = (use) => createRuntime({ providers: [provider], authorizeModel: runtimeAuthorizer(registry, { use, context_tokens: 4096, budget, rights: modelRights, at, resolveBinding, decisions }) });
   const dataset = loadDataset(json('../tools/intel/bench/tasks.synthetic.v1.json'), json('../tools/intel/bench/answers.synthetic.v1.json'));
   const model = { model_id: entry.model_id, digest: modelDigest(entry) };
   const measure = (use) => runBenchmark({ dataset, runtime: runtimeAdapter(gate(use), { provider: provider.id, kind: 'mock' }), model, protocol: { repetitions: 1, warmup_runs: 0 } });

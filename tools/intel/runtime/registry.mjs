@@ -29,8 +29,8 @@
  *     qualified, not suspended or revoked, the use is granted, the usage-rights
  *     ledger (INT-023, injected) agrees, its features and context are enough,
  *     and its weights plus KV cache fit the hardware budget (INT-050).
- *     For the "evaluation" use, rights-qualified is enough: that run is what
- *     produces the evidence the "qualify" step needs.
+ *     For the "evaluation" use, rights-qualified is enough only once the owner
+ *     has decided so (OWNER_DECISIONS); until then it is refused too.
  *
  * The contract is tools/intel/contracts/model-registry.v1.json;
  * test/intel-model-registry.mjs fails when the two drift.
@@ -269,10 +269,16 @@ export function status(registry, model_id, version) {
 /* Bytes a model needs at a context size: weights plus KV cache. */
 export const modelBytes = (entry, contextTokens) => entry.files.reduce((n, f) => n + f.size_bytes, 0) + entry.runtime.kv_bytes_per_token * contextTokens;
 
+/* Decisions only the owner can make. null means undecided, which refuses.
+ * evaluate_before_qualification: may a rights-qualified model be run for the
+ * "evaluation" use? That run is the evidence the "qualify" step asks for, so
+ * without it no model can be qualified. Recorded in the contract as well. */
+export const OWNER_DECISIONS = Object.freeze({ evaluate_before_qualification: null });
+
 /* Default-deny selection.
  * query   { use, model_id?, version?, features?, context_tokens }
  * options { budget (INT-050), rights(modelId, rightsUse, at, revision) -> { permitted }, mode, at } */
-export function selectModel(registry, query, { budget, rights, mode = "operational", at } = {}) {
+export function selectModel(registry, query, { budget, rights, mode = "operational", at, decisions = OWNER_DECISIONS } = {}) {
   if (!plain(query) || !MODEL_USES.includes(query.use) || !isInt(query.context_tokens, 1, 10_000_000)
     || (query.model_id !== undefined && (typeof query.model_id !== "string" || !MODEL_ID.test(query.model_id)))
     || (query.version !== undefined && (query.model_id === undefined || !isInt(query.version, 1, MAX_VERSION)))
@@ -290,7 +296,7 @@ export function selectModel(registry, query, { budget, rights, mode = "operation
     const e = v.entry, reasons = [];
     if (v.status === "revoked") reasons.push("revoked");
     else if (v.status === "suspended") reasons.push("suspended");
-    else if (v.status !== "qualified" && !(query.use === "evaluation" && v.status === "rights-qualified")) reasons.push("not-qualified");
+    else if (v.status !== "qualified" && !(decisions?.evaluate_before_qualification === true && query.use === "evaluation" && v.status === "rights-qualified")) reasons.push("not-qualified");
     if (v.status === "qualified" && v.evidence && v.evidence.synthetic && mode === "operational") reasons.push("synthetic-evidence");
     if (e.permitted_uses[query.use] !== "granted") reasons.push("use-not-granted");
     if (typeof rights === "function") {
@@ -317,7 +323,7 @@ export function selectModel(registry, query, { budget, rights, mode = "operation
 
 /* resolveBinding returns the exact registry version and source revision loaded
  * by this provider. Recheck that entry against the live registry on each call. */
-export function runtimeAuthorizer(registry, { use = "local-inference", context_tokens = 1, budget, rights, mode = "operational", at, resolveBinding } = {}) {
+export function runtimeAuthorizer(registry, { use = "local-inference", context_tokens = 1, budget, rights, mode = "operational", at, resolveBinding, decisions = OWNER_DECISIONS } = {}) {
   return (providerId, modelId) => {
     if (typeof resolveBinding !== "function" || typeof modelId !== "string") return false;
     let binding;
@@ -326,7 +332,7 @@ export function runtimeAuthorizer(registry, { use = "local-inference", context_t
     const { version, source_revision } = binding;
     if (!isInt(version, 1, MAX_VERSION) || typeof source_revision !== "string" || !HEX40.test(source_revision)) return false;
     const at_ = typeof at === "function" ? at() : at;
-    const selected = selectModel(registry, { use, model_id: modelId, version, context_tokens }, { budget, rights, mode, at: at_ });
+    const selected = selectModel(registry, { use, model_id: modelId, version, context_tokens }, { budget, rights, mode, at: at_, decisions });
     return selected.ok && selected.model.source_revision === source_revision;
   };
 }
