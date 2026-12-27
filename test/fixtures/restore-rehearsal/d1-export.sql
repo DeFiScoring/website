@@ -35,5 +35,5 @@ CREATE TABLE audit_log (seq INTEGER PRIMARY KEY, at TEXT, action TEXT, actor_acc
 INSERT INTO "audit_log" ("seq","at","action","actor_account_id") VALUES(1,'2026-11-01','signup','acct-1');
 INSERT INTO "audit_log" ("seq","at","action","actor_account_id") VALUES(2,'2026-11-02','key_created','acct-2');
 INSERT INTO "audit_log" ("seq","at","action","actor_account_id") VALUES(3,'2026-11-15','snapshot_published','acct-1');
-CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, "audit_log is append-only"); END;
-CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, "audit_log is append-only"); END;
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;

@@ -48,17 +48,14 @@ Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a c
 
 | Call site | Type | Sub-kind / rule | Note |
 |---|---|---|---|
-| `worker/lib/providers.js#alchemyRpc` | chain_state | method: alchemy_* → chain_index (token_discovery); eth_* → chain_state |  |
-| `worker/lib/providers.js#alchemyBatch` | chain_state | method: alchemy_* → chain_index (token_discovery; alchemy_getAssetTransfers: transfer_history); eth_* → chain_state |  |
+| `worker/lib/providers.js#nodePost` | chain_state | method: eth_getLogs → chain_index (event_logs); eth_getBalance, eth_call, eth_getTransactionCount → chain_state |  |
 | `worker/lib/providers.js#moralisGet` | chain_index | `token_discovery` |  |
 | `worker/lib/providers.js#etherscanCall` | chain_state | module=proxy or action=balance → chain_state; tokentx/txlist/getLogs → chain_index (transfer_history, event_logs) |  |
-| `worker/lib/providers.js#nodeRpc` | chain_state | `contract_call` |  |
 | `worker/lib/prices.js#priceTokens` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#priceNative` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#priceByLlama` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#nativesByLlama` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#priceMultipleNatives` | market_feed | `spot_price` |  |
-| `worker/lib/nft.js#alchemyNftCollections` | chain_index | `nft_ownership` | **mixed:** floorEth is a marketplace listed_ask riding in an ownership row |
 | `worker/lib/nft.js#moralisNftCollections` | chain_index | `nft_ownership` |  |
 | `worker/lib/nft.js#reservoirNftCollections` | marketplace | `listed_ask` | **mixed:** ownership counts ride in a marketplace row |
 | `worker/lib/nft.js#tierFetch` | chain_index | `nft_ownership` |  |
@@ -85,7 +82,7 @@ Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a c
 | `worker/lib/telegram.js#send` | non_evidence | — | alert delivery |
 | `worker/lib/webhook.js#send` | non_evidence | — | alert delivery |
 
-Today no call site produces an envelope. Read paths still record only a provider name (`source: "alchemy"`), and no state read records its block, because every call uses `latest`. The rows marked **mixed** are the cases the issue calls out, where an NFT asking price rides in an ownership row. Adding `evidence_type` beside public `source` fields, additively, is a follow-up per read path.
+Today no call site produces an envelope. Read paths still record only a provider name (`source: "moralis"`), and no state read records its block, because every call uses `latest`. The rows marked **mixed** are the cases the issue calls out, where an NFT asking price rides in an ownership row. Adding `evidence_type` beside public `source` fields, additively, is a follow-up per read path.
 
 ## Changelog
 
@@ -104,7 +101,7 @@ the response is built, so an older cache entry gets it too.
 
 | Response | Where | Types |
 |---|---|---|
-| `/api/portfolio`, `/api/onchain-snapshot` | each token or position (the amount) | `chain_index` from Alchemy and Moralis; `chain_state` for native balances and `balanceOf` reads |
+| `/api/portfolio`, `/api/onchain-snapshot` | each token or position (the amount) | `chain_index` from Moralis; `chain_state` for native balances and `balanceOf` reads |
 | the same, and `/api/defi` | `fx` | `market_feed`; `null` for US dollars, which need no rate |
 | `/api/nfts` | each chain and collection | `chain_index` for who holds what; `floor_evidence_type` is `marketplace` and `floor_sub_kind` is `listed_ask` when a floor is known |
 | `/api/score/{slug}` | the score, and each entry of `inputs` | `derived` for a score, `null` when it is withheld; `protocol_aggregate` for DeFiLlama's figures, `chain_index` for contract age, `null` for `contract_source` (no type covers an explorer's verification record) |

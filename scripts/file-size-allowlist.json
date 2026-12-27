@@ -1,6 +1,9 @@
 {
   "$comment": "Files over the limit of scripts/file-size-check.mjs that a change may add (#1727). Each entry needs a path and a reason.",
   "entries": [
-    { "path": "test/fixtures/lending-pilot/morpho-solidity-vectors.json", "reason": "Generated test vectors of #1668, written before this check existed." }
+    { "path": "test/fixtures/lending-pilot/morpho-solidity-vectors.json", "reason": "Generated test vectors of #1668, written before this check existed." },
+    { "path": "assets/vendor/ethers/6.13.0/ethers.umd.min.js", "reason": "Unmodified library served from this site, checked against its checksum (#1731)." },
+    { "path": "assets/vendor/jspdf/2.5.1/jspdf.umd.min.js", "reason": "Unmodified library served from this site, checked against its checksum (#1731)." },
+    { "path": "assets/vendor/lucide/0.474.0/lucide.min.js", "reason": "Unmodified library served from this site, checked against its checksum (#1731)." }
   ]
 }

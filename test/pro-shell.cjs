@@ -168,7 +168,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         positions: [
           { name: "Native ETH", chain: "Ethereum", chainId: "eth", amount: 1.5, symbol: "ETH", value_usd: 3000.1, price_status: "priced", contract: "native" },
           { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" }],
-        chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }] };
+        chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "moralis: 429" }] };
       const r = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => route.fulfill({ status: 200, contentType: "application/json",
         body: JSON.stringify(u.pathname === "/api/portfolio" ? PORT : u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" }, flags: { pro_reports: true } })
           : u.pathname === "/api/auth/me" ? { success: true, user: { id: "u1", primary_wallet: W } }

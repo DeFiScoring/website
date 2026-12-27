@@ -474,6 +474,26 @@ function projection(db) {
   }
 }
 
+// ---- one native asset per chain (#149) ------------------------------------
+{
+  const db = new D1("./migrations"), T = Date.UTC(2026, 0, 1); let n = 0;
+  const A = mintId("asset"), B = mintId("asset"), first = mintId("deployment");
+  const p = { sourceRef: "steward", observedAt: T, recordedAt: T + 1, recordedBy: "steward:fixture", evidenceLocator: "fixture:native" };
+  const go = (op, args, f = applyEvent) => f(db, { op, args, reason: "fixture", eventKey: `native:${++n}`, prov: p });
+  for (const id of [A, B]) await go("create-asset", { id, effectiveAt: T });
+  const coin = (id, assetId, assetReference, chainReference = "990021") => ({ id, assetId, chainNamespace: "eip155", chainReference, assetNamespace: "slip44", assetReference, finalized: true, firstSeenRef: "b1" });
+  const add = (d, f) => go("add-deployment", { deployment: d, effectiveAt: T }, f);
+  check("native: the first is recorded", (await add(coin(first, A, "60"))).status === "applied");
+  const second = await add(coin(mintId("deployment"), B, "614"));
+  check("native: a second coin type on that chain is a conflict naming the first", second.status === "rejected-conflict" && /990021\/slip44:60/.test(second.error), second);
+  const plans = [await add(coin(mintId("deployment"), A, "60", "990022"), planEvent), await add(coin(mintId("deployment"), B, "614", "990022"), planEvent)];
+  const stored = []; for (const x of plans) stored.push(await db.batch(x.statements).then(() => "stored", (e) => (/cas_conflict/.test(e.message) ? "refused" : e.message)));
+  check("native: of two prepared before either is stored, the second is refused", stored.join() === "stored,refused", stored);
+  const moved = await go("migrate-contract", { fromDeploymentId: first, to: coin(mintId("deployment"), A, "966"), effectiveAt: T + 1000 });
+  check("native: correcting the coin type closes the first and records the other", moved.status === "applied"
+    && db.db.prepare("SELECT natural_key k FROM registry_deployments WHERE chain_reference = '990021' AND valid_to IS NULL").all().map((x) => x.k).join() === "eip155:990021/slip44:966", moved);
+}
+
 const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   process.exit(failed ? 1 : 0);
