@@ -7,6 +7,9 @@ What is finished: the code, its schema and its local tests
 ([pipeline.md](pipeline.md)). It ships with ingestion off, no route, and every
 deploy refused.
 
+What is missing for each issue is in
+[qualification-matrix.md](qualification-matrix.md).
+
 ## 1. Decisions
 
 | # | Decision | Why it matters | Recommendation |

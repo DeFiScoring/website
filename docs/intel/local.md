@@ -38,5 +38,10 @@ Miniflare's R2, so the local one isn't kinder.
 | `tools/intel/local/release.mjs` | Signs releases and revocation notices into the releases bucket | [releases.md](releases.md#releasing-from-a-local-workspace) |
 | `tools/intel/local/sync.mjs` | Synchronizes a client, checks it and assembles context | [sync.md](sync.md#the-local-command) |
 
+**Decisions have no command, on purpose.** Merging identities, granting rights
+and approving are for authenticated people, through `/review/decide`
+([pipeline.md](pipeline.md)). A local command could only take a name on trust.
+`test/intel-local-chain.mjs` runs the whole chain with synthetic people.
+
 Every command prints a JSON report without record text, tokens or keys. Exit
 codes: 0 done, 1 refused or failed, 2 wrong usage.
