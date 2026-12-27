@@ -3,7 +3,7 @@
 // knowledge (INT-052 #1120, INT-028 #1096, INT-025 #1093).
 //
 //   node tools/intel/local/passages.mjs check   --repo DIR --trusted-ref REF --repository NAME --commit SHA --path P --lines A-B --kind KIND [--workspace DIR]
-//   node tools/intel/local/passages.mjs propose <the same without that> --workspace DIR --heads DIR --submitter ID
+//   node tools/intel/local/passages.mjs propose <the same without that> --workspace DIR --heads DIR --submitter ID [--first-heads]
 //   node tools/intel/local/passages.mjs verify  --repo DIR --trusted-ref REF --workspace DIR --heads DIR [--item ID]
 //
 // The text is read from the commit's object, never from the working tree, and
@@ -21,6 +21,11 @@
 // That is all it can do. A rights steward and a reviewer, neither of them the
 // submitter, still have to decide. Their decision names a digest, and that
 // digest covers the text, the path, the commit and the lines together.
+//
+// `--first-heads` says once that logs which already have events are to be
+// trusted as they are, because no head was ever recorded for them. A first
+// proposal that was stopped before it kept the heads needs it too. It changes
+// nothing once a head is recorded.
 //
 // `verify` reads the repository again. A passage is `current` only when the
 // lines it cites are still the same lines at the trusted ref.
@@ -213,17 +218,17 @@ export async function verifyItems({ ws, k, source, item = null }) {
   return { items: out, not_passages: skipped };
 }
 
-const USAGE = "usage: passages.mjs check|propose|verify --repo DIR --trusted-ref REF; check and propose also --repository NAME --commit SHA --path P --lines A-B --kind KIND; check [--workspace DIR]; propose and verify also --workspace DIR --heads DIR; propose --submitter ID; verify [--item ID]";
+const USAGE = "usage: passages.mjs check|propose|verify --repo DIR --trusted-ref REF; check and propose also --repository NAME --commit SHA --path P --lines A-B --kind KIND; check [--workspace DIR]; propose and verify also --workspace DIR --heads DIR; propose --submitter ID [--first-heads]; verify [--item ID]";
 const PLACE = ["repository", "commit", "path", "lines", "kind"], STORE = ["workspace", "heads"];
 const NEED = { check: PLACE, propose: [...PLACE, ...STORE, "submitter"], verify: STORE };
 
 export async function main(argv, { now = () => Date.now(), env = process.env } = {}) {
   let cmd, o, range;
   try {
-    const p = parseArgs({ args: argv, allowPositionals: true, options: Object.fromEntries(["repo", "trusted-ref", ...NEED.propose, "item"].map((n) => [n, { type: "string" }])) });
+    const p = parseArgs({ args: argv, allowPositionals: true, options: Object.fromEntries(["repo", "trusted-ref", ...NEED.propose, "item", "first-heads"].map((n) => [n, { type: n === "first-heads" ? "boolean" : "string" }])) });
     [cmd] = p.positionals; o = p.values;
     if (p.positionals.length !== 1 || !Object.hasOwn(NEED, cmd)) throw new Error("usage");
-    const need = ["repo", "trusted-ref", ...NEED[cmd]], may = { check: ["workspace"], propose: [], verify: ["item"] }[cmd];
+    const need = ["repo", "trusted-ref", ...NEED[cmd]], may = { check: ["workspace"], propose: ["first-heads"], verify: ["item"] }[cmd];
     if (need.some((n) => !o[n]) || Object.keys(o).some((n) => !need.includes(n) && !may.includes(n))) throw new Error("usage");
     if (cmd !== "verify") { range = /^(\d{1,7})-(\d{1,7})$/.exec(o.lines); if (!range) throw new Error("usage"); }
   } catch { return { code: 2, report: { status: "usage", message: USAGE } }; }
@@ -238,7 +243,7 @@ export async function main(argv, { now = () => Date.now(), env = process.env } =
     }
     if (o.workspace) ws = openWorkspace(o.workspace, { now });
     if (cmd === "check") return { code: 0, report: { status: "acceptable", item_id: passage.item_id, ...shown, ...(ws ? { evidence: await evidenceFor(ws.db, { repository: passage.repository, commit: passage.data.commit }) } : {}) } };
-    const k = await guardedKnowledge({ heads: openHeads(o.heads, { workspace: ws.dir, now }), db: ws.db, environment: "intel-local", now });
+    const k = await guardedKnowledge({ heads: openHeads(o.heads, { workspace: ws.dir, now }), first: !!o["first-heads"], db: ws.db, environment: "intel-local", now });
     if (cmd === "propose") return { code: 0, report: { ...await proposePassage({ ws, k, passage, submitter: o.submitter, now }), ...shown } };
     const r = await verifyItems({ ws, k, source, item: o.item ?? null }), ok = r.items.every((i) => i.ok);
     return { code: ok ? 0 : 1, report: { status: ok ? "current" : "changed", trusted_commit: source.tip, ...r } };

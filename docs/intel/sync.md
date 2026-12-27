@@ -164,6 +164,8 @@ $S recover  $CLIENT
 
 **Rollback is the publisher's decision.** The library goes back only when a signed notice revokes the active generation and names a generation this client still holds. `rollback --to N` fetches and applies that notice without taking a new release, and succeeds only if N is active afterwards. There is no way to choose an older generation on the client: that would bring back what a later release removed. If the notice revokes the active generation and names no other that is held, the notice still applies, and nothing is served until the next release.
 
+**A new channel.** If the publisher had to start a new channel ([releases.md](releases.md#when-the-state-is-lost)), use its name with a new `--root`. The old directory serves nothing once its last notice has expired.
+
 ### Contract for the hosted channel
 
 Nothing of this is provisioned.

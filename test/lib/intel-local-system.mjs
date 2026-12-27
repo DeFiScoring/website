@@ -69,6 +69,7 @@ export async function makeSystem({ files, collected = true } = {}) {
   const place = [...store, "--state", at.state, "--keyring", keyring, "--channel", CHANNEL];
   const signer = ["--key-id", KEY_ID, "--key-file", key, "--by", "signer-1", "--grants", grants, "--notice-hours", "48"];
   const cite = (p, lines, commit = r.first, kind = "repair-pattern") => ["--repository", REPOSITORY, "--commit", commit, "--path", p, "--lines", lines, "--kind", kind];
+  const released = () => { const f = path.join(at.state, `${CHANNEL}.json`); return fs.existsSync(f) && JSON.parse(fs.readFileSync(f, "utf8")).release !== null; };
   let runs = 0;
   const sys = {
     ...r, at, clock, now, tick, keyring, key, grants, store, source, place, signer, cite,
@@ -82,7 +83,8 @@ export async function makeSystem({ files, collected = true } = {}) {
     },
     check: (...a) => sys.passages(["check", ...source, ...cite(...a)]),
     propose: (...a) => sys.passages(["propose", ...source, ...cite(...a), ...store, "--submitter", "author-1"]),
-    publish: (extra = [], deps) => sys.release(["publish", ...place, ...signer, "--valid-days", "10", ...extra], deps),
+    /** The first release says that it is one. */
+    publish: (extra = [], deps) => sys.release(["publish", ...place, ...signer, "--valid-days", "10", ...(released() ? [] : ["--first"]), ...extra], deps),
     withdraw: (extra, deps) => sys.release(["withdraw", ...place, ...signer, ...extra], deps),
     notice: (extra = [], deps) => sys.release(["notice", ...place, ...signer, ...extra], deps),
     /** fn(k, ws) on the guarded store, with the reviewers' registry; records the heads after. */

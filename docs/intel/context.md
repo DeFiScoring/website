@@ -22,7 +22,7 @@ P="node tools/intel/local/passages.mjs"
 WHERE="--repo DIR --trusted-ref refs/remotes/origin/main"
 WHAT="--repository OWNER/NAME --commit FULL_ID --path PATH --lines A-B --kind KIND"
 $P check   $WHERE $WHAT [--workspace W]
-$P propose $WHERE $WHAT --workspace W --heads H --submitter ID
+$P propose $WHERE $WHAT --workspace W --heads H --submitter ID [--first-heads]
 $P verify  $WHERE --workspace W --heads H [--item ID]
 ```
 
@@ -32,6 +32,7 @@ $P verify  $WHERE --workspace W --heads H [--item ID]
 - **It cites collected evidence.** That is what a CI run of the same commit of the same repository left on record in the workspace and nobody rejected; the newest 16 at most. If there is none, `propose` refuses with `no-evidence`: collect a CI run of that commit first. The command does not collect runs or write evidence. `check` looks for evidence only with `--workspace`.
 - **What the evidence shows** is that CI ran on that commit. It does not show that the passage is right; the reviewer judges that. `file_digest` in the report is the SHA-256 of the whole file at the commit. It is not evidence.
 - **Proposing again** changes nothing once the item is submitted, also when more evidence was collected since.
+- **`heads-missing`** means that the logs have events and no head was ever recorded for them. This also happens when the first proposal in a workspace is stopped before it keeps the heads. Look at the logs, then run the same `propose` once with `--first-heads`; it finishes the proposal. The option changes nothing once a head is recorded: a log that was cut short is still refused ([log-heads.md](log-heads.md)).
 - **It only proposes.** A candidate still needs a right for each use from a rights steward, and an approval by someone other than the submitter. The producer is named as a processor of the item and cannot review it.
 - **`verify`** compares each passage with the trusted ref: `current`, `moved` (with the new place), `edited`, `deleted`, `excluded`, `not-in-commit` or `unverifiable`. It changes nothing. Whether a moved passage is proposed again is a person's decision.
 

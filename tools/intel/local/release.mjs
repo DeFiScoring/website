@@ -4,7 +4,7 @@
 // (INT-027 #1095, INT-029 #1097).
 //
 //   node tools/intel/local/release.mjs keygen   --key-out FILE --keyring FILE --key-id ID --valid-days N
-//   node tools/intel/local/release.mjs publish  PLACE SIGNER --notice-hours N --valid-days N [--item ID ...] [--repair]
+//   node tools/intel/local/release.mjs publish  PLACE SIGNER --notice-hours N --valid-days N [--item ID ...] [--first | --repair]
 //   node tools/intel/local/release.mjs withdraw PLACE SIGNER --notice-hours N --reason CODE
 //                                               [--record ID ...] [--generation N ...] [--min-generation N] [--rollback-to N] [--repair]
 //   node tools/intel/local/release.mjs notice   PLACE SIGNER --notice-hours N [--repair]
@@ -20,14 +20,16 @@
 //   - the logs are read only if they still hold the heads kept outside the
 //     workspace, so a log that was cut short releases nothing;
 //   - the releaser needs a live grant with the duty release-signer, which no
-//     reviewer may hold, and is nobody who reviewed what is released. The
-//     knowledge store is opened without a registry, so it decides nothing;
+//     reviewer may hold, and is nobody who submitted or reviewed what is
+//     released, or recorded a right it rests on. The knowledge store is opened without a registry, so it decides nothing;
 //   - a published record whose admission or whose right is gone goes into the
 //     next notice by itself.
 //
 // --state holds what the publisher must remember outside the bucket: the last
 // release, the last notice, their floor, and which records were ever
 // published. A run stopped half way is settled from there by the next one.
+// Without a release in it, `publish` needs `--first`: an empty state is also
+// what a lost one looks like, and with it every withdrawal would be forgotten.
 //
 // The private key is read from the file or the environment variable the caller
 // names. It is never made except by `keygen`, and never printed.
@@ -40,6 +42,7 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createCas } from "../lib/cas.mjs";
 import { writeChannel } from "../lib/channel-store.mjs";
+import { namesOf } from "../lib/crosswalk.js";
 import { sameActor } from "../lib/identity.mjs";
 import { loadGrants } from "../lib/knowledge.mjs";
 import { buildManifest, DEFAULT_RELEASE_USES, envelopeBytes, manifestDigest, signManifest, verifyRelease } from "../lib/release-manifest.mjs";
@@ -47,7 +50,7 @@ import { publishChannel, revocationsFor } from "../lib/release-publish.mjs";
 import { buildNotice, NOTICE_PAYLOAD_TYPE, noticeSha, REASON_CODES, signNotice } from "../lib/revocation.mjs";
 import { permits } from "../lib/rights.js";
 import { fromBase64Url, generateSigningKeyPair, loadKeyring } from "../lib/signature.js";
-import { usableKey, verifyEnvelope } from "../lib/signed-envelope.mjs";
+import { sha256Hex, usableKey, verifyEnvelope } from "../lib/signed-envelope.mjs";
 import { MANIFEST_PAYLOAD_TYPE, PATHS } from "../lib/sync-client.mjs";
 import { guardedKnowledge, openHeads } from "./heads.mjs";
 import { openWorkspace, outsideGit, within, WorkspaceError } from "./workspace.mjs";
@@ -205,6 +208,19 @@ function lapsed(run) {
   return { records: [...revoke, ...unlicensed.sort().map((record_id) => ({ record_id, digest: null, reason_code: "rights-withdrawn" }))], pending };
 }
 
+/** The rights and derivations that the release of one subject rests on: its own under every name it has, and those of all it was derived from. */
+function rightsBehind({ ledger, xw }, id) {
+  const ids = new Set(), add = (x) => namesOf(xw, x).canonical_ids.forEach((n) => ids.add(n));
+  const about = (one, more) => [one, ...(more ?? [])].some((x) => ids.has(x));
+  add(id);
+  for (let n = 0; n !== ids.size;) {
+    n = ids.size;
+    for (const e of ledger.log) if (e.type === "derivation_recorded" && about(e.child, e.child_scope)) [...e.parents, ...(e.parent_scope ?? [])].forEach(add);
+  }
+  return ledger.log.filter((e) => (e.type === "derivation_recorded" && about(e.child, e.child_scope))
+    || (e.type === "right_recorded" && e.state === "granted" && DEFAULT_RELEASE_USES.includes(e.use) && about(e.subject, e.subjects)));
+}
+
 /** The next notice, signed. It keeps the last rollback target, for clients that were offline, unless that is revoked now. */
 async function nextNotice(run, { signer, noticeHours, addRecords = [], addGenerations = [], minGeneration, rollbackTo = null }) {
   const state = run.store.get(), auto = lapsed(run), named = new Set(addRecords.map((r) => r.record_id));
@@ -236,8 +252,10 @@ async function commit(run, next, { files = null, notice, repair, step }) {
   return w.wrote.length;
 }
 
-export async function publish(run, { signer, by, items = [], validDays, noticeHours, repair = false, step }) {
+export async function publish(run, { signer, by, items = [], validDays, noticeHours, first = false, repair = false, step }) {
   const { s, at } = run, state = run.store.get();
+  if (!state.release && !first) refuse("no-release-on-record", "the state directory knows no release; if this channel never had one, say so with --first, else bring the state back");
+  if (state.release && first) refuse("not-the-first", `the state directory knows release ${state.release.manifest.generation}`);
   const notice = await nextNotice(run, { signer, noticeHours });
   for (const id of items) if (!s.adm.items.has(id)) refuse("unknown-item", "the admission log has no item of that id");
   // What a notice withdrew stays withdrawn: no client would take a release that lists it.
@@ -247,6 +265,8 @@ export async function publish(run, { signer, by, items = [], validDays, noticeHo
   if (left.length) refuse("item-not-releasable", `not approved, or withdrawn: ${left.join(", ")}`);
   const ids = new Set(wanted.map((i) => i.item_id));
   if (s.adm.log.some((e) => ids.has(e.item_id) && e.outcome === "applied" && e.actor.role === "reviewer" && sameActor(e.actor.id, by))) refuse("releaser-reviewed", "whoever reviewed an item of a release cannot sign the release");
+  if (wanted.some((i) => [i.submitter.id, ...i.processors].some((id) => sameActor(id, by)))) refuse("releaser-submitted", "whoever submitted an item of a release cannot sign the release");
+  if (wanted.some((i) => rightsBehind(s, i.subject.id).some((e) => sameActor(e.recorded_by, by)))) refuse("releaser-recorded-right", "whoever recorded a right that a release rests on cannot sign the release");
 
   const cas = createCas({ bucket: run.ws.buckets.evidence, bucketName: "evidence" });
   const getObject = async (digest) => (await cas.get(digest.slice(7)))?.bytes ?? null;
@@ -289,25 +309,41 @@ export async function issueNotice(run, { signer, noticeHours, records = [], gene
   return { status: "issued", revoked_generations: notice.notice.revoked_generations.map((g) => g.generation), min_generation: notice.notice.min_generation, notice: notice.report, wrote };
 }
 
+/** What the release in force lists and the bucket does not hold as listed. Empty when the pointer itself does not verify: that is reported apart. */
+async function badObjects(run) {
+  const bucket = run.ws.buckets.releases, o = await bucket.get(PATHS.manifest);
+  const v = o && await verifyEnvelope(new Uint8Array(await o.arrayBuffer()), { keyring: run.keyring, expectType: MANIFEST_PAYLOAD_TYPE, nowS: run.nowS, anyKeyState: true });
+  const out = [];
+  for (const { record_id, digest, size } of v?.ok ? v.payload.objects : []) {
+    const hex = digest.slice(7), x = await bucket.get(PATHS.object(hex)), bytes = x && new Uint8Array(await x.arrayBuffer());
+    if (!bytes || bytes.length !== size || await sha256Hex(bytes) !== hex) out.push({ record_id, digest, reason: bytes ? "object-damaged" : "object-missing" });
+  }
+  return out;
+}
+
+/** Whether clients can use what is published. Every problem is listed; status is the first of them. */
 async function status(run) {
   const { release, floor } = run.store.get(), live = await inForce(run.ws.buckets.releases, run.keyring, run.nowS), p = run.previous;
   const same = live.notice === (floor.notice?.notice_sha256 ?? null) && live.release === (floor.release?.manifest_sha256 ?? null);
   const v = release && await verifyRelease(release, { trustedKeys: await trustedKeys(run.keyring, run.nowS), now: run.at, rawBytes: envelopeBytes(release) });
+  const n = p && await verifyEnvelope(bytesOf(run.store.get().notice), { keyring: run.keyring, expectType: NOTICE_PAYLOAD_TYPE, nowS: run.nowS });
+  const expired = p && Date.parse(p.expires_at) <= run.nowMs, objects = await badObjects(run);
+  const problems = [...(same ? [] : ["channel-differs"]), ...(expired ? ["notice-expired"] : []), ...(n && !n.ok ? [`notice-${n.reason}`] : []), ...(v && !v.ok ? [`release-${v.reason}`] : []), ...new Set(objects.map((o) => o.reason))];
   return {
-    status: same ? "ok" : "channel-differs",
+    status: problems[0] ?? "ok", problems, objects,
     release: release && { generation: release.manifest.generation, expires_at: release.manifest.expires_at, verifies: v.reason },
-    notice: p && { sequence: p.sequence, expires_at: p.expires_at, expired: Date.parse(p.expires_at) <= run.nowMs, rollback_to: p.rollback_to?.generation ?? null },
+    notice: p && { sequence: p.sequence, expires_at: p.expires_at, expired, rollback_to: p.rollback_to?.generation ?? null },
     lapsed_since_notice: lapsed(run).records.map((r) => r.record_id).filter((id) => !(p?.revoked_records ?? []).some((r) => r.record_id === id)),
   };
 }
 
 // ── the command ──────────────────────────────────────────────────────────────
 
-const USAGE = "usage: release.mjs keygen --key-out FILE --keyring FILE --key-id ID --valid-days N | publish|withdraw|notice|status --workspace DIR --heads DIR --state DIR --keyring FILE --channel NAME; to sign: --key-id ID (--key-file FILE | --key-env NAME) --by ID --grants FILE --notice-hours N [--repair]; publish: --valid-days N [--item ID]; withdraw: --reason CODE [--record ID] [--generation N] [--min-generation N] [--rollback-to N]";
+const USAGE = "usage: release.mjs keygen --key-out FILE --keyring FILE --key-id ID --valid-days N | publish|withdraw|notice|status --workspace DIR --heads DIR --state DIR --keyring FILE --channel NAME; to sign: --key-id ID (--key-file FILE | --key-env NAME) --by ID --grants FILE --notice-hours N [--repair]; publish: --valid-days N [--item ID] [--first]; withdraw: --reason CODE [--record ID] [--generation N] [--min-generation N] [--rollback-to N]";
 const PLACE = ["workspace", "heads", "state", "keyring", "channel"], SIGN = [...PLACE, "key-id", "by", "grants", "notice-hours"], KEY = ["key-file", "key-env", "repair"];
 const COMMANDS = {
   keygen: [["key-out", "keyring", "key-id", "valid-days"], []],
-  publish: [[...SIGN, "valid-days"], [...KEY, "item"]],
+  publish: [[...SIGN, "valid-days"], [...KEY, "item", "first"]],
   withdraw: [[...SIGN, "reason"], [...KEY, "record", "generation", "min-generation", "rollback-to"]],
   notice: [SIGN, KEY],
   status: [PLACE, []],
@@ -316,7 +352,7 @@ const MANY = ["item", "record", "generation"], NUMBERS = ["valid-days", "notice-
 
 function parse(argv) {
   const names = [...new Set(Object.values(COMMANDS).flat(2))];
-  const p = parseArgs({ args: argv, allowPositionals: true, options: Object.fromEntries(names.map((n) => [n, n === "repair" ? { type: "boolean" } : { type: "string", multiple: MANY.includes(n) }])) });
+  const p = parseArgs({ args: argv, allowPositionals: true, options: Object.fromEntries(names.map((n) => [n, ["repair", "first"].includes(n) ? { type: "boolean" } : { type: "string", multiple: MANY.includes(n) }])) });
   const [cmd] = p.positionals, o = p.values, usage = () => { throw new Error("usage"); };
   if (p.positionals.length !== 1 || !Object.hasOwn(COMMANDS, cmd)) usage();
   const [need, may] = COMMANDS[cmd];
@@ -324,6 +360,7 @@ function parse(argv) {
   if (may.includes("key-file") && !o["key-file"] === !o["key-env"]) usage();
   const number = (v) => (/^[1-9]\d{0,5}$/.test(v) ? Number(v) : usage());
   for (const n of NUMBERS) if (o[n] !== undefined) o[n] = Array.isArray(o[n]) ? o[n].map(number) : number(o[n]);
+  if (o.first && o.repair) usage();
   if (cmd === "withdraw" && (!REASON_CODES.includes(o.reason) || !(o.record || o.generation || o["min-generation"]))) usage();
   return [cmd, o];
 }
@@ -344,9 +381,9 @@ export async function main(argv, { now = () => Date.now(), env = process.env, st
     run = await begin({ ws, headsDir: o.heads, stateDir: o.state, keyring, channel: o.channel, now });
     const how = { signer, by: o.by, noticeHours: o["notice-hours"], repair: !!o.repair, step };
     const r = cmd === "status" ? await status(run)
-      : cmd === "publish" ? await publish(run, { ...how, items: o.item, validDays: o["valid-days"] })
+      : cmd === "publish" ? await publish(run, { ...how, first: !!o.first, items: o.item, validDays: o["valid-days"] })
       : await issueNotice(run, { ...how, reason: o.reason, records: o.record, generations: o.generation, minGeneration: o["min-generation"], rollbackTo: o["rollback-to"] });
-    return { code: r.status === "channel-differs" ? 1 : 0, report: { ...r, heads: run.heads, ...(run.settled ? { interrupted_run: run.settled } : {}) } };
+    return { code: r.problems?.length ? 1 : 0, report: { ...r, heads: run.heads, ...(run.settled ? { interrupted_run: run.settled } : {}) } };
   } catch (e) {
     return { code: 1, report: { status: "refused", error: e.code || "error", message: e.message } };
   } finally { run?.store.close(); ws?.close(); }

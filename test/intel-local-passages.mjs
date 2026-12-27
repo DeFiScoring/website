@@ -179,6 +179,21 @@ const s = await makeSystem({ files: {
   const next = await t.propose("src/rates.js", "2-4");
   check("a proposal stopped half way is finished by the next one, also when more was collected since", stop === "stopped" && next.report.status === "proposed" && next.report.state === "candidate" && next.report.evidence.length === 2, [stop, next]);
 }
+{
+  // The very first proposal, stopped before the heads are kept.
+  const { proposePassage } = await import("../tools/intel/local/passages.mjs");
+  for (const at of ["observe", "submit", "keep"]) {
+    const t = await makeSystem(), p = await makePassage(openSource({ repo: t.repo, trustedRef: REF, env: {} }), { repository: REPOSITORY, kind: "repair-pattern", commit: t.first, path: "src/rates.js", line_start: 2, line_end: 4 });
+    const then = (k) => ({ ...k, [at]: async (...a) => { if (at !== "keep") await k[at](...a); throw new Error("stopped"); } });
+    await t.knowledge((k, ws) => proposePassage({ ws, k: then(k), passage: p, submitter: "author-1", now: t.now })).catch(() => {});
+    const args = ["propose", ...t.source, ...t.cite("src/rates.js", "2-4"), ...t.store, "--submitter", "author-1"], plain = await t.passages(args), first = await t.passages([...args, "--first-heads"]);
+    check(`stopped after ${at}: the next run asks for a decision, and --first-heads finishes it`, err(plain) === "heads-missing" && first.code === 0 && first.report.state === "candidate" && first.report.heads.seq === 1 && (await t.passages(args)).report.status === "unchanged", [plain, first]);
+    if (at !== "keep") continue;
+    t.tamper("intel.sqlite", "DELETE FROM ei_event_log WHERE stream = 'admission' AND seq = (SELECT MAX(seq) FROM ei_event_log WHERE stream = 'admission')");
+    check("it does not excuse a log that is shorter than a recorded head", (await t.passages([...args, "--first-heads"])).code === 1);
+  }
+  check("only propose takes it", (await s.passages(["verify", ...s.source, ...s.store, "--first-heads"])).code === 2);
+}
 
 // ── the repository moves on ─────────────────────────────────────────────────
 {

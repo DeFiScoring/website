@@ -101,6 +101,7 @@ R="node tools/intel/local/release.mjs"
 $R keygen --key-out KEYFILE --keyring RING.json --key-id release-local-1 --valid-days 90
 PLACE="--workspace W --heads H --state S --keyring RING.json --channel intel-knowledge"
 SIGNER="--key-id release-local-1 --key-file KEYFILE --by RELEASER --grants GRANTS.json"
+$R publish  $PLACE $SIGNER --valid-days 7 --notice-hours 48 --first      # the first release only
 $R publish  $PLACE $SIGNER --valid-days 7 --notice-hours 48 [--item ID]
 $R withdraw $PLACE $SIGNER --notice-hours 48 --reason incorrect --record RECORD_ID
 $R withdraw $PLACE $SIGNER --notice-hours 48 --reason poisoned --generation 3 --rollback-to 2
@@ -109,15 +110,39 @@ $R status   $PLACE
 ```
 
 - **Key.** It comes from the file (mode 0600, outside any checkout) or the environment variable (`--key-env`) you name. Only `keygen` makes one. No command prints it. It must match the public key in the keyring.
-- **Releaser.** `--by` needs a live grant with the duty `release-signer`. The registry refuses that duty to a reviewer. Whoever reviewed an item cannot sign its release, also not after changing duties. The command has no way to approve anything.
+- **Releaser.** `--by` needs a live grant with the duty `release-signer`. The registry refuses that duty to a reviewer. Whoever submitted or reviewed an item, or recorded a right or derivation it rests on, cannot sign its release, also not after changing duties. Names are compared without case. The command has no way to approve anything.
 - **Logs.** They must still hold the heads kept in `--heads` ([log-heads.md](log-heads.md)). A log that was cut short releases nothing.
-- **State.** `--state` is a directory apart from the workspace. It holds the last release, the last notice and which records were published. A bucket that lost or changed its pointers is refused; `--repair` writes them again.
+- **State.** `--state` is a directory apart from the workspace. It holds the last release, the last notice and which records were published. A bucket that lost or changed its pointers is refused; `--repair` writes them again. **Back the state up after every run**, see [below](#when-the-state-is-lost).
+- **First release.** Without a release in the state, `publish` refuses with `no-release-on-record`. Say `--first` only if this channel never had a release: an empty state is also what a lost one looks like. Later, `--first` is refused (`not-the-first`).
 - **Withdrawals.** A published record goes into the next notice by itself when its admission is revoked or its right ends. Notices are cumulative, so a withdrawn record id never returns. If a right is granted again, propose the passage again from a later commit that has a collected CI run.
 - **Notices expire** after 48 hours at most. Then clients serve nothing. Run `notice` before that.
 - **Interruption.** The next run looks at what clients can already read and goes on from there. It says so in `interrupted_run`.
-- **Not decided here.** A notice hides a record, but only a reviewer can end its admission. `reviewers_must_revoke` lists those items.
+- **Not decided here.** A notice hides a record, but only a reviewer can end its admission. `reviewers_must_revoke` lists those items. **Follow every withdrawal with a reviewer's `revoke`.** Until then the withdrawal exists only in the notice and the state. If both are lost, the item is still approved in the log and would be released again. A revoke is in the log, which its heads protect.
+- **Status.** `status` ends with 1 and lists every problem: `channel-differs`, `notice-expired`, `release-expired`, `object-missing`, `object-damaged` (with the records under `objects`), or a key that clients no longer accept.
 
 `--by` is a name, not a login. On one machine it stops mistakes, not a person who controls the files.
+
+### When the state is lost
+
+`<state>/<channel>.json` is the only file to keep. It holds no key and no record text. A workspace backup does not contain it, because it lies outside the workspace. Copy it to another place after every `publish`, `withdraw` and `notice`.
+
+**With the copy from after the last run:**
+
+1. Put it back as `<state>/<channel>.json`.
+2. Run `status`. `notice.sequence` and `release.generation` must be those of the last run's report.
+3. Go on as usual. If the bucket is damaged too, use `--repair`.
+
+**With an older copy, or none, there is no way to continue the channel.** The bucket does not hold everything that is needed, and no command rebuilds it. While the bucket still has the newer notice, every run is refused, also with `--repair` or `--first`. If the bucket is lost as well, the command cannot tell that a copy is old: do not use `--repair` with a copy that fails step 2. It would publish without the later withdrawals.
+
+Start a new channel instead. The old key can stay in use, because a release names its channel.
+
+1. Collect the withdrawn records: from the reports of earlier `withdraw` runs, from `revoked_records` in the old bucket's `revocations/latest`, or from a client's stored notice.
+2. Have a reviewer `revoke` each of them that is still approved. Without this step they are released again.
+3. Move `releases.r2.sqlite` out of the workspace and keep it.
+4. Publish with a new `--channel` name, a new `--state` directory and `--first`.
+5. Give clients the new channel name and a new `--root`. Clients of the old channel stop serving when its last notice expires, after 48 hours at most.
+
+If the withdrawn records cannot be collected completely, have every approved item looked at again before step 4.
 
 ### Contract for the hosted release job
 
@@ -125,11 +150,11 @@ Nothing of this is provisioned.
 
 | Part | Contract |
 |---|---|
-| Identity | `release`, in the GitHub environment `intel-release`, with required reviewers. It cannot review, and reviewers cannot start it |
+| Identity | `release`, in the GitHub environment `intel-release`, with required reviewers. It cannot submit, review or record rights, and people who do cannot start it |
 | Secret name | `INTEL_RELEASE_SIGNING_KEY`: a private Ed25519 JWK. Its public half is in `INTEL_RELEASE_PUBLIC_KEYS` and in every client's keyring. Rotated after 180 days, with 14 days of overlap |
 | Inputs | Read access to the knowledge logs and the evidence bucket; the newest log heads; the reviewers' grant registry; the state of the last run |
 | Output | Objects, then the notice, then the manifest, in the releases bucket, through `writeChannel()` |
-| State | Kept where the bucket's writer cannot change it, for at least the release validity |
+| State | Kept where the bucket's writer cannot change it, with every version, for as long as the channel exists. The newest version is needed to go on; a job never passes `--first` |
 | Order | 1. settle the last run, 2. check the heads, 3. load the logs, 4. build the notice, 5. build, sign and check the release, 6. store the planned state, 7. write the channel, 8. store the state, 9. report the digests |
 | One at a time | A concurrency group. The conditional writes refuse a second publisher, too |
 | Schedule | A `notice` run at least every 24 hours, so that one failed run does not stop the clients |
