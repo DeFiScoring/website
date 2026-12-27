@@ -10,10 +10,10 @@
 // free text); the table's CHECK constraints refuse the same at the database.
 // review_decisions is written only by rebuild(), from review_events.
 //
-// Not bound or routed. Whoever connects it must also run applyRetention() daily.
+// The writer is review-telemetry-writer.js, off by default. expireAll() has to run daily.
 // ----------------------------------------------------------------------------
 
-import { validateEvent, project, weekOf, workspaceWeeks } from "./review-telemetry.js";
+import { validateEvent, project, startedReviews, weekOf, workspaceWeeks } from "./review-telemetry.js";
 
 /** Review telemetry is kept this many days (owner decision, 2026-12-26, #802). */
 export const REVIEW_TELEMETRY_RETENTION_DAYS = 180;
@@ -85,7 +85,15 @@ export class D1ReviewTelemetryStore {
     const rows = await this.decisions(tenant);
     const completed = rows.filter((d) => d.valid === 1 && d.withdrawn === 0).map((d) => ({ ...d }));
     const retrievable = completed.filter((d) => d.retrievable === 1);
-    return workspaceWeeks({ completed, retrievable }, eligible);
+    return workspaceWeeks({ completed, retrievable }, eligible, startedReviews(await this.events(tenant), { tenant }));
+  }
+
+  /** Retention over every tenant: a decision goes with the event it was built from. */
+  async expireAll({ days = REVIEW_TELEMETRY_RETENTION_DAYS } = {}) {
+    if (!(Number.isInteger(days) && days > 0)) throw new Error("retention days must be a positive integer");
+    const cut = new Date(this.clock() - days * 864e5).toISOString();
+    const r = await this.db.batch(["review_events", "review_decisions"].map((t) => this.db.prepare(`DELETE FROM ${t} WHERE at < ?`).bind(cut)));
+    return { deleted: r[0].meta.changes };
   }
 
   /** Retention: delete one tenant's events older than `days`, then rebuild. */

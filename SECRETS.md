@@ -44,6 +44,7 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `SESSION_HMAC_KEY` | `lib/auth.js` cookie signing | 32+ random hex chars | Rotating logs out everyone |
 | `IP_HASH_PEPPER` | rate-limit hashing | 32+ random hex chars | |
 | `INTEL_SALT` | `/api/intel/event` wallet hashing + DSAR | 32+ random hex chars | |
+| `REVIEW_TELEMETRY_KEY` | Review usage figures and account deletion (#802). Used only with `REVIEW_TELEMETRY_ENABLED=true`. Do not replace it while rows exist | 32+ random hex chars | |
 | `ADMIN_TOKEN` | `/api/intel/{summary,export}` (the shared-secret retention route is retired; use `POST /api/admin/retention/run`) | 32+ random chars | Bearer auth |
 | `GITHUB_TOKEN` | `/api/report-issue` (runtime, not CI) | `ghp_…`, `repo` scope | Distinct from `CLOUDFLARE_API_TOKEN` in GHA |
 | `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | A complete wallet scan needs it, or `MORALIS_KEY` and the four nodes together: see [below](#what-a-complete-wallet-scan-needs). Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |

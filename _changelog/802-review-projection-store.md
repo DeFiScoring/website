@@ -10,3 +10,14 @@
   - Events are kept for 180 days unless the caller names another period.
   - Nothing is bound to a route.
 - `test/risk-review-telemetry-d1.mjs`: 27 checks.
+
+## Unreleased — Review usage can be recorded, off by default (#802)
+
+- A submitted, approved, withdrawn or replaced client review can write a usage event.
+  It holds keyed hashes only, and nothing is written until `REVIEW_TELEMETRY_ENABLED` and
+  `REVIEW_TELEMETRY_KEY` are set. A failed write does not affect the review.
+- A decision counts as completed only when the reviewer's page states its outcome.
+- Weeks also show reviews that were started and not completed: failed, partial,
+  unsupported, stale or unknown.
+- Deleting an account removes its figures. `expireReviewTelemetry` removes everything older
+  than 180 days; no job runs it yet.

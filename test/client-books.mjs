@@ -10,6 +10,9 @@ import { consentDigest, transition } from "../worker/lib/pro/books.js";
 import { approvalRefusal } from "../worker/lib/pro/release-gate.js";
 import { approvalRecheck, createIssueJob, ed25519Signer, processIssueJob, verifyIssued } from "../worker/lib/pro/issuance.js";
 import * as schedules from "../worker/lib/pro/schedules.js";
+import { D1ReviewTelemetryStore } from "../worker/lib/risk/review-telemetry-d1.js";
+import { expireReviewTelemetry, memberTelemetryDeletes, pseudonym } from "../worker/lib/risk/review-telemetry-writer.js";
+import { eraseAccountRiskData } from "../worker/lib/account-delete.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail) => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  →  " + (JSON.stringify(detail) ?? "").slice(0, 600)}`); };
@@ -300,5 +303,50 @@ check("after the plan returns it resumes, and cancel is final", (await act("resu
   const r = await call("u-owner", "GET", "/books", undefined, { e: broken });
   check("a storage failure is 503, never an empty list", r.status === 503 && r.body.error === "reports_unavailable", r.body);
 }
+// ── usage figures (#802) ────────────────────────────────────────────────────
+{
+  const KEY = "fixture-key-".repeat(4), on = { ...env, REVIEW_TELEMETRY_ENABLED: "true", REVIEW_TELEMETRY_KEY: KEY };
+  const rows = () => db.db.prepare("SELECT * FROM review_events ORDER BY recorded_at, type").all();
+  check("everything above ran with the figures off, and wrote none", rows().length === 0, rows());
+  const BOOK = (await call("u-owner", "POST", "/books", { client_alias: "Second synthetic client" })).body.book.book_id;
+  for (const [user_id, role] of [["u-analyst", "analyst"], ["u-reviewer", "reviewer"]]) await call("u-owner", "POST", `/books/${BOOK}/members`, { user_id, role, expires_at: iso(T + 30 * DAY) });
+  // One review from submission to a decision, under the given settings.
+  const review = async (n, e, outcome, replaces) => {
+    const digest = D(n), o = await call("u-analyst", "POST", `/books/${BOOK}/reviews`, { revision_digest: digest, manifest_digest: D("b"), ...(replaces && { replaces }) }, { e });
+    const id = o.body.review.review_id, go = (uid, to, v, extra) => call(uid, "POST", `/reviews/${id}/state`, { to, expected_version: v, revision_digest: digest, ...extra }, { e });
+    return { id, digest, answers: [await go("u-analyst", "submitted", 1), await go("u-reviewer", "approved", 2, { outcome })] };
+  };
+  for (const [name, e] of [["a short key", { ...on, REVIEW_TELEMETRY_KEY: "short" }], ["no key", { ...on, REVIEW_TELEMETRY_KEY: undefined }], ["another value than true", { ...on, REVIEW_TELEMETRY_ENABLED: "1" }]])
+    check(`${name} keeps the figures off`, (await review(name === "a short key" ? "1" : name === "no key" ? "2" : "3", e, { disposition: "no_change" })).answers.every((r) => r.status === 200) && rows().length === 0, rows());
+
+  const outcome = { disposition: "action_taken", evidence_items: 4, evidence_permitted: true };
+  const full = await review("4", on, outcome), silent = await review("5", on, undefined), odd = await review("6", on, { disposition: "Client holds 40 ETH", evidence_items: -1, evidence_permitted: "yes" });
+  const store = new D1ReviewTelemetryStore(db), tenant = await pseudonym(KEY, "mb", "u-owner");
+  const decisions = await store.decisions(tenant), valid = decisions.filter((d) => d.valid === 1);
+  check("a decision with its outcome stated counts once; one without, or with free text, is kept and does not count", [full, silent, odd].every((x) => x.answers[1].status === 200) && decisions.length === 3 && valid.length === 1, decisions);
+  const raw = JSON.stringify([rows(), decisions]);
+  check("no member, book, review, digest or free text is stored", !raw.includes("u-owner") && !raw.includes("u-reviewer") && !raw.includes(BOOK) && !raw.includes(full.id) && !raw.includes("sha256:") && !raw.includes("holds"), raw.slice(0, 300));
+  const next = await review("7", on, outcome, full.digest);
+  const after = await store.decisions(tenant), first = after.find((d) => d.decision === valid[0].decision);
+  check("a replaced report links the new decision to the first, which keeps its id", next.answers[1].status === 200 && first?.revision_count === 1 && after.length === 4, after);
+  await call("u-analyst", "POST", `/reviews/${next.id}/state`, { to: "withdrawn", expected_version: 3, revision_digest: next.digest }, { e: on });
+  check("a withdrawn decision stays in the history and is not counted", (await store.decisions(tenant)).filter((d) => d.withdrawn === 1).length === 1, null);
+
+  const broken = new Proxy(db, { get(t, p) { if (p === "prepare") return (sql) => { if (/review_events/.test(sql) && !/pro_review_events/.test(sql)) throw new Error("telemetry down"); return t.prepare(sql); }; const v = t[p]; return typeof v === "function" ? v.bind(t) : v; } });
+  const down = await review("8", { ...on, HEALTH_DB: broken }, outcome);
+  check("when the figures cannot be written, the member's decision still stands", down.answers.every((r) => r.status === 200) && one("SELECT state FROM pro_reviews WHERE review_id = ?", down.id).state === "approved", down.answers.map((r) => r.body));
+
+  const counted = rows().length;
+  check("the expiry keeps recent rows and removes them after 180 days, also when writing is off", (await expireReviewTelemetry(env, { now: T })).deleted === 0 && rows().length === counted);
+  const other = await pseudonym(KEY, "mb", "u-stranger");
+  await store.record(other, [{ workspace: "bk_0000", review: "rv_0000", event_id: "z1", type: "scope_selected", at: iso(T) }]);
+  const lost = await memberTelemetryDeletes(db, "u-owner", null).then(() => "", (e) => e.message);
+  const stays = await eraseAccountRiskData(db, "u-owner", { r2: { async delete() {} } }).then(() => "", (e) => e.message);
+  check("without the key an account deletion stops before it deletes anything", /key unavailable/.test(lost) && /key unavailable/.test(stays) && rows().length === counted + 1 && one("SELECT COUNT(*) AS n FROM pro_books WHERE owner_user_id = 'u-owner'").n > 0, [lost, stays]);
+  const gone = await eraseAccountRiskData(db, "u-owner", { r2: { async delete() {} }, telemetryKey: KEY });
+  check("deleting the account removes that member's figures and nobody else's", gone.review_events === counted && gone.review_decisions === 4 && rows().length === 1 && rows()[0].tenant === other, gone);
+  check("the expiry after 180 days empties the rest", (await expireReviewTelemetry(env, { now: T + 181 * DAY })).deleted === 1 && rows().length === 0);
+}
+
 console.log(`\nclient-books: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);
