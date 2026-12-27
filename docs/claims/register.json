@@ -191,33 +191,6 @@
       "review_by": "2027-06-14"
     },
     {
-      "id": "rwa-issuer-descriptions",
-      "class": "grade_audit",
-      "phrase": "institutional-grade",
-      "surfaces": [
-        "assets/js/issuer-due-diligence.js"
-      ],
-      "status": "exception",
-      "reason": "Issuer description in an RWA dossier ('Institutional-grade SEC compliance'). RWA wording owned by #128/#129.",
-      "owner_issue": "#129",
-      "review_by": "2027-03-31",
-      "expires": "2027-03-31"
-    },
-    {
-      "id": "rwa-issuer-compliance-text",
-      "class": "compliance",
-      "phrase": "(MiCA|SEC)[- ]compliant",
-      "surfaces": [
-        "assets/js/issuer-due-diligence.js",
-        "assets/js/legal-compliance.js"
-      ],
-      "status": "exception",
-      "reason": "Issuer self-descriptions shown as fact in RWA dossiers. A compliance determination is prohibited by the policy and by #544; RWA wording owned by #128/#129.",
-      "owner_issue": "#544",
-      "review_by": "2027-02-15",
-      "expires": "2027-02-15"
-    },
-    {
       "id": "third-party-soc2-source",
       "class": "certification",
       "phrase": "SOC ?2",

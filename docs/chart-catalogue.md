@@ -56,8 +56,6 @@ Each chart shows a title, and under it the **unit**, **period**, **source** and 
 | `custody-metrics-chart` | `assets/js/custody-por.js` | `ranking` | Converted |
 | `custody-history-chart` | `assets/js/custody-por.js` | `trend` | Converted: position labels in place of invented weekly dates |
 | `issuer-trend-chart` | `assets/js/issuer-due-diligence.js` | `trend` | Converted |
-| `legal-heatmap` | `assets/js/legal-compliance.js` | `ranking` | Converted; retitled, it is a bar chart |
-| `legal-trend` | `assets/js/legal-compliance.js` | `trend` | Converted |
 | `liquidity-onchain-chart` | `assets/js/liquidity-redemption.js` | `trend` | Converted |
 | `liquidity-redemption-chart` | `assets/js/liquidity-redemption.js` | `trend` | Converted |
 | `oracle-failures-chart` | `assets/js/oracle-integrity.js` | `trend` | Converted |

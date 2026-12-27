@@ -4,7 +4,7 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**152 of 235 criteria are met across 49 issues.** Ready to close: #740. Closed: #720, #738, #853, #855, #862, #863, #864, #1023.
+**153 of 235 criteria are met across 49 issues.** Ready to close: #740. Closed: #720, #738, #853, #855, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
@@ -14,8 +14,8 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
-| Unbuilt work | 8 |
 | Another issue | 8 |
+| Unbuilt work | 7 |
 | Assistive technology | 4 |
 | Physical device | 3 |
 | Emulated browser | 1 |
@@ -32,7 +32,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#541](https://github.com/DeFiScoring/website/issues/541) Security and trust page | 2 of 6 | none listed | Open |
 | [#542](https://github.com/DeFiScoring/website/issues/542) Decision: customer discovery and packaging hypotheses | 4 of 7 | none listed | Open |
 | [#543](https://github.com/DeFiScoring/website/issues/543) Decision: live configuration and external security review | 2 of 7 | none listed | Open |
-| [#544](https://github.com/DeFiScoring/website/issues/544) Decision: regulatory perimeter | 4 of 6 | none listed | Open |
+| [#544](https://github.com/DeFiScoring/website/issues/544) Decision: regulatory perimeter | 5 of 6 | none listed | Open |
 | [#545](https://github.com/DeFiScoring/website/issues/545) Decision: wallet credit score name and use claims | 5 of 6 | none listed | Open |
 | [#546](https://github.com/DeFiScoring/website/issues/546) Roadmap addendum, December research | 0 of 2 | 28 of 41 | Open |
 | [#713](https://github.com/DeFiScoring/website/issues/713) Design R&D: 203 coverage checks | 2 of 5 | 12 of 27 | Open |
@@ -178,7 +178,7 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 | 2 | Candidate regimes are listed without saying any applies | Repository record: `docs/decisions/regulatory-perimeter.md` | Nothing. Met. |
 | 3 | Any legal spend is an owner decision; no adviser, price or date is public | Repository record: `docs/decisions/regulatory-perimeter.md` | Nothing. Met. |
 | 4 | No compliance, approval or certification wording is published under any option | Repository record: `docs/decisions/regulatory-perimeter.md`<br>Fixture test: `test/claims.mjs` | Nothing. Met. |
-| 5 | No page presents a control facet as a compliance determination | Fixture test: `test/claims.mjs`<br>Fixture test: `test/class-gate.mjs` | **Unbuilt work:** /dashboard/legal-compliance/ names regimes and scores issuers on them. *Owner: Session 11.* Next: Show control facts only, without a regime, score or trend. |
+| 5 | No page presents a control facet as a compliance determination | Fixture test: `test/claims.mjs`<br>Fixture test: `test/class-gate.mjs`<br>Fixture test: `test/rwa-dossier-modules.mjs` | Nothing. Met. |
 | 6 | If C is chosen, a follow-up defines the mapping first | Owner decision: `docs/decisions/regulatory-perimeter.md` (2026-12-26) | Nothing. Met. |
 
 ### #545 Decision: wallet credit score name and use claims

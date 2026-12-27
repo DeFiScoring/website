@@ -88,8 +88,15 @@
     record_incomplete: "The research record for this issuer is incomplete. The score is withheld; the missing fields are listed below and are not filled from a default.",
   };
 
+  // The same states on a page that shows facts and no score (#544).
+  const FACT_TEXT = {
+    no_research_record: "No research record for this issuer. Nothing is shown.",
+    record_undated: "The research record for this issuer has no review date or source reference, so it is withdrawn until research reviews it.",
+    record_incomplete: "The research record for this issuer is incomplete, so none of it is shown. The missing fields are listed below.",
+  };
+
   /** The card shown instead of numbers when gate() is not ok. */
-  function stateHtml(title, g, table) {
+  function stateHtml(title, g, table, { scored = true } = {}) {
     const keys = Object.keys(table || {});
     const chooser = keys.length
       ? `<div style="margin-top:14px"><label style="font-size:12px;color:var(--defi-text-dim)">Choose an issuer:
@@ -102,9 +109,9 @@
     return `
       <div class="defi-card" style="text-align:center;padding:30px 20px" data-status="${esc(g.status)}" data-reason="${esc(g.reason)}">
         <div class="defi-card__title">${esc(title)}</div>
-        <div style="font-size:32px;font-weight:800;margin-top:14px;color:var(--defi-text-dim)">${g.reason === "issuer_unassigned" ? "No issuer selected" : "Not scored"}</div>
+        <div style="font-size:32px;font-weight:800;margin-top:14px;color:var(--defi-text-dim)">${g.reason === "issuer_unassigned" ? "No issuer selected" : scored ? "Not scored" : "No record to show"}</div>
         ${g.issuer ? `<div style="margin-top:10px;font-size:13px">Issuer: <strong>${esc(g.issuer)}</strong></div>` : ""}
-        <div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">${esc(STATE_TEXT[g.reason] || g.reason)}</div>
+        <div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">${esc(scored ? STATE_TEXT[g.reason] || g.reason : (FACT_TEXT[g.reason] || STATE_TEXT[g.reason]))}</div>
         ${missing}${chooser}
       </div>`;
   }

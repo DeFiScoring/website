@@ -203,54 +203,6 @@
       "review_by": "2027-06-15"
     },
     {
-      "id": "CR-014",
-      "class": "grade_audit",
-      "file": "assets/js/issuer-due-diligence.js",
-      "match": "Institutional-grade",
-      "count": 1,
-      "lines_at_registration": [
-        26
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#128",
-      "reason": "'Institutional-grade SEC compliance' is a grade adjective plus a compliance determination about an issuer. RWA wording belongs to #128.",
-      "proposed": "Securitize transfer agent; SEC registration as the issuer states it, with source and date.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-015",
-      "class": "compliance",
-      "file": "assets/js/issuer-due-diligence.js",
-      "match": "MiCA compliant",
-      "count": 1,
-      "lines_at_registration": [
-        40
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#128",
-      "reason": "'MiCA compliant' is a compliance determination about an issuer, made by the site. RWA wording belongs to #128.",
-      "proposed": "MiCA authorisation as the issuer reports it, with source and date.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-016",
-      "class": "compliance",
-      "file": "assets/js/legal-compliance.js",
-      "match": "SEC-compliant",
-      "count": 1,
-      "lines_at_registration": [
-        40
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#128",
-      "reason": "'SEC-compliant' is a compliance determination about an offering. RWA wording belongs to #128.",
-      "proposed": "Offered under Reg D 506(c), per the issuer's filing (source and date) · MiCA review pending",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
       "id": "CR-017",
       "class": "immediacy",
       "file": "assets/js/liquidity-redemption.js",

@@ -317,7 +317,7 @@
     const moduleLabels = {
       assetRisk:           "Module 1 · Asset & Protocol Risk",
       issuerDueDiligence:  "Module 2 · Issuer & Protocol Due Diligence",
-      legalCompliance:     "Module 3 · Legal & Regulatory Compliance",
+      legalCompliance:     "Module 3 · Issuer Structure & Transfer Rules",
       custodyPor:          "Module 4 · Custody & Proof-of-Reserves",
       oracleIntegrity:     "Module 5 · Oracle & Data Integrity",
       liquidityRedemption: "Module 6 · Liquidity & Redemption Risk",

@@ -22,7 +22,7 @@ function check(name, cond, detail) {
 const MODULES = [
   { file: "issuer-due-diligence", api: "DefiIssuerDD",            key: "issuerDueDiligence",  el: "issuer-diligence-container" },
   { file: "custody-por",          api: "DefiCustodyPoR",          key: "custodyPor",          el: "custody-por-container" },
-  { file: "legal-compliance",     api: "DefiLegalCompliance",     key: "legalCompliance",     el: "legal-compliance-container" },
+  { file: "legal-compliance",     api: "DefiLegalCompliance",     key: "legalCompliance",     el: "legal-compliance-container", facts: true },
   { file: "liquidity-redemption", api: "DefiLiquidityRedemption", key: "liquidityRedemption", el: "liquidity-redemption-container" },
   { file: "oracle-integrity",     api: "DefiOracleIntegrity",     key: "oracleIntegrity",     el: "oracle-integrity-container" },
   { file: "yield-risk-adjusted",  api: "DefiYieldRiskAdjusted",   key: "yieldRiskAdjusted",   el: "yield-risk-adjusted-container" },
@@ -111,7 +111,7 @@ for (const m of MODULES) {
   // Fixture records.
   const base = t.api.records[realKey];
   t.api.records["Fixture Dated Issuer"] = dated(base, { aliases: ["Fixture Dated Alias"] });
-  const req = Object.keys(base).find((k) => /ScoreBase$|^scoreBase$/.test(k));
+  const req = m.facts ? "transferRestrictions" : Object.keys(base).find((k) => /ScoreBase$|^scoreBase$/.test(k));
   const partial = dated(base); delete partial[req];
   t.api.records["Fixture Partial Issuer"] = partial;
   t.api.records["Fixture Stale Issuer"] = dated(base, { review_by: "2026-01-01" });
@@ -120,8 +120,9 @@ for (const m of MODULES) {
     const h = t.html();
     const p = t.published();
     check(`${m.file}: dated record → rendered with curated_research label, date and source`,
-      /data-label="curated_research"/.test(h) && /2026-10-01/.test(h) && /fixture:\/\/research\/record/.test(h) && SCORE_RE.test(h), h.slice(0, 300));
-    check(`${m.file}: dated record exports observed with value, issuer_id, as_of, source`, p.status === "observed" &&
+      /data-label="curated_research"/.test(h) && /2026-10-01/.test(h) && /fixture:\/\/research\/record/.test(h) && SCORE_RE.test(h) !== !!m.facts, h.slice(0, 300));
+    if (m.facts) check(`${m.file}: facts are exported without a number (#544)`, p.status === "insufficient" && p.value === null && p.reason === "facts_only" && lastResult().status === "observed", p);
+    else check(`${m.file}: dated record exports observed with value, issuer_id, as_of, source`, p.status === "observed" &&
       typeof p.value === "number" && lastResult().issuer_id === "Fixture Dated Issuer" && p.as_of === "2026-10-01T00:00:00.000Z" /* record date as the ISO start of that UTC day (#119) */ &&
       p.source === "fixture://research/record" && lastResult().label === "curated_research", p);
   }
@@ -140,7 +141,7 @@ for (const m of MODULES) {
     await t.api.setIssuer("Fixture Stale Issuer"); await tick();
     const h = t.html();
     check(`${m.file}: record past review date → stale, flagged`, lastResult().status === "stale" && /stale: review date passed/.test(h) &&
-      t.published().status === "stale", lastResult());
+      t.published().status === (m.facts ? "insufficient" : "stale"), lastResult());
   }
   {
     // A null issuer from the asset score clears the module.
@@ -152,15 +153,22 @@ for (const m of MODULES) {
   }
 }
 
-// Legal headline wording.
+// Control facts only, no regime (#544, option A).
 {
+  const REGIME = /\b(?:MiCA|SEC|NYDFS|NYAG|FCA|FINMA|BaFin|FinCEN|MAS|Reg [ADS]|40 Act)\b|\b[Rr]egulat(?:ory|or)\b/;
   const m = MODULES.find((x) => x.file === "legal-compliance");
   const t = load(m);
-  t.api.records["Fixture Dated Issuer"] = dated(t.api.records[Object.keys(t.api.records)[0]]);
+  const key = Object.keys(t.api.records)[0];
+  t.api.records["Fixture Dated Issuer"] = dated(t.api.records[key]);
   await t.api.setIssuer("Fixture Dated Issuer"); await tick();
   const h = t.html();
-  check("legal: headline is a research review, not a compliance determination", !/Compliance Grade/.test(h) &&
-    /Regulatory research review/.test(h) && /not a compliance determination and not legal advice/.test(h));
+  check("legal: the three facts, no score, grade, tier or trend", /Registered in/.test(h) && /Identity checks/.test(h) && /Transfer restrictions/.test(h) &&
+    !SCORE_RE.test(h) && !TIER_RE.test(h) && !/<canvas|\/100/.test(h) && /not a compliance determination and not legal advice/.test(h), h);
+  const files = [...MODULES.map((x) => `assets/js/${x.file}.js`), "dashboard/legal-compliance.html", "dashboard/issuer-due-diligence.html", "dashboard/index.html", "_data/nav.yml",
+    "assets/js/rwa-report-snapshot.js", "assets/js/rwa-chatbot.js"];
+  const hits = files.flatMap((f) => { const x = read(f).replace(/It names no regulatory regime/, "").match(REGIME); return x ? [`${f}: ${x[0]}`] : []; });
+  check("no RWA page or record names a regulatory regime (#544)", !hits.length, hits);
+  check("the regime check catches the wording that was removed", ["MiCA posture", "SEC-registered", "NYDFS Trust Charter", "Regulator", "Regulatory pillars"].every((x) => REGIME.test(x)), null);
 }
 
 // S02-35: an issuer with only a dated custody record gets no oracle diagnostics.

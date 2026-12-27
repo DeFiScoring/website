@@ -47,4 +47,4 @@ This card is not legal advice. It makes no finding that any regime applies.
 | Revisit trigger | **Not stated.** Proposed: the first paid customer in a named jurisdiction |
 | Follow-up issue (option C) | Not needed under option A |
 
-One page does not follow this yet: `/dashboard/legal-compliance/` names regimes and scores issuers on them. It is changed under #544.
+The RWA pages follow this since 2026-12-27: `/dashboard/legal-compliance/` shows where an issuer is registered, its identity checks and its transfer restrictions, without a regime, score or trend, and `test/rwa-dossier-modules.mjs` keeps regimes out. Two other places name one and are left for the owner: the privacy page (a reader's rights) and the pricing page (the name of a planned sanctions list product).

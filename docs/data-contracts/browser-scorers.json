@@ -151,21 +151,6 @@
       "now": "assets/js/rwa-grade-bands.js"
     },
     {
-      "site": "assets/js/legal-compliance.js#gradeFor",
-      "was": "private_copy",
-      "now": "assets/js/rwa-grade-bands.js"
-    },
-    {
-      "site": "assets/js/legal-compliance.js#tierFor",
-      "was": "private_copy",
-      "now": "assets/js/rwa-grade-bands.js"
-    },
-    {
-      "site": "assets/js/legal-compliance.js#color",
-      "was": "private_copy",
-      "now": "assets/js/rwa-grade-bands.js"
-    },
-    {
       "site": "assets/js/liquidity-redemption.js#gradeFor",
       "was": "private_copy",
       "now": "assets/js/rwa-grade-bands.js"

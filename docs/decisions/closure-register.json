@@ -1282,16 +1282,13 @@
       {
        "class": "fixture_test",
        "ref": "test/class-gate.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/rwa-dossier-modules.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "engineering",
-       "missing": "/dashboard/legal-compliance/ names regimes and scores issuers on them.",
-       "owner": "Session 11",
-       "next": "Show control facts only, without a regime, score or trend."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 6,
