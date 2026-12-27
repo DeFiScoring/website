@@ -139,6 +139,11 @@ which quotes balances, positions and health factors. When there is no score to s
 
 ## API
 
+Where a state replaces the content, use `render` or `block`. `line` is for a
+notice above a page's main content. Its label and `detail` are always in view;
+`more` and `rely` open under them ("Details"). What a reader must know to read
+the page correctly goes in `detail`, never only in `more`.
+
 ```js
 DefiStatus.render(el, "partial", {
   title: "Portfolio value",
@@ -147,9 +152,21 @@ DefiStatus.render(el, "partial", {
   rely: "Balances on Ethereum, Base and Polygon are current.",
   action: { label: "Retry the scan", href: "#retry" },
 });
+notices.innerHTML = DefiStatus.line("demo", {
+  detail: "Invented assets and figures, not market data.",
+  more: "This is a sample data set dated 2026-12-01.",
+});
 cell.innerHTML = DefiStatus.badge("unpriced");
 el.textContent = DefiStatus.figure(value, state, fmtUsd);
 ```
+
+`line` is one line that opens. Its styles are in `assets/css/research.css`: only
+the research pages use it, and every other page would carry them for nothing.
+
+`action` is a link (`href`) or, when a page script does the work, a button that
+carries a data attribute: `{ label: "Try again", attr: "data-rwa-refresh" }`.
+Add `primary: true` when it is the main thing to do on the page. The words for
+the account action are always "Sign in".
 
 ## Tests
 

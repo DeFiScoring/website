@@ -54,7 +54,7 @@ const codes = (d) => d.blockers.map((b) => b.code);
 {
   const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/promotion.v1.json"), "utf8"));
   check("contract enums equal the module's", canonicalJson(c.blockers) === canonicalJson(BLOCKERS) && canonicalJson(c.candidate_kinds) === canonicalJson(CANDIDATE_KINDS) && c.max_evidence_age_days === MAX_EVIDENCE_AGE_DAYS, c);
-  check("consumed interfaces record landing status", c.consumes.length >= 6 && c.consumes.every((x) => x.status === (x.from === "INT-064" ? "landed" : "provisional")));
+  check("consumed interfaces record landing status", c.consumes.length >= 6 && c.consumes.every((x) => x.status === "landed"));
   const doc = fs.readFileSync(path.join(root, "docs/intel/promotion.md"), "utf8");
   check("docs name every blocker", BLOCKERS.every((b) => doc.includes("`" + b + "`")));
 }
@@ -185,6 +185,9 @@ let log = newLog("rehearsal");
   const rehash = (e) => { const { hash, ...rest } = e; return "sha256:" + createHash("sha256").update(canonicalJson(rest)).digest("hex"); };
   const t3 = clone(log); t3.entries.splice(1, 1); t3.entries.forEach((e, i) => { e.seq = i + 1; e.hash = rehash(e); });
   check("a removed entry with re-sequenced, re-hashed successors still breaks the chain", verifyLog(t3).some((x) => /chain/.test(x)), verifyLog(t3));
+  const back = clone(log);
+  back.entries.forEach((e, i) => { e.notice_sequence = [2, 1, 3][i]; e.prev = i ? back.entries[i - 1].hash : null; e.hash = rehash(e); });
+  check("a log whose notice sequence goes back is not valid, even when re-hashed", verifyLog(back).join() === "entry 2: notice sequence", verifyLog(back));
   const h = head(log);
   const cut = clone(log); cut.entries.pop();
   check("trailing truncation passes verifyLog alone (disclosed limit) but fails against a recorded head", verifyLog(cut).length === 0 && verifyLog(cut, h).length > 0 && verifyLog(log, h).length === 0);

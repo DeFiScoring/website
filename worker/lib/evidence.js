@@ -256,20 +256,17 @@ export function independent(a, b) {
 // A site whose type depends on the request names the rule in `by`.
 // ---------------------------------------------------------------------------
 export const CALL_SITES = Object.freeze({
-  "worker/lib/providers.js#alchemyRpc": { type: "chain_state", by: "method: alchemy_* → chain_index (token_discovery); eth_* → chain_state" },
-  "worker/lib/providers.js#alchemyBatch": { type: "chain_state", by: "method: alchemy_* → chain_index (token_discovery; alchemy_getAssetTransfers: transfer_history); eth_* → chain_state" },
   "worker/lib/providers.js#moralisGet": { type: "chain_index", sub_kind: "token_discovery" },
   "worker/lib/providers.js#etherscanCall": { type: "chain_state", by: "module=proxy or action=balance → chain_state; tokentx/txlist/getLogs → chain_index (transfer_history, event_logs)" },
-  "worker/lib/providers.js#nodeRpc": { type: "chain_state", sub_kind: "contract_call" },
+  "worker/lib/providers.js#nodePost": { type: "chain_state", by: "method: eth_getLogs → chain_index (event_logs); eth_getBalance, eth_call, eth_getTransactionCount → chain_state" },
   "worker/lib/prices.js#priceTokens": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceNative": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceByLlama": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#nativesByLlama": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceMultipleNatives": { type: "market_feed", sub_kind: "spot_price" },
-  "worker/lib/nft.js#alchemyNftCollections": { type: "chain_index", sub_kind: "nft_ownership", mixed: "floorEth is a marketplace listed_ask riding in an ownership row" },
   "worker/lib/nft.js#moralisNftCollections": { type: "chain_index", sub_kind: "nft_ownership" },
   "worker/lib/nft.js#reservoirNftCollections": { type: "marketplace", sub_kind: "listed_ask", mixed: "ownership counts ride in a marketplace row" },
-  "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the three NFT tiers above; each tier is a call site of its own" },
+  "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the two NFT tiers above; each tier is a call site of its own" },
   "worker/lib/fx.js#getUsdFxRate": { type: "market_feed", sub_kind: "fx_rate" },
   "worker/lib/ingest-adapters.js#fetchObservations": { type: "market_feed", sub_kind: "spot_price", by: "per adapter (#144); the fixture adapter serves synthetic spot prices" },
   "worker/lib/ingest-market-sink.js#fetchTransport": { type: "market_feed", by: "per #162 dataset: price → spot_price; supply:* → supply" },

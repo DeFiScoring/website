@@ -21,6 +21,7 @@
       var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/views" + path, { method: method, credentials: "include",
         headers: b ? { "content-type": "application/json" } : {}, body: b ? JSON.stringify(b) : undefined });
       var j = null; try { j = await res.json(); } catch (e) { j = null; }
+      if (!j && res.ok && res.status !== 204) throw new Error("unreadable answer");
       return { ok: res.ok, status: res.status, body: j || {} };
     } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
   }
@@ -136,6 +137,11 @@
   async function write(msgEl, what, method, path, b, focusSel) {
     var r = await api(method, path, b);
     if (r.ok) { await load(focusSel); say(what + ": done."); return; }
+    if (r.status === 0 || r.status >= 500) {
+      var now = await api("GET", "");
+      if (now.ok && Array.isArray(now.body.views)) { await load("caption"); body.insertAdjacentHTML("afterbegin", '<div class="rs-historical" data-banner="unsure" role="status"><strong>No answer arrived for “' + esc(what) + "”.</strong> The views below are what is stored now.</div>"); say("No answer arrived. The views shown are what is stored now."); return; }
+      msgEl.innerHTML = '<p class="aw-err" role="alert">No answer arrived, so we cannot tell whether this was saved. Load this page again to see your views.</p>'; say("We cannot tell whether this was saved."); return;
+    }
     msgEl.innerHTML = r.status === 409 ? '<p class="aw-err" role="alert">That name is already used for this screen.</p>'
       : r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429 ? A.html(r, { feature: "Saved views" })
       : '<p class="aw-err" role="alert">' + esc(what) + " failed. Nothing was changed.</p>";

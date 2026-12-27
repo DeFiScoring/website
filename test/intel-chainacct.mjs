@@ -143,6 +143,13 @@ for (const f of ["ledger.json", "pool.json", "finality.json", "bridge.json", "ex
     check(`pool attack: ${a.name} → ${a.error}`, got === a.error, got);
   }
   check("pool: maxRoundingLossBps 0 refuses dave's 1-unit rounding loss", codeOf(() => C.replayPool(P.rounding.events, { maxRoundingLossBps: 0 })) === "rounding_loss");
+  {
+    const p = C.replayPool([{ type: "deposit", who: "a", amount: "5000" }, { type: "borrow", amount: "5000" }, { type: "repay", amount: "5000" }, { type: "withdraw", who: "a", amount: "5000" }]);
+    check("pool: borrowing all cash, repaying all debt and withdrawing all shares are allowed", p.cash === 0n && p.borrows === 0n && p.shares === 0n);
+    const T = { X: { decimals: 6 } }, mint = { type: "mint", token: "X", to: "a", amount: "9" };
+    check("ledger: a transfer and a burn of the whole balance are allowed, one unit more is refused", C.replayLedger(T, [mint, { type: "transfer", token: "X", from: "a", to: "b", amount: "9" }, { type: "burn", token: "X", from: "b", amount: "9" }]).supply.X === 0n
+      && codeOf(() => C.replayLedger(T, [mint, { type: "transfer", token: "X", from: "a", to: "b", amount: "10" }])) === "insufficient_balance");
+  }
   check("pool: newPool refuses an invalid loss bound", codeOf(() => C.newPool({ maxRoundingLossBps: 10001 })) === "invalid_event" && codeOf(() => C.newPool({ maxRoundingLossBps: 1.5 })) === "invalid_event");
   check("pool: unknown event type refused", codeOf(() => C.replayPool([{ type: "flash_loan", amount: "1" }])) === "invalid_event");
   check("pool: poolApply does not mutate its input", (() => { const p0 = C.replayPool(P.lifecycle.events.slice(0, 2)); const before = j(p0); C.poolApply(p0, { type: "borrow", amount: "1" }); return j(p0) === before; })());

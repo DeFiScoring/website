@@ -24,7 +24,8 @@
  *      API serves it). A recorded condition is shown outside the <details>,
  *      whatever the rating's status; absence is quoted with its date in the
  *      full citation. A record that does not carry the field says nothing. }
- * opts: { name, budgetHours (default 24) }
+ * opts: { name, budgetHours (default 24), record: false where the rating has no
+ *      page of its own to link to }
  *
  * The permalink is /research/rating/?id=…&snapshot=… until #216 settles the
  * final route (/assets/{id}/ratings/{snapshot_id}/ in #220).
@@ -33,13 +34,27 @@
   "use strict";
 
   var BAND = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
+  // Every reason code of worker/lib/asset-bands.js, in words (test/rating-citation.mjs).
   var REASON = {
     override_withholding: "withheld by a reviewer",
+    subject_tombstoned: "merged, migrated or removed",
+    subject_excluded: "outside what the class model covers",
+    subject_model_mismatch: "the model does not cover this kind of asset",
+    class_model_not_ready: "no approved model for this class yet",
     below_onboarding_threshold: "below the evidence threshold",
     required_dimension_insufficient: "a required dimension lacks evidence",
+    sources_in_conflict: "sources disagree beyond tolerance",
     input_stale: "a required input is out of date",
     missing_circulating_supply: "circulating supply not published",
   };
+  // A code without words is for the console: a citation is read and copied.
+  var unnamed = {};
+  function reason(code) {
+    if (!code) return "no reason recorded";
+    if (Object.prototype.hasOwnProperty.call(REASON, code)) return REASON[code];
+    if (!unnamed[code] && root.console) { unnamed[code] = true; root.console.warn("[rating-citation] no words for reason:", code); }
+    return "the recorded reason has no description yet";
+  }
   function horizon(h) { var m = /^P(\d+)D$/.exec(h || ""); return m ? "; " + m[1] + "-day horizon" : ""; }
   // Methodology section per subject type (methodology.md anchors). Asset
   // ratings have no per-version anchor yet; section 7 describes the model.
@@ -57,7 +72,7 @@
   function outcome(r) {
     if (r.value != null) return r.value + "/100 severity, " + (BAND[r.band] || r.band);
     if (r.status === "partially_assessed") return "partially assessed, no overall rating";
-    return "not scored: " + (REASON[r.withheld_reason] || r.withheld_reason || "no reason recorded");
+    return "not scored: " + reason(r.withheld_reason);
   }
   function stale(r, opts) {
     if (!r.snapshot_as_of || !r.as_of) return false;
@@ -99,10 +114,12 @@
       '<span class="defi-cite__full">' + esc(text(r, opts).replace(/; \/research\/rating\/.*$/, "")) + "</span></details> " +
       (hasCondition(r) ? '<strong class="defi-cite__condition" data-critical-condition="' + esc(r.critical_condition.codes.join(" ")) + '">' +
         esc(condition(r).charAt(0).toUpperCase() + condition(r).slice(1)) + "</strong> " : "") +
-      '<a class="defi-cite__link" href="' + esc(href(r)) + '">Rating record<span class="defi-sr-only">' + (opts.name ? " for " + esc(opts.name) : "") +
-      ", " + esc(day(r.as_of)) + "</span></a> · " +
-      '<a class="defi-cite__method" data-methodology href="' + esc(methodology(r)) + '">Methodology<span class="defi-sr-only"> behind this rating' +
-      (opts.name ? " of " + esc(opts.name) : "") + "</span></a></span>";
+      // The two links move to the next line together, and the dot goes with the
+      // link after it: a line never ends on a separator.
+      '<span class="defi-cite__links">' + (opts.record === false ? "" : '<a class="defi-cite__link" href="' + esc(href(r)) + '">Rating record<span class="defi-sr-only">' + (opts.name ? " for " + esc(opts.name) : "") +
+      ", " + esc(day(r.as_of)) + "</span></a> ") +
+      '<span class="defi-cite__tail">' + (opts.record === false ? "" : "· ") + '<a class="defi-cite__method" data-methodology href="' + esc(methodology(r)) + '">Methodology<span class="defi-sr-only"> behind this rating' +
+      (opts.name ? " of " + esc(opts.name) : "") + "</span></a></span></span></span>";
   }
 
   root.DefiCitation = { html: html, text: text, href: href, methodology: methodology };

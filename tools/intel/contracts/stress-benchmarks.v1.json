@@ -208,23 +208,22 @@
     "reference": {
       "shape": {
         "id": "string",
-        "provisional_until": "array",
+        "arithmetic": "string",
         "contagion": "function",
         "liquidity": "function",
         "solvency": "function"
       },
       "default": "tools/intel/finance/stress-oracles.js (defaultReference)",
-      "provisional_until": "DeFiScoring/website#1112"
+      "arithmetic": "intel-numref/1",
+      "rules": "Stated in tools/intel/finance/stress-oracles.js: numref has no clearing vector and no fire sale."
     },
     "fixtures": {
       "shape": {
         "id": "string",
-        "provisional_until": "array",
         "synthetic": "boolean",
         "scenarios": "function"
       },
-      "accepted": "synthetic sources only",
-      "provisional_until": "DeFiScoring/website#1113"
+      "accepted": "synthetic sources only"
     }
   },
   "cross_checks": [

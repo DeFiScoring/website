@@ -27,3 +27,4 @@ changes. Nothing is enrolled or activated.
 - It shows one known limit: while the reader is on, one node that is wrong about a value is
   believed. Only the comparison mode finds it.
 - Simulated nodes only. No network, endpoint or source is admitted by it.
+- `npm test` now runs `test/node-failure-acceptance.mjs`.

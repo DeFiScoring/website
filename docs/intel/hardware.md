@@ -38,7 +38,9 @@ It exits 0 when the budget is ok, 3 when it is refused and 2 on a usage error.
 
 `collectProbe()` reads:
 - from `node:os`: `platform()`, `arch()`, `release()`, the model names and count from `cpus()`, `totalmem()` and `freemem()`;
-- on Linux, the process memory limit reported by `process.constrainedMemory()` and the available memory reported by `process.availableMemory()`. The collector uses the lower of free host memory and available process memory.
+- on Linux, the process memory limit reported by `process.constrainedMemory()` and the available memory reported by `process.availableMemory()`. The collector uses the lower of free host memory and available process memory;
+- on Linux, the memory limit and use of the process's control group and of every group above it, from `/proc/self/cgroup` and `/sys/fs/cgroup`. Node reads the process's own group only, and a container often sets the limit on its parent. The page cache counts as used, so the figure is low, never high;
+- `availableParallelism()`, so that CPU affinity and a CPU quota lower the core count.
 
 It runs no command. For an NVIDIA GPU, the operator runs this command and passes its output file:
 
@@ -105,7 +107,7 @@ Unknown hardware fails conservatively: status `refused`, every budget 0, threads
 | Failure | Behaviour |
 |---|---|
 | macOS `freemem()` counts only free pages | The budget is low, never high. Run it again when the machine is idle. |
-| A container limits usable memory | The budget uses the process limit when Node reports it. Available process memory also caps free host memory. If Node cannot see a container limit, discovery cannot account for it. |
+| A container limits usable memory | The budget uses the process limit when Node reports it. Available process memory also caps free host memory. Limits on parent control groups count too. A limit that neither Node nor `/sys/fs/cgroup` shows cannot be accounted for. |
 | GPU report missing or malformed | CPU only, with the cause in `unknowns`. |
 | A busy GPU | Its free VRAM decides the budget; below 1 GiB it is not offered. |
 | Memory changes after discovery | The budget is a snapshot. Callers rediscover before loading a model. |
@@ -121,13 +123,26 @@ The offline suite covers:
 - synthetic process-memory counters, including a full cgroup with free host RAM;
 - identifiers injected into probes and model strings, getters, and malformed multi-GPU reports;
 - invariants over every fixture;
+- limits on a parent control group, for cgroup v1 and v2, and a CPU quota;
 - a live local collector smoke check that verifies host and user names are absent from its output.
 
-The suite is registered as `deferred` in `test/manifest.json`, and the runner line is requested on #200.
+The runner runs the suite (`test/manifest.json`).
+
+## Measured on one Linux container (2026-12-27)
+
+| | `/proc` and control groups | Discovery |
+|---|---|---|
+| Physical memory | 15.7 GiB | not used: the limit is lower |
+| Memory limit | 13.35 GiB (cgroup v1, the process's own group) | 13.35 GiB, source `cgroup` |
+| CPUs | 4, no quota | 4 cores, 2 threads for a model |
+| GPU | no report given | CPU only |
+| Budget | | about 7.5 GiB on `cpu`, status `ok` |
+
+In a sub-group without a limit of its own, the earlier collector reported the host's 15.7 GiB as the total and a budget of 10.0 GiB. It now reports the parent's 13.35 GiB. No model was loaded, so the policy numbers remain unmeasured.
 
 ## Limitations
 
-- Windows is refused. AMD/ROCm and Intel GPUs use CPU-only profiles. Linux container detection depends on the limits visible to Node's runtime.
+- Windows is refused. AMD/ROCm and Intel GPUs use CPU-only profiles. Linux container detection depends on what Node and `/sys/fs/cgroup` show.
 - The Metal share (60%) is a conservative assumption. It has not been measured on these machines.
 - The budgets do not account for other processes starting later.
 - No model has been loaded against these budgets. INT-054 (#1122) is where measured fits belong.

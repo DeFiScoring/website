@@ -14,7 +14,7 @@ import worker from "../worker/index.js";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/ticker-collision.json", import.meta.url)));
 const ORIGIN = "https://defiscoring.com";
-const CHAIN = { id: "ethereum", name: "Ethereum", chainId: 1, alchemy: "eth-mainnet",
+const CHAIN = { id: "ethereum", name: "Ethereum", chainId: 1,
   coingecko: "ethereum", defillama: "ethereum", nativeSymbol: "ETH", nativeCoingeckoId: "ethereum" };
 
 const results = [];
@@ -59,24 +59,10 @@ globalThis.fetch = async (input, init) => {
     }
     return J({ coins });
   }
-  if (host.endsWith(".g.alchemy.com")) {
-    const body = JSON.parse(init.body);
-    const answer = (req) => {
-      if (req.method === "eth_getBalance") return { jsonrpc: "2.0", id: req.id, result: "0x0" };
-      if (req.method === "alchemy_getTokenBalances") {
-        return { jsonrpc: "2.0", id: req.id, result: { tokenBalances: allTokens.map((t) => ({
-          contractAddress: t.contract,
-          tokenBalance: "0x" + (BigInt(t.amount) * 10n ** 18n).toString(16) })) } };
-      }
-      if (req.method === "alchemy_getTokenMetadata") {
-        const t = allTokens.find((x) => x.contract === String(req.params[0]).toLowerCase());
-        // An empty symbol comes back as no metadata symbol, which the
-        // provider layer defaults to 'UNKNOWN'.
-        return { jsonrpc: "2.0", id: req.id, result: { symbol: t.symbol || null, name: t.name, decimals: 18 } };
-      }
-      return { jsonrpc: "2.0", id: req.id, result: "0x" };
-    };
-    return J(Array.isArray(body) ? body.map(answer) : answer(body));
+  if (host === "deep-index.moralis.io") {
+    if (u.includes("/balance")) return J({ balance: "0" });
+    // An empty symbol comes back as none, which the provider layer defaults to 'UNKNOWN'.
+    return J(allTokens.map((t) => ({ token_address: t.contract, symbol: t.symbol || null, name: t.name, decimals: 18, balance: String(BigInt(t.amount) * 10n ** 18n) })));
   }
   return J({});
 };
@@ -132,7 +118,7 @@ const searchCalls = () => log.filter((u) => u.includes("/search")).length;
 
   // ---- 7. end to end through GET /api/portfolio --------------------------
   log = [];
-  const wenv = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ALCHEMY_KEY: "stub",
+  const wenv = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), MORALIS_KEY: "stub",
     ETHERSCAN_API_KEY: "stub", ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k" };
   const res = await worker.fetch(new Request(`${ORIGIN}/api/portfolio?address=${fx.wallet}&chains=ethereum`,
     { headers: { origin: ORIGIN } }), wenv, { waitUntil() {} });
@@ -161,6 +147,29 @@ const searchCalls = () => log.filter((u) => u.includes("/search")).length;
     eth.tokens);
   check("portfolio: legacy positions carry price_status",
     (body.positions || []).filter((p) => p.price_status === "unpriced").length === 4, body.positions);
+
+  // ---- which token list a chain row is ----
+  {
+    const prevFetch = globalThis.fetch;
+    const scan = async (keys, answers) => {
+      globalThis.fetch = async (input) => {
+        const u = new URL(String(input?.url || input)), q = u.searchParams, key = u.hostname === "deep-index.moralis.io" ? "moralis" : u.hostname === "api.etherscan.io" ? "explorer" : null;
+        if (!key || !answers[key]) return key ? new Response("{}", { status: 500 }) : Response.json({});
+        if (key === "moralis") return Response.json(u.pathname.endsWith("/balance") ? { balance: "0" } : []);
+        return Response.json({ status: "1", message: "OK", result: q.get("action") === "tokentx" ? [] : "0" });
+      };
+      const r = await worker.fetch(new Request(`${ORIGIN}/api/portfolio?address=0x${"4".repeat(40)}&chains=ethereum`, { headers: { origin: ORIGIN } }),
+        { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k", ...keys }, { waitUntil() {} });
+      return (await r.json()).chains[0];
+    };
+    const both = { MORALIS_KEY: "stub", ETHERSCAN_API_KEY: "stub" };
+    const full = await scan(both, { moralis: 1, explorer: 1 }), last = await scan(both, { explorer: 1 }), none = await scan(both, {});
+    check("portfolio: the list of an indexer is complete, also without a token", full.token_list === "complete" && !full.errors, full);
+    check("portfolio: the explorer's list says that it holds recent tokens only, also without a token", last.token_list === "recent_only" && !(last.errors || []).some((e) => e.source === "erc20"), last);
+    const lost = (none.errors || []).find((e) => e.source === "erc20") || {};
+    check("portfolio: no list at all is an error that names every reader once", none.token_list === null && (lost.message || "").split(" | ").map((m) => m.split(":")[0]).join() === "moralis,etherscan" && !/not configured/.test(lost.message), none);
+    globalThis.fetch = prevFetch;
+  }
 
   // ---- dated price cache (#73/#146, owner decision 2026-12-16) ----
   {
