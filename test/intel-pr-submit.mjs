@@ -60,6 +60,7 @@ function attempt(over = {}) {
     policy: POLICY, approvers: APPROVERS, submitter: SUBMITTER, now: "now" in over ? over.now : NOW, audit: over.audit || createAudit(), used: over.used || new Set(),
     verification: "verification" in over ? over.verification : verify(req),
     approval: "approval" in over ? over.approval : approve(req),
+    token_permissions: "token_permissions" in over ? over.token_permissions : { contents: "write", pull_requests: "write", metadata: "read" },
     client: over.client || restrictedClient(w.gh, over.token || w.T.submit, POLICY),
   };
   return { res: submitPullRequest(req, ctx), w, req, ctx };
@@ -309,6 +310,16 @@ for (const [name, expires_at] of [["a zero-duration approval", NOW], ["an expiry
 }
 
 // ---------------- token scope (least privilege) ----------------
+for (const [name, token_permissions, reason] of [
+  ["an administration permission", { contents: "write", pull_requests: "write", administration: "write" }, "token_scope_excessive"],
+  ["a workflows permission", { contents: "write", pull_requests: "write", workflows: "write" }, "token_scope_excessive"],
+  ["a write to metadata", { contents: "write", pull_requests: "write", metadata: "write" }, "token_scope_excessive"],
+  ["a read-only token", { contents: "read", pull_requests: "read" }, "token_scope_missing"],
+  ["permissions nobody declared", undefined, "token_scope_missing"],
+]) {
+  const { res, w, ctx } = attempt({ token_permissions });
+  check(`submission: ${name} → ${reason}, before any call, and the approval is not spent`, res.ok === false && res.reason === reason && w.gh.calls.length === 0 && ctx.used.size === 0 && ctx.audit.entries.at(-1).reason === reason, res);
+}
 check("token scope: exactly contents:write + pull_requests:write passes", checkTokenScope({ contents: "write", pull_requests: "write", metadata: "read" }, POLICY).ok);
 check("token scope: administration or workflows is excessive", checkTokenScope({ contents: "write", pull_requests: "write", administration: "write" }, POLICY).reason === "token_scope_excessive" && checkTokenScope({ contents: "write", pull_requests: "write", workflows: "write" }, POLICY).reason === "token_scope_excessive");
 check("token scope: an unlisted write permission is excessive; a missing one is missing", checkTokenScope({ contents: "write", pull_requests: "write", issues: "write" }, POLICY).reason === "token_scope_excessive" && checkTokenScope({ contents: "read", pull_requests: "write" }, POLICY).reason === "token_scope_missing");

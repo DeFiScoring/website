@@ -223,6 +223,17 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("promote: an assessment whose status was edited after sealing is refused", promoteAt({ contract: ACCEPTED, assessment: forged, current: null, target: "L0" }).reason === "level_not_qualified");
 }
 
+// ---------------- a contract that asks for too little ----------------
+{
+  const optional = { ...ACCEPTED, levels: [{ ...ACCEPTED.levels[0], gates: ACCEPTED.levels[0].gates.map((x) => ({ ...x, mandatory: false })) }] };
+  const l0 = run(PASSING, optional).levels[0];
+  check("a level without a mandatory gate cannot be qualified", l0.status === "blocked" && l0.reason === "no_mandatory_gate", l0);
+  const evidence = (gateId, n) => seal({ gate: gateId, subject: SUBJECT, source_kind: "measured-local", measured_at: "2026-12-10T00:00:00Z", evaluator: "eval-bot-b", operator: "operator-a", successes: 0, n });
+  const ctx = { contract: ACCEPTED, subject: SUBJECT, now: NOW, datasets, operators: [] };
+  check("a rate gate without a minimum denominator passes nothing", [["max_rate", 90], ["max_rate", 0], ["rate", 90]].every(([kind, n]) => evaluateGate({ id: "x", kind, max: 0.9, threshold: 0 }, evidence("x", n), ctx).reason === "insufficient_denominator"));
+  check("a zero denominator with a minimum of 0 fails, without an exception", ["max_rate", "rate"].every((kind) => evaluateGate({ id: "x", kind, max: 0.9, threshold: 0, min_n: 0 }, evidence("x", 0), ctx).status === "fail"));
+}
+
 // ---------------- documentation ----------------
 {
   const doc = fs.readFileSync(path.join(root, "docs/intel/qualification.md"), "utf8");
