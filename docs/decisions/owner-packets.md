@@ -4,11 +4,11 @@ Prepared 2026-12-23 by Session 16, extended by Session 08 on 2026-12-23, 2026-12
 
 | # | Decision | State | Recommendation | Card |
 |---|---|---|---|---|
-| 1 | Wallet-credit wording (#545) | Undecided | Option 2 or 3. Both remove the FICO comparison and lending claims, which no validation supports | [Card](wallet-score-naming.md) |
-| 2 | Public positioning (#539) | Undecided. Needs 1 first | Option C, staged: change the lead after the first published risk snapshot | [Card](public-positioning.md) |
+| 1 | Wallet-credit wording (#545) | **Decided on 2026-12-26:** option 2. The name stays; the FICO comparison and the lending claims are gone | One answer is left: legal review | [Card](wallet-score-naming.md) |
+| 2 | Public positioning (#539) | Undecided. Can be decided now | Option C, staged: change the lead after the first published risk snapshot | [Card](public-positioning.md) |
 | 3 | Data licensing (#195) | **Deferred on 2026-12-15.** M1 publishes only permitted fields | Keep the deferral. To leave it, someone must first read the providers' terms | [Card](source-activation-packet.md) |
 | 4 | Outside compute (#528) | **Decided on 2026-12-19:** stay on option (a) | Two blanks are left, below | [Card](../architecture/outside-compute.md) |
-| 5 | Regulatory perimeter (#544) | Undecided | Option A: publish control facts only, with no reference to any regime | [Card](regulatory-perimeter.md) |
+| 5 | Regulatory perimeter (#544) | **Decided on 2026-12-26:** option A, control facts only | Customer types, jurisdictions and the revisit trigger are left | [Card](regulatory-perimeter.md) |
 | 6 | Commercial packaging (#542, #223) | Undecided | Keep live prices until there is buyer evidence. Answer P1 and P5 now | [Card](commercial-packaging.md) |
 | 7 | External review (#543) | Undecided | Option (b). Name one person for E4, which costs nothing | [Card](external-review.md) |
 

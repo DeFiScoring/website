@@ -4,18 +4,18 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**149 of 235 criteria are met across 49 issues.** Ready to close: #740, #798. Closed: #720, #738, #853, #855, #862, #863, #864, #1023.
+**152 of 235 criteria are met across 49 issues.** Ready to close: #740. Closed: #720, #738, #853, #855, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
 | Kind | Criteria waiting |
 |---|---|
-| Owner decision | 28 |
+| Owner decision | 24 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
+| Unbuilt work | 8 |
 | Another issue | 8 |
-| Unbuilt work | 7 |
 | Assistive technology | 4 |
 | Physical device | 3 |
 | Emulated browser | 1 |
@@ -33,7 +33,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#542](https://github.com/DeFiScoring/website/issues/542) Decision: customer discovery and packaging hypotheses | 4 of 7 | none listed | Open |
 | [#543](https://github.com/DeFiScoring/website/issues/543) Decision: live configuration and external security review | 2 of 7 | none listed | Open |
 | [#544](https://github.com/DeFiScoring/website/issues/544) Decision: regulatory perimeter | 4 of 6 | none listed | Open |
-| [#545](https://github.com/DeFiScoring/website/issues/545) Decision: wallet credit score name and use claims | 2 of 6 | none listed | Open |
+| [#545](https://github.com/DeFiScoring/website/issues/545) Decision: wallet credit score name and use claims | 5 of 6 | none listed | Open |
 | [#546](https://github.com/DeFiScoring/website/issues/546) Roadmap addendum, December research | 0 of 2 | 28 of 41 | Open |
 | [#713](https://github.com/DeFiScoring/website/issues/713) Design R&D: 203 coverage checks | 2 of 5 | 12 of 27 | Open |
 | [#715](https://github.com/DeFiScoring/website/issues/715) Delivery plan: risk management and Pro reporting | 2 of 4 | 77 of 95 | Open |
@@ -42,7 +42,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#740](https://github.com/DeFiScoring/website/issues/740) Design P25: model governance, support and cost | 4 of 4 | none listed | Ready to close |
 | [#742](https://github.com/DeFiScoring/website/issues/742) Design P12: device audit and handoff | 2 of 5 | none listed | Open |
 | [#797](https://github.com/DeFiScoring/website/issues/797) Distribution I1: ratings, evidence and stress API | 3 of 3 | none listed | Open: criteria met, scope left |
-| [#798](https://github.com/DeFiScoring/website/issues/798) Distribution I2: developer sandbox and keys | 4 of 4 | none listed | Ready to close |
+| [#798](https://github.com/DeFiScoring/website/issues/798) Distribution I2: developer sandbox and keys | 4 of 4 | none listed | Open: criteria met, scope left |
 | [#799](https://github.com/DeFiScoring/website/issues/799) Distribution I3: batch reads, events and rating cards | 3 of 4 | none listed | Open |
 | [#800](https://github.com/DeFiScoring/website/issues/800) Distribution I4: read-only assistant connections | 5 of 5 | none listed | Open: criteria met, scope left |
 | [#801](https://github.com/DeFiScoring/website/issues/801) Validation S1: will advisors and risk teams pay | 1 of 5 | none listed | Open |
@@ -116,7 +116,7 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A dated decision names the option, alternatives and evidence | Nothing | **Owner decision:** The card is ready and undecided. *Owner: designated owner.* Next: Decide #545 first, then choose A, B or C. |
+| 1 | A dated decision names the option, alternatives and evidence | Nothing | **Owner decision:** The card is ready and undecided. *Owner: designated owner.* Next: #545 is decided. Choose A, B or C. |
 | 2 | The evidence considered is listed, including what was not run or measured | Repository record: `docs/decisions/public-positioning.md` | Nothing. Met. |
 | 3 | Every product line maps to an issue and has one status | Repository record: `docs/decisions/public-positioning.md` | **Owner decision:** The list is a proposal the owner has not confirmed. *Owner: designated owner.* Next: Confirm or edit the product-line table. |
 | 4 | The wallet index stays on its own scale and never labels asset or portfolio risk | Repository record: `docs/decisions/public-positioning.md` | Nothing. Met. |
@@ -174,22 +174,22 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A dated decision names the option, customer types, jurisdictions and trigger | Nothing | **Owner decision:** Undecided. *Owner: designated owner.* Next: Choose A, B or C. |
+| 1 | A dated decision names the option, customer types, jurisdictions and trigger | Owner decision: `docs/decisions/regulatory-perimeter.md` (2026-12-26) | **Owner decision:** Option A is chosen. Customer types, jurisdictions and the revisit trigger were not stated. *Owner: designated owner.* Next: Say "not decided" for the first two, and confirm or change the proposed trigger. |
 | 2 | Candidate regimes are listed without saying any applies | Repository record: `docs/decisions/regulatory-perimeter.md` | Nothing. Met. |
 | 3 | Any legal spend is an owner decision; no adviser, price or date is public | Repository record: `docs/decisions/regulatory-perimeter.md` | Nothing. Met. |
 | 4 | No compliance, approval or certification wording is published under any option | Repository record: `docs/decisions/regulatory-perimeter.md`<br>Fixture test: `test/claims.mjs` | Nothing. Met. |
-| 5 | No page presents a control facet as a compliance determination | Fixture test: `test/claims.mjs`<br>Fixture test: `test/class-gate.mjs` | Nothing. Met. |
-| 6 | If C is chosen, a follow-up defines the mapping first | Nothing | **Owner decision:** Applies only if C is chosen. *Owner: designated owner.* Next: Record the option. Under A or B this needs nothing. |
+| 5 | No page presents a control facet as a compliance determination | Fixture test: `test/claims.mjs`<br>Fixture test: `test/class-gate.mjs` | **Unbuilt work:** /dashboard/legal-compliance/ names regimes and scores issuers on them. *Owner: Session 11.* Next: Show control facts only, without a regime, score or trend. |
+| 6 | If C is chosen, a follow-up defines the mapping first | Owner decision: `docs/decisions/regulatory-perimeter.md` (2026-12-26) | Nothing. Met. |
 
 ### #545 Decision: wallet credit score name and use claims
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | The record names the option, reason, date and deciding role | Nothing | **Owner decision:** Undecided. It comes before #539. *Owner: designated owner.* Next: Choose keep, qualify or rename. |
+| 1 | The record names the option, reason, date and deciding role | Owner decision: `docs/decisions/wallet-score-naming.md` (2026-12-26) | Nothing. Met. |
 | 2 | Every surface with the name or a use claim is listed | Repository record: `docs/decisions/wallet-score-naming.md` | Nothing. Met. |
-| 3 | Allowed use claims and the evidence for stronger ones are stated | Nothing | **Owner decision:** Depends on the option. *Owner: designated owner.* Next: Fill in the two rows on the card. |
-| 4 | Legal review is recorded as obtained, or as an accepted risk | Nothing | **Owner decision:** Not obtained and not yet accepted as a risk. *Owner: designated owner.* Next: Obtain it, or record the accepted risk. |
-| 5 | A follow-up issue is opened, or none is needed | Nothing | **Owner decision:** Depends on the option. *Owner: designated owner.* Next: Open the follow-up after the decision. |
+| 3 | Allowed use claims and the evidence for stronger ones are stated | Owner decision: `docs/decisions/wallet-score-naming.md` (2026-12-26) | Nothing. Met. |
+| 4 | Legal review is recorded as obtained, or as an accepted risk | Nothing | **Owner decision:** The answer of 2026-12-26 does not say whether legal review was obtained or whether the risk is accepted. *Owner: designated owner.* Next: Say "obtained" or "not obtained, risk accepted". |
+| 5 | A follow-up issue is opened, or none is needed | Owner decision: `docs/decisions/wallet-score-naming.md` (2026-12-26) | Nothing. Met. |
 | 6 | Until decided, the claims suite rejects new lending or consumer-score copy | Fixture test: `test/claims.mjs` | Nothing. Met. |
 
 ### #546 Roadmap addendum, December research
@@ -256,7 +256,7 @@ Queue growth was missing from the usage board and is added with this register.
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | Physical iOS Safari and Android Chrome results apart from emulation, with keyboard, zoom, focus, motion and assistive technology per flow | Nothing | **Physical device:** No physical phone has been used. *Owner: designated owner (names a tester).* Next: Run the #742 device script on a physical iPhone and Android phone and file the results by flow.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
-| 2 | An oracle outage during export: badges, API, report and MCP agree; pricing reflows at 320 and 360 | Fixture test: `test/cross-channel.mjs`<br>Emulated browser: `docs/validation/route-coverage/matrix.md`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 2 | An oracle outage during export: badges, API, report and MCP agree; pricing reflows at 320 and 360 | Fixture test: `test/cross-channel.mjs`<br>Emulated browser: `docs/validation/route-coverage/matrix.md`<br>Fixture test: `test/workerd-distribution.mjs` | Nothing. Met. |
 | 3 | The counterbalanced study with 6 borrowers, 6 advisors and 4 engineers, when authorized | Nothing | **Participants or buyers:** Not authorized and not run. *Owner: designated owner, then the study moderator.* Next: Decide #542 and approve the protocol. |
 | 4 | Before and after frames, ranked defects, field mapping and independent retest decisions | Repository record: `docs/validation/route-coverage/matrix.md` | **Independent human review:** No independent person has retested. *Owner: designated owner (names a reviewer).* Next: Name a tester after the device run. |
 | 5 | Clickable phone and desktop, paths, keyboard order, state table and exclusions | Emulated browser: `test/prototype-713-pass5.cjs`<br>Repository record: `docs/design/issue-713/README.md` | Nothing. Met. |
@@ -268,15 +268,17 @@ Queue growth was missing from the usage board and is added with this register.
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | All four kinds, unavailable part, denied book, 422, 429, 503, supersession and history; null never becomes a score | Fixture test: `test/ratings-v2.mjs` | Nothing. Met. |
-| 2 | EX-104 at -15% gives 1.0625 and matches the report; cross-book and unfinal evidence refused | Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet)<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
-| 3 | Older paths keep their meaning; no private caching, raw upstream data or unbounded work; versions explained | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md`<br>Fixture test: `test/api-v2-canonical.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 2 | EX-104 at -15% gives 1.0625 and matches the report; cross-book and unfinal evidence refused | Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/workerd-distribution.mjs` | Nothing. Met. |
+| 3 | Older paths keep their meaning; no private caching, raw upstream data or unbounded work; versions explained | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md`<br>Fixture test: `test/api-v2-canonical.mjs` | Nothing. Met. |
 
 ### #798 Distribution I2: developer sandbox and keys
+
+**Open scope, not covered by a criterion:** The hosted catalog, stored keys and quota, the usage chart over time, the changelog and the notice on display rights are not in the product. The sandbox page (DeFiScoring/website#1832) and the storage proposal (DeFiScoring/website#1840) are open, both without a route. *Owner: Session 11, with the integrator for the migration slot.* Next: Merge both, then add the key and usage routes after the migration hold is lifted.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | A new developer reaches a fixture call and an evidence lookup; missing and stale states handled | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
-| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
 | 3 | Narrow and wide layouts, cancellation, rotation overlap and permission loss; production needs approval | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
@@ -284,9 +286,9 @@ Queue growth was missing from the usage board and is added with this register.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
 | 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs` | Nothing. Met. |
-| 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | **Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
+| 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Fixture test: `test/channel-policy.mjs` | **Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
 ### #800 Distribution I4: read-only assistant connections
@@ -295,7 +297,7 @@ Queue growth was missing from the usage board and is added with this register.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet)<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 1 | A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/workerd-distribution.mjs` | Nothing. Met. |
 | 2 | No identity, address, note or file shared by default; the exact fields shown first | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
 | 3 | Compatibility table by host, protocol and device, with untested cases marked; no key asked for in chat | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-hosts.mjs` | Nothing. Met. |
 | 4 | A mock connect, ask, inspect, revoke and retry; a host never changes publication or permissions | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
@@ -358,8 +360,8 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Baseline and -15% results and every missing reason match on each permitted surface | Fixture test: `test/risk-surface-parity.mjs`<br>Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
-| 2 | A stalled source hides live values; a replaced branch retires old answers; a revoked client stays denied after a restore | Fixture test: `test/risk-surface-parity.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 1 | Baseline and -15% results and every missing reason match on each permitted surface | Fixture test: `test/risk-surface-parity.mjs`<br>Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs` | Nothing. Met. |
+| 2 | A stalled source hides live values; a replaced branch retires old answers; a revoked client stays denied after a restore | Fixture test: `test/risk-surface-parity.mjs`<br>Fixture test: `test/workerd-distribution.mjs` | Nothing. Met. |
 | 3 | Uptime, fresh results, recovery, data loss and mismatches measured apart; a reviewer signs or refuses | Fixture test: `test/risk-surface-parity.mjs` | **Live provider or production:** Nothing is deployed to measure. *Owner: designated owner.* Next: Measure after an approved isolated deployment.<br>**Independent human review:** No reviewer has signed. *Owner: designated owner (names a reviewer).* Next: Name a reviewer for the parity record. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
@@ -417,7 +419,7 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 | 1 | Two lending accounts: the breached loan is found though the pooled factor exceeds one; a transfer and swap survive a replaced block | Fixture test: `test/loan-health.mjs`<br>Fixture test: `test/launch-matrix.mjs` | **Another issue:** The parent waits for #849 and #850 acceptance. *Owner: portfolio sessions.* Next: Verify both children on main. |
 | 2 | A dated Pro report without any agent or external model; gaps stay visible | Fixture test: `test/pro-reports.mjs` | Nothing. Met. |
 | 3 | Every paid inference traces to an authorization, an accepted result and a receipt | Fixture test: `test/usage-settlement.mjs`<br>Fixture test: `test/usage-statement.mjs`<br>Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
-| 4 | The same facts in a local file, a mock remote client and a hosted explanation; a revoked grant gets nothing | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet)<br>Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
+| 4 | The same facts in a local file, a mock remote client and a hosted explanation; a revoked grant gets nothing | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/workerd-distribution.mjs`<br>Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
 | 5 | Separate release decisions for portfolio, pricing, agents, news and each client | Repository record: `docs/decisions/launch-matrix.json` | **Owner decision:** All 15 rows are pending. *Owner: designated owner.* Next: Decide each row on its own. |
 
 ### #853 Evidence N1: admit news sources by permitted use
@@ -426,18 +428,18 @@ Verified twice: by its author, and by Session 16 with separate fixtures written 
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Display allowed, model input denied, summary permitted, redistribution blocked; a new audience, expired right or missing permission denies | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
-| 2 | Six times are kept apart; unknown stays unknown | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
-| 3 | Without an external source the comparison is unavailable and on-chain evidence stays | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
-| 4 | Removal clears affected caches and the item never returns in an export, recap or model context | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 1 | Display allowed, model input denied, summary permitted, redistribution blocked; a new audience, expired right or missing permission denies | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 2 | Six times are kept apart; unknown stays unknown | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 3 | Without an external source the comparison is unavailable and on-chain evidence stays | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 4 | Removal clears affected caches and the item never returns in an export, recap or model context | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
 
 ### #854 Evidence N2: group reports by origin
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Five copies are one root; repeated data adds no observation; unknown lineage stays uncertain | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
-| 2 | An instantaneous low and an hourly open cannot be averaged; issuer, settlement and oracle stay apart | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
-| 3 | Proposed, voted, executed and finalized are distinct; no look-ahead | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 1 | Five copies are one root; repeated data adds no observation; unknown lineage stays uncertain | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 2 | An instantaneous low and an hourly open cannot be averaged; issuer, settlement and oracle stay apart | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 3 | Proposed, voted, executed and finalized are distinct; no look-ahead | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
 | 4 | A holdout is scored against a human answer key | Fixture test: `test/pro-news.mjs` | **Independent human review:** The 15-case key was written by the session that built the replay. *Owner: designated owner (names a reviewer).* Next: One person answers the cases without seeing the key. See E4 in external-review.md. |
 
 ### #855 Evidence N3: map disputed news to holdings
@@ -446,10 +448,10 @@ Criterion 1 failed on `main`: a loan reachable only through a held vault share w
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | One issuer change traced through a stablecoin, vault and loan without doubling value; a rumour cannot move the health factor | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
-| 2 | Issuer and independent figures side by side, with gaps labelled | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Emulated browser: `docs/design/issue-713/portfolio-events/README.md` | Nothing. Met. |
-| 3 | A correction reaches drafts, approved versions and assistant results; restricted replay is revoked | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
-| 4 | No news leaves monitoring and reports usable; an article change starts no inference | Fixture test: `test/news-evidence-probes.mjs` (not in `npm test` yet)<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 1 | One issuer change traced through a stablecoin, vault and loan without doubling value; a rumour cannot move the health factor | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 2 | Issuer and independent figures side by side, with gaps labelled | Fixture test: `test/news-evidence-probes.mjs`<br>Emulated browser: `docs/design/issue-713/portfolio-events/README.md` | Nothing. Met. |
+| 3 | A correction reaches drafts, approved versions and assistant results; restricted replay is revoked | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
+| 4 | No news leaves monitoring and reports usable; an article change starts no inference | Fixture test: `test/news-evidence-probes.mjs`<br>Fixture test: `test/pro-news.mjs` | Nothing. Met. |
 | 5 | Phone and desktop frames, role, paths, keyboard and reflow attached to #833; untested states marked | Emulated browser: `docs/design/issue-713/portfolio-events/README.md`<br>Repository record: `docs/design/issue-713/portfolio-events/README.md` | Nothing. Met. |
 
 ### #862 Agents A1: an analysis plan from one frozen portfolio
@@ -508,7 +510,7 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 |---|---|---|---|
 | 1 | Each tool states schema, scope, budget, status, coverage, cutoff, revision and origin; no raw notes | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | Nothing. Met. |
 | 2 | Comparing finished scenarios needs no AI binding or budget and moves no money | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/cross-channel.mjs` | Nothing. Met. |
-| 3 | An expired, withdrawn, other-book or restricted grant cannot recover earlier data | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 3 | An expired, withdrawn, other-book or restricted grant cannot recover earlier data | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
 | 4 | Stale evidence or a spent quota gives a typed result and never starts a paid run | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | Nothing. Met. |
 
 ### #868 Connectors H2: ChatGPT and Claude connections
@@ -539,7 +541,7 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 |---|---|---|---|
 | 1 | A reader without a network gets the same subtotal, breached loan, return and unsupported holding; checksum first | Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
 | 2 | Restricted text, notes, addresses and credentials left out; no extra seat or hosted signing for personal export | Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
-| 3 | Unknown issuer, bad digest, unknown version and old data look different; an old file never claims to be current | Fixture test: `test/offline-packet.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 3 | Unknown issuer, bad digest, unknown version and old data look different; an old file never claims to be current | Fixture test: `test/offline-packet.mjs`<br>Fixture test: `test/workerd-distribution.mjs` | Nothing. Met. |
 | 4 | No inference used; a warning that copies cannot be recalled; a denied policy wins | Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
 | 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833 | Emulated browser: `docs/design/issue-713/connections/own-agent/offline-export/README.md`<br>Repository record: `docs/design/issue-713/connections/own-agent/offline-export/README.md` | Nothing. Met. |
 
@@ -547,9 +549,9 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Values, signs, denominators, times, references, exclusions and revision match; omissions explained by policy | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 1 | Values, signs, denominators, times, references, exclusions and revision match; omissions explained by policy | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs` | Nothing. Met. |
 | 2 | Only the confirmed hosted run can post a debit | Fixture test: `test/cross-channel.mjs` | Nothing. Met. |
-| 3 | A grant withdrawn mid-session and a replaced block; other grants and offline files behave as stated | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet)<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 3 | A grant withdrawn mid-session and a replaced block; other grants and offline files behave as stated | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
 | 4 | Case results, a billing trace without content, open gaps and one reviewer per enabled channel | Repository record: `docs/decisions/launch-matrix.md` | **Independent human review:** No reviewer has signed for any channel. *Owner: designated owner (names a reviewer).* Next: Name one reviewer for each channel to be enabled. |
 
 ### #873 Acceptance Q3: independent launch decisions
@@ -583,5 +585,5 @@ Session 08 repeated the checks on `main` at `89ee1cf5` with its own probes, then
 |---|---|---|---|
 | 1 | The landing order and one owner per shared file are recorded on #200 | Nothing | **Owner decision:** All the overlapping work has landed. The owner of each shared file is proposed in docs/contract-index.json, and no owner has confirmed it. *Owner: designated owner.* Next: Confirm the file owners. |
 | 2 | The agent work is rebuilt on main without undoing its ledger and price fixes | Fixture test: `test/usage-billing.mjs`<br>Fixture test: `test/usage-ledger.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` | Nothing. Met. |
-| 3 | One OpenAPI document, checked against the assistant tool schema | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md`<br>Fixture test: `test/api-v2-canonical.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 3 | One OpenAPI document, checked against the assistant tool schema | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md`<br>Fixture test: `test/api-v2-canonical.mjs` | Nothing. Met. |
 | 4 | Merging everything into main gives no conflict and the full runner passes | Repository record: `docs/verification/2026-12-26-main-full-suite.md` | Nothing. Met. |

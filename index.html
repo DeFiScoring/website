@@ -3,7 +3,7 @@ layout: null
 permalink: /
 title: "DeFi Scoring — Your on-chain credit score. Instant. Verifiable. Actionable."
 description: "DeFiScore gives any wallet an on-chain credit score (300–850), portfolio risk heatmaps, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon."
-keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk heatmap, DeFiScore, on-chain FICO, Aave risk, Compound risk"
+keywords: "on-chain credit score, DeFi credit score, wallet credit score, wallet risk signals, portfolio risk heatmap, DeFiScore, Aave risk, Compound risk"
 sitemap: true
 priority: "1.0"
 changefreq: "weekly"
@@ -42,7 +42,7 @@ changefreq: "weekly"
       {
         "@type": "Question",
         "name": "What is an on-chain credit score?",
-        "acceptedAnswer": { "@type": "Answer", "text": "An on-chain credit score is a FICO-style rating (300–850) computed from a wallet's public transaction history across DeFi protocols. DeFiScore combines five pillars (loan reliability, portfolio health, liquidity provision, governance and account age) into a single defensible number." }
+        "acceptedAnswer": { "@type": "Answer", "text": "An on-chain credit score is a rule-based index from 300 to 850, computed from a wallet's public transaction history across DeFi protocols. DeFiScore combines five pillars: loan reliability, portfolio health, liquidity provision, governance and account age. The index has not been validated against outcomes and is not a basis for a lending decision." }
       },
       {
         "@type": "Question",
@@ -62,7 +62,7 @@ changefreq: "weekly"
       {
         "@type": "Question",
         "name": "Who is DeFiScore for?",
-        "acceptedAnswer": { "@type": "Answer", "text": "Lenders pricing risk, borrowers proving their on-chain track record, DeFi protocols plugging credit scores into their risk engines, and RWA issuers underwriting counterparties." }
+        "acceptedAnswer": { "@type": "Answer", "text": "People who want to understand their own wallet, analysts who review a wallet's on-chain activity, and developers who show the score with its breakdown. It is not for deciding on a loan." }
       }
     ]
   }
@@ -350,8 +350,8 @@ changefreq: "weekly"
   <div class="ds-container">
     <div class="ds-section__head">
       <div class="ds-eyebrow">What you get</div>
-      <h2 class="ds-section__title">Everything you need to underwrite a DeFi wallet</h2>
-      <p class="ds-section__sub">Built for borrowers, lenders, and protocols who need a quick, defensible read on on-chain risk.</p>
+      <h2 class="ds-section__title">Read a DeFi wallet's on-chain record</h2>
+      <p class="ds-section__sub">The score, what moved it, and the positions behind it. The score is a rule-based index and has not been validated against outcomes.</p>
     </div>
     <div class="ds-features">
       <article class="ds-card ds-feature">
@@ -359,7 +359,7 @@ changefreq: "weekly"
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg>
         </div>
         <h3>Credit Score 300–850</h3>
-        <p>A familiar FICO-style score built from five pillars: loan reliability, portfolio health, liquidity provision, governance and account age.</p>
+        <p>A rule-based index built from five pillars: loan reliability, portfolio health, liquidity provision, governance and account age.</p>
       </article>
       <article class="ds-card ds-feature">
         <div class="ds-feature__icon ds-feature__icon--purple">
@@ -387,7 +387,7 @@ changefreq: "weekly"
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
         </div>
         <h3>Exportable Reports</h3>
-        <p>Download a PDF credit report or CSV of every scored position — useful for treasuries, audits, and protocol underwriting.</p>
+        <p>Download a PDF report or a CSV of every scored position, for your own records or your team's review.</p>
       </article>
     </div>
   </div>
@@ -482,29 +482,29 @@ changefreq: "weekly"
   <div class="ds-container">
     <div class="ds-section__head">
       <div class="ds-eyebrow">Who it's for</div>
-      <h2 class="ds-section__title">Built for every side of the lending table</h2>
+      <h2 class="ds-section__title">Built for people who read wallets</h2>
     </div>
     <div class="ds-personas">
       <article class="ds-card ds-persona">
         <div class="ds-persona__icon ds-persona__icon--cyan">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20"/><path d="M5 20V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v12"/><path d="M9 20v-8h6v8"/></svg>
         </div>
-        <h3>Lenders</h3>
-        <p>Price risk accurately. See a borrower's full cross-protocol exposure before you underwrite.</p>
+        <h3>Analysts</h3>
+        <p>See a wallet's lending, liquidity and governance activity across protocols, with the evidence behind each part.</p>
       </article>
       <article class="ds-card ds-persona">
         <div class="ds-persona__icon ds-persona__icon--purple">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
         </div>
-        <h3>Borrowers</h3>
-        <p>Prove your on-chain track record. Unlock better LTVs and premium pools without doxxing yourself.</p>
+        <h3>Wallet owners</h3>
+        <p>See your own on-chain record, what lowers the score, and what changed since the last scan. No name or email needed.</p>
       </article>
       <article class="ds-card ds-persona">
         <div class="ds-persona__icon ds-persona__icon--gold">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-8h6v8"/></svg>
         </div>
         <h3>Protocols</h3>
-        <p>Plug credit scores into your risk engine. One free API call replaces weeks of bespoke chain analytics.</p>
+        <p>Show a wallet's score with its five-pillar breakdown in your interface. One free API call, no key.</p>
       </article>
       <article class="ds-card ds-persona">
         <div class="ds-persona__icon ds-persona__icon--cyan">

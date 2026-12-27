@@ -5,70 +5,6 @@
   "note": "Every claim-class phrase in the published output (dist/) needs a current row. 'exception' rows are live wording awaiting removal or a decision; they expire and then fail the lint. Copy changes go through the owning session (S11 home/navigation; RWA pages #128/#129); this register does not edit copy.",
   "rows": [
     {
-      "id": "fico-site-keywords",
-      "class": "credit_rating",
-      "phrase": "FICO",
-      "surfaces": [
-        "**/*.html"
-      ],
-      "contexts": [
-        "meta"
-      ],
-      "status": "exception",
-      "reason": "Site-wide <meta keywords> from _config.yml ('DeFi FICO', 'on-chain FICO') compare the rule-based wallet index to a consumer credit rating. Removing it needs no owner decision; copy patch handed to S11 (handoff S15 2026-12-14).",
-      "owner_issue": "#540",
-      "review_by": "2027-01-31",
-      "expires": "2027-01-31"
-    },
-    {
-      "id": "fico-landing-copy",
-      "class": "credit_rating",
-      "phrase": "FICO",
-      "surfaces": [
-        "index.html"
-      ],
-      "contexts": [
-        "jsonld",
-        "page"
-      ],
-      "status": "exception",
-      "reason": "Landing FAQ JSON-LD ('FICO-style rating') and feature card ('familiar FICO-style score'). Credit-rating comparison prohibited by the policy; rewording waits only for S11's landing patch, the product name itself waits for #545.",
-      "owner_issue": "#545",
-      "review_by": "2027-01-31",
-      "expires": "2027-01-31"
-    },
-    {
-      "id": "fico-methodology-index",
-      "class": "credit_rating",
-      "phrase": "FICO",
-      "surfaces": [
-        "methodology/index.html"
-      ],
-      "contexts": [
-        "page"
-      ],
-      "status": "exception",
-      "reason": "methodology.md:28 'The wallet score is a FICO-style index' is a credit-rating comparison, not a negation. Reword with the #545 decision (the frozen 300–850 scale stays).",
-      "owner_issue": "#545",
-      "review_by": "2027-01-31",
-      "expires": "2027-01-31"
-    },
-    {
-      "id": "creditworthy-frozen-scale",
-      "class": "credit_rating",
-      "phrase": "creditworthy",
-      "surfaces": [
-        "api/index.html",
-        "methodology/index.html",
-        "api/migration/index.html"
-      ],
-      "status": "exception",
-      "reason": "api.md describes the frozen 300–850 wallet scale as 'higher means more creditworthy'. The scale and direction are frozen; the word is part of the #545 name decision. Do not reword before that decision lands, and do not add new instances.",
-      "owner_issue": "#545",
-      "review_by": "2027-02-15",
-      "expires": "2027-02-15"
-    },
-    {
       "id": "creditworthiness-negation",
       "class": "credit_rating",
       "phrase": "creditworthiness",
@@ -327,20 +263,6 @@
       },
       "reason": "Comment shipped in a script; it guards against the claim.",
       "review_by": "2027-06-14"
-    },
-    {
-      "id": "lending-use-existing-copy",
-      "class": "lending_use",
-      "phrase": "underwrit(e|es|ing)|lenders? pricing risk",
-      "surfaces": [
-        "**/*.html",
-        "assets/js/api-keys.js"
-      ],
-      "status": "exception",
-      "reason": "Existing lending/underwriting use claims for the wallet index (site keywords 'DeFi underwriting', landing FAQ JSON-LD 'Lenders pricing risk ... underwriting counterparties', landing and audits copy, API-key page string). #545 decides which use claims may stay; until then no NEW instance may be added (any surface not listed here fails).",
-      "owner_issue": "#545",
-      "review_by": "2027-02-15",
-      "expires": "2027-02-15"
     },
     {
       "id": "lending-use-rwa-issuer",
