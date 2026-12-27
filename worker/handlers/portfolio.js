@@ -54,7 +54,7 @@ export function pricingSummary(chainRows) {
   return { unpricedCount, pricingStatus: unpricedCount ? 'partial' : 'complete' };
 }
 
-// The indexers list every token of a wallet. The explorer finds only tokens that
+// The indexer lists every token of a wallet. The explorer finds only tokens that
 // moved recently, and reads the balance of a few of them. It is asked alone, so
 // the answer can say which list it is, also when no token was found.
 async function readTokens(chain, env, address) {
@@ -63,7 +63,7 @@ async function readTokens(chain, env, address) {
     return { tokens: await getErc20Balances(chain, { ...env, ETHERSCAN_API_KEY: '' }, address), list: 'complete' };
   } catch (e) { first = String(e.message || e).split(' | ').filter((m) => !m.startsWith('etherscan:')); }
   try {
-    return { tokens: await getErc20Balances(chain, { ...env, ALCHEMY_KEY: '', MORALIS_KEY: '' }, address), list: 'recent_only' };
+    return { tokens: await getErc20Balances(chain, { ...env, MORALIS_KEY: '' }, address), list: 'recent_only' };
   } catch (e) { throw new Error([...first, String(e.message || e)].join(' | ')); }
 }
 

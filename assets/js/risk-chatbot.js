@@ -372,24 +372,30 @@
 
   // ---------- PDF ----------------------------------------------------------
   // Fetched when somebody asks for a PDF. The same files and hashes as the tags
-  // in _layouts/dashboard.html, which one section loads up front.
-  const PDF_FILES = [
-    { src: "/assets/vendor/jspdf/2.5.1/jspdf.umd.min.js?v=2.5.1",
-      integrity: "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk",
-      loaded: () => !!(window.jspdf && window.jspdf.jsPDF) },
-    { src: "/assets/vendor/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js?v=3.8.2",
-      integrity: "sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3",
-      tables: true,
-      loaded: () => !!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable) },
-  ];
+  // in _layouts/dashboard.html, which one section loads up front. Each address is
+  // written out, so that scripts/vendor-assets.mjs can check it.
+  const pdfReady = () => !!(window.jspdf && window.jspdf.jsPDF);
+  const tablesReady = () => pdfReady() && !!(window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable);
 
-  function loadScript(file) {
+  function loadPdf() {
+    const s = document.createElement("script");
+    s.src = "/assets/vendor/jspdf/2.5.1/jspdf.umd.min.js?v=2.5.1";
+    s.integrity = "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk";
+    return added(s);
+  }
+
+  function loadPdfTables() {
+    const s = document.createElement("script");
+    s.src = "/assets/vendor/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js?v=3.8.2";
+    s.integrity = "sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3";
+    return added(s);
+  }
+
+  // Resolves once the script has run. One that failed is removed, so that a second try asks again.
+  function added(s) {
     return new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = file.src;
-      s.integrity = file.integrity;
       s.onload = resolve;
-      s.onerror = () => { s.remove(); reject(new Error("could not load " + file.src)); };
+      s.onerror = () => { s.remove(); reject(new Error("could not load " + s.src)); };
       document.head.appendChild(s);
     });
   }
@@ -404,9 +410,8 @@
     $("chat-report-status").textContent = "Making the PDF…";
     let done = false;
     try {
-      for (const file of PDF_FILES) {
-        if ((!file.tables || options.pdfTables) && !file.loaded()) await loadScript(file);
-      }
+      if (!pdfReady()) await loadPdf();
+      if (options.pdfTables && !tablesReady()) await loadPdfTables();
       (options.makePdf || makePdf)(window.jspdf.jsPDF, report);
       done = true;
     } catch (e) {
