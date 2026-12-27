@@ -201,6 +201,9 @@
     last_signin_method: "That wallet is your only way to sign in, so it was not unlinked. Add another way under Manage account first.",
     cannot_unlink_primary_wallet: "That is your main wallet, so it cannot be unlinked.",
     recent_signin_required: "That needs a recent sign-in, so nothing was changed. Sign out, sign in again, then try within 10 minutes.",
+    unsupported_chain: "Switch to Ethereum or Base in your wallet, then try linking again.",
+    wallet_chain_changed: "Your wallet changed networks. Try linking again on the network you want to use.",
+    wallet_chain_unavailable: "Could not read the wallet network. Unlock your wallet and try again.",
     wallet_not_found: "That wallet is no longer linked to your account, so nothing was saved.",
   };
   function sayFailed(e, what, done) {
@@ -214,13 +217,13 @@
     try {
       var addr = await window.DefiWallet.connect();
       if (!addr) return;
-      addr = addr.toLowerCase();
       var snap = window.DefiAuth.snapshot();
-      if (snap.wallets.some(function (w) { return w.wallet_address === addr; })) {
+      if (snap.wallets.some(function (w) { return w.wallet_address === addr.toLowerCase(); })) {
         toast("That wallet is already linked.", "warn");
         return;
       }
-      await window.DefiAuth.linkWallet(addr, window.DefiWallet.signMessage);
+      var signer = await window.DefiWallet.signingContext();
+      await window.DefiAuth.linkWallet(addr, signer.signMessage, null, signer);
       toast("Linked " + fmtAddr(addr) + ".", "ok");
     } catch (e) {
       var d = (e && e.detail) || {};

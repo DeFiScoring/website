@@ -5,7 +5,7 @@
  * EIP-6963 announce/request handshake and falls back to legacy
  * window.ethereum when no wallet announces itself.
  *
- * Public API (unchanged for backwards compat):
+ * Public API:
  *   DefiWallet.connect()            -> Promise<address|null>
  *   DefiWallet.disconnect()         -> void
  *   DefiWallet.address              -> string|null
@@ -13,6 +13,7 @@
  *   DefiWallet.on(evt, cb)          -> evt: "change"
  *   DefiWallet.providers            -> [{info, provider}]   (EIP-6963 list)
  *   DefiWallet.connectWith(provider)-> Promise<address|null>
+ *   DefiWallet.signingContext()    -> Promise<{chainId, signMessage}>
  */
 (function () {
   const STORAGE_KEY = "defi.wallet";
@@ -137,15 +138,39 @@
     bindProviderEvents(window.ethereum);
   }
 
-  // SIWE / personal_sign helper. Prefers the provider the user just picked
-  // via the modal so multi-wallet setups (MetaMask + Rabby + Coinbase all
-  // injected) sign with the right wallet. Falls back to window.ethereum
-  // when no provider has been selected yet (covers in-app browsers that
-  // don't go through the modal).
-  async function signMessage(message, address) {
-    var provider = state.selectedProvider || window.ethereum;
+  function signingProvider() {
+    const provider = state.selectedProvider || window.ethereum;
     if (!provider) throw new Error("no_wallet_provider");
-    return provider.request({ method: "personal_sign", params: [message, address] });
+    return provider;
+  }
+
+  function requestSignature(provider, message, address) {
+    // personal_sign expects hex data. The API still verifies the original UTF-8 message.
+    const data = "0x" + Array.from(new TextEncoder().encode(message), byte => byte.toString(16).padStart(2, "0")).join("");
+    return provider.request({ method: "personal_sign", params: [data, address] });
+  }
+
+  async function readChainId(provider) {
+    const chain = await provider.request({ method: "eth_chainId" });
+    const id = typeof chain === "string" && /^(?:0x[0-9a-f]+|[1-9][0-9]*)$/i.test(chain) ? Number(chain) : chain;
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error("wallet_chain_unavailable");
+    return id;
+  }
+
+  async function signingContext() {
+    const provider = signingProvider();
+    const chainId = await readChainId(provider);
+    return {
+      chainId,
+      async signMessage(message, address) {
+        if (await readChainId(provider) !== chainId) throw new Error("wallet_chain_changed");
+        return requestSignature(provider, message, address);
+      },
+    };
+  }
+
+  async function signMessage(message, address) {
+    return requestSignature(signingProvider(), message, address);
   }
 
   window.DefiWallet = {
@@ -153,6 +178,7 @@
     connectWith,
     disconnect,
     shorten,
+    signingContext,
     signMessage,
     get address() { return state.address; },
     get selectedProvider() { return state.selectedProvider; },

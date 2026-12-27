@@ -336,18 +336,17 @@
           return;
         }
         btn.textContent = "Signing…";
-        // Use the picked provider's signer (falls back to window.ethereum
-        // if the modal wasn't used, e.g. in-app browser auto-connect).
-        var signFn = (window.DefiWallet && window.DefiWallet.signMessage) ||
-                     window.DefiAuth.metamaskSign;
-        await window.DefiAuth.signIn(addr, signFn);
+        var signer = await window.DefiWallet.signingContext();
+        await window.DefiAuth.signIn(addr, signer.signMessage, signer);
         renderStep(2);
       } catch (e) {
         btn.disabled = false; btn.textContent = "Connect wallet →";
         var msg = (e && e.message) || "Sign-in failed";
+        if (msg === "nonce_failed:unsupported_chain") msg = "Switch to Ethereum or Base in your wallet, then try again.";
+        if (msg === "wallet_chain_changed") msg = "Your wallet changed networks. Try again on the network you want to use.";
         // Filter out the noisy user-rejected case — modal already showed
         // the error inline if relevant.
-        if (!/user_rejected|user denied|cancel/i.test(msg)) {
+        if ((!e || e.code !== 4001) && !/user_rejected|user denied|cancel/i.test(msg)) {
           alert("Couldn't sign in: " + msg);
         }
       }

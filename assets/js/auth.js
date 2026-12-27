@@ -4,14 +4,14 @@
    Wraps the worker's SIWE flow so any dashboard page can:
      await DefiAuth.init();         // hydrate from /api/auth/me
      DefiAuth.subscribe(cb);        // observer pattern; cb(state)
-     await DefiAuth.signIn(addr, signFn);   // primary login
-     await DefiAuth.linkWallet(addr, signFn, label);  // attach extra wallet
+     await DefiAuth.signIn(addr, signFn, { chainId });   // primary login
+     await DefiAuth.linkWallet(addr, signFn, label, { chainId });  // attach extra wallet
      await DefiAuth.signOut();
      await DefiAuth.unlinkWallet(addr);
      await DefiAuth.listWallets();  // -> array
 
    `signFn(message, address)` returns a personal_sign signature.
-   For MetaMask: window.ethereum.request({ method:"personal_sign", params:[msg, addr] })
+   For an injected wallet, get the signer and network from DefiWallet.signingContext().
 
    Truth lives in the ds_session cookie + the cached `/api/auth/me` response.
    We never put auth tokens in localStorage.
@@ -205,6 +205,11 @@
     return snapshot();
   }
 
+  function noncePath(address, opts, intent) {
+    var path = "/api/auth/nonce?" + (intent ? "intent=" + intent + "&" : "") + "address=" + encodeURIComponent(address);
+    return opts && opts.chainId != null ? path + "&chain_id=" + encodeURIComponent(opts.chainId) : path;
+  }
+
   async function signIn(address, signFn, opts) {
     if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("invalid_address");
     if (typeof signFn !== "function") throw new Error("missing_sign_fn");
@@ -212,7 +217,7 @@
     // Pass ?address= so the worker returns the EIP-55 checksum form. Strict
     // wallets (Coinbase Wallet) reject SIWE messages with a lowercase address
     // line even though they themselves return lowercase from eth_requestAccounts.
-    var nonceResp = await api("/api/auth/nonce?address=" + encodeURIComponent(address));
+    var nonceResp = await api(noncePath(address, opts));
     if (!nonceResp.success) throw new Error("nonce_failed:" + nonceResp.error);
 
     // Use checksummed form in the message body, but keep `address` (whatever
@@ -259,6 +264,7 @@
     wallet_owned_by_another_user: "this wallet already belongs to another account. Sign in with that wallet to use that account, or unlink it there first. Accounts are not merged. If you do not know that account, contact support.",
     wallet_limit_reached: "your plan has no room for another wallet. Unlink one or change plan.",
     recent_signin_required: "for your safety, sign out and sign in again, then retry.",
+    unsupported_chain: "switch to Ethereum or Base in your wallet and try again.",
     cannot_unlink_primary_wallet: "this is your main wallet, so it cannot be unlinked.",
     last_signin_method: "this is your only way to sign in. Add another one first, under Account.",
     user_rejected_signature: "no signature was given, so nothing changed.",
@@ -272,12 +278,12 @@
     return err;
   }
 
-  async function linkWallet(address, signFn, label) {
+  async function linkWallet(address, signFn, label, opts) {
     if (!state.user) throw new Error("not_signed_in");
     if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("invalid_address");
     if (typeof signFn !== "function") throw new Error("missing_sign_fn");
 
-    var nonceResp = await api("/api/auth/nonce?intent=link&address=" + encodeURIComponent(address));
+    var nonceResp = await api(noncePath(address, opts, "link"));
     if (!nonceResp.success) throw walletProblem(nonceResp.error, nonceResp);
 
     var addrInMessage = nonceResp.address_checksum || address;
@@ -285,6 +291,7 @@
     var message = buildSiweMessage({
       address: addrInMessage, nonce: nonceResp.nonce,
       statement: "Link this wallet to your DeFi Scoring account.",
+      chainId: opts && opts.chainId,
     });
 
     var signature = await signFn(message, address);

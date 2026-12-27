@@ -128,9 +128,10 @@
     button.disabled = true;
     try { await action(); }
     catch (e) {
-      error.textContent = e.message === "session_unavailable"
+      var failure = typeof fallback === "function" ? fallback(e) : fallback;
+      error.textContent = e && e.message === "session_unavailable"
         ? "Your session could not be confirmed. Allow cookies for this site and try again."
-        : fallback;
+        : failure;
     } finally {
       button.disabled = false;
       methods.removeAttribute("aria-busy");
@@ -204,19 +205,33 @@
     attempt(wallet, async function () {
       var address = await window.DefiWallet.connect(wallet);
       if (!address) { status.textContent = "Wallet connection cancelled. Choose a method to try again."; return; }
-      status.textContent = "Confirm the sign-in message in your wallet.";
+      status.textContent = "Preparing the message for your wallet.";
+      var signer = await window.DefiWallet.signingContext();
+      var sign = function (message, account) {
+        status.textContent = "Confirm the message in your wallet.";
+        return signer.signMessage(message, account);
+      };
       if (signedIn) {
         try {
-          await auth.linkWallet(address, window.DefiWallet.signMessage);
+          await auth.linkWallet(address, sign, null, signer);
         } catch (e) {
-          if (e.detail && handleLinkError(e.detail)) return;
+          if (e.detail && handleLinkError(e.detail)) { status.textContent = ""; return; }
           throw e;
         }
       } else {
-        await auth.signIn(address, window.DefiWallet.signMessage);
+        await auth.signIn(address, sign, signer);
       }
       await completeSignIn();
-    }, "Wallet sign-in did not finish. Try again or choose another method.");
+    }, function (e) {
+      status.textContent = "";
+      var code = String(e && (e.code || e.message) || "").replace(/^(nonce_failed|verify_failed):/, "");
+      if (code === "unsupported_chain") return "Switch to Ethereum or Base in your wallet, then try again.";
+      if (code === "wallet_chain_changed") return "Your wallet changed networks. Try again on the network you want to use.";
+      if (code === "wallet_chain_unavailable" || code === "4900" || code === "4901") return "Could not read the wallet network. Unlock your wallet and try again.";
+      if (code === "user_rejected_signature" || code === "4001") return "The signature was declined. Try again and confirm it in your wallet.";
+      if (code === "-32002") return "A request is already open in your wallet. Finish or dismiss it there before trying again.";
+      return "Wallet sign-in did not finish. Try again or choose another method.";
+    });
   });
 
   function onSignOut(id, end, failed) {
