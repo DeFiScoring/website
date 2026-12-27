@@ -297,6 +297,133 @@ const R = {};
   check("a stale writer re-opening a grant is closed again by the next reconciliation", repOpen.reads.unauthorized_open === 0 && repOpen.applied_by_kind.grant === 1, repOpen.applied_by_kind);
 }
 
+/* ================= 7. Corrections and withdrawals keep their record and notices through a restore (#781) ================= */
+{
+  const db = freshDb();
+  const W = await world(db);
+  const [c1, c2] = W.a.arts.map((x) => x.id), [b1, b2] = W.b.arts.map((x) => x.id);
+  for (const t of ["a", "b"]) await B.recordConsent(db, { receipt_id: `cr_share_${t}`, user_id: W[t].owner, book_id: W[t].book, scope: "client_share", now: T0 });
+  const link = (t, artifact_id, ref, now = T0) => createGrant(db, { artifact_id, book_id: W[t].book, recipient_ref: ref, expires_at: EXP, now, random: rnd });
+  const g1 = await link("a", c1, "rcp_1"), g2 = await link("a", c1, "rcp_2"), g3 = await link("a", c1, "rcp_3"), gone = await link("a", c1, "rcp_4");
+  const w1 = await link("b", b1, "rcp_5"), w2 = await link("b", b1, "rcp_6");
+  for (const g of [g1, gone]) await retrieve(db, r2, { token: g.token, format: "json", now: T0 });
+  await revokeGrant(db, { grant_id: gone.grant_id, now: T0 });
+  const file = backup(db);
+  const fixed = await correct(db, { correction_id: "co_a", artifact_id: c1, replacement_id: c2, kind: "correction", reason: "price source corrected", now: T2 });
+  await revokeGrant(db, { grant_id: g3.grant_id, now: T2 });
+  await correct(db, { correction_id: "co_b", artifact_id: b1, kind: "withdrawal", reason: "issued in error", now: T2 });
+  const after = backup(db);
+  const log = await readLog(db), head = attest(log);
+  const issueCopy = async (d, key, review_id, revision_digest) => {
+    const { job } = await createIssueJob(d, { org_id: W.a.owner, idempotency_key: `idem-a-${key}`, book_id: W.a.book, review_id, revision_digest, formats: ["json"], archive: true, now: T0 });
+    await processIssueJob(d, job.id, { now: T0, r2, signer, recheck: approvalRecheck(d), render: async () => new TextEncoder().encode(JSON.stringify({ synthetic: "a", copy: key })) });
+    return (await d.prepare("SELECT artifact_id FROM pro_issued WHERE job_id = ?").bind(job.id).first()).artifact_id;
+  };
+  const notices = async (d) => (await d.prepare("SELECT notice_id, correction_id, grant_id, state FROM pro_notices ORDER BY notice_id").all()).results;
+  const records = async (d) => (await d.prepare("SELECT * FROM pro_corrections ORDER BY correction_id").all()).results;
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const live = await notices(db), open = live.filter((n) => n.grant_id !== g3.grant_id);
+
+  const back = restore(file);
+  const rep = await restoreReport(back, log, { attested: head, now: T3 });
+  const h1 = await history(back, { token: g1.token, now: T3 });
+  check("a restore brings back one pending notice per open link of the corrected and the withdrawn copy, under the same ids", open.length === 4 && same(await notices(back), open), await notices(back));
+  check("…the reader of the corrected copy sees one pending notice again", h1.body.pending_notices === 1 && h1.body.status === "superseded", h1.body);
+  check("…a link the log or the backup shows as revoked gets no notice", !(await notices(back)).some((n) => [g3.grant_id, gone.grant_id].includes(n.grant_id)));
+  check("…the correction and the withdrawal keep their id, reason and time", same(await records(back), await records(db)), await records(back));
+  check("…and the withdrawn copy stays closed", (await history(back, { token: w1.token, now: T3 })).status === 404 && (await retrieve(back, r2, { token: w2.token, format: "json", now: T3 })).status === 404);
+  check("report: links, pending notices and downloads of corrected and withdrawn copies are counted; a link stopped before the correction counts only for the file its reader still has",
+    same(rep.corrected, { copies: 1, links: 3, pending_notices: 2, downloaded_links: 2, without_record: 0, not_in_database: 0 }) && fixed.notices === 3 && same(rep.withdrawn, { copies: 1, links: 2, pending_notices: 2, downloaded_links: 0, without_record: 0, not_in_database: 0 }) && rep.notices_restored === 4 && rep.resume_allowed, rep);
+  check("report: it never says that a downloaded copy was deleted", /cannot be recalled or deleted/.test(rep.unresolved_copies.note) && !/(was|were|been) (deleted|removed|recalled)/.test(JSON.stringify(rep)));
+  const twice = await reconcileAfterRestore(back, log, { attested: head });
+  check("replaying again adds no notice and no record", twice.applied === 0 && twice.notices_restored === 0 && (await notices(back)).length === 4 && (await records(back)).length === 2, twice);
+
+  // The backup already holds the correction; one person was told, and a link was made after it.
+  const shown = restore(after);
+  await shown.prepare("UPDATE pro_notices SET state = 'shown' WHERE grant_id = ?").bind(g1.grant_id).run();
+  await shown.prepare("INSERT INTO pro_access_grants (grant_id, artifact_id, book_id, recipient_ref, expires_at, created_at) VALUES ('gr_later', ?, ?, 'rcp_7', ?, ?)").bind(c1, W.a.book, EXP, T3).run();
+  const before = await notices(shown), told = await restoreReport(shown, log, { attested: head, now: T3 });
+  check("a notice already shown stays shown, and a link made after the correction gets none", same(await notices(shown), before) && told.notices_restored === 0 && told.corrected.pending_notices === 1 && told.corrected.links === 3, told.corrected);
+
+  // The replacement was issued after the backup, so the restored database does not have it.
+  const lost = restore(file);
+  const other = log.map((r) => (r.kind === "correction" ? { ...r, detail: JSON.stringify({ ...JSON.parse(r.detail), replacement_id: "art_after_backup" }) } : r));
+  await reconcileAfterRestore(lost, other, { attested: attest(other) });
+  const hl = await history(lost, { token: g1.token, now: T3 });
+  check("a replacement that is not in the backup: still marked as replaced, with the reason and the notice, and no replacement is named",
+    hl.body.status === "superseded" && hl.body.pending_notices === 1 && hl.body.corrections[0]?.reason === "price source corrected" && hl.body.replacement === null && hl.body.replaced_by === null, hl.body);
+
+  // Entries written before a withdrawal carried its detail.
+  const old = log.map((r) => (r.kind === "artifact" ? { ...r, detail: null } : r)), odb = restore(file);
+  const orep = await restoreReport(odb, old, { attested: attest(old), now: T3 });
+  check("an older withdrawal entry without detail closes the copy, does not block, and is counted as without a record",
+    orep.resume_allowed && orep.withdrawn.without_record === 1 && orep.withdrawn.pending_notices === 0 && orep.withdrawn.links === 2 && (await history(odb, { token: w1.token, now: T3 })).status === 404, orep);
+  const bad = log.map((r) => (r.kind === "artifact" ? { ...r, detail: "{" } : r)), bdb = restore(file);
+  const brep = await restoreReport(bdb, bad, { attested: attest(bad), now: T3 });
+  check("an unreadable withdrawal detail still closes the copy, and resume is refused", brep.resume_allowed === false && brep.rejected[0]?.reason === "withdrawal_detail_invalid" && (await history(bdb, { token: w1.token, now: T3 })).status === 404, brep.rejected);
+  const empty = freshDb(), erep = await reconcileAfterRestore(empty, log, { attested: head });
+  check("entries of copies that are gone, as after an account deletion, write nothing and stop nothing", erep.ok && (await records(empty)).length === 0 && (await notices(empty)).length === 0, erep);
+  const nrep = await restoreReport(freshDb(), log, { attested: head, now: T3 });
+  check("report: a copy that is not in the database is counted as that, not as an entry without a record", [nrep.corrected, nrep.withdrawn].every((x) => same(x, { copies: 1, links: 0, pending_notices: 0, downloaded_links: 0, without_record: 0, not_in_database: 1 })), nrep);
+
+  // A log that names a copy of another book as the replacement.
+  const cross = log.map((r) => (r.kind === "correction" ? { ...r, detail: JSON.stringify({ ...JSON.parse(r.detail), replacement_id: b2 }) } : r)), xdb = restore(file);
+  await reconcileAfterRestore(xdb, cross, { attested: attest(cross) });
+  const xrow = await xdb.prepare("SELECT i.status, i.replaced_by, c.replacement_id FROM pro_issued i JOIN pro_corrections c ON c.artifact_id = i.artifact_id WHERE i.artifact_id = ?").bind(c1).first();
+  check("a replayed correction never points to a copy of another book", same(xrow, { status: "superseded", replaced_by: null, replacement_id: null }), xrow);
+
+  // A copy already replaced is withdrawn after the backup: the replacement it names afterwards is the same as before the restore.
+  const again = restore(after), c3 = await issueCopy(again, "0003", W.a.review_id, W.a.digest), third = backup(again);
+  for (const [name, replacement_id, want] of [["names another copy", c3, c3], ["names none", null, c2]]) {
+    const live = restore(third), late = restore(third);
+    await correct(live, { correction_id: "co_d", artifact_id: c1, replacement_id, kind: "withdrawal", reason: "both wrong", now: T3 });
+    const l = await readLog(live), by = async (d) => (await d.prepare("SELECT status, replaced_by FROM pro_issued WHERE artifact_id = ?").bind(c1).first());
+    await reconcileAfterRestore(late, l, { attested: attest(l) });
+    check(`a replayed withdrawal that ${name} leaves the same replacement on record as the withdrawal itself`, same(await by(late), { status: "withdrawn", replaced_by: want }) && same(await by(live), await by(late)), await by(late));
+  }
+
+  /* what the reader of a replaced copy learns about the replacement */
+  const rowOf = (id) => db.prepare("SELECT * FROM pro_issued WHERE artifact_id = ?").bind(id).first();
+  const next = await rowOf(c2), read = async (d = db, token = g1.token) => (await history(d, { token, now: T3 }));
+  const want = (status) => ({ artifact_id: c2, format: "json", sha256: next.sha256, issued_at: next.issued_at, status });
+  check("the reader of a replaced copy gets the replacement's fingerprint, date and state, and no other field", same((await read()).body.replacement, want("issued")), (await read()).body.replacement);
+  const foreign = restore(after), fb = (await foreign.prepare("SELECT sha256 FROM pro_issued WHERE artifact_id = ?").bind(b2).first()).sha256;
+  await foreign.prepare("UPDATE pro_issued SET replaced_by = ? WHERE artifact_id = ?").bind(b2, c1).run();
+  await foreign.prepare("UPDATE pro_corrections SET replacement_id = ? WHERE correction_id = 'co_a'").bind(b2).run();
+  const hf = await read(foreign);
+  check("a row that points to a copy of another book names nothing of it", hf.status === 200 && hf.body.replacement === null && hf.body.replaced_by === null && !JSON.stringify(hf.body).includes(b2) && !JSON.stringify(hf.body).includes(fb), hf.body);
+  const damaged = restore(after);
+  damaged.db.exec("DROP TRIGGER pro_issued_is_fixed");
+  await damaged.prepare("UPDATE pro_issued SET sha256 = ? WHERE artifact_id = ?").bind("0".repeat(64), c2).run();
+  check("a replacement whose record is damaged is not named", (await read(damaged)).body.replacement === null);
+
+  /* the replacement has a review of its own, and that approval is withdrawn */
+  const own = restore(file), dig = "sha256:" + "cc".repeat(32);
+  const { review_id } = await B.openReview(own, { book_id: W.a.book, revision_digest: dig, manifest_digest: dig, author: W.a.owner, now: T0 });
+  await B.transition(own, { review_id, to: "submitted", actor: W.a.owner, now: T0 });
+  await B.transition(own, { review_id, to: "approved", actor: "rev_a", now: T0 });
+  const c4 = await issueCopy(own, "0004", review_id, dig);
+  await correct(own, { correction_id: "co_e", artifact_id: c1, replacement_id: c4, kind: "correction", reason: "price source corrected", now: T2 });
+  const stateOf = async (d) => { const h = await history(d, { token: g1.token, now: T3 }); return [h.status, h.body?.replacement?.artifact_id, h.body?.replacement?.status]; };
+  const linkable = () => createGrant(own, { artifact_id: c4, book_id: W.a.book, recipient_ref: "rcp_8", expires_at: EXP, now: T3, random: rnd });
+  const open1 = await stateOf(own), link1 = await linkable();
+  // The plan cannot be read when the replacement is checked, after the reader's own copy was.
+  let reads = 0;
+  const flaky = { prepare: (q) => { if (/FROM subscriptions/.test(q) && ++reads > 1) throw new Error("synthetic read failure"); return own.prepare(q); } };
+  const unsure = await stateOf(flaky);
+  await B.transition(own, { review_id, to: "withdrawn", actor: "rev_a", now: T3 });
+  const shut = await stateOf(own), link2 = await linkable(), named = (await history(own, { token: g1.token, now: T3 })).body.replacement;
+  check("a replacement is called issued only while a link to it could open; otherwise it is unavailable, without the reason",
+    same(open1, [200, c4, "issued"]) && link1.ok && same(shut, [200, c4, "unavailable"]) && link2.reason === "withdrawn" && same(Object.keys(named), ["artifact_id", "format", "sha256", "issued_at", "status"]), { open1, shut, link2, named });
+  check("a replacement that cannot be checked just now is unconfirmed, not issued", reads === 2 && same(unsure, [200, c4, "unconfirmed"]), { reads, unsure });
+
+  await correct(db, { correction_id: "co_c", artifact_id: c2, kind: "withdrawal", reason: "second error", now: T3 });
+  const hw = await read();
+  check("a replacement that was withdrawn later says so, without its reason", same(hw.body.replacement, want("withdrawn")) && !JSON.stringify(hw.body).includes("second error"), hw.body);
+  const denied = [await read(db, g3.token), await read(db, w1.token), await read(db, "tok_unknown")];
+  check("a stopped link, a withdrawn copy and an unknown link learn nothing about a replacement", denied.every((x) => x.status === 404 && x.body === null), denied);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\npro-revocation-restore: ${results.length - failed}/${results.length} passed`);

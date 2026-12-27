@@ -93,7 +93,7 @@ import {
 } from "./handlers/billing.js";
 import {
   handleAlertRulesList, handleAlertRuleCreate, handleAlertRuleUpdate, handleAlertRuleDelete,
-  handleAlertChannelsList, handleAlertChannelCreate, handleAlertChannelVerify, handleAlertChannelDelete,
+  handleAlertChannelsList, handleAlertChannelCreate, handleAlertChannelCode, handleAlertChannelVerify, handleAlertChannelDelete,
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
@@ -904,9 +904,10 @@ async function dispatch(request, env, peekedAddr) {
     // T6 — Alert rules + channels + delivery audit log.
     //   /api/alerts/rules              GET list, POST create
     //   /api/alerts/rules/{id}         PUT update, DELETE remove
-    //   /api/alerts/channels           GET list, POST create
+    //   /api/alerts/channels           GET list, POST create (sends it a code)
     //   /api/alerts/channels/{id}      DELETE remove
-    //   /api/alerts/channels/{id}/verify   POST (with token) marks verified
+    //   /api/alerts/channels/{id}/code     POST sends another code
+    //   /api/alerts/channels/{id}/verify   POST { code } confirms the channel
     //   /api/alerts/deliveries         GET recent audit log
     // -----------------------------------------------------------------------
     // User-scoped wallet watchlist — distinct from the legacy per-wallet
@@ -933,6 +934,10 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/alerts/channels") {
       if (request.method === "GET")  return handleAlertChannelsList(request, env);
       if (request.method === "POST") return handleAlertChannelCreate(request, env);
+    }
+    if (url.pathname.startsWith("/api/alerts/channels/") && url.pathname.endsWith("/code")) {
+      const id = url.pathname.slice("/api/alerts/channels/".length, -"/code".length);
+      if (request.method === "POST") return handleAlertChannelCode(request, env, id);
     }
     if (url.pathname.startsWith("/api/alerts/channels/") && url.pathname.endsWith("/verify")) {
       const id = url.pathname.slice("/api/alerts/channels/".length, -"/verify".length);

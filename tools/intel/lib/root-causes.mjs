@@ -11,7 +11,7 @@
 //      \--withdraw / refute-----+--withdraw--> withdrawn
 //   confirmed --reopen (recurrence after the repair)--> under_test
 //
-// Confirmation rules (rc/2). The evidence bundle binds:
+// Confirmation rules (rc/3). The evidence bundle binds:
 //   history       the default branch's first-parent commits, oldest first,
 //                 as the caller read them (authenticity is the caller's; see
 //                 docs/intel/failure-intelligence.md)
@@ -32,7 +32,8 @@
 //   - verification: the same assertion passed on a trusted default-branch run
 //     at or after the merge commit;
 //   - no occurrence at or after the merge commit (no recurrence);
-//   - the confirmer is neither the proposer nor the repair's author.
+//   - the confirmer is neither the proposer nor the repair's author, under any
+//     of their names (identity.mjs: `octo` and `octo[bot]` are one party).
 // Suspected locations (INT-034, #1102) can be recorded on a hypothesis, but
 // they stay `unresolved` and no rule reads them.
 //
@@ -45,15 +46,16 @@
 // Status: provisional, like the INT-007 records and INT-037 fingerprints it
 // builds on.
 import { createHash } from "node:crypto";
+import { sameActor } from "./identity.mjs";
 import { FailureCatalogue, fingerprintOf, basisOf, credentialShapes } from "./failure-fingerprint.mjs";
 
 export const CONTRACT_ID = "intel.root-causes.v1";
 export const STATUS = "provisional";
-export const RULES = "rc/2";
+export const RULES = "rc/3";
 // The rules an entry was judged by, from its `v`. An older entry replays under
 // its own rules; new ones are always written under the current rules.
-const RULES_BY_VERSION = { 1: "rc/1", 2: RULES };
-const ENTRY_VERSION = 2;
+const RULES_BY_VERSION = { 1: "rc/1", 2: "rc/2", 3: RULES };
+const ENTRY_VERSION = 3;
 export const STATES = Object.freeze(["proposed", "under_test", "confirmed", "refuted", "withdrawn"]);
 export const TYPES = Object.freeze(["propose", "begin_test", "confirm", "refute", "withdraw", "reopen", "refused"]);
 const FROM = Object.freeze({
@@ -105,6 +107,8 @@ const HYP = /^rch_[0-9a-f]{24}$/;
 const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_@+.\/-]{1,300}$/;
 const GENESIS = "0".repeat(64);
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+// Who may not review or confirm: until rc/3 only the case of a name was ignored.
+const sameParty = (version) => (version >= 3 ? sameActor : same);
 const isStr = (s, max = 500) => typeof s === "string" && s.length > 0 && s.length <= max;
 const TRUSTED = "trusted-default-branch";
 const REVIEW_STATES = ["APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED"];
@@ -185,7 +189,8 @@ function repairShape(r) {
  * non-comment review counts. Returns { ok, code, approvers }.
  * Exported for INT-039, which applies the same review gate.
  */
-export function reviewStatus(repair) {
+export function reviewStatus(repair, version = ENTRY_VERSION) {
+  const same = sameParty(version);
   if (repairShape(repair)) return { ok: false, code: "malformed", approvers: [] };
   const latest = new Map();
   const ordered = repair.reviews.map((v, i) => ({ v, i, t: instant(v.submitted_at) })).sort((a, b) => a.t - b.t || a.i - b.i);
@@ -217,7 +222,7 @@ function bundleShape(b, version = ENTRY_VERSION) {
 }
 
 /**
- * The rc/2 confirmation rules over one bundle. Returns { codes, summary }.
+ * The rc/3 confirmation rules over one bundle. Returns { codes, summary }.
  * `codes` is empty when the bundle confirms the hypothesis.
  */
 export function checkConfirmation(hypothesis, bundle, confirmer, version = ENTRY_VERSION) {
@@ -240,7 +245,7 @@ export function checkConfirmation(hypothesis, bundle, confirmer, version = ENTRY
   const at = (c) => b.history.indexOf(c);
   const merge = r.merge_commit ? at(r.merge_commit) : -1;
   if (r.merged && r.merge_commit && merge < 0) add("repair_merge_not_in_history");
-  const rv = reviewStatus(r);
+  const rv = reviewStatus(r, version);
   if (!rv.ok) add(rv.code);
   // Before and after the repair, on the history only.
   const before = merge < 0 ? [] : b.occurrences.filter((o) => { const i = at(o.commit); return i >= 0 && i < merge; });
@@ -255,7 +260,7 @@ export function checkConfirmation(hypothesis, bundle, confirmer, version = ENTRY
     if (version >= 2 && b.occurrences.some((o) => o.source_trust === TRUSTED && at(o.commit) < 0)) add("occurrence_outside_history");
   }
   // Independence.
-  if (same(confirmer, hypothesis.proposer) || same(confirmer, r.author)) add("confirmer_not_independent");
+  if (sameParty(version)(confirmer, hypothesis.proposer) || sameParty(version)(confirmer, r.author)) add("confirmer_not_independent");
   return {
     codes,
     summary: {

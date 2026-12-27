@@ -34,3 +34,9 @@ PASS  identical choices are stable
 - Owner decision on #165: equal capitalisations get distinct ranks, id ascending. The harness shared ranks before, so the two tie lines above describe version 0.1.0.
 - A rank reversal is now judged on capitalisations. Otherwise the id order of two equal assets would count as an order, and leaving a tie as a reversal.
 - `node test/risk-rank-stability.mjs`: 16/16. Synthetic fixtures only.
+
+## Every pair of choices, 2026-12-26 (harness 0.3.0)
+
+- The matrix compared each supply choice with the first one only. A reversal between two later choices still gave `order_stable`. Every pair is compared now.
+- An asset with a rank under one choice and none under another now gives `rank_missing_under_some_choices` and is named. Losing the first asset used to leave the order "stable".
+- Two different amounts that became known at the same time give no rank. The one listed last used to win.

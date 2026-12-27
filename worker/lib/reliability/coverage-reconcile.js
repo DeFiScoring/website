@@ -34,6 +34,9 @@ export const OUTCOME = Object.freeze({
  * logical id, then classify each as eligible or excluded.
  *
  * @param {Array<{logical_id, is_synthetic?, unsupported?, deliberately_skipped?, duplicated?}>} stream
+ * Copies of one request that report different outcomes give an unknown outcome
+ * (`outcome_conflict`), whichever came first.
+ *
  * @returns {{requests: Map<string, object>, excluded: Map<string, string>}}
  *   requests: logical_id -> first-seen record (eligible). excluded: logical_id -> reason.
  */
@@ -43,7 +46,12 @@ export function dedupeEligibility(stream) {
   const seen = new Set();
   for (const r of stream) {
     const id = r.logical_id;
-    if (seen.has(id)) { excluded.set(id, EXCLUSION.DUPLICATE); continue; }
+    if (seen.has(id)) {
+      const first = requests.get(id);
+      if (first && r.outcome !== first.outcome) requests.set(id, { ...first, outcome_conflict: true });
+      excluded.set(id, EXCLUSION.DUPLICATE);
+      continue;
+    }
     seen.add(id);
     if (r.is_synthetic) { excluded.set(id, EXCLUSION.SYNTHETIC_CHECK); continue; }
     if (r.unsupported) { excluded.set(id, EXCLUSION.UNSUPPORTED); continue; }
@@ -68,7 +76,7 @@ export function reconcile(eligible, outcomeOf) {
   if (eligible.size === 0) return { ...counts, empty: true, data: false, unknown: 0 };
   let unknown = 0;
   for (const rec of eligible.values()) {
-    const o = outcomeOf(rec);
+    const o = rec.outcome_conflict ? null : outcomeOf(rec);
     counts.eligible++;
     if (o === OUTCOME.GOOD) counts.good++;
     else if (o === OUTCOME.WITHHELD) counts.withheld++;
@@ -133,7 +141,8 @@ export const BLIND_SPOT = Object.freeze({
 /**
  * Decide whether the reported numbers are measured or uncertain. An
  * evaluation counts as good only if it ran, succeeded, saw rows and its logs
- * were not suppressed. Once the newest good evaluation is two configured
+ * were not suppressed. One with an unreadable or future time is no evidence.
+ * Once the newest good evaluation is two configured
  * intervals old the state is `uncertain`: the evaluator reports it on its next
  * run, which is at most two intervals after the last good one.
  *
@@ -142,7 +151,7 @@ export const BLIND_SPOT = Object.freeze({
  */
 export function monitoringState(evaluations, { interval_ms, now }) {
   const t = Date.parse(now);
-  const sorted = [...evaluations].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const sorted = evaluations.filter((e) => Date.parse(e.at) <= t).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const good = sorted.filter((e) => e.ok === true && e.rows > 0 && e.logs_suppressed !== true);
   const lastGood = good.length ? good[good.length - 1] : null;
   const latest = sorted.length ? sorted[sorted.length - 1] : null;
@@ -150,9 +159,9 @@ export function monitoringState(evaluations, { interval_ms, now }) {
   if (latest && latest.ok !== true) reasons.push("evaluation_failed");
   if (latest && latest.ok === true && !(latest.rows > 0)) reasons.push("zero_rows");
   if (latest && latest.logs_suppressed === true) reasons.push("logs_suppressed");
-  if (!latest) reasons.push("never_evaluated");
+  if (!latest) reasons.push(evaluations.length ? "no_readable_evaluation_time" : "never_evaluated");
   const age = lastGood ? t - Date.parse(lastGood.at) : Infinity;
-  const uncertain = age >= 2 * interval_ms;
+  const uncertain = !(age < 2 * interval_ms);
   return {
     state: uncertain ? MONITORING.UNCERTAIN : MONITORING.MEASURED,
     last_good_at: lastGood ? lastGood.at : null,

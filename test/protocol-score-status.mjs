@@ -419,6 +419,20 @@ check("request errors unchanged: unknown protocol 404", (await get("not-a-fixtur
   check("evidence types: an answer without a source is served as it is", withScoreEvidenceTypes(none) === none);
 }
 
+// A failing cache costs a replay, not the answer; a partial score leaves a complete last-good copy alone.
+{
+  const lg = "score:lastgood:v2:no-contract", kept = { ...JSON.parse(env.DEFI_CACHE.m.get(lg).v), status: "observed", score: 91, as_of: new Date(Date.now() - 1000).toISOString() };
+  const again = async (stored) => { env.DEFI_CACHE.m.delete("score:v2:no-contract"); env.DEFI_CACHE.m.set(lg, { v: JSON.stringify(stored), exp: null }); await get("no-contract"); return JSON.parse(env.DEFI_CACHE.m.get(lg).v); };
+  check("a partial score does not replace a complete last-good copy", (await again(kept)).score === 91);
+  const a1 = await again({ ...kept, status: "partial" }), a2 = await again({ ...kept, as_of: "2020-01-01T00:00:00.000Z" });
+  check("…it replaces an earlier partial one, and one too old to use", a1.score !== 91 && a2.score !== 91, [a1.score, a2.score]);
+  const kv = env.DEFI_CACHE, down = async () => { throw new Error("KV down"); };
+  env.DEFI_CACHE = { get: down, put: down, delete: down };
+  const r = await get("healthy").catch((e) => ({ error: e.message }));
+  env.DEFI_CACHE = kv;
+  check("with the cache down the score is still served", typeof r.body?.score === "number" && r.body.status === "observed", r.error || r.body);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

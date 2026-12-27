@@ -91,7 +91,7 @@ export function comparePeriods(a, b, opts = {}) {
     schema: COMPARISON_SCHEMA,
     pinned: { from: { digest: older.digest, cutoff: older.cutoff, observed_at: older.observed_at }, to: { digest: newer.digest, cutoff: newer.cutoff, observed_at: newer.observed_at } },
     cutoffs_comparable: cutoffReasons.length === 0,
-    totals: { from: { assessed_value: totA, debt_value: sumOf(older, true), coverage: older.coverage.label }, to: { assessed_value: totB, debt_value: sumOf(newer, true), coverage: newer.coverage.label } },
+    totals: { from: { assessed_value: totA, debt_value: sumOf(older, true), coverage: older.coverage.label, currency: older.currency }, to: { assessed_value: totB, debt_value: sumOf(newer, true), coverage: newer.coverage.label, currency: newer.currency } },
     attribution, unresolved, trend,
     exclusions: { from: older.exclusions, to: newer.exclusions },
   };

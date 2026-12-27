@@ -24,7 +24,7 @@
  * returns { ok: false, reason } and no files.
  */
 import { canonicalJson, sha256Hex, signEnvelope } from "./signed-envelope.mjs";
-import { verifyRelease } from "./release-manifest.mjs";
+import { verifyRelease, logExtends } from "./release-manifest.mjs";
 import { replay } from "./admission.mjs";
 import { checkCandidate, releaseDecision } from "./candidate-check.mjs";
 import { MANIFEST_SCHEMA, MANIFEST_VERSION, MANIFEST_PAYLOAD_TYPE, RECORD_SCHEMA, RECORD_VERSION, RECORD_CLASS, PATHS, validateManifest, validateRecord, resolvePolicy } from "./sync-client.mjs";
@@ -117,6 +117,7 @@ export async function publishChannel({ release, verify = {}, log, getObject, rig
   const v = await verifyRelease(release, { trustedKeys, current: verify.current ?? null, now, isAdmitted: admitted, getObject });
   if (!v.ok) return no("release-refused", v.reason);
   const m = release.manifest;
+  if (!logExtends(adm.log, m.admission_log)) return no("admission-log-invalid", "does not extend the release's log");
 
   const nv = validateNotice(notice, { channel: channel.name, nowS });
   if (!nv.ok) return no("notice-invalid", nv.reason);

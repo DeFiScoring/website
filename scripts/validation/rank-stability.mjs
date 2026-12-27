@@ -13,7 +13,7 @@
  */
 import { sha256 } from './walk-forward.mjs';
 
-export const RANK_STABILITY_VERSION = '0.2.0';
+export const RANK_STABILITY_VERSION = '0.3.0';
 const ms = (t) => Date.parse(t);
 
 /**
@@ -34,7 +34,10 @@ export function membershipAt(cohort, date) {
 function supplyAt(cohort, id, date, { kind, published_at }) {
   const recs = cohort.supply.filter((s) => s.id === id && s.kind === kind && s.date === date && (!published_at || ms(s.known_at) <= ms(published_at)))
     .sort((a, b) => ms(a.known_at) - ms(b.known_at));
-  return recs.length ? recs[recs.length - 1].amount : null;
+  if (!recs.length) return null;
+  // Two amounts that became known at the same time: neither is chosen by the order they are listed in.
+  const last = recs[recs.length - 1], tied = recs.filter((r) => ms(r.known_at) === ms(last.known_at));
+  return tied.every((r) => Object.is(r.amount, last.amount)) ? last.amount : null;
 }
 
 /** Ranking at a date. Equal caps get distinct ranks, id ascending (the #165 tie policy). */
@@ -80,18 +83,21 @@ export function stability(a, b, { top_k = 3 } = {}) {
 
 /**
  * Sensitivity matrix over supply choices and rebalance cutoffs. Prices are
- * held fixed at `price_date`, so differences come from supply alone. Any
- * reversal makes the order unstable, and an abstention or methodology
- * decision is recorded.
+ * held fixed at `price_date`, so differences come from supply alone. Every
+ * pair of choices is compared, not only each with the first. A reversal, or an
+ * asset that has a rank under one choice and none under another, makes the
+ * order unstable, and an abstention or methodology decision is recorded.
  */
 export function sensitivityMatrix(cohort, { supply_kinds, cutoffs, price_date, published_at = null }) {
   const cells = [];
   for (const k of supply_kinds) for (const c of cutoffs) cells.push({ supply_kind: k, cutoff: c, ranking: rankAt(cohort, c, { supply_kind: k, price_date, published_at }) });
   const base = cells[0].ranking;
   const comps = cells.slice(1).map((cell) => ({ supply_kind: cell.supply_kind, cutoff: cell.cutoff, ...stability(base, cell.ranking) }));
-  const unstable = comps.some((c) => c.reversals > 0);
-  const decision = unstable
-    ? { state: 'abstain_from_ordering', reason: 'order_unstable_across_plausible_choices', methodology_review: 'blocked_for_owner' }
+  const reversed = cells.some((a, i) => cells.slice(i + 1).some((b) => stability(a.ranking, b.ranking).reversals > 0));
+  const ranked = new Set(cells.flatMap((c) => c.ranking.ranked.map((r) => r.id)));
+  const sometimes = [...new Set(cells.flatMap((c) => c.ranking.unrankable.map((u) => u.id)))].filter((id) => ranked.has(id)).sort();
+  const decision = reversed || sometimes.length
+    ? { state: 'abstain_from_ordering', reason: reversed ? 'order_unstable_across_plausible_choices' : 'rank_missing_under_some_choices', ...(sometimes.length ? { not_always_ranked: sometimes } : {}), methodology_review: 'blocked_for_owner' }
     : { state: 'order_stable' };
   return { cells: cells.map((c) => ({ supply_kind: c.supply_kind, cutoff: c.cutoff, order: c.ranking.ranked.map((r) => r.id), unrankable: c.ranking.unrankable.map((u) => u.id) })),
     comparisons: comps, decision, financial_index: 'separate_decision_not_taken', matrix_hash: sha256(comps) };

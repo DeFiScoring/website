@@ -71,11 +71,17 @@ export const COMPOUND_V3_MARKETS = {
   polygon:  [{ symbol: 'cUSDCv3', address: '0xF25212E676D1F7F89Cd72fFEe66158f541246445' }],
 };
 
-// Uniswap V3 NonfungiblePositionManager — same address on every chain the
-// canonical V3 deployment landed on. Contract holds the user's LP position
-// NFTs; balanceOf(user) gives the count.
+// Uniswap V3 NonfungiblePositionManager: holds the user's LP position NFTs;
+// balanceOf(user) gives the count. One address on these four chains, and the
+// factory in lib/defi.js too.
 export const UNI_V3_POSITION_MANAGER = '0xC36442b4a4522E871399CD717aBDD847Ab11FE88';
-export const UNI_V3_NPM_CHAINS = ['ethereum', 'optimism', 'arbitrum', 'base', 'polygon', 'bnb'];
+export const UNI_V3_NPM_CHAINS = ['ethereum', 'optimism', 'arbitrum', 'polygon'];
+// On these chains Uniswap V3 has contracts at other addresses (developers.uniswap.org,
+// V3 deployments). They used to be asked at the address above, where there is no
+// contract, and the empty answer was taken for "no positions". Counting positions there
+// would move scores that no wallet's own action moved, so it waits for a new model
+// version (#185). Until then the row says that nobody looked.
+export const UNI_V3_UNREAD_CHAINS = ['base', 'bnb'];
 
 // Yield-bearing / liquid-staking ERC-20s. These show up in the raw ERC-20
 // scan from T3 already, but lib/defi.js re-classifies them under the right
