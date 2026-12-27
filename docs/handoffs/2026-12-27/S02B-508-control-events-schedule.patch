@@ -126,7 +126,7 @@ index 0147788e1..75da5e830 100644
  const expectedRuns = (cron, pass) => Object.entries(CRON_RUNS[cron] || {}).map(([job, o]) => `${job} cron ${o[pass]}`);
  // The scheduled time group C gives every cron: the latest 03:17 UTC (the
 diff --git a/worker/index.js b/worker/index.js
-index ed6e94a94..e24479498 100644
+index ed6e94a94..56ed5431b 100644
 --- a/worker/index.js
 +++ b/worker/index.js
 @@ -99,6 +99,7 @@ import {
@@ -137,21 +137,31 @@ index ed6e94a94..e24479498 100644
  import { runScheduledJob } from "./lib/scheduled-run.js";
  import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
  import { runRetentionPrune } from "./lib/retention-prune.js";
-@@ -355,6 +356,7 @@ export default {
+@@ -354,7 +355,7 @@ export default {
+   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
    //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
    //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
-   //                     and runSnapshotBuild (rank snapshots, #165; off by default)
-+  //                     and runScheduledControlEvents (protocol control events, #508; off by default)
+-  //                     and runSnapshotBuild (rank snapshots, #165; off by default)
++  //                     runSnapshotBuild (rank snapshots, #165) and runScheduledControlEvents (#508), both off by default
    // We dispatch by event.cron so a missed/added trigger doesn't accidentally
    // run the wrong job.
    async scheduled(event, env, ctx) {
-@@ -409,6 +411,9 @@ export default {
-       // with ingestion: an incomplete crawl waits for a later tick. Off unless
-       // RANK_SNAPSHOT_JOB_ENABLED=1 (recorded as `skipped`).
+@@ -401,14 +402,13 @@ export default {
+       track("rescore", () => runScheduledRescore(env, ctx));
+       return;
+     }
+-    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
+-    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
++    // Asset ingestion (#144): own trigger, budget, job_runs rows and checkpoints. Off (`skipped`) unless INGEST_ENABLED=1.
+     if (event.cron === "*/30 * * * *") {
+       track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
+-      // Rank snapshots (#165) read only what is stored, so they need no order
+-      // with ingestion: an incomplete crawl waits for a later tick. Off unless
+-      // RANK_SNAPSHOT_JOB_ENABLED=1 (recorded as `skipped`).
++      // Rank snapshots (#165) read only what is stored, so they need no order with ingestion:
++      // an incomplete crawl waits for a later tick. Off (`skipped`) unless RANK_SNAPSHOT_JOB_ENABLED=1.
        track("build-snapshot", (run) => runSnapshotBuild(env, { run }));
-+      // Protocol control events (#508). Off unless CONTROL_EVENTS_ENABLED=1, and
-+      // skipped without a catalogue, its tables (0043) or the chain reader.
-+      track("control-events", () => runScheduledControlEvents(env));
++      track("control-events", () => runScheduledControlEvents(env)); // #508: `skipped` unless CONTROL_EVENTS_ENABLED=1
        return;
      }
      // Unknown cron — log and bail rather than guessing.
