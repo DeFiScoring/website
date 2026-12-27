@@ -11,14 +11,14 @@ description: "How DeFi Scoring's wallet-health-legacy@legacy model works: questi
 <div class="rs-page mh-page" id="methodology-card" data-model="wallet-health-legacy" data-version="wallet-health-legacy@legacy">
   <nav class="rs-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/methodology/">Methodology</a> <span aria-hidden="true">›</span> <a href="/methodology/models/">Models</a> <span aria-hidden="true">›</span> <span aria-current="page">Wallet health score (legacy)</span></nav>
   <h1>Wallet health score (legacy)</h1>
-  <dl class="mh-facts"><div><dt>Subject</dt><dd>wallet</dd></div><div><dt>Version</dt><dd><code>wallet-health-legacy@legacy</code></dd></div><div><dt>Registry state</dt><dd>Active</dd></div><div><dt>Readiness gate</dt><dd><span class="mh-na">Not in the class gate</span></dd></div><div><dt>Overall ratings</dt><dd>Registered outside the class gate</dd></div></dl>
+  <dl class="mh-facts"><div><dt>Subject</dt><dd>Wallet</dd></div><div><dt>Scale</dt><dd>300 to 850, higher is better</dd></div><div><dt>Version</dt><dd><code>wallet-health-legacy@legacy</code></dd></div><div><dt>Status</dt><dd>Registered as active; not computed since 2026-12-13</dd></div></dl>
 
   <nav class="mh-toc" aria-label="On this page"><ul><li><a href="#coverage">Coverage</a></li><li><a href="#question-and-quantity">Question and quantity</a></li><li><a href="#direction-horizon-and-bands">Direction, horizon and bands</a></li><li><a href="#dimensions-and-features">Dimensions and features</a></li><li><a href="#required-and-optional-inputs">Required and optional inputs</a></li><li><a href="#intended-use">Intended use</a></li><li><a href="#uses-it-must-not-be-put-to">Uses it must not be put to</a></li><li><a href="#exclusions">Exclusions</a></li><li><a href="#known-limitations-and-failure-modes">Known limitations and failure modes</a></li><li><a href="#validation-status">Validation status</a></li><li><a href="#change-history">Change history</a></li></ul></nav>
   <section aria-labelledby="coverage">
     <h2 id="coverage">Coverage</h2>
-    <p>EVM wallet addresses, subject type <code>wallet</code>, registry class label <code>_wallet</code>. Registry version <code>wallet-health-legacy@legacy</code>, outside the class readiness gate.</p>
-<p><strong>No route computes it any more.</strong> Until #173 (PR #300, merged 2026-12-13), it was the arithmetic behind <code>POST /api/health-score</code>. Since then that route computes through <code>wallet-credit@2026.11</code>, and the old writer has no caller. The registry still lists this version as <code>active</code>; retiring it is a registry step requested from S08.</p>
-<p><strong>Rows it wrote:</strong> <code>health_scores</code> rows with the legacy signals blob and no model id. Some of these may still be the newest row for a wallet.</p>
+    <p>EVM wallet addresses, subject type <code>wallet</code>, registry class label <code>_wallet</code>. Registry version <code>wallet-health-legacy@legacy</code>, registered without a readiness review.</p>
+<p><strong>No route computes it any more.</strong> Until 2026-12-13 it was the arithmetic behind <code>POST /api/health-score</code>. Since then that route computes the current wallet score. The model registry still lists this version as <code>active</code>; retiring it there is a step that has not been taken yet.</p>
+<p><strong>Results it left behind:</strong> stored results without a model id. Some of these may still be the newest row for a wallet.</p>
   </section>
   <section aria-labelledby="question-and-quantity">
     <h2 id="question-and-quantity">Question and quantity</h2>
@@ -26,8 +26,8 @@ description: "How DeFi Scoring's wallet-health-legacy@legacy model works: questi
   </section>
   <section aria-labelledby="direction-horizon-and-bands">
     <h2 id="direction-horizon-and-bands">Direction, horizon and bands</h2>
-    <p><code>higher_is_more_creditworthy</code>, horizon <code>point_in_time</code>. The score was <code>clamp(300, round(300 + Hs/100 × 550) + adjustments, 850)</code>. It was banded with the same floors as the wallet index at the time (<code>bandForScore</code> in <code>worker/lib/score.js</code>):</p>
-<div class="mh-scroll" tabindex="0" role="region" aria-label="Direction, horizon and bands table"><table class="mh-table"><caption>Direction, horizon and bands</caption><thead><tr><th scope="col">Band</th><th scope="col">Floor</th></tr></thead><tbody><tr><td><code>excellent</code></td><td>720</td></tr><tr><td><code>good</code></td><td>660</td></tr><tr><td><code>fair</code></td><td>580</td></tr><tr><td><code>poor</code></td><td>300</td></tr></tbody></table></div>
+    <p>Higher is better, horizon point in time. The score was <code>clamp(300, round(300 + Hs/100 × 550) + adjustments, 850)</code>. It was banded with the same floors as the wallet index at the time:</p>
+<div class="mh-scroll" tabindex="0" role="region" aria-label="Direction, horizon and bands table"><table class="mh-table"><caption>Direction, horizon and bands</caption><thead><tr><th scope="col">Band</th><th scope="col">Range</th><th scope="col">Key in the API</th></tr></thead><tbody><tr><td>Excellent</td><td>720 – 850</td><td><code>excellent</code></td></tr><tr><td>Good</td><td>660 – 719</td><td><code>good</code></td></tr><tr><td>Fair</td><td>580 – 659</td><td><code>fair</code></td></tr><tr><td>Poor</td><td>300 – 579</td><td><code>poor</code></td></tr></tbody></table></div>
   </section>
   <section aria-labelledby="dimensions-and-features">
     <h2 id="dimensions-and-features">Dimensions and features</h2>
@@ -41,7 +41,7 @@ description: "How DeFi Scoring's wallet-health-legacy@legacy model works: questi
   </section>
   <section aria-labelledby="required-and-optional-inputs">
     <h2 id="required-and-optional-inputs">Required and optional inputs</h2>
-    <p>None were required. A source that failed gave its pillar a neutral 50 with <code>real: false</code>, and the result was still scored. That is the defect #173 and #551 removed: with every source down the route returned 575 · Poor, and an address with no footprint received 520 · Poor.</p>
+    <p>None were required. A source that failed gave its pillar a neutral 50 with <code>real: false</code>, and the result was still scored. That defect is gone: with every source down the route returned 575 · Poor, and an address with no footprint received 520 · Poor.</p>
   </section>
   <section aria-labelledby="intended-use">
     <h2 id="intended-use">Intended use</h2>
@@ -49,7 +49,7 @@ description: "How DeFi Scoring's wallet-health-legacy@legacy model works: questi
   </section>
   <section aria-labelledby="uses-it-must-not-be-put-to">
     <h2 id="uses-it-must-not-be-put-to">Uses it must not be put to</h2>
-    <ul><li>Not a current score for any wallet.</li><li>Not comparable with any versioned wallet score.</li><li>Not a probability of default, repayment or loss.</li><li>Not a measure of repayment capacity or identity.</li><li>Not protocol or portfolio risk.</li><li>Not advice.</li><li>A stored row whose own signals say nothing was observed (<code>legacy_unobserved</code> in <code>docs/legacy-row-options.md</code>) carries no information about the wallet at all.</li></ul>
+    <ul><li>Not a current score for any wallet.</li><li>Not comparable with any versioned wallet score.</li><li>Not a probability of default, repayment or loss.</li><li>Not a measure of repayment capacity or identity.</li><li>Not protocol or portfolio risk.</li><li>Not advice.</li><li>A stored row whose own signals say nothing was observed carries no information about the wallet at all.</li></ul>
   </section>
   <section aria-labelledby="exclusions">
     <h2 id="exclusions">Exclusions</h2>
@@ -57,7 +57,7 @@ description: "How DeFi Scoring's wallet-health-legacy@legacy model works: questi
   </section>
   <section aria-labelledby="known-limitations-and-failure-modes">
     <h2 id="known-limitations-and-failure-modes">Known limitations and failure modes</h2>
-    <ul><li><strong>Outage scored as a number:</strong> an outage on every source produced 575 · Poor, which was stored and cached. This is the #551/#590 row fixed in <code>test/fixtures/legacy-outage-row.json</code>.</li><li><strong>Empty wallet scored:</strong> an address with no footprint produced 520 · Poor (#173).</li><li><strong>Failed reads looked empty:</strong> a Snapshot error body was read as zero votes.</li><li><strong>Rows still read today:</strong> stored rows from this calculation are still what the badge, share card, share page and the alert scan read when they are a wallet's newest row (decision 7 in <code>docs/data-status.md</code>; <code>test/legacy-row-carryover.mjs</code> and <code>test/alert-missing-data.mjs</code>).</li><li><strong>Production count unknown:</strong> how many such rows exist in production is not known. The read-only count query is in <code>docs/legacy-row-options.md</code>.</li></ul>
+    <ul><li><strong>Outage scored as a number:</strong> an outage on every source produced 575 · Poor, which was stored and cached.</li><li><strong>Empty wallet scored:</strong> an address with no footprint produced 520 · Poor.</li><li><strong>Failed reads looked empty:</strong> a Snapshot error body was read as zero votes.</li><li><strong>Rows still read today:</strong> an old stored result in which nothing was observed is not shown as a current score. Other stored rows from this calculation are still what the badge, share card, share page and the alert scan read when they are a wallet's newest row.</li><li><strong>Production count unknown:</strong> how many such rows exist in production is not known.</li></ul>
   </section>
   <section aria-labelledby="validation-status">
     <h2 id="validation-status">Validation status</h2>
@@ -65,7 +65,12 @@ description: "How DeFi Scoring's wallet-health-legacy@legacy model works: questi
   </section>
   <section aria-labelledby="change-history">
     <h2 id="change-history">Change history</h2>
-    <ul><li><code>legacy</code>: the four-pillar Ethereum-only calculation behind <code>POST /api/health-score</code>. It was never versioned in its payload or rows.</li><li>Retired from serving by #173 (PR #300, merged 2026-12-13).</li><li>This card was added 2026-12-14 (#524).</li></ul>
+    <ul><li><code>legacy</code>: the four-pillar Ethereum-only calculation behind <code>POST /api/health-score</code>. It was never versioned in its payload or rows.</li><li>Retired from serving on 2026-12-13.</li><li>This card was added 2026-12-14.</li></ul>
   </section>
-  <p class="mh-source">Generated from the model card <code>docs/models/cards/legacy/wallet-health-legacy.md</code>. The fixture summary stays in the card. <a href="/methodology/models/">All models</a></p>
+  <details class="mh-fold mh-maintainers">
+    <summary>For maintainers</summary>
+    <p>Files and issue numbers of the project behind this page. They are not published here.</p>
+    <ul><li>Retired from serving by #173 (PR #300). <code>POST /api/health-score</code> computes through <code>wallet-credit@2026.11</code>, and the old writer has no caller. Retiring the registry entry is requested from S08.</li><li>It wrote <code>health_scores</code> rows with the legacy signals blob. Rows in which nothing was observed are <code>legacy_unobserved</code> in <code>docs/legacy-row-options.md</code>, which also holds the read-only count query.</li><li>The floors are those of <code>bandForScore</code> in <code>worker/lib/score.js</code>.</li><li>The outage defect is #173 and #551; the stored row (#590) is <code>test/fixtures/legacy-outage-row.json</code>. Which surfaces still read such rows is decision 7 in <code>docs/data-status.md</code>, pinned by <code>test/legacy-row-carryover.mjs</code> and <code>test/alert-missing-data.mjs</code>.</li><li>This card was added by #524.</li></ul>
+  </details>
+  <p class="mh-source"><a href="/methodology/models/">All models</a></p>
 </div>

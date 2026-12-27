@@ -28,7 +28,7 @@
 
 import { sha256Hex, isDecimal } from "./canon.js";
 import { toIso } from "./attachments.js";
-import { parseCSV, esc } from "./export.js";
+import { attachedRowText, parseCSV, esc } from "./export.js";
 
 export const SECTION_SCHEMA = "pro-report-section/1";
 export const RISK_SECTION_KINDS = Object.freeze({ treasury_schedule: "treasury_schedule", performance_attribution: "performance_attribution" });
@@ -284,14 +284,14 @@ export function reconcileSectionExports(section, attachment, { json, csv, html }
     });
   }
 
-  // print
+  // print: the same rows, with dates and codes in words
   const block = printBlock(String(html || ""), attachment.title);
   if (!block) mismatches.push({ format: "print", reason: "missing" });
   else {
     if (block.length !== exp.length) mismatches.push({ format: "print", reason: "row_count", got: block.length, want: exp.length });
     exp.forEach((r, i) => {
-      const cells = block[i] || [];
-      ["label", "value", "state", "at", "evidence_id", "reason"].forEach((f, j) => cmp("print", i, f, cells[j], f === "value" ? (r.value ?? "—") : (r[f] ?? "")));
+      const cells = block[i] || [], want = attachedRowText(r);
+      ["label", "value", "state", "at", "evidence_id", "reason"].forEach((f, j) => cmp("print", i, f, cells[j], want[f]));
     });
   }
   return { ok: mismatches.length === 0, checked: values.length, rows: exp.length, mismatches };
@@ -305,5 +305,5 @@ function printBlock(html, title) {
   if (start < 0) return null;
   const end = html.indexOf("</tbody>", start);
   const body = html.slice(html.indexOf("<tbody>", start) + 7, end);
-  return [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => unesc(c[1])));
+  return [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => unesc(c[1].replace(/<[^>]*>/g, ""))));
 }

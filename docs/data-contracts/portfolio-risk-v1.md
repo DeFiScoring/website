@@ -112,11 +112,21 @@ Unknown fields are refused.
 
 `/dashboard/stress-lab/?portfolio=prt_…` is built only when `stress_lab` is true
 in `_config.yml` (off by default). It runs one template at a time and prints the
-server's answer. `&run=scn_…` reopens a stored run. With no portfolio, or signed
-out, it shows a labelled sample on invented holdings. A refused run prints no
+server's answer. `&run=scn_…` reopens a stored run. A refused run prints no
 figure.
 
-There is no portfolio list route, so the page is opened from a link. Tests:
+The card at the top asks `GET /api/v1/portfolios` for the portfolios to choose
+from, and choosing one reloads the page with `?portfolio=`. Signed out, it links
+to sign-in and back. With no portfolio yet, it links to `/dashboard/portfolios/`
+where `portfolios_page` is true. That list needs `PORTFOLIO_API_ENABLED`; a 404
+is shown as "not available yet", and a link with `?portfolio=` still works. Until
+a portfolio is chosen, the settings are hidden and a labelled sample on invented
+holdings is shown. The portfolios page links here with its portfolio chosen.
+
+Shares (discount, depth, deviation, recovery) are entered and printed in percent.
+The request and the stored run keep them as fractions.
+
+Tests:
 `test/stress-lab.mjs` and `test/stress-lab-browser.mjs`.
 
 ## How long runs are kept

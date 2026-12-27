@@ -7,7 +7,7 @@
 // Run: node test/pro-attachments.mjs
 import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
 import { previewModel, defaultLayout, computedFacts } from "../assets/js/pro/composer.js";
-import { toJSON, toCSV, parseCSV, toPrintHTML, verifyExport } from "../assets/js/pro/export.js";
+import { attachedRowText, toJSON, toCSV, parseCSV, toPrintHTML, verifyExport } from "../assets/js/pro/export.js";
 import { createCaseBook } from "../assets/js/pro/alert-cases.js";
 import { buildDossier, evidenceSection } from "../assets/js/pro/dossier.js";
 import { classSection, comparePeers, CLASS_TEMPLATES } from "../assets/js/pro/asset-sections.js";
@@ -56,10 +56,10 @@ const inc = incidentAttachment(cb.reportSection(caseId), { book_id: BOOK });
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [inc] }));
   check("#811 incident: revision built and verifies", R.r.ok && verifyRevision(R.r.revision).ok, R.r);
   check("#811 incident: renders in the Incidents section", R.model.attachments.length === 1 && R.model.attachments[0].section === "incidents" && R.model.sections.some((s) => s.id === "incidents"));
-  check("#811 PDF: original fire time and its evidence id", R.html.includes("2026-12-10T10:00:00Z") && R.html.includes("ev_10_00"));
-  check("#811 PDF: the change explanation (replacement after reorg, original time kept)", /Evidence replaced \(original time kept\)/.test(R.html) && R.html.includes("reorg") && R.html.includes("ev_12_40"));
-  check("#811 PDF: the monitoring gap stays after recovery", /Monitoring gap — nothing checked/.test(R.html) && R.html.includes("stale_source") && /interrupted 1 time/.test(R.html));
-  check("#811 PDF: false recovery, reassignment and blocked delivery are listed", /false recovery/.test(R.html) && /analyst-2 \(by you\)/.test(R.html) && /Delivery to webhook/.test(R.html) && />blocked</.test(R.html));
+  check("#811 PDF: original fire time and its evidence id", R.html.includes("10 Dec 2026, 10:00 UTC") && R.html.includes("ev_10_00"));
+  check("#811 PDF: the change explanation (replacement after reorg, original time kept)", /Evidence replaced \(original time kept\)/.test(R.html) && R.html.includes("The network replaced the block it was in") && R.html.includes("ev_12_40"));
+  check("#811 PDF: the monitoring gap stays after recovery", /Monitoring gap — nothing checked/.test(R.html) && R.html.includes("The source was out of date") && !R.html.includes("stale_source") && /interrupted 1 time/.test(R.html));
+  check("#811 PDF: false recovery, reassignment and blocked delivery are listed", /false recovery/.test(R.html) && /analyst-2 \(by you\)/.test(R.html) && /Delivery to webhook/.test(R.html) && />Blocked</.test(R.html));
   check("#811 PDF: no stub line when a case is attached", !/Incidents recorded in this revision/.test(R.html));
   const rows = parseCSV(R.csv).filter((r) => r.record_type === "attachment_row");
   check("#811 CSV: one row per item with time, state, evidence and reason", rows.length === inc.rows.length && rows.some((r) => r.as_of === "2026-12-10T12:40:00Z" && r.reason === "reorg" && /evidence=ev_12_40/.test(r.detail)), rows.slice(0, 3));
@@ -92,7 +92,7 @@ const prot = protocolAttachment(evidenceSection(dossier, { cutoff: RESEARCH_AT }
 {
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [prot] }));
   check("#813 protocol evidence: revision built, dated at the dossier cutoff", R.r.ok && prot.as_of === "2026-12-10T00:00:00Z");
-  check("#813 renders in the appendix with its date and source route", R.model.attachments[0].section === "appendix" && /as of 2026-12-10T00:00:00Z · from \/dashboard\/dossiers\/#protocol/.test(R.html));
+  check("#813 renders in the appendix with its date and source route", R.model.attachments[0].section === "appendix" && /as of 10 Dec 2026, 00:00 UTC · from \/dashboard\/dossiers\/#protocol/.test(R.html));
   check("#813 stale assessment withheld; proposed threshold not in effect", prot.rows.some((r) => /Assessment as1/.test(r.label) && r.state === "withheld") && prot.rows.some((r) => r.state === "proposed" && r.reason === "Proposed — not in effect"));
   check("#813 TVL, available withdrawals, credit limits and debt are separate rows", ["TVL", "Available withdrawals", "Credit limits", "Debt outstanding"].every((l) => prot.rows.filter((r) => r.label === l).length === 1));
   check("#813 audit does not cover the current version; no safety claim", prot.rows.some((r) => r.state === "does_not_cover_current_version") && /not a general safety guarantee/.test(prot.notes.join(" ")) && !/\bsafe\b/i.test(JSON.stringify(prot.rows)));
@@ -143,6 +143,9 @@ for (const k of Object.keys(CLASS_TEMPLATES)) {
   check("a layout without the appendix leaves the section out and says so", R.model.attachments.length === 0 && R.model.omitted_sections.some((s) => s.id === "appendix"));
   const h = attachmentHandoff({ source: "research", route: "/dashboard/dossiers/", book_id: BOOK, cutoff: CUTOFF, attachments: [prot, inc] });
   check("hand-off is a valid report-handoff/1 for this book only", h.schema === "report-handoff/1" && h.view.book_id === h.input.book_id && Array.isArray(h.input.positions) && h.view.selected.length === 2);
+  const printed = (label, value) => attachedRowText({ label, value, state: "retracted" }).value;
+  check("printed rows: an id stays as stored, a rule and a known code are put in words", printed("Evidence retracted", "ev_10_00") === "ev_10_00" && printed("Contract", "aave_v3_ethereum") === "aave_v3_ethereum" &&
+    printed("Original event", "health_factor_below") === "Health factor below" && printed("Liquidity", "source_outage") === "The source did not answer", [printed("Evidence retracted", "ev_10_00"), printed("Original event", "health_factor_below")]);
   check("toIso reads a date as the start of that UTC day", toIso("2026-12-10") === "2026-12-10T00:00:00Z" && toIso("2026-12-10T01:02:03Z") === "2026-12-10T01:02:03Z");
   const twice = attachmentHandoff({ source: "research", route: "/", book_id: BOOK, cutoff: CUTOFF, attachments: [prot] });
   check("the same section added twice has the same id (a duplicate is refused, not doubled)", twice.input.attachments[0].id === prot.id);

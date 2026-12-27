@@ -170,11 +170,12 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     await page.locator('[data-act="delete"]').click();
     c.check(at("deleting counts what goes"), /2 wallets and 1 snapshot/.test(await page.locator("#pf-confirm").innerText()));
     await act(page, '[data-act="yes"]');
-    c.check(at("deleted only after the yes"), sent.filter((s) => s[0] === "DELETE").length === 1 && /No portfolio yet/.test(await text(page)));
+    c.check(at("deleted only after the yes"), sent.filter((s) => s[0] === "DELETE").length === 1 && /No portfolio yet/.test(await text(page)) && await page.locator("#pf-lab").isHidden());
     await ctx.close();
   }
   { // a file, through the import page and the real import routes
     const w = world(), id = await w.make("Main", [["a1", "linked"]]), { page, ctx, sent } = await open(w, "?portfolio=" + id);
+    c.check(at("a scenario starts from here with this portfolio chosen"), await page.locator("#pf-lab").innerText() === "Run a scenario" && await page.locator("#pf-lab").evaluate((a) => a.pathname + a.search) === "/dashboard/stress-lab/?portfolio=" + id, await page.locator("#pf-lab").getAttribute("href"));
     await page.locator("#pf-import").click(); await page.waitForSelector("#pi-paste");
     const paste = async (t) => { await page.fill("#pi-paste", t); await page.locator("#pi-form button").click(); await page.waitForFunction(() => !document.getElementById("pi-out").hasAttribute("aria-busy") && document.getElementById("pi-out").innerHTML !== ""); };
     const count = () => w.one("SELECT (SELECT COUNT(*) FROM portfolio_positions) held, (SELECT COUNT(*) FROM portfolio_sources WHERE type = 'file') sources, (SELECT COUNT(*) FROM portfolio_import_runs WHERE status = 'preview') open");

@@ -17,6 +17,7 @@ import { memoryStorage } from "../assets/js/pro/library.js";
 import { comparisonRows, reportButton, billingState, requestOnce, seatState, aiUsage } from "../assets/js/pro/plans.js";
 import { PLAN_FIXTURES, ADMISSION } from "../assets/js/pro/screen-samples.js";
 import { planStateOf, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
+import { dateText, codeText, percentText, moneyText, healthText, marketText, isReview } from "../assets/js/pro/readable.js";
 import { can } from "../assets/js/pro/capabilities.js";
 import { sourceCatalog, requestControl, incidentClosure, CONTROLS_LIVE } from "../assets/js/pro/admin-console.js";
 import { publicStatus, correctionsView, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
@@ -32,6 +33,8 @@ const NOW = "2026-12-10T12:00:00Z";
 /* ============ #809 shell ============ */
 const nav = navFor({ signedIn: true, flags: { pro_reports: true } });
 check("#809 five primary destinations, Reports one action away", nav.map((n) => n.label).join() === "Overview,Positions,Alerts,Reports,More" && nav.find((n) => n.id === "reports").path === "/dashboard/reports/");
+check("#809 dates, codes and figures are words for a reader", dateText("2026-12-10T11:58:00Z") === "10 Dec 2026, 11:58 UTC" && dateText("2026-06-01") === "1 Jun 2026" && dateText("soon") === "soon" && codeText("no_price") === "No price available" && codeText("some_new_code") === "Some new code" && percentText("0.7529") === "75.3%" && percentText("0.64") === "64%" && moneyText("1234567.5") === "1,234,567.50 USD" && healthText("0.99999") === "0.99" && healthText("1.0625") === "1.06" && marketText("aave-v3:base") === "Aave V3 on Base");
+check("#809 review controls need ?review=1", isReview("?review=1") && !isReview("?review=0") && !isReview("") && !isReview(undefined));
 check("#809 flag off: Reports hidden, legacy entries unchanged", !navFor({ signedIn: true }).some((n) => n.id === "reports") && navFor({}).find((n) => n.id === "overview").path === "/dashboard/");
 check("#809 signed out: Reports points to plan info, not a gated page", navFor({ signedIn: false, flags: { pro_reports: true } }).find((n) => n.id === "reports").path.startsWith("/pricing/"));
 check("#809 safe return keeps route and filters", safeReturn("/dashboard/portfolio/?chain=base#row-3") === "/dashboard/portfolio/?chain=base#row-3");
