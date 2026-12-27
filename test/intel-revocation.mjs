@@ -431,6 +431,7 @@ for (const [how, end] of [["revoked", (k) => { k.status = "revoked"; }], ["ended
   await open().sync();
   ch.map.set(NOTICE_PATH, await sign(n2, oldKey));
   await open().sync();
+  const newest = path.join(dir, "revocations", `notice-${await noticeSha(n2)}.json`), whole = fs.readFileSync(newest);
   const p = path.join(dir, "state.json"), was = fs.readFileSync(p, "utf8"), stored = path.join(dir, "revocations", `notice-${await noticeSha(n1)}.json`);
   for (const [how, extra] of [["alone", false], ["beside an older one that verifies", true]]) for (const lost of ["{}", null, "revocation"]) {
     delete ring[oldKey.keyId];
@@ -443,6 +444,10 @@ for (const [how, end] of [["revoked", (k) => { k.status = "revoked"; }], ["ended
     ring[oldKey.keyId] = { ...entry, status: "revoked" };
     const back = await open().sync();
     check("…with the key back in the keyring as revoked, the older notice is a rollback", !back.ok && back.reason === REASONS.NOTICE_ROLLBACK, back);
+    fs.writeFileSync(newest, whole.subarray(0, 100)); fs.writeFileSync(p, JSON.stringify({ ...JSON.parse(was), revocation: null }));
+    const cut = await open().sync();
+    check("…and when its file is damaged too, no other notice is applied", !cut.ok && cut.reason === REASONS.TAMPERED, cut);
+    fs.writeFileSync(newest, whole);
     fs.writeFileSync(p, was);
   }
 }

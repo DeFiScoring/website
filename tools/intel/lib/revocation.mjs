@@ -287,7 +287,8 @@ export function revocationHooks({ keyring, channel, root, policy }) {
 
   /**
    * The highest-sequence notice stored locally whose signature verifies, as a floor: expired or with an ended key too.
-   * { ok: false, reason } when the keyring cannot check one of them: it may be the newest, so nothing older may pass for it.
+   * { ok: false, reason } when one of them does not verify (its key is gone, or the file is damaged): it may be the newest,
+   * so nothing older may pass for it.
    */
   async function bestStored(nowS) {
     let best = null;
@@ -296,8 +297,8 @@ export function revocationHooks({ keyring, channel, root, policy }) {
     for (const n of names) {
       const sha = n.slice(7, 71);
       const a = await loadApplied({ revocation: { notice_sha256: sha, failed_closed: false } }, nowS, { asFloor: true });
-      if (!a.ok && a.reason.startsWith("key-")) return a;
-      if (a.ok && (!best || a.notice.sequence > best.notice.sequence)) best = a;
+      if (!a.ok) return a;
+      if (!best || a.notice.sequence > best.notice.sequence) best = a;
     }
     return best;
   }

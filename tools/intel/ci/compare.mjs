@@ -62,7 +62,8 @@ export function compareRecords(before, after) {
     out.tests.unchanged++;
     const b = B.get(k);
     // Check records can be left out for size (emit.mjs fitBytes). That is no removal and no addition.
-    if ([a, b].some((x) => !x.assertions.size && x.test.checks_total > 0)) { out.assertions.not_compared.push(a.test.suite); continue; }
+    // Two runs without any are equal: many suites print their checks in a form that is not recorded.
+    if (!a.assertions.size !== !b.assertions.size && [a, b].some((x) => !x.assertions.size && x.test.checks_total > 0)) { out.assertions.not_compared.push(a.test.suite); continue; }
     const gone = [...a.assertions.values()].filter((x) => !b.assertions.has(x.key));
     const fresh = [...b.assertions.values()].filter((x) => !a.assertions.has(x.key));
     out.assertions.unchanged += a.assertions.size - gone.length;
