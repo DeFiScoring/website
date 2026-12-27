@@ -5,10 +5,14 @@
  *   - plainly;
  *   - with the validator (If-None-Match) handed out while it was permitted;
  *   - for a past date, and by snapshot id;
- *   - from a database restored to a copy made before the change.
+ *   - from a database restored to a copy made before the change;
+ *   - through the whole Worker, and through Cloudflare Pages in front of it, HEAD included.
  * No answer may carry a withdrawn figure, be a 304, or be kept by a cache for
  * longer than REVOCABLE_MAX_AGE_S. Offline. `node test/revoked-reads.mjs`.
  */
+import worker from "../worker/index.js";
+import pages from "../functions-src/pages-router.js";
+import { KV } from "./d1.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
 import { buildLiveWorld, NOW } from "./lib/research-live-world.mjs";
 import { licenceForTest } from "./lib/test-licences.mjs";
@@ -28,8 +32,22 @@ function check(name, cond, detail) {
 const w = await buildLiveWorld(), DAY = 86400000;
 let clock = NOW, db = w.db;
 const env = () => ({ HEALTH_DB: db });
-async function get(p, headers = {}) {
-  const r = await handleV1(new Request("https://defiscoring.test" + p, { headers }), env(), { now: () => clock });
+// The three ways in: the v1 dispatcher, the whole Worker, and Cloudflare Pages in front of that Worker.
+const whole = { fetch: (request) => worker.fetch(request, { ...env(), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "k", ALLOWED_ORIGINS: "https://defiscoring.test", RELEASE_SHA: "test" }, { waitUntil() {} }) };
+const DOORS = {
+  dispatcher: (request) => handleV1(request, env(), { now: () => clock }),
+  Worker: whole.fetch,
+  Pages: (request) => pages.fetch(request, { API: whole, ASSETS: { fetch: () => { throw new Error("a read must not be answered from the static site"); } } }),
+};
+let door = "dispatcher";
+/** Runs `fn` with the reads going through `name`. The Worker reads the system clock, so it is set to the test's. */
+async function through(name, fn) {
+  const real = Date.now;
+  door = name; Date.now = () => clock;
+  try { return await fn(); } finally { door = "dispatcher"; Date.now = real; }
+}
+async function get(p, headers = {}, method = "GET") {
+  const r = await DOORS[door](new Request("https://defiscoring.test" + p, { method, headers }));
   const text = r.status === 304 ? "" : await r.text();
   let body = null;
   try { body = JSON.parse(text); } catch { /* CSV, or a 304 */ }
@@ -217,6 +235,47 @@ clock = NOW;
 await blocked("database restored to a copy from before the termination", "risk", open.risk);
 await blocked("database restored to a copy from before the termination", "market", open.market);
 check("known limit: a restored database serves the rolled-back rating unmarked until the revocation ledger (#1509) is replayed", (await get(RATINGS.ratings)).body.data.find((r) => r.subject.subject_id === A).model_withdrawn === undefined);
+
+// ── the same through the whole Worker, and through Pages (#754) ─────────────
+/** HEAD carries no body, so its status and validator are what could still endorse the old answer. */
+async function headsKept(paths, before) {
+  const kept = [];
+  for (const [n, p] of Object.entries(paths)) if (before[n].etag) {
+    const r = await get(p, { "if-none-match": before[n].etag }, "HEAD");
+    if (r.status === 304 || r.etag === before[n].etag) kept.push([n, r.status]);
+  }
+  return kept;
+}
+for (const name of ["Worker", "Pages"]) await through(name, async () => {
+  restoreLicences(); undo = RISK_SOURCES.map((s) => licenceForTest(s)); Object.assign(market, { state: "active" }); clock = NOW;
+  const before = { risk: await readAll("risk"), market: await readAll("market") };
+  for (const kind of ["risk", "market"]) check(`${name}: every ${kind} read is the dispatcher's answer: same status, body, validator and cache rule`,
+    Object.entries(before[kind]).every(([n, r]) => { const d = open[kind][n]; return r.status === 200 && r.text === d.text && r.etag === d.etag && r.cc === d.cc; }),
+    Object.entries(before[kind]).filter(([n, r]) => r.text !== open[kind][n].text || r.cc !== open[kind][n].cc).map(([n, r]) => [n, r.status, r.cc, open[kind][n].cc]));
+  const kept = await headsKept(FIGURES.risk, before.risk); // a reconstruction answers GET only
+  check(`${name}: an unchanged, permitted read still revalidates`, (await get(FIGURES.risk.evidence, { "if-none-match": before.risk.evidence.etag })).status === 304 && kept.map(([n]) => n).join() === Object.keys(FIGURES.risk).filter((n) => n !== "reconstruction").join(), kept);
+  restoreLicences(); undo = RISK_SOURCES.map((s) => licenceForTest(s, { state: "terminated" })); Object.assign(market, { state: "terminated" });
+  await blocked(`${name}, licence terminated`, "risk", before.risk);
+  await blocked(`${name}, licence terminated`, "market", before.market);
+  for (const kind of ["risk", "market"]) { const kept = await headsKept(FIGURES[kind], before[kind]); check(`${name}, licence terminated: HEAD on a ${kind} read neither confirms the old validator nor repeats it`, kept.length === 0, kept); }
+
+  restoreLicences(); undo = RISK_SOURCES.map((s) => licenceForTest(s)); Object.assign(market, { state: "active" }); clock = NOW + 60000;
+  const rating = {};
+  for (const [n, p] of Object.entries(RATINGS)) rating[n] = await get(p);
+  v.prepare("UPDATE model_versions SET state = 'rolled_back' WHERE state = 'active'").run();
+  const bad = [];
+  for (const [n, p] of Object.entries(RATINGS)) for (const h of [{}, rating[n].etag ? { "if-none-match": rating[n].etag } : {}]) {
+    const r = await get(p, h);
+    // The current evidence of an asset whose model was rolled back is a 404 with that reason.
+    if (r.status === 404 && r.body?.data?.error?.reason === "model_withdrawn" && r.cc === "no-store") continue;
+    if (r.status !== 200 || !ratingsIn(n, r.body).every((y) => y.value === null || y.model_withdrawn === true)) bad.push([n, r.status]);
+  }
+  check(`${name}, model rolled back: all ${Object.keys(RATINGS).length} rating reads mark or drop the rating, with and without the old validator`, bad.length === 0, bad);
+  check(`${name}, model rolled back: HEAD neither confirms the old validator nor repeats it`, (await headsKept(RATINGS, rating)).length === 0, await headsKept(RATINGS, rating));
+  for (const m of copy) v.prepare("UPDATE model_versions SET state = ? WHERE version_id = ?").run(m.state, m.version_id);
+  clock = NOW;
+});
+restoreLicences(); Object.assign(market, { state: "active" });
 
 // ── a time after the request clock is the present ───────────────────────────
 {
