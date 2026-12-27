@@ -32,7 +32,7 @@ export const STATE_LABELS = Object.freeze({
   draft: "Draft", submitted: "Waiting for review", changes_requested: "Changes requested", rejected: "Rejected",
   approved: "Approved", withdrawn: "Withdrawn", invalidated: "Approval no longer applies",
 });
-export const COPY_LABELS = Object.freeze({ issued: "Current", superseded: "Replaced by a newer copy", withdrawn: "Withdrawn" });
+export const COPY_LABELS = Object.freeze({ issued: "Current", superseded: "Replaced by another copy", withdrawn: "Withdrawn" });
 export const EVENT_REASONS = Object.freeze({ revision_changed: "The report was edited", report_corrected: "The issued copy was corrected" });
 
 // from > to: [label, needs a reason, needs the checked file, roles]. Kept equal to TRANSITIONS in worker/lib/pro/books.js by test/client-work.mjs.

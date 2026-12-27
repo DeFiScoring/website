@@ -220,7 +220,7 @@ async function openCopy(id, all, message = "", focus = true) {
     ${copy.status === "withdrawn" ? "" : `<details><summary>Correct or withdraw this copy</summary><form data-form="fix">
       <p>${others.length && copy.status === "issued" ? "A correction points readers to another issued copy. " : ""}A withdrawal closes every link to this copy. Files already downloaded cannot be recalled.</p>
       <label class="pr-label" for="cr-kind">What to do</label><select class="pr-input" id="cr-kind">${options([...(copy.status === "issued" ? others.map((o) => [o.artifact_id, `Replace with ${o.format.toUpperCase()} issued ${o.issued_at.slice(0, 16).replace("T", " ")}`]) : []), ["", "Withdraw it"]])}</select>
-      <label class="pr-label" for="cr-why">Reason (readers can see it)</label><input class="pr-input" id="cr-why" maxlength="500" required><button class="pr-btn">Confirm</button></form></details>`}`;
+      <label class="pr-label" for="cr-why">Reason</label><input class="pr-input" id="cr-why" maxlength="500" required aria-describedby="cr-why-h"><p class="pr-muted" id="cr-why-h">Readers of a replaced copy see it. Do not name a person: it is kept after the account is deleted.</p><button class="pr-btn">Confirm</button></form></details>`}`;
   if (focus) box.querySelector("h4").focus();
   const again = (m) => openCopy(id, all, m);
   const failed = (q) => { if (!q.stale) box.querySelector("[data-msg]").innerHTML = warn(q.message); };

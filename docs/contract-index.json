@@ -2158,7 +2158,7 @@
    "method": "POST",
    "owner_issue": 783,
    "status": "planned",
-   "note": "signed-in, Pro; declared in REPORT_SECTION_ROUTES (worker/handlers/report-sections.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REPORT_SECTIONS_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Stores nothing and needs no migration. Activation: the variable set (owner)"
+   "note": "signed-in, Pro; declared in REPORT_SECTION_ROUTES (worker/handlers/report-sections.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REPORT_SECTIONS_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Stores nothing and needs no migration. Activation: the variable set and pro_reports on in PRO_REPORT_FLAGS (owner)"
    },
    {
    "route": "/api/v1/status",
@@ -4383,7 +4383,7 @@
    "test": "test/pro-revocation-restore.mjs",
    "pr": 1030,
    "status": "main",
-   "note": "45 checks; registered under #240 for #751"
+   "note": "69 checks; registered under #240 for #751"
   },
   {
    "file": "test/run.mjs",

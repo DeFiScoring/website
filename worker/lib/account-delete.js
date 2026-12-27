@@ -60,8 +60,9 @@ const REPORT_RECORD_DELETES = [
 // Pro reports (migration 0070, #779 to #782). The member's own books go with
 // everything in them. In another owner's book only the member's access and
 // consents are removed: that owner's approval record keeps an opaque id.
-// pro_revocation_log is kept whole. It holds opaque ids, and a restore needs
-// every entry to keep withdrawn access closed (#751).
+// pro_revocation_log is kept whole. It holds opaque ids and the owner's reason
+// for each correction or withdrawal, and a restore needs every entry to keep
+// withdrawn access closed (#751).
 const inUserBooks = "book_id IN (SELECT book_id FROM pro_books WHERE owner_user_id = ?1)";
 const inUserIssued = `artifact_id IN (SELECT artifact_id FROM pro_issued WHERE ${inUserBooks})`;
 const inUserSchedules = `schedule_id IN (SELECT schedule_id FROM pro_schedules WHERE owner_user_id = ?1 OR ${inUserBooks})`;
@@ -176,7 +177,7 @@ export const WALLET_SCOPED = [
 // Tables that reference a user but are deliberately not erased here.
 export const RETAINED = {
   users: "deleted last, by eraseAccount itself",
-  pro_revocation_log: "opaque ids of withdrawn access; a restore replays it so access stays closed (#751)",
+  pro_revocation_log: "opaque ids of withdrawn access and the reasons of corrections and withdrawals; a restore replays it so access stays closed (#751)",
 };
 
 /** Every wallet the account has proved it owns: linked wallets and the primary. Throws when they cannot be read. */
