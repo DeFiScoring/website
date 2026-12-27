@@ -294,8 +294,11 @@ function aggregateOk(f, name) {
       if (names.has(one)) bad.push(`${f} ${id}: shares ${one} with ${names.get(one)}`);
       names.set(one, id);
     }
-    const site = w["tests.yml"].jobs["site-build"].concurrency, dep = { ...main, "inputs.scope": "site" };
-    if (at(site, pr("refs/heads/main", "1", dep)) === at(site, pr("refs/heads/main", "2", dep))) bad.push("a newer push cancels a deploy's browser job");
+    const dep = { ...main, "inputs.scope": "site" };
+    for (const id of Object.keys(w["tests.yml"].jobs).filter((k) => /^(site-build|browser-)/.test(k))) {
+      const site = w["tests.yml"].jobs[id].concurrency;
+      if (at(site, pr("refs/heads/main", "1", dep)) === at(site, pr("refs/heads/main", "2", dep))) bad.push(`a newer push cancels a deploy's ${id}`);
+    }
     return bad;
   };
   const now = audit(W);
@@ -304,7 +307,7 @@ function aggregateOk(f, name) {
   check("superseded pull request runs: a workflow group, a job without a group, one that never cancels, or a shared deploy group is noticed", [
     (w) => { w["ci.yml"].concurrency = { group: "ci-${{ github.ref }}", "cancel-in-progress": true }; }, (w) => { w["tests.yml"].concurrency.group = "tests-${{ github.ref }}"; },
     (w) => { delete w["tests.yml"].jobs["worker-tests"].concurrency; }, (w) => { w["security-quality.yml"].jobs.quality.concurrency["cancel-in-progress"] = false; },
-    (w) => { w["tests.yml"].jobs["site-build"].concurrency.group = "site-build-${{ github.ref }}"; }, (w) => { w["tests.yml"].jobs.required.concurrency = { group: "x-${{ github.ref }}" }; },
+    (w) => { w["tests.yml"].jobs["site-build"].concurrency.group = "site-build-${{ github.ref }}"; }, (w) => { w["tests.yml"].jobs["browser-2"].concurrency.group = "browser-2-${{ github.ref }}"; }, (w) => { w["tests.yml"].jobs.required.concurrency = { group: "x-${{ github.ref }}" }; },
   ].every(edit));
 }
 await knownGap("aggregate:tests.yml", "tests.yml: \"Tests result\" runs always(), needs every other job and reads all their results in one step", async () => {
@@ -332,7 +335,7 @@ await knownGap("aggregate:pages.yml", "pages.yml: \"Pages result\" runs always()
         /node scripts\/parity\.mjs --old _site --new "\$RUNNER_TEMP\/pages-dist"/].every((c) => c.test(s.run));
   };
   const steps = W["tests.yml"].jobs["site-build"].steps, at = steps.findIndex((x) => /parity\.mjs/.test(x.run || ""));
-  check("tests.yml: the Pages build, its publish list and parity run in the browser job, inside CI verdict (#572)", covers(steps), steps[at]);
+  check("tests.yml: the Pages build, its publish list and parity run in the site build job, inside CI verdict (#572)", covers(steps), steps[at]);
   const edit = (f) => { const c = structuredClone(steps); f(c); return covers(c); };
   check("…and the check refuses the step when it is removed, soft-failed, conditional or loses a command",
     [(c) => c.splice(at, 1), (c) => { c[at]["continue-on-error"] = true; }, (c) => { c[at].if = "github.event_name == 'push'"; },
