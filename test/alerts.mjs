@@ -380,8 +380,8 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
             ];
             return J({ jsonrpc: "2.0", id: 1, result: "0x" + words.map(word).join("") });
           }
-          // The pool answers six words, also for a wallet without a position.
-          return J({ jsonrpc: "2.0", id: 1, result: "0x" + word(0n).repeat(data.startsWith("0xbf92857c") ? 6 : 1) });
+          // Six words, as an Aave pool answers; the others read the first.
+          return J({ jsonrpc: "2.0", id: 1, result: "0x" + word(0n).repeat(6) });
         }
         return J({ status: "0", message: "No records found", result: [] });
       }
@@ -406,11 +406,71 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     // The debt is repaid and later there is a new loan under the threshold.
     const last7 = async () => JSON.parse((await env7.HEALTH_DB.prepare("SELECT last_value FROM alert_rules WHERE id = ?").bind(rule7.json.id).first()).last_value);
     const tick7 = async (how) => { aave7 = how; await env7.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = NULL WHERE id = ?").bind(rule7.json.id).run(); return scanAlertRules(env7, { waitUntil() {} }); };
-    await env7.HEALTH_DB.prepare("DELETE FROM health_scores WHERE wallet = ?").bind(w.toLowerCase()).run();
+    await env7.HEALTH_DB.prepare("UPDATE health_scores SET source_json = '{}' WHERE wallet = ?").bind(w.toLowerCase()).run();
     const outage = await tick7("down"), held = await last7(), back = await tick7("loan");
     check("a failed read between two readings is not a recovery: no second alert", outage.fired === 0 && held.hf === 0.95 && back.fired === 0, { outage, held, back });
-    const repaid = await tick7("repaid"), clear = await last7(), again = await tick7("loan");
-    check("debt repaid ends the alert, and a new loan under the threshold fires again", repaid.fired === 0 && clear.hf === null && clear.no_debt === true && again.fired === 1, { repaid, clear, again });
+    const repaid = await tick7("repaid"), cleared = await last7(), again = await tick7("loan");
+    check("debt repaid ends the alert, and a new loan under the threshold fires again", repaid.fired === 0 && cleared.hf === null && cleared.no_debt === true && again.fired === 1, { repaid, cleared, again });
+
+    // The explorer refuses every contract read. Its text decodes to "no debt anywhere", which would
+    // keep a liquidation alert quiet.
+    const aave = "0x" + [1000000n * 10n ** 8n, 400000n * 10n ** 8n, 0n, 8000n, 7500n, 950000000000000000n].map(word).join("");
+    globalThis.fetch = async (input, init) => {
+      const u = new URL(String(input?.url || input));
+      if (u.hostname === "api.etherscan.io") return Response.json({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
+      if (u.hostname === "node.test.invalid") return Response.json({ jsonrpc: "2.0", id: 1, result: JSON.parse(init.body).params[0].data.startsWith("0xbf92857c") ? aave : "0x" + word(0n) });
+      return Response.json({});
+    };
+    for (const [name, snapshot, node] of [["without a node the last stored factor (1.05) is used", 1.05, undefined],
+      ["the operator's node gives the live factor (0.95), not the stored 2.5", 2.5, "https://node.test.invalid"]]) {
+      await env7.DEFI_CACHE.delete("hfpos:v1:" + w.toLowerCase());
+      await env7.HEALTH_DB.prepare("UPDATE health_scores SET source_json = ? WHERE wallet = ?").bind(JSON.stringify({ health_factor: snapshot }), w.toLowerCase()).run();
+      await env7.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = NULL, last_value = NULL WHERE id = ?").bind(rule7.json.id).run();
+      const scan = await scanAlertRules({ ...env7, ETH_RPC_URL: node }, { waitUntil() {} });
+      check(`while the explorer refuses, a health-factor rule still fires: ${name}`, scan.ok && scan.fired === 1, scan);
+    }
+
+    // Aave answers everywhere and Compound does not, or only in part. That row says "no position", or a
+    // debt without a factor. Neither is a reason to stay quiet, or to keep a list without it.
+    const SAFE_AAVE = "0x" + [1000000n * 10n ** 8n, 400000n * 10n ** 8n, 0n, 8000n, 7500n, 2n * 10n ** 18n].map(word).join("");
+    const COMET_BORROWER = { "0xdc4abafd": BigInt.asUintN(256, -(10n ** 9n)), "0x374c49b4": 10n ** 9n };   // userBasic, borrowBalanceOf
+    let aaveSays, cometSays;
+    globalThis.fetch = async (input) => {
+      const u = new URL(String(input?.url || input)), q = u.searchParams, data = q.get("data") || "", sel = data.slice(0, 10);
+      const word1 = (hex) => Response.json({ jsonrpc: "2.0", id: 1, result: hex });
+      if (u.hostname !== "api.etherscan.io") return Response.json({});
+      if (sel === "0xbf92857c") return word1(q.get("chainid") === "1" && aaveSays ? aaveSays : "0x" + word(0n).repeat(6));
+      if (cometSays === "borrower" && q.get("chainid") === "1" && sel in COMET_BORROWER) return word1("0x" + word(COMET_BORROWER[sel]));
+      if (cometSays === "empty") return word1("0x" + word(0n));
+      return Response.json({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
+    };
+    const health = async (snapshot, kept) => {
+      await env7.DEFI_CACHE.delete("hfpos:v1:" + w.toLowerCase());
+      if (kept) await env7.DEFI_CACHE.put("hfpos:v1:" + w.toLowerCase(), JSON.stringify({ positions: [{ chain: "ethereum", protocol: "compound-v3" }] }));
+      await env7.HEALTH_DB.prepare("UPDATE health_scores SET source_json = ? WHERE wallet = ?").bind(JSON.stringify({ health_factor: snapshot }), w.toLowerCase()).run();
+      await env7.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = NULL, last_value = NULL WHERE id = ?").bind(rule7.json.id).run();
+      const scan = await scanAlertRules(env7, { waitUntil() {} });
+      return { scan, list: await env7.DEFI_CACHE.get("hfpos:v1:" + w.toLowerCase(), "json") };
+    };
+    for (const [name, aave, comet, kept] of [["Compound refused, no position elsewhere", null, "refused", false],
+      ["Compound refused, a safe position at Aave (2.0)", SAFE_AAVE, "refused", false],
+      ["a Compound debt whose price and collateral were refused", null, "borrower", false],
+      ["a known Compound position, its read refused", null, "refused", true]]) {
+      aaveSays = aave; cometSays = comet;
+      const r = await health(1.05, kept);
+      check(`${name}: the stored factor (1.05) counts, and the incomplete list is not kept`,
+        r.scan.ok && r.scan.fired === 1 && (kept ? r.list?.positions.length === 1 : r.list === null), r);
+    }
+    aaveSays = aave; cometSays = "refused";
+    check("a live factor below the stored one counts, although another read failed", (await health(2.5)).scan.fired === 1);
+    aaveSays = "0x" + word(0n); cometSays = "empty";
+    const short = await health(1.05);
+    check("an Aave answer too short to hold the account's six numbers is not 'no debt': the stored factor counts",
+      short.scan.ok && short.scan.fired === 1 && short.list === null, short);
+    aaveSays = null; cometSays = "empty";
+    const clear = await health(1.05);
+    check("everything answered and nothing is at risk: the stored factor is out of date, and the list is kept",
+      clear.scan.ok && clear.scan.fired === 0 && clear.list?.positions.length === 0, clear);
     globalThis.fetch = realFetch7;
   }
 
