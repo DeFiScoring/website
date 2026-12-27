@@ -30,7 +30,7 @@ The queue shows the claim and the note, because the steward has to weigh them. I
 | `base_action_id` | The `action_id` from the queue. If the request has changed since, the answer is `409 stale_request` with the current state. |
 | `category` | A published reason category. Required for `rejected`, `needs-evidence` and `duplicate`. |
 | `disputed` | Optional. Shows the subject as disputed while the request is open. |
-| `apply` | Acceptance only, and required: `{ op, args }`, one #152 lifecycle operation. It must concern the request's subject. Cataloguing a new asset and writing a provider mapping are not corrections and are refused. |
+| `apply` | Acceptance only, and required: `{ op, args }`, one #152 lifecycle operation. It must concern the request's subject. Cataloguing a new asset and adding a provider mapping are not corrections and are refused; `correct-mapping` repairs a wrong one. For a class use `correct-class`, for a supply figure `correct-supply`, for an edge `correct-relationship` ([registry.md](registry.md)). |
 | `evidence` | Acceptance only, and required: `{ url, observed_at, sha256? }`. **The URL is published with the change.** |
 | `restatement_ref` | Acceptance only. A published rank snapshot revision that restates an earlier one. |
 
@@ -56,4 +56,4 @@ The decision, the registry change and the audit row are one batch. The batch sta
 
 - A console page for the queue.
 - Reading a reporter's contact details. A steward who has to reply needs an audited read of its own.
-- Corrections of a class label or of a supply figure. They have no #152 lifecycle operation, so a request about one can be reviewed and rejected here but not accepted.
+- Undoing a merge or a split: the schema never reopens an ended row.

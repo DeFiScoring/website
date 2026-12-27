@@ -7,7 +7,7 @@
 // attachments.js freezes it and the Reports page reads the hand-off once.
 // ----------------------------------------------------------------------------
 
-import { buildDossier, affectedPositions, evidenceSection, AUDIT_NOTE } from "./dossier.js";
+import { buildDossier, affectedPositions, openBook, evidenceSection, AUDIT_NOTE } from "./dossier.js";
 import { classSection, comparePeers, CLASS_TEMPLATES } from "./asset-sections.js";
 import { lookThroughClaims, availability, applyWaterfall } from "./exposure.js";
 import { protocolAttachment, classAttachment, lookthroughAttachment, attachmentHandoff } from "./attachments.js";
@@ -25,9 +25,11 @@ const live = $("#pro-live");
 const say = (t) => { live.textContent = ""; setTimeout(() => (live.textContent = t), 30); };
 $("#pd-notice").textContent = `${SAMPLE_NOTICE} Evidence as of ${RESEARCH_AT}.`;
 const label = (s) => String(s).replace(/_/g, " ");
-const table = (caption, head, rows) => `<div class="pr-table-wrap"><table class="pr-table"><caption class="pr-muted" style="text-align:left">${esc(caption)}</caption>
-  <thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td colspan="${head.length}">None</td></tr>`}</tbody></table></div>`;
-const tr = (cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+// Table roles are written out because the phone layout (.pr-stack) changes `display`, which can drop them.
+const table = (caption, head, rows) => `<div class="pr-table-wrap"><table class="pr-table pr-stack" role="table"><caption class="pr-muted" style="text-align:left">${esc(caption)}</caption>
+  <thead role="rowgroup"><tr role="row">${head.map((h) => `<th scope="col" role="columnheader">${esc(h)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((cells) => `<tr role="row">${
+    cells.map((c, i) => `<td role="cell" data-label="${esc(head[i])}">${c}</td>`).join("")}</tr>`).join("") || `<tr role="row"><td role="cell" colspan="${head.length}">None</td></tr>`}</tbody></table></div>`;
+const tr = (cells) => cells; // one row of table(): cells are markup
 const tag = (kind, text) => `<span class="pr-state pr-state--${kind}">${esc(text)}</span>`;
 
 /* ---------------- tabs (WAI-ARIA tabs, arrow keys) ---------------- */
@@ -68,20 +70,24 @@ const protoState = { viewer: "you" };
 function renderProtocol() {
   const d = buildDossier(DOSSIER_INPUT, { at: RESEARCH_AT });
   const aff = affectedPositions(DOSSIER_EVENT, DOSSIER_BOOKS, protoState.viewer);
-  const paramState = (p) => p.state === "effective" ? tag("good", "In effect") : p.state === "scheduled" ? tag("warn", "Scheduled") : tag("warn", "Proposed — not in effect");
+  const paramState = (p) => ({ effective: tag("good", "In effect"), scheduled: tag("warn", "Scheduled — not in effect"), replaced: tag("unknown", "Replaced"), proposed: tag("warn", "Proposed — not in effect") })[p.state];
+  const deployState = { current: tag("good", "Current"), scheduled: tag("warn", "Scheduled — not in effect"), superseded: tag("unknown", "Superseded") };
+  const figure = (k) => d.liquidity[k] != null ? esc(d.liquidity[k]) : d.conflicts.some((c) => c.field === k) ? tag("warn", "Withheld: sources disagree") : tag("unknown", "Unknown");
+  const affectedBooks = [...new Set(aff.affected.map((a) => a.book_id))].map((id) => openBook(id, DOSSIER_BOOKS, protoState.viewer, DOSSIER_EVENT)).filter(Boolean);
   $("#panel-protocol").innerHTML = `
   <h3 class="pr-h3">${esc(d.protocol)} · ${esc(d.kind)} market family</h3>
   <p class="pr-muted">Current implementation: <code>${esc(d.current_implementation || "unknown")}</code>. Assurance made against an earlier implementation is withheld, not carried forward.</p>
-  ${table("Deployment intervals", ["Implementation", "From", "To", "Status"], d.deployments.map((x) => tr([`<code>${esc(x.implementation)}</code>`, esc(x.effective_from), esc(x.effective_to || "—"), x.effective_to ? tag("unknown", "Superseded") : tag("good", "Current")])))}
+  ${table("Deployment intervals", ["Implementation", "From", "To", "Status"], d.deployments.map((x) => tr([`<code>${esc(x.implementation)}</code>`, esc(x.effective_from), esc(x.effective_to || "—"), deployState[x.state]])))}
   ${table("Assessments", ["Assessment", "Implementation", "Date", "Status"], d.assessments.map((a) => tr([esc(a.id), `<code>${esc(a.implementation)}</code>`, esc(a.date), a.status === "withheld" ? `${tag("unknown", "Withheld")} ${esc(label(a.reason))}` : tag("good", "Current")])))}
   ${table("Parameters", ["Parameter", "Value", "Date", "State"], d.parameters.map((p) => tr([esc(p.name), esc(p.value), esc(p.effective_at || p.proposed_at || "—"), paramState(p)])))}
-  ${table("Size and liquidity — separate figures, not interchangeable", ["Figure", "Value (USD)"], [["TVL", d.liquidity.tvl], ["Available withdrawals", d.liquidity.available_withdrawals], ["Credit limits", d.liquidity.credit_limits], ["Debt outstanding", d.liquidity.debt_outstanding]].map(([k, v]) => tr([esc(k), v == null ? tag("unknown", "Unknown") : esc(v)])))}
+  ${table("Size and liquidity — separate figures, not interchangeable", ["Figure", "Value (USD)"], [["TVL", "tvl"], ["Available withdrawals", "available_withdrawals"], ["Credit limits", "credit_limits"], ["Debt outstanding", "debt_outstanding"]].map(([k, id]) => tr([esc(k), figure(id)])))}
   <p class="pr-muted">${esc(d.liquidity.note)}</p>
   ${d.conflicts.length ? `<p class="pr-warn" id="pd-conflict">Sources disagree: ${d.conflicts.map((c) => `${esc(label(c.field))} ${c.values.map(esc).join(" vs ")}`).join("; ")}. No single value is chosen.</p>` : ""}
   ${table("Audits", ["Reference", "Date", "Covers the current version?"], d.audits.map((a) => tr([esc(a.ref), esc(a.date), a.covers_current ? tag("good", "Yes") : tag("unknown", "No — earlier implementation")])))}
   <p class="pr-muted">${esc(AUDIT_NOTE)}</p>
   ${table("Risk dimensions for this market family", ["Dimension", "Applicability"], d.dimensions.map((x) => tr([esc(label(x.id)), x.applicability === "unknown" ? tag("unknown", "Unknown") : esc(x.applicability)])))}
   <p class="pr-muted">Admin and ownership concentration: ${tag("unknown", label(d.ownership_concentration.state))} (${esc(label(d.ownership_concentration.reason || ""))}).</p>
+  ${d.incidents.length ? table("Incidents", ["Incident", "Date"], d.incidents.map((x) => tr([esc(x.title), esc(x.at)]))) : `<p class="pr-muted">No incident is on record for this sample.</p>`}
   <h4 class="pr-h3">Control timeline</h4>
   <ol class="pr-list" id="pd-timeline">${d.control_timeline.map((e) => `<li>${esc(e.at)} — ${esc(label(e.kind))}: ${esc(e.detail)}</li>`).join("")}</ol>
   <fieldset class="pr-card"><legend class="pr-h3">Affected books for the ${esc(label(DOSSIER_EVENT.kind))} on ${esc(DOSSIER_EVENT.market)}</legend>
@@ -91,7 +97,7 @@ function renderProtocol() {
       <option value="nobody"${protoState.viewer === "nobody" ? " selected" : ""}>A viewer with no book access</option>
     </select>
     <div id="pd-affected" role="status">${aff.affected.length
-      ? `<p>${aff.affected.length} position(s) in a book you can open: ${aff.affected.map((a) => `<a href="/dashboard/inbox/">book ${esc(a.book_id)}, position ${esc(a.position_id)}</a>`).join(", ")}.</p>`
+      ? `<p>${aff.affected.length} position(s) in a book you can open: ${aff.affected.map((a) => `book ${esc(a.book_id)}, position ${esc(a.position_id)}`).join(", ")}.</p>${affectedBooks.map((b) => `<details class="pd-book" data-book="${esc(b.book_id)}"><summary>Open book ${esc(b.book_id)}</summary>${table(`Positions in ${b.book_id}`, ["Position", "Market", "This event"], b.positions.map((p) => tr([esc(p.position_id), esc(p.market), p.affected ? tag("warn", "Affected") : "Not affected"])))}</details>`).join("")}`
       : "<p>No book you can open is affected. Other books are not disclosed.</p>"}</div>
   </fieldset>
   <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pd-proto-report">Add dated evidence section to report</button></div>

@@ -371,7 +371,7 @@ function checkTrigger(t, names) {
 }
 
 // Split tokens into statements on ';', keeping a trigger's BEGIN … END; whole.
-function splitStatements(tokens) {
+export function splitStatements(tokens) {
   const out = [[]];
   for (let i = 0; i < tokens.length; i++) {
     const x = tokens[i];

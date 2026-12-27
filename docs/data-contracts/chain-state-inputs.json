@@ -1,0 +1,2837 @@
+{
+ "schema_version": 1,
+ "issue": 1721,
+ "note": "The facts each rating engine needs, and the read that gives each one. A list, not a collector: no row says that a read runs today.",
+ "engines": [
+  {
+   "id": "stablecoin",
+   "title": "Stablecoin class model",
+   "files": [
+    "worker/lib/class-stablecoin.js"
+   ],
+   "owner_issues": [
+    189
+   ]
+  },
+  {
+   "id": "rwa",
+   "title": "Tokenized real-world-asset class model",
+   "files": [
+    "worker/lib/class-rwa.js"
+   ],
+   "owner_issues": [
+    190
+   ]
+  },
+  {
+   "id": "native",
+   "title": "Native asset class model",
+   "files": [
+    "worker/lib/class-native.js"
+   ],
+   "owner_issues": [
+    187
+   ]
+  },
+  {
+   "id": "derivative",
+   "title": "Derivative, liquid-staking, pool and bridged position model",
+   "files": [
+    "worker/lib/class-derivative.js"
+   ],
+   "owner_issues": [
+    191
+   ]
+  },
+  {
+   "id": "nft",
+   "title": "NFT collection class model",
+   "files": [
+    "worker/lib/class-nft.js"
+   ],
+   "owner_issues": [
+    192
+   ]
+  },
+  {
+   "id": "protocol_token",
+   "title": "Protocol token class model",
+   "files": [
+    "worker/lib/class-protocol-token.js"
+   ],
+   "owner_issues": [
+    188
+   ]
+  },
+  {
+   "id": "lookthrough_graph",
+   "title": "Economic look-through graph",
+   "files": [
+    "worker/lib/lookthrough-graph.js"
+   ],
+   "owner_issues": [
+    749
+   ]
+  },
+  {
+   "id": "morpho_lookthrough",
+   "title": "Vault and market look-through",
+   "files": [
+    "worker/lib/lending/morpho-lookthrough.js",
+    "worker/lib/lending/morpho-events.js"
+   ],
+   "owner_issues": [
+    749
+   ]
+  },
+  {
+   "id": "treasury",
+   "title": "Treasury payment calendar",
+   "files": [
+    "worker/lib/risk/fx-treasury.js"
+   ],
+   "owner_issues": [
+    783
+   ]
+  },
+  {
+   "id": "control",
+   "title": "Protocol control evidence and control events",
+   "files": [
+    "worker/lib/deployment-evidence.js",
+    "worker/lib/control-events.js"
+   ],
+   "owner_issues": [
+    506
+   ]
+  },
+  {
+   "id": "protocol",
+   "title": "Protocol risk track",
+   "files": [
+    "worker/lib/protocol-track.js"
+   ],
+   "owner_issues": [
+    505
+   ]
+  }
+ ],
+ "no_chain_read": [
+  {
+   "file": "worker/lib/risk/governed-change.js",
+   "reason": "It takes control events that the control engine has already read. It needs no chain read of its own."
+  }
+ ],
+ "rows": [
+  {
+   "id": "stablecoin.supply",
+   "engine": "stablecoin",
+   "fact": "Supply outstanding, the lower half of the collateral ratio",
+   "unit": "token base units, with the token's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.total_supply",
+    "functions": [
+     "totalSupply()",
+     "decimals()"
+    ]
+   },
+   "dataset": "stb.collateral",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "collateral_record_incomplete",
+    "rule": "The collateral dimension is insufficient. The ratio is not computed from an assumed supply"
+   },
+   "owner_issue": 189
+  },
+  {
+   "id": "stablecoin.collateral_balance",
+   "engine": "stablecoin",
+   "fact": "Collateral held by each registered reserve contract",
+   "unit": "token base units per collateral asset",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "stb.collateral",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "collateral_record_incomplete",
+    "rule": "The collateral dimension is insufficient: an unreadable row could be the breach"
+   },
+   "owner_issue": 189,
+   "note": "The value in USD also needs a price, which is not a chain read"
+  },
+  {
+   "id": "stablecoin.freeze_authority",
+   "engine": "stablecoin",
+   "fact": "Who can freeze or block a holder",
+   "unit": "address or role",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "stablecoin.freeze_authority",
+    "functions": [
+     "blacklister()"
+    ],
+    "per_contract": true
+   },
+   "dataset": "stb.freeze",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "freeze_capability_unknown",
+    "rule": "Freeze controls are insufficient. Unknown is never read as cannot freeze"
+   },
+   "owner_issue": 189,
+   "note": "That a contract has a freeze function at all is a reviewed finding from its source code. This read gives the current holder"
+  },
+  {
+   "id": "stablecoin.freeze_events",
+   "engine": "stablecoin",
+   "fact": "Use of the freeze function in the window",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "stablecoin.freeze_events",
+    "events": [
+     "Blacklisted(address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "stb.freeze",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "freeze_events_unrecorded",
+    "rule": "Freeze controls are insufficient. No list is never read as never used"
+   },
+   "owner_issue": 189
+  },
+  {
+   "id": "stablecoin.oracle_dependencies",
+   "engine": "stablecoin",
+   "fact": "Price feeds that the collateral system depends on",
+   "unit": "list of contract addresses",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "oracle.asset_source",
+    "functions": [
+     "getSourceOfAsset(address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "stb.oracle",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "oracle_fact_missing",
+    "rule": "Oracle dependence is insufficient"
+   },
+   "owner_issue": 189
+  },
+  {
+   "id": "stablecoin.prices",
+   "engine": "stablecoin",
+   "fact": "Price per venue in the reference currency",
+   "unit": "reference-currency units per token",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "market_feed"
+   },
+   "dataset": "stb.prices",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "insufficient_venues",
+    "rule": "Peg stress is insufficient and the unobserved time is counted"
+   },
+   "owner_issue": 189
+  },
+  {
+   "id": "stablecoin.reference",
+   "engine": "stablecoin",
+   "fact": "Registered reference currency",
+   "unit": "ISO currency code",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "stb.reference",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "reference_mismatch",
+    "rule": "Peg stress is insufficient. No reference is assumed"
+   },
+   "owner_issue": 189
+  },
+  {
+   "id": "stablecoin.attestations",
+   "engine": "stablecoin",
+   "fact": "Reserve attestation: date, type, period and scope",
+   "unit": "dated document",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "stb.attestations",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "no_dated_reserve_evidence",
+    "rule": "Reserve evidence is insufficient"
+   },
+   "owner_issue": 189
+  },
+  {
+   "id": "stablecoin.redemption",
+   "engine": "stablecoin",
+   "fact": "Who may redeem, and past suspensions",
+   "unit": "access class and dated periods",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "stb.redemption",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "suspension_history_unrecorded",
+    "rule": "Redemption is insufficient. No list is never read as never suspended"
+   },
+   "owner_issue": 189
+  },
+  {
+   "id": "rwa.nav_feed",
+   "engine": "rwa",
+   "fact": "Net asset value from an on-chain feed, where the issuer names one",
+   "unit": "currency units per share, and the feed's own update time",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "feed.latest_answer",
+    "functions": [
+     "latestRoundData()",
+     "decimals()"
+    ]
+   },
+   "dataset": "rwa.nav_valuation",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "undocumented",
+    "rule": "The factor is undocumented and the rating is withheld"
+   },
+   "owner_issue": 190,
+   "note": "The time of the report is the feed's updatedAt, not the block time"
+  },
+  {
+   "id": "rwa.supply",
+   "engine": "rwa",
+   "fact": "Tokens issued, shown as a size measure",
+   "unit": "token base units, with the token's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.total_supply",
+    "functions": [
+     "totalSupply()",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "SIZE_FIELDS",
+    "rule": "The size is not shown. It never changes a severity"
+   },
+   "owner_issue": 190
+  },
+  {
+   "id": "rwa.gate_events",
+   "engine": "rwa",
+   "fact": "Transfers or redemptions stopped by the contract",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "control.pause_events",
+    "events": [
+     "Paused(address)",
+     "Unpaused(address)"
+    ]
+   },
+   "dataset": "rwa.gate_events",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "gate_events",
+    "rule": "Gates and recourse is insufficient. No list is never read as no gate used"
+   },
+   "owner_issue": 190
+  },
+  {
+   "id": "rwa.legal_claim",
+   "engine": "rwa",
+   "fact": "Claim and its priority",
+   "unit": "dated document with its reference",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "rwa.legal_claim",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "undocumented",
+    "rule": "The factor is undocumented and the rating is withheld"
+   },
+   "owner_issue": 190
+  },
+  {
+   "id": "rwa.issuer_custodian",
+   "engine": "rwa",
+   "fact": "Issuer and custodian",
+   "unit": "dated document with its reference",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "rwa.issuer_custodian",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "undocumented",
+    "rule": "The factor is undocumented and the rating is withheld"
+   },
+   "owner_issue": 190
+  },
+  {
+   "id": "rwa.reserve_attestation",
+   "engine": "rwa",
+   "fact": "Reserve attestation",
+   "unit": "dated document with its reference",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "rwa.reserve_attestation",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "undocumented",
+    "rule": "The factor is undocumented and the rating is withheld"
+   },
+   "owner_issue": 190
+  },
+  {
+   "id": "rwa.settlement",
+   "engine": "rwa",
+   "fact": "Settlement terms",
+   "unit": "days, and a dated document",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "rwa.settlement",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "undocumented",
+    "rule": "The factor is undocumented and the rating is withheld"
+   },
+   "owner_issue": 190
+  },
+  {
+   "id": "rwa.gates_recourse",
+   "engine": "rwa",
+   "fact": "Gate rights and recourse",
+   "unit": "dated document with its reference",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "rwa.gates_recourse",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "undocumented",
+    "rule": "The factor is undocumented and the rating is withheld"
+   },
+   "owner_issue": 190
+  },
+  {
+   "id": "rwa.review_cadence",
+   "engine": "rwa",
+   "fact": "Date of the next review",
+   "unit": "date",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "rwa.review_cadence",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "review_expired",
+    "rule": "Confidence drops in the grace period, then the rating is withheld"
+   },
+   "owner_issue": 190
+  },
+  {
+   "id": "native.finality_lag",
+   "engine": "native",
+   "fact": "Time from a block to its finalized state",
+   "unit": "seconds",
+   "read": {
+    "kind": "chain",
+    "operation": "getHead",
+    "shared_read": "chain.finalized_head"
+   },
+   "dataset": "nat.consensus",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "consensus_profile_unknown",
+    "rule": "Consensus and finality is insufficient"
+   },
+   "owner_issue": 187,
+   "note": "Only a chain with an approved finality rule has a finalized head. #1720 and #208 hold the open rules"
+  },
+  {
+   "id": "native.reorgs",
+   "engine": "native",
+   "fact": "Depth and date of a replaced block",
+   "unit": "blocks, and a date",
+   "read": {
+    "kind": "chain",
+    "operation": "getBlock",
+    "shared_read": "chain.block_header"
+   },
+   "dataset": "nat.consensus",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "consensus_record_incomplete",
+    "rule": "Consensus and finality is insufficient. An unplaced reorg is never read as no deep reorg"
+   },
+   "owner_issue": 187,
+   "note": "One node sees only the reorgs that happen while it is watching"
+  },
+  {
+   "id": "native.block_times",
+   "engine": "native",
+   "fact": "Gaps between blocks, for halts and degraded periods",
+   "unit": "hours",
+   "read": {
+    "kind": "chain",
+    "operation": "getBlock",
+    "shared_read": "chain.block_header"
+   },
+   "dataset": "nat.liveness",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "liveness_review_missing",
+    "rule": "Liveness is insufficient. A gap in our own reading is observation_dropout, never a halt"
+   },
+   "owner_issue": 187
+  },
+  {
+   "id": "native.operator_shares",
+   "engine": "native",
+   "fact": "Share of stake or hash per operator",
+   "unit": "fraction",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "nat.operator_shares",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "operator_distribution_unavailable",
+    "rule": "Concentration is insufficient"
+   },
+   "owner_issue": 187,
+   "note": "Consensus-layer data. No operation in interface.js reads it"
+  },
+  {
+   "id": "native.client_shares",
+   "engine": "native",
+   "fact": "Share per client implementation",
+   "unit": "fraction",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "nat.client_shares",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "client_distribution_unavailable",
+    "rule": "Concentration is insufficient"
+   },
+   "owner_issue": 187
+  },
+  {
+   "id": "native.custody",
+   "engine": "native",
+   "fact": "Protocol-level freeze or admin capability",
+   "unit": "two booleans",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "nat.custody",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "custody_capabilities_not_observed",
+    "rule": "Custody is insufficient. Absence is recorded only when observed"
+   },
+   "owner_issue": 187
+  },
+  {
+   "id": "native.ladder_depth",
+   "engine": "native",
+   "fact": "Exit cost at every ladder size",
+   "unit": "basis points per size",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "market_feed"
+   },
+   "dataset": "nat.ladder_depth",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "reference_size_not_on_ladder",
+    "rule": "Market liquidity is insufficient"
+   },
+   "owner_issue": 187
+  },
+  {
+   "id": "native.drawdown",
+   "engine": "native",
+   "fact": "Largest price fall in the window",
+   "unit": "fraction",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "market_feed"
+   },
+   "dataset": "nat.drawdown",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "market_liquidity",
+    "rule": "Market liquidity is insufficient"
+   },
+   "owner_issue": 187
+  },
+  {
+   "id": "derivative.exchange_rate",
+   "engine": "derivative",
+   "fact": "Underlying units per derivative unit",
+   "unit": "exact ratio of base units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "vault.share_rate",
+    "functions": [
+     "convertToAssets(uint256)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "exchange_rate_unsourced",
+    "rule": "The rating is withheld. A missing ratio is never 1"
+   },
+   "owner_issue": 191,
+   "note": "A token that is not an ERC-4626 vault has its own rate function, named in its registry record"
+  },
+  {
+   "id": "derivative.supply",
+   "engine": "derivative",
+   "fact": "Supply of the derivative and of its underlying",
+   "unit": "token base units, with the token's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.total_supply",
+    "functions": [
+     "totalSupply()",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "underlying_supply_missing",
+    "rule": "The claim on that underlying stays unresolved"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "derivative.pool_state",
+   "engine": "derivative",
+   "fact": "Pool price and active liquidity",
+   "unit": "sqrt price (Q64.96), and liquidity units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "pool.v3_state",
+    "functions": [
+     "slot0()",
+     "liquidity()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "pool_state_unusable",
+    "rule": "The underlying is unresolved and the position is not rated"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "derivative.pool_position",
+   "engine": "derivative",
+   "fact": "Range and liquidity of one pool position",
+   "unit": "ticks, and liquidity units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "pool.v3_position",
+    "functions": [
+     "positions(uint256)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "pool_state_unusable",
+    "rule": "The underlying is unresolved and the position is not rated"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "derivative.redemption_queue",
+   "engine": "derivative",
+   "fact": "Length of the redemption queue",
+   "unit": "days",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "staking.withdrawal_queue",
+    "functions": [
+     "unfinalizedStETH()"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "queue_length_unknown",
+    "rule": "Counterparty is insufficient"
+   },
+   "owner_issue": 191,
+   "note": "The contract gives an amount. Days need a documented rule for each token"
+  },
+  {
+   "id": "derivative.upgrade_control",
+   "engine": "derivative",
+   "fact": "Whether one key can upgrade the wrapper",
+   "unit": "holder address and holder type",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "control.holder",
+    "functions": [
+     "owner()",
+     "hasRole(bytes32,address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "upgrade_control_unstated",
+    "rule": "Confidence drops one step and a note names the gap"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "derivative.validator_set",
+   "engine": "derivative",
+   "fact": "Stake per node operator",
+   "unit": "units of the staked asset per operator",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "staking.operators",
+    "functions": [
+     "getNodeOperatorsCount()"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "validator_set_unknown",
+    "rule": "Slashing is insufficient. An operator with unreadable stake may be the largest"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "derivative.bridge_threshold",
+   "engine": "derivative",
+   "fact": "Signers needed to move bridged funds",
+   "unit": "signatures, out of a number of signers",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "multisig.threshold",
+    "functions": [
+     "getThreshold()",
+     "getOwners()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "multisig_threshold_unknown",
+    "rule": "The bridge factor is insufficient. Unknown is never enough signers"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "derivative.leverage",
+   "engine": "derivative",
+   "fact": "Leverage of the position's strategy",
+   "unit": "ratio",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "leverage_unknown",
+    "rule": "Leverage is insufficient"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "derivative.discount_series",
+   "engine": "derivative",
+   "fact": "Market discount to the redemption value",
+   "unit": "fraction per time",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "market_feed"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "discount_series_missing",
+    "rule": "Depeg is insufficient"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "derivative.bridge_incidents",
+   "engine": "derivative",
+   "fact": "Security incidents of the bridge",
+   "unit": "dated events with a source",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "incident_record_incomplete",
+    "rule": "The bridge factor is insufficient"
+   },
+   "owner_issue": 191
+  },
+  {
+   "id": "nft.standard",
+   "engine": "nft",
+   "fact": "Token standard of the contract",
+   "unit": "erc721 or erc1155",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "nft.standard",
+    "functions": [
+     "supportsInterface(bytes4)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "not_a_collection",
+    "rule": "The collection is excluded"
+   },
+   "owner_issue": 192
+  },
+  {
+   "id": "nft.supply",
+   "engine": "nft",
+   "fact": "Number of items",
+   "unit": "items",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "nft.total_supply",
+    "functions": [
+     "totalSupply()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "executed_sales_unavailable",
+    "rule": "Sales activity is insufficient"
+   },
+   "owner_issue": 192,
+   "note": "Many collections have no totalSupply(). Then the count comes from the transfer events"
+  },
+  {
+   "id": "nft.holders",
+   "engine": "nft",
+   "fact": "Items per holder, built from every transfer",
+   "unit": "items per address",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "token.transfer_events",
+    "events": [
+     "Transfer(address,address,uint256)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "holder_distribution_unavailable",
+    "rule": "Ownership concentration is insufficient"
+   },
+   "owner_issue": 192,
+   "note": "Needs the full range from the deployment block. An ERC-1155 collection has other events"
+  },
+  {
+   "id": "nft.metadata_control",
+   "engine": "nft",
+   "fact": "Where metadata is stored and who can change it",
+   "unit": "storage class, and holder address",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "nft.metadata",
+    "functions": [
+     "tokenURI(uint256)",
+     "owner()"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "metadata_control_unknown",
+    "rule": "Metadata mutability is insufficient"
+   },
+   "owner_issue": 192
+  },
+  {
+   "id": "nft.sales",
+   "engine": "nft",
+   "fact": "Executed sales in the window",
+   "unit": "currency units, with buyer, seller and venue",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "marketplace"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "executed_sales_unavailable",
+    "rule": "Sales activity is insufficient"
+   },
+   "owner_issue": 192
+  },
+  {
+   "id": "nft.bids",
+   "engine": "nft",
+   "fact": "Executable bids",
+   "unit": "currency units per item, and quantity",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "marketplace"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "bids_unavailable",
+    "rule": "Bid depth is insufficient. The ask floor never replaces a bid"
+   },
+   "owner_issue": 192
+  },
+  {
+   "id": "protocol_token.supply",
+   "engine": "protocol_token",
+   "fact": "Total supply",
+   "unit": "token base units, with the token's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.total_supply",
+    "functions": [
+     "totalSupply()",
+     "decimals()"
+    ]
+   },
+   "dataset": "pt.circulating_supply",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "circulating_supply_missing",
+    "rule": "Supply and unlocks is insufficient"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "protocol_token.locked_balances",
+   "engine": "protocol_token",
+   "fact": "Balances of the published non-circulating addresses",
+   "unit": "token base units, with the token's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "pt.circulating_supply",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "circulating_supply_missing",
+    "rule": "Supply and unlocks is insufficient"
+   },
+   "owner_issue": 188,
+   "note": "The address list is a reviewed record. Total supply alone is not circulating supply"
+  },
+  {
+   "id": "protocol_token.mint_authority",
+   "engine": "protocol_token",
+   "fact": "Who can mint",
+   "unit": "holder address or role",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "control.holder",
+    "functions": [
+     "owner()",
+     "hasRole(bytes32,address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "pt.mint_authority",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "mint_authority_unknown",
+    "rule": "Supply and unlocks is insufficient"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "protocol_token.control_holder",
+   "engine": "protocol_token",
+   "fact": "Holder of the upgrade and admin roles",
+   "unit": "holder address or role",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "control.holder",
+    "functions": [
+     "owner()",
+     "hasRole(bytes32,address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "pt.control_facets",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "controls_unknown_or_unsourced",
+    "rule": "Governance controls is insufficient"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "protocol_token.timelock_delay",
+   "engine": "protocol_token",
+   "fact": "Delay before a change takes effect",
+   "unit": "seconds",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "timelock.delay",
+    "functions": [
+     "getMinDelay()"
+    ]
+   },
+   "dataset": "pt.control_facets",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "controls_unknown_or_unsourced",
+    "rule": "Governance controls is insufficient"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "protocol_token.treasury_tokens",
+   "engine": "protocol_token",
+   "fact": "Token balances of the disclosed treasury addresses",
+   "unit": "token base units, with the token's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "pt.treasury",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "treasury_undisclosed",
+    "rule": "Treasury is insufficient"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "protocol_token.treasury_native",
+   "engine": "protocol_token",
+   "fact": "Native balance of the disclosed treasury addresses",
+   "unit": "smallest native unit",
+   "read": {
+    "kind": "chain",
+    "operation": "getBalanceAt",
+    "shared_read": "native.balance"
+   },
+   "dataset": "pt.treasury",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "treasury_undisclosed",
+    "rule": "Treasury is insufficient"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "protocol_token.treasury_discovery",
+   "engine": "protocol_token",
+   "fact": "Tokens held that the disclosure does not list",
+   "unit": "token addresses and base units",
+   "read": {
+    "kind": "chain",
+    "operation": "indexTokenHoldings",
+    "shared_read": "index.token_holdings"
+   },
+   "dataset": "pt.treasury",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "interactive",
+   "when_missing": {
+    "code": "treasury_undisclosed",
+    "rule": "Nothing is added to the treasury"
+   },
+   "owner_issue": 188,
+   "note": "A standard node cannot list the tokens of an address. An index answer can show a gap. It cannot support a published value"
+  },
+  {
+   "id": "protocol_token.pool_ownership",
+   "engine": "protocol_token",
+   "fact": "Share of a pool that the protocol owns",
+   "unit": "fraction of pool token supply",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "pool.v2_ownership",
+    "functions": [
+     "balanceOf(address)",
+     "totalSupply()"
+    ]
+   },
+   "dataset": "pt.protocol_owned_liquidity",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "depth_not_measured",
+    "rule": "Realizable liquidity is insufficient"
+   },
+   "owner_issue": 188,
+   "note": "Only pools with a fungible pool token. A position in a range pool uses the pool position read"
+  },
+  {
+   "id": "protocol_token.unlock_schedule",
+   "engine": "protocol_token",
+   "fact": "Tokens released per date",
+   "unit": "token units per date",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "pt.unlock_schedule",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "unlock_schedule_unavailable",
+    "rule": "Supply and unlocks is insufficient"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "protocol_token.incidents",
+   "engine": "protocol_token",
+   "fact": "Incident record",
+   "unit": "dated events with a source",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "pt.incidents",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "incident_review_missing",
+    "rule": "Exploit history is insufficient. No record is never read as safe"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "protocol_token.ladder_depth",
+   "engine": "protocol_token",
+   "fact": "Exit cost at every ladder size",
+   "unit": "basis points per size",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "market_feed"
+   },
+   "dataset": "pt.ladder_depth",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "depth_not_measured",
+    "rule": "Realizable liquidity is insufficient"
+   },
+   "owner_issue": 188
+  },
+  {
+   "id": "lookthrough_graph.holding",
+   "engine": "lookthrough_graph",
+   "fact": "Quantity held by an address",
+   "unit": "token base units, with the token's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "quantity must be a non-negative decimal string",
+    "rule": "The revision is not valid and is not evaluated"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "lookthrough_graph.vault_rate",
+   "engine": "lookthrough_graph",
+   "fact": "Units received per vault share",
+   "unit": "exact ratio of base units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "vault.share_rate",
+    "functions": [
+     "convertToAssets(uint256)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "rate_not_stated",
+    "rule": "The position is unresolved. An absent rate is never read as 1"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "lookthrough_graph.facility_capacity",
+   "engine": "lookthrough_graph",
+   "fact": "Capacity that several holdings share",
+   "unit": "units of the facility's asset",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "capacity must be a non-negative decimal",
+    "rule": "The revision is not valid and is not evaluated"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "lookthrough_graph.unit_value",
+   "engine": "lookthrough_graph",
+   "fact": "Value of one unit at the common time",
+   "unit": "currency units per token unit",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "market_feed"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "unit_value must be a non-negative decimal string",
+    "rule": "The revision is not valid and is not evaluated"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "lookthrough_graph.claims",
+   "engine": "lookthrough_graph",
+   "fact": "Reviewed relations between assets",
+   "unit": "relation with its evidence",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "evidence is required",
+    "rule": "The revision is not valid and is not evaluated"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "morpho_lookthrough.market_state",
+   "engine": "morpho_lookthrough",
+   "fact": "Supplied and borrowed totals, shares, fee and last accrual",
+   "unit": "asset base units, shares, and unix seconds",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "morpho.market",
+    "functions": [
+     "market(bytes32)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "markets_not_accrued_to_one_time",
+    "rule": "The look-through is withheld when the markets are not at one time"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "morpho_lookthrough.market_params",
+   "engine": "morpho_lookthrough",
+   "fact": "Loan asset, collateral asset, oracle, rate model and threshold",
+   "unit": "addresses, and a fraction with 18 decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "morpho.market_params",
+    "functions": [
+     "idToMarketParams(bytes32)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "unknown_market_configuration",
+    "rule": "The market is withheld, and so is every vault that uses it"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "morpho_lookthrough.position",
+   "engine": "morpho_lookthrough",
+   "fact": "Shares and collateral of one holder, or of a vault",
+   "unit": "shares, and asset base units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "morpho.position",
+    "functions": [
+     "position(bytes32,address)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "allocation_exceeds_market_supply",
+    "rule": "An impossible allocation withholds the result"
+   },
+   "owner_issue": 749,
+   "note": "An allocation left out cannot be seen here. The reader must fail when one position read fails"
+  },
+  {
+   "id": "morpho_lookthrough.vault_markets",
+   "engine": "morpho_lookthrough",
+   "fact": "Markets that a vault allocates to",
+   "unit": "list of market ids",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "vault.withdraw_queue",
+    "functions": [
+     "withdrawQueueLength()",
+     "withdrawQueue(uint256)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "unknown_market_configuration",
+    "rule": "A market that is not supplied withholds the result"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "morpho_lookthrough.vault_caps",
+   "engine": "morpho_lookthrough",
+   "fact": "Supply cap per market",
+   "unit": "asset base units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "vault.market_config",
+    "functions": [
+     "config(bytes32)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "allocations_vs_caps",
+    "rule": "The cap is shown as absent. The allocation is unchanged"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "morpho_lookthrough.vault_supply",
+   "engine": "morpho_lookthrough",
+   "fact": "Vault shares issued",
+   "unit": "share base units, with the vault's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.total_supply",
+    "functions": [
+     "totalSupply()",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "vault_shares_inconsistent",
+    "rule": "The look-through is withheld"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "morpho_lookthrough.vault_balance",
+   "engine": "morpho_lookthrough",
+   "fact": "Vault shares of the holder",
+   "unit": "share base units, with the vault's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "vault_shares_inconsistent",
+    "rule": "The look-through is withheld when shares do not add up, or when a holder was not read and the list does not account for every share"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "morpho_lookthrough.oracle_price",
+   "engine": "morpho_lookthrough",
+   "fact": "Collateral price of the market",
+   "unit": "loan units per collateral unit, scaled by 1e36",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "morpho.oracle_price",
+    "functions": [
+     "price()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "missing_quote",
+    "rule": "Collateral value and health are withheld"
+   },
+   "owner_issue": 749
+  },
+  {
+   "id": "morpho_lookthrough.events",
+   "engine": "morpho_lookthrough",
+   "fact": "Every supply, borrow, repayment and liquidation of the market",
+   "unit": "asset base units and shares per event",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "morpho.market_events",
+    "events": [
+     "AccrueInterest(bytes32,uint256,uint256,uint256)",
+     "Supply(bytes32,address,address,uint256,uint256)",
+     "Withdraw(bytes32,address,address,address,uint256,uint256)",
+     "Borrow(bytes32,address,address,address,uint256,uint256)",
+     "Repay(bytes32,address,address,uint256,uint256)",
+     "SupplyCollateral(bytes32,address,address,uint256)",
+     "WithdrawCollateral(bytes32,address,address,address,uint256)",
+     "Liquidate(bytes32,address,address,uint256,uint256,uint256,uint256,uint256)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "unknown_event",
+    "rule": "The second calculation is withheld, so nothing may be published"
+   },
+   "owner_issue": 749,
+   "note": "A missing event that leaves the sums intact cannot be seen. The reader must prove the range is complete"
+  },
+  {
+   "id": "treasury.token_balance",
+   "engine": "treasury",
+   "fact": "Token balance per treasury address",
+   "unit": "token base units, with the token's decimals",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "interactive",
+   "when_missing": {
+    "code": "a balance cannot be negative",
+    "rule": "The engine takes a balance as given. The adapter must refuse a failed read, not send 0"
+   },
+   "owner_issue": 783
+  },
+  {
+   "id": "treasury.native_balance",
+   "engine": "treasury",
+   "fact": "Native balance per treasury address",
+   "unit": "smallest native unit",
+   "read": {
+    "kind": "chain",
+    "operation": "getBalanceAt",
+    "shared_read": "native.balance"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "interactive",
+   "when_missing": {
+    "code": "a balance cannot be negative",
+    "rule": "The engine takes a balance as given. The adapter must refuse a failed read, not send 0"
+   },
+   "owner_issue": 783
+  },
+  {
+   "id": "treasury.receipts",
+   "engine": "treasury",
+   "fact": "Incoming token transfers to a treasury address",
+   "unit": "token base units, with block time",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "token.transfer_events",
+    "events": [
+     "Transfer(address,address,uint256)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "interactive",
+   "when_missing": {
+    "code": "receipt_overdue",
+    "rule": "The leg is unknown and not spendable"
+   },
+   "owner_issue": 783,
+   "note": "An ERC-20 log query filtered by recipient. A native transfer has no event and needs an address index"
+  },
+  {
+   "id": "treasury.history",
+   "engine": "treasury",
+   "fact": "Transfer history of an address, native transfers included",
+   "unit": "transfers with block time",
+   "read": {
+    "kind": "chain",
+    "operation": "indexTransfers",
+    "shared_read": "index.transfers"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "interactive",
+   "when_missing": {
+    "code": "receipt_overdue",
+    "rule": "The leg is unknown and not spendable"
+   },
+   "owner_issue": 783,
+   "note": "A standard node has no address history"
+  },
+  {
+   "id": "treasury.fx_rate",
+   "engine": "treasury",
+   "fact": "Executable bid and ask",
+   "unit": "currency units per currency unit",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "market_feed"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "no_fx_route",
+    "rule": "The amount is unvalued. No amount is shown"
+   },
+   "owner_issue": 783
+  },
+  {
+   "id": "treasury.holidays",
+   "engine": "treasury",
+   "fact": "Bank holidays per calendar",
+   "unit": "dates",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "holiday_calendar_missing",
+    "rule": "The settlement window is unknown"
+   },
+   "owner_issue": 783
+  },
+  {
+   "id": "control.upgrade_events",
+   "engine": "control",
+   "fact": "Change of the implementation",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "control.upgrade_events",
+    "events": [
+     "Upgraded(address)",
+     "BeaconUpgraded(address)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "source_unavailable",
+    "rule": "The deployment reads source_unavailable. It never reads as no event"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.admin_events",
+   "engine": "control",
+   "fact": "Change of the proxy admin",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "control.admin_events",
+    "events": [
+     "AdminChanged(address,address)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "source_unavailable",
+    "rule": "The deployment reads source_unavailable. It never reads as no event"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.owner_events",
+   "engine": "control",
+   "fact": "Transfer of ownership",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "control.owner_events",
+    "events": [
+     "OwnershipTransferred(address,address)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "source_unavailable",
+    "rule": "The deployment reads source_unavailable. It never reads as no event"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.role_events",
+   "engine": "control",
+   "fact": "Roles granted and revoked",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "control.role_events",
+    "events": [
+     "RoleGranted(bytes32,address,address)",
+     "RoleRevoked(bytes32,address,address)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "source_unavailable",
+    "rule": "The deployment reads source_unavailable. It never reads as no event"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.pause_events",
+   "engine": "control",
+   "fact": "Contract paused and resumed",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "control.pause_events",
+    "events": [
+     "Paused(address)",
+     "Unpaused(address)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "source_unavailable",
+    "rule": "The deployment reads source_unavailable. It never reads as no event"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.timelock_events",
+   "engine": "control",
+   "fact": "Change scheduled and executed",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "control.timelock_events",
+    "events": [
+     "CallScheduled(bytes32,uint256,address,uint256,bytes,bytes32,uint256)",
+     "CallExecuted(bytes32,uint256,address,uint256,bytes)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "source_unavailable",
+    "rule": "The deployment reads source_unavailable. It never reads as no event"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.oracle_events",
+   "engine": "control",
+   "fact": "Price source changed",
+   "unit": "dated events",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "control.oracle_events",
+    "events": [
+     "AssetSourceUpdated(address,address)",
+     "PriceOracleUpdated(address)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "source_unavailable",
+    "rule": "The deployment reads source_unavailable. It never reads as no event"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.beacon_implementation",
+   "engine": "control",
+   "fact": "Implementation behind a beacon",
+   "unit": "contract address",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "proxy.beacon_implementation",
+    "functions": [
+     "implementation()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "proxy-unresolved",
+    "rule": "The deployment state is proxy-unresolved"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.proxy_slot",
+   "engine": "control",
+   "fact": "Implementation and admin of an EIP-1967 proxy",
+   "unit": "contract address",
+   "read": {
+    "kind": "chain",
+    "operation": "getStorageAt",
+    "shared_read": "proxy.eip1967_slots",
+    "slots": [
+     "eip1967.proxy.implementation",
+     "eip1967.proxy.admin",
+     "eip1967.proxy.beacon"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "proxy-unresolved",
+    "rule": "The deployment state is proxy-unresolved"
+   },
+   "owner_issue": 506,
+   "note": "Upgrade events show changes since the start block. They do not prove the current value of the slot"
+  },
+  {
+   "id": "control.code_hash",
+   "engine": "control",
+   "fact": "Hash of the deployed code",
+   "unit": "keccak-256 of runtime code",
+   "read": {
+    "kind": "chain",
+    "operation": "getCodeAt",
+    "shared_read": "contract.code"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "implementation_code_hash",
+    "rule": "The field is unknown, and an audit is not-assessed against it"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.holder",
+   "engine": "control",
+   "fact": "Holder of the upgrade, admin, pause and emergency roles",
+   "unit": "holder address or role",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "control.holder",
+    "functions": [
+     "owner()",
+     "hasRole(bytes32,address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "upgrade_authority",
+    "rule": "The facet is unknown. It never reads as none"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.multisig",
+   "engine": "control",
+   "fact": "Threshold and signers of a multisig holder",
+   "unit": "signatures required, and signers",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "multisig.threshold",
+    "functions": [
+     "getThreshold()",
+     "getOwners()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "multisig_threshold",
+    "rule": "The facet is unknown. It never reads as none"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.timelock_delay",
+   "engine": "control",
+   "fact": "Delay of the timelock",
+   "unit": "seconds",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "timelock.delay",
+    "functions": [
+     "getMinDelay()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "timelock_delay",
+    "rule": "The facet is unknown. It never reads as none"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "control.paused_now",
+   "engine": "control",
+   "fact": "Whether the contract is paused at the block",
+   "unit": "boolean",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "control.paused",
+    "functions": [
+     "paused()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "pause_power",
+    "rule": "The facet is unknown. It never reads as none"
+   },
+   "owner_issue": 506,
+   "note": "The state of the pause. Who can pause comes from the holder row"
+  },
+  {
+   "id": "control.audits",
+   "engine": "control",
+   "fact": "Audit scope, version and remediation",
+   "unit": "dated document",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "not-assessed",
+    "rule": "The correspondence is not-assessed. An audit count is never read"
+   },
+   "owner_issue": 506
+  },
+  {
+   "id": "protocol.control_evidence",
+   "engine": "protocol",
+   "fact": "Control observations per deployment",
+   "unit": "holder address, seconds and signatures",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "control.holder",
+    "functions": [
+     "owner()",
+     "hasRole(bytes32,address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "control_evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505,
+   "note": "The rows of the control engine supply this factor. It has no collector of its own"
+  },
+  {
+   "id": "protocol.audit_correspondence",
+   "engine": "protocol",
+   "fact": "Whether the reviewed code is the deployed code",
+   "unit": "keccak-256 of runtime code",
+   "read": {
+    "kind": "chain",
+    "operation": "getCodeAt",
+    "shared_read": "contract.code"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.oracle_dependence",
+   "engine": "protocol",
+   "fact": "Price source per asset",
+   "unit": "list of contract addresses",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "oracle.asset_source",
+    "functions": [
+     "getSourceOfAsset(address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.operational_dependencies",
+   "engine": "protocol",
+   "fact": "Bridges, custodians and upstream protocols",
+   "unit": "list with evidence",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.loss_events",
+   "engine": "protocol",
+   "fact": "Recorded loss events",
+   "unit": "dated events with a source",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "not_reviewed",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.collateral_concentration",
+   "engine": "protocol",
+   "fact": "Collateral per asset",
+   "unit": "token base units per asset",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505,
+   "note": "Shares also need a price per asset, which is not a chain read"
+  },
+  {
+   "id": "protocol.utilisation_withdrawable",
+   "engine": "protocol",
+   "fact": "Supplied, borrowed and withdrawable amounts per market",
+   "unit": "asset base units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "lending.reserve_state",
+    "functions": [
+     "getReserveData(address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.risk_parameters",
+   "engine": "protocol",
+   "fact": "Loan-to-value, threshold, bonus and caps per market",
+   "unit": "basis points, and asset units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "lending.reserve_config",
+    "functions": [
+     "getReserveConfigurationData(address)",
+     "getReserveCaps(address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.health_factor_definition",
+   "engine": "protocol",
+   "fact": "The protocol's own liquidation condition",
+   "unit": "documented formula",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.reserves",
+   "engine": "protocol",
+   "fact": "Reserve balance per market",
+   "unit": "asset base units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505,
+   "note": "The reserve address is a reviewed record"
+  },
+  {
+   "id": "protocol.bad_debt",
+   "engine": "protocol",
+   "fact": "Bad debt per market",
+   "unit": "asset base units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "lending.reserve_deficit",
+    "functions": [
+     "getReserveDeficit(address)"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505,
+   "note": "Protocol versions without such a function need their liquidation events"
+  },
+  {
+   "id": "protocol.exit_cost_ladder",
+   "engine": "protocol",
+   "fact": "Pool state for the exit-cost ladder",
+   "unit": "sqrt price (Q64.96), and liquidity units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "pool.v3_state",
+    "functions": [
+     "slot0()",
+     "liquidity()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.depth_near_price",
+   "engine": "protocol",
+   "fact": "Liquidity at each price step near the price",
+   "unit": "liquidity units per tick",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "pool.v3_ticks",
+    "functions": [
+     "tickBitmap(int16)",
+     "ticks(int24)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.provider_concentration",
+   "engine": "protocol",
+   "fact": "Liquidity added and removed per provider",
+   "unit": "liquidity units per address",
+   "read": {
+    "kind": "chain",
+    "operation": "getLogs",
+    "shared_read": "pool.v3_liquidity_events",
+    "events": [
+     "Mint(address,address,int24,int24,uint128,uint256,uint256)",
+     "Burn(address,int24,int24,uint128,uint256,uint256)"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505,
+   "note": "Most positions belong to a position manager contract. The holder then needs its transfer events"
+  },
+  {
+   "id": "protocol.pool_imbalance",
+   "engine": "protocol",
+   "fact": "Token balances of the pool",
+   "unit": "token base units per asset",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "erc20.balance_of",
+    "functions": [
+     "balanceOf(address)",
+     "decimals()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.incentive_dependence",
+   "engine": "protocol",
+   "fact": "Share of the provider return that is paid as incentives",
+   "unit": "fraction, with a schedule",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "issuer_disclosure"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.operator_concentration",
+   "engine": "protocol",
+   "fact": "Stake per node operator",
+   "unit": "units of the staked asset per operator",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "staking.operators",
+    "functions": [
+     "getNodeOperatorsCount()"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.withdrawal_queue",
+   "engine": "protocol",
+   "fact": "Size of the withdrawal queue",
+   "unit": "units of the staked asset",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "staking.withdrawal_queue",
+    "functions": [
+     "unfinalizedStETH()"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.receipt_discount",
+   "engine": "protocol",
+   "fact": "Market discount to the redemption value",
+   "unit": "fraction",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "pool.v3_state",
+    "functions": [
+     "slot0()",
+     "liquidity()"
+    ]
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505,
+   "note": "The redemption value is the vault rate read"
+  },
+  {
+   "id": "protocol.underlying_solvency",
+   "engine": "protocol",
+   "fact": "Staked assets against receipt supply",
+   "unit": "units of the staked asset, and token base units",
+   "read": {
+    "kind": "chain",
+    "operation": "callAt",
+    "shared_read": "staking.total_pooled",
+    "functions": [
+     "getTotalPooledEther()",
+     "totalSupply()"
+    ],
+    "per_contract": true
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "published",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505
+  },
+  {
+   "id": "protocol.slashing_record",
+   "engine": "protocol",
+   "fact": "Slashing events of the operator set",
+   "unit": "dated events",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "missing",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "evidence_missing",
+    "rule": "The factor is insufficient. A required factor also withholds the rating"
+   },
+   "owner_issue": 505,
+   "note": "Consensus-layer data. No operation in interface.js reads it"
+  }
+ ]
+}

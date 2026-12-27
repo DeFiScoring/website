@@ -315,8 +315,8 @@
     },
     {
       "id": "static-cdns",
-      "name": "jsDelivr, unpkg and Google Fonts",
-      "purpose": "Serving chart and icon libraries and web fonts to your browser",
+      "name": "Google Fonts, jsDelivr and unpkg",
+      "purpose": "Serving web fonts to your browser. Scripts now come from this site; the response policy still allows jsDelivr and unpkg, but no page loads from them",
       "data": "Your browser's request for the file, including its IP address; no account data",
       "call_sites": [],
       "browser_hosts": ["cdn.jsdelivr.net", "unpkg.com", "fonts.googleapis.com", "fonts.gstatic.com"],

@@ -120,7 +120,8 @@ not a change.
 | Situation | Effect |
 |---|---|
 | Blank id, or an id over 200 characters | The row is rejected and counted. |
-| Duplicate id | Every row with that id is rejected and counted. |
+| Duplicate id | Every row with that id is rejected and counted. A row that is refused for another fault still counts as sharing the id. |
+| Id with spaces around it | The row is rejected (`id-whitespace`) and its id is listed. An id is never trimmed or repaired; correct it in the register. |
 | Ragged row (wrong number of cells) | The row is rejected. |
 | Type mismatch, required value blank | The row is imported as exported, and the deviation is recorded. |
 | Formula-like cell (`=`, `@`, `+`/`-` not a number, tab) | Imported as text, never evaluated, deviation recorded. |
@@ -143,7 +144,7 @@ The severities are in the contract.
   - `missing-sheet`, `unknown-sheet`
   - `missing-column`, `renamed-column` (a case or punctuation difference, matched by normalized name)
   - `type-mismatch`, `required-blank`
-  - `blank-id`, `duplicate-id`, `ragged-row`
+  - `blank-id`, `duplicate-id`, `id-whitespace`, `ragged-row`
   - `formula-cell`
   - `row-count-mismatch`
   - `export-older-than-previous`
@@ -175,12 +176,12 @@ These are measured against the last snapshot in which **that sheet** was importe
 
 `linkRegister(store, { plan, manifest, contract })` in `tools/intel/lib/register-crosswalk.mjs` gives every imported row an identity in the INT-022 crosswalk. It writes to the crosswalk store only.
 
-- **Stable.** A row keeps its canonical id across exports. A changed row is a new revision, and an unchanged row adds nothing. A row that disappears keeps its identity and history.
+- **Stable.** A row keeps its canonical id across exports. A changed row is a new revision, also when it returns to earlier text, and an unchanged row adds nothing. A row that disappears keeps its identity and history.
 - **Duplicates.** The importer rejects rows that share an id. Rows with the same content under different ids are both imported, and `duplicates` lists each pair by sheet and row id for a reviewer. Only a reviewer's decision merges them, and a wrong merge can be split (#1166).
 - **Not linked.** `not_linked` lists every blocked sheet and rejected row id with a reason. A row with a blank id cannot be named; the reconciliation report counts it.
 - **Rights.** The `Rights / restrictions` column is text and grants nothing. A row has no usage right until a rights steward records one.
 
-The crosswalk has no table yet, so the caller keeps its event log. See the limitations in `crosswalk.md`.
+The crosswalk's event log is a stream of `ei_event_log` in the intelligence database. `createKnowledge({ db }).linkRegister({ plan, manifest, contract })` links an export and saves the whole register in one transaction. No command or schedule calls it or `importSnapshot` on the real database yet: only the offline `check` runs from the command line.
 
 ## Tests
 

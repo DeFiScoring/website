@@ -7,7 +7,7 @@
 // recovery against an independent calculation.
 // ----------------------------------------------------------------------------
 
-export const SLO_BUDGET_VERSION = "1.0.0";
+export const SLO_BUDGET_VERSION = "1.1.0";
 
 export const WINDOW_STATE = Object.freeze({
   HEALTHY: "healthy",
@@ -24,6 +24,11 @@ export const WINDOW_STATE = Object.freeze({
  * @property {number|null} bad      bad outcomes (null = unknown)
  */
 
+// Counts that can be right: whole, not negative, no more bad or unknown than eligible. A window with any
+// request of unknown outcome is not completely measured.
+const count = (n) => Number.isInteger(n) && n >= 0;
+const measured = (w) => count(w?.eligible) && count(w.bad) && w.bad <= w.eligible && (w.unknown == null || w.unknown === 0);
+
 /**
  * Recompute the budget ledger for a sequence of windows.
  *
@@ -31,7 +36,10 @@ export const WINDOW_STATE = Object.freeze({
  * @param {object} cfg
  * @param {number} cfg.budget          total bad outcomes the period allows
  * @param {number} cfg.burnThreshold   bad-per-eligible ratio above which a window is "burning"
- * @returns {{transitions: Array, finalState: string, withheldClaims: number[]}}
+ * @returns {{transitions: Array, finalState: string, withheldClaims: number[], periodClaim: object|null, budgetRemainingAtMost: number}}
+ *   finalState is the state of the last window. It says nothing about the
+ *   period: periodClaim does, and it is null when any window was not measured
+ *   or there was no demand at all.
  */
 export function replayBudget(windows, { budget, burnThreshold }) {
   let remaining = budget;
@@ -40,7 +48,7 @@ export function replayBudget(windows, { budget, burnThreshold }) {
   const withheldClaims = [];
   for (const w of windows) {
     let next;
-    if (w.eligible == null || w.bad == null) {
+    if (!measured(w)) {
       next = WINDOW_STATE.UNKNOWN;      // never claim health on incomplete measurement
       withheldClaims.push(w.index);
     } else if (w.eligible === 0) {
@@ -54,7 +62,10 @@ export function replayBudget(windows, { budget, burnThreshold }) {
     }
     if (next !== state) { transitions.push({ index: w.index, from: state, to: next }); state = next; }
   }
-  return { transitions, finalState: state, withheldClaims };
+  const total = windows.filter(measured).reduce((s, w) => ({ eligible: s.eligible + w.eligible, bad: s.bad + w.bad }), { eligible: 0, bad: 0 });
+  const periodClaim = withheldClaims.length || !total.eligible ? null
+    : { good: total.eligible - total.bad, eligible: total.eligible, within_budget: remaining > 0 };
+  return { transitions, finalState: state, withheldClaims, periodClaim, budgetRemainingAtMost: remaining };
 }
 
 /**
@@ -63,6 +74,6 @@ export function replayBudget(windows, { budget, burnThreshold }) {
  * no claim.
  */
 export function claimForWindow(w) {
-  if (w.eligible == null || w.bad == null || w.eligible === 0) return null;
+  if (!measured(w) || w.eligible === 0) return null;
   return { index: w.index, good: w.eligible - w.bad, eligible: w.eligible };
 }

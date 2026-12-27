@@ -443,6 +443,36 @@ export function redistributable(register, source_id) {
   return !!e && e.redistribution === "allowed";
 }
 
+/** The status shown beside a withheld value. `observed_zero` would state the value (#222). */
+export const withheldStatus = (status) => (status === "observed_zero" ? "observed" : status);
+
+/**
+ * A lineage chain (lineage.js lineageChain) as a public read may show it: the
+ * value of an observation goes only when its source is cleared now, and a
+ * feature's value only when every source behind it is. Ids, times, statuses
+ * and hashes stay, so the withheld value can still be named and checked by
+ * someone who may hold it. Returns { chain, withheld }.
+ */
+export function licensedChain(chain, register) {
+  if (!chain) return { chain, withheld: false };
+  let withheld = false;
+  const hide = (x, source_id) => {
+    withheld = true;
+    const e = register?.sources?.[source_id];
+    return { ...x, status: withheldStatus(x.status), value_text: null, ...("disagreement" in x ? { disagreement: null } : {}), ...("raw_pointer" in x ? { raw_pointer: null } : {}),
+      withheld_under_licence: true, licence: e ? e.licence : "not in the licence register" };
+  };
+  const features = chain.features.map((f) => {
+    const observations = f.observations.map((o) => (o.value_text == null || redistributable(register, o.source_id) ? o : hide(o, o.source_id)));
+    const out = { ...f, observations };
+    if (f.value_text == null && f.disagreement == null) return out; // a conflicting feature has no value, but repeats its sources'
+    const sources = f.observations.length ? f.observations.map((o) => o.source_id) : [null];
+    const held = sources.find((s) => !redistributable(register, s));
+    return held === undefined ? out : hide(out, held);
+  });
+  return { chain: { ...chain, features }, withheld };
+}
+
 /** One item as the public sees it: roles only, no storage key, licence-restricted text removed and named. */
 export function publicEvidenceItem(it, register) {
   const base = {

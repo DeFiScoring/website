@@ -1,16 +1,16 @@
 # Status
 
-**As of 26 December 2026, 21:45 UTC.** The integrator rewrites this file in
+**As of 27 December 2026, 10:00 UTC.** The integrator rewrites this file in
 place. Between two updates, the
 [register on #200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8013148767)
 is newer. If the two differ, the register counts.
 
 | | |
 |---|---|
-| `main` | `b3789ab93` |
+| `main` | `79c4a56f6` |
 | Production | `f4eb06da2`, of 25 December (read from `https://defiscoring.com/release.json`) |
-| Last deploy | The run of 21:37 UTC for `b3789ab93` has not finished. The one before it that ran to its end was refused, 18:52 UTC, `d740b7258`: the evidence for the pending migrations is not on `main` |
-| Migrations on `main` | 73, of which 59 are pending in production (register, 19:06 UTC) |
+| Last deploy | Refused, as every one since 25 December: the evidence for the pending migrations is not on `main` |
+| Migrations on `main` | 73, of which 59 are pending in production (ledger read on 26 December, 23:07 UTC) |
 | Next free migration slot | 0091 |
 
 ## Holds
@@ -21,29 +21,32 @@ Nothing that touches `migrations/` may merge. One more file makes the owner's
 evidence incomplete, and the deploy is refused. `CI verdict` enforces the hold;
 a verdict from before 26 December, 18:26 UTC, stays green, so do not rely on it.
 
-It ends when all of these are done, and the integrator says so on #200:
+The owner [approved the run](https://github.com/DeFiScoring/website/issues/82#issuecomment-8105421299)
+on 26 December. The hold ends when all of these are done, and the integrator
+says so on #200:
 
-1. The owner approves the
-   [request on #82](https://github.com/DeFiScoring/website/issues/82#issuecomment-8076201565)
-   and applies the files.
+1. The owner applies the files (runbook A, steps 1 to 5). **Not started.**
 2. `release/d1-evidence.json` is merged.
 3. The deploy ends `published-verified`.
+4. A pull request removes `.github/migration-hold.json` and nothing else.
 
-**Between 2 and 3, nothing at all may merge,** auto-merge included: a merge
-replaces the running deploy.
+**From 2 until the end of the deploy, nothing at all may merge,** auto-merge
+included: a merge replaces the running deploy.
+
+### Other holds
+
+| Pull request | Waits for |
+|---|---|
+| [#1753](https://github.com/DeFiScoring/website/pull/1753), removes Alchemy | The first verified deploy, or the owner's word that `MORALIS_KEY` and the four nodes are set. Without them the new version stores no wallet score |
 
 ## Merge order
 
-Each merge needs the owner's word. The full list, with reasons, is in the
-register.
-
-1. Not named yet: [#1736](https://github.com/DeFiScoring/website/pull/1736),
-   which makes CI run the suites that wait for a runner line.
-2. After the hold: the pull requests with migrations, as one rehearsed set
+1. Green pull requests without a migration, tested together first:
+   `scripts/pr-queue.mjs` prints which are ready, waiting or refused, with the
+   reason. Its header has the commands.
+2. The score pages: #1689 is merged. Then #1699, #1746 and #1747, in this order.
+3. After the hold: the 16 waiting migrations as one rehearsed set
    ([#1723](https://github.com/DeFiScoring/website/issues/1723)).
-
-`scripts/pr-queue.mjs` prints which pull requests are ready, waiting or refused,
-with the reason. Its header has the commands.
 
 ## Owner decisions
 

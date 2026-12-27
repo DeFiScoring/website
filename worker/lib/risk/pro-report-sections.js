@@ -16,6 +16,7 @@ import { canonicalJson } from "../report-record.js";
 import { TIER_RANK } from "../tiers.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Q } from "./liquidation-journal.js";
+import { annexRows, reconcile } from "./fx-treasury.js";
 import { csvCell } from "../../../assets/js/pro/export.js";
 
 export const PRO_SECTION_VERSION = "pro-report-section/1";
@@ -46,7 +47,9 @@ export function sectionAccess({ session, report, now, evidence = [], max_evidenc
 export function freePreview(kind) {
   return {
     kind, locked: true, export: false,
-    value: kind === "treasury_schedule"
+    value: kind === "fx_treasury_annex"
+      ? "Bills in several currencies against the cash that arrives in time, with the rate, fee and receipt behind each amount."
+      : kind === "treasury_schedule"
       ? "A dated schedule of which bills are covered, by which sources, with time zones, evidence IDs and exclusions."
       : "A reconciled return bridge separating your deposits from investment gain, with LP receivables and missing marks.",
   };
@@ -79,6 +82,37 @@ export function treasurySection(alloc, ctx, { revises = null } = {}) {
     scenario_label: ctx.scenario_label ?? "baseline", is_scenario: (ctx.scenario_label ?? "baseline") !== "baseline",
     evidence_ids: [...(ctx.evidence_ids ?? [])].sort(), exclusions: [...alloc.excluded_sources, ...alloc.excluded_bills],
     rows,
+  }, revises);
+}
+
+/**
+ * Freeze the multi-currency annex (#829) from obligationView() results of fx-treasury.js.
+ * ctx: { as_of, obligations: [{ id, ccy, amount, … }], evidence_ids }
+ * One row per obligation and rate view, each in its own currency; nothing is
+ * converted or added up here. Original and restated views stand side by side.
+ * Refused: a view without its obligation, two views with one key, and a rate or
+ * a cutoff dated after the section.
+ */
+export function fxTreasurySection(views, ctx, { revises = null } = {}) {
+  const at = Date.parse(ctx.as_of);
+  if (!Number.isFinite(at)) throw new Error("the annex needs the time it was frozen");
+  if (!views?.length) throw new Error("the annex needs at least one obligation");
+  const annex = annexRows(views);
+  // Per rate view: the same bill at original and at restated rates is two rows, not a repeat.
+  for (const view of new Set(views.map((v) => v.rate_view))) {
+    const check = reconcile(views.filter((v) => v.rate_view === view), annex.filter((r) => r.rate_view === view));
+    if (!check.ok) throw new Error(`the annex does not reconcile: ${check.mismatches.join(", ")}`);
+  }
+  const rows = annex.map((r, i) => {
+    const v = views[i], own = (ctx.obligations ?? []).filter((o) => o.id === v.obligation);
+    if (own.length !== 1 || own[0].ccy !== v.ccy) throw new Error(`no single obligation for ${v.obligation} in ${v.ccy}`);
+    if (Date.parse(v.known_by) > at || v.rows.some((l) => Date.parse(l.rate_as_of) > at)) throw new Error(`${v.obligation}: a rate or cutoff is dated after the annex`);
+    return { ...r, amount: Q.of(own[0].amount).toString(), spendable: v.spendable_by_deadline, known_by: v.known_by, valued: v.valued };
+  });
+  return freeze("fx_treasury_annex", {
+    as_of: ctx.as_of, fx_treasury_version: views[0].version, valuation_basis: views[0].valuation_basis,
+    evidence_ids: [...(ctx.evidence_ids ?? [])].sort(), exclusions: [], rows,
+    legs: views.flatMap((v) => v.rows.map((l) => ({ obligation: v.obligation, rate_view: v.rate_view, ccy: v.ccy, ...l }))),
   }, revises);
 }
 

@@ -71,7 +71,8 @@ const templates = [];
 (function walk(dir) {
   for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
     const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(rel); continue; }
+    // test-dist-*: another suite's build, which can appear and vanish during this walk.
+    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !/^(\.|test-dist-)/.test(e.name)) walk(rel); continue; }
     if (/\.(html|md)$/.test(e.name) && !/^(README|SECURITY|SECRETS|CHANGELOG|AUDIT|DEPLOYMENT)/.test(e.name)) templates.push(rel);
   }
 })("");

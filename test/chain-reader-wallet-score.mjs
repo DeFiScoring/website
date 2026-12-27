@@ -23,7 +23,8 @@ const IDS = TIER1.map((c) => c.id), chains = fixtureChains();
 const INPUTS = ["native_balance", "token_balances", "lending", "account_age"];
 const FLAGS = { CHAIN_READER_FAMILIES: "wallet_score", CHAIN_READER_CHAINS: IDS.join(","), ENVIRONMENT: "production" };
 const record = approvedRecord({ family: "wallet_score", uses: { external_rpc: "publish", managed_provider: "publish" } });
-const database = async (without = null) => addManaged(await seedRegistry({ chains, family: "wallet_score" }), { chains, keys: SCORE_ENV, without });
+const EVENTS = { capabilities: ["latest_block", "state_at_block", "logs"], logRow: { earliest_block: 0 } };
+const database = async (without = null, reads = EVENTS) => addManaged(await seedRegistry({ chains, family: "wallet_score", ...reads }), { chains, keys: SCORE_ENV, without });
 const db = await database();
 const rows = async (d) => (await d.prepare("SELECT * FROM health_scores").all()).results;
 const isNode = (h) => h.host.endsWith(".node.test.invalid");
@@ -101,6 +102,8 @@ const effective = (r, input) => from(r, input).map((s) => s.source.effective);
   check("on, one index read has no routing revision: that input falls back, and the chain's other inputs stay with the reader",
     same(a, "all_up") && same(t, "all_up") && from(a, "account_age").every((s) => s.source.effective === "legacy_etherscan" && s.source.reason === "no_routing_revision") && from(t, "token_balances").every((s) => s.source.effective === "legacy_moralis")
     && [a, t].every((r) => effective(r, "lending").every((e) => e.startsWith("fx-a:"))), [from(a, "account_age")[0], from(a, "lending")[0], from(t, "token_balances")[0]]);
+  const noEvents = await ask({ mode: "on", d: await database(null, {}) });
+  check("on, no node declares the Morpho events: only that read of Ethereum's lending falls back, and it is named", same(noEvents, "all_up") && effective(noEvents, "lending").join() === ["legacy_etherscan", ...IDS.slice(1).map((id) => "fx-a:" + id)].join() && from(noEvents, "lending")[0].source.reason === "no_routable_endpoint" && from(noEvents, "native_balance").every((s) => s.read_status === "complete"), from(noEvents, "lending"));
   const bare = await ask({ mode: "on", set: { moralis: "no_decimals" } });
   check("on, a token without decimals: the present path answers, so no second source is hidden", from(bare, "token_balances").every((s) => s.source.reason === "unusable_answer" && s.source.effective.startsWith("legacy_")), from(bare, "token_balances"));
   const lie = await ask({ mode: "on", set: { nodeBalance: "0x0" } });

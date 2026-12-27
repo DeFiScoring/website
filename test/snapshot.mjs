@@ -11,6 +11,7 @@ import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/l
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature, lineageChain, resolvedWeightsFor, recordEvaluation } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot, evaluationStatus, evaluationCoverage, previousBand } from "../worker/lib/snapshot.js";
+import { createOverride } from "../worker/lib/overrides.js";
 import { REASON_CODES } from "../worker/lib/asset-bands.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
@@ -216,7 +217,9 @@ check("…and earlier snapshots are untouched", (await getSnapshot(db, a.snapsho
 
 // ── read handler (routed via the v1 dispatcher; called directly here) ──
 const env = { HEALTH_DB: db };
-const get = (p) => handleSnapshots(new Request("https://defiscoring.com" + p), env, { evaluators: EVAL, now: () => T(3, 13) });
+// The fixture's sources, cleared: test/revoked-reads.mjs covers a source that is not.
+const register = { register_version: "synthetic", sources: Object.fromEntries(["feed_a", "feed_b", "indexer_a"].map((s) => [s, { redistribution: "allowed", licence: "synthetic" }])) };
+const get = (p) => handleSnapshots(new Request("https://defiscoring.com" + p), env, { evaluators: EVAL, register, now: () => T(3, 13) });
 let r = await get(`/api/v1/snapshots/latest?cohort=${COHORT}`);
 let body = await r.json();
 check("handler: latest returns the current snapshot with a short cache", r.status === 200 && body.snapshot.snapshot_id && /max-age=60/.test(r.headers.get("cache-control")));
@@ -755,6 +758,26 @@ check("methodology.md describes request-time (wallet) and snapshot (asset) publi
     check("…after day 0 is revised to Elevated, a revised day 1 is held against the revision; the original day 1 still reads High",
       rev0.item.overall.band === "elevated" && rev1.p.state === "published" && rev1.item.overall.band === "elevated" && rev1.inputs.prev_band === "elevated" &&
       (await getSnapshot(w, r[1].p.snapshot_id)).items[0].overall.band === "high", [rev0.item.overall, rev1.item.overall]);
+  }
+
+  // #525: a reviewer's floor of 80 on a day when the band would otherwise be held at High.
+  {
+    const c = await world(H), ref = "sha256:" + "a1".repeat(32);
+    await c.prepare("INSERT INTO evidence_objects (ref, key, cls, size, state, evidence_type, ingested_at) VALUES (?,?,?,?,?,?,?)").bind(ref, "evidence/" + ref, "evidence", 10, "stored", "chain_state", T(0)).run();
+    const first = await publish(c, 0, "0.61");
+    const { override_id } = await createOverride(c, { ...X[0], kind: "cap_dimension", dimension_key: "concentration", min_severity: 80, reason_code: "material_incident", reason_text: "Synthetic incident.",
+      evidence_refs: [ref], actor_role: "risk_reviewer", approval_ref: "apr_test_1", starts_at: T(1), expires_at: T(3), review_by: T(2), condition_code: "confirmed_exploit", condition_evidence_type: "chain_state",
+      condition_evidence_ref: ref }, { max_seconds: 30 * 86400, at: T(1) });
+    const capped = await publish(c, 1, "0.61"), after = await publish(c, 3, "0.61");
+    check("#525 publication: a floor of 80 is published as Severe although the previous band is High and the width is 5",
+      first.item.overall.band === "high" && capped.item.overall.band === "severe" && capped.item.overall.severity === 80 && capped.inputs.prev_band === "high" && capped.inputs.override_floor === 80 &&
+      capped.item.overrides[0].override_id === override_id, capped.item.overall);
+    check("…the floor is stored only while the cap is in force", !("override_floor" in first.inputs) && !("override_floor" in after.inputs) && after.item.overrides.length === 0);
+    const back = await reconstruct(c, capped.p.snapshot_id, "asset", X[0].subject_id, EVAL), exp = await evidenceExport(c, capped.p.snapshot_id, "asset", X[0].subject_id);
+    check("…the item reconstructs from the store and from the export alone", back.equal && back.hash_equal && recomputeFromExport(exp, evaluator).equal, [back.equal, back.hash_equal]);
+    const { override_floor, ...older } = exp.decision_inputs;
+    const asBefore = recomputeFromExport({ ...exp, decision_inputs: older }, evaluator);
+    check("…inputs stored before the floor existed keep their arithmetic (80, held at High)", override_floor === 80 && asBefore.recomputed.overall.severity === 80 && asBefore.recomputed.overall.band === "high", asBefore.recomputed.overall);
   }
 
   const gap = await run(await world(H), ["0.61", null, "0.59"]);

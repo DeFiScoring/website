@@ -1,6 +1,6 @@
 # Data contract: canonical identifiers
 
-Version: 1.0.0
+Version: 1.0.1
 Status: proposed (issue #149, parent #110)
 Library: `worker/lib/ids.js` (`IDS_CONTRACT_VERSION` must equal the version above; `test/ids.mjs` checks it)
 Consumers: registry schema (#150), lifecycle and as-of resolution (#152), provider crosswalk (#154), score subjects (#156), public read API (#157), capitalization and rank snapshots (#111).
@@ -75,7 +75,7 @@ Shape (after CAIP-2 for the chain and CAIP-19 for the asset):
 
 Namespace and asset-namespace names are lower-cased. Surrounding whitespace is trimmed. Any other chain namespace parses as `unsupported-chain-namespace` and is never guessed at. Supporting a new namespace is a minor version.
 
-**Native assets** (no contract) use asset namespace `slip44` with the SLIP-44 coin type as the reference. No placeholder address such as `0x0` or `0xeeee…` stands for "native", because those values are real addresses on some chains. This is how one of the first 25 assets by capitalization can be a non-EVM chain's native coin without a chain adapter: its deployment needs only a natural key, not an RPC reader.
+**Native assets** (no contract) use asset namespace `slip44` with the SLIP-44 coin type as the reference. No placeholder address such as `0x0` or `0xeeee…` stands for "native", because those values are real addresses on some chains. This is how one of the first 25 assets by capitalization can be a non-EVM chain's native coin without a chain adapter: its deployment needs only a natural key, not an RPC reader. A chain has one native asset, so it has one open `slip44` deployment. The registry refuses a second one under another coin type; `migrate-contract` corrects a wrong one. A key alone cannot show which coin type is right, so the parser accepts either.
 
 Examples (synthetic chain references):
 
@@ -122,8 +122,9 @@ The current keys stay in use until #159 maps them to canonical IDs. They are lis
 | `normalizeDeployment(parts)` / `parseDeploymentKey(s)` / `formatDeploymentKey(parts)` | natural keys; normalization is idempotent |
 | `isNativeDeployment(key)`, `toChecksumAddress(lower)` | helpers |
 
-`test/ids.mjs` checks the fixtures from #149, plus a property test over 5,000 generated deployments in all three chain families: keys are injective, normalization is idempotent, and every accepted spelling of a deployment gives its one key. The test also checks this document against the library: its version, examples and listed keys.
+`test/ids.mjs` checks the fixtures from #149, plus a property test over 5,000 generated deployments in all three chain families, compared with the deployment each was made from, and over deployments that differ in one part only: keys are injective, normalization is idempotent, and every accepted spelling of a deployment gives its one key. The test also checks this document against the library: its version, examples and listed keys.
 
 ## History
 
+- 1.0.1: one native asset per chain is stated, and the registry enforces it (#149). No key changes. The approval that change control asks for is not recorded yet.
 - 1.0.0: first version (#149).
