@@ -1,5 +1,5 @@
 "use strict";
-// Frames and browser checks of the class dossiers (#814) and the look-through (#815). Synthetic data, emulated Chromium.
+// Frames and browser checks of the protocol evidence (#813), the class dossiers (#814) and the look-through (#815). Synthetic data, emulated Chromium.
 // `--capture` writes the frames. Not a device or screen-reader run.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -58,7 +58,7 @@ async function main() {
       return s.page;
     };
 
-    await Promise.all([["class", "D14-Class"], ["exposure", "D15-Look-Through"]].map(async ([hash, id]) => {
+    await Promise.all([["protocol", "D13-Protocol"], ["class", "D14-Class"], ["exposure", "D15-Look-Through"]].map(async ([hash, id]) => {
       for (const [w, h, suffix] of [[320, 568, "Reflow-320"], [360, 800], [375, 812], [390, 844, "Phone-390"], [430, 932], [768, 1024], [1440, 900, "Desktop-1440"]]) {
         const page = await open(hash, w, h);
         assert.equal(await harness.horizontalOverflow(page), 0, `${hash} overflows at ${w}`);
@@ -79,6 +79,27 @@ async function main() {
         pass(`${hash} ${w}×${h}: no word is split, and no sideways scroll, also at 200% text`);
       }
     }));
+
+    // #813: the changed implementation, a proposed value, disagreeing sources, and the affected book for a member only.
+    const pro = await open("protocol", 390, 844);
+    const rowsOf = (n) => pro.locator("#panel-protocol table").nth(n).locator("tbody tr").evaluateAll((trs) => trs.map((r) => [...r.cells].map((c) => c.textContent.trim())));
+    const versions = await rowsOf(0);
+    assert.deepEqual(versions.map((r) => r.at(-1)), ["Superseded", "Current"]);
+    const all = await pro.locator("#panel-protocol").innerText();
+    assert.match(all, /Withheld: sources disagree/);
+    assert.match(all, /Proposed — not in effect/);
+    assert.match(all, /not a general safety guarantee/);
+    await pro.locator(".pd-book summary").focus();
+    await pro.keyboard.press("Enter");
+    assert.match(await pro.locator(".pd-book table").innerText(), /p1[\s\S]*Affected/);
+    await frame(pro, "D13-Affected-Book-390", "#pd-viewer");
+    await pro.locator("#pd-viewer").focus();
+    await pro.keyboard.press("ArrowDown");
+    await pro.waitForFunction(() => /No book you can open is affected/.test(document.querySelector("#pd-affected").textContent));
+    assert.ok(!/bk_|p1|p9/.test(await pro.locator("#pd-affected").innerText()));
+    assert.equal(await pro.evaluate(() => document.activeElement.id), "pd-viewer");
+    await frame(pro, "D13-No-Access-390", "#pd-viewer");
+    pass("protocol: old and new version, a withheld figure, a proposal not in effect; the affected book opens by keyboard for its member and says nothing to others");
 
     // #814: each class, a field with dated evidence, a missing field with its reason, and peers that cannot be ranked.
     const cls = await open("class", 390, 844);
@@ -112,7 +133,7 @@ async function main() {
     pass("look-through: an unresolved leg stops the conclusion; pending, receivable and restricted value is not cash now; keyboard and focus work");
 
     // Recovery: storage refused, then the working path into a report.
-    for (const [hash, button, status, id] of [["class", "#pd-class-report", "#pd-class-status", "D14"], ["exposure", "#pd-lt-report", "#pd-lt-status", "D15"]]) {
+    for (const [hash, button, status, id] of [["protocol", "#pd-proto-report", "#pd-proto-status", "D13"], ["class", "#pd-class-report", "#pd-class-status", "D14"], ["exposure", "#pd-lt-report", "#pd-lt-status", "D15"]]) {
       const no = await open(hash, 390, 844, { blocked: true });
       await no.locator(button).click();
       assert.match(await no.locator(status).innerText(), /could not be carried to Reports.*Nothing was saved/);
