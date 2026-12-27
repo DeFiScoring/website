@@ -1,4 +1,4 @@
-## Unreleased — call an unconfirmed alert what it is, and frames of seven built screens (#1846, #757, #809, #810, #812, #814, #815, #816)
+## Unreleased — call an unconfirmed alert what it is, and frames of seven built screens (#1847, #757, #809, #810, #812, #814, #815, #816)
 
 - A member's alert whose result was never stored reads "Not confirmed: it may have arrived; not resent automatically".
   It read "Sending" or "Failed".
