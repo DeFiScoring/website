@@ -1,0 +1,80 @@
+{
+  "$comment": "Third-party scripts served from this site (#1731). Each file is the exact file of the published npm package. scripts/vendor-assets.mjs checks every byte; to update a library, add its new version directory, change its row here and every tag or loader that names it.",
+  "files": [
+    {
+      "name": "chart.js",
+      "version": "4.4.1",
+      "file": "assets/vendor/chart.js/4.4.1/chart.umd.js",
+      "licence": "MIT",
+      "licence_file": "assets/vendor/chart.js/4.4.1/LICENSE.txt",
+      "bytes": 205125,
+      "sha256": "74401d738dd3e03ee5dfb3b6841210fe2c4ead8a960c4011ca4ba0b78a9fd8f3",
+      "integrity": "sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG",
+      "source": {
+        "package": "chart.js@4.4.1",
+        "path": "dist/chart.umd.js",
+        "tarball_integrity": "sha512-C74QN1bxwV1v2PEujhmKjOZ7iUM4w6BWs23Md/6aOZZSlwMzeCIDGuZay++rBgChYru7/+QFeoQW0fQoP534Dg=="
+      }
+    },
+    {
+      "name": "jspdf",
+      "version": "2.5.1",
+      "file": "assets/vendor/jspdf/2.5.1/jspdf.umd.min.js",
+      "licence": "MIT",
+      "licence_file": "assets/vendor/jspdf/2.5.1/LICENSE.txt",
+      "bytes": 364463,
+      "sha256": "98ccf17aa10c20bb1301762618fcc9b6ab3a4e7f26b6071d64d0b41154df3875",
+      "integrity": "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk",
+      "source": {
+        "package": "jspdf@2.5.1",
+        "path": "dist/jspdf.umd.min.js",
+        "tarball_integrity": "sha512-hXObxz7ZqoyhxET78+XR34Xu2qFGrJJ2I2bE5w4SM8eFaFEkW2xcGRVUss360fYelwRSid/jT078kbNvmoW0QA=="
+      }
+    },
+    {
+      "name": "jspdf-autotable",
+      "version": "3.8.2",
+      "file": "assets/vendor/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js",
+      "licence": "MIT",
+      "licence_file": "assets/vendor/jspdf-autotable/3.8.2/LICENSE.txt",
+      "bytes": 38976,
+      "sha256": "27a9c3b61843c6312b87f142d40fe77c0f0f054c9f3cdeccc4bfd5f3322859c8",
+      "integrity": "sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3",
+      "source": {
+        "package": "jspdf-autotable@3.8.2",
+        "path": "dist/jspdf.plugin.autotable.min.js",
+        "tarball_integrity": "sha512-zW1ix99/mtR4MbIni7IqvrpfHmuTaICl6iv6wqjRN86Nxtwaw/QtOeDbpXqYSzHIJK9JvgtLM283sc5x+ipkJg=="
+      }
+    },
+    {
+      "name": "lucide",
+      "version": "0.474.0",
+      "file": "assets/vendor/lucide/0.474.0/lucide.min.js",
+      "licence": "ISC",
+      "licence_file": "assets/vendor/lucide/0.474.0/LICENSE.txt",
+      "bytes": 359382,
+      "sha256": "8993fdb4e54e839a823e97095b1ee2d4da678db6d8fc5b0ea496aa98067d7bd4",
+      "integrity": "sha384-wkxmY9HYHJVzx0oZ7k8stpLQ7g7ogSqBha75ozCZmxFadwtaIw5dzXKVWWfi9I36",
+      "source": {
+        "package": "lucide@0.474.0",
+        "path": "dist/umd/lucide.min.js",
+        "tarball_integrity": "sha512-2rfORNh9fzhCUKu0ciE48ogR1Zg7hleABLO5MBF06vOb4esTtE8FbfQJiC+wveiNFoeojWKz6zXheUToRR5uIg=="
+      }
+    },
+    {
+      "name": "ethers",
+      "version": "6.13.0",
+      "file": "assets/vendor/ethers/6.13.0/ethers.umd.min.js",
+      "licence": "MIT",
+      "licence_file": "assets/vendor/ethers/6.13.0/LICENSE.txt",
+      "bytes": 505754,
+      "sha256": "26eab59c1bd4181e0dfde28e9f0f86f049613d6f4eb800aac9bc01f59f3126aa",
+      "integrity": "sha384-JjzOKxQsr+Jhx75Ot1XldVFnWF2UCtB4Ig2JuEcuBt4VAdUG6alucV+sHrYjPn5C",
+      "source": {
+        "package": "ethers@6.13.0",
+        "path": "dist/ethers.umd.min.js",
+        "tarball_integrity": "sha512-+yyQQQWEntY5UVbCv++guA14RRVFm1rSnO1GoLFdrK7/XRWMoktNgyG9UjwxrQqGBfGyFKknNZ81YpUS2emCgg=="
+      }
+    }
+  ]
+}
