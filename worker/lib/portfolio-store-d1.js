@@ -261,10 +261,10 @@ export class D1PortfolioStore {
       result: r.result_json ? publicResult(JSON.parse(r.result_json)) : null, created_at: r.created_at, confirmed_at: r.confirmed_at } };
   }
 
-  /** The portfolio's file sources, and how many previews await a decision. */
+  /** The portfolio's file sources, and how many previews await a decision. A run has its source's portfolio; the index is on that. */
   async fileSources(userId, portfolioId) {
     const { results } = await this.db.prepare(`SELECT s.id AS source_id, s.label,
-        (SELECT COUNT(*) FROM portfolio_import_runs r WHERE r.source_id = s.id AND r.status = 'preview') AS open_previews
+        (SELECT COUNT(*) FROM portfolio_import_runs r WHERE r.portfolio_id = s.portfolio_id AND r.source_id = s.id AND r.status = 'preview') AS open_previews
       FROM portfolio_sources s JOIN portfolios p ON p.id = s.portfolio_id
       WHERE s.portfolio_id = ? AND p.user_id = ? AND s.type = 'file' ORDER BY s.created_at, s.id`).bind(portfolioId, userId).all();
     return results;
@@ -281,11 +281,11 @@ export class D1PortfolioStore {
   async dropUnimported(userId, portfolioId, keepId = "") {
     const old = await this.db.prepare(`SELECT s.id FROM portfolio_sources s JOIN portfolios p ON p.id = s.portfolio_id
       WHERE s.portfolio_id = ? AND p.user_id = ? AND s.type = 'file' AND s.id <> ?
-        AND NOT EXISTS (SELECT 1 FROM portfolio_import_runs r WHERE r.source_id = s.id AND r.status = 'confirmed')
+        AND NOT EXISTS (SELECT 1 FROM portfolio_import_runs r WHERE r.portfolio_id = s.portfolio_id AND r.source_id = s.id AND r.status = 'confirmed')
       ORDER BY s.created_at, s.id LIMIT 1`).bind(portfolioId, userId, keepId).first();
     if (!old) return false;
     await this.db.batch([
-      this.db.prepare("DELETE FROM portfolio_import_runs WHERE source_id = ?").bind(old.id),
+      this.db.prepare("DELETE FROM portfolio_import_runs WHERE portfolio_id = ? AND source_id = ?").bind(portfolioId, old.id),
       this.db.prepare("DELETE FROM portfolio_sources WHERE id = ?").bind(old.id),
     ]);
     return true;
