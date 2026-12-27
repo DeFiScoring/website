@@ -43,7 +43,7 @@ Node had been used.
 2. Read the new version's `engines.node` in the lockfile entry. If
    `.node-version` no longer satisfies it, `node test/toolchain.mjs` fails;
    raise `.node-version` in the same commit.
-3. The PR's *Site build, deploy dry-run and browser checks* job (#131) runs
+3. The PR's *Site build and deploy dry-run* job (#131) runs
    the new CLI with no credential and fails on config warnings (`Unexpected
    fields …`), an unresolved entry point, a bundle error, a site-build error,
    or bindings / crons / compatibility settings that differ from

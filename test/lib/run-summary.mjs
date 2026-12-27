@@ -5,7 +5,7 @@
 //
 // The result contract (#593). Every suite ends in exactly one of three states:
 //   passed      exit 0 and a complete, consistent result;
-//   failed      non-zero exit, a signal, a FAIL line, passed below total, a
+//   failed      non-zero exit, a signal, a FAIL line, passed not equal to total, a
 //               result line naming another suite, or more PASS/FAIL lines
 //               than the final total claims (conflicting counts);
 //   incomplete  exit 0 without a complete result: no final total line, or a
@@ -180,7 +180,7 @@ export function classify(r, { expectedSuite = r.expectedSuite ?? null } = {}) {
     if (lines.pass > 0) return { status: "incomplete", reason: `exit 0 with ${lines.pass} PASS line(s) but no final total line` };
     return { status: "incomplete", reason: r.outputLines ? "exit 0 without a final total line" : "exit 0 with no output" };
   }
-  if (f.failed > 0 || f.passed < f.total) return { status: "failed", reason: `exit 0 but ${f.passed}/${f.total} passed` };
+  if (f.failed > 0 || f.passed !== f.total) return { status: "failed", reason: `exit 0 but ${f.passed}/${f.total} passed` };
   if (f.total === 0) return { status: "incomplete", reason: "exit 0 with a total of zero checks" };
   if (lines.pass + lines.fail > f.total) {
     return { status: "failed", reason: `conflicting counts: ${lines.pass + lines.fail} PASS/FAIL lines but a final total of ${f.total}` };

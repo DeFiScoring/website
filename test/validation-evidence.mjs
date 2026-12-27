@@ -7,7 +7,7 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
-import { SCHEMA, buildEvidence, canonical, digestOf, sha256, verifyEvidence, browserScripts } from "../scripts/validation-evidence.mjs";
+import { SCHEMA, buildEvidence, canonical, digestOf, sha256, verifyEvidence, browserScripts, mergeShards } from "../scripts/validation-evidence.mjs";
 import { summaryRecord } from "./lib/run-summary.mjs";
 import { stepRuns } from "./lib/workflow-step.mjs";
 import { runnerSuites } from "../scripts/test-manifest.mjs";
@@ -118,42 +118,103 @@ check("verify: another schema is refused", v({ ...EV, schema: "x/1", digest: dig
 // ── Browser lists from the workflows ─────────────────────────────────────────
 const wf = (f) => load(fs.readFileSync(path.join(ROOT, ".github/workflows", f), "utf8"));
 const TESTS = wf("tests.yml"), DEPLOY = wf("deploy.yml"), PAGES = wf("pages.yml");
-const prList = browserScripts(TESTS, "site-build");
-check("browser list: the pull-request job's scripts are read from tests.yml (17 or more)", prList.length >= 17 && prList.some((b) => b.id === "test/onboarding-a11y.cjs"), prList.map((b) => b.id));
-check("browser list: no step in the pull-request browser job has continue-on-error",
-  (TESTS.jobs["site-build"].steps || []).every((st) => st["continue-on-error"] === undefined), null);
+const SHARDS = ["browser-1", "browser-2", "browser-3"];
+const prList = browserScripts(TESTS, SHARDS);
+check("browser list: the browser jobs' scripts are read from tests.yml (67 or more)", prList.length >= 67 && ["test/onboarding-a11y.cjs", "rehearsal:test/onboarding-a11y.cjs", "test/pro-shell.cjs", "rehearsal:test/portfolios-browser.mjs", "test/acceptance/account-pages.mjs"].every((id) => prList.some((b) => b.id === id)), prList.map((b) => b.id));
+check("browser list: no step in a browser job has continue-on-error", SHARDS.every((j) => TESTS.jobs[j].steps.every((st) => st["continue-on-error"] === undefined) && TESTS.jobs[j]["continue-on-error"] === undefined));
+check("browser list: every script runs in exactly one job", new Set(prList.map((b) => b.id)).size === prList.length, prList.map((b) => b.id).filter((x, i, a) => a.indexOf(x) !== i));
 {
-  const fake = { jobs: { j: { steps: [{ run: "node test/a-a11y.cjs" }, { run: "node test/b-a11y.cjs", "continue-on-error": true }, { run: "node test/unit.mjs" }, { run: 'SITE_DIR="$X" node test/a-a11y.cjs' }] } } };
-  const got = browserScripts(fake, "j");
-  check("browser list: rehearsal runs count separately; non-browser .mjs is ignored; continue-on-error is flagged",
-    got.map((b) => b.id).join() === "test/a-a11y.cjs,test/b-a11y.cjs,rehearsal:test/a-a11y.cjs" && got[1].continue_on_error === true, got);
+  // A step with a condition is not in the evidence, so only these may have one.
+  const cond = (t) => SHARDS.flatMap((j) => t.jobs[j].steps).filter((st) => st.if !== undefined && /node (test|scripts)\//.test(st.run || "")).map((st) => st.run.match(/node ((?:test|scripts)\/[\w./-]+)/g).join());
+  const want = ["node scripts/validation-evidence.mjs", "node scripts/validation-evidence.mjs", "node scripts/validation-evidence.mjs",
+    "node test/intel-financial-invariants.mjs", "node test/intel-regression-fixtures.mjs", "node test/intel-repair-replay.mjs", "node test/intel-stress-benchmarks.mjs"].join();
+  check("browser list: only the four Intel replays, which test no page, may be left out of a deploy", cond(TESTS).sort().join() === want, cond(TESTS));
+  const t = structuredClone(TESTS); t.jobs["browser-2"].steps.find((st) => /perf-baseline/.test(st.run || "")).if = "inputs.scope != 'site'";
+  check("browser list: a page check given a condition is noticed", cond(t).sort().join() !== want);
 }
-// The deploy runs the pull-request browser job itself, and `build` refuses to
-// start without its evidence. Each edit below must be noticed.
+{
+  const fake = { jobs: { j: { steps: [{ run: "node test/a-a11y.cjs" }, { run: "node test/b-a11y.cjs", "continue-on-error": true }, { run: "npm ci" }, { run: 'SITE_DIR="$X" node test/a-a11y.cjs' },
+    { run: 'FLAG_SITE="$X/y" node test/c.cjs --views v.json' }, { run: "node test/skipped.mjs", if: "false" }, { run: "printf x\nSITE_DIR=_site node test/d.mjs" }] }, k: { steps: [{ run: "node test/e.mjs" }] } } };
+  const got = browserScripts(fake, "j,k");
+  check("browser list: rehearsal runs count separately, any prefix and argument is read, a conditional step is left out, continue-on-error is flagged",
+    got.map((b) => b.id).join() === "test/a-a11y.cjs,test/b-a11y.cjs,rehearsal:test/a-a11y.cjs,test/c.cjs --views v.json,test/d.mjs,test/e.mjs" && got[1].continue_on_error === true && got[5].job === "k", got);
+  let threw = false; try { browserScripts(fake, "j,gone"); } catch { threw = true; }
+  check("browser list: a job that does not exist is an error, not an empty list", threw);
+}
+// ── One record out of the browser jobs' records (#1729) ──────────────────────
+{
+  const SITE = "sha256:" + "5".repeat(64);
+  const scripts = [{ id: "test/a.cjs", job: "b1" }, { id: "test/b.cjs", job: "b1" }, { id: "test/c.cjs", job: "b2" }];
+  const rec = (job, o = {}) => base({ summary: null, prerequisites: { job: "success" }, site: { artifact_digest: SITE }, run: { ...EV.run, job, run_attempt: "1" }, browser: scripts.filter((x) => x.job === job).map((x) => ({ id: x.id, result: "success" })), ...o });
+  const expect = { sha: SHA, lockSha256: LOCK, runId: "900", maxAttempt: "2", siteDigest: SITE };
+  const go = (b1, b2, ex = {}) => mergeShards({ shards: [["b1", b1], ["b2", b2]].map(([job, evidence]) => ({ job, digest: evidence?.digest, evidence })), scripts, expect: { ...expect, ...ex } });
+  const good = go(rec("b1"), rec("b2", { run: { ...EV.run, job: "b2", run_attempt: "2" } }));
+  check("merge: two complete records become one list; a job from an earlier attempt of the run counts", good.problems.length === 0 && good.browser.map((b) => `${b.job}:${b.id}`).join() === "b1:test/a.cjs,b1:test/b.cjs,b2:test/c.cjs" && good.prerequisites.b1 === "success" && good.shards.map((x) => x.attempt).join() === "1,2", good);
+  const full = base({ summary: null, prerequisites: good.prerequisites, browser: good.browser, shards: good.shards, site: { artifact_digest: SITE } });
+  check("merge: the merged record passes the deploy's check, and fails it when one job's scripts are gone",
+    verifyEvidence(full, { sha: SHA, lockSha256: LOCK, digest: full.digest, requirePrereq: ["b1", "b2"], requireBrowser: scripts.map((x) => x.id) }).length === 0 &&
+    codes(verifyEvidence(base({ prerequisites: { b1: "success" }, browser: good.browser.slice(0, 2) }), { sha: SHA, lockSha256: LOCK, requirePrereq: ["b1", "b2"], requireBrowser: scripts.map((x) => x.id) })).join() === "browser-missing,prerequisite-not-success");
+  const cases = {
+    "a job without a record": [go(rec("b1"), null), "shard-missing"],
+    "a script the workflow lists and the job did not run": [go(rec("b1", { browser: [{ id: "test/a.cjs", result: "success" }] }), rec("b2")), "browser-missing"],
+    "a failed job": [go(rec("b1"), rec("b2", { prerequisites: { job: "failure" } })), "prerequisite-not-success"],
+    "a failed script": [go(rec("b1"), rec("b2", { browser: [{ id: "test/c.cjs", result: "failure" }] })), "browser-not-success"],
+    "another commit": [go(rec("b1"), rec("b2", { commit: OTHER })), "sha-mismatch"],
+    "another lockfile": [go(rec("b1"), rec("b2", { lockSha256: LOCK2 })), "lockfile-mismatch"],
+    "another run": [go(rec("b1"), rec("b2", { run: { ...EV.run, job: "b2", run_id: "901", run_attempt: "1" } })), "run-mismatch"],
+    "a later attempt than the merging job": [go(rec("b1"), rec("b2", { run: { ...EV.run, job: "b2", run_attempt: "3" } })), "attempt-newer"],
+    "another built site": [go(rec("b1"), rec("b2", { site: { artifact_digest: "sha256:" + "6".repeat(64) } })), "site-mismatch"],
+    "no built site named": [go(rec("b1"), rec("b2", { site: null })), "site-mismatch"],
+    "a lost site digest": [go(rec("b1"), rec("b2"), { siteDigest: "" }), "site-mismatch"],
+    "the record of another job": [go(rec("b1"), rec("b1")), "shard-unknown"],
+    "a script that ran in two jobs": [go(rec("b1"), rec("b2", { browser: [{ id: "test/c.cjs", result: "success" }, { id: "test/a.cjs", result: "success" }] })), "script-twice"],
+    "a changed record": [go(rec("b1"), { ...rec("b2"), commit: SHA, prerequisites: { job: "success", x: "success" } }), "digest-mismatch"],
+    "a job the workflow does not have": [mergeShards({ shards: [{ job: "b9", digest: "x", evidence: rec("b9") }], scripts, expect }), "shard-unknown"],
+    "no job at all": [mergeShards({ shards: [], scripts, expect }), "shard-missing"],
+  };
+  for (const [name, [m, code]] of Object.entries(cases)) check(`merge: ${name} is refused (${code})`, m.problems.some((q) => q.code === code), m.problems);
+}
+// The deploy runs the pull-request browser jobs itself, and `build` refuses to
+// start without their evidence. Each edit below must be noticed.
 {
   const RUN = { "github.event_name": "push", "inputs.scope": "site", "needs.scope.result": "skipped", "needs.scope.outputs.browser": "" };
   const lookup = (k) => RUN[k];
+  // A browser job tests the uploaded site, by id and with its digest checked, and builds no _site/ itself.
+  const shardOk = (t, k) => {
+    const j = t.jobs[k], st = j.steps, get = st.findIndex((x) => x.with?.["artifact-ids"] === "${{ needs.site-build.outputs.site_artifact_id }}" && x.with["digest-mismatch"] === "error");
+    const tar = st.findIndex((x) => /tar -xf "\$RUNNER_TEMP\/built-site\/site\.tar"/.test(x.run || "")), first = st.findIndex((x) => /node test\//.test(x.run || ""));
+    return get >= 0 && tar > get && first > tar && !st.some((x) => /check-dryrun/.test(x.run || "")) && st.every((x) => !/build-site\.mjs/.test(x.run || "") || /SITE_OUT=|--out /.test(x.run)) &&
+      st.some((x) => /mjs write/.test(x.run || "") && x.run.includes(`--browser-job ${k} `) && x.run.includes(`/${k}.json`) && x.env.SITE_DIGEST === "${{ needs.site-build.outputs.site_artifact_digest }}") &&
+      ["success", "failure", "cancelled", "skipped"].every((r) => stepRuns(j.if, { lookup: (x) => (x === "needs.site-build.result" ? r : RUN[x]), failed: true }) === (r === "success"));
+  };
   const covered = (d, t) => {
-    const j = d.jobs.browser || {}, b = d.jobs.build, at = b.steps.findIndex((st) => /--require-browser-from \.github\/workflows\/tests\.yml:site-build/.test(st.run || ""));
+    const j = d.jobs.browser || {}, b = d.jobs.build, at = b.steps.findIndex((st) => /--require-browser-from \.github\/workflows\/tests\.yml:browser-1,browser-2,browser-3(\s|$)/.test(st.run || ""));
     const ver = b.steps[at], stamp = b.steps.findIndex((st) => /check-dryrun\.mjs --run/.test(st.run || ""));   // builds and stamps (#79)
     const dl = b.steps.findIndex((st) => (st.with?.["artifact-ids"] || "") === "${{ needs.browser.outputs.site_evidence_artifact_id }}" && st.with["digest-mismatch"] === "error");
-    const outs = t.on.workflow_call.outputs || {}, site = t.jobs["site-build"];
+    const outs = t.on.workflow_call.outputs || {}, site = t.jobs["site-build"], all = t.jobs["browser-evidence"], shards = Object.keys(t.jobs).filter((k) => /^browser-\d+$/.test(k));
     return j.uses === "./.github/workflows/tests.yml" && j.with?.scope === "site" && !j.secrets && j.if === "${{ !inputs.verify_only }}" &&
       [].concat(b.needs).includes("browser") && dl >= 0 && at > dl && at < stamp && !ver.if && !ver["continue-on-error"] &&
       /--sha "\$GITHUB_SHA"/.test(ver.run) && /--lockfile package-lock\.json/.test(ver.run) && /--digest "\$EVIDENCE_DIGEST"/.test(ver.run) && /--run-id "\$GITHUB_RUN_ID"/.test(ver.run) &&
-      /--attempt "\$EVIDENCE_ATTEMPT"/.test(ver.run) && /--require-prereq job\b/.test(ver.run) && ver.env?.EVIDENCE_DIGEST === "${{ needs.browser.outputs.site_evidence_digest }}" &&
-      ["digest", "attempt", "artifact_id"].every((k) => outs[`site_evidence_${k}`]?.value === `\${{ jobs.site-build.outputs.evidence_${k} }}` && site.outputs?.[`evidence_${k}`]) &&
+      /--attempt "\$EVIDENCE_ATTEMPT"/.test(ver.run) && /--require-prereq browser-1,browser-2,browser-3(\s|$)/.test(ver.run) && ver.env?.EVIDENCE_DIGEST === "${{ needs.browser.outputs.site_evidence_digest }}" &&
+      ["digest", "attempt", "artifact_id"].every((k) => outs[`site_evidence_${k}`]?.value === `\${{ jobs.browser-evidence.outputs.evidence_${k} }}` && all.outputs?.[`evidence_${k}`]) &&
+      shards.join() === SHARDS.join() && shards.every((k) => shardOk(t, k)) &&
+      all.steps.some((st) => /validation-evidence\.mjs merge/.test(st.run || "") && !st.if && !st["continue-on-error"] && shards.every((k, i) => st.run.includes(`--shard "${k}=$DIGEST_${i + 1}"`) && st.env[`DIGEST_${i + 1}`] === `\${{ needs.${k}.outputs.evidence_digest }}`) && st.env.SITE_DIGEST === "${{ needs.site-build.outputs.site_artifact_digest }}") &&
+      ["success", "failure", "cancelled", "skipped"].every((r) => ["site-build", ...shards].every((k) => stepRuns(all.if, { lookup: (x) => (x === `needs.${k}.result` ? r : /^needs\..*\.result$/.test(x) ? "success" : RUN[x]), failed: true }) === (r === "success"))) &&
       // `scope` is skipped in a deploy, and that never leaves the browser job out (#1729).
       stepRuns(site.if, { lookup, failed: true }) === true && stepRuns(t.jobs.scope.if, { lookup }) === false && /tests-site-\{0\}', github\.run_id/.test(t.concurrency.group);
   };
   check(`deploy: all ${prList.length} pull-request browser scripts run on the commit being deployed, and build verifies their evidence first`, covered(DEPLOY, TESTS), DEPLOY.jobs.browser);
   const edit = (f) => { const d = structuredClone(DEPLOY), t = structuredClone(TESTS); f(d, t); return covered(d, t); };
   const verStep = (d) => d.jobs.build.steps.find((st) => /--require-browser-from/.test(st.run || ""));
-  check("deploy: removing the browser job, its evidence check or its own concurrency group is noticed", [
+  check("deploy: removing a browser job, its evidence, the shared build or the deploy's own concurrency group is noticed", [
     (d) => { delete d.jobs.browser; }, (d) => { d.jobs.build.needs = ["test"]; }, (d) => { d.jobs.browser.with.scope = "all"; },
     (d) => { verStep(d)["continue-on-error"] = true; }, (d) => { verStep(d).run = verStep(d).run.replace(/--require-browser-from \S+/, ""); },
     (d, t) => { t.concurrency.group = "tests-${{ github.ref }}"; }, (d, t) => { t.jobs["site-build"].if = "false"; },
     (d, t) => { t.jobs["site-build"].if = "needs.scope.outputs.browser == 'run'"; }, (d, t) => { delete t.jobs["site-build"].if; },
+    (d, t) => { delete t.jobs["browser-2"]; }, (d, t) => { t.jobs["browser-4"] = structuredClone(t.jobs["browser-3"]); }, (d, t) => { t.jobs["browser-3"].if = "inputs.scope != 'site'"; },
+    (d, t) => { t.jobs["browser-1"].steps.find((x) => /site-build/.test(x.with?.["artifact-ids"] || "")).with["digest-mismatch"] = "warn"; },
+    (d, t) => { t.jobs["browser-1"].steps.splice(6, 0, { run: "node scripts/check-dryrun.mjs --run" }); }, (d, t) => { t.jobs["browser-evidence"].if = "always()"; },
+    (d, t) => { const st = t.jobs["browser-evidence"].steps.find((x) => /mjs merge/.test(x.run || "")); st.run = st.run.replace(/--shard "browser-2=[^"]*"/, ""); },
   ].every((f) => !edit(f)));
   const CI = wf("ci.yml");
   check("pull requests: ci.yml calls tests.yml with no scope, so the suites and Tests result always run",
@@ -220,7 +281,7 @@ const runOf = (st) => String(st?.run || "");
   check("pull requests: the suites a Pages build leaves out are in the required run, whenever its install succeeded",
     TESTS.jobs["worker-tests"].steps.some((st) => /^npm test$/m.test(runOf(st)) && st.if === "${{ !cancelled() && steps.install.outcome == 'success' }}" && !st["continue-on-error"]) && wf("ci.yml").jobs.tests.if === undefined);
 }
-for (const job of ["worker-tests", "site-build"]) {
+for (const job of ["worker-tests", ...SHARDS]) {
   const j = TESTS.jobs[job];
   const w = stepIndex(j, (st) => /validation-evidence\.mjs write/.test(runOf(st)));
   const up = stepIndex(j, (st) => /upload-artifact/.test(st.uses || "") && /validation-evidence/.test(st.with?.name || ""));
@@ -254,6 +315,19 @@ try {
   fs.writeFileSync(path.join(tmp, "package-lock.json"), '{"lockfileVersion":3,"changed":true}\n');
   r = cli("verify", "--evidence", "ev.json", "--sha", head, "--lockfile", "package-lock.json", "--digest", ev.digest, "--run-id", "77", "--attempt", "1");
   check("CLI verify: a changed lockfile → exit 1, named", r.status === 1 && /::error title=validation evidence lockfile-mismatch::/.test(r.stdout), r.stdout);
+  {
+    const wfile = path.join(tmp, "w.yml"), dir = path.join(tmp, "shards"), D = "sha256:abc";
+    fs.mkdirSync(dir);
+    fs.writeFileSync(wfile, "jobs:\n  b1:\n    steps:\n      - run: node test/a.cjs\n  b2:\n    steps:\n      - run: node test/b.mjs\n");
+    const digests = ["b1", "b2"].map((j) => { spawnSync(process.execPath, [SCRIPT, "write", "--out", `shards/${j}.json`, "--prereq", "job=success", "--browser-workflow", "w.yml", "--browser-job", j, "--job-status", "success", "--site-digest", D], { cwd: tmp, env: { ...env, GITHUB_JOB: j } }); return JSON.parse(fs.readFileSync(path.join(dir, `${j}.json`), "utf8")).digest; });
+    const merge = (out, site, ...sh) => cli("merge", "--out", out, "--dir", "shards", "--workflow", "w.yml", "--site-digest", site, ...sh.flatMap((x) => ["--shard", x]));
+    r = merge("all.json", D, `b1=${digests[0]}`, `b2=${digests[1]}`);
+    const all = fs.existsSync(path.join(tmp, "all.json")) ? JSON.parse(fs.readFileSync(path.join(tmp, "all.json"), "utf8")) : null;
+    const ok = cli("verify", "--evidence", "all.json", "--sha", head, "--lockfile", "package-lock.json", "--digest", all?.digest, "--run-id", "77", "--attempt", "1", "--require-prereq", "b1,b2", "--require-browser-from", "w.yml:b1,b2");
+    check("CLI merge: two job records become one that verify accepts", r.status === 0 && ok.status === 0 && all.browser.length === 2 && all.site.artifact_digest === D, r.stdout + r.stderr + ok.stdout);
+    const bad = [merge("x.json", D, `b1=${digests[0]}`, "b2="), merge("x.json", "", `b1=${digests[0]}`, `b2=${digests[1]}`), merge("x.json", D)];
+    check("CLI merge: a lost digest, a lost site digest or no job → exit 1 and no record", bad.every((x) => x.status === 1) && !fs.existsSync(path.join(tmp, "x.json")), bad.map((x) => x.stdout));
+  }
   r = cli("verify", "--evidence", "missing.json", "--sha", head, "--lockfile", "package-lock.json");
   check("CLI verify: no record → exit 1", r.status === 1, r.stdout);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

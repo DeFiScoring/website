@@ -200,6 +200,7 @@ const RANK = "/api/v1/rankings/fungible";
   const ev = (await (await answer(w, `/api/v1/assets/${w.rated}/evidence`)).json()).data.snapshot;
   check("asset: rating is the published one", a.ok && a.snapshot.rating.value === ev.rating.value && a.snapshot.rating.band === ev.rating.band && a.snapshot.snapshot_id === w.riskSnapshot, a.snapshot && a.snapshot.rating);
   check("asset: rank and capitalization come from the ranking snapshot, with its own date", a.snapshot.rank === 1 && Number(a.snapshot.cap_usd) > 0 && a.snapshot.rank_as_of !== a.snapshot.as_of, a.snapshot);
+  check("asset: the inputs of the evidence body's own capitalization are not shown beside the page's figure", a.snapshot.cap_inputs === null, a.snapshot.cap_inputs);
   check("asset: every observation id is listed once per dimension", a.snapshot.dimensions.every((d) => new Set(d.evidence_ids).size === d.evidence_ids.length));
   check("asset: the timeline is the served history, asked for once", !a.timeline.unavailable && calls.filter((c) => /timeline/.test(c)).length === 1 && a.timeline.events.some((e) => e.type === "rating_published" && e.snapshot_id === w.riskSnapshot), a.timeline);
   check("asset: downloads name the snapshot on screen", a.downloads.csv.endsWith("snapshot=" + w.riskSnapshot) && (await answer(w, a.downloads.csv)).status === 200, a.downloads);

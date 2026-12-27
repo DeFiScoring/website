@@ -6,12 +6,12 @@ name: Tests
 # (`workflow_call`), whose job "CI verdict" reads its result (#572). It has no
 # pull_request trigger of its own, so it never runs twice for one change.
 # Pushes to main still start it directly. The check names on a pull request
-# are "Tests / Worker integration suite" and "Tests / Site build, deploy
-# dry-run and browser checks".
+# are "Tests / <job name>".
 #
-# The first two jobs write validation evidence (#571, scripts/validation-evidence.mjs):
-# the tested commit, the lockfile digest, the runtime and the totals, as an
-# artifact. All three name the revision they tested in the job summary (#596).
+# The suite and the browser jobs write validation evidence (#571,
+# scripts/validation-evidence.mjs): the tested commit, the lockfile digest, the
+# runtime and the totals, as an artifact. Each names the revision it tested in
+# the job summary (#596).
 #
 # The suite boots the real worker/index.js against a node:sqlite-backed D1
 # shim running the real migrations/, so it exercises actual routing, actual
@@ -28,21 +28,21 @@ on:
   # secrets are passed in: fork and Dependabot pull requests run as is (#131).
   workflow_call:
     inputs:
-      # `site` runs only the browser job. deploy.yml uses it, because its own
-      # `test` job already runs the suite. ci.yml never sets it, so on a pull
-      # request only the answer of "Changed files" can leave out a browser job
-      # (test/validation-evidence.mjs).
+      # `site` runs only the site build and the browser jobs. deploy.yml uses
+      # it, because its own `test` job already runs the suite. ci.yml never
+      # sets it, so on a pull request only the answer of "Changed files" can
+      # leave out a browser job (test/validation-evidence.mjs).
       scope:
         type: string
         default: all
-    # The browser job's evidence, for a caller that verifies it (#571).
+    # The browser jobs' evidence, for a caller that verifies it (#571).
     outputs:
       site_evidence_digest:
-        value: ${{ jobs.site-build.outputs.evidence_digest }}
+        value: ${{ jobs.browser-evidence.outputs.evidence_digest }}
       site_evidence_attempt:
-        value: ${{ jobs.site-build.outputs.evidence_attempt }}
+        value: ${{ jobs.browser-evidence.outputs.evidence_attempt }}
       site_evidence_artifact_id:
-        value: ${{ jobs.site-build.outputs.evidence_artifact_id }}
+        value: ${{ jobs.browser-evidence.outputs.evidence_artifact_id }}
   push:
     branches: [main]
 
@@ -171,6 +171,8 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
+          # A new migration needs its slot on main first (#1726); empty on a push.
+          CONTRACT_INDEX_PR: ${{ github.event.pull_request.number }}
           RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
           # CI intelligence records (INT-008, #1076): written after the verdict,
           # never able to change the exit code (tools/intel/ci/emit.mjs).
@@ -291,22 +293,19 @@ jobs:
   # parsing, Worker bundle, bindings — with no credential (#131), and the
   # browser tests then reuse that _site/ (test/lib/site-dir.cjs).
   site-build:
-    name: Site build, deploy dry-run and browser checks
+    name: Site build and deploy dry-run
     needs: scope
     if: ${{ !cancelled() && !(needs.scope.result == 'success' && needs.scope.outputs.browser == 'skip') }}
     concurrency:
       group: ${{ inputs.scope == 'site' && format('site-build-{0}', github.run_id) || format('site-build-{0}', github.ref) }}
       cancel-in-progress: true
-    # Same pinned image as deploy.yml's browser job (#579); test/browser-env.mjs
-    # fails if the two differ.
+    # Same pinned image as deploy.yml (#579); test/browser-env.mjs fails if the
+    # two differ.
     runs-on: ubuntu-24.04
-    # Green runs took 13 to 19 minutes. deploy.yml waits for this job too, so a
-    # slow runner must not cancel a release: the limit is for a hang.
-    timeout-minutes: 30
+    timeout-minutes: 15
     outputs:
-      evidence_digest: ${{ steps.evidence.outputs.digest }}
-      evidence_attempt: ${{ steps.evidence.outputs.attempt }}
-      evidence_artifact_id: ${{ steps.evidence-artifact.outputs.artifact-id }}
+      site_artifact_id: ${{ steps.site.outputs.artifact-id }}
+      site_artifact_digest: ${{ steps.site.outputs.artifact-digest }}
     # No secret is referenced anywhere in this workflow; this makes the
     # absence explicit for the dry-run, which must work without one.
     env:
@@ -326,11 +325,6 @@ jobs:
         run: |
           tested=$(git rev-parse HEAD)
           echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
-
-      # runner.temp is not available in a job-level env. Later steps, including
-      # the failure upload, read this directory (#579).
-      - name: Browser failure directory
-        run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -364,13 +358,81 @@ jobs:
       # preview jobs, runs the first two commands too. Both trees come from
       # scripts/build-site.mjs: this finds a target that drops or changes a
       # file, not a fault the two share. It is built outside the checkout: with
-      # a dist/ here the browser suites below would test that copy and not the
+      # a dist/ here a local browser suite would test that copy and not the
       # _site/ that ships (test/lib/site-dir.cjs).
       - name: Pages build, publish list and same files as the Worker build (#572)
         run: |
           RELEASE_SHA=$(git rev-parse HEAD) node scripts/build-site.mjs --target pages --out "$RUNNER_TEMP/pages-dist"
           node scripts/publish-manifest.mjs --dir "$RUNNER_TEMP/pages-dist" --target pages
           node scripts/parity.mjs --old _site --new "$RUNNER_TEMP/pages-dist"
+
+      # The browser jobs test these files and build none of their own. One tar
+      # keeps names, modes and hidden files as they are; the artifact cannot be
+      # replaced, and its digest is in each browser job's evidence (#1729).
+      - name: Pack the built site
+        run: tar -cf "$RUNNER_TEMP/site.tar" _site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: site
+        with:
+          name: built-site-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/site.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  # The browser checks, in three jobs of about the same length (#1729). Each
+  # tests the _site/ that site-build packed. A new browser step goes into the
+  # shortest job, which the run's job times show. Every test script runs in
+  # exactly one of them, and a deploy runs all three (test/validation-evidence.mjs).
+  browser-1:
+    name: "Browser checks 1: research pages"
+    needs: [scope, site-build]
+    if: ${{ !cancelled() && needs.site-build.result == 'success' }}
+    concurrency:
+      group: ${{ inputs.scope == 'site' && format('browser-1-{0}', github.run_id) || format('browser-1-{0}', github.ref) }}
+      cancel-in-progress: true
+    # Same pinned image as deploy.yml (#579).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      evidence_digest: ${{ steps.evidence.outputs.digest }}
+      evidence_artifact_id: ${{ steps.evidence-artifact.outputs.artifact-id }}
+    env:
+      CLOUDFLARE_API_TOKEN: ''
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Revision under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          tested=$(git rev-parse HEAD)
+          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      # runner.temp is not available in a job-level env. Later steps, including
+      # the failure upload, read this directory (#579).
+      - name: Browser failure directory
+        run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+
+      - name: Install dependencies
+        id: install
+        run: npm ci
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.site-build.outputs.site_artifact_id }}
+          path: ${{ runner.temp }}/built-site
+          digest-mismatch: error
+      - name: Unpack the built site
+        run: tar -xf "$RUNNER_TEMP/built-site/site.tar"
 
       # Keyboard/focus checks for the onboarding dialog and the mobile drawer
       # (test/onboarding-a11y.cjs) need the _site/ built above and a real
@@ -388,12 +450,6 @@ jobs:
 
       - name: Onboarding and drawer accessibility (browser)
         run: node test/onboarding-a11y.cjs
-
-      - name: Shared data states (browser, #138)
-        run: node test/states-a11y.cjs
-
-      - name: Chart table equivalents (browser, #137)
-        run: node test/chart-tables-a11y.cjs
 
       - name: Public asset index (browser, #217)
         run: node test/research-index-a11y.cjs
@@ -430,35 +486,139 @@ jobs:
       - name: Browser acceptance matrix (browser, #139)
         run: node test/acceptance/browser-matrix.cjs --engines chromium --require-engines chromium
 
-      - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
-        run: node test/workerd-flow.cjs
+      # research_entry stays off in _config.yml (#597). Control: the default
+      # build must refuse the journey. Rehearsal: a flag-on copy built into its
+      # own directory, so _site/ above is not overwritten; exactly 20 journey
+      # checks per viewport, then the neighbouring suites on the same copy.
+      - name: Research journey control, flag off (browser, #597)
+        run: node test/research-journey-a11y.cjs --expect-off
 
-      - name: 'Google sign-in over HTTPS on the Worker (browser, #566)'
-        run: node test/google-signin-e2e.cjs
+      # The same Node build as _site/ (worker target) with a config overlay
+      # (scripts/build-site.mjs SITE_CONFIG, Jekyll's `--config a,b`).
+      - name: Build the research_entry rehearsal copy (#597)
+        run: |
+          printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
+          SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker
 
-      - name: Asset watchlists and Watch action (browser, #226)
-        run: node test/asset-watchlist-a11y.cjs
+      - name: Research journey rehearsal, flag on (browser, #597)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
 
-      - name: Threshold-rule setup (browser, #227)
-        run: node test/threshold-rule-a11y.cjs
+      - name: Navigation, drill-down steps and subject search, flag on (browser, #536)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/navigation-a11y.cjs
 
-      - name: Saved views menu and list (browser, #233)
-        run: node test/saved-views-a11y.cjs
+      - name: Onboarding on the rehearsal copy (browser, #597)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/onboarding-a11y.cjs
 
-      - name: Portfolio exposure view (browser, #224)
-        run: node test/portfolio-analysis-a11y.cjs
+      - name: Access states on the rehearsal copy (browser, #597)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/access-state-a11y.cjs
 
-      - name: Portfolio import preview (browser, #224)
-        run: node test/portfolio-import-a11y.cjs
+      # The research views of the matrix exist only on the rehearsal copy. About 90 s.
+      - name: Browser acceptance matrix, research views on the rehearsal copy (browser, #139)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/acceptance/browser-matrix.cjs --views test/acceptance/views-research.json --engines chromium --require-engines chromium
 
-      - name: Reviewer incident view (browser, #225)
-        run: node test/reviewer-incident-a11y.cjs
+      - name: "Live research pages (browser, #200)"
+        run: node test/research-live-a11y.cjs
 
-      - name: Report record and public verify (browser, #225)
-        run: node test/reviewer-report-a11y.cjs
+      - name: "Model history and validation pages (browser, #252)"
+        run: node test/model-history-a11y.cjs
 
-      - name: Registry record panel on the asset page (browser, read API v1)
-        run: node test/registry-record-a11y.cjs
+      - name: "Research export of tokenized assets (browser, #814)"
+        run: node test/rwa-export-browser.cjs
+
+      - name: Upload first browser failure (#579)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-first-failure-1
+          path: ${{ runner.temp }}/browser-failures
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Evidence of this job (#571): every test script above with the job's
+      # status. No step in a browser job has continue-on-error, so `success`
+      # means each one ran and passed. A script under continue-on-error, or in a
+      # step with a condition, is not one a deploy may rely on.
+      - name: Validation evidence
+        id: evidence
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          JOB_STATUS: ${{ job.status }}
+          SITE_DIGEST: ${{ needs.site-build.outputs.site_artifact_digest }}
+        run: >
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/browser-1.json"
+          --prereq "job=$JOB_STATUS" --site-digest "$SITE_DIGEST"
+          --browser-workflow .github/workflows/tests.yml --browser-job browser-1 --job-status "$JOB_STATUS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: evidence-artifact
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        with:
+          name: validation-evidence-browser-1-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-1.json
+          if-no-files-found: error
+          retention-days: 30
+
+  browser-2:
+    name: "Browser checks 2: prototype pages, layout and budgets"
+    needs: [scope, site-build]
+    if: ${{ !cancelled() && needs.site-build.result == 'success' }}
+    concurrency:
+      group: ${{ inputs.scope == 'site' && format('browser-2-{0}', github.run_id) || format('browser-2-{0}', github.ref) }}
+      cancel-in-progress: true
+    # Same pinned image as deploy.yml (#579).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      evidence_digest: ${{ steps.evidence.outputs.digest }}
+      evidence_artifact_id: ${{ steps.evidence-artifact.outputs.artifact-id }}
+    env:
+      CLOUDFLARE_API_TOKEN: ''
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Revision under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          tested=$(git rev-parse HEAD)
+          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Browser failure directory
+        run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+
+      - name: Install dependencies
+        id: install
+        run: npm ci
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.site-build.outputs.site_artifact_id }}
+          path: ${{ runner.temp }}/built-site
+          digest-mismatch: error
+      - name: Unpack the built site
+        run: tar -xf "$RUNNER_TEMP/built-site/site.tar"
+
+      - name: Install Playwright Chromium
+        run: scripts/browser-install.sh chromium
+
+      - name: Browser revision matches the lockfile
+        run: node scripts/browser-revision.mjs chromium
+
+      - name: Shared data states (browser, #138)
+        run: node test/states-a11y.cjs
+
+      - name: Chart table equivalents (browser, #137)
+        run: node test/chart-tables-a11y.cjs
 
       - name: Shared accessible table (browser, #535)
         run: node test/data-table-a11y.cjs
@@ -490,104 +650,52 @@ jobs:
       - name: Performance budgets and structure (browser, #537)
         run: node test/perf-baseline.cjs
 
-      - name: Admin Health tab job queues (browser, #148)
-        run: node test/admin-health-ui.mjs
-
-      # research_entry stays off in _config.yml (#597). Control: the default
-      # build must refuse the journey. Rehearsal: a flag-on copy built into its
-      # own directory, so _site/ above is not overwritten; exactly 20 journey
-      # checks per viewport, then the neighbouring suites on the same copy.
-      - name: Research journey control, flag off (browser, #597)
-        run: node test/research-journey-a11y.cjs --expect-off
-
-      # The same Node build as _site/ (worker target) with a config overlay
-      # (scripts/build-site.mjs SITE_CONFIG, Jekyll's `--config a,b`).
-      - name: Build the research_entry rehearsal copy (#597)
-        run: |
-          printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
-          SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker
-
-      - name: Research journey rehearsal, flag on (browser, #597)
-        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
-
-      - name: Navigation, drill-down steps and subject search, flag on (browser, #536)
-        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/navigation-a11y.cjs
-
-      - name: Onboarding on the rehearsal copy (browser, #597)
-        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/onboarding-a11y.cjs
-
-      - name: Access states on the rehearsal copy (browser, #597)
-        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/access-state-a11y.cjs
-
-      # The research views of the matrix exist only on the rehearsal copy. About 90 s.
-      - name: Browser acceptance matrix, research views on the rehearsal copy (browser, #139)
-        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/acceptance/browser-matrix.cjs --views test/acceptance/views-research.json --engines chromium --require-engines chromium
-
-      - name: Pro reports page (browser, #743, #774-#778)
-        run: node test/pro-ui.cjs
-
-      - name: R15/R16 report sections, print visual check (browser, #783, #784)
-        run: node test/pro-risk-print.cjs
-
       - name: Route-sweep UI fixes (browser, #1032-#1039, #1043)
         run: node test/s38-ui-fixes.cjs
-
-      # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
-      # built into its own directory; the suite also checks the default _site/.
-      - name: Build the Pro shell rehearsal copy (#809)
-        run: |
-          printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
-          SITE_OUT="$RUNNER_TEMP/site-pro" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/pro-flags.yml" node scripts/build-site.mjs --target worker
-
-      - name: Pro responsive shell, flag on and off (browser, #809)
-        run: PRO_SHELL_SITE="$RUNNER_TEMP/site-pro" node test/pro-shell.cjs
 
       - name: Upload first browser failure (#579)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-first-failure
+          name: browser-first-failure-2
           path: ${{ runner.temp }}/browser-failures
           if-no-files-found: ignore
           retention-days: 14
 
-      # Evidence of this job (#571): every browser script above with the job's
-      # status. No step in this job has continue-on-error, so `success` means
-      # each one ran and passed; a script under continue-on-error would be
-      # recorded as `unknown` and refused by the verifier.
-      - name: Validation evidence (site and browser checks)
+      - name: Validation evidence
         id: evidence
         if: ${{ always() && steps.install.outcome == 'success' }}
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           JOB_STATUS: ${{ job.status }}
+          SITE_DIGEST: ${{ needs.site-build.outputs.site_artifact_digest }}
         run: >
-          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
-          --prereq "job=$JOB_STATUS"
-          --browser-workflow .github/workflows/tests.yml --browser-job site-build --job-status "$JOB_STATUS"
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/browser-2.json"
+          --prereq "job=$JOB_STATUS" --site-digest "$SITE_DIGEST"
+          --browser-workflow .github/workflows/tests.yml --browser-job browser-2 --job-status "$JOB_STATUS"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: evidence-artifact
         if: ${{ always() && steps.install.outcome == 'success' }}
         with:
-          name: validation-evidence-site-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/validation-evidence.json
+          name: validation-evidence-browser-2-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-2.json
           if-no-files-found: error
           retention-days: 30
 
-  # Browser suites that no workflow ran before. A job of its own, because
-  # site-build already uses 16 of its 20 minutes; add new browser steps here.
-  # Not part of a deploy's browser run, whose evidence is site-build's list.
-  more-browser:
-    name: More browser checks
-    needs: scope
-    if: ${{ !cancelled() && inputs.scope != 'site' && !(needs.scope.result == 'success' && needs.scope.outputs.browser == 'skip') }}
+  browser-3:
+    name: "Browser checks 3: accounts, admin, portfolios and Pro"
+    needs: [scope, site-build]
+    if: ${{ !cancelled() && needs.site-build.result == 'success' }}
     concurrency:
-      group: more-browser-${{ github.ref }}
+      group: ${{ inputs.scope == 'site' && format('browser-3-{0}', github.run_id) || format('browser-3-{0}', github.ref) }}
       cancel-in-progress: true
-    # Same pinned image as site-build (#579).
+    # Same pinned image as deploy.yml (#579).
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      evidence_digest: ${{ steps.evidence.outputs.digest }}
+      evidence_artifact_id: ${{ steps.evidence-artifact.outputs.artifact-id }}
     env:
       CLOUDFLARE_API_TOKEN: ''
       WRANGLER_SEND_METRICS: 'false'
@@ -616,15 +724,68 @@ jobs:
         id: install
         run: npm ci
 
-      # Through the dry-run, like site-build: the one way CI builds _site/.
-      - name: Build site + wrangler deploy --dry-run (no credentials)
-        run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/dryrun"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.site-build.outputs.site_artifact_id }}
+          path: ${{ runner.temp }}/built-site
+          digest-mismatch: error
+      - name: Unpack the built site
+        run: tar -xf "$RUNNER_TEMP/built-site/site.tar"
 
       - name: Install Playwright Chromium
         run: scripts/browser-install.sh chromium
 
       - name: Browser revision matches the lockfile
         run: node scripts/browser-revision.mjs chromium
+
+      - name: 'Keyboard flow on the Worker in workerd (browser, #565)'
+        run: node test/workerd-flow.cjs
+
+      - name: 'Google sign-in over HTTPS on the Worker (browser, #566)'
+        run: node test/google-signin-e2e.cjs
+
+      - name: Asset watchlists and Watch action (browser, #226)
+        run: node test/asset-watchlist-a11y.cjs
+
+      - name: Threshold-rule setup (browser, #227)
+        run: node test/threshold-rule-a11y.cjs
+
+      - name: Saved views menu and list (browser, #233)
+        run: node test/saved-views-a11y.cjs
+
+      - name: Portfolio exposure view (browser, #224)
+        run: node test/portfolio-analysis-a11y.cjs
+
+      - name: Portfolio import preview (browser, #224)
+        run: node test/portfolio-import-a11y.cjs
+
+      - name: Reviewer incident view (browser, #225)
+        run: node test/reviewer-incident-a11y.cjs
+
+      - name: Report record and public verify (browser, #225)
+        run: node test/reviewer-report-a11y.cjs
+
+      - name: Registry record panel on the asset page (browser, read API v1)
+        run: node test/registry-record-a11y.cjs
+
+      - name: Admin Health tab job queues (browser, #148)
+        run: node test/admin-health-ui.mjs
+
+      - name: Pro reports page (browser, #743, #774-#778)
+        run: node test/pro-ui.cjs
+
+      - name: R15/R16 report sections, print visual check (browser, #783, #784)
+        run: node test/pro-risk-print.cjs
+
+      # pro_shell and pro_reports stay off in _config.yml. A flag-on copy is
+      # built into its own directory; the suite also checks the default _site/.
+      - name: Build the Pro shell rehearsal copy (#809)
+        run: |
+          printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
+          SITE_OUT="$RUNNER_TEMP/site-pro" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/pro-flags.yml" node scripts/build-site.mjs --target worker
+
+      - name: Pro responsive shell, flag on and off (browser, #809)
+        run: PRO_SHELL_SITE="$RUNNER_TEMP/site-pro" node test/pro-shell.cjs
 
       # These pages are served from the Pages build; its own directory (#572).
       - name: "Account pages against the Pages build (#256)"
@@ -650,12 +811,6 @@ jobs:
       - name: "Field permissions prototype (browser, #744)"
         run: node test/field-permissions-ui.cjs
 
-      - name: "Model history and validation pages (browser, #252)"
-        run: node test/model-history-a11y.cjs
-
-      - name: "Live research pages (browser, #200)"
-        run: node test/research-live-a11y.cjs
-
       - name: "Trust page (browser, #200)"
         run: node test/trust-a11y.cjs
 
@@ -679,9 +834,6 @@ jobs:
 
       - name: "Report on paper and in the preview (browser, #777, #778)"
         run: node test/report-print.cjs
-
-      - name: "Research export of tokenized assets (browser, #814)"
-        run: node test/rwa-export-browser.cjs
 
       - name: "Design tokens on built pages (browser)"
         run: SITE_DIR=_site node test/design-tokens-browser.cjs
@@ -707,20 +859,20 @@ jobs:
       # These flags stay off in _config.yml (#809).
       - name: Build the Pro shell copy, flags on
         run: |
-          printf 'pro_shell: true\npro_reports: true\nportfolios_page: true\nstress_lab: true\n' > "$RUNNER_TEMP/pro-flags.yml"
-          SITE_OUT="$RUNNER_TEMP/site-pro" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/pro-flags.yml" node scripts/build-site.mjs --target worker
+          printf 'pro_shell: true\npro_reports: true\nportfolios_page: true\nstress_lab: true\n' > "$RUNNER_TEMP/pro-pages-flags.yml"
+          SITE_OUT="$RUNNER_TEMP/site-pro-pages" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/pro-pages-flags.yml" node scripts/build-site.mjs --target worker
 
       - name: "Pro usage page, flag on (browser, #856, #860, #861)"
-        run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/pro-usage.cjs
+        run: SITE_DIR="$RUNNER_TEMP/site-pro-pages" node test/pro-usage.cjs
 
       - name: "Portfolios page, flag on (browser, #1024)"
-        run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/portfolios-browser.mjs
+        run: SITE_DIR="$RUNNER_TEMP/site-pro-pages" node test/portfolios-browser.mjs
 
       - name: "Stress lab, flag on (browser, #200)"
-        run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/stress-lab-browser.mjs
+        run: SITE_DIR="$RUNNER_TEMP/site-pro-pages" node test/stress-lab-browser.mjs
 
       - name: "Member consents, flag on (browser, #816)"
-        run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/consent-live-a11y.cjs
+        run: SITE_DIR="$RUNNER_TEMP/site-pro-pages" node test/consent-live-a11y.cjs
 
       # A copy of its own: this flag is not one of the Pro pages' flags.
       - name: "Research assistant, flag on (browser, #806)"
@@ -729,31 +881,115 @@ jobs:
           SITE_OUT="$RUNNER_TEMP/site-assistant" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/assistant-flag.yml" node scripts/build-site.mjs --target worker
           SITE_DIR="$RUNNER_TEMP/site-assistant" node test/research-assistant-browser.mjs
 
-      # Here and not in the worker suite, which uses 10 of its 15 minutes.
+      # No browser. Here and not in the worker suite, which uses 10 of its 15
+      # minutes. A deploy leaves these four out: they test no page.
       - name: "Intel repair retrieval at a past cutoff (#200)"
+        if: inputs.scope != 'site'
         run: node test/intel-repair-replay.mjs
 
       - name: "Intel financial invariants (#1114)"
+        if: inputs.scope != 'site'
         run: node test/intel-financial-invariants.mjs
 
       - name: "Intel stress benchmarks (#1115)"
+        if: inputs.scope != 'site'
         run: node test/intel-stress-benchmarks.mjs
 
       # Replays past failures from their own commits, so it needs the history.
       # A step here, not a job, because runners are scarce.
       - name: "Replay of past failures, with the full history (#1108)"
+        if: inputs.scope != 'site'
         run: |
           git fetch --quiet --unshallow origin
           node test/intel-regression-fixtures.mjs
 
-      - name: "Upload first browser failure (#579)"
+      - name: Upload first browser failure (#579)
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-first-failure-more
+          name: browser-first-failure-3
           path: ${{ runner.temp }}/browser-failures
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Validation evidence
+        id: evidence
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          JOB_STATUS: ${{ job.status }}
+          SITE_DIGEST: ${{ needs.site-build.outputs.site_artifact_digest }}
+        run: >
+          node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/browser-3.json"
+          --prereq "job=$JOB_STATUS" --site-digest "$SITE_DIGEST"
+          --browser-workflow .github/workflows/tests.yml --browser-job browser-3 --job-status "$JOB_STATUS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: evidence-artifact
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        with:
+          name: validation-evidence-browser-3-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-3.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # One record out of the three, for a deploy (#571, #1729). It is refused when a
+  # job's record is missing, changed, from another commit, lockfile, run or
+  # built site, or lacks a script that tests.yml lists for it.
+  browser-evidence:
+    name: Browser evidence
+    needs: [scope, site-build, browser-1, browser-2, browser-3]
+    if: ${{ !cancelled() && needs.site-build.result == 'success' && needs.browser-1.result == 'success' && needs.browser-2.result == 'success' && needs.browser-3.result == 'success' }}
+    concurrency:
+      group: ${{ inputs.scope == 'site' && format('browser-evidence-{0}', github.run_id) || format('browser-evidence-{0}', github.ref) }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      evidence_digest: ${{ steps.evidence.outputs.digest }}
+      evidence_attempt: ${{ steps.evidence.outputs.attempt }}
+      evidence_artifact_id: ${{ steps.evidence-artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+
+      - name: Install dependencies
+        id: install
+        run: npm ci
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.browser-1.outputs.evidence_artifact_id }},${{ needs.browser-2.outputs.evidence_artifact_id }},${{ needs.browser-3.outputs.evidence_artifact_id }}
+          path: ${{ runner.temp }}/evidence
+          merge-multiple: true
+          digest-mismatch: error
+
+      - name: One record for all browser jobs
+        id: evidence
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          SITE_DIGEST: ${{ needs.site-build.outputs.site_artifact_digest }}
+          DIGEST_1: ${{ needs.browser-1.outputs.evidence_digest }}
+          DIGEST_2: ${{ needs.browser-2.outputs.evidence_digest }}
+          DIGEST_3: ${{ needs.browser-3.outputs.evidence_digest }}
+        run: >
+          node scripts/validation-evidence.mjs merge --out "$RUNNER_TEMP/validation-evidence.json"
+          --dir "$RUNNER_TEMP/evidence" --workflow .github/workflows/tests.yml --site-digest "$SITE_DIGEST"
+          --shard "browser-1=$DIGEST_1" --shard "browser-2=$DIGEST_2" --shard "browser-3=$DIGEST_3"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: evidence-artifact
+        with:
+          name: validation-evidence-site-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/validation-evidence.json
+          if-no-files-found: error
+          retention-days: 30
 
   # The one stable check to require on main (#78): green only when every job
   # above succeeded. A failed or cancelled job always fails here. A skipped one
@@ -764,7 +1000,7 @@ jobs:
   # test/browser-scope.mjs runs the step below on each case.
   required:
     name: Tests result
-    needs: [scope, worker-tests, site-build, more-browser]
+    needs: [scope, worker-tests, site-build, browser-1, browser-2, browser-3, browser-evidence]
     if: always() && inputs.scope != 'site'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -775,11 +1011,11 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           bad=$(jq -rn --arg event "$EVENT" '
-            input | if (type != "object") or ([.scope, ."worker-tests", ."site-build", ."more-browser"] | any(. == null)) then "a job is missing from the list" else
+            input | if (type != "object") or ([.scope, ."worker-tests", ."site-build", ."browser-1", ."browser-2", ."browser-3", ."browser-evidence"] | any(. == null)) then "a job is missing from the list" else
               (.scope.result == "success" and .scope.outputs.browser == "skip" and $event == "pull_request") as $skip
               | to_entries[]
               | select(.value.result != "success")
-              | select(($skip and .value.result == "skipped" and (.key == "site-build" or .key == "more-browser")) | not)
+              | select(($skip and .value.result == "skipped" and (.key == "site-build" or (.key | startswith("browser-")))) | not)
               | select((.key == "scope" and .value.result == "skipped" and $event != "pull_request") | not)
               | "\(.key) ended \(.value.result)"
             end' <<< "$NEEDS") || { echo "::error::the job results cannot be read"; exit 1; }

@@ -151,6 +151,24 @@ const ctx = (at, over = {}) => ({ at, upgrades: fx.upgrades, endpoint: "ok", mod
     [(s) => delete s.claim, (s) => delete s.terms, (s) => { s.terms.fee = "-5"; }, (s) => delete s.transfer, (s) => { s.settled_receipt.at = null; }].every((f) => bad(f) === "unreconciled"));
 }
 
+// ── a review or evidence dated wrongly, and a reinstatement nobody declared ──
+{
+  const at = "2026-12-20T00:00:00Z", rec = borrowRec;
+  const go = (over = {}, upgrades = []) => { const r = { ...clone(rec), ...over }; return A.resolve([r], q(r), ctx(at, { upgrades })); };
+  const reviewed = (d) => ({ review: { ...rec.review, reviewed_at: d } }), collected = (d) => ({ evidence: { ...rec.evidence, collected_at: d } });
+  check("a review dated after the question, or unreadable, does not admit", ["2027-04-01T00:00:00Z", "soon"].every((d) => go(reviewed(d)).reason === "review_date_invalid" && !go(reviewed(d)).usable));
+  check("evidence with no date, an unreadable one or a later one does not admit", [undefined, "soon", "2027-04-01T00:00:00Z"].every((d) => go(collected(d)).reason === "evidence_date_invalid"));
+  check("dated exactly at the question: admitted", go({ ...reviewed(at), ...collected(at) }).usable === true, go({ ...reviewed(at), ...collected(at) }));
+  const up = { chain_id: rec.chain_id, deployment: rec.deployment, implementation_hash: rec.implementation_hash, at: "2026-12-10T12:00:00Z", material: true };
+  const later = { effective_from: "2026-12-11T00:00:00Z" }, fresh = { ...later, ...collected("2026-12-11T06:00:00Z"), ...reviewed("2026-12-12T00:00:00Z") };
+  check("a record that follows an upgrade needs newer evidence and a newer review, whether or not it declares `reinstates`",
+    go(later, [up]).detail?.gaps?.join() === "reinstatement_requires_fresh_evidence,reinstatement_requires_review" && go(fresh, [up]).usable === true, [go(later, [up]), go(fresh, [up])]);
+  check("…newer evidence alone, or a newer review alone, is not enough", go({ ...later, ...collected("2026-12-11T06:00:00Z") }, [up]).reason === "reinstatement_requires_review" && go({ ...later, ...reviewed("2026-12-12T00:00:00Z") }, [up]).reason === "reinstatement_requires_fresh_evidence");
+  check("…a record that declares `reinstates` needs both even when no upgrade is listed", go({ ...later, reinstates: "cov_x" }).detail?.gaps?.length === 2 && go({ ...fresh, reinstates: "cov_x" }).usable === true);
+  check("…an upgrade to this implementation with no date cannot be shown to be older", go(fresh, [{ ...up, at: null }]).verdict === "candidate");
+  check("…an immaterial, later or other deployment's upgrade asks for nothing", [{ ...up, material: false }, { ...up, at: "2026-12-21T00:00:00Z" }, { ...up, deployment: "dep_other" }].every((u) => go(later, [u]).usable === true));
+}
+
 console.log(`\n${pass}/${pass + fail} economic-admission checks passed`);
 console.log("suite-result " + JSON.stringify({ suite: "economic-admission", passed: pass, failed: fail, total: pass + fail }));
 process.exit(fail ? 1 : 0);

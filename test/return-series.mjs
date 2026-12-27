@@ -260,6 +260,21 @@ const states = (s) => s.points.map((p) => p.state[0]).join("");
   check("lineage: an unknown feature, a hand-made series and inputs with no stored id are refused", threw === 3);
 }
 
+/* ---------- a print no other source was compared with ---------- */
+{
+  const second = (i, v, src) => ob(i, v, { source_id: src });
+  const obs = [100, 101, 900, 102, 103].map((v, i) => ob(i, v)).concat(["src:b", "src:c"].map((s) => second(0, 100, s)), [second(1, 101, "src:b")]);
+  const s = buildReturnSeries(spec(5), obs), f = s.flags.cross_source_outlier;
+  check("cross-source: one of five prints compared → partial, with both counts", f.state === "partial" && f.points_checked === 1 && f.points_unchecked === 4, f);
+  check("cross-source: each print that was not compared says so", s.points.map((p) => !!p.unchecked?.includes("cross_source_outlier")).join() === "false,true,true,true,true", s.points);
+  const split = buildReturnSeries(spec(3), [ob(0, 100), ob(1, 100), ob(2, 100), ...[0, 1, 2].flatMap((i) => [second(i, 100, "src:b"), second(i, i === 1 ? 300 : 100, "src:c")])]);
+  check("cross-source: other sources that disagree with each other are no comparison", split.flags.cross_source_outlier.points_unchecked === 1 && split.points[1].unchecked.join() === "cross_source_outlier", split.flags);
+  const all = buildReturnSeries(spec(3), [0, 1, 2].flatMap((i) => [ob(i, 100), second(i, 100, "src:b"), second(i, 100, "src:c")]));
+  const lone = buildReturnSeries(spec(3), [0, 1, 2].map((i) => ob(i, 100)));
+  check("cross-source: a series with no other source is not_evaluated, and its prints list nothing", lone.flags.cross_source_outlier.state === "not_evaluated" && lone.points.every((p) => !p.unchecked));
+  check("cross-source: every print compared → evaluated", all.flags.cross_source_outlier.state === "evaluated" && all.points.every((p) => !p.unchecked));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\nreturn-series: ${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

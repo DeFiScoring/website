@@ -30,7 +30,7 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
    - `similarity_hint`: a caller suggests a match, for example from an embedding search.
    - `agent_ref_moved`: an agent ref that already names one source now names another.
 
-   A pending question is asked once. If a name pinned by an `alias` decision is later seen on the losing source with something new, a fresh candidate opens, so the name is never ambiguous without a question to answer.
+   A pending question is asked once. If a name pinned by an `alias` decision is later seen on the losing source with something new, a fresh candidate opens, so the name is never ambiguous without a question to answer. For the same reason `distinct` is refused there (`name_needs_owner`): pin the name with `alias`, or merge the two.
 
    The same question stays deduplicated. New observations after an approved split can open a fresh candidate for the pair.
 4. **Ambiguity resolves to `pending`.** An alias that names two unmerged canonicals, or that has an open `agent_ref_moved` candidate, resolves to `{status: 'pending', candidates, options}`. A caller never receives a guess. Source refs and canonical ids still resolve exactly.
@@ -45,16 +45,16 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
    - `distinct` closes the question and moves nothing. It is refused (`already_merged`) while the two are one item through others; split first.
 6. **Merges join finals.** A merge links the current final of one side to the current final of the other. The merge graph therefore stays a forest, with no cycles and no overwritten links, and every id resolves. A merge across kinds is refused (`kind_mismatch`). A merge of two ids that already share a final is refused (`merge_cycle`).
 
-   A merge joins whole groups, so it could make two items one that a reviewer had decided are `distinct`. That is refused (`distinct_conflict`, with the candidate ids of those decisions). Only a candidate that names the same pair can overrule a `distinct` decision.
-7. **State is a replay of the log.** Every change goes through one writer, which appends an event. `replay(log)` rebuilds the identical store, and `snapshot()` gives canonical JSON for comparison and for export.
+   A merge joins whole groups, so it could make two items one that a reviewer had decided are `distinct`, or had split. That is refused (`distinct_conflict`, with the candidate ids of those decisions). Only a later decision on the same pair can overrule either.
+7. **State is a replay of the log.** Every change goes through one writer, which appends an event. `replay(log)` rebuilds the identical store and throws on an event the rules would not have written, such as a merge approved by its proposer. It cannot tell whether the reviewer held a grant at the time; the authorization audit does. Also, `snapshot()` gives canonical JSON for comparison and for export.
 
 ## Reviewed split
 
-Call `decide(store, { candidate_id, decision: 'split', reviewer, reason, at }, { authorize })` with the candidate ID of the original merge. The reviewer must be authorized and independent of both the original proposer and the merge reviewer. The reason must be nonempty and `at` must be a real UTC timestamp at or after the merge. An unmerged candidate or a merge already split is refused.
+Call `decide(store, { candidate_id, decision: 'split', reviewer, reason, at, evidence }, { authorize })` with the candidate ID of the original merge. The reviewer must be authorized and independent of both the original proposer and the merge reviewer. The reason must be nonempty, `evidence` must list 1 to 20 digests or crosswalk ids of what showed the merge to be wrong (`missing_evidence`), and `at` must be a real UTC timestamp at or after the merge. An unmerged candidate or a merge already split is refused.
 
 The `split_recorded` event removes the original live edge. Canonical records, revisions and the original merge review stay in the log. For a nested merge, the two sides resolve to the roots of their separate groups and unrelated edges stay in force. A new merge requires a fresh candidate and a new review.
 
-`recheck.unsupported_merges` lists the merges whose own two items the split took apart. With A~B and B~C merged, splitting A~B leaves C with A, a pairing nobody reviewed; the list names B~C so that a reviewer can split it too.
+`recheck.unsupported_merges` lists the merges whose own two items the split took apart. With A~B and B~C merged, splitting A~B leaves C with A, a pairing nobody reviewed; the list names B~C so that a reviewer can split it too. `unsupportedMerges(store)` gives the full list at any time.
 
 Agent aliases retain their source identities even when observations temporarily resolve to the same merged group. After a split, an alias observed on one side resolves to that side. An alias with observations on both sides becomes `pending` and gets an alias review candidate. An explicit alias review remains part of the history.
 
@@ -73,12 +73,12 @@ The result carries `recheck: { canonical_ids, aliases, pending_aliases }` for th
 
 ## Rejection codes
 
-`invalid_kind`, `invalid_field`, `invalid_digest`, `invalid_time`, `unknown_candidate`, `already_decided`, `reviewer_is_proposer`, `reviewer_not_authorized`, `invalid_decision`, `kind_mismatch`, `merge_cycle`, `missing_reason`, `merge_not_active`, `already_split`, `reviewer_is_merge_reviewer`, `distinct_conflict`. A refused call writes nothing.
+`invalid_kind`, `invalid_field`, `invalid_digest`, `invalid_time`, `unknown_candidate`, `already_decided`, `reviewer_is_proposer`, `reviewer_not_authorized`, `invalid_decision`, `kind_mismatch`, `merge_cycle`, `missing_reason`, `merge_not_active`, `already_split`, `reviewer_is_merge_reviewer`, `distinct_conflict`, `already_merged`, `missing_evidence`, `name_needs_owner`. A refused call writes nothing.
 
 ## Limitations
 
-- The store is in memory. Persistence waits for the INT-019 schema. The event and projection shapes are proposed in the contract, but no adapter is written.
-- Concurrency is not handled here. In D1, the unique idempotency key and a single writer per batch would give the same guarantee as rule 1. That needs a test against the real schema once it exists.
+- The store itself is in memory. `event-log.mjs` saves its log in the `ei_event_log` table (migration 0005), all or nothing, and refuses a save on a stale view; `knowledge.mjs` uses it. The projection tables in the contract are still only proposed.
+- Split evidence is a list of references. Nothing here fetches them or judges whether they support the split; that is the reviewer's work.
 - `similar_to` hints are trusted only to open a candidate. No similarity is computed here.
 - `observed_at` is the agent's clock and is recorded, not checked. Trusted recording time belongs to the ingest layer.
 

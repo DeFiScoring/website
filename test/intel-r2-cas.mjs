@@ -297,6 +297,14 @@ async function intelDb() {
     CONTRACT.operations.every((o) => typeof CAS[o] === "function" || ["put", "get", "has", "verify"].includes(o)));
 }
 
+{
+  const e = new D1(path.join(root, "tools/intel/infra/migrations")), m = new MemoryR2(), x = createCas({ bucket: m, bucketName: "evidence" });
+  await storeArtifact({ cas: x, db: e, bytes: "first", mediaType: "text/plain" });
+  const list = m.list.bind(m); let late = false;
+  m.list = async (o) => { const r = await list(o); if (!late) { late = true; await storeArtifact({ cas: x, db: e, bytes: "stored during the listing", mediaType: "text/plain" }); } return r; };
+  const rep = await reconcile({ bucket: m, bucketName: "evidence", db: e });
+  check("reconcile: an artifact stored while the bucket was listed is not called missing", late && rep.ok, rep.findings);
+}
 const nfail = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
 process.exit(nfail ? 1 : 0);
