@@ -123,7 +123,7 @@ export async function shadowCompare(label, legacyFn, readerFn, { defer = null, b
  *   { mode, reason, modeOf(chainId), read(chainId, op, request),
  *     callLatest(chainId, to, data), adapterFor(chainId, capability),
  *     call(chainId, to, data, legacy), callMany(chainId, calls, legacy),
- *     sourceOf(chainId), input(name), trace(), settle() }
+ *     sourceOf(chainId), input(name), logRange(chainId), trace(), settle() }
  *
  * One reader serves one request. `call` and `callMany` are what the rating
  * readers use: `legacy(served)` is the present path, which names its tier
@@ -297,7 +297,7 @@ export async function chainReader(env, {
 
   /** A balance at that block, or an answer of an index, which names its own block. `adapt` gives the form the caller uses. */
   async function readAs(chainId, op, params, adapt) {
-    const index = op.startsWith("index"), r = await (index ? read(chainId, op, params) : atHead(chainId, op, params));
+    const index = op.startsWith("index") || op === "getLogs", r = await (index ? read(chainId, op, params) : atHead(chainId, op, params));
     if (!r.ok) return r;
     const value = adapt(r.value);
     return value === undefined ? refused("unusable_answer") : { ...r, value, reads: [r], ...(index ? { at: { ...r.block, finality: r.finality } } : {}) };
@@ -395,6 +395,14 @@ export async function chainReader(env, {
         const order = attemptOrder(resolveEffective({ revision, registry, revocation, now: now(), profile }), routingKey);
         const first = order.find((a) => adapters[a.endpoint_id] && isHealthy(a.endpoint_id));
         return first ? adapters[first.endpoint_id] : null;
+      } catch { return null; }
+    },
+    /** The widest log range that every endpoint of the active revision is known to serve, or null when one has none on record. */
+    async logRange(chainId) {
+      try {
+        const { revision } = await routeFor(chainId, "logs");
+        const ranges = revision.content.allocations.map((a) => registry.capabilities.find((c) => c.endpoint_id === a.endpoint_id && c.capability === "logs")?.max_log_range);
+        return ranges.length && ranges.every((n) => Number.isSafeInteger(n) && n > 0) ? Math.min(...ranges) : null;
       } catch { return null; }
     },
     call: all.call, callMany: all.callMany, sourceOf: all.sourceOf,

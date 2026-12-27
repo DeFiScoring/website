@@ -301,12 +301,15 @@ export function createHttpsRpcAdapter({
       if (req.address != null && !isAddr(req.address)) throw new ChainError("malformed", "address");
       if (caps.max_log_range != null && req.toBlock - req.fromBlock + 1 > caps.max_log_range) throw new ChainError("range_too_large", "max_log_range=" + caps.max_log_range);
       const to = await resolve({ block: req.toBlock });
-      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}) }]);
+      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}), ...(req.topics ? { topics: req.topics.map((t) => t && lower(t)) } : {}) }]);
       if (!Array.isArray(raw)) throw new ChainError("malformed", "logs");
       const value = raw.map((l) => {
         if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics)) throw new ChainError("malformed", "log");
         const out = { blockNumber: num(l.blockNumber), blockHash: l.blockHash, logIndex: num(l.logIndex), address: lower(l.address) };
         if (out.blockNumber < req.fromBlock || out.blockNumber > req.toBlock || (req.address && out.address !== lower(req.address))) throw new ChainError("malformed", "log_outside_request");
+        // A source that ignores the filter must not hand over other people's logs.
+        if (req.topics?.some((t, i) => t && lower(l.topics[i]) !== lower(t))) throw new ChainError("malformed", "log_outside_request");
+        if (isHash(l.transactionHash)) out.transactionHash = lower(l.transactionHash);
         if (out.blockNumber === to.number && lower(out.blockHash) !== lower(to.hash)) throw new ChainError("unavailable", "reorged_during_read");
         if (l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3) {
           Object.assign(out, { event: "Transfer", from: "0x" + lower(l.topics[1]).slice(-40), to: "0x" + lower(l.topics[2]).slice(-40), amount: dec(l.data) });
