@@ -1,13 +1,13 @@
 # Status
 
-**As of 27 December 2026, 09:50 UTC.** The integrator rewrites this file in
+**As of 27 December 2026, 10:00 UTC.** The integrator rewrites this file in
 place. Between two updates, the
 [register on #200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8013148767)
 is newer. If the two differ, the register counts.
 
 | | |
 |---|---|
-| `main` | `ccfdcb3e2` |
+| `main` | `79c4a56f6` |
 | Production | `f4eb06da2`, of 25 December (read from `https://defiscoring.com/release.json`) |
 | Last deploy | Refused, as every one since 25 December: the evidence for the pending migrations is not on `main` |
 | Migrations on `main` | 73, of which 59 are pending in production (ledger read on 26 December, 23:07 UTC) |
@@ -38,7 +38,6 @@ included: a merge replaces the running deploy.
 | Pull request | Waits for |
 |---|---|
 | [#1753](https://github.com/DeFiScoring/website/pull/1753), removes Alchemy | The first verified deploy, or the owner's word that `MORALIS_KEY` and the four nodes are set. Without them the new version stores no wallet score |
-| [#1787](https://github.com/DeFiScoring/website/pull/1787), browser jobs | The first verified deploy, because it changes `deploy.yml` |
 
 ## Merge order
 
