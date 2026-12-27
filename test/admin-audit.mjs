@@ -291,6 +291,11 @@ function wellFormed(r, action, outcome) {
   }
   await expectRows("PATCH lead opt-out (routine)", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "PATCH", body: { optOut: true } }),
     { status: 200, action: "lead.opt_out", outcomes: ["succeeded"] });
+  // The advisors' start form takes any address without proving who owns it.
+  const again = [await call("/api/chatbot/consent", { method: "POST", body: { email: "lead@example.test", marketing: true } }),
+    await call("/api/chatbot/consent", { method: "POST", body: { email: "lead@example.test", consent: true } })];
+  check("lead opt-out: the public form cannot undo it, and does not say so",
+    again.every((r) => r.status === 200) && again[0].text === again[1].text && (await first("SELECT marketing_opt_out FROM chatbot_leads WHERE email='lead@example.test'")).marketing_opt_out === 1, again.map((r) => [r.status, r.text]));
   await expectRows("DELETE lead", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "DELETE", body: { reason: "fixture: erasure request" } }),
     { status: 200, action: "lead.delete", outcomes: ["succeeded"], reason: "fixture: erasure request" });
   check("DELETE lead: the lead is gone", !(await first("SELECT 1 AS x FROM chatbot_leads WHERE email='lead@example.test'")), null);

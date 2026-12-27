@@ -32,15 +32,15 @@
 // Pure: no I/O, no clock, no network. Status: provisional.
 import { createHash } from "node:crypto";
 import { utcMs } from "../lib/utc-time.mjs";
+import { Z95, wilson } from "../qualify/gates.mjs";
+
+export { Z95, wilson }; // one formula, INT-064's
 
 export const CONTRACT_ID = "intel.longitudinal-eval.v1";
 export const STATUS = "provisional";
 export const COHORT_SCHEMA = "intel.eval-cohort/1";
 export const RUN_SCHEMA = "intel.eval-run/1";
 export const REPORT_SCHEMA = "intel.longitudinal-report/1";
-// Same z and formula as INT-064's wilson() (tools/intel/qualify/gates.mjs on
-// S22's branch); pinned by the test until both import one helper.
-export const Z95 = 1.959964;
 export const DEFAULTS = Object.freeze({ alpha: 0.05, min_pairs: 30, max_excluded_share: 0.1 });
 
 export const SPLITS = Object.freeze(["heldout", "training"]);
@@ -67,14 +67,6 @@ const r6 = (x) => Number(x.toPrecision(6));
 const matches = (re, x) => typeof x === "string" && re.test(x); // an array of one string would pass re.test() alone
 const isScored = (outcome) => outcome === "pass" || outcome === "fail";
 const ascending = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-
-/** Wilson score interval for k of n; null when n is 0. */
-export function wilson(k, n, z = Z95) {
-  if (!(n > 0) || !Number.isInteger(k) || !Number.isInteger(n) || k < 0 || k > n) return null;
-  const p = k / n, z2 = z * z, d = 1 + z2 / n;
-  const c = (p + z2 / (2 * n)) / d, h = (z * Math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))) / d;
-  return [Math.max(0, c - h), Math.min(1, c + h)];
-}
 
 /** Exact two-sided sign test: P under Bin(b + c, 1/2) of a split at least as uneven as b : c. */
 export function signTest(b, c) {
