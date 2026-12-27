@@ -20,6 +20,7 @@
 (function () {
   const STORAGE_KEY = "defi.wallet";
   const PROVIDER_KEY = "defi.wallet.providerRdns";
+  const QUIET_KEY = "defi.wallet.providerQuiet"; // "1": the wallet in use never announces itself
   const listeners = { change: [] };
 
   const state = {
@@ -27,6 +28,7 @@
     selectedProvider: null,
     providers: [],
   };
+  const bound = new WeakSet(); // providers whose events are already read
 
   function shorten(addr) { return addr ? addr.slice(0, 6) + "…" + addr.slice(-4) : ""; }
 
@@ -116,6 +118,8 @@
     if (!detail || !detail.info || !detail.provider) return;
     if (state.providers.find((p) => p.info.uuid === detail.info.uuid)) return;
     state.providers.push({ info: detail.info, provider: detail.provider });
+    // After a reload, follow the wallet that was picked and not another one.
+    if (!state.selectedProvider && detail.info.rdns === localStorage.getItem(PROVIDER_KEY)) bindProviderEvents(detail.provider);
   });
   // Trigger re-announcement of any previously-loaded wallets.
   window.dispatchEvent(new Event("eip6963:requestProvider"));
@@ -151,10 +155,30 @@
   function bindProviderEvents(provider) {
     if (!provider || state.selectedProvider === provider) return;
     state.selectedProvider = provider;
-    if (typeof provider.on !== "function") return;
-    provider.on("accountsChanged", (accs) => setAddress(accs && accs[0] ? accs[0] : null));
+    if (typeof provider.on !== "function" || bound.has(provider)) return;
+    bound.add(provider);
+    // A wallet that is no longer the picked one must not change the address.
+    const follow = (addr) => { if (state.selectedProvider === provider) setAddress(addr); };
+    provider.on("accountsChanged", (accs) => follow(accs && accs[0] ? accs[0] : null));
     provider.on("chainChanged", () => { /* leave address; pages re-derive */ });
-    provider.on("disconnect", () => setAddress(null));
+    provider.on("disconnect", () => follow(null));
+  }
+
+  // The name of the wallet in use, kept for the next visit. The dialog writes the
+  // name of the wallet that is being tried before it answers, so it is set right here.
+  let inUse = localStorage.getItem(PROVIDER_KEY);
+  let quiet = localStorage.getItem(QUIET_KEY) === "1";
+  function remember(provider) {
+    if (provider) {
+      const known = state.providers.find((p) => p.provider === provider);
+      const tried = localStorage.getItem(PROVIDER_KEY);
+      // A wallet that does not announce itself (an in-app browser) has only the
+      // name the dialog gave it, unless that name is an announced wallet's.
+      inUse = known ? known.info.rdns : state.providers.some((p) => p.info.rdns === tried) ? null : tried;
+      quiet = !known;
+    } else if (!state.address) { inUse = null; quiet = false; }
+    if (inUse) localStorage.setItem(PROVIDER_KEY, inUse); else localStorage.removeItem(PROVIDER_KEY);
+    if (inUse && quiet) localStorage.setItem(QUIET_KEY, "1"); else localStorage.removeItem(QUIET_KEY);
   }
 
   async function connectWith(provider) {
@@ -166,10 +190,12 @@
       const accounts = await provider.request({ method: "eth_requestAccounts" });
       const addr = accounts && accounts[0] ? accounts[0] : null;
       bindProviderEvents(provider);
+      remember(provider);
       setAddress(addr);
       return addr;
     } catch (err) {
       console.warn("Wallet connect rejected", err);
+      remember(null); // the earlier wallet, if there is one, stays
       return null;
     }
   }
@@ -197,12 +223,13 @@
 
   function disconnect() {
     setAddress(null);
-    localStorage.removeItem(PROVIDER_KEY);
+    remember(null);
   }
 
   // Bind events on legacy provider too, so accountsChanged still fires when
-  // the user connected via injected window.ethereum.
-  if (window.ethereum && typeof window.ethereum.on === "function") {
+  // the user connected via injected window.ethereum. Not when a wallet that
+  // announces itself was picked: that one is bound when it does.
+  if (window.ethereum && typeof window.ethereum.on === "function" && !state.selectedProvider && (!inUse || quiet)) {
     bindProviderEvents(window.ethereum);
   }
 

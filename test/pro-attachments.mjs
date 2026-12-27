@@ -99,6 +99,17 @@ const prot = protocolAttachment(evidenceSection(dossier, { cutoff: RESEARCH_AT }
   check("#813 conflicting TVL sources are listed", prot.rows.some((r) => r.state === "conflicting" && /100000000 vs 98000000/.test(r.value)));
 }
 
+{
+  const later = buildDossier({ ...DOSSIER_INPUT, incidents: [{ title: "Oracle paused", at: "2026-09-01" }], deployments: [...DOSSIER_INPUT.deployments, { implementation: "0ximplC", effective_from: "2027-01-15" }],
+    parameters: [...DOSSIER_INPUT.parameters, { name: "Liquidation threshold", value: "0.70", proposed_at: "2026-12-01", effective_at: "2027-01-01" }] }, { at: RESEARCH_AT });
+  const a = protocolAttachment(evidenceSection(later, { cutoff: RESEARCH_AT }), { book_id: BOOK });
+  const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [a] }));
+  check("#813 a scheduled upgrade or parameter does not stop the report; its start is written out and marked not in effect",
+    R.r.ok && /from 2027-01-15/.test(R.html) && /Scheduled — not in effect, starts 2027-01-01/.test(R.html) && a.rows.every((r) => r.at == null || r.at <= a.as_of), R.r.error);
+  check("#813 the section lists each version with its interval, and the incidents", ["from 2026-01-01 to 2026-11-01", "from 2026-11-01 to 2027-01-15", "Oracle paused"].every((x) => R.html.includes(x)));
+  check("#813 a figure whose sources disagree is withheld in the report too", a.rows.some((r) => r.label === "TVL" && r.value == null && r.state === "withheld"));
+}
+
 /* ---------------- #814 class sections ---------------- */
 for (const k of Object.keys(CLASS_TEMPLATES)) {
   const s = classSection(CLASS_SUBJECTS[k], { cutoff: RESEARCH_AT });

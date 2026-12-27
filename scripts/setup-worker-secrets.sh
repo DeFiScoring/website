@@ -73,17 +73,14 @@ TURNSTILE_SECRETS=(
   TURNSTILE_SITE_KEY          # public, but rotated via Worker endpoint
 )
 
-# ---- Required for a stored wallet score: the first list or the whole second one.
+# ---- Required for a stored wallet score, all of them.
 #      See SECRETS.md, "What a complete wallet scan needs". ----
 SCAN_SECRETS=(
-  ALCHEMY_KEY                 # token balances + RPC + account age
-)
-SCAN_SECRETS_WITHOUT_ALCHEMY=(
   MORALIS_KEY                 # token balances
-  RPC_URL_10                  # JSON-RPC address, Optimism
-  RPC_URL_42161               # JSON-RPC address, Arbitrum One
-  RPC_URL_8453                # JSON-RPC address, Base
-  RPC_URL_137                 # JSON-RPC address, Polygon
+  RPC_URL_10                  # our node, Optimism
+  RPC_URL_42161               # our node, Arbitrum One
+  RPC_URL_8453                # our node, Base
+  RPC_URL_137                 # our node, Polygon
 )
 
 # ---- Optional — improves quality but Worker degrades gracefully ----
@@ -92,7 +89,7 @@ OPTIONAL_SECRETS=(
   COINGECKO_KEY               # CG Pro tier
   WC_PROJECT_ID               # WalletConnect Cloud
   OFAC_LIST_URL               # OFAC SDN snapshot URL
-  ETH_RPC_URL                 # Ethereum RPC fallback
+  ETH_RPC_URL                 # our node, Ethereum (replaces the public one in wrangler.jsonc)
 )
 
 put_one() {
@@ -120,12 +117,7 @@ read -rp "Continue? [y/N] " ans
 [ "$ans" = "y" ] || [ "$ans" = "Y" ] || { echo "Aborted."; exit 1; }
 
 put_group "REQUIRED (Worker won't boot without these)" "${REQUIRED_SECRETS[@]}"
-read -rp "Wallet scans: do you have an Alchemy key? [Y/n] " ans
-if [ "$ans" = "n" ] || [ "$ans" = "N" ]; then
-  put_group "WALLET SCANS (without ALL of these no wallet score is stored)" "${SCAN_SECRETS_WITHOUT_ALCHEMY[@]}"
-else
-  put_group "WALLET SCANS (without this no wallet score is stored)" "${SCAN_SECRETS[@]}"
-fi
+put_group "WALLET SCANS (without ALL of these no wallet score is stored)" "${SCAN_SECRETS[@]}"
 put_group "BILLING (Stripe)"                          "${BILLING_SECRETS[@]}"
 put_group "REPORTING (GitHub issues)"                 "${REPORTING_SECRETS[@]}"
 put_group "ALERTS (Gmail + Telegram)"                 "${ALERT_SECRETS[@]}"

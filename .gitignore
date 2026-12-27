@@ -7,6 +7,7 @@ _site/
 # Ruby / bundler
 .bundle/
 vendor/
+!assets/vendor/
 
 # Node / Wrangler
 node_modules

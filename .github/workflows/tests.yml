@@ -835,6 +835,9 @@ jobs:
       - name: "Report on paper and in the preview (browser, #777, #778)"
         run: node test/report-print.cjs
 
+      - name: "Third-party scripts come from this site (browser, #1731)"
+        run: node test/vendor-scripts-browser.cjs
+
       - name: "Design tokens on built pages (browser)"
         run: SITE_DIR=_site node test/design-tokens-browser.cjs
 

@@ -79,10 +79,10 @@
     doc.text(model.composite.included, PAGE_W - M - 16, y + 52, { align: "right" });
     y += 100;
 
-    const table = (head, body, startY, fill) => {
+    const table = (head, body, startY, fill, { size = 9, padding = 5, columns = {} } = {}) => {
       if (typeof doc.autoTable === "function") {
         doc.autoTable({ startY, head: [head], body, theme: "grid",
-          headStyles: { fillColor: fill, textColor: 255, fontSize: 9 }, bodyStyles: { fontSize: 9 },
+          styles: { fontSize: size, cellPadding: padding }, headStyles: { fillColor: fill, textColor: 255 }, columnStyles: columns,
           margin: { left: M, right: M } });
         return doc.lastAutoTable.finalY + 20;
       }
@@ -98,7 +98,9 @@
     doc.text(model.holdingTitle, M, y);
     doc.setFont("helvetica", "normal");
     if (model.holdingRows.length) {
-      y = table(model.holdingHead, model.holdingRows, y + 8, [91, 140, 255]);
+      y = table(model.holdingHead, model.holdingRows, y + 8, [91, 140, 255],
+        // An address takes two lines, so that the words of the other columns stay whole.
+        { size: 8, padding: 4, columns: { 2: { cellWidth: 112 }, 4: { cellWidth: 74 } } });
     } else {
       doc.setFontSize(10);
       doc.text(model.emptyHoldingsText, M, y + 18);

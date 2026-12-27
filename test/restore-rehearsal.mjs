@@ -41,6 +41,17 @@ const ok = (r, name) => r.checks.find((c) => c.name === name)?.ok;
     naive.checks.every((c) => c.ok) && fixture.rows.accounts.some((a) => a[0] === "acct-2"));
   check("session and API key revoked after it → credential_rerevoked passes; neither is active", ok(run(), "credential_rerevoked"));
   check("billing event processed after it → billing_not_reapplied passes; a replay applies nothing", ok(run(), "billing_not_reapplied"));
+  // evt-3 arrived after the restore point: the dump has never heard of it.
+  const late = structuredClone(fixture);
+  late.ledger_after_restore_point.push({ kind: "billing_processed", id: "evt-3", at: "2026-12-05T01:00:00Z" });
+  check("billing event first received after it, absent from the dump → recorded as processed, so billing_not_reapplied passes", ok(run(late), "billing_not_reapplied"), run(late));
+  const lost = run(late, "local", { skipLedger: true });
+  check("…and a restore that forgets it fails billing_not_reapplied naming both events",
+    lost.checks.find((c) => c.name === "billing_not_reapplied").detail?.reapplied.join() === "evt-2,evt-3", lost.checks);
+  const misspelt = structuredClone(fixture);
+  misspelt.ledger_after_restore_point.push({ kind: "session_revokd", id: "sess-9", at: "2026-12-05T01:00:00Z" }, { id: "x" });
+  check("a ledger entry of an unknown kind, or of none, refuses the restore and is named",
+    run(misspelt).status === "refused" && run(misspelt).reason === "ledger_kind_unknown" && run(misspelt).kinds.length === 2, run(misspelt));
   const tampered = structuredClone(fixture);
   tampered.rows.audit_log[1][2] = "key_deleted";
   const t = run(tampered);
@@ -61,6 +72,10 @@ const ok = (r, name) => r.checks.find((c) => c.name === name)?.ok;
   check("an audit gap is reported (audit_gap)", run(gap).failed.includes("audit_gap"));
   const noTrigger = { ...structuredClone(fixture), schema: fixture.schema.filter((s) => !/TRIGGER/.test(s)) };
   check("a restore that lost the append-only triggers fails append_only_not_enforced", run(noTrigger).failed.includes("append_only_not_enforced"));
+  const partial = { ...structuredClone(fixture), schema: fixture.schema.map((x) => x.replace("BEFORE DELETE ON audit_log BEGIN", "BEFORE DELETE ON audit_log WHEN OLD.seq = 1 BEGIN")) };
+  const weak = run(partial).checks.find((c) => c.name === "append_only_not_enforced");
+  check("…so does a trigger that guards the first row only, naming the open rows; no other check is upset by the attempt",
+    !weak.ok && weak.detail.open.length === fixture.rows.audit_log.length - 1 && weak.detail.open.every((x) => x.op === "delete") && run(partial).failed.join() === "append_only_not_enforced", run(partial).checks);
   const revokedInDump = structuredClone(fixture);
   revokedInDump.ledger_after_restore_point.push({ kind: "session_revoked", id: "sess-2", at: "2026-12-06T00:00:00Z" });
   check("after the rehearsed restore no revoked session or key is active", ok(run(revokedInDump), "credential_rerevoked"));
@@ -179,9 +194,16 @@ const ok = (r, name) => r.checks.find((c) => c.name === name)?.ok;
 {
   check("a production target is refused", run(fixture, "production").status === "refused" && run(fixture, "production").reason === "production_target");
   check("the isolated target is refused while its register row is not approved", run(fixture, "isolated").reason === "isolated_environment_not_approved");
+  // The day the owner approves the register row, the in-memory form still has nothing to say about the isolated database.
+  const register = path.join(root, "docs/architecture/prerequisites.json"), readFile = fs.readFileSync;
+  fs.readFileSync = (f, ...a) => { const t = readFile(f, ...a); if (f !== register) return t; const j = JSON.parse(t); j.rows.find((x) => x.id === "isolated-environment").status = "approved"; return JSON.stringify(j); };
+  let approved; try { approved = run(fixture, "isolated"); } finally { fs.readFileSync = readFile; }
+  check("…and once it is approved, the in-memory rehearsal is refused, never passed as an isolated one", approved.status === "refused" && approved.reason === "isolated_needs_dump", approved);
   check("an unknown target is refused", run(fixture, "staging").reason === "unknown_target");
   const cli = spawnSync(process.execPath, [path.join(root, "scripts/restore-rehearsal.mjs"), "--target", "production"], { encoding: "utf8" });
   check("the one-command CLI refuses production with a non-zero exit", cli.status === 1 && /production_target/.test(cli.stdout), cli.stdout);
+  const eq = spawnSync(process.execPath, [path.join(root, "scripts/restore-rehearsal.mjs"), "--target=production"], { encoding: "utf8" });
+  check("…and --target=production is refused too, never read as the local target", eq.status === 1 && /option_needs_a_space/.test(eq.stdout) && !/"passed"/.test(eq.stdout), eq.stdout);
   const cli2 = spawnSync(process.execPath, [path.join(root, "scripts/restore-rehearsal.mjs")], { encoding: "utf8" });
   check("the one-command CLI rehearses the fixture offline and passes", cli2.status === 0 && /"passed"/.test(cli2.stdout));
   const src = fs.readFileSync(path.join(root, "scripts/restore-rehearsal.mjs"), "utf8");

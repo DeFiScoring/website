@@ -374,10 +374,10 @@
   // Fetched when somebody asks for a PDF. The same files and hashes as the tags
   // in _layouts/dashboard.html, which one section loads up front.
   const PDF_FILES = [
-    { src: "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js",
+    { src: "/assets/vendor/jspdf/2.5.1/jspdf.umd.min.js?v=2.5.1",
       integrity: "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk",
       loaded: () => !!(window.jspdf && window.jspdf.jsPDF) },
-    { src: "https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js",
+    { src: "/assets/vendor/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js?v=3.8.2",
       integrity: "sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3",
       tables: true,
       loaded: () => !!(window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API && window.jspdf.jsPDF.API.autoTable) },
@@ -388,8 +388,6 @@
       const s = document.createElement("script");
       s.src = file.src;
       s.integrity = file.integrity;
-      s.crossOrigin = "anonymous";
-      s.referrerPolicy = "no-referrer";
       s.onload = resolve;
       s.onerror = () => { s.remove(); reject(new Error("could not load " + file.src)); };
       document.head.appendChild(s);
