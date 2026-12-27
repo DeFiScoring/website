@@ -314,7 +314,7 @@ function renderStatement() {
   const v = statementView(access === "viewer" ? S.viewer_statement : S.statement);
   if (!v.ok) { $("#pu-stm").innerHTML = `<p class="pr-muted">${esc(v.message)} You can still open and export the reports shared with you.</p>`; return; }
   $("#pu-stm").innerHTML =
-    `<div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-stm-lines"><caption class="sr-only">Statement lines</caption><thead><tr><th scope="col">Line</th><th scope="col">Amount</th><th scope="col">Note</th></tr></thead><tbody>` +
+    `<div class="pr-table-wrap"><table class="pr-table defi-cards" id="pu-stm-lines"><caption class="sr-only">Statement lines</caption><thead><tr><th scope="col">Line</th><th scope="col">Amount</th><th scope="col">Note</th></tr></thead><tbody>` +
     v.lines.map((l) => `<tr><th scope="row" data-label="Line">${esc(l.kind)}</th><td data-label="Amount">${esc(l.value)}</td><td data-label="Note">${esc(l.note)}</td></tr>`).join("") +
     `</tbody></table></div>` +
     `<dl class="pr-kv"><dt>Hosted AI this month, exact</dt><dd>${esc(v.total_exact)}</dd><dt>Rounded once, for the statement</dt><dd><span class="pu-big">${esc(v.total_rounded)}</span></dd></dl>` +
@@ -337,7 +337,7 @@ function renderHistory() {
     const amount = run.state === "uncertain" ? `USD ${usdOf(run.maximum)} held · pending reconciliation` : `USD ${usdOf(run.captured)} billed`;
     return `<tr><th scope="row">${esc(run.id)}</th><td data-label="Date (UTC)">${esc(run.at.slice(0, 10))}</td><td data-label="Status">${esc(state[run.state] ?? run.state)}</td><td data-label="Amount">${esc(amount)}</td></tr>`;
   }).join("");
-  content.innerHTML = `<div class="pr-table-wrap"><table class="pr-table pu-cards"><caption class="sr-only">Hosted AI runs in the selected book</caption><thead><tr><th scope="col">Run</th><th scope="col">Date (UTC)</th><th scope="col">Status</th><th scope="col">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>
+  content.innerHTML = `<div class="pr-table-wrap"><table class="pr-table defi-cards"><caption class="sr-only">Hosted AI runs in the selected book</caption><thead><tr><th scope="col">Run</th><th scope="col">Date (UTC)</th><th scope="col">Status</th><th scope="col">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>
     <button class="pr-btn" type="button" id="pu-duplicate">Replay the sample request</button><p class="pr-muted" id="pu-duplicate-status" role="status"></p>`;
   $("#pu-duplicate").addEventListener("click", () => {
     if (S.duplicate_request.replay) $("#pu-duplicate-status").textContent = `The original run ${S.duplicate_request.job_id} was returned. No new run or charge.`;

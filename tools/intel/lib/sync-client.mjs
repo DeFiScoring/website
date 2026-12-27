@@ -35,6 +35,9 @@
  *   - Re-verified on open. Opening the active generation re-checks the
  *     signature, the expiry and every object digest, and rebuilds the index;
  *     a local change to any file makes the store "tampered" (no retrieval).
+ *   - Time only moves forward. The latest time seen is kept in clock.json; a
+ *     clock further behind it than clock_skew_s is refused (clock-behind), or
+ *     setting it back would revive an expired release or notice.
  *   - The bearer token is passed in at run time (from INTEL_SYNC_TOKEN) and is
  *     never written to disk, logged or returned in an error.
  *   - sync() never throws (except a simulated crash in tests); it returns
@@ -112,6 +115,7 @@ export const REASONS = Object.freeze({
   RECORD_MISMATCH: "record-manifest-mismatch",
   STATE_CORRUPT: "state-corrupt",
   STATE_MISSING: "state-missing",
+  CLOCK_BEHIND: "clock-behind",
   SYNC_IN_PROGRESS: "sync-in-progress",
   CONCURRENT_UPDATE: "concurrent-update",
   STORE_ERROR: "store-error",
@@ -312,7 +316,7 @@ export function memoryTransport(map) {
 function writeFileAtomic(file, bytes) {
   const tmp = `${file}.tmp-${randomBytes(6).toString("hex")}`;
   const fd = fs.openSync(tmp, "wx", 0o600);
-  try { fs.writeSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(tmp, file);
   fsyncDir(path.dirname(file));
 }
@@ -321,9 +325,11 @@ function fsyncDir(dir) {
 }
 function writeNew(file, bytes) {
   const fd = fs.openSync(file, "wx", 0o600);
-  try { fs.writeSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
+// The latest time seen is written at most once per this many seconds.
+const CLOCK_STEP_S = 60;
 const GEN_DIR_RE = /^g([1-9][0-9]{0,15})-([0-9a-f]{64})$/;
 const genDirName = (generation, sha) => `g${generation}-${sha}`;
 
@@ -382,7 +388,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
   if (!transport || typeof transport.get !== "function") throw new TypeError("transport.get is required");
   const pol = resolvePolicy(policy || {});
   const nowS = () => Math.floor(now() / 1000);
-  const dirs = { root, gens: path.join(root, "generations"), staging: path.join(root, "staging"), state: path.join(root, "state.json") };
+  const dirs = { root, gens: path.join(root, "generations"), staging: path.join(root, "staging"), state: path.join(root, "state.json"), clock: path.join(root, "clock.json") };
   let opened = null; // { dir, generation, manifest, records: Map, objects }
 
   function ensureDirs() {
@@ -404,6 +410,23 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     } catch { return { ok: false, reason: REASONS.STATE_CORRUPT }; }
   }
   function saveState(s) { writeFileAtomic(dirs.state, enc.encode(JSON.stringify(s, null, 1))); }
+
+  /** Refuses a clock behind the latest time seen, and records a later one. */
+  function checkClock(s) {
+    const t = nowS();
+    let seen = s.last_success_at ?? 0;
+    if (fs.existsSync(dirs.clock)) {
+      let c = null;
+      try { c = JSON.parse(fs.readFileSync(dirs.clock, "utf8")); } catch { /* refused below */ }
+      if (!isObj(c) || !keysExactly(c, ["latest_seen_at"]) || !Number.isSafeInteger(c.latest_seen_at)) return { ok: false, reason: REASONS.STATE_CORRUPT };
+      seen = Math.max(seen, c.latest_seen_at);
+    }
+    if (!(t + pol.clock_skew_s >= seen)) return { ok: false, reason: REASONS.CLOCK_BEHIND };
+    // A disk that cannot take the note must not stop retrieval of what still verifies.
+    if (t >= seen + CLOCK_STEP_S) { try { saveClock(t); } catch { /* recorded at the next call */ } }
+    return { ok: true };
+  }
+  function saveClock(t) { writeFileAtomic(dirs.clock, enc.encode(JSON.stringify({ latest_seen_at: t }))); }
 
   /** Verify one generation directory from scratch. */
   async function openGeneration(ref, { checkExpiry = true } = {}) {
@@ -441,6 +464,8 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     const ls = loadState();
     if (!ls.ok) return { ok: false, reason: ls.reason };
     const s = ls.state;
+    const ck = checkClock(s);
+    if (!ck.ok) return ck;
     let view = null;
     if (revocation && revocation.check) {
       const rc = await revocation.check(s, nowS());
@@ -493,9 +518,41 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     return { ok: true, generation: c.gen.generation, hit: toHit(live.record, live.digest, c.gen.generation) };
   }
 
+  /**
+   * The live records as the `generation` that assembleContext() (INT-052) takes. `verified` is set
+   * here and only after current() has checked signature, expiry, digests and revocations just now, so
+   * ask again for each assembly. Without revocation hooks nothing shows what is revoked: refused.
+   * A record names the passage it holds in its signed data: text, path, commit, line_start, line_end.
+   * One without a passage has no source to cite; it is passed on without provenance, which
+   * assembleContext() excludes, so that records depending on it still find it.
+   */
+  async function contextGeneration() {
+    if (!revocation || !revocation.check || !revocation.filter) return { ok: false, reason: REASONS.STALE };
+    const c = await current();
+    if (!c.ok) return { ok: false, reason: c.reason };
+    const records = [];
+    for (const { record, digest } of liveRecords(c.gen, c.view)) {
+      const { text, path: file, commit, line_start, line_end, eval_holdout } = record.data;
+      const passage = typeof text === "string" && typeof file === "string";
+      const shown = passage ? text : canonicalJson(record);
+      records.push({
+        record_id: record.record_id, text: shown, digest: `sha256:${await sha256Hex(enc.encode(shown))}`, ref: digest,
+        state: "admitted", class: record.class, depends_on: [...record.depends_on], ...(eval_holdout === undefined ? {} : { eval_holdout }),
+        provenance: passage ? { path: file, commit, line_start, line_end } : null,
+      });
+    }
+    return {
+      ok: true,
+      generation: {
+        generation_id: `g${c.gen.generation}`, manifest_sha256: `sha256:${c.gen.manifest_sha256}`, verified: true, revoked: false,
+        revocations: [...c.view.ids, ...c.view.digests].sort(), records,
+      },
+    };
+  }
+
   function cleanupStaging() {
     try { for (const n of fs.readdirSync(dirs.staging)) fs.rmSync(path.join(dirs.staging, n), { recursive: true, force: true }); } catch { /* nothing to clean */ }
-    try { for (const n of fs.readdirSync(dirs.root)) if (/^(?:state\.json|sync\.lock)\.tmp-/.test(n)) fs.rmSync(path.join(dirs.root, n), { force: true }); } catch { /* nothing */ }
+    try { for (const n of fs.readdirSync(dirs.root)) if (/^(?:state\.json|clock\.json|sync\.lock)\.tmp-/.test(n)) fs.rmSync(path.join(dirs.root, n), { force: true }); } catch { /* nothing */ }
   }
   function pruneGenerations(s) {
     const keep = new Set([s.active, ...s.retained].filter(Boolean).map((r) => genDirName(r.generation, r.manifest_sha256)));
@@ -551,7 +608,10 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
   }
   function releaseLock() { try { fs.rmSync(lockFile, { force: true }); } catch { /* already gone */ } }
 
-  /** Rebuild the high-water mark from the stored signed manifests (operator recovery after state-missing or state-corrupt). */
+  /**
+   * Rebuild the high-water mark from the stored signed manifests (operator recovery after state-missing,
+   * state-corrupt or clock-behind). The present clock is taken as right; nothing is served until the next sync.
+   */
   async function recoverState() {
     ensureDirs();
     if (!acquireLock()) return { ok: false, reason: REASONS.SYNC_IN_PROGRESS };
@@ -569,6 +629,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
       const s = { ...emptyState(channel), high_water: best };
       if (revocation && revocation.recover) s.revocation = await revocation.recover(nowS());
       saveState(s);
+      saveClock(nowS());
       opened = null;
       return { ok: true, high_water: best };
     } finally { releaseLock(); }
@@ -586,6 +647,8 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
       const ls = loadState();
       if (!ls.ok) return { ok: false, outcome: OUTCOMES.REFUSED, reason: ls.reason };
       let s = ls.state;
+      const ck = checkClock(s);
+      if (!ck.ok) return { ok: false, outcome: OUTCOMES.REFUSED, reason: ck.reason };
 
       step("fetch-revocation");
       if (revocation && revocation.fetchAndApply) {
@@ -692,7 +755,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     }
   }
 
-  return Object.freeze({ sync, status, search, get, loadState, openGeneration, recoverState, dirs, policy: pol });
+  return Object.freeze({ sync, status, search, get, contextGeneration, loadState, openGeneration, recoverState, dirs, policy: pol });
 }
 
 function toHit(record, digest, generation) {

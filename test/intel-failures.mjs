@@ -12,6 +12,7 @@ import {
   CONTRACT, SCHEMA_VERSION, normalizeConclusion, runOutcome, redact, normalizeMessage, fingerprint,
   failuresFromLog, captureRun, validateRecord, parseJsonl, toJsonl,
 } from "../tools/intel/lib/failures.mjs";
+import { report } from "./lib/run-summary.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -114,13 +115,35 @@ check("outcome: no attempts is unknown", runOutcome([]) === "unknown");
   check("timed out, no log: outcome timed_out", outcome(records).outcome === "timed_out");
   check("timed out, no log: one conclusion-only failure with message null and source none",
     f.length === 1 && f[0].failure_kind === "conclusion-only" && f[0].message === null && f[0].message_source === "none" && f[0].suite === null, f);
-  check("timed out, no log: root_cause null and still fingerprinted from job and step", f[0].root_cause === null && f[0].fingerprint_basis.step_name === "Run npm test" && problems.length === 0);
+  check("timed out, no log: root_cause null, the job and step kept, no fingerprint", f[0].root_cause === null && f[0].fingerprint === null && f[0].fingerprint_basis.step_name === "Run npm test" && problems.length === 0);
   const g = ofKind(cap("generic_error_only").records, "ci.failure");
   check("only the generic exit-code error: it is kept as an error annotation, not dressed up", g.length === 1 && g[0].message === "Process completed with exit code 2." && g[0].failure_kind === "error-annotation", g);
   check("log reader: a specific ##[error] beats the generic exit-code line",
     failuresFromLog("##[error]Process completed with exit code 1.\n##[error]Tests failed in x").map((x) => x.message).join() === "Tests failed in x");
   check("log reader: two FAILED suites give two failures",
     failuresFromLog("  FAILED  a  1/2\n          first failing check: one\n  FAILED  b  3/4\n          first failing check: two").map((x) => `${x.suite}:${x.message}`).join() === "a:one,b:two");
+  const generic = captureRun({ ...clone(scenarios.generic_error_only) }).records.find((r) => r.kind === "ci.failure");
+  check("only an exit code: no fingerprint, so unrelated failures are not grouped", generic.fingerprint === null);
+  check("refused: a fingerprint on a message that says nothing, and none on one that does",
+    validateRecord({ ...generic, fingerprint: `fp1:${"a".repeat(64)}` }).some((p) => /does not say why/.test(p)) && validateRecord({ ...ofKind(cap("retry").records, "ci.failure")[0], fingerprint: null }).some((p) => /does not say why/.test(p)));
+  // Read back what the runner's own summary prints (test/lib/run-summary.mjs).
+  const printed = [], log = (s) => printed.push(s);
+  report([
+    { name: "a", code: 1, status: "failed", passed: 1, total: 2, firstFailure: "one", refused: 3 },
+    { name: "b", code: 1, signal: "SIGKILL", timedOut: true, status: "failed", passed: null, total: null, reason: null },
+    { name: "c", code: 0, status: "incomplete", passed: 0, total: 0, reason: "exit 0 with a total of zero checks" },
+    { name: "d", code: 7, status: "failed", passed: null, total: null, reason: "exit code 7" },
+  ], { env: {}, log });
+  const said = failuresFromLog(printed.join("\n")).map((x) => `${x.suite}:${x.message}`);
+  check("log reader: reads every failed and incomplete suite the runner prints", said.join("|") === "a:one|b:b no count printed signal SIGKILL timed out|d:exit code 7|c:exit 0 with a total of zero checks", said);
+  const s = clone(scenarios.retry);
+  s.logsByJob["501"] = printed.join("\n");
+  const keyed = ofKind(captureRun(s).records, "ci.failure").map((x) => x.fingerprint !== null);
+  check("a suite that only gave counts or an exit code has no fingerprint", JSON.stringify(keyed) === "[true,false,false,true]", keyed);
+  const unread = clone(scenarios.retry);
+  delete unread.jobsByAttempt["1"];
+  const ur = captureRun(unread);
+  check("jobs that were not supplied are reported, never counted as none", ur.problems.some((p) => /jobs of attempt 1 not supplied/.test(p)) && ofKind(ur.records, "ci.attempt").find((x) => x.attempt === 1).jobs_total === null && ur.records.every((x) => validateRecord(x).length === 0), ur.problems);
   check("log reader: no log gives nothing", failuresFromLog(null).length === 0 && failuresFromLog("").length === 0);
   check("every failure record in every scenario has root_cause null",
     Object.keys(scenarios).flatMap((s) => ofKind(cap(s).records, "ci.failure")).every((f) => f.root_cause === null));
@@ -168,6 +191,17 @@ check("outcome: no attempts is unknown", runOutcome([]) === "unknown");
     const r = redact(`x ${s} y`);
     check(`redaction: ${label}`, !r.text.includes(s) && r.labels.includes(label), r);
   }
+  const key = "A1b2C3d4".repeat(4), address = ["person", "example.com"].join("@");
+  for (const [label, s, secret] of [
+    ["a quoted value with spaces", 'password: "correct horse battery"', "horse"], ["an sk- key", `key sk-ant-${key}`, key],
+    ["a key in a URL path", `POST https://rpc.example.com/v2/${key} failed`, key], ["a public address", "refused by 8.8.4.4", "8.8.4.4"],
+  ]) check(`redaction: ${label}`, !redact(s).text.includes(secret) && redact(s).count > 0, redact(s));
+  const url = `https://example.com/o/r/commit/${"0a".repeat(20)} and https://example.com/docs/how-to-read-the-2026-report-pages`;
+  check("redaction: a commit or a page in a URL is untouched", redact(url).text === url, redact(url));
+  const sc2 = clone(scenarios.retry);
+  sc2.run.head_branch = `fix/${address}`;
+  for (const js of Object.values(sc2.jobsByAttempt)) for (const j of js) { j.name = `${j.name} ${address}`; for (const st of j.steps ?? []) st.name = `${st.name} ${address}`; }
+  check("redaction: branch, job and step names are redacted too", !toJsonl(captureRun(sc2).records).includes(address));
   const clean = "expected 3 got 4; commit deadbeef1234 at line 12";
   check("redaction: ordinary text, numbers and SHAs are untouched", redact(clean).text === clean && redact(clean).count === 0);
   check("redaction: null stays null", redact(null).text === null);
@@ -210,7 +244,7 @@ check("outcome: no attempts is unknown", runOutcome([]) === "unknown");
   check("JSONL: a malformed line and an unknown version are refused with their line numbers",
     broken.records.length === 1 && broken.problems.some((p) => /^line 2: not JSON/.test(p)) && broken.problems.some((p) => /^line 3: .*schema_version/.test(p)), broken.problems);
   check("capture is deterministic", toJsonl(cap("retry").records) === toJsonl(cap("retry").records));
-  check("records carry the contract version", all.every((r) => r.schema_version === SCHEMA_VERSION) && SCHEMA_VERSION === "intel.failure-records/1.1.0");
+  check("records carry the contract version", all.every((r) => r.schema_version === SCHEMA_VERSION) && SCHEMA_VERSION === "intel.failure-records/1.2.0");
 }
 
 // ── joins to INT-007 records (#1075) ────────────────────────────────────────

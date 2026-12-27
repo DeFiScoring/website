@@ -92,6 +92,15 @@ const row_ = (c, k) => c.rows.find((r) => r.key === k);
   const better = dedupePositions([normalizePosition(row("a1", S, null, null, { read: "failed" })), normalizePosition(row("b2", S, "1", "1"))]);
   check("a failed read never displaces a good read of the same holding",
     eq(better.kept.map((p) => p.position_id), ["b2"]) && better.duplicates[0].duplicate_of === "b2", better);
+  // Two loans on one asset and a plain holding of it, from one source; then the same loans from a second source.
+  const loan = (id, value, collateral_value, debt_value, extra = {}) => normalizePosition(row(id, S, "1", value, { lending: { collateral_value, debt_value, liquidation_threshold: "0.8" }, ...extra }));
+  const mine = [loan("l1", "100", "200", "100"), loan("l2", "10", "100", "90"), normalizePosition(row("h1", S, "5", "500"))];
+  const kept = (rows) => dedupePositions(rows).kept.map((p) => p.position_id).join();
+  check("a loan is never dropped for another loan on the same asset, nor for a holding of it", kept(mine) === "h1,l1,l2" && kept([mine[0], loan("l3", "100", "200", "100")]) === "l1,l3", dedupePositions(mine));
+  check("the same loan from a second source counts once; one with other figures stays", kept([...mine, loan("m1", "100", "200.0", "100", { source_id: "src_wallet" })]) === "h1,l1,l2" && kept([...mine, loan("m2", "50", "200", "150", { source_id: "src_wallet" })]) === "h1,l1,l2,m2", null);
+  const two = { [S]: { relation: "bridged_from", to: ["ent_x1", "ent_x2"].map((bridge_id) => ({ asset_id: "ast_z9", share: "0.5", status: "observed", bridge_id })) } };
+  check("two bridges between the same assets stay two edges", lookThrough([row("p", S, "1", "100")], two).edges.length === 2, null);
+  check("a negative share is refused", throws(() => lookThrough([row("p", S, "1", "100")], { [S]: { relation: "wraps", to: [{ asset_id: "ast_z8", share: "1.5", status: "observed" }, { asset_id: "ast_z9", share: "-0.5", status: "observed" }] } }), RangeError), null);
   check("different holders of one asset are not duplicates", other.duplicates.length === 0 && other.kept.length === 2);
 }
 

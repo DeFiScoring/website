@@ -23,9 +23,10 @@ export function approvedRecord({ family = "lending", uses = { external_rpc: "pub
  *   chains   Map chain id → simulated chain (its genesis is the recorded identity)
  *   owner    owner_class of the second provider ("third_party" | "designated_owner")
  *   publish  false = endpoints serve but no revision is active
+ *   capabilities  what both endpoints have verified, each with its own revision
  * Each chain gets fx-a:<chain> as the only primary and fx-b:<chain> as standby.
  */
-export async function seedRegistry({ chains, owner = "third_party", publish = true, family = "lending" }) {
+export async function seedRegistry({ chains, owner = "third_party", publish = true, family = "lending", capabilities = ["latest_block", "state_at_block"] }) {
   const db = new D1("./migrations");
   const run = (sql, ...b) => db.prepare(sql).bind(...b).run();
   for (const [p, o] of [["fx-a", "third_party"], ["fx-b", owner]]) await run("INSERT INTO providers (id, name, kind, owner_class, status, created_at, updated_at) VALUES (?, ?, 'https_rpc', ?, 'active', 0, 0)", p, "Fixture " + p, o);
@@ -35,14 +36,14 @@ export async function seedRegistry({ chains, owner = "third_party", publish = tr
       const id = `${p}:${chainId}`;
       await run(`INSERT INTO provider_endpoints (id, provider_id, chain_id, locator_ref, priority, observed_network_id, observed_genesis_hash, last_verified_at, last_verification, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pass', 0, 0)`, id, p, chainId, "bind:" + bindingOf(id), 40 + i, chain.networkId, chain.genesisHash, NOW);
-      for (const c of ["latest_block", "state_at_block"]) await run("INSERT INTO provider_endpoint_capabilities (endpoint_id, capability, state, verified_at) VALUES (?, ?, 'verified', ?)", id, c, NOW);
+      for (const c of capabilities) await run("INSERT INTO provider_endpoint_capabilities (endpoint_id, capability, state, verified_at) VALUES (?, ?, 'verified', ?)", id, c, NOW);
       for (const s of ["shadow", "canary"]) await run("UPDATE provider_endpoints SET enrollment_state = ? WHERE id = ?", s, id);
       await run("UPDATE provider_endpoints SET enrollment_state = 'serving', traffic_bps = 10000 WHERE id = ?", id);
     }
   }
   if (!publish) return db;
   const registry = await loadRegistry(db);
-  for (const chainId of chains.keys()) for (const capability of ["latest_block", "state_at_block"]) {
+  for (const chainId of chains.keys()) for (const capability of capabilities) {
     const allocation = (p, bps, rank) => ({ endpoint_id: `${p}:${chainId}`, endpoint_version: 1, traffic_bps: bps, standby_rank: rank, failure_domain: p });
     const { revision } = await propose(db, registry, { scope: { env: "production", chainId, capability, workload: family }, content: { allocations: [allocation("fx-a", 10000, null), allocation("fx-b", 0, 1)] },
       actor: { id: "u_fixture_a" }, reason: "fixture", idempotencyKey: `fixture-${family}-${chainId}-${capability}`, now: NOW });

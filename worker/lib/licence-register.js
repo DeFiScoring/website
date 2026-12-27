@@ -27,6 +27,7 @@
 // that set.
 
 import { CHANNELS, REDISTRIBUTION, licenceDate, fieldDecision } from '../../assets/js/pro/source-licence.js';
+import { termsProblems } from './source-rights.js';
 export { CHANNELS, REDISTRIBUTION, EXPIRING_WINDOW_MS, effectiveState, fieldDecision } from '../../assets/js/pro/source-licence.js';
 
 export const LICENCE_STATES = Object.freeze(['proposed', 'under_review', 'active', 'expiring', 'expired', 'terminated', 'rejected']);
@@ -49,6 +50,7 @@ export function registerProblems(reg) {
     if (l.state === 'rejected' && !l.decision_ref) p.push(`${w}: rejected without an owner decision_ref (a rejection is a decision too)`);
     if (l.state === 'rejected' && l.redistribution !== 'none') p.push(`${w}: rejected with redistribution ${l.redistribution}`);
     if (l.expires != null && licenceDate(l.expires) === null) p.push(`${w}: expires is not YYYY-MM-DD`);
+    for (const t of termsProblems(l)) p.push(`${w}: ${t}`);
     for (const k of ['contract', 'quote', 'account_id', 'api_key', 'price']) if (k in l) p.push(`${w}: private field ${k} must not be in the public register`);
   }
   return p;

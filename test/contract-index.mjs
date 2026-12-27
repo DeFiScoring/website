@@ -24,7 +24,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { baseFacts, checkAgainstBase, checkIndex, migrationFiles, readFacts, routeFacts, sha256, tablesByMigration } from "../scripts/contract-index.mjs";
+import { baseFacts, checkAgainstBase, checkSlots, checkIndex, migrationFiles, readFacts, routeFacts, sha256, tablesByMigration } from "../scripts/contract-index.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fx = (f) => JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/contract-index", f), "utf8"));
@@ -362,6 +362,18 @@ await section("base comparison (git)", () => {
     check("git: a new file in the free slot below 0004 passes too", r.ok && r.added.join() === "0003_gap.sql,0005_new.sql", r);
     reset();
 
+    // A slot on the base, before the file (#1726).
+    {
+      const planned = [{ slot: "0005", file: "0005_new.sql", pr: 12 }], c = (...x) => checkSlots(...x).map((p) => p.code).join();
+      check("slots: a new migration planned on the base for this pull request passes, and so does adding none", c(["0005_new.sql"], planned, 12) === "" && c([], null, NaN) === "");
+      check("slots: a new migration without a planned entry fails and names who holds the slot", c(["0005_mine.sql"], planned, 12) === "migration-not-planned" && /0005_new\.sql \(#12\)/.test(checkSlots(["0005_mine.sql"], planned, 12)[0].detail) && c(["0006_x.sql"], [], 12) === "migration-not-planned");
+      check("slots: an entry that names another pull request, or none, fails", c(["0005_new.sql"], planned, 13) === "migration-planned-for-another" && c(["0005_new.sql"], [{ ...planned[0], pr: undefined }], 12) === "migration-planned-for-another");
+      check("slots: an unreadable index or pull request number fails", c(["0005_new.sql"], null, 12) === "slots-unreadable" && c(["0005_new.sql"], planned, NaN) === "slots-unreadable" && c(["0005_new.sql"], planned, 0) === "slots-unreadable");
+      check("base facts: a base without an index has no slots, not an empty list", baseFacts(repo, baseCommit).planned === null, baseFacts(repo, baseCommit).planned);
+      const own = JSON.parse(fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8")).migrations.filter((x) => x.status === "planned");
+      check("slots: every planned entry of this checkout names a pull request and a file of its own slot", own.every((x) => Number.isInteger(x.pr) && x.file.startsWith(`${x.slot}_`)) && new Set(own.map((x) => x.slot)).size === own.length, own);
+    }
+
     // The comparison is with the named commit, whatever HEAD is now.
     fs.appendFileSync(m("0001_init.sql"), "-- committed edit\n");
     git("commit", "-q", "-am", "edit a shipped migration");
@@ -534,6 +546,13 @@ await section("repository", async () => {
       }
     }
     check(`repo (#560): migrations/ against ${how}${own ? " (this checkout's own commit)" : ""}: every file the base has keeps its bytes, name and slot`, r.ok, r.problems);
+    // The pull request's own number, from tests.yml. The base commit in the
+    // event can be older than main, so a file or a slot that main has by now counts.
+    if (process.env.CONTRACT_INDEX_PR) {
+      const main = baseFacts(root, "origin/main"), later = main.error ? {} : main.migrations;
+      const p = checkSlots(r.added.filter((f) => later[f] !== facts.checksums?.[f]), main.planned ?? at.planned, Number(process.env.CONTRACT_INDEX_PR));
+      check(`repo (#1726): each migration that #${process.env.CONTRACT_INDEX_PR} adds has its slot on main`, p.length === 0, p);
+    }
     baseNote = !r.commit ? "base did not resolve"
       : `${r.commit.slice(0, 12)}${own ? ", this checkout's own commit, so only uncommitted changes are compared" : ""}; ${r.unchanged} unchanged, ${r.added.length} added`;
   } else {
@@ -553,13 +572,15 @@ function baseWiring(yml) {
   const fetchAt = steps.findIndex((st) => /^\s+if: .*github\.event_name == 'pull_request'/m.test(st) && st.includes(`BASE_SHA: ${EXPR}`)
     && /git fetch [^\n]*--depth=1 origin "\$BASE_SHA"/.test(st) && /\[ -n "\$BASE_SHA" \] \|\| \{[^\n]*exit 1/.test(st));
   const testAt = steps.findIndex((st) => /^\s+run: npm test\s*$/m.test(st));
-  return { fetches: fetchAt > -1, before: fetchAt > -1 && fetchAt < testAt, passes: testAt > -1 && steps[testAt].includes(`CONTRACT_INDEX_BASE: ${EXPR}`) };
+  return { fetches: fetchAt > -1, before: fetchAt > -1 && fetchAt < testAt, passes: testAt > -1 && steps[testAt].includes(`CONTRACT_INDEX_BASE: ${EXPR}`),
+    number: testAt > -1 && steps[testAt].includes("CONTRACT_INDEX_PR: ${{ github.event.pull_request.number }}") };
 }
 await section("workflow", () => {
   const yml = fs.readFileSync(path.join(root, ".github/workflows/tests.yml"), "utf8");
   const w = baseWiring(yml);
   check("tests.yml (#560): on a pull request the job that runs npm test first fetches the base commit by its SHA, and fails if the event names none", w.fetches && w.before, w);
   check("tests.yml (#560): the npm test step receives that SHA as CONTRACT_INDEX_BASE", w.passes, w);
+  check("tests.yml (#1726): it also receives the pull request's number, and the check fails on the workflow without it", w.number && !baseWiring(yml.replace(/^ +CONTRACT_INDEX_PR: [^\n]*\n/m, "")).number, w);
   const without = (re) => baseWiring(yml.replace(re, ""));
   check("tests.yml: the wiring checks fail on the workflow without the fetch, and without the variable",
     !without(/^ +git fetch [^\n]*\$BASE_SHA"\n/m).fetches && !without(/^ +CONTRACT_INDEX_BASE: [^\n]*\n/m).passes && yml.replace(/^ +CONTRACT_INDEX_BASE: [^\n]*\n/m, "") !== yml);
@@ -571,7 +592,7 @@ await section("command line", () => {
   // run states its own base.
   const cli = (args, extra = {}) => {
     const env = { ...process.env, ...extra };
-    if (!("CONTRACT_INDEX_BASE" in extra)) delete env.CONTRACT_INDEX_BASE;
+    for (const k of ["CONTRACT_INDEX_BASE", "CONTRACT_INDEX_PR"]) if (!(k in extra)) delete env[k];
     const r = spawnSync(process.execPath, ["--no-warnings", path.join(root, "scripts/contract-index.mjs"), ...args], { cwd: root, encoding: "utf8", env });
     return { status: r.status, out: r.stdout, err: r.stderr };
   };
@@ -585,6 +606,7 @@ await section("command line", () => {
   r = cli(["--base"]);
   check("cli: --base with no value → exit 1 with base-unresolved", r.status === 1 && /^✗ base-unresolved: /m.test(r.out), r);
   r = cli([], { CONTRACT_INDEX_BASE: "no-such-ref" });
+  check("cli: a pull request number changes nothing when no migration is added", (() => { const x = cli(["--base", "HEAD"], { CONTRACT_INDEX_PR: "1" }); return x.status === 0 && !/^✗/m.test(x.out); })());
   check("cli: CONTRACT_INDEX_BASE is read when --base is absent", r.status === 1 && /^✗ base-unresolved: .*no-such-ref/m.test(r.out), r);
 });
 

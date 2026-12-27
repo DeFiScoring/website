@@ -31,7 +31,8 @@ function world(broken) {
     if (p === "batch") return async (list) => (list.includes(dead) ? boom() : t.batch(list));
     const v = t[p]; return typeof v === "function" ? v.bind(t) : v;
   } });
-  const env = { HEALTH_DB, DEFI_CACHE: new KV(), PROFILE_CACHE: new KV(), SESSION_HMAC_KEY: KEY, ALLOWED_ORIGINS: ORIGIN };
+  const env = { HEALTH_DB, DEFI_CACHE: new KV(), PROFILE_CACHE: new KV(), SESSION_HMAC_KEY: KEY, ALLOWED_ORIGINS: ORIGIN,
+    GOOGLE_SA_EMAIL: "a@example.invalid", GMAIL_SENDER: "b@example.invalid", GOOGLE_SA_PRIVATE_KEY: "synthetic" };  // mail is set up, or no e-mail channel can be added
   const call = async (method, path, body) => {
     const res = await worker.fetch(new Request(ORIGIN + path, { method, headers: { origin: ORIGIN, "content-type": "application/json", cookie: "ds_session=" + signSessionToken("sa", KEY) }, body: body && JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} });
     const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ }
