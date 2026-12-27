@@ -142,6 +142,17 @@ function reconstructLedger({ chain, tokens, observations, observed_snapshot }) {
     requireInput(isObject(observation) && isLabel(observation.block) && isIndex(observation.index));
     const block = indexed.get(observation.block);
     requireInput(block, 'unknown_block');
+    // Also for an event that is left out below: a record with a malformed one is not evidence.
+    const event = observation.event;
+    onlyFields(event, ['type', 'token', 'amount', 'from', 'to'], 'invalid_event');
+    requireInput(isKey(event.token) && Object.hasOwn(tokens, event.token), 'invalid_event');
+    requireInput(
+      (event.type === 'mint' && isKey(event.to))
+      || (event.type === 'burn' && isKey(event.from))
+      || (event.type === 'transfer' && isKey(event.from) && isKey(event.to)),
+      'invalid_event',
+    );
+    parseRaw(event.amount);
     if (!view.onCanonical(block.hash)) {
       excluded.stale_branch++;
     } else if (block.number > receipt.height) {
@@ -150,15 +161,6 @@ function reconstructLedger({ chain, tokens, observations, observed_snapshot }) {
       const key = `${block.number}:${observation.index}`;
       requireInput(!seen.has(key), 'duplicate_event');
       seen.add(key);
-      const event = observation.event;
-      onlyFields(event, ['type', 'token', 'amount', 'from', 'to'], 'invalid_event');
-      requireInput(isKey(event.token) && Object.hasOwn(tokens, event.token), 'invalid_event');
-      requireInput(
-        (event.type === 'mint' && isKey(event.to))
-        || (event.type === 'burn' && isKey(event.from))
-        || (event.type === 'transfer' && isKey(event.from) && isKey(event.to)),
-        'invalid_event',
-      );
       eligible.push({ ...observation, height: block.number });
     }
   }

@@ -200,13 +200,13 @@ check("a secret-named JSON field holding 0x-hex or <redacted> is not a credentia
   const all = Object.entries(LABELLED_SOURCES).flatMap(([k, list]) => list.map((x) => evidenceTypeOf(k, x)));
   check("every served label is a type of the taxonomy", all.length > 0 && [...all, NFT_FLOOR_TYPE].every((t) => TYPE_NAMES.includes(t)), all);
   check("an unknown, missing or inherited source name has no type", ["new-vendor", null, undefined, "", "constructor", "identity"].every((x) => evidenceTypeOf("token", x) === null));
-  let threw = false; try { evidenceTypeOf("nope", "alchemy"); } catch { threw = true; }
+  let threw = false; try { evidenceTypeOf("nope", "moralis"); } catch { threw = true; }
   check("an unknown kind is an error, not a null", threw);
   // A provider tier added without a label would be served as null.
   const src = (f) => fs.readFileSync(new URL(`../worker/lib/${f}`, import.meta.url), "utf8");
   const named = (f) => [...new Set([...src(f).matchAll(/^\s*source:\s*'([a-z_]+)'/gm)].map((x) => x[1]))].sort();
   check("every source name the NFT and token readers write has a label",
-    named("nft.js").length === 3 && named("nft.js").every((x) => evidenceTypeOf("nft", x)) && named("providers.js").length === 3 && named("providers.js").every((x) => evidenceTypeOf("token", x)), [named("nft.js"), named("providers.js")]);
+    named("nft.js").length === 2 && named("nft.js").every((x) => evidenceTypeOf("nft", x)) && named("providers.js").length === 2 && named("providers.js").every((x) => evidenceTypeOf("token", x)), [named("nft.js"), named("providers.js")]);
 }
 /* ---------- a path key inside other text (#1352) ---------- */
 {

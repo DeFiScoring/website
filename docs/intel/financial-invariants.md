@@ -113,13 +113,14 @@ An invariant is `{ id, area, sut, statement, applicability, units, rounding, fix
   `exposureBy` and `project` in `loan-health.js` (portfolio ranking, the
   suppressed cross-scope health factor and projections) are **not** in the
   interface and are not covered; `test/loan-health.mjs` covers them by example.
-- **Numerical reference (injected), provisional until DeFiScoring/website#1112.**
-  `REFERENCE_INTERFACE` is `{ id, provisional_until, positionTotals, protocolHealth, scopeTotals, scopeOf }`.
-  `defaultReference` is a small exact rational oracle over BigInt written for
-  this issue. It shares no code with `worker/lib`, but it has not been
-  independently qualified: INT-044 (#1112) is to replace it, and
-  `validateReference` refuses a reference that does not name #1112 while it is
-  provisional.
+- **Numerical reference (injected).**
+  `REFERENCE_INTERFACE` is `{ id, arithmetic, positionTotals, protocolHealth, scopeTotals, scopeOf }`.
+  `defaultReference` computes with the exact rationals and the rounding of
+  INT-044 (`tools/intel/lib/numref.js`, `intel-numref/1`). `validateReference`
+  refuses a reference that names other arithmetic. numref has no health factor,
+  no collateral eligibility and no lending scope, so `invariants.js` states
+  those rules itself. They share no code with `worker/lib`. The suite also
+  recomputes 500 positions in plain integers, without numref.
 - **Expected outcomes.** `expectedOutcome(args)` restates `positionMeasures`'
   documented input rules independently: basis; any shock on an observed basis
   (a shock is any provided value, `0` included); the `lt_bps` override in
@@ -129,13 +130,15 @@ An invariant is `{ id, area, sut, statement, applicability, units, rounding, fix
   invariant uses it: a non-computed result is discarded only when
   `expectedOutcome` agrees the input is not valid; a valid input that comes
   back not computed **fails**.
-- **Chain-state fixtures (injected), provisional until DeFiScoring/website#1113.**
-  `FIXTURE_INTERFACE` is `{ id, provisional_until, synthetic, legs(), positions() }`.
+- **Fixtures (injected).**
+  `FIXTURE_INTERFACE` is `{ id, synthetic, legs(), positions() }`.
   Fixture inputs become `examples` for the invariants that declare `fixture`.
-  Only a synthetic source exists (in the test); `validateFixtureSource` refuses a
-  source that is not marked synthetic or does not name #1113. INT-045 (#1113)
-  is to supply admitted chain-state fixtures. Some invariants also carry their
-  own `examples` (PM-11: the #791 table).
+  The suite replays the INT-045 fixtures with `tools/intel/lib/chainacct.js`
+  and uses the resulting amounts: a pool claim, the pool's borrows, a wrapped
+  token and a receipt token. Those fixtures have no price and no liquidation
+  threshold, so the suite invents both. `validateFixtureSource` refuses a source
+  that is not marked synthetic, because no chain state is admitted (#1093).
+  Some invariants also carry their own `examples` (PM-11: the #791 table).
 - Generators: `legsGen`, `positionGen` (boundary modes `at` / one step
   `above` / `below`, optionally under `shocksGen()` shocks), `shocksGen`,
   `pctGen`, `scopesGen` (`free` or `boundary`, collateral and debt shocks,
@@ -204,7 +207,7 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | PM-06 | Permutation | every aggregate is invariant to leg order | unique leg ids; for non-computed outcomes only the kind is compared | DIV-005 |
 | PM-07 | Conservation | W = Σ per-leg weighted = reference; same for eligible and debt; disabled or zero-threshold collateral contributes 0 | outcome `computed` | none |
 | PM-08 | Display rounding | displays are the exact value rounded half even, once; an HF below 1 displays 0.99, never 1.00; the relation follows the exact comparison | outcome `computed` | none |
-| PM-09 | Protocol rounding | protocol HF equals the Aave V3 style reference (8-place base truncation, truncated average threshold, half-up percentMul and wadDiv) | outcome `computed`; debt > 0; reference provisional until #1112 | none |
+| PM-09 | Protocol rounding | protocol HF equals the Aave V3 style reference (8-place base truncation, truncated average threshold, half-up percentMul and wadDiv) | outcome `computed`; debt > 0; the reference restates the rounding rules | none |
 | PM-10 | Applicability | a stale or unknown price is never computed through; first offending leg in input order is reported; no measures | at least one stale / unknown / null price | — |
 | PM-11 | Shock | under collateral, debt and threshold shocks, every leg value, eligibility and weight, W, E, D, exact HF and protocol HF equal the reference; a −100% shock is valid | basis hypothetical; valid observed legs; collateral_pct in [−100, 50], debt_pct in [−50, 100], lt_bps in [0, 10000]; #791 table as examples | none |
 | PM-12 | Shock | HF non-increasing as the debt shock rises, non-decreasing as the threshold override rises | outcome `computed`; debt > 0; one shock varied at a time | none |
@@ -417,20 +420,17 @@ property.
   sort keys, which never enter a financial value.
 - **Reference shares assumptions.** The reference and `expectedOutcome` were
   written from the module documentation for this issue. They catch
-  implementation errors, not a wrong specification. Qualification against
-  independent references is #1112.
+  implementation errors, not a wrong specification. INT-044 supplies the
+  arithmetic only, so a person must still review the rules.
 - **Relational invariants** compare the module with itself and miss bugs that
   move both sides equally; see Provenance for which invariants are relational.
 
-## Limitations and what is provisional
+## Limitations
 
-- **Provisional until DeFiScoring/website#1112:** `defaultReference` (exact
-  rational and Aave V3 style protocol rounding). PM-09 and PM-11's protocol
-  check compare the module against a re-statement of the same rounding rules,
-  not against the protocol contracts.
-- **Provisional until DeFiScoring/website#1113:** the fixture source. All
-  fixtures are synthetic; no chain state, protocol deployment or customer data
-  is read.
+- PM-09 and PM-11's protocol check compare the module with a restatement of the
+  Aave V3 rounding rules, not with the protocol contracts.
+- All fixtures are synthetic. No chain state, protocol deployment or customer
+  data is read.
 - Only `positionMeasures`, `scopeHealth` and `worker/lib/decimal.js` are
   covered. `portfolioLoans`, `exposureBy` and `project` are excluded (see
   Interfaces). Score, alert and freshness logic are covered by

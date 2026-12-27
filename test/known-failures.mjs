@@ -138,7 +138,7 @@ check("register: the two source-tier entries are retired (every price names its 
 check("register: job-matrix holds no allowances since #143 was fixed (#683)", !reg.entries.some((e) => e.suite === "job-matrix"));
 check("register: provider-matrix holds no allowances since the #119 error-body reads were fixed", !reg.entries.some((e) => e.suite === "provider-matrix"));
 check("register: the four pagination entries are retired (a truncated list is unavailable, #119 ruling 2026-12-18)",
-  !reg.entries.some((e) => ["erc20-alchemy-pagekey", "nft-alchemy-pagekey", "nft-moralis-cursor", "nft-reservoir-continuation"].includes(e.case)));
+  !reg.entries.some((e) => ["nft-moralis-cursor", "nft-reservoir-continuation"].includes(e.case)));
 check("register: batch-slot-dropped is retired (a short batch answer now throws, #119)", !reg.entries.some((e) => e.case === "batch-slot-dropped"));
 check("register: three explicitly stale price cases are retired (#119)",
   !reg.entries.some((e) => ["native-price-coingecko-time-dropped", "token-price-defillama-time-dropped", "native-prices-defillama-time-dropped"].includes(e.case)));

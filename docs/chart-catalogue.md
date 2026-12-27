@@ -68,7 +68,7 @@ Each chart shows a title, and under it the **unit**, **period**, **source** and 
 | `yield-correlation-chart` | `assets/js/yield-risk-adjusted.js` | `trend` | Split from a dual-axis chart |
 | `defi-health-chart` | `assets/js/health-score.js` | `trend` | Not rendered by any page; add a table before use |
 
-The risk-profiler heatmap (`DefiCharts.heatmap`) matches no entry. It is a DOM grid whose cells already print the risk number, so it stays as is; its colour scale is not tied to the severity bands. Decision: keep, and move it to `ranking` when the page is next revised.
+The risk-profiler tiles (`DefiCharts.heatmap`) match no entry. They are a DOM grid, one tile per holding: name, chain, value and risk. The holdings feed sends no risk number today, so the tiles are neutral and say "not rated", and the card is called "Holdings by value". A holding that does have a number prints it as "risk n/100" on a green-to-red tile, and only then is the card called "Portfolio risk heatmap". That colour scale is not tied to the severity bands. Decision: keep, and move it to `ranking` if ratings per holding arrive.
 
 ## Specialist views
 

@@ -430,10 +430,19 @@ export async function reconcile({ rows, restoredRefs, currentGeneration, invento
   return { ok: problems.length === 0, ...body, digest };
 }
 
-/** Close publication (lost authority, partial inventory, contradictions). */
+/**
+ * Close publication (lost authority, partial inventory, contradictions). From
+ * open or quiesced, leases may be out: a writer that paused before the close
+ * would pass again after a reopening in its own generation. So closing then
+ * starts a new generation, and drops the leases. While reconciling there are
+ * none, and the generation is already new.
+ */
 export async function close(control, { reason, at }) {
   try {
-    return await update(control, (r) => ({ ...r, state: FENCE_STATE.CLOSED, history: [...r.history, { step: "close", at, reason }] }));
+    return await update(control, (r) => {
+      const generation = r.state === FENCE_STATE.OPEN || r.state === FENCE_STATE.QUIESCED ? r.generation + 1 : r.generation;
+      return { ...r, state: FENCE_STATE.CLOSED, generation, leases: {}, history: [...r.history, { step: "close", at, reason, from: r.generation, to: generation }] };
+    });
   } catch { return { ok: false, error: "authority_unavailable" }; }
 }
 

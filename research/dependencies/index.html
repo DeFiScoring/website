@@ -9,17 +9,19 @@ sitemap: false
 {%- comment -%}
   Table-first dependency explorer (#518; data #517). ?subject=… or ?subjects=a,b
   Renders worker/lib/dependency-view.js answers; computes nothing. Public read,
-  no browser storage. Route under /research/ until #216/#157 decide it; not
-  linked from nav (register on #200).
+  no browser storage. The form ships hidden: dependency-explorer.js shows it
+  when the API routes behind it are served. Route under /research/ until
+  #216/#157 decide it; not linked from nav (register on #200).
 {%- endcomment -%}
 <link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="dependency-explorer">
   {% include research-crumbs.html current="Dependencies" %}
+  {% include research-nav.html %}
   <h1>Dependencies</h1>
-  <p class="rs-lede">What a subject relies on and what relies on it, as recorded in the registry. Every edge shows its source and date. Counts are counts, not a rating.</p>
-  <form id="dx-form" class="rs-filters" method="get" action="/research/dependencies/">
+  <p class="rs-lede">What an asset or protocol relies on, and what relies on it, as recorded in the registry. Every entry shows its source and date. Counts are counts, not a rating.</p>
+  <form id="dx-form" class="rs-filters" method="get" action="/research/dependencies/" hidden>
     <div class="rs-field rs-field--grow"><label for="dx-subject">Subject id</label><input id="dx-subject" name="subject" autocomplete="off" spellcheck="false" placeholder="ast_…, prt_…, dep_…, ent_…"></div>
     <div class="rs-field"><label for="dx-direction">Direction</label><select id="dx-direction" name="direction">
       <option value="down">What it relies on</option><option value="up">What relies on it</option><option value="both">Both</option></select></div>

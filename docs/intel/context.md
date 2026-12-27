@@ -93,7 +93,7 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 | Release generation | INT-027 (#1095), INT-028 (#1096), INT-029 (#1097) | `{generation_id, manifest_sha256, verified, revoked, revocations, records}`, from the sync client's `contextGeneration()` |
 | Usage rights | INT-023 (#1091, merged via #1150) | `rights(record, 'rag')`. For canonical record IDs, use `(r, use) => evaluate(ledger, crosswalk, r.record_id, use, now).permitted`. |
 | Held-out set | INT-062 (#1130) | ids or digests |
-| Runtime abstraction (INT-049, #1117), registry (INT-051, #1119) | — | Not used directly. INT-053 routes the assembled prompt, with `context_tokens = tokens_used`. |
+| Runtime (INT-049, #1117), registry (INT-051, #1119), scheduler (INT-053, #1121) | — | Not used directly. `createLocalRunner()` (`docs/intel/routing.md`) asks the sync client for the generation, calls this module and routes the prompt. |
 
 ## Limitations
 
@@ -109,4 +109,4 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 node test/intel-context.mjs
 ```
 
-The offline suite uses synthetic release records and the merged rights ledger. It covers malformed generations, tokenizer failures, normalized line ranges, and revocation at its effective time. The suite is listed in `test/manifest.json` as `deferred`. Adding it to the runner is requested from session 03 through #200.
+The offline suite uses synthetic release records and the merged rights ledger. It covers malformed generations, tokenizer failures, normalized line ranges, and revocation at its effective time. The runner runs the suite (`test/manifest.json`).
