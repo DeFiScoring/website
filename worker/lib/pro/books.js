@@ -127,6 +127,11 @@ export async function openReview(db, { book_id, revision_digest, manifest_digest
   return { review_id, created: r.meta.changes === 1 };
 }
 
+/** Whether this person ever sent this review for approval. Whoever did cannot be its independent reviewer, whatever their role is now. */
+export async function submittedBy(db, { review_id, user_id }) {
+  return !!(await db.prepare(`SELECT 1 AS x FROM pro_review_events WHERE review_id = ? AND to_state = 'submitted' AND actor_user_id = ? LIMIT 1`).bind(review_id, user_id).first());
+}
+
 /**
  * Compare-and-set on (state, version): of two reviewers racing on the same
  * version exactly one UPDATE changes a row; the loser gets 409.
@@ -144,7 +149,7 @@ export async function transition(db, { review_id, to, actor, reason = null, expe
   const roles = TRANSITIONS[key];
   if (!roles) return { ok: false, status: 409, reason: "transition_not_allowed", from: rv.state, to };
   if (!roles.includes(auth.role)) return { ok: false, status: 403, reason: "role_not_permitted" };
-  if (to === "approved" && rv.author_user_id === actor) return { ok: false, status: 403, reason: "self_approval" };
+  if (to === "approved" && (rv.author_user_id === actor || await submittedBy(db, { review_id, user_id: actor }))) return { ok: false, status: 403, reason: "self_approval" };
   if ((to === "changes_requested" || to === "rejected") && !reason) return { ok: false, status: 400, reason: "reason_required" };
   const v = expected_version ?? rv.version;
   const res = await db.batch([
@@ -158,16 +163,18 @@ export async function transition(db, { review_id, to, actor, reason = null, expe
   return { ok: true, review_id, state: to, version: v + 1 };
 }
 
-/** A new revision or an evidence correction invalidates the approval of the old one; history stays. */
+/**
+ * A new revision or an evidence correction invalidates the approval of the old one; history stays.
+ * Both writes read the state themselves, so a decision that lands just before them is ended too.
+ */
 export async function invalidateOnChange(db, { book_id, old_digest, actor, reason = "revision_changed", now }) {
-  const rv = await db.prepare(`SELECT * FROM pro_reviews WHERE book_id = ? AND revision_digest = ?`).bind(book_id, old_digest).first();
-  if (!rv || !["approved", "submitted"].includes(rv.state)) return { ok: true, invalidated: false };
+  const OPEN = `book_id = ? AND revision_digest = ? AND state IN ('approved','submitted')`;
   const res = await db.batch([
-    db.prepare(`UPDATE pro_reviews SET state = 'invalidated', version = version + 1, updated_at = ? WHERE review_id = ? AND version = ?`).bind(now, rv.review_id, rv.version),
-    db.prepare(`INSERT INTO pro_review_events (review_id, from_state, to_state, version, actor_user_id, reason, at) SELECT ?, ?, 'invalidated', ?, ?, ?, ? WHERE changes() = 1`)
-      .bind(rv.review_id, rv.state, rv.version + 1, actor, reason, now),
+    db.prepare(`INSERT INTO pro_review_events (review_id, from_state, to_state, version, actor_user_id, reason, at)
+                SELECT review_id, state, 'invalidated', version + 1, ?, ?, ? FROM pro_reviews WHERE ${OPEN}`).bind(actor, reason, now, book_id, old_digest),
+    db.prepare(`UPDATE pro_reviews SET state = 'invalidated', version = version + 1, updated_at = ? WHERE ${OPEN}`).bind(now, book_id, old_digest),
   ]);
-  return { ok: true, invalidated: res[0].meta.changes === 1 };
+  return { ok: true, invalidated: res[1].meta.changes === 1 };
 }
 
 export async function reviewHistory(db, review_id) {
@@ -180,7 +187,8 @@ export async function inbox(db, { user_id, now }) {
     `SELECT r.review_id, r.book_id, r.revision_digest, r.state, r.version, r.author_user_id, r.updated_at, m.role, m.expires_at
        FROM pro_reviews r JOIN pro_mandates m ON m.book_id = r.book_id
       WHERE m.user_id = ? AND m.revoked_at IS NULL AND ${NEWEST}
-        AND ((m.role = 'reviewer' AND r.state = 'submitted' AND r.author_user_id <> ?)
+        AND ((m.role = 'reviewer' AND r.state = 'submitted' AND r.author_user_id <> ?
+              AND NOT EXISTS (SELECT 1 FROM pro_review_events e WHERE e.review_id = r.review_id AND e.to_state = 'submitted' AND e.actor_user_id = m.user_id))
           OR (m.role IN ('owner','analyst') AND r.state IN ('changes_requested','draft') AND (r.assignee_user_id = ? OR r.author_user_id = ?)))
       ORDER BY r.updated_at`).bind(user_id, user_id, user_id, user_id).all()).results;
   // Expiry is compared as an instant here, not in SQL text order.

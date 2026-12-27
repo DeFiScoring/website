@@ -2,14 +2,16 @@
 
 `.github/workflows/security-quality.yml` runs on every pull request to `main`
 and on merge-queue commits. It has no path filter, so every PR runs it,
-including PRs that change only workflows or dependencies. It produces two
-checks. Their names, "Dependency review" and "Source quality", stay stable.
+including PRs that change only workflows or dependencies. It is one job and
+one check, "Dependency review and source quality" (until #1729 it was two).
+"CI verdict" finds it by that name (`.github/ci-verdict.json`), so change both
+together. A failed step does not stop the later ones, so one run reports all.
 `test/security-quality.mjs` (in `npm test`) checks the workflow's contract.
 It also runs the workflow's step scripts on throwaway repositories.
 
 ## What runs
 
-| Check | Step | Scope |
+| Part | Step | Scope |
 |---|---|---|
 | Dependency review | `actions/dependency-review-action` | Advisories for dependencies the PR adds or changes. Fails at `high` or above. |
 | Source quality | Check whitespace in the PR diff | Lines that the PR changes. |
@@ -46,8 +48,8 @@ review flag in its job summary (`scripts/financial-deps.mjs`).
   repository. Every other tracked script is checked, including `test/*.cjs`
   and `validation/**`.
 - **Dependency review is skipped on merge-queue commits.** A queue commit
-  holds PRs that were each reviewed against their base. A skipped job still
-  satisfies a required check.
+  holds PRs that were each reviewed against their base. "CI verdict" requires
+  this job's success on the head of each of them.
 - **Whitespace is checked on the PR diff only.** The check does not fix
   whitespace in older files. Any line that a PR touches must be clean.
 - **The added-lines pin step stays.** It gives a short, early message. The

@@ -62,13 +62,17 @@ export function toJSON(model) {
   if (model.consolidated_exposure) out.consolidated_exposure = model.consolidated_exposure;
   if (model.sources) out.sources = model.sources;
   if (model.flows) out.flows = model.flows;
-  if (model.commentary) out.commentary = model.commentary;
+  if (model.commentary) out.commentary = { ...model.commentary, origin: originOf(model.commentary) };
+  if (model.commentary_refusal) out.commentary_omitted = model.commentary_omitted;
   if (model.attachments?.length) { out.attachments = model.attachments; out.attachments_basis = model.attachments_basis || { currency: model.currency, unit: "1" }; }
   if (model.left_out.length) out.left_out_by_layout = model.left_out;
   // Seal over the whole export (#870), written last so a truncated file loses it.
   out.integrity = { schema: INTEGRITY_SCHEMA, content_digest: "sha256:" + sha256Hex(canonicalJson(out)) };
   return JSON.stringify(out, null, 2) + "\n";
 }
+
+/** An accepted explanation is AI text. A preview made before the field existed has none, and says so too. */
+const originOf = (commentary) => commentary.origin || "ai_generated";
 
 /**
  * Section scope (S35). Every format carries only what the layout shows, so
@@ -192,7 +196,8 @@ export function toCSV(model) {
     for (const n of a.notes) R({ ...base, record_type: "attachment_note", section: a.section, id: a.id, detail: n });
   }
   for (const n of model.notes) R({ ...base, record_type: "note", id: n.id, kind: "commentary", detail: n.text });
-  if (model.commentary) R({ ...base, record_type: "commentary", id: model.commentary.id, kind: model.commentary.method, detail: model.commentary.text, reason: `evidence=${model.commentary.evidence_ids.join(" ")};accepted=${model.commentary.accepted_receipt}` });
+  if (model.commentary) R({ ...base, record_type: "commentary", id: model.commentary.id, kind: model.commentary.method, detail: model.commentary.text, reason: `origin=${originOf(model.commentary)};evidence=${model.commentary.evidence_ids.join(" ")};accepted=${model.commentary.accepted_receipt}` });
+  if (model.commentary_refusal) R({ ...base, record_type: "meta", id: "commentary_omitted", reason: model.commentary_omitted, detail: model.commentary_refusal });
   for (const d of model.disclosures) R({ ...base, record_type: "disclosure", id: d.id, detail: d.text });
   const body = rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
   // Closing seal row (#870): row count and digest of every line above it. A cut-off file has no seal.
@@ -305,9 +310,10 @@ ${table("subtotals", "Subtotals with coverage", ["Section", "Kind", "Assessed va
   const hasAcct = model.scenarios.some((sc) => sc.markets.some((m) => m.account));
   const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr>${td(sc.label)}${td(sc.shock)}${hasAcct ? td(m.account) : ""}${td(m.market)}${td(m.ltv ?? "—")}${td(m.health_factor_display)}<td class="num">${v(m.buffer)}</td>${td(m.breach ? "Breach" : m.at_threshold ? "At threshold" : m.status)}${td(m.coverage)}</tr>`).join("")).join("");
   const loanColumns = hasAcct ? `<colgroup>${[15, 7, 14, 13, 9, 10, 13, 10, 9].map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
-  const scenTable = (caption, list) => table(hasAcct ? "scoped-loans" : "loans", caption, ["Scenario", "Shock", ...(hasAcct ? ["Account"] : []), "Market", "LTV", "Health factor", "Buffer", "State", "Coverage"], scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`, loanColumns);
+  const scenTable = (caption, list, none = "No lending positions") => table(hasAcct ? "scoped-loans" : "loans", caption, ["Scenario", "Shock", ...(hasAcct ? ["Account"] : []), "Market", "LTV", "Health factor", "Buffer", "State", "Coverage"], scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">${none}</td></tr>`, loanColumns);
   sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"));
-  sec.scenarios = scenTable("Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
+  const stress = model.scenarios.filter((s) => s.id !== "baseline");
+  sec.scenarios = scenTable("Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)", stress, stress.length ? undefined : "This report has no stress scenarios");
   sec.scenarios += model.scenarios.filter((s) => s.accounts).map((s) => `<p>${esc(s.label)} · ${esc(s.accounts.join(", "))}. ${esc(s.assumptions)}</p>`).join("");
   sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}${x.account ? `<br>${esc(x.account)}` : ""}</td>${td(x.status)}${td(x.reason, "", true)}</tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
 ${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(q.code)}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;
@@ -322,7 +328,7 @@ ${a.notes.length ? `<ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul
   // R15/R16 sections (#783, #784) attached to the exposure section, after the book's own tables.
   sec.exposure += attached("exposure");
   sec.incidents = attached("incidents") || `<p>Incidents recorded in this revision: ${model.qualifications.filter((q) => q.code === "evidence_retracted").length ? "evidence retracted (see coverage)" : "none"}.</p>`;
-  const explain = model.commentary ? `<div class="commentary"><p class="tag">Explanation — not a computed figure. Method ${esc(model.commentary.method)}; evidence ${esc(model.commentary.evidence_ids.join(", "))}; accepted ${esc(model.commentary.accepted_receipt)}</p><p class="note">${esc(model.commentary.text)}</p></div>` : "";
+  const explain = model.commentary ? `<div class="commentary"><p class="tag">AI-generated text, not written by the author of this report</p><p class="tag">Explanation — not a computed figure. Method ${esc(model.commentary.method)}; evidence ${esc(model.commentary.evidence_ids.join(", "))}; accepted ${esc(model.commentary.accepted_receipt)}</p><p class="note">${esc(model.commentary.text)}</p></div>` : model.commentary_refusal ? `<p class="omitted">${esc(model.commentary_refusal)}</p>` : "";
   const shareableNotes = model.notes.filter((note) => note.visibility === "recipient");
   const privateNotes = model.notes.length - shareableNotes.length;
   sec.notes = explain + (shareableNotes.length ? `<div class="commentary"><p class="tag">Commentary — not a computed figure</p>${shareableNotes.map((n) => `<p class="note">${esc(n.text)}</p>`).join("")}</div>` : explain || privateNotes ? "" : "<p>No notes included.</p>")

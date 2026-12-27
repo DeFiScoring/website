@@ -5,6 +5,7 @@
  * drive the code; no person reviewed or approved anything.
  * Standalone: `node test/build-snapshot.mjs`.
  */
+import { TERMS } from "./lib/test-licences.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -33,7 +34,7 @@ const iso = (t) => new Date(t).toISOString();
 const quiet = async (fn) => { const { warn, error } = console; console.warn = console.error = () => {}; try { return await fn(); } finally { console.warn = warn; console.error = error; } };
 
 const REG = { schema: "source-licences/1", reviewed_at: "2026-12-01", licences: ["src:venue", "src:agg", "src:chain"].map((s) => (
-  { licence_id: `lic-${s}`, source: s, state: "active", redistribution: "api", attribution: null, upstreams: [s], effective: "2026-12-01", expires: null, decision_ref: "test-decision" })) };
+  { licence_id: `lic-${s}`, source: s, state: "active", redistribution: "api", attribution: null, upstreams: [s], effective: "2026-12-01", expires: null, decision_ref: "test-decision", terms: TERMS() })) };
 const GATES = Object.fromEntries(Object.entries({ entity_coverage: "0.1", withheld_rate: "0.9", unexplained_rank_changes: "0" }).map(([k, threshold]) => [k, { threshold, decision_ref: "test-decision" }]));
 const COHORT = { cohort_id: "fungible", size: 25, cadence_s: 86400, max_observation_age_s: MAX_AGE_S, gates: GATES, decision_ref: "test-decision" };
 const declare = (o = {}) => ({ schema: "rank-publications/1", sources: SOURCES, cohorts: [COHORT], publications: [], ...o });
@@ -209,6 +210,15 @@ check("approved and copied: published", p.state === "published" && pub.published
   const e = only(await z.tick()), zd = declare({ publications: [recordsOf(e)] });
   const { publishSnapshot } = await import("../worker/lib/publication-gate.js"), { readUniverse, assembleCohort } = await import("../worker/lib/cohort-assembly.js");
   const asm = assembleCohort(await readUniverse(z.db, { at: T, knownAt: PUB1 }), z.options), built = await buildSnapshot(asm.input), rec = zd.publications[0];
+  // A steward's inclusion that ran out before the snapshot time ranks nothing (#153).
+  const id = asm.input.members.find((m) => m.decision === "eligible").subject_id, v = await setup(); await v.crawled(T);
+  const { recordDecision } = await import("../worker/lib/inclusion.js");
+  const mine = async () => { const r = assembleCohort(await readUniverse(v.db, { at: T, knownAt: PUB1 }), v.options).input.members.find((m) => m.subject_id === id); return [r.decision, r.reason ?? null].join(); };
+  const override = (at, expires_at) => recordDecision(v.db, { subject: { subject_type: "asset", subject_id: id }, decided_at: at, override: { decision: "included", actor: "steward:fixture", reason: "fixture", expires_at } });
+  await override(T - 2, T + 1);
+  const inForce = await mine();
+  await override(T - 1, T);
+  check("an included override that has expired by the snapshot time leaves the asset pending, not eligible", inForce === "eligible," && await mine() === "pending,not-evaluated", [inForce, await mine()]);
   const direct = await publishSnapshot(z.db, built, { coverage: asm.coverage, register: REG, gates: GATES, reconstruction: rec.reconstruction, approval: rec.approval }, { now: iso(PUB1), control: createControlRecord() });
   check("publishSnapshot without the option still publishes, and says nothing about a copy", direct.result === "applied" && !("archive" in direct) && await z.count("evidence_objects") === 0);
   const back = only(await z.tick({ declaration: zd, now: PUB1 + 5 * MIN }));

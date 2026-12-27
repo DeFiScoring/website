@@ -74,7 +74,8 @@
     if (window.Chart) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/chart.js@4";
+      s.src = "/assets/vendor/chart.js/4.4.1/chart.umd.js?v=4.4.1";
+      s.integrity = "sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG";
       s.onload = resolve;
       s.onerror = () => reject(new Error("Chart.js failed to load"));
       document.head.appendChild(s);
@@ -125,7 +126,7 @@
         '</div>' +
         '<div class="defi-health__pillar-bar"><div class="defi-health__pillar-bar-fill" style="width:' + Math.max(0, Math.min(100, p.value)) + '%;background:' + meta.color + '"></div></div>' +
         '<div class="defi-health__pillar-finding">' + escapeHtml(p.finding || p.rationale || "") + '</div>' +
-        (p.real === false ? '<span class="defi-health__pillar-unreal">Data source unavailable — neutral baseline used</span>' : '');
+        (p.real === false ? '<span class="defi-health__pillar-unreal">No live data for this part — neutral baseline used</span>' : '');
       wrap.appendChild(div);
     });
   }

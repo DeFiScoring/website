@@ -1,8 +1,15 @@
 // Retention job shared by the existing scheduled and manual handlers.
 import { pruneJobRuns } from "./jobs.js";
+import { TIERS } from "./tiers.js";
 
 /** Saved scenario runs are kept for one year (owner decision, 2026-12-23, #231). */
 export const SCENARIO_RUN_RETENTION_DAYS = 365;
+
+/**
+ * Days that scores are kept for: the longest history a plan sells as a number of
+ * days. "Unlimited" is written as a hundred years in tiers.js and is not one.
+ */
+export const SOLD_HISTORY_DAYS = Math.max(...Object.values(TIERS).map((t) => t.limits["history.days"]).filter((days) => days < 36500));
 
 /** Rows one statement deletes, and the most one run deletes per table (#1732). */
 export const PRUNE_BLOCK = 5000, PRUNE_CAP = 100000;
@@ -41,9 +48,10 @@ export async function runRetentionPrune(env, limits) {
   };
   // intel_events — raw telemetry. Aggregates are NOT touched.
   await prune("intel_events", "DELETE FROM intel_events WHERE rowid IN (SELECT rowid FROM intel_events WHERE created_at < ? LIMIT ?)", [cutoffMs]);
-  // health_scores — raw per-computation snapshots. Keep aggregates path open
-  // for a future rollup table; for now, prune raw history past the window.
-  await prune("health_scores", "DELETE FROM health_scores WHERE rowid IN (SELECT rowid FROM health_scores WHERE computed_at < ? LIMIT ?)", [cutoffMs]);
+  // health_scores — raw per-computation snapshots, and the score history of the
+  // paid plans. Never shorter than a plan shows, whatever the setting says.
+  // Keep aggregates path open for a future rollup table.
+  await prune("health_scores", "DELETE FROM health_scores WHERE rowid IN (SELECT rowid FROM health_scores WHERE computed_at < ? LIMIT ?)", [Date.now() - Math.max(days, SOLD_HISTORY_DAYS) * 24 * 60 * 60 * 1000]);
   // job_runs (#142): keeps each job's latest success whatever its age.
   try {
     const r = await pruneJobRuns(env, { retentionDays: parseInt(env.JOB_RUN_RETENTION_DAYS || "30", 10) });
