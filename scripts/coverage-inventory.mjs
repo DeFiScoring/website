@@ -22,7 +22,6 @@ export function loadInventory() {
 export function providerAvailable(inv, provider, chain, envNames) {
   const has = (k) => envNames.includes(k);
   switch (provider) {
-    case "alchemy":   return !!chain.alchemy && has("ALCHEMY_KEY");
     case "moralis":   return !!chain.moralis && has("MORALIS_KEY");
     case "etherscan": return has("ETHERSCAN_API_KEY");
     case "override":  return has(`RPC_URL_${chain.chainId}`) || (chain.chainId === 1 && has("ETH_RPC_URL"));
@@ -92,12 +91,11 @@ export function render(inv, chains) {
   L.push("");
   L.push(`- **Canonical:** ${inv.override_convention.canonical}.`);
   L.push(`- **Legacy:** ${inv.override_convention.legacy.map((e) => `\`${e}\``).join(", ")}. ${inv.override_convention.legacy_note}`);
-  L.push("- Only `ethCall` honours the override, after Alchemy and before the explorer, whose calls are limited per second. On a chain without Alchemy it is the first choice.");
+  L.push("- The override is the operator's own node. It is the first choice for contract reads, batches, native balances and transaction counts. The explorer comes last, because its calls are limited per second. A node has no index of tokens or of first transactions.");
   L.push("");
   L.push("## Chains");
   L.push("");
   L.push(`${inv.chains.count} chains, ${inv.chains.tier1_count} at tier 1 (${inv.chains.tier1.join(", ")}). `
-    + `No hosted-RPC (Alchemy) network id: ${inv.chains.without_alchemy.join(", ")}. `
     + `No NFT marketplace tier: ${inv.chains.without_reservoir.join(", ")}.`);
   L.push("");
   L.push("### Hosted services a default scan needs (no optional keys)");
