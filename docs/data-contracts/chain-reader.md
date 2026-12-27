@@ -57,12 +57,20 @@ as `shadow`, with the reason `record_not_approved` or `shadow_only`.
 | One routed read, `on` | 2,500 ms |
 | All routed reads of a request, `on` | 8,000 ms and 300 reads |
 
-After a timeout, a wrong network or a missing route, the chain is not tried
-again in that request.
+After a timeout, a wrong network, a replaced block or a missing route, the chain
+is not tried again in that request.
+
+**One block for all routed answers.** The first read of a chain takes the newest
+block, or for `readClass: "published"` the block that the chain's approved
+[finality rule](finality-and-checkpoints.md) names. No rule is stored yet, so a
+published read is refused on every chain (`no_policy`, `policy_draft`,
+`policy_suspended`, `policy_of_another_chain`). Every answer must come from the block with that number *and that hash*. When
+a reorg replaces the block, or another endpoint is on another fork, the answer
+is refused with `block_replaced` and the legacy value is used.
 
 Reasons for a legacy value: `no_routable_endpoint`, `no_routing_revision`,
 `registry_state_stale`, `timeout`, `time_limit`, `read_limit`, `reader_error`,
-`empty_answer` (a contract read that returned `0x`), and the adapter codes of the [interface](chain-interface.md) (`unavailable`,
+`empty_answer` (a contract read that returned `0x`), `block_replaced`, and the adapter codes of the [interface](chain-interface.md) (`unavailable`,
 `rate_limited`, `wrong_network`, `malformed`, …).
 
 Logs hold the family, the chain, a function selector, an endpoint id and codes.
@@ -111,8 +119,21 @@ const reader = await chainReader(env, { family: "lending" });
 | `call(chainId, to, data, legacy)`, `callMany(chainId, calls, legacy)` | a read with its legacy path; `legacy(served)` names its tier through `served` |
 | `read(chainId, op, request)`, `callLatest(chainId, to, data)` | a routed read without a legacy path; `!ok` carries `reason` |
 | `adapterFor(chainId, capability)` | the adapter the revision asks first; null unless the chain is `on` |
-| `sourceOf(chainId)`, `trace()` | which source answered |
+| `sourceOf(chainId)` | which source answered |
+| `trace()` | per chain: mode, source, reasons, `read_status` and `block` |
 | `settle()` | runs the shadow reads; call it once, before the response is returned |
+
+For a chain that is `on`, `block` is `{ number, hash, finality }` of the routed
+answers, or null when there was none. `finality` is `latest`, `finalized_tag` or
+`confirmation_depth`. `read_status` is:
+
+| Value | Meaning |
+|---|---|
+| `complete` | the reader answered every read, at `block` |
+| `mixed` | every read was answered, some or all of them by the legacy path, which names no block |
+| `partial` | at least one read was answered by nobody |
+| `failed` | no read was answered |
+| `not_read` | nothing was asked |
 
 `shadowCompare(label, legacyFn, readerFn)` is the comparison on its own.
 
