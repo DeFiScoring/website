@@ -2,7 +2,7 @@
 // checked against the code, the source record and the seeded registry.
 import { readFileSync } from "node:fs";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
-import { DATA, PAGE, chainFacts, checkMatrix, kindOf, loadContext, readiness, renderMatrix } from "../scripts/node-rating-matrix.mjs";
+import { DATA, PAGE, specifiedReads, chainFacts, checkMatrix, kindOf, loadContext, readiness, renderMatrix } from "../scripts/node-rating-matrix.mjs";
 
 const results = [];
 const check = (name, ok, detail) => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 1500)}`); };
@@ -36,6 +36,15 @@ const review = { family: "lending", chain: "ethereum", reviewer_role: "independe
 check("a complete review entry is accepted", wrong((d) => { d.independent_reviews.push(review); }).length === 0);
 one("a review without a date fails", wrong((d) => { d.independent_reviews.push({ ...review, on: "soon" }); }), /needs reviewer_role, a date and a reference/);
 one("a simulator result is no evidence for a real node", wrong((d) => { d.live_verifications.push({ family: "lending", chain: "ethereum", operator_role: "operator", on: "2026-12-26", reference: "simulator run 4" }); }), /is not evidence here/);
+
+one("an engine that the input list does not have fails", wrong((d) => { d.families.treasury.specified_for = ["no_such_engine"]; }), /^treasury: engine no_such_engine is not in the input list$/);
+
+/* ---------- specified reads count for nothing yet ---------- */
+const specified = specifiedReads(data.families.treasury, context.inputs), rows = context.inputs.rows.filter((r) => r.engine === "treasury" && r.read.kind === "chain");
+check("every chain fact of the treasury is in the matrix once", specified.flatMap((r) => r.facts).sort().join() === rows.map((r) => r.id).sort().join(), specified);
+check("facts that a node cannot give are not listed as reads", !specified.some((r) => r.facts.includes("treasury.fx_rate")));
+check("an index read stays an index read when it is only specified", kindOf(specified.find((r) => r.op === "indexTransfers")) === "index");
+check("a family with nothing but specified reads is not implemented anywhere", ["ingest", "look_through", "treasury"].every((f) => ALL_CHAIN_IDS.every((c) => readiness(data, context.record, f, c).implemented === "no")));
 
 /* ---------- the five answers stay separate ---------- */
 const now = ALL_CHAIN_IDS.flatMap((c) => Object.keys(data.families).map((f) => readiness(data, context.record, f, c)));

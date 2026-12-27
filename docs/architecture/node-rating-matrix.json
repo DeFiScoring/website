@@ -48,7 +48,7 @@
       "read_class": "interactive",
       "fallback": "None. A source failure leaves the cursor unchanged and is never read as no events.",
       "issues": [508],
-      "reads": [
+      "specified_for": ["control"], "reads": [
         {"what": "newest block", "op": "getHead", "caller": "worker/lib/control-events.js#getHead", "path": "unscheduled"},
         {"what": "block by number, to notice a replaced block", "op": "getBlock", "caller": "worker/lib/control-events.js#getBlock", "path": "unscheduled"},
         {"what": "role, upgrade, pause and oracle events", "op": "getLogs", "caller": "worker/lib/control-events.js#getLogs", "path": "unscheduled"}
@@ -58,19 +58,19 @@
       "read_class": "published",
       "fallback": "None. A failed read is unavailable, and nothing is stored.",
       "issues": [144, 1721],
-      "reads": []
+      "specified_for": ["stablecoin", "rwa", "native", "derivative", "nft", "protocol_token", "protocol"], "reads": []
     },
     "look_through": {
       "read_class": null,
       "fallback": null,
       "issues": [1721],
-      "reads": []
+      "specified_for": ["lookthrough_graph", "morpho_lookthrough"], "reads": []
     },
     "treasury": {
       "read_class": null,
       "fallback": null,
       "issues": [1721],
-      "reads": []
+      "specified_for": ["treasury"], "reads": []
     },
     "protocol_score": {
       "read_class": null,

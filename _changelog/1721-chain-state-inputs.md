@@ -15,3 +15,6 @@ Documents and one offline suite. No route, job, model or read changes.
   code hash and the EIP-1967 slots of a contract with them, bound to one block.
   A failed read is `unknown` with a reason, never an empty slot. Nothing calls it
   yet. The three facts above now have an operation.
+- The [readiness matrix](docs/architecture/node-rating-matrix.md) lists the
+  specified reads of ingestion, look-through, treasury and control evidence. They
+  count as not implemented on every chain.
