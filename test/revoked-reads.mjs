@@ -71,6 +71,11 @@ const FIGURES = {
     "reconstruction": `${item}/reconstruct`,
   },
   market: {
+    // The evidence of an asset also carries its capitalization, price and supply (#222).
+    "evidence": `/api/v1/assets/${A}/evidence`,
+    "evidence, by snapshot": `/api/v1/assets/${A}/evidence?snapshot=${w.riskSnapshot}`,
+    "evidence, JSON file": `/api/v1/assets/${A}/evidence?snapshot=${w.riskSnapshot}&format=json`,
+    "evidence, CSV file": `/api/v1/assets/${A}/evidence?snapshot=${w.riskSnapshot}&format=csv`,
     "rankings": "/api/v1/rankings/fungible?include=all",
     "rankings, by snapshot": `/api/v1/rankings/fungible?include=all&snapshot=${encodeURIComponent(rank.snapshot_id)}`,
     "rankings, pinned past": `/api/v1/rankings/fungible?include=all&${pin}&known_at=${day(NOW - 60000)}`,
@@ -91,6 +96,10 @@ const secret = {
 };
 // A figure as a whole token, so 1000 is not found inside 10000 or a hash.
 const has = (text, v) => new RegExp(`(?<![\\w.])${v.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}(?![\\w])(?!\\.\\d)`).test(text);
+// The asset's supply in whole units, as evidence prints it, equals one risk figure of the fixture. It is a market figure.
+const SUPPLY = "1000000";
+secret.risk = secret.risk.filter((v) => v !== SUPPLY);
+secret.market.push(SUPPLY);
 const shown = (kind, text) => secret[kind].filter((v) => has(text, v));
 
 async function readAll(kind, headersOf = () => ({})) {
