@@ -29,8 +29,9 @@ on:
   workflow_call:
     inputs:
       # `site` runs only the browser job. deploy.yml uses it, because its own
-      # `test` job already runs the suite. ci.yml never sets it, so a pull
-      # request always runs both jobs (test/validation-evidence.mjs).
+      # `test` job already runs the suite. ci.yml never sets it, so on a pull
+      # request only the answer of "Changed files" can leave out a browser job
+      # (test/validation-evidence.mjs).
       scope:
         type: string
         default: all
@@ -57,6 +58,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Only on a pull request, and only to leave out the browser jobs when every
+  # changed file is an internal document (#1729). A failed, cancelled or skipped
+  # run of this job, or any other answer than `skip`, runs them.
+  scope:
+    name: Changed files
+    if: github.event_name == 'pull_request' && inputs.scope != 'site'
+    concurrency:
+      group: scope-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      browser: ${{ steps.decide.outputs.browser }}
+    steps:
+      # The merge commit and its parents, which is what the comparison needs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      # No npm ci: Node built-ins only.
+      - name: Do the changed files need the browser jobs?
+        id: decide
+        run: node scripts/browser-scope.mjs
+
   worker-tests:
     name: Worker integration suite
     if: inputs.scope != 'site'
@@ -149,6 +177,11 @@ jobs:
           CI_INTEL_JSONL: ${{ runner.temp }}/ci-intel.jsonl
         run: npm test
 
+      # A list in the job summary (#1733). The suite holds the reasons.
+      - name: Worker modules nothing deployed imports
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/wiring-report.mjs >> "$GITHUB_STEP_SUMMARY"
+
       # Uploads the INT-007 JSONL records whatever the suite's outcome. It adds
       # no check and cannot fail the job (continue-on-error). On a pull request
       # the records are untrusted input; the collector (INT-011, #1079)
@@ -162,6 +195,17 @@ jobs:
           path: ${{ runner.temp }}/ci-intel.jsonl
           if-no-files-found: ignore
           retention-days: 14
+
+      # Times and results per suite, for scripts/suite-budgets.mjs (#1729).
+      - name: Upload suite times
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-times-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/run-summary.json
+          if-no-files-found: ignore
+          retention-days: 30
 
       # Needs the commits before the newest schema change, which the shallow
       # checkout does not have. Runs after npm test so the suites above see the
@@ -199,15 +243,9 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node test/toolchain.mjs
 
-      # Deploy end states and the upload/verify job split (#132). npm test
-      # also runs this suite (test/manifest.json rerun.reason). The three
-      # release steps run even when an earlier step failed, so each of their
-      # failures is reported in the same run instead of being skipped.
-      - name: Release record (upload vs verify)
-        id: release-record
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node test/release-record.mjs
-
+      # The two release steps run even when an earlier step failed, so each of
+      # their failures is reported in the same run instead of being skipped.
+      # test/release-record.mjs is not repeated here: `npm test` above runs it.
       # Build once, upload exactly that: release config and asset digests (deploy audit).
       - name: Release assets (build-free upload config, digests)
         id: release-assets
@@ -231,14 +269,13 @@ jobs:
           INSTALL: ${{ steps.install.outcome }}
           SUITE: ${{ steps.suite.outcome }}
           TOOLCHAIN: ${{ steps.toolchain.outcome }}
-          RELEASE_RECORD: ${{ steps.release-record.outcome }}
           RELEASE_ASSETS: ${{ steps.release-assets.outcome }}
           RELEASE_CONTRACT: ${{ steps.release-contract.outcome }}
         run: >
           node scripts/validation-evidence.mjs write --out "$RUNNER_TEMP/validation-evidence.json"
           --summary-json "$RUNNER_TEMP/run-summary.json"
           --prereq "install=$INSTALL" --prereq "suite=$SUITE" --prereq "toolchain=$TOOLCHAIN"
-          --prereq "release-record=$RELEASE_RECORD" --prereq "release-assets=$RELEASE_ASSETS" --prereq "release-contract=$RELEASE_CONTRACT"
+          --prereq "release-assets=$RELEASE_ASSETS" --prereq "release-contract=$RELEASE_CONTRACT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.install.outcome == 'success' }}
         with:
@@ -255,6 +292,8 @@ jobs:
   # browser tests then reuse that _site/ (test/lib/site-dir.cjs).
   site-build:
     name: Site build, deploy dry-run and browser checks
+    needs: scope
+    if: ${{ !cancelled() && !(needs.scope.result == 'success' && needs.scope.outputs.browser == 'skip') }}
     concurrency:
       group: ${{ inputs.scope == 'site' && format('site-build-{0}', github.run_id) || format('site-build-{0}', github.ref) }}
       cancel-in-progress: true
@@ -541,7 +580,8 @@ jobs:
   # Not part of a deploy's browser run, whose evidence is site-build's list.
   more-browser:
     name: More browser checks
-    if: inputs.scope != 'site'
+    needs: scope
+    if: ${{ !cancelled() && inputs.scope != 'site' && !(needs.scope.result == 'success' && needs.scope.outputs.browser == 'skip') }}
     concurrency:
       group: more-browser-${{ github.ref }}
       cancel-in-progress: true
@@ -710,18 +750,36 @@ jobs:
           retention-days: 14
 
   # The one stable check to require on main (#78): green only when every job
-  # above succeeded. Skipped or cancelled jobs count as failures here.
-  # test/workflow-guards.mjs fails if a job is added above and not listed.
+  # above succeeded. A failed or cancelled job always fails here. A skipped one
+  # does too, with two exceptions (#1729): the browser jobs, when "Changed files"
+  # succeeded and said `skip`; and "Changed files" itself outside a pull request,
+  # where the browser jobs always run.
+  # test/workflow-guards.mjs fails if a job is added above and not listed, and
+  # test/browser-scope.mjs runs the step below on each case.
   required:
     name: Tests result
-    needs: [worker-tests, site-build, more-browser]
+    needs: [scope, worker-tests, site-build, more-browser]
     if: always() && inputs.scope != 'site'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: All jobs succeeded
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
-          for r in $RESULTS; do [ "$r" = success ] || { echo "::error::a required job ended $r ($RESULTS)"; exit 1; }; done
-          echo "### Tests: all jobs succeeded" >> "$GITHUB_STEP_SUMMARY"
+          bad=$(jq -rn --arg event "$EVENT" '
+            input | if (type != "object") or ([.scope, ."worker-tests", ."site-build", ."more-browser"] | any(. == null)) then "a job is missing from the list" else
+              (.scope.result == "success" and .scope.outputs.browser == "skip" and $event == "pull_request") as $skip
+              | to_entries[]
+              | select(.value.result != "success")
+              | select(($skip and .value.result == "skipped" and (.key == "site-build" or .key == "more-browser")) | not)
+              | select((.key == "scope" and .value.result == "skipped" and $event != "pull_request") | not)
+              | "\(.key) ended \(.value.result)"
+            end' <<< "$NEEDS") || { echo "::error::the job results cannot be read"; exit 1; }
+          if [ -n "$bad" ]; then echo "::error::${bad//$'\n'/, }"; exit 1; fi
+          if jq -e '."site-build".result == "skipped"' <<< "$NEEDS" > /dev/null; then
+            echo "### Tests: all jobs succeeded; the browser jobs were left out, because only internal documents changed" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Tests: all jobs succeeded" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -453,6 +453,7 @@ const SUITES = [
   ["test-manifest", "test manifest: every test/ script classified once; runner and workflow steps agree (#556)"],
   ["known-failures", "known-failures register: exact signatures, expiry, mutated registers fail the suites (#568)"],
   ["ci-verdict", "one CI verdict: rule table, prerequisite outcomes, merge-queue evidence, workflow shape (#572)"],
+  ["browser-scope", "browser jobs left out for internal documents only: the decision on real merges, every combination of job results; slowest suites and budget proposals (#1729)"],
   ["ci-intel-schema", "CI intelligence artifact schemas: valid fixtures accepted; malformed, unknown version, missing provenance, forged ids rejected (#1075)"],
   ["ci-intel-emit", "CI intelligence records from the real runner on synthetic suites: same exit code and output, valid artifact, adversarial paths (#1076)"],
   ["ci-intel-coverage", "CI intelligence coverage from real V8 output (hand-counted), not_loaded files, reconciled totals, assertion source lines, rename candidates, execution metadata (#1077)"],
