@@ -60,7 +60,7 @@ export async function lendingChecks(check) {
     };
     for (const [name, c] of Object.entries(GOLDEN_CASES)) for (const [v, opts] of Object.entries(variants)) {
       const r = await ask({ env: c.env, set: c.set, ...opts });
-      if (!same(r, name)) out[`${name} / ${v}`] = r.body.slice(0, 200);
+      if (!same(r, c.golden ?? name)) out[`${name} / ${v}`] = r.body.slice(0, 200);
       if (r.hits.some(isNode)) hits[`${name} / ${v}`] = true;
     }
     check(`/api/defi off: the bytes equal the golden for five chains (${Object.keys(GOLDEN_CASES).join(", ")}) in ${Object.keys(variants).length} ways of being off, and no node is asked`, !Object.keys(out).length && !Object.keys(hits).length, [out, hits]);
@@ -109,21 +109,24 @@ export async function lendingChecks(check) {
   {
     const r = await ask({ mode: "on" });
     check("/api/defi on: the same numbers on five chains, read from the nodes", numbers(r) === GOLDEN.managed.body && sources(r).every((s, i) => JSON.stringify(s) === JSON.stringify({ requested: "chain_reader", effective: `fx-a:${IDS[i]}` })) && r.json.chains.every((c) => !("unverified_source" in c)) && r.lines.length === 0, [sources(r), r.lines]);
-    check(`/api/defi on: no contract read went to a legacy provider (${r.hits.filter(isNode).length} node requests; ${r.hits.length} in all, ${(await ask()).hits.length} with the flag absent)`, !r.hits.some((h) => !isNode(h) && (h.method === "eth_call" || h.host.split(".").slice(-2).join(".") === "alchemy.com")), r.hits.filter((h) => !isNode(h)));
+    check(`/api/defi on: no contract read went to a legacy provider (${r.hits.filter(isNode).length} node requests; ${r.hits.length} in all, ${(await ask()).hits.length} with the flag absent)`, !r.hits.some((h) => !isNode(h) && (h.method === "eth_call" || (h.host.includes(".public.") && h.method !== "batch:eth_getLogs"))), r.hits.filter((h) => !isNode(h)));
     const standby = await ask({ mode: "on", nodes: (p) => (p === "fx-a" ? { endpoint: { wrongNetwork: true } } : {}) });
     check("/api/defi on: a primary on another network is never used; the standby gives the same numbers", numbers(standby) === GOLDEN.managed.body && sources(standby).every((s, i) => s.effective === `fx-b:${IDS[i]}`) && !standby.hits.some((h) => h.host.startsWith("fx-a") && h.method === "eth_call"), sources(standby));
 
     const down = await ask({ mode: "on", nodes: () => ({ down: true }) });
-    check("/api/defi on, no node answers: the legacy numbers, with the legacy source and the reason", numbers(down) === GOLDEN.managed.body && sources(down).every((s, i) => s.requested === "chain_reader" && s.effective === (IDS[i] === "ethereum" ? "legacy_etherscan" : "legacy_alchemy") && s.reason === "unavailable"), sources(down));
+    check("/api/defi on, no node answers: the legacy numbers, with the legacy source and the reason", numbers(down) === GOLDEN.managed.body && sources(down).every((s) => s.requested === "chain_reader" && s.effective === "legacy_public" && s.reason === "unavailable"), sources(down));
     const oneDown = await ask({ mode: "on", nodes: (_p, id) => (id === "base" ? { down: true } : {}) });
-    check("/api/defi on, one chain's nodes are down: only that chain is served by the legacy path", numbers(oneDown) === GOLDEN.managed.body && sources(oneDown).map((s) => s.effective).join() === "fx-a:ethereum,fx-a:optimism,fx-a:arbitrum,legacy_alchemy,fx-a:polygon", sources(oneDown));
+    check("/api/defi on, one chain's nodes are down: only that chain is served by the legacy path", numbers(oneDown) === GOLDEN.managed.body && sources(oneDown).map((s) => s.effective).join() === "fx-a:ethereum,fx-a:optimism,fx-a:arbitrum,legacy_public,fx-a:polygon", sources(oneDown));
     const empty = await ask({ mode: "on", database: new D1("./migrations") });
     check("/api/defi on, against the seeded registry with nothing enrolled: the legacy numbers, reason no_routable_endpoint, logged once per chain", numbers(empty) === GOLDEN.managed.body && sources(empty).every((s) => s.reason === "no_routable_endpoint") && empty.lines.filter((l) => l.event === "chain_reader_fallback" && l.reason === "no_routable_endpoint").length === 5, [sources(empty), empty.lines]);
     const two = await ask({ mode: "on", flags: { CHAIN_READER_CHAINS: "base" } });
     check("/api/defi on for one chain: the other rows keep their bytes and have no source", numbers(two) === GOLDEN.managed.body && two.json.chains.filter((c) => "source" in c).map((c) => c.chain).join() === "base", sources(two));
 
+    const enrolled = await ask({ mode: "on", env: { ETHERSCAN_API_KEY: "fixture" } });
+    check("/api/defi on, nodes only in the registry and none in RPC_URL_<chainId>: the same numbers, LP value included", numbers(enrolled) === GOLDEN.managed.body && sources(enrolled).every((s, i) => s.effective === `fx-a:${IDS[i]}` && !s.mixed), sources(enrolled));
+
     const pub = await ask({ mode: "on", env: PUBLIC_ONLY_ENV, nodes: () => ({ down: true }) });
-    check("/api/defi on: values from the public RPC are named legacy_public and marked unverified_source", numbers(pub) === GOLDEN.public_rpc_only.body && pub.json.chains.every((c) => c.source.effective === "legacy_public" && c.unverified_source === true), sources(pub));
+    check("/api/defi on: values from the public RPC are named legacy_public and marked unverified_source", numbers(pub) === GOLDEN.managed.body && pub.json.chains.every((c) => c.source.effective === "legacy_public" && c.unverified_source === true), sources(pub));
   }
 
   /* ---------- the Morpho borrow events ---------- */
@@ -146,7 +149,7 @@ export async function lendingChecks(check) {
     const second = await ask({ mode: "on", database: await seedRegistry({ chains, capabilities: READS, logRow: (p) => (p === "fx-b" ? { earliest_block: 0 } : { earliest_block: 1 }) }) });
     check("Morpho on: when only the standby has every event, only the standby is asked for them", second.hits.filter(isScan).map((h) => h.host.split(".")[0]).join() === "fx-b-ethereum" && !explorer(second) && numbers(second) === GOLDEN.managed.body, eth(second));
     const noRow = await ask({ mode: "on", database: await seedRegistry({ chains }) });
-    check("Morpho on: without a route for events only that read goes to the present path", numbers(noRow) === GOLDEN.managed.body && eth(noRow).effective === "legacy_etherscan" && noRow.hits.some((h) => h.host === "fx-a-ethereum.node.test.invalid" && h.method === "eth_call") && !noRow.hits.some((h) => h.host.endsWith("alchemy.com")), eth(noRow));
+    check("Morpho on: without a route for events only that read goes to the present path", numbers(noRow) === GOLDEN.managed.body && eth(noRow).effective === "legacy_etherscan" && noRow.hits.some((h) => h.host === "fx-a-ethereum.node.test.invalid" && h.method === "eth_call") && !noRow.hits.some((h) => h.host.includes(".public.")), eth(noRow));
 
     const odd = { "another wallet's events": (a) => borrowLogs(a).map((l) => ({ ...l, topics: [l.topics[0], l.topics[1], "0x" + "cd".repeat(20).padStart(64, "0"), l.topics[3]] })),
       "events of another contract": (a) => borrowLogs(a).map((l) => ({ ...l, address: "0x" + "9".repeat(40) })),
@@ -155,7 +158,7 @@ export async function lendingChecks(check) {
     for (const [k, borrows] of Object.entries(odd)) { const x = await ask({ mode: "on", nodes: () => ({ borrows }) }); if (numbers(x) !== GOLDEN.managed.body || eth(x).effective !== "legacy_etherscan" || !explorer(x)) wrong.push([k, eth(x)]); }
     check(`Morpho on: ${Object.keys(odd).join(", ")}: refused, and the present path answers`, wrong.length === 0, wrong);
 
-    const lost = await ask({ mode: "on", nodes: () => ({ borrows: () => null }), set: { alchemy: "down", etherscan: "down" } });
+    const lost = await ask({ mode: "on", nodes: () => ({ borrows: () => null }), set: { publicRpc: "down", etherscan: "down" } });
     check("Morpho on: events that nobody could read give an unread position, never a wallet without debt", morpho(lost).readFailed === true && morpho(lost).unknown === true && lost.json.healthSummary.complete === false, morpho(lost));
     const all = { record, limits: { maxShadowReads: 1000, shadowMs: 20000 } }, line = (x) => x.lines.filter((l) => l.event === "chain_reader_shadow" && l.label.startsWith("eth_getLogs"));
     const equal = await ask({ mode: "shadow", options: all }), fewer = await ask({ mode: "shadow", nodes: none, options: all });
@@ -217,12 +220,12 @@ export async function lendingChecks(check) {
     check("/api/defi on: an entry cached by the present path is neither used nor changed, so the named source gave every input", numbers(routed) === GOLDEN.managed.body && sources(routed).every((s, i) => s.effective === `fx-a:${IDS[i]}` && !s.mixed) && JSON.stringify([...old.m]) === kept, sources(routed));
     const pubKv = kvStub(); await ask({ mode: "on", env: withKv(pubKv, PUBLIC_ONLY_ENV), nodes: () => ({ down: true }) });
     const pub2 = await ask({ mode: "on", env: withKv(pubKv, PUBLIC_ONLY_ENV), nodes: (p) => (p === "fx-a" ? {} : { down: true }) });
-    check("/api/defi on: a value from the public RPC is not carried unmarked into the next request", [...pubKv.m.keys()].every(isPrice) && pub2.json.chains.every((c) => c.source.effective.startsWith("fx-a:") && !c.unverified_source) && !pub2.hits.some((h) => h.host.includes(".public.")), sources(pub2));
+    check("/api/defi on: a value from the public RPC is not carried unmarked into the next request", [...pubKv.m.keys()].every(isPrice) && pub2.json.chains.every((c) => c.source.effective.startsWith("fx-a:") && !c.unverified_source) && !pub2.hits.some((h) => h.host.includes(".public.") && h.method !== "batch:eth_getLogs"), sources(pub2));
   }
 
   /* ---------- a failed read is never no debt ---------- */
   {
-    const outage = { alchemy: "down", etherscan: "down" };
+    const outage = { publicRpc: "down", etherscan: "down" };
     const cases = {
       "nodes down, providers down": { nodes: () => ({ down: true }), set: outage },
       "nodes revert, providers down": { nodes: () => ({ callAnswer: () => null }), set: outage },
@@ -261,9 +264,9 @@ export async function lendingChecks(check) {
   /* ---------- the wiring ---------- */
   {
     const defi = read("worker/lib/defi.js"), morpho = read("worker/lib/morpho.js");
-    const direct = [defi, morpho].flatMap((s) => s.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /https?:\/\/|\bfetch\(|scoringFetch|alchemyRpc\(/.test(l)));
+    const direct = [defi, morpho].flatMap((s) => s.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /https?:\/\/|\bfetch\(|scoringFetch|nodeRpc\(/.test(l)));
     check("the lending modules call no provider URL themselves", direct.length === 0, direct);
-    const calls = [defi, morpho].flatMap((s) => [...s.matchAll(/(?:await |=> |\n\s+|\? |return )(ethCall|alchemyRpcBatch|readMany)\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)/g)].map((m) => m[0]));
+    const calls = [defi, morpho].flatMap((s) => [...s.matchAll(/(?:await |=> |\n\s+|\? |return )(ethCall|nodeRpcBatch|readMany)\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)/g)].map((m) => m[0]));
     const without = calls.filter((c) => !/\bctx\)$/.test(c) && !c.includes("eth_getLogs"));
     without.push(...(/discoverMarkets\(chain, env, wallet, ctx\)/.test(morpho) && /reader\.logs\(/.test(morpho) ? [] : ["the Morpho log scan"]));
     check(`every contract read of the lending modules is handed the reader (${calls.length} calls; and the Morpho log scan)`, calls.length >= 24 && without.length === 0, without);

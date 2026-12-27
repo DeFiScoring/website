@@ -5,3 +5,4 @@
   provider cannot do, or cannot pin to a block, answers `unsupported`.
 - The chain reader can build it for a managed endpoint. The reader stays off by
   default and no rating calls these reads, so no score changes.
+- `npm test` now runs `test/managed-adapter.mjs`.

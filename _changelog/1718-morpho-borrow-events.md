@@ -10,5 +10,5 @@ keeps its bytes. No migration, binding or `wrangler.jsonc` change.
 - An event outside the asked filter is refused, whichever adapter gave it.
 - A test runs a failing and a working request at the same time and shows that
   they share no reader, source name or log line.
-- A note says how to move from the settings `RPC_URL_<chainId>`, `ETH_RPC_URL`,
+- A note says that the node settings are still needed, and how to move from `RPC_URL_<chainId>`, `ETH_RPC_URL`,
   `ARB_RPC_URL` and `POLY_RPC_URL` to an enrolled endpoint (#212).

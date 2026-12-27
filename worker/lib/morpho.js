@@ -36,7 +36,7 @@
  * the first is a gap in our data, the second is a fact about the wallet.
  */
 
-import { etherscanCall, alchemyRpcBatch, ethCall, abiHexWord, onceMoreWhenBusy } from './providers.js';
+import { etherscanCall, nodeRpcBatch, canBatch, ethCall, abiHexWord, onceMoreWhenBusy } from './providers.js';
 import { MORPHO_BLUE } from './defi-protocols.js';
 
 // keccak256("Borrow(bytes32,address,address,address,uint256,uint256)")
@@ -109,13 +109,13 @@ export async function discoverMarkets(chain, env, wallet, { reader } = {}) {
     if (!Array.isArray(logs)) throw new Error('etherscan answered no log list');
     return logs;
   };
-  // The same logs from a node. On a plan that limits the block range it refuses, and that is a failed
-  // read like any other.
+  // The same logs from the operator's node. A node that limits the block range refuses, and that is a
+  // failed read like any other.
   const askNode = async () => {
-    const [logs] = await alchemyRpcBatch(chain, env, [{ method: 'eth_getLogs', params: [{
+    const [logs] = await nodeRpcBatch(chain, env, [{ method: 'eth_getLogs', params: [{
       fromBlock: '0x0', toBlock: 'latest', address: morpho, topics: [BORROW_TOPIC, null, topic2],
     }] }]);
-    if (!Array.isArray(logs)) throw new Error('alchemy: no log list');
+    if (!Array.isArray(logs)) throw new Error('node: no log list');
     return logs;
   };
   // Newest first: if a wallet exceeds MAX_MARKETS we want its current activity, not its oldest.
@@ -133,7 +133,7 @@ export async function discoverMarkets(chain, env, wallet, { reader } = {}) {
     // This call leaves with the rest of the scan, so it is the one that a per-second limit loses. The
     // node is asked next. If it cannot answer, an explorer that was only busy is asked once more.
     let by = 'legacy_etherscan';
-    const logs = await onceMoreWhenBusy(() => ask().catch((e) => askNode().then((r) => { by = 'legacy_alchemy'; return r; }, () => { throw e; })), ask);
+    const logs = await onceMoreWhenBusy(() => ask().catch((e) => askNode().then((r) => { by = 'legacy_public'; return r; }, () => { throw e; })), ask);
     served(by);
     return marketsIn(logs);
   };
@@ -151,10 +151,10 @@ export async function discoverMarkets(chain, env, wallet, { reader } = {}) {
   }
 }
 
-/** Batch helper that degrades to serial ethCall when no batch endpoint exists. */
+/** Batch helper that degrades to serial ethCall when no node is set up. */
 async function readMany(chain, env, calls, ctx) {
-  if (chain.alchemy && env.ALCHEMY_KEY) {
-    return alchemyRpcBatch(chain, env, calls.map((c) => ({
+  if (canBatch(chain, env, ctx)) {
+    return nodeRpcBatch(chain, env, calls.map((c) => ({
       method: 'eth_call', params: [{ to: c.to, data: c.data }, 'latest'],
     })), ctx).catch(() => []);
   }

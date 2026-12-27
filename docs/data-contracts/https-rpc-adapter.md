@@ -152,9 +152,11 @@ endpoint through the chain reader.
 ### Moving from a setting to an enrolled endpoint
 
 The settings `RPC_URL_<chainId>`, `ETH_RPC_URL`, `ARB_RPC_URL` and `POLY_RPC_URL`
-are **deprecated as a way to name a node for ratings**. They keep working: no
-code stops reading them, and there is no removal date. Do not add a new use of
-them; enroll the node instead.
+**are still needed today, and will be replaced**. The live site knows its own nodes
+only through them ([SECRETS.md](../../SECRETS.md#what-a-complete-wallet-scan-needs)),
+so set them. The chain reader replaces them for ratings once an endpoint is
+enrolled. No code stops reading them, and there is no removal date. New code should
+not read them; it should use the reader.
 
 | | A setting | An enrolled endpoint |
 |---|---|---|

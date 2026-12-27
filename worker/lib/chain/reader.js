@@ -48,7 +48,7 @@ export const READER_LIMITS = Object.freeze({
 // it has its own reader (strict-gateway.js).
 const DEFAULT_SOURCES = Object.freeze(["managed_provider", "external_rpc", "self_hosted_node"]);
 // From the weakest up. A row that mixes sources names the weakest one.
-const LEGACY_TIERS = Object.freeze(["legacy_public", "legacy_etherscan", "legacy_alchemy"]);
+const LEGACY_TIERS = Object.freeze(["legacy_public", "legacy_etherscan"]);
 
 // Per-isolate request budgets from the registry rows. Limits only, never an answer.
 const EGRESS_BUDGET = createBudget();

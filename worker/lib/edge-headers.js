@@ -24,9 +24,10 @@ export function canonicalRedirect(request) {
 // ---------------------------------------------------------------------------
 // Security headers applied to every response (HTML and API).
 //
-// CSP allows the specific external origins the dashboard actually uses
-// (jsdelivr + unpkg for chart.js / jspdf / lucide, Google Fonts) and the
-// upstream APIs called from the browser. `'unsafe-inline'` is still required
+// CSP allows Google Fonts and the upstream APIs called from the browser. It
+// still names jsdelivr and unpkg, which no page loads from any more: the
+// libraries are in assets/vendor/ (#1731). Removing the two is a policy change
+// with its own approval. `'unsafe-inline'` is still required
 // for the inline JSON-LD blocks and small inline bootstrap scripts; a
 // nonce-based hardening pass is queued as a follow-up to Phase 1.
 // ---------------------------------------------------------------------------

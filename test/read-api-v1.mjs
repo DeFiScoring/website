@@ -509,6 +509,8 @@ check("batched list items equal the per-subject detail projection, field for fie
   check("address only: a provisional deployment is never listed", !(await r(`address=${addr}`)).d.candidates.some((c) => c.id === Y));
   check("address only: unknown → not-found; malformed, and the native slip44 form → 400", (await r(`address=0x${"2b".repeat(20)}`)).d.resolution === "not-found"
     && (await r("address=0x12")).status === 400 && (await r("address=60&standard=slip44")).status === 400);
+  check("address only: a standard named after an object's own machinery is a bad request, not an outage",
+    (await Promise.all(["__proto__", "constructor"].map((x) => r(`address=${addr}&standard=${x}`)))).every((x) => x.status === 400));
 }
 
 const failed = results.filter((r) => !r.ok);
