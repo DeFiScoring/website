@@ -20,7 +20,8 @@ None adds a migration, and their order does not matter.
 | Issue | Result | What closes it |
 | --- | --- | --- |
 | #180 | Everything is built once #1818 is on `main` | Check each criterion there, then close |
-| #527 | The decisions are recorded once #1818 is on `main`. No validator is named. | The owner names one, or says that the issue covers the decision only |
+| #527 | All six criteria are met once #1818 is on `main`. They ask for a decision, not for a named validator. | Check on `main`, then close. The appointment stays open under #526. |
+| #514 | All six criteria are met once #1822 is on `main`. No network has live observations yet. | Check on `main`, then close. Live data needs #195 and #202. |
 | #174 | Built once #1818 is on `main` | Review by risk research and product |
 | #525 | Built once #1818 is on `main` | People review the list of conditions |
 | #821 | 141 lead issues checked a second time, no wrong link | A person confirms them and settles 52 more: [review packet](../../validation/study-review-packet.md) |
@@ -37,7 +38,7 @@ For the issues not named here, the table of 26 December still holds; `main` has 
 
 | Issue | Now |
 | --- | --- |
-| #514 | Method, contract and reference in #1822. Left: dated observations from sources with reviewed terms (#195), an age limit, a separate reviewer, and the node factors in #202 |
+| #514 | Method, contract and reference in #1822. Left for live use, outside its criteria: dated observations from sources with reviewed terms (#195), an age limit, a separate reviewer, and the node factors in #202 |
 | #191, #192 | Source inputs listed. Left: licences, freshness budgets, collectors, thresholds and sign-off |
 | #190 | All figures have an independent reference. Left: as before |
 
@@ -56,6 +57,6 @@ What each class still needs is in `docs/validation/class-evidence/2026-12-27-rea
 
 ## Next steps
 
-1. After #1818 merges, check #180 on `main` and close it.
+1. After #1818 and #1822 merge, check #180, #527 and #514 on `main` and close them.
 2. Start experiment 1 of the review packet. It needs one reviewer and no data.
 3. After the hold ends, merge #1585 and #1665 in that order.
