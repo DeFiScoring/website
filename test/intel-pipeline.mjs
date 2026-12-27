@@ -118,7 +118,8 @@ class Bucket extends MemoryR2 {
 // ---------------------------------------------------------------- fixtures
 const REPO = "example-org/example-repo", HEAD = "a".repeat(40);
 const keys = await generateSigningKeyPair(), stranger = await generateSigningKeyPair(), reviewer = await generateSigningKeyPair();
-const ringKey = (identity, k) => ({ identity, public_key: k.public_key, not_before: "2026-01-01T00:00:00Z", not_after: "2099-01-01T00:00:00Z", status: "active" });
+const keyDay = (n) => new Date(Date.now() + n * 86400_000).toISOString();
+const ringKey = (identity, k) => ({ identity, public_key: k.public_key, not_before: keyDay(-15), not_after: keyDay(15), status: "active" });
 const KEYRING = JSON.stringify({ "collector-1": ringKey("collector", keys), "reviewer-1": ringKey("reviewer", reviewer) });
 
 const results7 = (tests, message = "boom") => Array.from({ length: tests }, (_, i) => ({ name: `test/t${i}.mjs`, code: 1, signal: null, status: "failed", passed: 1, total: 2, ms: 5, startedAt: Date.parse("2026-12-19T10:00:00Z"), timedOut: false,
@@ -542,6 +543,21 @@ console.log("switches, quota and backpressure");
   check("ingest runs on the bucket and the queue alone", await asIngest(own) === 202 && Object.keys(own).every((n) => ALLOWED_ENV.includes(n)));
   for (const [n, v] of Object.entries({ INTEL_DB, INTEL_EVIDENCE, INTEL_RELEASES: {}, INTEL_REVIEWER_TOKEN_HASHES: "{}" })) check(`ingest refuses to run with ${n}`, await asIngest({ ...own, [n]: v }) === 503);
   check("ingest refuses to run without its queue", await asIngest({ ...own, INTEL_PROCESSING: undefined }) === 503);
+  {
+    // Refusals made before the handler is built look like every other answer.
+    const lines = [], log = console.log;
+    const ask = async (url, e) => { console.log = (l) => lines.push(l); try { return await ingestWorker.fetch(new Request(url, { method: "POST" }), e); } finally { console.log = log; } };
+    for (const [name, url, e, status, code, logged] of [
+      ["another path", "https://ingest.invalid/other", own, 404, "not_found", "not_found"],
+      ["the kill switch", "https://ingest.invalid/ingest", { ...own, INTEL_INGEST_STATE: "stopped" }, 503, "ingest_disabled", "kill_switch"],
+      ["a foreign binding", "https://ingest.invalid/ingest", { ...own, INTEL_DB }, 503, "misconfigured", "unexpected_binding"],
+    ]) {
+      lines.length = 0;
+      const res = await ask(url, e), j = await res.json(), l = lines.length === 1 ? JSON.parse(lines[0]) : {};
+      check(`ingest Worker, ${name}: ${status} with request id, response headers and one log line that says why`, res.status === status && j.error.code === code && /^[0-9a-f-]{36}$/.test(j.request_id) && res.headers.get("x-request-id") === j.request_id
+        && res.headers.get("x-content-type-options") === "nosniff" && res.headers.get("cache-control") === "no-store" && l.event === "ingest.request" && l.request_id === j.request_id && l.status === status && l.code === logged, [res.status, j, lines]);
+    }
+  }
   check("the processor takes no submissions", (await quiet(async () => worker.fetch(new Request(...toRequest(await signed(body))), env))).status === 404);
   const nokeys = system({ INTEL_COLLECTOR_VERIFY_KEYS: "{" });
   const [waits] = await nokeys.deliver([buildMessage({ message_id: newMessageId(), digest: "sha256:" + "a".repeat(64), provenance_id: "prov_" + "a".repeat(32), producer: "collector-1", enqueued_at: new Date().toISOString() })]);

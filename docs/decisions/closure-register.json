@@ -2312,14 +2312,7 @@
        "ref": "test/channel-policy.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "owner_decision",
-       "missing": "Quota is counted per key and per grant, so a second key gets a second allowance.",
-       "owner": "designated owner",
-       "next": "Decide whether the limit applies to the customer."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,
@@ -3188,7 +3181,7 @@
      "blockers": [
       {
        "kind": "independent_human",
-       "missing": "67 studies list several issues, 40 have none, and no person owns a row.",
+       "missing": "No person has confirmed the mapping of the 193 study rows, and 52 of them need a person to choose the lead issue.",
        "owner": "designated owner (names a reviewer)",
        "next": "Name an owner to confirm the mapping. See E5 in external-review.md."
       }

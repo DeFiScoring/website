@@ -43,7 +43,7 @@ import { envelope, canonicalJson, parseAsOf, errorBody, ERROR_CODES, LICENSE_NOT
 import { getItem, currentPointer } from '../../lib/snapshot.js';
 import { evidenceExport } from '../../lib/risk-cohort.js';
 import { FEATURE_CONTRACTS } from '../../lib/risk-features.js';
-import { assetEvidencePayload, evidenceItemsFor, redistributable } from '../../lib/evidence.js';
+import { assetEvidencePayload, evidenceItemsFor, redistributable, withheldStatus } from '../../lib/evidence.js';
 import { listOverrides, overrideState } from '../../lib/overrides.js';
 import { sourceRegisterFor } from '../../lib/licence-register.js';
 // The channel register (#195), bundled: the endpoint never fetches or caches it.
@@ -213,9 +213,6 @@ function withheld(register, source) {
   const e = register?.sources?.[source];
   return { withheld_under_licence: true, source, licence: e ? e.licence : 'not in the licence register' };
 }
-
-/** The status shown beside a withheld value. `observed_zero` would state the value (#222). */
-const withheldStatus = (status) => (status === 'observed_zero' ? 'observed' : status);
 
 /**
  * The response body. Shape: the research answer the browser export reads

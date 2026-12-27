@@ -7,12 +7,15 @@ sitemap: false
 noindex: true
 ---
 
+<link rel="stylesheet" href="{{ '/assets/css/account.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+
 <div class="account-page">
 
   <h1>Account &amp; Privacy</h1>
   <section class="account-card account-access" aria-labelledby="account-title">
     <h2 id="account-title">Sign in to your account</h2>
     <p id="account-status" role="status" aria-live="polite">Checking your session…</p>
+    <p id="account-return" hidden></p>
     <p id="account-error" role="alert"></p>
     <noscript><p>Enable JavaScript to sign in. You can still browse the public site.</p></noscript>
     <div id="account-methods" hidden>
@@ -50,7 +53,7 @@ noindex: true
 
   <div class="account-card">
     <h3>Privacy preferences <span class="pill pill-live">Live</span></h3>
-    <p>Manage what telemetry is collected when you use the dashboard, and how long it's kept.</p>
+    <p>Choose whether this browser shares usage data with us, and see what is sent.</p>
     <p><a class="btn-link" href="{{ '/account/privacy/' | relative_url }}">Open privacy preferences →</a></p>
   </div>
 
@@ -69,7 +72,7 @@ noindex: true
 
   <div class="account-card">
     <h3>Data retention</h3>
-    <p>Raw event rows are auto-pruned after <strong>180 days</strong> by a nightly job. Aggregated, non-identifying rollups are kept indefinitely so we can plot long-term trends without storing your activity.</p>
+    <p>A nightly job deletes usage reports after <strong>180 days</strong> and scores after <strong>365 days</strong>. Aggregated, non-identifying rollups are kept indefinitely so we can plot long-term trends without storing your activity.</p>
     <p>See the full <a class="btn-link" href="{{ '/privacy/' | relative_url }}">privacy notice</a> and <a class="btn-link" href="{{ '/disclaimer/' | relative_url }}">financial disclaimer</a>.</p>
   </div>
 

@@ -24,6 +24,8 @@ globalThis.fetch = async (raw, options) => {
   const mime = Buffer.from(JSON.parse(options.body).raw, "base64url").toString("utf8");
   delivered = /Enter (\d{8}) in the DeFi Scoring sign-in form/.exec(mime)?.[1];
   assert.ok(delivered);
+  if (deliveryFailure === "late") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  if (deliveryFailure === "lost") throw new TypeError("network connection lost");
   return deliveryFailure ? new Response("", { status: 503 }) : Response.json({ id: "fixture" });
 };
 
@@ -103,6 +105,14 @@ try {
   const failedSend = await call("/api/auth/email/start", { email: "bounce@example.test" });
   assert.equal(failedSend.status, 503);
   assert.equal(await db.prepare("SELECT id FROM auth_email_challenges WHERE email='bounce@example.test'").first(), null);
+  // Taken by the mail provider, but not answered in time: the mail arrives, so its code has to work.
+  deliveryFailure = "late";
+  const late = await call("/api/auth/email/start", { email: "late@example.test" }, undefined, origin, "192.0.2.10");
+  assert.equal(late.status, 202);
+  assert.equal((await verify({ challenge_id: (await late.json()).challenge_id, code: delivered })).status, 200);
+  // A broken connection is reported, as before.
+  deliveryFailure = "lost";
+  assert.equal((await call("/api/auth/email/start", { email: "lost@example.test" }, undefined, origin, "192.0.2.10")).status, 503);
   deliveryFailure = false;
 
   await db.prepare("UPDATE sessions SET created_at=0 WHERE user_id=?").bind(googleUser.id).run();

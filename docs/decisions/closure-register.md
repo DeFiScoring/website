@@ -4,13 +4,13 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**148 of 235 criteria are met across 49 issues.** No open issue is ready to close. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
+**149 of 235 criteria are met across 49 issues.** Ready to close: #798. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
 | Kind | Criteria waiting |
 |---|---|
-| Owner decision | 29 |
+| Owner decision | 28 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
@@ -42,7 +42,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#740](https://github.com/DeFiScoring/website/issues/740) Design P25: model governance, support and cost | 4 of 4 | none listed | Closed |
 | [#742](https://github.com/DeFiScoring/website/issues/742) Design P12: device audit and handoff | 2 of 5 | none listed | Open |
 | [#797](https://github.com/DeFiScoring/website/issues/797) Distribution I1: ratings, evidence and stress API | 3 of 3 | none listed | Open: criteria met, scope left |
-| [#798](https://github.com/DeFiScoring/website/issues/798) Distribution I2: developer sandbox and keys | 3 of 4 | none listed | Open |
+| [#798](https://github.com/DeFiScoring/website/issues/798) Distribution I2: developer sandbox and keys | 4 of 4 | none listed | Ready to close |
 | [#799](https://github.com/DeFiScoring/website/issues/799) Distribution I3: batch reads, events and rating cards | 3 of 4 | none listed | Open |
 | [#800](https://github.com/DeFiScoring/website/issues/800) Distribution I4: read-only assistant connections | 5 of 5 | none listed | Open: criteria met, scope left |
 | [#801](https://github.com/DeFiScoring/website/issues/801) Validation S1: will advisors and risk teams pay | 1 of 5 | none listed | Open |
@@ -276,7 +276,7 @@ Queue growth was missing from the usage board and is added with this register.
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | A new developer reaches a fixture call and an evidence lookup; missing and stale states handled | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
-| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` | **Owner decision:** Quota is counted per key and per grant, so a second key gets a second allowance. *Owner: designated owner.* Next: Decide whether the limit applies to the customer. |
+| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
 | 3 | Narrow and wide layouts, cancellation, rotation overlap and permission loss; production needs approval | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
@@ -367,7 +367,7 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Each study maps to an implementation, an overlap or a reasoned deferral; issue closure passes nothing | Repository record: `validation/evidence-register/register.json`<br>Fixture test: `test/risk-evidence-register.mjs` | **Independent human review:** 67 studies list several issues, 40 have none, and no person owns a row. *Owner: designated owner (names a reviewer).* Next: Name an owner to confirm the mapping. See E5 in external-review.md. |
+| 1 | Each study maps to an implementation, an overlap or a reasoned deferral; issue closure passes nothing | Repository record: `validation/evidence-register/register.json`<br>Fixture test: `test/risk-evidence-register.mjs` | **Independent human review:** No person has confirmed the mapping of the 193 study rows, and 52 of them need a person to choose the lead issue. *Owner: designated owner (names a reviewer).* Next: Name an owner to confirm the mapping. See E5 in external-review.md. |
 | 2 | A measured claim without fixture, version, population, uncertainty, reviewer and result is rejected | Fixture test: `test/risk-evidence-register.mjs`<br>Fixture test: `test/s18-assurance-probes.mjs` | Nothing. Met. |
 | 3 | A gap list by owner and gate; superseded measure, conflicted reviewer and reopening tested | Fixture test: `test/risk-evidence-register.mjs`<br>Fixture test: `test/s18-assurance-probes.mjs` | Nothing. Met. |
 

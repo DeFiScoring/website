@@ -1,16 +1,16 @@
 # Status
 
-**As of 26 December 2026, 23:45 UTC.** The integrator rewrites this file in
+**As of 27 December 2026, 09:50 UTC.** The integrator rewrites this file in
 place. Between two updates, the
 [register on #200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8013148767)
 is newer. If the two differ, the register counts.
 
 | | |
 |---|---|
-| `main` | `f47494fef` |
+| `main` | `ccfdcb3e2` |
 | Production | `f4eb06da2`, of 25 December (read from `https://defiscoring.com/release.json`) |
 | Last deploy | Refused, as every one since 25 December: the evidence for the pending migrations is not on `main` |
-| Migrations on `main` | 73, of which 59 are pending in production (ledger read at 23:07 UTC) |
+| Migrations on `main` | 73, of which 59 are pending in production (ledger read on 26 December, 23:07 UTC) |
 | Next free migration slot | 0091 |
 
 ## Holds
@@ -38,7 +38,6 @@ included: a merge replaces the running deploy.
 | Pull request | Waits for |
 |---|---|
 | [#1753](https://github.com/DeFiScoring/website/pull/1753), removes Alchemy | The first verified deploy, or the owner's word that `MORALIS_KEY` and the four nodes are set. Without them the new version stores no wallet score |
-| [#1750](https://github.com/DeFiScoring/website/pull/1750) | The security lane's review of the account read |
 | [#1787](https://github.com/DeFiScoring/website/pull/1787), browser jobs | The first verified deploy, because it changes `deploy.yml` |
 
 ## Merge order
@@ -46,8 +45,7 @@ included: a merge replaces the running deploy.
 1. Green pull requests without a migration, tested together first:
    `scripts/pr-queue.mjs` prints which are ready, waiting or refused, with the
    reason. Its header has the commands.
-2. The score pages: #1689, then #1699, #1746 and #1747. #1689 has to take in
-   `main` first, because it conflicts with #1691.
+2. The score pages: #1689 is merged. Then #1699, #1746 and #1747, in this order.
 3. After the hold: the 16 waiting migrations as one rehearsed set
    ([#1723](https://github.com/DeFiScoring/website/issues/1723)).
 

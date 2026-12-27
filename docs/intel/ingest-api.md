@@ -56,7 +56,7 @@ Each step fails closed before the next one runs.
 | 2 | Route and method | 404, 405 |
 | 3 | All seven signature headers present, checked before any byte of the body is read | 401 |
 | 4 | Content type; declared length present, numeric, within the batch limit | 415, 411, 400, 413 |
-| 5 | Body read with a running byte cap | 413 |
+| 5 | Body read with a running byte cap. A body that breaks off is refused; no nonce is used yet, so the same request may be sent again. | 413, 400 `bad_content_length` (logged as `body_unreadable`) |
 | 6 | `verifyRequest`: key and state, identity bound to the key, audience, time window, body digest, signature, then single-use nonce | 401. 503 if the verifier config or nonce store fails |
 | 7 | The identity holds `ingest.submit` (only `collector`) | 403 |
 | 8 | Queue backlog, then per-identity quota (INT-006). A refusal carries `Retry-After`. | 429. 503 `overloaded` for a very deep or old queue. 503 if the quota store fails |
@@ -96,7 +96,9 @@ The body has these fields: `batch_id`, `digest`, `object_key`, `duplicate`,
 ## Responses and logs
 
 Every response has `request_id` (also in `X-Request-Id`), plus
-`Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+`Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. That includes
+the Worker's own 404 and 503, made before the handler is built
+(`tools/intel/worker/ingest.js`).
 
 - **Error bodies** hold a fixed `code`, and for 422 also `reason`, `line` and
   a declared field `path`.
@@ -115,9 +117,10 @@ Body bytes, signatures and keys cannot reach it.
 
 ## Wiring into the Worker
 
-`ingestRole()` in `tools/intel/lib/pipeline.mjs` builds the handler with the
-INT-007 registry, the D1 nonce store, quota counters and quarantine manifest,
-and the queue. The Worker calls it for `/ingest`. See [pipeline.md](pipeline.md).
+`ingestRole()` in `tools/intel/lib/ingest-role.mjs` builds the handler with the
+INT-007 registry, the quarantine bucket and the queue. The nonces, the quota
+entries and the receipts are objects in that bucket: the ingest Worker has no
+database. It is called for `/ingest`. See [pipeline.md](pipeline.md).
 
 ## Tests
 
@@ -150,7 +153,7 @@ node --import ./test/lib/net-guard.mjs test/intel-ingest.mjs
      production D1; a KV namespace; an unknown variable.
 2. **Direct.**
    - A body longer than its `Content-Length`.
-   - Malformed lengths.
+   - Malformed lengths, and a body that breaks off.
    - A failing nonce store, quota, quota store, keyring or quarantine store.
    - The header-only batch with an empty registry.
 3. **Contract drift and isolation.**

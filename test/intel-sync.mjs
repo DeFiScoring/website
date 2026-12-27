@@ -273,7 +273,27 @@ await withActive(async (ch, c) => {
   const s = await c.search("freshness");
   check("offline past expiry: the client fails closed (no retrieval, reason manifest-expired)", !r3.ok && r3.serving.state === "unavailable" && r3.serving.reason === REASONS.MANIFEST_EXPIRED && !s.ok && s.reason === REASONS.MANIFEST_EXPIRED, { r3, s });
   clock = BASE;
-  check("offline: retrieval resumes once the clock is back inside the validity window (state was not destroyed)", (await c.search("freshness")).ok);
+  const back = await c.search("freshness"), again = await c.sync();
+  check("clock: set back into the validity window, the expired release is not served and nothing is synced (clock-behind)", !back.ok && back.reason === REASONS.CLOCK_BEHIND && !again.ok && again.reason === REASONS.CLOCK_BEHIND, { back, again });
+  const restarted = await client(ch, { root: c.dirs.root }).status();
+  check("clock: the latest time seen survives a restart", restarted.reason === REASONS.CLOCK_BEHIND, restarted);
+  clock = Date.parse(rel1.manifest.expires_at) - POLICY_DEFAULTS.clock_skew_s * 1000 + 1000;
+  check("clock: a step back within clock_skew_s is tolerated (state was not destroyed)", (await c.search("freshness")).ok);
+  clock = BASE;
+  await ch.publish(relKey, rel1);
+  const rec = await c.recoverState(), before = await c.search("freshness"), r4 = await c.sync();
+  check("clock: after a clock that was wrong in the future, recoverState() accepts the present one, keeps the floor and serves nothing until the next sync", rec.ok && rec.high_water.generation === 1 && before.reason === REASONS.NO_GENERATION && r4.ok && (await c.search("freshness")).ok, { rec, before, r4 });
+});
+await withActive(async (ch, c) => {
+  // A store written before clock.json existed: the last success is the latest time known.
+  fs.rmSync(c.dirs.clock);
+  clock = BASE - 3600e3;
+  const s = await c.status();
+  check("clock: without clock.json the last successful sync is the latest time seen", s.reason === REASONS.CLOCK_BEHIND && !fs.existsSync(c.dirs.clock), s);
+  clock = BASE;
+  check("clock: …and retrieval goes on when the clock is right", (await c.search("freshness")).ok);
+  fs.writeFileSync(c.dirs.clock, '{"latest_seen_at":"0"}');
+  check("clock: an edited clock.json is state-corrupt", (await c.status()).reason === REASONS.STATE_CORRUPT);
 });
 await withActive(async (ch, c) => {
   await ch.publish(relKey, rel2);
@@ -316,6 +336,12 @@ for (const stepName of STEPS) {
   check("torn pointer write: the next sync removes the leftover temp file", !fs.readdirSync(dir).some((n) => n.includes(".tmp-")));
 }
 
+/* ---------- the generation for context assembly ---------- */
+await withActive(async (ch, c) => {
+  const r = await c.contextGeneration();
+  check("context: without revocation hooks no generation is called verified (stale)", !r.ok && r.reason === REASONS.STALE && r.generation === undefined, r);
+});
+
 /* ---------- local tampering is detected on open ---------- */
 async function tamper(label, f) {
   const ch = channelStore();
@@ -339,6 +365,33 @@ await tamper("the stored manifest re-signed by nobody", (g) => { const p = path.
   const { st, fresh } = await tamper("state.json replaced with garbage", (g, dir) => { fs.writeFileSync(path.join(dir, "state.json"), "{}"); });
   const r = await fresh.sync();
   check("local tamper (state.json): the store reports state-corrupt and sync refuses rather than resetting the high-water mark", st.reason === REASONS.STATE_CORRUPT && !r.ok && r.reason === REASONS.STATE_CORRUPT, { st, r });
+}
+
+{
+  // Same length, still a valid record, and not in the index: only the object's own digest shows it.
+  const { st } = await tamper("a data value replaced by one of the same length", (g) => {
+    for (const n of fs.readdirSync(path.join(g, "objects"))) { const p = path.join(g, "objects", n); fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace("fp-beta", "fp-zeta")); }
+  });
+  check("local tamper: …as local-tampered", st.reason === REASONS.TAMPERED, st);
+}
+
+/* ---------- short writes ---------- */
+{
+  // A disk that takes only part of a write: the rest is written, or the sync fails; nothing cut short is activated.
+  const ch = channelStore();
+  await ch.publish(relKey, rel1);
+  const real = fs.writeSync;
+  fs.writeSync = (fd, b, off, len, pos) => (typeof b === "string" ? real(fd, b, off, len) : real(fd, b, off ?? 0, Math.min(len ?? b.length, 100), pos));
+  let c, r;
+  try { c = client(ch); r = await c.sync(); } finally { fs.writeSync = real; }
+  const s = await client(ch, { root: c.dirs.root }).status();
+  check("short writes: every file is complete and the generation serves after a restart", r.ok && s.state === "ready" && s.generation === 1, { r, s });
+  await ch.publish(relKey, rel2);
+  let left = 3;
+  fs.writeSync = (fd, b, off, len, pos) => { if (left-- > 0) return real(fd, b, off ?? 0, Math.min(len ?? b.length, 100), pos); throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); };
+  let full;
+  try { full = await c.sync(); } finally { fs.writeSync = real; }
+  check("short writes: a disk that fills up refuses the sync (store-error); generation 1 still serves, and the next sync succeeds", !full.ok && full.reason === REASONS.STORE_ERROR && (await c.status()).generation === 1 && (await c.sync()).generation === 2, full);
 }
 
 /* ---------- independent review findings (regressions) ---------- */

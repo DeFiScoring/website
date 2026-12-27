@@ -75,7 +75,11 @@ export function ratingSources(env, opts = {}) {
         const live = await read(handleV1Compare, "/compare", { ids: ids.join(",") }, env, reads, at);
         if (live?.subjects.some((x, i) => (x.rating?.snapshot_id ?? null) !== (c.subjects[i].rating?.snapshot_id ?? null))) return { permitted: true, refused: "rating_not_in_force" };
       }
-      const comparison = { as_of: asked, comparability: c.comparability, subjects: c.subjects.map((x) => ({ ...x, model_withdrawn: withdrawn.has(x.model_version) })) };
+      const comparison = { as_of: asked, comparability: c.comparability, subjects: c.subjects.map((x) => {
+        // The read's own mark says what is withdrawn today; a report says what was withdrawn when it was made.
+        const { model_withdrawn, ...rating } = x.rating ?? {};
+        return { ...x, ...(x.rating ? { rating } : {}), model_withdrawn: withdrawn.has(x.model_version) };
+      }) };
       return { permitted: true, loadRegister, loadComparison: () => comparison,
         inputs: inputs ?? { ...comparisonInputs(comparison), registry_version: register?.register_version ?? null } };
     },

@@ -8,15 +8,6 @@ dashboard_subtitle: Your DeFi credit health at a glance.
 sitemap: false
 ---
 
-<a href="/dashboard/risk-profiler/" class="defi-card defi-cta-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;text-decoration:none;color:var(--defi-text);background:linear-gradient(135deg, rgba(91,140,255,0.18), rgba(138,92,255,0.18));border-color:var(--defi-accent);margin-bottom:18px">
-  <div>
-    <div style="font-size:11px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:var(--defi-accent)">New · AI-powered</div>
-    <div style="font-size:20px;font-weight:700;margin-top:6px">Get Your AI Risk Profile &amp; Project Recommendations</div>
-    <div style="font-size:13px;color:var(--defi-text-dim);margin-top:6px">Match your wallet to a target risk profile and receive tailored DeFi project picks.</div>
-  </div>
-  <span class="defi-btn defi-btn--primary" style="white-space:nowrap">Open Profiler →</span>
-</a>
-
 {%- comment -%}
   Signed-out landing (#136). dashboard-home.js hides this block once a wallet
   is present, so the research link is offered only to visitors without one.
@@ -43,7 +34,7 @@ sitemap: false
   {%- endif %}
 </div>
 
-<div id="defi-home-grid" style="display:none">
+<div id="defi-home-score" style="display:none">
 
   <!-- ────────────  The score, and what built it  ──────────── -->
   <div class="defi-card defi-cred" style="margin-bottom:18px">
@@ -51,7 +42,7 @@ sitemap: false
       <div class="defi-cred__gauge" id="score-mini-circle"></div>
       <div class="defi-cred__summary">
         <div class="defi-cred__band" id="stat-band"></div>
-        <div class="defi-cred__headline" id="score-headline"></div>
+        <div class="defi-cred__headline" id="score-headline">Loading your score…</div>
         <div class="defi-cred__stamp" id="score-mini-meta"></div>
         <div class="defi-cred__cov" id="score-coverage"></div>
         <div class="defi-cred__actions">
@@ -68,6 +59,22 @@ sitemap: false
          opens on. -->
     <div class="defi-contribs" id="score-contribs"></div>
   </div>
+</div>
+
+{%- comment -%}
+  Between the two wallet blocks, so it follows the score for a visitor with a
+  wallet and the empty state for one without.
+{%- endcomment %}
+<a href="/dashboard/risk-profiler/" class="defi-card defi-cta-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;text-decoration:none;color:var(--defi-text);background:linear-gradient(135deg, rgba(91,140,255,0.18), rgba(138,92,255,0.18));border-color:var(--defi-accent);margin:18px 0">
+  <div>
+    <div style="font-size:11px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:var(--defi-accent)">New · AI-powered</div>
+    <div style="font-size:20px;font-weight:700;margin-top:6px">Get Your AI Risk Profile &amp; Project Recommendations</div>
+    <div style="font-size:13px;color:var(--defi-text-dim);margin-top:6px">Match your wallet to a target risk profile and receive tailored DeFi project picks.</div>
+  </div>
+  <span class="defi-btn defi-btn--primary" style="white-space:nowrap">Open Profiler →</span>
+</a>
+
+<div id="defi-home-grid" style="display:none">
 
   <div id="home-stats" class="defi-grid defi-grid--stats" style="margin-bottom:18px">
     <div class="defi-card">

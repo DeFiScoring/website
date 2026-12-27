@@ -95,6 +95,7 @@
   "local_layout": {
     "state": "state.json (replaced by one atomic rename)",
     "generations": "generations/g<generation>-<manifest sha256>/{manifest.envelope.json,objects/<hex>,index.json}",
+    "clock": "clock.json (the latest time seen; replaced by one atomic rename)",
     "staging": "staging/<random>/ (removed at the start of every sync)",
     "lock": "sync.lock (exclusive; holds the pid; a lock whose process is gone is taken over)"
   },
@@ -147,6 +148,7 @@
     "record-manifest-mismatch",
     "state-corrupt",
     "state-missing",
+    "clock-behind",
     "sync-in-progress",
     "concurrent-update",
     "store-error",
@@ -181,6 +183,7 @@
     "refuse a lower generation, equivocation and a broken chain",
     "one sync at a time per directory (lock file); state.json re-read before the pointer write",
     "a crash at any step leaves the previous generation active",
+    "a clock further behind the latest time seen than clock_skew_s: no retrieval and no sync (clock-behind) until it is right again or recoverState() accepts it",
     "offline: serve last-known-good until manifest expiry, then fail closed",
     "re-verify the active generation on open and before reporting unchanged; local tampering fails closed and the next sync re-stages",
     "state.json corrupt or missing next to stored generations: refuse to sync; recoverState() rebuilds the floor from stored signed manifests"

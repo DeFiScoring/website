@@ -31,6 +31,8 @@ export const EVIDENCE = Object.freeze({
   UNSUPPORTED_DESTINATION: "unsupported_destination_unverified",
 });
 
+const within = (name, v, ok) => { const x = Q.of(v); if (!ok(x)) throw new RangeError(`${name} is out of range`); return x; };
+const notNegative = (x) => x.cmp(0) >= 0;
 const key = (e) => [e.route_version, e.source_event, e.message_id, e.beneficiary].join("|");
 
 /**
@@ -46,12 +48,21 @@ export function openLedger({ route_version, source_chain, destination_chain, tok
   };
 }
 
-/** A source-chain send: debits the source and opens a pending claim. */
+/**
+ * A source-chain send: debits the source and opens a pending claim. More than
+ * the source holds, or the same event with another amount, contradicts the
+ * ledger: it becomes an exception and moves nothing.
+ */
 export function send(L, e) {
   const k = key(e);
-  if (L.seen.has("send:" + k)) return L;
+  const amount = within("amount", e.amount, notNegative);
+  if (e.deadline != null && Number.isNaN(Date.parse(e.deadline))) throw new RangeError("deadline is not a date");
+  if (L.seen.has("send:" + k)) {
+    if (L.claims.get(k).amount.cmp(amount) !== 0) L.exceptions.push({ kind: "conflicting_send", key: k });
+    return L;
+  }
+  if (amount.cmp(L.source) > 0) { L.exceptions.push({ kind: "send_exceeds_source", key: k }); return L; }
   L.seen.add("send:" + k);
-  const amount = Q.of(e.amount);
   L.source = L.source.sub(amount);
   L.claims.set(k, { key: k, message_id: e.message_id, beneficiary: e.beneficiary, amount, state: CLAIM_STATE.PENDING,
     sent_at: e.at, deadline: e.deadline ?? null, evidence: [], received: Q.of(0), late: null, bank_credit: false });
@@ -64,6 +75,9 @@ export function send(L, e) {
  * { origin_finalized, proof_at, boundary_at, proof_replaced, recipient, token, source_reverted, received, fee, rate }
  * The claim is credited only when every check passes; otherwise the evidence
  * state is recorded and the claim stays pending (never usable, never a bill credit).
+ * When the source event is reverted after a credit, the credit is taken back:
+ * the same funds are never both usable and unresolved. No other later
+ * observation changes a credited claim.
  */
 export function receipt(L, e) {
   const k = key(e);
@@ -75,23 +89,32 @@ export function receipt(L, e) {
   const ev = classifyReceipt(L, c, e);
   c.evidence.push({ state: ev, at: e.at, receipt_id: e.receipt_id ?? null });
   if (ev !== EVIDENCE.VERIFIED) {
-    if (ev === EVIDENCE.SOURCE_REVERTED) c.state = CLAIM_STATE.UNRESOLVED;
-    else if (ev === EVIDENCE.PROOF_AT_BOUNDARY) c.state = CLAIM_STATE.CHALLENGE;
+    if (ev === EVIDENCE.SOURCE_REVERTED) { if (c.state === CLAIM_STATE.USABLE) reverseCredit(L, c, e.at); c.state = CLAIM_STATE.UNRESOLVED; }
+    else if (ev === EVIDENCE.PROOF_AT_BOUNDARY && c.state === CLAIM_STATE.PENDING) c.state = CLAIM_STATE.CHALLENGE;
     return L;
   }
   if (c.state === CLAIM_STATE.USABLE) return L; // already credited under another receipt id
-  const received = Q.of(e.received ?? c.amount.toString());
-  const fee = Q.of(e.fee ?? "0");
+  const received = within("received", e.received ?? c.amount, notNegative);
+  const fee = within("fee", e.fee ?? "0", notNegative);
   // Fees and conversion differences are separate entries; they never vanish into the credit.
   const conversion = c.amount.sub(received).sub(fee);
   if (!fee.isZero()) L.entries.push({ kind: "fee", key: k, amount: fee.toString(), at: e.at });
   if (!conversion.isZero()) L.entries.push({ kind: "conversion_difference", key: k, amount: conversion.toString(), at: e.at });
   L.usable = L.usable.add(received);
-  c.received = received;
+  c.received = received; c.deductions = { fee, conversion_difference: conversion };
   c.state = CLAIM_STATE.USABLE;
-  c.late = c.deadline != null && Date.parse(e.at) > Date.parse(c.deadline); // fixed at first credit: stays late on replay
+  // Fixed at first credit: stays late on replay. A deadline met at an unreadable time is not known to be met.
+  if (c.late == null) c.late = c.deadline == null ? false : Number.isNaN(Date.parse(e.at)) ? null : Date.parse(e.at) > Date.parse(c.deadline);
   L.entries.push({ kind: "receipt", key: k, amount: received.toString(), at: e.at, late: c.late });
   return L;
+}
+
+/** Undo a credit with opposite entries; the claim is owed in full again. */
+function reverseCredit(L, c, at) {
+  L.usable = L.usable.sub(c.received);
+  for (const [kind, x] of [["receipt", c.received], ...Object.entries(c.deductions)])
+    if (!x.isZero()) L.entries.push({ kind: `${kind}_reversed`, key: c.key, amount: x.mul(-1).toString(), at });
+  c.received = Q.of(0); // a bank credit is its own observation and stays recorded
 }
 
 function classifyReceipt(L, c, e) {
@@ -103,6 +126,7 @@ function classifyReceipt(L, c, e) {
   if (e.origin_finalized !== true) return EVIDENCE.ORIGIN_NOT_FINAL;
   if (e.destination_seen !== true) return EVIDENCE.AWAITING_DESTINATION;
   if (e.proof_replaced) return EVIDENCE.PROOF_REPLACED;
+  if (p.strict && [e.proof_at, e.boundary_at].some((x) => x != null && Number.isNaN(Date.parse(x)))) return EVIDENCE.RECEIPT_INCOMPLETE;
   if (e.proof_at != null && e.boundary_at != null && Date.parse(e.proof_at) === Date.parse(e.boundary_at) && p.strict) return EVIDENCE.PROOF_AT_BOUNDARY;
   if (e.recipient != null && e.recipient !== c.beneficiary) return EVIDENCE.RECIPIENT_MISMATCH;
   if (e.token != null && e.token !== L.token) return EVIDENCE.WRONG_TOKEN;

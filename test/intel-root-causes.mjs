@@ -177,7 +177,7 @@ check("observations: passes of the beta 'rejects' assertion recorded at C3 and C
     const h = l.ledger.hypotheses().find((x) => x.state === "confirmed");
     check(`… and its confirmation says which rules it met (${name})`, h.confirmation.rules === "rc/1", h);
     const p = l.ledger.propose({ at: "2026-12-20T10:00:00Z", actor: "dev-c", fingerprint: h.fingerprint, statement: "a later cause", suspects: [] });
-    check(`… and is continued under the current rules (${name})`, p.entry.v === 2 && RootCauseLedger.verify(l.ledger.entries()).ok, p);
+    check(`… and is continued under the current rules (${name})`, p.entry.v === 3 && RootCauseLedger.verify(l.ledger.entries()).ok, p);
     const back = [...l.ledger.entries(), { ...p.entry, v: 1, seq: p.entry.seq + 1, prev: p.entry.hash }];
     check(`… never going back to the older ones (${name})`, RootCauseLedger.verify(back).errors[0]?.code === "entry_malformed");
   }
@@ -189,6 +189,8 @@ const cases = [
   ["no review at all", () => evidence(obs, { ...REPAIR(), reviews: [] }), ["repair_unreviewed"]],
   ["comments only", () => evidence(obs, { ...REPAIR(), reviews: [{ reviewer: "rev-b", state: "COMMENTED", commit_id: HEAD, submitted_at: T(2) }] }), ["repair_unreviewed"]],
   ["approved only by its author", () => evidence(obs, { ...REPAIR(), reviews: [{ reviewer: "Dev-A", state: "APPROVED", commit_id: HEAD, submitted_at: T(2) }] }), ["repair_self_approved"]],
+  ["approved only by its author's app account", () => evidence(obs, { ...REPAIR(), author: "octo[bot]", reviews: [{ reviewer: "octo", state: "APPROVED", commit_id: HEAD, submitted_at: T(2) }] }), ["repair_self_approved"]],
+  ["approved only by the person behind the app", () => evidence(obs, { ...REPAIR(), author: "octo", reviews: [{ reviewer: "Octo[bot]", state: "APPROVED", commit_id: HEAD, submitted_at: T(2) }] }), ["repair_self_approved"]],
   ["approval on an earlier head", () => evidence(obs, { ...REPAIR(), reviews: [{ reviewer: "rev-b", state: "APPROVED", commit_id: OLD_HEAD, submitted_at: T(2) }] }), ["repair_review_stale"]],
   ["another reviewer's latest review requests changes", () => evidence(obs, { ...REPAIR(), reviews: [...REPAIR().reviews, { reviewer: "rev-g", state: "CHANGES_REQUESTED", commit_id: HEAD, submitted_at: T(3) }] }), ["repair_changes_requested"]],
   ["approval later dismissed", () => evidence(obs, { ...REPAIR(), reviews: [...REPAIR().reviews, { reviewer: "rev-b", state: "DISMISSED", commit_id: HEAD, submitted_at: T(4) }] }), ["repair_unreviewed"]],
@@ -228,6 +230,7 @@ for (const [name, mk, want] of cases) {
 }
 check("independence: the proposer cannot confirm", codesOf(evidence(), "DEV-C").join() === "confirmer_not_independent", codesOf(evidence(), "DEV-C"));
 check("independence: the repair author cannot confirm", codesOf(evidence(), "dev-a").join() === "confirmer_not_independent", codesOf(evidence(), "dev-a"));
+check("independence: nor either of them through an app account", codesOf(evidence(), "dev-c[bot]").join() === "confirmer_not_independent" && codesOf(evidence(), "dev-a[bot]").join() === "confirmer_not_independent");
 check("independence: the approving reviewer may confirm", codesOf(evidence(), "rev-b").length === 0, codesOf(evidence(), "rev-b"));
 {
   const otherFailure = observe([...GOOD, main("3106", C1, [{ suite: "gamma", path: "test/gamma.mjs", assertions: [{ name: "ok", outcome: "failed" }], failures: [{ assertion: 0, kind: "assertion", message: "gamma broke" }] }])]);
@@ -328,7 +331,7 @@ check("independence: the approving reviewer may confirm", codesOf(evidence(), "r
   // Forge: a fresh hypothesis, under test, confirmed with evidence that fails reproduction; chain fully re-hashed.
   const { ledger, id } = underTest();
   const bad = evidence(observe([FAIL_PR, PASS_C3, PASS_C4]));   // reproduced only on an untrusted PR run
-  const forged = [...ledger.entries(), { v: 2, seq: 3, prev: ledger.head(), at: at(), actor: "lead-d", type: "confirm", hypothesis: id, body: { evidence: bad }, hash: "" }];
+  const forged = [...ledger.entries(), { v: 3, seq: 3, prev: ledger.head(), at: at(), actor: "lead-d", type: "confirm", hypothesis: id, body: { evidence: bad }, hash: "" }];
   check("forgery: an unverified hypothesis written as confirmed with a valid chain does not load", RootCauseLedger.load(rechain(forged)).ok === false && errOf(rechain(forged)) === "replay_mismatch", RootCauseLedger.verify(rechain(forged)));
 
   // Forge: a refused entry whose codes were edited.
@@ -336,10 +339,18 @@ check("independence: the approving reviewer may confirm", codesOf(evidence(), "r
   check("forgery: edited refusal codes do not replay", errOf(rechain(f3)) === "replay_mismatch", RootCauseLedger.verify(rechain(f3)));
   // Forge: the proposer confirms their own hypothesis.
   const g = underTest();
-  const self = [...g.ledger.entries(), { v: 2, seq: 3, prev: g.ledger.head(), at: at(), actor: "dev-c", type: "confirm", hypothesis: g.id, body: { evidence: evidence() }, hash: "" }];
+  const self = [...g.ledger.entries(), { v: 3, seq: 3, prev: g.ledger.head(), at: at(), actor: "dev-c", type: "confirm", hypothesis: g.id, body: { evidence: evidence() }, hash: "" }];
   check("forgery: a self-confirmation written into the ledger does not replay", errOf(rechain(self)) === "replay_mismatch", RootCauseLedger.verify(rechain(self)));
+  {
+    // A confirmation written under rc/2, when only case was ignored, still replays as what it was.
+    const { ledger, id } = underTest();
+    ledger.confirm({ at: at(), actor: "lead-d", hypothesis: id, evidence: evidence() });
+    const old = rechain(ledger.entries().map((e) => ({ ...clone(e), v: 2, ...(e.type === "confirm" ? { actor: "dev-c[bot]", body: { evidence: { ...clone(e.body.evidence), rules: "rc/2" } } } : {}) })));
+    const oldRes = RootCauseLedger.verify(old);
+    check("an rc/2 ledger still loads, judged by rc/2; the same entries as rc/3 do not", oldRes.ok && !RootCauseLedger.verify(rechain(old.map((e) => ({ ...clone(e), v: 3, ...(e.type === "confirm" ? { body: { evidence: { ...clone(e.body.evidence), rules: "rc/3" } } } : {}) })))).ok, oldRes);
+  }
   // Forge: a malformed request inserted with a valid chain.
-  const m = [...g.ledger.entries(), { v: 2, seq: 3, prev: g.ledger.head(), at: "not-a-time", actor: "lead-d", type: "begin_test", hypothesis: g.id, body: {}, hash: "" }];
+  const m = [...g.ledger.entries(), { v: 3, seq: 3, prev: g.ledger.head(), at: "not-a-time", actor: "lead-d", type: "begin_test", hypothesis: g.id, body: {}, hash: "" }];
   check("forgery: a malformed entry with a valid chain → replay_rejected", errOf(rechain(m)) === "replay_rejected", RootCauseLedger.verify(rechain(m)));
   check("verify: a non-array → entry_malformed", RootCauseLedger.verify({}).errors[0].code === "entry_malformed");
   check("diagnostics carry seq and code only", RootCauseLedger.verify(t1).errors.every((e) => Object.keys(e).sort().join() === "code,seq"));

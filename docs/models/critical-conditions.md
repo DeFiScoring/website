@@ -42,7 +42,7 @@ Who may confirm a condition is decided under #239 and #242.
 
 Nothing numeric. Recording a condition changes no severity, band, label, reason or legacy value. The override's kind (`withhold` or `cap_dimension`) does what it always did, and the test compares every item of three publications with and without conditions.
 
-A condition held by a `cap_dimension` override on a non-compensating dimension cannot be averaged away. A `weighted_mean` parameter document must declare `aggregation.non_compensating`, and the overall severity is never below those dimensions ([bands-and-abstention.md](bands-and-abstention.md) §6).
+A condition held by a `cap_dimension` override cannot be averaged away, nor hidden by hysteresis or by a dimension that is not assessed: the overall severity is never below the override's floor ([overrides.md](overrides.md)). In addition, a `weighted_mean` parameter document must declare `aggregation.non_compensating`, and the overall severity is never below those dimensions either ([bands-and-abstention.md](bands-and-abstention.md) §6).
 
 ## Where it is shown
 

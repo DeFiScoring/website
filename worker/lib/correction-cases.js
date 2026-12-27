@@ -139,9 +139,12 @@ export function sponsorRequest(baseline, request) {
 /* ---------- sealed dual review ---------- */
 
 /**
- * Two independent assessments are sealed (only a commitment is visible) until
- * both are in. A conflicted reviewer recuses. A missing review is pending.
- * Substantive disagreement withholds until adjudicated. An approval is bound
+ * At least two independent assessments are sealed (only a commitment is
+ * visible) until every assigned reviewer's is in. A commitment covers a random
+ * nonce, revealed with the assessment, so nobody can find a judgment by trying
+ * all of them. A conflicted reviewer recuses. A missing review is pending.
+ * Disagreement, or reviewers who agree that they cannot judge, withholds until
+ * adjudicated. An approval is bound
  * to the evidence and artifact digests; changing either invalidates it.
  */
 export class ReviewPanel {
@@ -150,39 +153,46 @@ export class ReviewPanel {
     this.evidence_digest = evidence_digest;
     this.artifact_digest = artifact_digest;
     this.conflicts = new Set(conflicts);
-    this.reviewers = reviewers.filter((r) => !this.conflicts.has(r));
-    this.recused = reviewers.filter((r) => this.conflicts.has(r)).sort();
+    const named = [...new Set(reviewers)];
+    this.reviewers = named.filter((r) => !this.conflicts.has(r));
+    this.recused = named.filter((r) => this.conflicts.has(r)).sort();
     this.sealed = new Map();
     this.adjudication = null;
   }
-  submit(reviewer, assessment) {
+  submit(reviewer, assessment, { nonce = hex(crypto.getRandomValues(new Uint8Array(16))) } = {}) {
     if (this.conflicts.has(reviewer)) return { ok: false, reason: 'recused_conflict' };
     if (!this.reviewers.includes(reviewer)) return { ok: false, reason: 'not_assigned' };
     if (this.sealed.has(reviewer)) return { ok: false, reason: 'already_sealed' };
     if (!JUDGMENTS.includes(assessment.judgment)) return { ok: false, reason: 'unknown_judgment' };
-    const body = { reviewer, ...assessment, evidence_digest: this.evidence_digest, artifact_digest: this.artifact_digest };
+    const body = { reviewer, ...assessment, evidence_digest: this.evidence_digest, artifact_digest: this.artifact_digest, nonce };
     this.sealed.set(reviewer, { body, commitment: digest(body) });
     return { ok: true, commitment: digest(body) };
   }
-  /** What anyone can see before both are in: commitments only, never contents. */
+  /** Two or more reviewers, and every one of them has answered. */
+  complete() { return this.reviewers.length >= 2 && this.reviewers.every((r) => this.sealed.has(r)); }
+  /** What anyone can see before all are in: commitments only, never contents. */
   visible() {
     return { case_id: this.case_id, commitments: [...this.sealed.entries()].map(([r, s]) => ({ reviewer: r, commitment: s.commitment })).sort((a, b) => cmp(a.reviewer, b.reviewer)),
-      recused: this.recused, revealed: this.sealed.size >= 2 ? this.compare() : null };
+      recused: this.recused, revealed: this.complete() ? this.compare() : null };
   }
   compare() {
-    if (this.sealed.size < 2) return { state: 'pending', missing: this.reviewers.filter((r) => !this.sealed.has(r)).sort() };
-    const [a, b] = [...this.sealed.values()].map((s) => s.body).sort((x, y) => cmp(x.reviewer, y.reviewer));
-    const stale = [a, b].some((x) => x.evidence_digest !== this.evidence_digest || x.artifact_digest !== this.artifact_digest);
+    if (!this.complete()) return { state: 'pending', missing: this.reviewers.filter((r) => !this.sealed.has(r)).sort(), ...(this.reviewers.length < 2 ? { reason: 'second_reviewer_needed' } : {}) };
+    const assessments = [...this.sealed.values()].map((s) => s.body).sort((x, y) => cmp(x.reviewer, y.reviewer));
+    const [a] = assessments;
+    const stale = assessments.some((x) => x.evidence_digest !== this.evidence_digest || x.artifact_digest !== this.artifact_digest);
     if (stale) return { state: 'invalidated', reason: 'digest_changed' };
-    const agree = a.judgment === b.judgment && (a.decision ?? null) === (b.decision ?? null);
-    if (agree) return { state: 'approved', judgment: a.judgment, decision: a.decision ?? null, assessments: [a, b] };
+    const agree = assessments.every((x) => x.judgment === a.judgment && (x.decision ?? null) === (a.decision ?? null));
+    // Agreeing that nobody can judge approves nothing.
+    if (agree && CLASSES.includes(a.judgment)) return { state: 'approved', judgment: a.judgment, decision: a.decision ?? null, assessments };
     if (this.adjudication && this.adjudication.evidence_digest === this.evidence_digest && this.adjudication.artifact_digest === this.artifact_digest) {
-      return { state: 'adjudicated', judgment: this.adjudication.judgment, decision: this.adjudication.decision ?? null, by: this.adjudication.by, assessments: [a, b] };
+      return { state: 'adjudicated', judgment: this.adjudication.judgment, decision: this.adjudication.decision ?? null, by: this.adjudication.by, assessments };
     }
-    return { state: 'withheld', reason: 'substantive_disagreement', assessments: [a, b] };
+    return { state: 'withheld', reason: agree ? a.judgment : 'substantive_disagreement', assessments };
   }
   adjudicate({ by, judgment, decision }) {
     if (this.reviewers.includes(by) || this.conflicts.has(by)) return { ok: false, reason: 'adjudicator_must_be_independent' };
+    if (this.compare().state === 'pending') return { ok: false, reason: 'judgments_not_sealed' };
+    if (!CLASSES.includes(judgment)) return { ok: false, reason: 'unknown_judgment' };
     this.adjudication = { by, judgment, decision, evidence_digest: this.evidence_digest, artifact_digest: this.artifact_digest };
     return { ok: true };
   }

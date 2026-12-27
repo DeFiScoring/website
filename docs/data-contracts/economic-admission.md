@@ -1,7 +1,7 @@
 # Lending deployment and redemption-route admission (#747, evidence G4)
 
 - **Module:** `worker/lib/economic-admission.js` (pure).
-- **Tests:** `test/economic-admission.mjs` (39 checks).
+- **Tests:** `test/economic-admission.mjs` (suite prints its count).
 - **Fixture:** `test/fixtures/admission/packets.json`.
 - **Proposed tables:** `test/fixtures/admission/proposed-economic-coverage.sql`. This is not a migration; a slot is requested on #200.
 - **Contract:** `1.0.0`. **Matrix:** `admission-matrix/1`.
@@ -32,7 +32,7 @@ It also carries:
 | `withdrawn` | The record was withdrawn at or before `at`. The reason is recorded. |
 | `suspended` | A material upgrade of the same chain and deployment to another implementation, after the record took effect and at or before `at`. `detail.suspended_from` is the upgrade time. |
 | `suspended`, `upgrade_unresolved` | Such an upgrade whose materiality is not stated or whose date cannot be read. Only `material: false`, or a date outside the interval, leaves the use admitted. |
-| `candidate` | Something is missing (`detail.gaps`): evidence manifest, implementation evidence, known fee behaviour, a reconciled packet, a recorded review, a next review date, or the review is overdue. A reinstatement additionally needs evidence collected, and a review recorded, at or after its own effective start. |
+| `candidate` | Something is missing (`detail.gaps`): evidence manifest, implementation evidence, known fee behaviour, a reconciled packet, a recorded review, a next review date, or the review is overdue. A review or evidence with no readable date, or a date after `at`, counts as missing (`review_date_invalid`, `evidence_date_invalid`). A reinstatement also needs evidence collected and a review recorded after the upgrade. The upgrade history decides that a record is a reinstatement; `reinstates` alone also does, from its own effective start. |
 | `admitted` | None of the above. |
 
 `blocked_by` is separate from the verdict:

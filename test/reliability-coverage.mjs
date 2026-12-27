@@ -201,6 +201,17 @@ function mulberry32(a) {
   check("E1/E: scrubbing drops attributes not on the allowlist", Object.keys(scrubDiagnostic({ logical_id: "x", body: "b", ip: "1.2.3.4" })).join() === "logical_id", null);
 }
 
+// ---- F. Times and copies that prove nothing ----
+{
+  const now = "2026-12-16T00:10:00Z", cfg = { interval_ms: 5 * 60e3, now }, one = (at) => ({ at, ok: true, rows: 40 });
+  check("E1/F: an evaluation with an unreadable or future time is no evidence", ["soon", null, "2026-12-16T01:00:00Z"].every((at) => { const s = monitoringState([one(at)], cfg); return s.state === MONITORING.UNCERTAIN && !s.service_level_claimable && s.reasons.join() === "no_readable_evaluation_time"; }));
+  check("E1/F: …and does not displace a good one", [[one(now), one("soon")], [one("soon"), one(now)]].every((e) => monitoringState(e, cfg).state === MONITORING.MEASURED));
+  check("E1/F: an unreadable clock or interval is uncertain", monitoringState([one(now)], { ...cfg, now: "x" }).state === MONITORING.UNCERTAIN && monitoringState([one(now)], { now }).state === MONITORING.UNCERTAIN);
+  const g = { logical_id: "a", outcome: OUTCOME.GOOD }, b = { logical_id: "a", outcome: OUTCOME.BAD }, count = (s) => reconcile(dedupeEligibility(s).requests, (r) => r.outcome);
+  check("E1/F: copies of one request that disagree give an unknown outcome, in either order", [[g, b], [b, g]].every((s) => { const c = count(s); return c.eligible === 1 && c.good === 0 && c.unknown === 1; }), [count([g, b]), count([b, g])]);
+  check("E1/F: copies that agree are one good request", count([g, { ...g }]).good === 1 && count([g, { ...g }]).unknown === 0);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);
