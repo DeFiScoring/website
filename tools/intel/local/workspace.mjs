@@ -185,7 +185,7 @@ export function blankWorkspace(dir, { now = () => Date.now() } = {}) {
   if (fs.existsSync(real)) throw new WorkspaceError("not-empty", `${dir} exists; a restore needs a new directory`);
   fs.mkdirSync(real, { recursive: true, mode: 0o700 });
   const f = openFiles(real, now);
-  return { dir: real, ...f, finish() { f.close(); writeMarker(real, now); }, discard() { f.close(); fs.rmSync(real, { recursive: true, force: true }); } };
+  return { dir: real, ...f, db: d1Over(f.sqlite), finish() { applyMigrations(f.sqlite, MIGRATIONS_DIR); f.close(); writeMarker(real, now); }, discard() { f.close(); fs.rmSync(real, { recursive: true, force: true }); } };
 }
 
 /** Opens a workspace. A missing one is made only with `create`, so a mistyped path is an error and not an empty system. */

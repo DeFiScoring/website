@@ -12,7 +12,8 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { main } from "../tools/intel/local/backup.mjs";
 import { main as register } from "../tools/intel/local/register.mjs";
-import { openWorkspace } from "../tools/intel/local/workspace.mjs";
+import { MARKER, openWorkspace } from "../tools/intel/local/workspace.mjs";
+import { createKnowledge } from "../tools/intel/lib/knowledge.mjs";
 import { guardedKnowledge, openHeads } from "../tools/intel/local/heads.mjs";
 import { replay, resolve, snapshot, canonicalJson } from "../tools/intel/lib/crosswalk.js";
 
@@ -90,7 +91,12 @@ fs.renameSync(W, W + "-lost");
 
 // ── an old bundle, or another one ───────────────────────────────────────────
 {
-  const w = dir("late"), r = await restore(good.out, good.pin, w, "--heads", H);
+  const w = dir("late"), write = fs.writeFileSync;
+  let marked = false;
+  fs.writeFileSync = (f, ...a) => { if (String(f) === path.join(w, MARKER)) marked = true; return write(f, ...a); };
+  const r = await restore(good.out, good.pin, w, "--heads", H);
+  fs.writeFileSync = write;
+  check("a restore is never marked usable before the heads were checked", r.code === 1 && !marked, r);
   check("a bundle older than the recorded heads is refused: decisions would be lost", r.code === 1 && /shorter than the recorded head/.test(r.report.message) && !fs.existsSync(w), r);
   check("without heads it restores, and says that they were not checked", (await restore(good.out, good.pin, dir("plain"))).report.heads === "not checked");
   const other = await create(R);
@@ -134,7 +140,8 @@ fs.renameSync(W, W + "-lost");
 
 // ── stopped in the middle ───────────────────────────────────────────────────
 {
-  let stopped = 0, unusable = 0;
+  // Killed after the last step, the workspace is whole: every check came before it was marked.
+  let stopped = 0, unusable = 0, whole = 0;
   for (const ms of [120, 200, 260, 320]) {
     const w = dir("killed");
     const p = spawn(process.execPath, ["--no-warnings", CLI, "restore", "--from", good.out, "--pin", good.pin, "--workspace", w], { stdio: "ignore" });
@@ -145,9 +152,13 @@ fs.renameSync(W, W + "-lost");
     if (await closed !== "SIGKILL") continue;
     stopped++;
     const r = await register(["status", "--workspace", w, "--heads", dir("h")]);
-    if (r.code === 1 && r.report.error === "no-workspace") unusable++;
+    if (r.code === 1 && ["no-workspace", "bad-marker"].includes(r.report.error)) unusable++;
+    else if (fs.existsSync(path.join(w, MARKER))) {
+      const ws = openWorkspace(w);
+      try { if (canonicalJson(snapshot((await createKnowledge({ db: ws.db, environment: "intel-local" }).load()).xw)) === before) whole++; } finally { ws.close(); }
+    }
   }
-  check("a restore that was killed leaves nothing that opens as a workspace", stopped > 0 && unusable === stopped, { stopped, unusable });
+  check("a restore that was killed leaves nothing that opens, or a whole workspace", stopped > 0 && unusable + whole === stopped, { stopped, unusable, whole });
 }
 for (const a of [[], ["create", "--workspace", R], ["restore", "--from", good.out, "--workspace", dir("x")], ["verify", "--from", good.out, "--pin", "abc"]]) {
   const r = spawnSync(process.execPath, ["--no-warnings", CLI, ...a], { encoding: "utf8" });
