@@ -19,6 +19,8 @@ import * as FIN from "../tools/intel/lib/finmath.js";
 import { positionMeasures } from "../worker/lib/position-math.js";
 import { scopeHealth } from "../worker/lib/loan-health.js";
 import * as decimal from "../worker/lib/decimal.js";
+import { digestOf } from "../tools/intel/lib/context.js";
+import { INPUT_VERSION as RISK_INPUT, runFinancialRisk } from "../tools/intel/lib/financial-risk-specialist.js";
 import { importViolations } from "../tools/intel/isolation.mjs";
 import * as REG from "../worker/lib/model-registry.js";
 import * as MV from "../worker/lib/model-validation.js";
@@ -68,6 +70,22 @@ function pipeline(c) {
 }
 const A = pipeline(fixture.candidates.A);
 const B = pipeline(fixture.candidates.B);
+
+/* ================= the financial risk specialist reads the real gate (#1124) ================= */
+{
+  const stored = [A.signed, B.signed], options = { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} };
+  const adapter = (over = {}) => ({ report_hash }) => V.qualificationGate(stored.find((r) => r.report_hash === report_hash), { ...options, ...over });
+  const policy_hash = A.gate.policy_hash;
+  const review = (inputs, validationGate = adapter()) => {
+    const text = JSON.stringify({ schema: RISK_INPUT, operation: "review_validation", inputs });
+    const record = { record_id: "review", digest: digestOf(text), text, state: "admitted", class: "admitted-knowledge", provenance: { commit: "7".repeat(40), path: "fixtures/review.jsonl", line_start: 1, line_end: 1 } };
+    return runFinancialRisk({ operation: "review_validation", evidence_id: "review", budget_tokens: 1024, rights: (_r, use) => use === "rag", validationGate, generation: { generation_id: "synthetic", manifest_sha256: digestOf("release"), verified: true, records: [record] } });
+  };
+  check("specialist: a synthetic report that the real gate accepts is reviewable, with the same pins", (() => { const r = review({ report_hash: A.report.report_hash, policy_hash }); return r.status === "reviewable" && r.report_hash === A.report.report_hash && r.policy_hash === policy_hash; })());
+  const no = (r) => r.status === "refused" && r.code === "validation_not_confirmed";
+  check("specialist: a blocked report, an unknown report, another policy and a revoked key are refused by the real gate", no(review({ report_hash: B.report.report_hash, policy_hash })) && no(review({ report_hash: H("absent"), policy_hash })) && no(review({ report_hash: A.report.report_hash, policy_hash: H("other") }))
+    && no(review({ report_hash: A.report.report_hash, policy_hash }, adapter({ revocations: { key_ids: ["release-key-1"] } }))));
+}
 
 /* ================= evidence made from real runs of the finance modules ================= */
 {
