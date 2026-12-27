@@ -1,6 +1,6 @@
 # Decision record: who validates a model (#527)
 
-Status: **decided** · 2026-12-18, review period and tiers added 2026-12-23 · Deciding role: owner · Machine-readable form: [`validation-policy.json`](validation-policy.json) · Contract `model-validation` (`docs/models/validation.md`)
+Status: **decided** · 2026-12-18, review period and tiers added 2026-12-23, legal risk accepted 2026-12-27 · Deciding role: owner · Machine-readable form: [`validation-policy.json`](validation-policy.json) · Contract `model-validation` (`docs/models/validation.md`)
 
 This record names no person. Validators and authors are identified only by opaque references, as `docs/models/validation.md` describes.
 
@@ -35,8 +35,8 @@ The model **stays unpublished**. It does not publish with a stated limit. The ga
 
 ## Evidence that was not obtained
 
-- **External review quotes:** not obtained. Option 2 does not need them.
-- **Legal advice on whether supervisory model-risk guidance applies:** not obtained. This is an open risk, not a conclusion. No page may say that such guidance does or does not apply, and no page may present this validation as compliance with it.
+- **External review quotes:** not obtained. Option 2 does not need them. Recorded as an accepted risk on 2026-12-19 ([`independent-validation.md`](independent-validation.md)).
+- **Legal advice on whether supervisory model-risk guidance applies:** not obtained. On 2026-12-27 the owner accepted going without it as a risk, for now. That is not a conclusion about the guidance. No page may say that such guidance does or does not apply, and no page may present this validation as compliance with it.
 - **People able to review without having authored:** none available on 2026-12-23, as reported by the owner. Until someone is appointed, new models stay unpublished.
 
 ## Spend and prerequisites (#202)
@@ -55,7 +55,6 @@ The owner's decisions, with a recommendation for each, are in [`roles-and-people
 | --- | --- | --- |
 | A separate human validator | None available on 2026-12-23. Until one is appointed, every new model stays unpublished. | Owner |
 | Governance cutover (#526) | To be recorded after a validator is appointed. Until then the rule is not in force. | Owner |
-| Legal advice on supervisory guidance | Not obtained. The owner has not recorded it as an accepted risk. | Owner |
 | Identity references bound to accounts (#239, #236) | Not built. Until then, two different references show two people only if they are recorded honestly. | Engineering |
 
 An AI session is not a validator. Its tests, reconstructions and notes can be evidence that a person reviews; they are never the sign-off.

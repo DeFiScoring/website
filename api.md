@@ -881,6 +881,8 @@ channels are kept, and go on when your plan includes them again.
 
 The score endpoints on this page are a frozen legacy surface. Their paths, field names, types, scales (300–850 for the wallet, where higher means more creditworthy; 0–100 for protocols, where higher means safer), band keys and status codes will not change. New fields may be added, so ignore keys you do not recognise. Asset risk ratings are a different quantity, served only under the versioned `/api/v1` namespace. They are not comparable with either score here, and there is no conversion between them. See the [API migration notes](/api/migration/) for each field's meaning and for the versioning rules.
 
+**Older wallet routes.** Two health-score routes from before the wallet score are not documented here. The one that scores a wallet is deprecated: use `GET /api/wallet-score`. It keeps answering until a removal date is announced, and for at least 180 days after that. The [migration notes](/api/migration/) name both routes and map each field.
+
 ## 8. Status
 
 There is no separate status page yet. If you suspect a degradation, email `admin@defiscoring.com`.
@@ -1699,7 +1701,8 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/peers
         "symbol": "PL2",
         "rank": 2,
         "peer_group_id": null,
-        "rating_summary": { "status": "not_published", "value": null, "band": null }
+        "rating_summary": { "status": "not_published", "value": null, "band": null },
+        "critical_condition": null
       }
     ],
     "ratings_status": "read"

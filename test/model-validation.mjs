@@ -202,7 +202,7 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   check("#527 policy: every tier requires at least separate_person",
     TIERS.every((t) => V.INDEPENDENCE_LEVELS.indexOf(rec.tiers[t].independence) >= V.INDEPENDENCE_LEVELS.indexOf("separate_person")), rec.tiers);
   check("#527 policy: no-validator fallback is unpublished, enforced after the governance cutover, nothing obtained is claimed",
-    rec.fallback_when_no_validator === "unpublished" && rec.enforced === "after_governance_cutover" && rec.legal_advice === "not_obtained" && rec.external_quotes === "not_obtained");
+    rec.fallback_when_no_validator === "unpublished" && rec.enforced === "after_governance_cutover" && rec.legal_advice === "not_obtained" && rec.legal_advice_risk === "accepted" && rec.external_quotes === "not_obtained");
   const ver = { version_id: "stablecoin-risk@1.0.0", params_hash: h("1"), author_ref: AUTHOR };
   const at = { now: T(2) };
   for (const tier of TIERS) {

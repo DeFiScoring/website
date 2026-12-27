@@ -39,7 +39,7 @@ Decided and not reopened here: a separate person for every tier, both scopes (co
 | --- | --- | --- | --- |
 | 1 | Appoint a validator: a person who wrote neither the model nor its parameters | Appoint one person for all classes first. They need to read the model card, reproduce the fixtures and record a pass or a failure. | Every new model stays unpublished. |
 | 2 | Record the governance cutover (#526) | Only after 1, and after #1585 and #1665 are merged and applied. Before that, a version could be registered without an author. | The validation rule exists but is not in force. |
-| 3 | Legal advice on supervisory model-risk guidance | Say in writing whether going without it is an accepted risk. `independent-validation.md` calls it accepted on 19 December; the later decision record says it is not. This page does not choose. | The last box of #527 stays open. |
+| 3 | Legal advice on supervisory model-risk guidance | **Decided on 27 December 2026:** going without it is an accepted risk for now. The [decision record](validation-decision-527.md#evidence-that-was-not-obtained) says what no page may claim meanwhile. | Nothing further is needed for #527. |
 | 4 | Gate artifact sign-offs by person | Extend the check of #1665 to them, so that all five sign-offs of #186 are as strong as the validation. | One person with two roles can sign off their own artifact. The validation still needs another person. |
 | 5 | A version whose validation later fails or expires | Decide whether it may stay active, and whether a rollback may restore it. Recommended: an expiry warns 60 days ahead and does not switch a model off; a failure halts new publications. | An expired or failed validation blocks only the next promotion. |
 
