@@ -177,6 +177,7 @@
   {"id": "endpoint-hosting", "file": "test/endpoint-hosting.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#461", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "error-exposure", "file": "test/error-exposure.mjs", "lane": "runner", "prerequisites": [], "owner": "#541", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "evidence", "file": "test/evidence.mjs", "lane": "runner", "prerequisites": [], "owner": "#308", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "chain-state-inputs", "file": "test/chain-state-inputs.mjs", "lane": "deferred", "prerequisites": [], "owner": "#1721", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120, "deferred": {"reason": "Offline; needs its line in SUITES, which the integrator adds after merge", "issue": "#200"}},
   {"id": "evidence-manifest", "file": "test/evidence-manifest.mjs", "lane": "runner", "prerequisites": [], "owner": "#402", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "evidence-oracles", "file": "test/evidence-oracles.mjs", "lane": "runner", "prerequisites": [], "owner": "#747", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 240},
   {"id": "evidence-runtime", "file": "test/evidence-runtime.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#377", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
