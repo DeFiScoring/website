@@ -86,6 +86,7 @@
   {"path":"worker/lib/model-compare.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #851."},
   {"path":"worker/lib/model-inventory.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #176."},
   {"path":"worker/lib/network-admission.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #785."},
+  {"path":"worker/lib/network-facts.js","owner_issue":514,"reason":"Research module: no network has a dated observation yet, so nothing may read it."},
   {"path":"worker/lib/network-profile.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #514."},
   {"path":"worker/lib/observations.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #160."},
   {"path":"worker/lib/offline-packet.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #870."},
