@@ -1,9 +1,8 @@
 // worker/lib/nft.js
 // ----------------------------------------------------------------------------
 // NFT collection reader. Provider tiers:
-//   1. Alchemy NFT API   — when ALCHEMY_KEY is set (richest metadata)
-//   2. Moralis NFT API   — when MORALIS_KEY is set (good chain coverage)
-//   3. Reservoir         — keyless free tier, supports the major EVM L2s
+//   1. Moralis NFT API   — when MORALIS_KEY is set (good chain coverage)
+//   2. Reservoir         — keyless free tier, supports the major EVM L2s
 //
 // Returned shape is identical regardless of provider so handlers/nfts.js
 // never branches on which one answered. Each chain is independent — a
@@ -70,7 +69,7 @@ function floorOf(v) {
 }
 
 // Reservoir public hosts. Chains not listed here simply return [] from the
-// Reservoir tier — Alchemy/Moralis cover the gaps when keys are present.
+// Reservoir tier — Moralis covers the gaps when its key is present.
 // Source: https://docs.reservoir.tools (2024 host map).
 const RESERVOIR_HOSTS = {
   ethereum: 'https://api.reservoir.tools',
@@ -91,31 +90,7 @@ const MAX_COLLECTIONS_PER_CHAIN = 50;
 // recompute, and the dashboard refreshes manually anyway.
 const NFT_CACHE_TTL = 300;
 
-// ----- Tier 1: Alchemy --------------------------------------------------------
-
-async function alchemyNftCollections(chain, env, wallet) {
-  if (!env.ALCHEMY_KEY) throw new TierError('not_configured');
-  if (!chain.alchemy) throw new TierError('unsupported_chain');
-  const url = `https://${chain.alchemy}.g.alchemy.com/nft/v3/${env.ALCHEMY_KEY}` +
-              `/getContractsForOwner?owner=${wallet}&pageSize=${MAX_COLLECTIONS_PER_CHAIN}` +
-              `&withMetadata=true`;
-  const j = await tierFetch(url, { headers: { accept: 'application/json' } });
-  return completeList(j, 'contracts', 'pageKey').map((c) => ({
-    chain:        chain.id,
-    chainName:    chain.name,
-    contract:     (c.address || '').toLowerCase(),
-    name:         c.name || c.openSeaMetadata?.collectionName || 'Unknown collection',
-    symbol:       c.symbol || null,
-    standard:     c.tokenType || 'ERC721',
-    count:        countOf(c.totalBalance ?? c.numDistinctTokensOwned),
-    image:        c.openSeaMetadata?.imageUrl || c.media?.[0]?.thumbnail || null,
-    floorEth:     floorOf(c.openSeaMetadata?.floorPrice),
-    verified:     c.openSeaMetadata?.safelistRequestStatus === 'verified',
-    source:       'alchemy',
-  })).filter((c) => c.contract && (c.count == null || c.count > 0));
-}
-
-// ----- Tier 2: Moralis --------------------------------------------------------
+// ----- Tier 1: Moralis --------------------------------------------------------
 
 async function moralisNftCollections(chain, env, wallet) {
   if (!env.MORALIS_KEY) throw new TierError('not_configured');
@@ -140,7 +115,7 @@ async function moralisNftCollections(chain, env, wallet) {
   })).filter((c) => c.contract && (c.count == null || c.count > 0));
 }
 
-// ----- Tier 3: Reservoir (keyless) -------------------------------------------
+// ----- Tier 2: Reservoir (keyless) -------------------------------------------
 
 async function reservoirNftCollections(chain, env, wallet) {
   const host = RESERVOIR_HOSTS[chain.id];
@@ -173,7 +148,6 @@ async function reservoirNftCollections(chain, env, wallet) {
 // =============================================================================
 
 const TIERS = [
-  ['alchemy', alchemyNftCollections],
   ['moralis', moralisNftCollections],
   ['reservoir', reservoirNftCollections],
 ];

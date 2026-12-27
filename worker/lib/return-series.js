@@ -60,6 +60,8 @@ export function configProblems(config) {
     if (v === null || v === undefined) continue;
     if (typeof v !== "number" || !Number.isFinite(v) || v < 0) p.push(`bad_limit:${k}`);
   }
+  // With no source that must agree, the median of sources that disagree would call the primary an outlier.
+  if (limits.cross_source_min_agreeing === 0) p.push("bad_limit:cross_source_min_agreeing");
   const anySet = LIMIT_KEYS.some((k) => limits[k] !== null && limits[k] !== undefined);
   if (anySet && (typeof config.change_ref !== "string" || !config.change_ref)) p.push("limits_set_without_change_ref");
   return p;
@@ -81,7 +83,7 @@ const above = (x, limit) => Number(x.toFixed(10)) > limit;
 /**
  * Build a return series.
  *   spec: { subject_id, primary_source, window_start, window_end, interval_seconds,
- *           lifecycle_edges?: [{ id, kind, from, to, ratio, effective_at }],
+ *           lifecycle_edges?: [{ id, kind, from, to, ratio, effective_at, state? }],
  *           config?: RETURN_SERIES_CONFIG }
  *   observations: [{ observation_id, subject_id, source_id, observed_at, value_text,
  *                    volume_text?, depth_text? }]
@@ -101,16 +103,26 @@ export function buildReturnSeries(spec, observations) {
     return { version: RETURN_SERIES_VERSION, state: "refused", reasons: ["bad_window"] };
   }
   const edges = spec.lifecycle_edges;
-  const edgeList = Array.isArray(edges) ? edges.filter((e) => LIFECYCLE_KINDS.includes(e.kind)) : [];
+  // An edge the builder cannot read or cannot apply is no evidence that nothing changed.
+  const edgeProblems = lifecycleEdgeProblems(edges);
+  if (edgeProblems.length) return { version: RETURN_SERIES_VERSION, state: "refused", reasons: edgeProblems };
+  const edgeList = Array.isArray(edges) ? edges.filter((e) => LIFECYCLE_KINDS.includes(e.kind) && e.state !== "closed") : [];
   // The subject chain: the series is expressed in units of the last successor.
   const chain = subjectChain(spec.subject_id, edgeList);
+  const unsupported = (edges || []).filter((e) => UNSUPPORTED_KINDS.includes(e.kind) && e.state !== "closed" && chain.some((c) => c.subject === e.from)
+    && !(Date.parse(e.effective_at) >= end + step)).map((e) => `lifecycle_edge_unsupported:${e.kind}`);
+  if (chain.cycle) unsupported.push("lifecycle_edges_cycle");
+  if (unsupported.length) return { version: RETURN_SERIES_VERSION, state: "refused", reasons: [...new Set(unsupported)].sort() };
   const target = chain[chain.length - 1].subject;
 
   const slots = [];
   for (let t = start; t <= end; t += step) slots.push(t);
   const bySlot = new Map(slots.map((t) => [t, []]));
+  // A primary print whose time cannot be read belongs to no interval. It is listed, not dropped without a word.
+  const unplaced = [];
   for (const o of observations || []) {
     const at = Date.parse(o.observed_at);
+    if (!Number.isFinite(at) && o.source_id === spec.primary_source && chain.some((c) => c.subject === o.subject_id)) unplaced.push({ observation_id: o.observation_id ?? null, reason: "unreadable_time" });
     if (!Number.isFinite(at) || at < start || at >= end + step) continue;
     const slot = start + Math.floor((at - start) / step) * step;
     if (bySlot.has(slot)) bySlot.get(slot).push(o);
@@ -118,8 +130,8 @@ export function buildReturnSeries(spec, observations) {
 
   const flagUse = Object.fromEntries(Object.values(FLAGS).map((f) => [f, { checked: 0, unchecked: 0 }]));
   const volumeFlagCounts = {};
-  const hasVolumeAny = (observations || []).some((o) => Number.isFinite(num(o.volume_text)));
-  const hasDepthAny = (observations || []).some((o) => Number.isFinite(num(o.depth_text)));
+  const hasVolumeAny = (observations || []).some((o) => num(o.volume_text) >= 0);
+  const hasDepthAny = (observations || []).some((o) => num(o.depth_text) >= 0);
   const hasSecondary = (observations || []).some((o) => o.source_id !== spec.primary_source);
   const points = [];
   let prevValue = null, repeats = 0;
@@ -156,7 +168,6 @@ export function buildReturnSeries(spec, observations) {
     if (!owner.ratio_valid) flags.push(FLAGS.LIFECYCLE_BREAK);
 
     if (L.repeated_stale_max_repeats !== null && L.repeated_stale_max_repeats !== undefined) {
-      flagUse[FLAGS.REPEATED_STALE].checked++;
       repeats = prevValue !== null && spelling(cand.value_text) === prevValue ? repeats + 1 : 0;
       if (repeats > L.repeated_stale_max_repeats) flags.push(FLAGS.REPEATED_STALE);
     }
@@ -169,7 +180,7 @@ export function buildReturnSeries(spec, observations) {
       flagUse[FLAGS.THIN_LIQUIDITY].unchecked++; unchecked.push(FLAGS.THIN_LIQUIDITY);
     }
     const volumeFlags = [];
-    if (L.inflated_volume_max_turnover != null && Number.isFinite(vol) && Number.isFinite(depth) && depth > 0) {
+    if (L.inflated_volume_max_turnover != null && vol >= 0 && Number.isFinite(vol) && Number.isFinite(depth) && depth > 0) {
       flagUse[FLAGS.INFLATED_VOLUME].checked++;
       if (above(vol / depth, L.inflated_volume_max_turnover)) volumeFlags.push(FLAGS.INFLATED_VOLUME);
     } else if (L.inflated_volume_max_turnover != null && hasVolumeAny && hasDepthAny) {
@@ -205,6 +216,16 @@ export function buildReturnSeries(spec, observations) {
     });
   }
 
+  // A print is checked for repetition against its neighbour, before or after it. One that stands alone between gaps was compared with nothing.
+  if (L.repeated_stale_max_repeats != null) {
+    points.forEach((p, i) => {
+      if (p.state === "gap") return;
+      const alone = [points[i - 1], points[i + 1]].every((x) => !x || x.state === "gap");
+      flagUse[FLAGS.REPEATED_STALE][alone ? "unchecked" : "checked"]++;
+      if (alone) p.unchecked = [FLAGS.REPEATED_STALE, ...(p.unchecked ?? [])];
+    });
+  }
+
   // Returns only between adjacent intervals that are both usable: a gap or an
   // excluded point is never bridged.
   const returns = [];
@@ -220,6 +241,8 @@ export function buildReturnSeries(spec, observations) {
     if (p.state === "excluded") for (const f of p.flags) excludedReasons[f] = (excludedReasons[f] || 0) + 1;
     for (const x of p.excluded_observations) excludedReasons[x.reason] = (excludedReasons[x.reason] || 0) + 1;
   }
+  if (unplaced.length) excludedReasons.unreadable_time = unplaced.length;
+  unplaced.sort((a, b) => (String(a.observation_id) < String(b.observation_id) ? -1 : 1));
   const usableCount = counts.used + counts.adjusted;
 
   const flagStates = {};
@@ -248,10 +271,38 @@ export function buildReturnSeries(spec, observations) {
     state: L.min_points != null && usableCount >= L.min_points ? "sufficient" : "insufficient",
     ...(L.min_points == null ? { insufficient_reason: "min_points_unset" } : usableCount < L.min_points ? { insufficient_reason: `usable_${usableCount}_of_${L.min_points}` } : {}),
     counts: { ...counts, usable: usableCount }, excluded_reasons: excludedReasons, volume_flag_counts: volumeFlagCounts,
-    gaps: gapRuns(points), flags: flagStates, points, returns,
+    gaps: gapRuns(points), flags: flagStates, points, returns, unplaced_observations: unplaced,
   };
+  // Frozen: what the features read is what was built.
+  deepFreeze(series);
   BUILT.add(series);
   return series;
+}
+
+function deepFreeze(x) {
+  if (x && typeof x === "object" && !Object.isFrozen(x)) { Object.freeze(x); Object.values(x).forEach(deepFreeze); }
+  return x;
+}
+
+// Every kind the registry knows (worker/lib/registry.js). A split or a merger changes what a price means,
+// and the builder has no rule for it.
+const OTHER_KINDS = Object.freeze(["issued_by", "underlying_of", "wraps", "bridged_from", "receipt_of", "custodied_by"]);
+export const UNSUPPORTED_KINDS = Object.freeze(["merged_into", "split_into"]);
+export const KNOWN_EDGE_KINDS = Object.freeze([...LIFECYCLE_KINDS, ...UNSUPPORTED_KINDS, ...OTHER_KINDS]);
+const named = (v) => typeof v === "string" && v !== "";
+
+/** Edges that cannot be read: another shape (a raw registry row), an unknown kind or state, or an edge to itself. Independent of their order. */
+function lifecycleEdgeProblems(edges) {
+  if (edges === undefined || edges === null) return [];
+  if (!Array.isArray(edges)) return ["lifecycle_edges_unreadable"];
+  const p = new Set();
+  for (const e of edges) {
+    const readable = e && KNOWN_EDGE_KINDS.includes(e.kind) && named(e.from) && named(e.to)
+      && [undefined, null, "current", "closed", "disputed"].includes(e.state);
+    if (!readable) p.add(`lifecycle_edge_unreadable:${e?.id ?? "?"}`);
+    else if (e.from === e.to && !OTHER_KINDS.includes(e.kind)) p.add(`lifecycle_edge_to_itself:${e.id ?? "?"}`);
+  }
+  return [...p].sort();
 }
 
 function usable(p) { return p.state === "used" || p.state === "adjusted"; }
@@ -298,13 +349,14 @@ function subjectChain(subject, edges) {
       .map((e) => ({ ...e, at: Date.parse(e.effective_at), units: edgeRatio(e) }))
       .sort((a, b) => (a.to < b.to ? -1 : a.to > b.to ? 1 : 0) || (Number.isNaN(a.at) ? -1 : Number.isNaN(b.at) ? 1 : a.at - b.at) || (String(a.units) < String(b.units) ? -1 : 1));
     const next = out[0];
-    if (!next || seen.has(next.to)) break;
+    if (!next) break;
+    if (seen.has(next.to)) { chain.cycle = true; break; }
     seen.add(next.to);
     const edge_ratio = next.units;
     // An edge with no readable date, one dated before the edge that leads to it, or a second edge that
     // disagrees cannot place the boundary: the points before it are excluded, like a missing ratio.
-    // Two successors leave no boundary at all: nothing says which one owns the later intervals.
-    const from_ms = out.every((e) => e.to === next.to) ? next.at : NaN;
+    // Two successors leave no boundary at all: nothing says which one owns the later intervals. Nor does a disputed edge.
+    const from_ms = out.every((e) => e.to === next.to && e.state !== "disputed") ? next.at : NaN;
     const sound = Number.isFinite(from_ms) && from_ms >= chain[chain.length - 1].from_ms
       && out.every((e) => Object.is(num(e.units), num(next.units)) && e.at === from_ms);
     chain.push({ subject: next.to, from_ms, sound, edge_id: next.id ?? `${next.kind}:${next.from}->${next.to}`, edge_ratio });
@@ -347,7 +399,7 @@ export function seriesLineage(series) {
     excluded_observation_ids: series.points.flatMap((p) => [
       ...(p.state === "excluded" && p.observation_id ? [{ observation_id: p.observation_id, reasons: p.flags }] : []),
       ...p.excluded_observations.filter((x) => x.observation_id).map((x) => ({ observation_id: x.observation_id, reasons: [x.reason] })),
-    ]),
+    ]).concat(series.unplaced_observations.filter((x) => x.observation_id).map((x) => ({ observation_id: x.observation_id, reasons: [x.reason] }))),
   };
 }
 
@@ -419,7 +471,7 @@ export function seriesFeature(feature_key, series, { metric_key, computed_at, pe
       subject_type: series.expressed_in.slice(0, at), subject_id: series.expressed_in.slice(at + 1),
       feature_key, definition_version: `${series.version}+${series.config_version}`,
       value_text: assessed ? decimalText(r[feature_key]) : null, unit: "ratio",
-      status: !assessed ? "insufficient" : counts.excluded.count || counts.gaps.intervals ? "partial" : "observed",
+      status: !assessed ? "insufficient" : counts.excluded.count || counts.gaps.intervals || series.unplaced_observations.length ? "partial" : "observed",
       window_start: series.window_start, window_end: series.window_end,
       sampling: {
         interval_seconds: series.interval_seconds, expected: counts.expected, present: counts.used, gaps: series.gaps,

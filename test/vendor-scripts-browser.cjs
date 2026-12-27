@@ -23,7 +23,7 @@ const REPORT = { pdfTitle: "Synthetic profile", riskProfile: "Balanced", summary
 
   async function open(url, { change = null, inject = "", width = 1280, wallet = true } = {}) {
     const api = (u, route) => route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(u.pathname === "/api/chatbot/consent" ? { success: true } : u.pathname === "/api/chatbot/message" ? { success: true, finalReport: REPORT } : { success: false, error: "stubbed" }) });
+      body: JSON.stringify(u.pathname === "/api/chatbot/consent" ? { success: true } : u.pathname === "/api/chatbot/message" ? { success: true, reply: "Synthetic reply.", finalReport: REPORT } : { success: false, error: "stubbed" }) });
     const r = await H.newPage(browser, base, { api });
     const scripts = [], refused = [];
     r.page.on("request", (q) => { if (q.resourceType() === "script") scripts.push(q.url()); });
@@ -49,9 +49,8 @@ const REPORT = { pdfTitle: "Synthetic profile", riskProfile: "Balanced", summary
   const scan = (page) => page.evaluate(() => { window.DefiWallet.connectWith(window.ethereum); });
   const box = (page, re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById("approvals-checker-container").innerText), re, { timeout: 15000 }).then(() => true, () => false);
   const report = async (page) => {
-    await page.fill("#chat-email", "someone@example.com");
-    await page.check("#chat-consent-checkbox");
-    await page.click("#chat-start");
+    await page.click("#chat-start"); // the chat needs no address
+    await page.fill("#chat-input", "Synthetic answer.");
     await page.click("#chat-finish");
     await page.locator("#chat-report-download").waitFor({ state: "visible" });
   };
@@ -75,19 +74,19 @@ const REPORT = { pdfTitle: "Synthetic profile", riskProfile: "Balanced", summary
     ok("a wallet library with one changed byte is refused, and the page says so", await box(o.page, "Could not load the wallet library") && await o.page.evaluate(() => !window.ethers) && o.refused.length > 0, o.refused);
     await close(o);
   }
-  {
-    const o = await open("/dashboard/risk-chatbot/");
+  for (const url of ["/dashboard/risk-chatbot/", "/dashboard/rwa-chatbot/"]) {
+    const o = await open(url);
     await report(o.page);
-    ok("the PDF library is not loaded before the download", !o.scripts.some((s) => s.includes("/jspdf/")));
+    ok(`${url}: the PDF library is not loaded before the download`, !o.scripts.some((s) => s.includes("/jspdf/")));
     const [d] = await Promise.all([o.page.waitForEvent("download"), o.page.click("#chat-report-download")]);
-    ok("Download PDF loads it from this site and saves the file", /\.pdf$/.test(d.suggestedFilename()) && o.scripts.some((s) => s.startsWith(base + "/assets/vendor/jspdf/")) && o.outside().length === 0 && o.refused.length === 0, { outside: o.outside(), refused: o.refused });
+    ok(`${url}: Download PDF loads it from this site and saves the file`, /\.pdf$/.test(d.suggestedFilename()) && o.scripts.some((s) => s.startsWith(base + "/assets/vendor/jspdf/")) && o.outside().length === 0 && o.refused.length === 0, { outside: o.outside(), refused: o.refused });
     await close(o);
   }
   {
     const o = await open("/dashboard/risk-chatbot/", { change: "/vendor/jspdf/" });
     await report(o.page);
     await o.page.click("#chat-report-download");
-    const said = await o.page.waitForFunction(() => /PDF generation failed/.test(document.getElementById("chat-status").innerText), null, { timeout: 15000 }).then(() => true, () => false);
+    const said = await o.page.waitForFunction(() => /The PDF could not be made/.test(document.getElementById("chat-report-error").innerText), null, { timeout: 15000 }).then(() => true, () => false);
     ok("a PDF library with one changed byte is refused, and the page says so", said && await o.page.evaluate(() => !window.jspdf) && o.refused.length > 0, o.refused);
     await close(o);
   }

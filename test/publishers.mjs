@@ -215,9 +215,9 @@ check("scripts: scripts/setup-worker-secrets.sh (`wrangler secret put`) is detec
 {
   // Without these no wallet score is stored (SECRETS.md), so the script must ask for them, and not as optional.
   const group = (name) => (read("scripts/setup-worker-secrets.sh").match(new RegExp(`^${name}=\\(\\n([\\s\\S]*?)^\\)`, "m"))?.[1].match(/^\s+[A-Z][A-Z0-9_]+/gm) || []).map((s) => s.trim()).join();
-  check("scripts: setup-worker-secrets.sh asks for the keys of a complete wallet scan, one set or the other",
-    group("SCAN_SECRETS") === "ALCHEMY_KEY" && group("SCAN_SECRETS_WITHOUT_ALCHEMY") === "MORALIS_KEY,RPC_URL_10,RPC_URL_42161,RPC_URL_8453,RPC_URL_137"
-      && !/ALCHEMY|MORALIS/.test(group("OPTIONAL_SECRETS")), [group("SCAN_SECRETS"), group("SCAN_SECRETS_WITHOUT_ALCHEMY"), group("OPTIONAL_SECRETS")]);
+  check("scripts: setup-worker-secrets.sh asks for the keys of a complete wallet scan",
+    group("SCAN_SECRETS") === "MORALIS_KEY,RPC_URL_10,RPC_URL_42161,RPC_URL_8453,RPC_URL_137"
+      && !/MORALIS/.test(group("OPTIONAL_SECRETS")), [group("SCAN_SECRETS"), group("OPTIONAL_SECRETS")]);
 }
 
 // ---- gates agree with the evidence code ----

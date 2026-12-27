@@ -5,8 +5,9 @@
     parent, parent_href, parent_id   one level between Research and this page
     top            true on /research/ itself: no Research link
   The script puts the date and the reader's index filters back on the Research
-  link (docs/navigation-map.md). Without it the link opens the default view. It
-  is part of assets/js/state.js, which all these pages load.
+  link (docs/navigation-map.md), and gives research-nav.html the same address.
+  Without it the link opens the default view. It is part of
+  assets/js/state.js, which all these pages load.
 {%- endcomment -%}
 <nav class="rs-crumbs" aria-label="Breadcrumb" data-rs-crumbs><a href="/">Home</a> <span aria-hidden="true">›</span>
 {%- unless include.top %} <a href="/research/" data-crumb="index">Research</a> <span aria-hidden="true">›</span>{% endunless -%}

@@ -10,3 +10,4 @@ Documents and one offline suite. No route, job, model or read changes.
 - Three facts have no operation in the chain interface yet: they need a storage
   read or a code read.
 - No freshness budget is stated, because none is approved (#146).
+- `npm test` now runs `test/chain-state-inputs.mjs`.

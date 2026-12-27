@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { extract, mask, referenceExtractor } from "../tools/intel/code/extract.mjs";
+import { extract, structuralExtractor } from "../tools/intel/code/extract.mjs";
 import { blobId, memorySnapshot, gitSnapshot, gitChangedPaths, makeScope } from "../tools/intel/code/snapshot.mjs";
 import { build, update, canonical, digest, findSymbol, chunks, dependents, dependencies, candidates, validateIndex, SCHEMA } from "../tools/intel/code/index.mjs";
 import { openStore } from "../tools/intel/code/store.mjs";
@@ -24,7 +24,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-code-index-"));
 const throws = (f, msg) => { try { f(); return false; } catch (e) { return msg ? String(e.message).startsWith(msg) : true; } };
 
-// ---------------- extractor (stand-in for INT-032) ----------------
+// ---------------- extractor (the INT-032 parsers) ----------------
 {
   const src = [
     'import a from "./a.js";',
@@ -41,24 +41,27 @@ const throws = (f, msg) => { try { f(); return false; } catch (e) { return msg ?
     'const d = await import("./dyn.js");',
     'const r = require("./req.cjs");',
     "export async function alpha() {",
-    "  return 1;",
+    "  function nested() {} return 1;",
     "}",
     "",
     "class Beta {}",
     "export const GAMMA = 3;",
     "function delta() {}",
     "export { delta };",
-    "  function nested() {}",
+    "  function indented() {}",
   ].join("\n");
   const x = extract("src/m.js", src);
-  check("extract: static, multi-line, side-effect, re-export, dynamic and require imports", eq(x.imports.map((i) => [i.specifier, i.line, i.kind]), [["./a.js", 1, "static"], ["../lib/b.mjs", 3, "static"], ["./side.js", 4, "static"], ["./re.js", 5, "reexport"], ["./re2.js", 6, "reexport"], ["./dyn.js", 12, "dynamic"], ["./req.cjs", 13, "require"]]), x.imports);
+  check("extract: static, multi-line, side-effect, re-export, dynamic and require imports", eq(x.imports.map((i) => [i.specifier, i.line, i.kind]), [["./a.js", 1, "static"], ["../lib/b.mjs", 2, "static"], ["./side.js", 4, "static"], ["./re.js", 5, "reexport"], ["./re2.js", 6, "reexport"], ["./dyn.js", 12, "dynamic"], ["./req.cjs", 13, "require"]]), x.imports);
   check("extract: imports inside comments and template literals are ignored", !x.imports.some((i) => /commented|block|in-template/.test(i.specifier)));
-  check("extract: top-level symbols with kind, lines and export flag", eq(x.symbols.map((s) => [s.name, s.kind, s.line, s.end_line, s.exported]), [["t", "const", 9, 13], ["d", "const", 12, 12, false], ["r", "const", 13, 13, false], ["alpha", "function", 14, 16, true], ["Beta", "class", 18, 18, false], ["GAMMA", "const", 19, 19, true], ["delta", "function", 20, 22, true]].map((r, i) => i === 0 ? ["t", "const", 9, 11, false] : r)), x.symbols);
-  check("extract: an indented declaration is not a top-level symbol", !x.symbols.some((s) => s.name === "nested"));
-  check("mask keeps length and line count", mask(src).length === src.length && mask(src).split("\n").length === src.split("\n").length);
+  check("extract: top-level symbols with kind, lines and export flag", eq(x.symbols.map((s) => [s.name, s.kind, s.line, s.end_line, s.exported]), [["t", "const", 9, 11], ["d", "const", 12, 12, false], ["r", "const", 13, 13, false], ["alpha", "function", 14, 16, true], ["Beta", "class", 18, 18, false], ["GAMMA", "const", 19, 19, true], ["delta", "function", 20, 20, true], ["indented", "function", 22, 22, false]].map((r, i) => i === 0 ? ["t", "const", 9, 11, false] : r)), x.symbols);
+  check("extract: a declaration inside a function is not a top-level symbol", !x.symbols.some((s) => s.name === "nested"));
+  check("extract: a regular expression with quotes and slashes hides nothing after it", eq(extract("a.js", "const q = /['\"`]\\/\\//;\nexport const after = 1;\nimport './x.js';\n").symbols.map((s) => s.name), ["q", "after"]));
   const md = extract("docs/a.md", "# Title\n\ntext\n\n```\n# not a heading\n```\n## Second ##\n");
   check("extract: markdown headings, none inside fences", eq(md.symbols.map((s) => [s.name, s.line, s.end_line]), [["Title", 1, 7], ["Second", 8, 8]]), md.symbols);
   check("extract: json and text have no symbols", eq(extract("a.json", '{"a":1}').symbols, []) && extract("a.txt", "x").language === "text");
+  const sql = extract("migrations/0001_a.sql", "-- CREATE TABLE commented (x);\nCREATE TABLE IF NOT EXISTS Prices (\n  id TEXT -- ; not the end\n);\nINSERT INTO prices VALUES ('CREATE TABLE quoted (x);');\nCREATE UNIQUE INDEX idx_p ON prices(id);\nCREATE TRIGGER trg AFTER INSERT ON prices BEGIN\n  SELECT 1;\nEND;\nCREATE VIEW v AS SELECT 1;\n");
+  check("extract: a migration's tables, indexes, triggers and views with the lines of each statement", sql.language === "sql" && eq(sql.symbols.map((s) => [s.name, s.kind, s.line, s.end_line]), [["prices", "table", 2, 4], ["idx_p", "unique-index", 6, 6], ["trg", "trigger", 7, 9], ["v", "view", 10, 10]]), sql.symbols);
+  check("extract: a page depends on its layout and includes", eq(extract("p.html", "---\nlayout: base\n---\n{% include nav.html %}\n{% include {{ x }} %}\n").imports, [{ specifier: "/_layouts/base.html", line: 2, kind: "layout" }, { specifier: "/_includes/nav.html", line: 4, kind: "include" }]));
   check("extract is deterministic", eq(extract("src/m.js", src), extract("src/m.js", src)));
 }
 
@@ -121,7 +124,7 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
 
   check("update refuses a stale base", throws(() => update(i1, snap("syn-3", next2), { base: "syn-0" }), "stale_base"));
   check("update refuses something that is not an index", throws(() => update({ files: {} }, snap("x", next2)), "bad_previous_index"));
-  const other = { name: "other-extractor", version: "2", extract: referenceExtractor.extract };
+  const other = { name: "other-extractor", version: "2", extract: structuralExtractor.extract };
   const i3 = update(i2, snap("syn-3", next2), { extractor: other });
   {
     const f = update(i0, snap("syn-f", next), { extractor: other }).delta;
@@ -264,6 +267,11 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
     f["src/m.js"] = names.map((n) => 'import "./' + n + '.js";').join(" ") + "\\n"; console.log(new Intl.Collator().resolvedOptions().locale, digest(build(memorySnapshot("syn-l", f))));`;
   const inLocale = (l) => execFileSync(process.execPath, ["--input-type=module", "-e", probe], { env: { ...process.env, LC_ALL: l, LANG: l } }).toString().trim().split(" ");
   const en = inLocale("en_US.UTF-8"), da = inLocale("da_DK.UTF-8");
+  {
+    const site = (nav) => ({ "_includes/nav.html": nav, "_layouts/base.html": "{% include nav.html %}{{ content }}\n", "p.html": "---\nlayout: base\n---\nhi\n", "q.html": "---\ntitle: q\n---\nhi\n" });
+    const u = update(build(memorySnapshot("syn-p0", site("a\n"))), memorySnapshot("syn-p1", site("b\n")));
+    check("delta: an edited include affects its layout and every page on it, and no other page", eq(u.delta.affected, ["_includes/nav.html", "_layouts/base.html", "p.html"]), u.delta.affected);
+  }
   check("locale: the digest is the same under a locale that sorts differently", en[0] !== da[0] && en[1] === da[1], { en, da });
 }
 {
@@ -287,7 +295,19 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   const lines = [], store = path.join(tmp, "settings-store"), run = (rev) => cli(["index", "--repo", repo, "--rev", rev, "--store", store, "--verify-clean"], { out: (s) => lines.push(s) });
   const codes = [run(c0), run(c1)], idx = openStore(store).load();
   check("cli: applies the INT-031 policy, so a file that gains a credential format leaves the index", eq(codes, [0, 0]) && !Object.keys(idx.files).includes("src/s.js") && !JSON.stringify(idx).includes(secret) && JSON.parse(lines[1]).deleted === 1 && JSON.parse(lines[1]).git_agrees === true, { codes, lines });
-  check("cli: parses with the INT-032 structural extractor", idx.extractor.name !== referenceExtractor.name, idx.extractor);
+  check("the library and the command both parse with the INT-032 structural extractor", eq(idx.extractor, build(gitSnapshot(repo, c0)).extractor) && idx.extractor.version === structuralExtractor.version && idx.extractor.name === "intel-js-structure", idx.extractor);
+  {
+    const seen = [], sym = (...a) => { cli(["symbol", ...a, "--store", store], { out: (s) => seen.push(JSON.parse(s)) }); return seen.at(-1); };
+    check("cli: symbol --commit answers for a stored older revision; a commit nobody indexed is refused", sym("s").length === 0 && sym("s", "--commit", c0)[0]?.commit === c0 && throws(() => sym("s", "--commit", "0".repeat(40)), "commit_not_indexed"), seen);
+    const s2 = openStore(store), older = s2.load(c0);
+    s2.publish(older, { current: false });
+    check("store: a revision can be stored without becoming the published one", s2.current().commit === c1 && eq(digest(s2.load(c0)), digest(older)));
+  }
+  {
+    const st = path.join(tmp, "scope-store"), said = [], ix = (rev, inc) => cli(["index", "--repo", repo, "--rev", rev, "--store", st, "--include", inc], { out: (s) => said.push(JSON.parse(s)) });
+    const codes = [ix(c0, "src/a.js"), ix(c1, "src/")];
+    check("cli: indexing with a wider --include is not reported as a disagreement with git, and the index records its scope", eq(codes, [0, 0]) && said[1].git_agrees === undefined && eq(openStore(st).load().scope, ["src/"]), said);
+  }
   g("replace", c0, c1);
   check("settings: refs/replace does not substitute another commit's content", digest(build(gitSnapshot(repo, c0))) === want);
 }
@@ -317,11 +337,11 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
 {
   const doc = fs.readFileSync(path.join(root, "docs/intel/code-index.md"), "utf8");
   const contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/code-index.v1.json"), "utf8"));
-  check("contract names the schema and the stand-in extractor", contract.schema === SCHEMA && contract.extractor.reference === referenceExtractor.name);
-  const reasons = ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "bad_commit", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision"];
+  check("contract names the schema and the extractor", contract.schema === SCHEMA && contract.extractor.name === structuralExtractor.name && contract.extractor.version === structuralExtractor.version);
+  const reasons = ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "bad_commit", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision", "commit_not_indexed"];
   check("doc names every refusal reason", reasons.every((r) => doc.includes("`" + r + "`")), reasons.filter((r) => !doc.includes("`" + r + "`")));
   check("doc names every delta field", ["added", "changed", "deleted", "reresolved", "affected", "full_rebuild"].every((f) => doc.includes("`" + f + "`")));
-  check("doc states the extractor is a stand-in for INT-032", /stand-in/i.test(doc) && doc.includes("#1100"));
+  check("doc states that the extractor is INT-032's and names no stand-in", !/stand-in/i.test(doc) && doc.includes("#1100"));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

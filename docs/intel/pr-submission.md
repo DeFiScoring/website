@@ -87,7 +87,7 @@ The acceptance criterion is that mock GitHub tests reject unauthorized writes an
 - writes with a read-only token;
 - a token for another repository, and an unknown token.
 
-A submission made with a read-only token fails at the mock and is audited as `github_error`.
+`submitPullRequest` checks `token_permissions` before it spends the approval or calls GitHub. A token that declares more than it holds still fails at the mock and is audited as `github_error`.
 
 ## Owner actions (not done here)
 

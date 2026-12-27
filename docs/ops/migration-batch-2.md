@@ -1,7 +1,8 @@
 # The second migration batch (#1723)
 
-Prepared 26 December 2026 against `main` at `b3789ab93` (73 files). It plans the
-16 migration files that wait in open or stranded pull requests. **Nothing here
+Prepared 26 December 2026; refreshed 27 December against `main` at `79c4a56f6`,
+which has the same 73 files. It plans the 16 migration files that wait in open pull
+requests. **Nothing here
 may merge before the first production run has ended `published-verified` and the
 integrator has removed `.github/migration-hold.json`.** Rebuild the table before
 the window: holders still push.
@@ -26,16 +27,16 @@ checked by `test/contract-index.mjs`. Files that are not on `main`:
 | 0084 | `0084_endpoint_notices.sql` | #1713 | `292ddf68b7db7b7c` |
 | 0085 | `0085_pro_policies.sql` | #1599 | `cfd5921c2a4bb365` |
 | 0086 | `0086_ha_controller_guards.sql` | #1713 | `12f83fecdf07d227` |
-| 0087 | `0087_answer_challenges.sql` | **no open pull request**, see below | `f675230b91adf136` |
+| 0087 | `0087_answer_challenges.sql` | #1809 | `47b1585d13c19e88` |
 | 0088 | `0088_model_people.sql` | #1665 | `c06eb279082d7e70` |
 | 0090 | `0090_publication_fence.sql` | #1707 | `78988f539a99eca4` |
 
 Slot 0057 is retired: files past it are recorded in production. The next free
 slot is **0091**. Every copy of a file in several pull requests is identical.
 
-**0087 is stranded.** #1669 was merged on 26 December into the branch of #1603
-after #1603 had already reached `main`. Its eight commits are on no open pull
-request. They need a new one, from the same head, aimed at `main`.
+**0087 has a pull request again: #1809.** #1669 had been merged into the branch of
+#1603 after #1603 was on `main`. The file has changed since 26 December, when its
+checksum was `f675230b91adf136`.
 
 ## Order
 
@@ -50,33 +51,49 @@ each pull request after what it needs.
 5. #1544
 6. #1585, then #1665, each after a person's review (register rows 64 to 66)
 7. #1599
-8. #1713, after the failback decision (register row 57). It has all the work of #1591, #1594, #1632, #1676 and #1711: what each of them has more is one merge of `main`
+8. #1713, after the failback decision (register row 57). It has all the work of #1591, #1594, #1632, #1676 and #1711, so those five do not merge on their own
 9. #1707
-10. The new pull request for 0087
+10. #1809
 
 Leave out what is not ready. The batch does not wait for one pull request.
 
-All ten conflict with each other in `docs/contract-index.json`, and #1509, #1581
-and #1599 also in `worker/lib/account-delete.js`, #1707 in
-`worker/lib/rank-snapshot.js`. So each holder merges the new `main`, pushes once
-and waits for `CI verdict` before the next one merges.
+Each of them conflicts with the others in `docs/contract-index.json`: keep both
+entries. So each holder merges the new `main`, pushes once and waits for
+`CI verdict` before the next one merges. The other conflicts, found by merging
+them on 27 December:
 
-## Rehearsed on 26 December, locally
+| Pull request | Conflicts to expect |
+|---|---|
+| #1476 | **Real work, already with today's `main`.** #1690 changed how alerts are sent, in the same functions: `worker/handlers/cron.js` (8 places), `worker/handlers/alerts.js`, `worker/lib/alerts.js`, with their tests and contracts. Its holder decides |
+| #1480, #1509, #1809 | `docs/worker-entry-ratchet.json`: keep both entries, the last one with the real line count |
+| #1509 with #1576 and #1581 | One list line each in `worker/lib/account-delete.js` and `account-export.js`: keep both. Write `test/fixtures/entry-parity.json` again |
+| #1599 | `test/fixtures/entry-parity.json`, as above |
+| #1665 | Its change note: keep both lines |
+| #1713 | `test/migrations-order.mjs` and its fixture list: keep both seed stages |
+| #1707 with #1544 | `worker/lib/rank-snapshot.js`: keep the storage check of #1544 and the `guard` of #1707. **One more, which git does not show:** the last test of #1544 in `test/rank-snapshot.mjs` stores a snapshot in the shared test world without a permit, and #1707 refuses that |
+| #1809 | Route, page and deletion lists that #1480 and #1599 also extend: keep all |
+
+## Rehearsed on 27 December, locally
+
+With the 16 files as they are in the pull requests now, 0087 of #1809 included:
 
 | Check | Result |
 |---|---|
 | `scripts/migration-rehearsal-d1.mjs --batch`: production's recorded ledger with made-up rows, then 73 files, then the 16 | 89 of 89 recorded, no earlier row changed, no broken foreign key, readiness `ready` after both, second apply finds nothing |
-| `test/migrations-order.mjs` on the 89 files, with the rows that #1509, #1585 and #1713 add to the fixtures | 173 of 173 |
-| `test/worker-schema-compat.mjs --old f4eb06da --old b3789ab93`: the Worker in production and the one on `main`, each on all 89 | 68 of 68 |
-| The first run's evidence against the combined tree | Refused as `pending`, and it names the 16 files |
-| `0090` renamed to the taken slot 0089 | Refused as a duplicate |
+| **The pull requests above merged into one tree,** `test/migrations-order.mjs` | 173 of 173 |
+| The same tree, `test/worker-schema-compat.mjs --old f4eb06da2 --old origin/main`: the Worker in production and the one on `main`, each on all 89 files | 68 of 68 |
 
-Not rehearsed: a remote D1, and the code of the ten pull requests together.
+The tree has the two files of #1476 but not its code, because of the conflicts above.
+On 26 December, and not again: the first run's evidence is refused as `pending` against
+the larger set, and a second file in a taken slot is refused as a duplicate.
+
+Not rehearsed: a remote D1, and the full test suite on the combined tree. It comes
+when the holders have resolved the conflicts above.
 
 To repeat it, with the pull request heads fetched:
 
 ```bash
-node scripts/migration-candidates.mjs 1476 1480 1509 1544 1581 1585 1599 1665 1707 1713 --write-dir ../batch
+node scripts/migration-candidates.mjs 1476 1480 1509 1544 1581 1585 1599 1665 1707 1713 1809 --write-dir ../batch
 ```
 
 ```bash

@@ -26,7 +26,7 @@
 // fail-closed and every other host is answered below.
 import { readFileSync } from "node:fs";
 import { D1, KV } from "./d1.mjs";
-import { installProviderHarness, FAULT_KINDS } from "./lib/provider-faults.mjs";
+import { installProviderHarness, FAULT_KINDS, OVERRIDE_HOST } from "./lib/provider-faults.mjs";
 import * as rescoreModule from "../worker/handlers/rescore.js";
 const { runScheduledRescore } = rescoreModule;
 import { scanAlertRules } from "../worker/handlers/cron.js";
@@ -98,7 +98,7 @@ const W2 = "0x00000000000000000000000000000000000000a2"; // a healthy subject
 const touches = (req, needle) => (req.url.href + " " + JSON.stringify(req.rpc ?? "")).toLowerCase().includes(needle);
 
 async function freshEnv(extra = {}) {
-  const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), PROFILE_CACHE: new KV(), ETHERSCAN_API_KEY: "synthetic", ALCHEMY_KEY: "synthetic", ...extra };
+  const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), PROFILE_CACHE: new KV(), ETHERSCAN_API_KEY: "synthetic", ...Object.fromEntries([1, 10, 42161, 8453, 137].map((id) => [`RPC_URL_${id}`, `https://${OVERRIDE_HOST}/?chain=${id}`])), MORALIS_KEY: "synthetic", ...extra };
   const now = Date.now();
   for (const [i, w] of [[1, W1], [2, W2]]) {
     await env.HEALTH_DB.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?,?,?,?)").bind("u" + i, w, now, now).run();

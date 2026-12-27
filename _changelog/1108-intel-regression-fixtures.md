@@ -13,3 +13,4 @@
 - A fixing commit that changes only tests or documents is not a fix (`fix_changes_no_subject_code`).
 - A fix in a file that the subject loads counts as a fix.
 - A fixing commit that loosens a test and changes only comments or layout in the JavaScript it tests is not a fix either.
+- The concurrent quota defect is fixed on `main` (#231). Its fixture now names the fixing commit and replays as `reproduced`.

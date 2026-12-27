@@ -160,6 +160,9 @@ export function preflight({ fixture, exportManifest: exp, expect, target }) {
   if (target === "production") return { status: "refused", reason: "production_target", target };
   if (target === "isolated" && !isolatedApproved()) return { status: "refused", reason: "isolated_environment_not_approved", target };
   if (!exp) return { status: "refused", reason: "export_manifest_missing", target };
+  // An entry nobody can apply is an event the restore would lose without a word.
+  const unknown = [...new Set((fixture.ledger_after_restore_point ?? []).map((e) => e?.kind ?? null).filter((k) => !LEDGER_KINDS.includes(k)))];
+  if (unknown.length) return { status: "refused", reason: "ledger_kind_unknown", kinds: unknown, target };
   const v = verifyExport(fixture, exp, expect);
   if (!v.ok) return { status: "refused", reason: "export_manifest_mismatch", mismatches: v.mismatches, target };
   return null;
@@ -170,6 +173,10 @@ export function preflight({ fixture, exportManifest: exp, expect, target }) {
 // ledger instead of the fixture; deletions and billing stay D1-side.
 export const REVOCATION_LEDGER_KINDS = Object.freeze(["session_revoked", "api_key_revoked", "wallet_link_revoked", "identity_unlinked"]);
 
+/** Every kind of corrective-ledger entry that applyCorrective knows how to re-apply. */
+export const LEDGER_KINDS = Object.freeze(["account_deleted", "billing_processed", ...REVOCATION_LEDGER_KINDS,
+  "config_deleted", "config_updated", "registry_event", "audit_outbox"]);
+
 function applyCorrective(db, ledger) {
   for (const e of ledger) {
     if (e.kind === "account_deleted") {
@@ -178,7 +185,9 @@ function applyCorrective(db, ledger) {
       db.prepare("DELETE FROM accounts WHERE id = ?").run(e.id);
     } else if (e.kind === "session_revoked") db.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ?").run(e.at, e.id);
     else if (e.kind === "api_key_revoked") db.prepare("UPDATE api_keys SET revoked_at = ? WHERE id = ?").run(e.at, e.id);
-    else if (e.kind === "billing_processed") db.prepare("UPDATE billing_events SET processed_at = ? WHERE event_id = ? AND processed_at IS NULL").run(e.at, e.id);
+    // An event first received after the restore point has no row in the dump: its id is recorded as
+    // processed, or the provider's next delivery would be taken as new.
+    else if (e.kind === "billing_processed") db.prepare("INSERT INTO billing_events (event_id, processed_at) VALUES (?, ?) ON CONFLICT (event_id) DO UPDATE SET processed_at = excluded.processed_at WHERE processed_at IS NULL").run(e.id, e.at);
     else if (e.kind === "wallet_link_revoked") db.prepare("UPDATE wallet_links SET revoked_at = ? WHERE account_id = ? AND wallet = ? AND revoked_at IS NULL").run(e.at, e.account_id, e.wallet);
     else if (e.kind === "identity_unlinked") db.prepare("DELETE FROM account_identities WHERE provider = ? AND subject = ?").run(e.provider, e.subject);
     // Configuration (alert rules, watchlists): deletions and edits after the restore point.
@@ -206,11 +215,18 @@ function postRestoreChecks({ db, before, fixture, manifest, fullLedger, immutabl
   const bad = immutableBad ?? fixture.immutable_tables.filter((t) => tableHash(db, t) !== manifest[t]);
   add("immutable_hash_mismatch", bad.length === 0, bad.length ? { tables: bad } : null);
   lap([5, 7, 9]); // snapshots, audit_log, evidence_manifest
-  // Append-only triggers still enforced.
-  let enforced = true;
-  try { db.prepare("UPDATE audit_log SET action = 'x' WHERE seq = 1").run(); enforced = false; } catch { /* refused, as it must be */ }
-  try { db.prepare("DELETE FROM audit_log WHERE seq = 1").run(); enforced = false; } catch { /* refused */ }
-  add("append_only_not_enforced", enforced);
+  // Append-only triggers still enforced, on every row: a trigger that guards only some rows is no guard.
+  // Each attempt is rolled back, so a table with a broken trigger is still there for the checks below.
+  const open = [];
+  for (const { seq } of db.prepare("SELECT seq FROM audit_log").all()) {
+    for (const [op, sql] of [["update", "UPDATE audit_log SET action = 'x' WHERE seq = ?"], ["delete", "DELETE FROM audit_log WHERE seq = ?"]]) {
+      db.exec("SAVEPOINT probe");
+      // Only the trigger's own refusal counts (SQLITE_CONSTRAINT_TRIGGER). Any other error is a broken trigger, not a guard.
+      try { db.prepare(sql).run(seq); open.push({ seq, op }); } catch (e) { if (e.errcode !== 1811) open.push({ seq, op, broken: true }); }
+      db.exec("ROLLBACK TO probe; RELEASE probe");
+    }
+  }
+  add("append_only_not_enforced", open.length === 0, open.length ? { open } : null);
   lap(7);
   // Snapshots reconstruct: every evidence reference resolves.
   const known = new Set(db.prepare("SELECT digest FROM evidence_manifest").all().map((r) => r.digest));
@@ -232,8 +248,9 @@ function postRestoreChecks({ db, before, fixture, manifest, fullLedger, immutabl
   const deleted = fullLedger.filter((e) => e.kind === "account_deleted").map((e) => e.id);
   const readable = deleted.filter((id) => db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(id));
   add("account_redeleted", readable.length === 0, readable.length ? { readable } : null);
-  const replay = db.prepare("SELECT event_id FROM billing_events WHERE processed_at IS NULL").all().map((r) => r.event_id);
-  const reapplied = replay.filter((id) => fullLedger.some((e) => e.kind === "billing_processed" && e.id === id));
+  // Held to the ledger, not to the rows: an event with no row would be processed again too.
+  const processed = new Set(db.prepare("SELECT event_id FROM billing_events WHERE processed_at IS NOT NULL").all().map((r) => r.event_id));
+  const reapplied = fullLedger.filter((e) => e.kind === "billing_processed" && !processed.has(e.id)).map((e) => e.id);
   add("billing_not_reapplied", reapplied.length === 0, reapplied.length ? { reapplied } : null);
 
   // Coordinated classes (#531): only when the fixture carries them, so older fixtures keep their seven checks.
@@ -328,6 +345,8 @@ export function rehearse({ fixture, manifest, exportManifest: exp, expect = {}, 
   // The in-memory form never stands in for the Wrangler round trip.
   if (target === "local-d1") return { status: "refused", reason: "local_d1_needs_runner", target };
   if (target === "dump") return { status: "refused", reason: "dump_needs_file", target };
+  // Nor for the isolated environment: approving its register row must not turn this into a pass that never contacted it.
+  if (target === "isolated") return { status: "refused", reason: "isolated_needs_dump", target };
   const t0 = clock();
   const db = load(fixture);
   const before = load(fixture); // the dump as restored, before the corrective ledger
@@ -416,6 +435,7 @@ function d1Of(db) {
 export async function rehearseWithRevocationLedger({ fixture, manifest, exportManifest: exp, expect = {}, target = "local", bucket, clock = () => performance.now() }) {
   const refused = preflight({ fixture, exportManifest: exp, expect, target });
   if (refused) return refused;
+  if (target !== "local") return { status: "refused", reason: "revocation_form_is_local_only", target };
   if (!bucket) return { status: "refused", reason: "revocation_ledger_missing", target };
   const t0 = clock();
   const db = load(fixture);
@@ -434,6 +454,9 @@ export async function rehearseWithRevocationLedger({ fixture, manifest, exportMa
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // "--target=production" is refused, not read as no target at all.
+  const equals = process.argv.slice(2).filter((a) => /^--[a-z-]+=/.test(a)).map((a) => a.split("=")[0]);
+  if (equals.length) { console.log(JSON.stringify({ status: "refused", reason: "option_needs_a_space", options: equals }, null, 2)); process.exit(1); }
   const opt = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
   const fxPath = opt("--fixture", path.join(root, "test/fixtures/restore-rehearsal/fixture.json"));
   const fixture = JSON.parse(fs.readFileSync(fxPath, "utf8"));

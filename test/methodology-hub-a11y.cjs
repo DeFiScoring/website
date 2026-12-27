@@ -38,15 +38,25 @@ async function hub(browser, base, vp, HUB) {
   ok(`${vp.name} hub: signed out, no wallet prompt`, !(await page.isVisible("text=Connect a wallet").catch(() => false)));
   ok(`${vp.name} hub: no horizontal page scroll`, (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
 
-  const summary = await page.$eval("[data-gate-summary]", (el) => ({ text: el.innerText, passed: el.dataset.passed, classes: el.dataset.classes, role: el.getAttribute("role") }));
+  const summary = await page.$eval("[data-gate-summary]", (el) => ({ text: el.innerText, passed: el.dataset.passed, classes: el.dataset.classes }));
   ok(`${vp.name} hub: gate summary equals the registry records (${HUB.passed} of ${HUB.classes.length})`,
     summary.passed === String(HUB.passed) && summary.classes === String(HUB.classes.length) && new RegExp(`${HUB.passed} of ${HUB.classes.length} asset classes`).test(summary.text), summary);
-  if (HUB.passed === 0) ok(`${vp.name} hub: says no asset risk rating is published and names the reason`, /No asset risk rating is published/.test(summary.text) && /class_model_not_ready/.test(summary.text), summary.text);
+  if (HUB.passed === 0) ok(`${vp.name} hub: says that every overall rating is withheld, without a reason code`, /No asset risk rating is published: every asset's overall rating is withheld\./.test(summary.text) && !/_/.test(summary.text), summary.text);
+
+  // The scores in use are open; drafts and older models are folded, and open with the keyboard.
+  const live = await page.$$eval("table.mh-index tbody tr", (trs) => trs.filter((tr) => tr.checkVisibility()).map((tr) => tr.dataset.model));
+  ok(`${vp.name} hub: only the live scores are open at first`, live.sort().join() === "protocol-safety,wallet-credit", live);
+  for (const s of await page.$$("details.mh-fold > summary")) {
+    await s.focus();
+    const m = await s.evaluate((e) => ({ h: e.getBoundingClientRect().height, ring: getComputedStyle(e).outlineStyle }));
+    await page.keyboard.press("Enter");
+    ok(`${vp.name} hub: a fold is 44px tall, shows its focus and opens with Enter`, m.h >= 44 && m.ring !== "none" && await s.evaluate((e) => e.parentElement.open), m);
+  }
 
   const tables = await page.$$eval("table.mh-index", (ts) => ts.map((t) => ({ caption: (t.querySelector("caption") || {}).textContent || "", cols: [...t.querySelectorAll("thead th")].every((th) => th.getAttribute("scope") === "col"), rows: [...t.querySelectorAll("tbody tr")].every((tr) => tr.querySelector("th[scope=row]")) })));
   ok(`${vp.name} hub: every table has a caption, column headers and row headers`, tables.length >= 2 && tables.every((t) => t.caption && t.cols && t.rows), tables);
 
-  const rows = await page.$$eval("table.mh-index tbody tr", (trs) => trs.map((tr) => ({ model: tr.dataset.model, version: (tr.querySelector('[data-label="Version"]') || {}).innerText, overall: (tr.querySelector('[data-label="Overall ratings"]') || {}).innerText, href: (tr.querySelector("th a") || {}).getAttribute ? tr.querySelector("th a").getAttribute("href") : null })));
+  const rows = await page.$$eval("table.mh-index tbody tr", (trs) => trs.map((tr) => ({ model: tr.dataset.model, version: (tr.querySelector('[data-label="Version"]') || {}).innerText, overall: (tr.querySelector('[data-label="Overall ratings"], [data-label="Status"]') || {}).innerText, href: (tr.querySelector("th a") || {}).getAttribute ? tr.querySelector("th a").getAttribute("href") : null })));
   for (const c of HUB.cards) {
     const r = rows.find((x) => x.model === c.slug);
     ok(`${vp.name} hub: ${c.slug} listed with registered version ${c.version_id} and its card link`, r && r.version === c.version_id && r.href === `/methodology/models/${c.slug}/`, r);
@@ -57,9 +67,9 @@ async function hub(browser, base, vp, HUB) {
 
   if (vp.width < 760) {
     const reflow = await page.$eval("table.mh-index tbody td[data-label]", (td) => getComputedStyle(td, "::before").content);
-    ok(`${vp.name} hub: rows reflow into labelled blocks`, /Version|Registry|Readiness|Overall/.test(reflow), reflow);
+    ok(`${vp.name} hub: rows reflow into labelled blocks`, /Scale/.test(reflow), reflow);
     const thead = await page.$eval("table.mh-index thead", (el) => { const r = el.getBoundingClientRect(); return { w: r.width, h: r.height, inTree: el.querySelectorAll("th").length }; });
-    ok(`${vp.name} hub: column headers hidden visually but kept for assistive technology`, thead.w <= 1 && thead.h <= 1 && thead.inTree === 5, thead);
+    ok(`${vp.name} hub: column headers hidden visually but kept for assistive technology`, thead.w <= 1 && thead.h <= 1 && thead.inTree === 4, thead);
     const target = await page.$$eval("table.mh-index tbody th a", (as) => Math.min(...as.map((a) => a.getBoundingClientRect().height)));
     ok(`${vp.name} hub: model links are at least 24px tall to tap (WCAG 2.5.8)`, target >= 24, target);
   }
@@ -91,7 +101,7 @@ async function cards(browser, base, vp, HUB, overallText) {
     ok(`${vp.name} ${c.slug}: served`, res && res.status() === 200);
     const facts = await page.$$eval(".mh-facts > div", (ds) => Object.fromEntries(ds.map((d) => [d.querySelector("dt").textContent.trim(), d.querySelector("dd").textContent.trim()])));
     ok(`${vp.name} ${c.slug}: version, gate and overall-rating facts equal the records`,
-      facts["Version"] === c.version_id && facts["Overall ratings"] === overallText(c) && "Readiness gate" in facts && "Registry state" in facts, facts);
+      facts["Version"] === c.version_id && (c.kind === "legacy" ? facts["Status"] === overallText(c) && /^\d+ to \d+, higher is (better|safer)$/.test(facts["Scale"]) : facts["Overall ratings"] === overallText(c) && "Readiness review" in facts && "Registry state" in facts), facts);
     const sections = await page.$$eval("section > h2", (hs) => hs.map((h) => h.textContent.trim()));
     ok(`${vp.name} ${c.slug}: every public card section rendered, including limitations and prohibited uses`,
       JSON.stringify(sections) === JSON.stringify(c.sections.map((s) => s.heading)) && sections.includes("Uses it must not be put to") && sections.includes("Known limitations and failure modes"), sections);
@@ -100,7 +110,7 @@ async function cards(browser, base, vp, HUB, overallText) {
     ok(`${vp.name} ${c.slug}: every card table is a focusable, labelled scroll region with a caption`, regions.every((r) => r.tab === 0 && r.label && r.caption), regions);
     const links = await page.$$eval("#methodology-card a[href]", (as) => as.map((a) => a.getAttribute("href")));
     ok(`${vp.name} ${c.slug}: links are https, site-relative or in-page only`, links.every((h) => /^(https:\/\/|\/|#)/.test(h)), links.filter((h) => !/^(https:\/\/|\/|#)/.test(h)));
-    ok(`${vp.name} ${c.slug}: links back to the hub and names its card source`, links.includes("/methodology/models/") && (await page.$eval(".mh-source", (el) => el.textContent)).includes(c.file));
+    ok(`${vp.name} ${c.slug}: links back to the hub, and its notes for maintainers are folded`, links.includes("/methodology/models/") && await page.$$eval("details.mh-maintainers", (ds) => ds.length === 1 && !ds[0].open));
     ok(`${vp.name} ${c.slug}: no link to the source repository`, !links.some((h) => /github\.com\/DeFiScoring/i.test(h)));
     if (c.kind === "gated" && c.gate && c.gate.gate_state !== "passed") {
       const text = await page.$eval("#methodology-card", (el) => el.innerText);
