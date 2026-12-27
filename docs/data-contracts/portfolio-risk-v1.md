@@ -8,6 +8,7 @@ Status: **built, off by default.** `handleV1` serves these routes only when
 | `GET /api/v1/portfolios/{id}/lookthrough?as_of=&depth=` | signed in, owner | v1 envelope, [lookthrough.md](lookthrough.md) |
 | `GET /api/v1/portfolios/{id}/lookthrough/runs?limit=&after=` | signed in, owner | v1 envelope, `data.runs[]` |
 | `GET /api/v1/portfolios/{id}/concentration?by=&as_of=&depth=` | signed in, owner | v1 envelope |
+| `GET /api/v1/portfolios/{id}/analysis?as_of=&depth=&scenario=&asset_id=&discount=` | signed in, owner | `portfolio_analysis`, [portfolio-adapter.md](portfolio-adapter.md), plus `run` |
 | `GET /api/v1/scenarios/templates` | public | `{ templates[], not_runnable[], disclaimer }` |
 | `POST /api/v1/scenarios/run` | signed in, Pro or higher | `{ ok, run, input_run, already_stored }`, 201 when new, 200 when already stored |
 | `GET /api/v1/scenarios/runs/{run_id}` | signed in, owner | `{ ok, run, lookthrough_run_id }` |
@@ -33,6 +34,12 @@ accept prices, depth or reserve evidence from the request.
   `opened_by_id: true`. `limit` is 1 to 100, 50 if left out. `links.next` is the
   next page, or null. A portfolio with no stored run is `empty`.
   The portfolio page reads this list only when the reader opens it.
+- `/analysis` is the one read of `/research/portfolio/`: totals, positions, every
+  concentration and what is left out, from the latest stored run. It prices
+  nothing. Without a run it is `422 insufficient_inputs`. With `scenario=` it shows
+  a scenario of that run only if the member ran it before; reading runs nothing
+  and uses no quota. `scenario` is null otherwise. After a change in the holdings
+  it lists `positions_changed_since_run`.
 - Holdings with no run are `unavailable`, with no figure. A portfolio with no
   holdings is `empty`, with no sample rows.
 - A portfolio with a wallet that nobody has read yet is `unavailable`, not `empty`.

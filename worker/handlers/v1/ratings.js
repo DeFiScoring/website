@@ -53,7 +53,9 @@ export async function handleV1Ratings(request, env, opts = {}) {
         critical_condition: i.critical_condition, ...(i.model_withdrawn ? { model_withdrawn: true } : {}) };
     });
     return respond(envelope({ data, status: ids.length ? 'populated' : 'none-yet', asOf: asOf.ms, knownAt: now, now, self, next: more ? `${PATH}?${nextQ}` : null,
-      coverage: { scope: 'published-ratings', assets: ids.length, rated: ids.filter((id) => ratingOf(items.get(id)).value != null).length, snapshots } }), { explicitAsOf: asOf.explicit, request });
+      coverage: { scope: 'published-ratings', assets: ids.length, rated: ids.filter((id) => ratingOf(items.get(id)).value != null).length, snapshots } }),
+    // No cache may keep or confirm a rating of a withdrawn model (#754). A time after the request clock is read as now.
+    { explicitAsOf: asOf.explicit && !asOf.clamped, noStore: data.some((r) => r.model_withdrawn), request });
   } catch (e) {
     console.error('[v1 ratings] read failed:', e?.message || e);
     return fail('registry_unavailable', 'published ratings cannot be read');

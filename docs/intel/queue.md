@@ -61,8 +61,9 @@ Body size limit: 2048 bytes. Keys `__proto__`, `constructor` and `prototype` are
 `forbidden_key`. Bodies may arrive as objects, JSON strings or UTF-8 bytes.
 
 A malformed body is **poison**: it is written to the dead-letter store under
-`poison_<sha256 of raw body>` with a reason and a redacted, truncated copy of the
-raw body, then acknowledged. It is never retried and never delays other messages
+`poison_<first 32 hex characters of the sha256 of the raw body>` with a reason and
+a redacted, truncated copy of the raw body, then acknowledged. A body in which a
+credential or customer data is found is not kept (see "Dead-letter records"). It is never retried and never delays other messages
 in the batch. Re-delivered poison updates the same record.
 
 ## Idempotency keys
@@ -220,7 +221,15 @@ Fields: `dlq_id`, `message_id`, `effect_key`, `poison`, `body`, `raw`, `reason`,
   hex characters, `0x` optional (the shape of a raw private key; digests in free
   text are redacted too, the record's structured `effect_key` and `body.digest`
   are not); and opaque runs of 32+ characters except a 40-character git commit
-  SHA. Each rule has a test fixture only it catches. `error_class` must match
+  SHA. Each rule has a test fixture only it catches. The detectors of
+  [redaction.md](redaction.md) then run on the result, so e-mail addresses,
+  public IP addresses and quoted values with spaces are replaced as well.
+- A poison body in which those detectors find a credential or customer data is
+  not kept at all, because a detector may match only part of a value. `raw` is
+  then `(body withheld: <detectors>; <type>, <n> characters)`. The reason and
+  the digest in `dlq_id` stay, so the message can still be matched to what a
+  producer sent. An uncertain token (`high_entropy`) is only masked.
+- `error_class` must match
   `^[A-Za-z][A-Za-z0-9_]{0,63}$` or is recorded as `Error`.
 - `superseded`: a trail row for a message that did not carry the effect's
   outcome (a duplicate of dead work, or a platform dead letter while another

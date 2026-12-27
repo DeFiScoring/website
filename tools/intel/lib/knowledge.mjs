@@ -27,9 +27,10 @@ import IDENTITIES from "../contracts/identities.v1.json" with { type: "json" };
 import * as crosswalk from "./crosswalk.js";
 import * as rights from "./rights.js";
 import * as admission from "./admission.mjs";
+import { linkRegister } from "./register-crosswalk.mjs";
 import { CONFLICTING_DUTIES, reviewerGate, validateRegistry, verifyAuthzAudit } from "./reviewer-authz.mjs";
 import { authorize as authorizeService, containsSecretMaterial } from "./identities.mjs";
-import { loadLog, saveLogs } from "./event-log.mjs";
+import { loadLog, saveLogs, STREAMS } from "./event-log.mjs";
 
 export const CREDENTIAL = "INTEL_REVIEWER_TOKEN";
 /** Rows of each list that open() returns; the counts are always complete. */
@@ -44,7 +45,7 @@ const REQUESTS = Object.freeze({
   approve: ["item_id", "digest", "evidence", "rationale"],
   reject: ["item_id", "rationale"],
   revoke: ["item_id", "rationale"],
-  crosswalk: ["candidate_id", "decision", "reason", "survivor", "alias"],
+  crosswalk: ["candidate_id", "decision", "reason", "survivor", "alias", "evidence"],
   record_right: ["subject", "use", "state", "source", "licence_ref", "grantor", "valid_from", "valid_until", "note"],
   revoke_right: ["subject", "uses", "reason"],
 });
@@ -61,12 +62,15 @@ export function loadGrants(text) {
 /**
  * registry:    INT-026 grants, or null (then every reviewer decision is refused)
  * revocations: INT-004 shape, optional
+ * recorded:    { stream: { seq, hash } }, optional: heads kept outside this database (load() returns
+ *              them). A log cut short of one, or different at it, is not read: its own hashes cannot show that.
  */
-export function createKnowledge({ db, registry = null, environment, revocations, now = () => Date.now() }) {
+export function createKnowledge({ db, registry = null, environment, revocations, recorded = {}, now = () => Date.now() }) {
+  if (!isObj(recorded) || Object.entries(recorded).some(([s, h]) => !STREAMS.includes(s) || !Number.isSafeInteger(h?.seq) || h.seq < 0 || !/^[0-9a-f]{64}$/.test(h.hash))) throw new TypeError("recorded heads are malformed");
   const clock = () => new Date(now()).toISOString();
 
   async function load() {
-    const [x, r, a, z] = await Promise.all(["crosswalk", "rights", "admission", "reviewer-authz"].map((s) => loadLog(db, s)));
+    const [x, r, a, z] = await Promise.all(["crosswalk", "rights", "admission", "reviewer-authz"].map((s) => loadLog(db, s, { expect: recorded[s] })));
     if (!verifyAuthzAudit(z.log).ok) throw new Error("the authorization audit does not verify");
     return {
       heads: { crosswalk: x.head, rights: r.head, admission: a.head, "reviewer-authz": z.head },
@@ -126,6 +130,8 @@ export function createKnowledge({ db, registry = null, environment, revocations,
   return {
     /** The processor records where an item comes from (INT-022). It can only ask a question, never merge. */
     observe: (o) => change((s) => { const r = crosswalk.ingest(s.xw, o); return r.ok ? r : no(r.rejection.code, r.rejection.field); }),
+    /** Gives the rows of a verified register export their identities (INT-021). input: { plan, manifest, contract }. Copies become questions for a reviewer. */
+    linkRegister: (input) => change((s) => linkRegister(s.xw, input)),
     /** The processor's admission commands: submit, promote, revise, and reject out of quarantine. */
     submit: (actorId, cmd) => change((s, at) => {
       const r = admission.apply(s.adm, { ...cmd, actor: { role: "processor", id: actorId }, at }, gates(s));
@@ -150,7 +156,7 @@ export function createKnowledge({ db, registry = null, environment, revocations,
       const items = [...adm.items.values()].filter((i) => i.state === "candidate" || i.state === "review").map((i) => ({
         item_id: i.item_id, state: i.state, subject: i.subject, digest: i.digest, submitter: i.submitter.id, reviewer: i.reviewer, evidence: i.evidence,
       }));
-      return { ok: true, crosswalk: { total: questions.length, rows: questions.slice(0, OPEN_LIMIT) }, admission: { total: items.length, rows: items.slice(0, OPEN_LIMIT) } };
+      return { ok: true, crosswalk: { total: questions.length, rows: questions.slice(0, OPEN_LIMIT), unsupported_merges: crosswalk.unsupportedMerges(xw) }, admission: { total: items.length, rows: items.slice(0, OPEN_LIMIT) } };
     },
     load,
   };

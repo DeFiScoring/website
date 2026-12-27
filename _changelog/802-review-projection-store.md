@@ -7,6 +7,6 @@
 - `worker/lib/risk/review-telemetry-d1.js` handles recording (duplicates are
   no-ops), rebuilding, workspace-week counts, retention and deletion by
   pseudonymous workspace id.
-  - The retention period must be passed in; there is no default.
+  - Events are kept for 180 days unless the caller names another period.
   - Nothing is bound to a route.
-- `test/risk-review-telemetry-d1.mjs`: 23 checks.
+- `test/risk-review-telemetry-d1.mjs`: 27 checks.

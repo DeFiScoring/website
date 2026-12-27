@@ -11,7 +11,8 @@
     "invalid_kind", "invalid_field", "invalid_digest", "invalid_time",
     "unknown_candidate", "already_decided", "reviewer_is_proposer", "reviewer_not_authorized",
     "invalid_decision", "kind_mismatch", "merge_cycle", "missing_reason",
-    "merge_not_active", "already_split", "reviewer_is_merge_reviewer", "distinct_conflict", "already_merged"
+    "merge_not_active", "already_split", "reviewer_is_merge_reviewer", "distinct_conflict", "already_merged",
+    "missing_evidence", "name_needs_owner"
   ],
   "observation": {
     "required": ["kind", "agent_id", "agent_ref", "source.system", "source.uri", "source_revision", "content_digest", "observed_at"],
@@ -32,12 +33,14 @@
     "An alias that names more than one unmerged canonical, or has an open agent_ref_moved candidate, resolves to pending.",
     "Decisions are append-only; a candidate is decided once, and a separate split event can undo its live merge edge.",
     "Merges join the current finals, so the merge graph is a forest and every id resolves.",
-    "replay(log) reproduces the store exactly."
+    "A merge never rejoins, through a third item, a pair that a reviewer last ruled distinct or split; only a decision on that pair can.",
+    "replay(log) reproduces the store exactly, and refuses an event that the rules would not have written."
   ],
   "reviewer_authorization": "injected authorize(reviewer) callback; default denies. Reviewer roles are owned by INT-026 (#1094).",
   "split": {
     "issue": "#1166",
-    "input": "{candidate_id of the original merge, decision: split, reviewer, reason, at}",
+    "input": "{candidate_id of the original merge, decision: split, reviewer, reason, at, evidence}",
+    "evidence": "1 to 20 different sha256:<64 hex> digests or crosswalk ids of what showed the merge to be wrong; kept in the event",
     "review": "authorize must approve a reviewer independent of the original proposer and merge reviewer; at is valid UTC at or after the original merge",
     "effect": "remove the referenced live merge edge; retain canonical records, source observations and original decisions; flag agent aliases with multiple surviving source identities as pending",
     "recheck": "{canonical_ids, aliases, pending_aliases} for INT-029"

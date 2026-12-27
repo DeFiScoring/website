@@ -64,6 +64,21 @@ Context assembly (INT-052) must keep this text quoted and never treat it as inst
 - **After expiry.** `status()`, `search()` and `get()` fail closed with `manifest-expired`. The files are kept, so retrieval resumes once a newer release has been synced.
 - **Refused channel response.** `unauthorized` (401 or 403), `not-found`, `http-error`, `redirect-refused` and `response-oversized` refuse the sync. They never change the active generation.
 
+## The clock
+
+Expiry, key windows and staleness all rest on this machine's clock, so setting it back would revive an expired release or notice. The client keeps the latest time it has seen in `clock.json`. While the clock is more than `clock_skew_s` behind that, `status()`, `search()`, `get()` and `sync()` are refused with `clock-behind`.
+
+- **The clock is behind now.** Set it right. Nothing else is needed.
+- **The clock was once wrong in the future.** The recorded time is then too high, and the client stays at `clock-behind` with a right clock. Set the clock right, run `recoverState()`, which accepts the present time, then `sync()`. Nothing is served in between.
+
+The time is recorded only when the client runs. A clock set back between two runs, to a time after the last of them, is not noticed.
+
+## Records for context assembly
+
+`contextGeneration()` returns the live records as the `generation` that `assembleContext()` (INT-052, `docs/intel/context.md`) takes. It runs the same checks as every read just before it sets `verified`, so ask again for each assembly. Without revocation hooks it is refused as `stale`.
+
+A record names the passage it holds in its signed `data`: `text`, `path`, `commit`, `line_start` and `line_end`. A record without them is passed on without provenance and is excluded there as `provenance_invalid`. No producer on `main` writes these fields yet.
+
 ## Authentication and transport
 
 - **Token.** It comes from `INTEL_SYNC_TOKEN` at run time; the caller passes it to `httpTransport`. It is never written to disk, logged, or included in an error. The test scans every file the client writes.
@@ -86,10 +101,10 @@ Context assembly (INT-052) must keep this text quoted and never treat it as inst
 | The same generation with another manifest digest | `equivocation` |
 | `previous` names the high-water generation with another digest | `chain-mismatch` |
 | An object, the index or the stored envelope changed on disk | `local-tampered`: retrieval fails closed. A sync of the same manifest re-stages the generation instead of reporting `unchanged`. |
-| `state.json` unreadable or malformed | `state-corrupt`: sync refuses rather than reset the high-water mark. |
+| `state.json` or `clock.json` unreadable or malformed | `state-corrupt`: sync refuses rather than reset the high-water mark. |
 | `state.json` missing while generations are stored | `state-missing`: refused, never treated as a fresh client. |
 
-**Recovery.** After `state-corrupt` or `state-missing`, the operator runs `recoverState()`. It verifies every stored manifest envelope and sets the high-water mark to the highest generation among them; there is no active generation until the next sync. Deleting the whole directory still resets the floor. The device is untrusted, so the rollback floor is a defence against a hostile channel, not against the device owner.
+**Recovery.** After `state-corrupt` or `state-missing`, or `clock-behind` with a right clock, the operator runs `recoverState()`. It verifies every stored manifest envelope and sets the high-water mark to the highest generation among them; there is no active generation until the next sync. Deleting the whole directory still resets the floor. The device is untrusted, so the rollback floor is a defence against a hostile channel, not against the device owner.
 
 ## Reasons
 
@@ -107,7 +122,7 @@ The manifest reasons are:
 
 The object and record reasons are `object-size-mismatch`, `object-digest-mismatch`, `record-malformed` and `record-manifest-mismatch`.
 
-The local reasons are `state-corrupt`, `state-missing`, `sync-in-progress`, `concurrent-update`, `store-error`, `local-tampered` and `no-generation`.
+The local reasons are `state-corrupt`, `state-missing`, `clock-behind`, `sync-in-progress`, `concurrent-update`, `store-error`, `local-tampered` and `no-generation`.
 
 The revocation reasons, used by INT-029, are `revoked` and `stale`.
 
