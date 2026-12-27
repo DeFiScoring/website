@@ -132,7 +132,7 @@ The results, all local and offline:
 - **Registry and ledger:** Synthetic fixtures cover qualification, revision-specific rights, provider bindings, and live revocation. The suite traps `fetch`.
 - **Original mutation checks:** Nine registry, eight runtime and six hardware checks each caught the removal of an individual rule.
 
-The suite is registered as `deferred` in `test/manifest.json`, and the runner line is requested on #200.
+The runner runs the suite (`test/manifest.json`).
 
 ## Limitations
 

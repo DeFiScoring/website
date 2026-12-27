@@ -173,7 +173,7 @@ node test/intel-http-provider.mjs
 
 The second suite starts a separate process and connects to it for real, over TCP, a unix socket and from inside the sandbox. Where user namespaces do not work it prints that the sandboxed part was not run.
 
-The first suite uses mock providers and traps calls to `globalThis.fetch`. It also checks cancellation and expiry during authorization, expiry during capability lookup, and structured errors for malformed capabilities. The runner line is requested on #200, and the suite is registered as `deferred` in `test/manifest.json`.
+The first suite uses mock providers and traps calls to `globalThis.fetch`. It also checks cancellation and expiry during authorization, expiry during capability lookup, and structured errors for malformed capabilities. The runner runs it (`test/manifest.json`).
 
 ## Limitations and dependencies
 

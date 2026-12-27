@@ -102,4 +102,4 @@ node test/intel-routing.mjs
 
 The suite also joins the real runtime, registry, hardware policy, context assembly, benchmark harness and release path. Only the provider, the registry entry and the hardware facts are synthetic there.
 
-The suite is listed in `test/manifest.json` as `deferred`. Adding it to the runner is requested from session 03 through #200.
+The runner runs the suite (`test/manifest.json`).

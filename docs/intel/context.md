@@ -109,4 +109,4 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 node test/intel-context.mjs
 ```
 
-The offline suite uses synthetic release records and the merged rights ledger. It covers malformed generations, tokenizer failures, normalized line ranges, and revocation at its effective time. The suite is listed in `test/manifest.json` as `deferred`. Adding it to the runner is requested from session 03 through #200.
+The offline suite uses synthetic release records and the merged rights ledger. It covers malformed generations, tokenizer failures, normalized line ranges, and revocation at its effective time. The runner runs the suite (`test/manifest.json`).

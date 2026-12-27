@@ -126,7 +126,7 @@ The offline suite covers:
 - limits on a parent control group, for cgroup v1 and v2, and a CPU quota;
 - a live local collector smoke check that verifies host and user names are absent from its output.
 
-The suite is registered as `deferred` in `test/manifest.json`, and the runner line is requested on #200.
+The runner runs the suite (`test/manifest.json`).
 
 ## Measured on one Linux container (2026-12-27)
 
