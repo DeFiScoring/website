@@ -42,7 +42,7 @@ export function slotCoverage(slots, runs, { now, grace_ms = 15 * 60_000, assets,
   const rows = slots.map((slot) => {
     const rs = bySlot.get(slot) ?? [];
     const disabled = job.enabled === false && (job.disabled_at == null || Date.parse(slot) >= Date.parse(job.disabled_at));
-    const complete = rs.find((r) => r.status === "completed" && assets.every((a) => r.assets?.[a] && (r.assets[a].skipped === "deliberate" || r.assets[a].observed_at)));
+    const complete = rs.find((r) => r.status === "completed" && assets.every((a) => r.assets?.[a] && (r.assets[a].skipped === "deliberate" || Date.parse(r.assets[a].observed_at) <= now)));
     const skips = complete ? assets.filter((a) => complete.assets[a].skipped === "deliberate") : [];
     let state;
     if (complete) state = SLOT_STATE.COVERED;
@@ -54,7 +54,7 @@ export function slotCoverage(slots, runs, { now, grace_ms = 15 * 60_000, assets,
   // Fact age per asset: from the newest observation actually covered, never from written_at.
   const factAge = {};
   for (const a of assets) {
-    const obs = rows.filter((x) => x.run).map((x) => bySlot.get(x.slot).find((r) => r.run_id === x.run).assets[a]).filter((v) => v && v.observed_at).map((v) => Date.parse(v.observed_at));
+    const obs = rows.filter((x) => x.run).map((x) => bySlot.get(x.slot).find((r) => r.run_id === x.run).assets[a]).filter((v) => v && Date.parse(v.observed_at) <= now).map((v) => Date.parse(v.observed_at));
     factAge[a] = obs.length ? Math.round((now - Math.max(...obs)) / 1000) : null;
   }
   const lastCovered = rows.filter((x) => x.state === SLOT_STATE.COVERED).map((x) => Date.parse(x.slot)).sort((a, b) => b - a)[0] ?? null;
