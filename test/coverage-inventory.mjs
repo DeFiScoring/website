@@ -116,7 +116,7 @@ const INVOKE = {
   getFirstTxTimestamps: (c, env) => providers.getFirstTxTimestamps([c], env, ADDR).then((r) => r[0]),
   getLatestBlockNumber: (c, env) => providers.getLatestBlockNumber(c, env),
   getTransactionCount: (c, env) => providers.getTransactionCount(c, env, ADDR),
-  moralisGet: (c, env) => providers.moralisGet(c, env, `/${ADDR}/erc20`),
+  moralisTokens: (c, env) => providers.moralisTokens(c, env, ADDR),
   priceTokens: (c, env) => prices.priceTokens(c, env, [TOKEN], "USD"),
   priceNative: (c, env) => prices.priceNative(c, env, "USD"),
   priceTokensWithFallback: (c, env) => prices.priceTokensWithFallback(c, env, [{ contract: TOKEN, symbol: "SYN" }], "USD"),
