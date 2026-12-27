@@ -720,10 +720,10 @@
   {
    "slot": "0085",
    "file": "0085_pro_policies.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 827,
-   "pr": 1599,
-   "note": "claimed by DFS-20261224-S07Q on #200 (issuecomment-8069422218); additive, needs 0070"
+   "note": "claimed by DFS-20261224-S07Q on #200 (issuecomment-8069422218); additive, needs 0070",
+   "sha256": "cfd5921c2a4bb365c172abd129bfad8eba703a9a7dbaf91d81753a90ee01bb96"
   },
   {
    "slot": "0086",
@@ -1792,6 +1792,24 @@
    "name": "pro_access_receipts",
    "owner_issue": 781,
    "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_policy_revisions",
+   "owner_issue": 827,
+   "migration": "0085",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_policy_exceptions",
+   "owner_issue": 827,
+   "migration": "0085",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_policy_exception_events",
+   "owner_issue": 827,
+   "migration": "0085",
    "status": "implemented"
   },
   {
@@ -6501,6 +6519,14 @@
    "pr": 1478,
    "status": "main",
    "note": "DFS-20261223-S07N: requested on #200; anchor after client-books"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "client-policies",
+   "test": "test/client-policies.mjs",
+   "pr": 827,
+   "status": "requested",
+   "note": "needs node:sqlite; policies and limit exceptions through the real router (#827); anchor after client-books"
   },
   {
    "file": "test/run.mjs",

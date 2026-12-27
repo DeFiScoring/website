@@ -68,6 +68,8 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 | `POST /schedules/{id}/state` | `report_sync` | its owner | Body `{action: pause, resume, skip or cancel, period_key?}`. Skipping a period that already has its draft is `409 already_prepared`. |
 | `GET /drafts/{draft_id}` | `report_sync` | the schedule's owner | `{draft: {draft_id, period_key, cutoff, book_id, cadence, tz, template_id}}`, no figures. Plan, `sync` consent and book access are checked on every request: `403` with the reason when one has ended, `404` for anyone else. |
 
+Investment policies and limit exceptions of a book have their own routes: [risk-mandate.md](risk-mandate.md#routes).
+
 Paths are under `/api/v2/reports`. The limits (50 books, 20 members, 20 schedules, 90-day links) are engineering defaults in `LIMITS`, not plan allowances.
 
 `runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. When one of these cannot be read, the schedule stays active and the next run asks again. It prepares an id for the period and nothing else: the member's device builds the report when they open it, at `/dashboard/reports/?scheduled=<draft_id>`. The daily cron calls it as the job `report-drafts`, which is recorded as skipped while `report_sync` is off.
