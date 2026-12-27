@@ -355,7 +355,7 @@ fs.rmSync(outDir, { recursive: true, force: true });
       { name: "USDC", chain: "Base", chainId: "base", amount: 250, symbol: "USDC", value_usd: 250, price_status: "priced", contract: "0xa" },
       { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" },
     ],
-    chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }, { chain: "eth", chainName: "Ethereum", error: null }],
+    chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "moralis: 429" }, { chain: "eth", chainName: "Ethereum", error: null }],
   };
   const h = portfolioHandoff(PORT);
   check("#743 hand-off: a portfolio response becomes a report-handoff/1", h.ok && h.handoff.schema === "report-handoff/1", h);

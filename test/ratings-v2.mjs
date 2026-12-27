@@ -97,7 +97,7 @@ check("licensed fields become null with reason licence", (() => {
   return r.body.source === null && r.body.source_reason === "licence" && r.body.components[0].value === null && r.body.components[0].reason === "licence";
 })(), null);
 const res = V.toResponse(asset);
-check("every response is no-store with a version and deprecation link", res.headers.get("cache-control") === "no-store" && res.headers.get("x-api-version") === V.API_VERSION && /deprecation/.test(res.headers.get("link")), [...res.headers]);
+check("every response is no-store with a version, and links to no page while the /v2 rules are not published", res.headers.get("cache-control") === "no-store" && res.headers.get("x-api-version") === V.API_VERSION && res.headers.get("link") === null, [...res.headers]);
 const r429 = V.toResponse(over);
 check("429 carries Retry-After", r429.status === 429 && r429.headers.get("retry-after") === "60", null);
 const errBody = await V.toResponse(denied).json();
@@ -125,7 +125,8 @@ check("a streamed body over the byte limit is refused and cancelled", streamed.s
 
 console.log("legacy routes keep their meaning");
 const idx = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
-check("worker/index.js does not route /v2 (proposed only, nothing deployed)", !/["'`]\/v2\//.test(idx) && !/ratings-v2/.test(idx), null);
+check("worker/index.js reaches /v2 only through the handler that is off by default", (idx.match(/["'`]\/v2\//g) || []).length === 1 && /handleRatingsV2/.test(idx), null);
+check("no configuration in the repository turns /v2 on", !/RATINGS_V2_ENABLED/.test(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")), null);
 const src = readFileSync(new URL("../worker/lib/ratings-v2.js", import.meta.url), "utf8");
 check("v2 imports no legacy score scale module", !/score\.js|bands\.js|wallet-score/.test(src), null);
 const spec = JSON.parse(readFileSync(new URL("../docs/api/v2/openapi.json", import.meta.url), "utf8"));
