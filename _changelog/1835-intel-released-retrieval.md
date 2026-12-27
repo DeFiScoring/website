@@ -1,4 +1,4 @@
-## Unreleased: Intelligence search over signed records and real rights (#1099, #1100, #1102, #1103, #1104)
+## Unreleased — Intelligence search over signed records and real rights (#1835, #1104, #1099, #1100, #1102, #1103)
 
 - Internal tooling only. Nothing a customer sees changes.
 - Repository search now asks the real rights ledger. A file with no recorded right is not returned.
