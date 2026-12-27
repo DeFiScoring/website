@@ -175,10 +175,22 @@ console.log("keys: quota, expiry and restore");
   const a = issue(), other = issue();
   use(a.raw);
   const b = K.rotateKey(ks, a.key.key_id, { ...o, overlap_ms: H });
-  check("rotation does not hand out a new daily allowance: old and new key share one quota", use(b.raw) === "ok" && use(b.raw) === "quota_exhausted" && use(a.raw) === "quota_exhausted", null);
-  check("an unrelated key has its own quota", use(other.raw) === "ok", null);
-  check("the usage chart follows the shared quota", b.key.quota_id === a.key.key_id && K.usageSeries(counter, b.key.quota_id, ["2026-12-15"])[0].requests === 4, K.usageSeries(counter, b.key.quota_id, ["2026-12-15"]));
-  check("a request cannot choose its own quota_id", issue({ quota_id: "key_someone_else" }).key.quota_id !== "key_someone_else", null);
+  check("rotation does not hand out a new daily allowance", use(b.raw) === "ok" && use(b.raw) === "quota_exhausted" && use(a.raw) === "quota_exhausted", null);
+  check("another key of the same customer brings no allowance of its own (#798)", use(other.raw) === "quota_exhausted" && use(issue().raw) === "quota_exhausted", null);
+  check("another customer has its own", use(issue({ tenant: "ten_fixture_b" }).raw) === "ok", null);
+  check("the usage chart shows the customer's calls, whichever key made them", b.key.quota_id === other.key.quota_id && K.usageSeries(counter, b.key.quota_id, ["2026-12-15"])[0].requests === 6, K.usageSeries(counter, b.key.quota_id, ["2026-12-15"]));
+  {
+    const quota = K.quotaFor(counter, { limitPerDay: 2 }), spend = (over) => V.chargeQuota({ auth: { tenant: AUTH_A.tenant, key_id: "k", env: "sandbox", ...over }, quota, now }, "rating").code ?? "ok";
+    check("test traffic does not use up the production allowance", spend({ env: "production" }) === "ok" && spend({}) === "quota_exhausted", null);
+    check("a value on the authority cannot name another count", spend({ quota_id: "customer:sandbox:ten_new" }) === "quota_exhausted", null);
+    check("without a customer or a known environment the request is refused, not counted under a shared name",
+      [{ tenant: undefined }, { tenant: "" }, { tenant: 7 }, { env: "staging" }].every((o) => spend(o) === "quota_unavailable"), null);
+    let threw = 0;
+    for (const quota_id of [undefined, "", 7]) { try { quota.consume({ key_id: "k", quota_id, now }); } catch { threw++; } }
+    check("the counter refuses a request that names nobody", threw === 3, threw);
+    check("customers whose names contain the separator stay apart", V.customerQuotaId({ tenant: "production:x" }) !== V.customerQuotaId({ tenant: "x", env: "production" }), null);
+  }
+  check("a request cannot choose its own quota_id", issue({ quota_id: "key_someone_else" }).key.quota_id === V.customerQuotaId({ tenant: AUTH_A.tenant }), null);
   check("an expired key cannot be renewed by rotating it", K.rotateKey(ks, other.key.key_id, { ...o, now: now + 2 * DAY, overlap_ms: 0 }).code === "expired", null);
 
   const keep = issue(), revoked = issue(), rotated = issue();

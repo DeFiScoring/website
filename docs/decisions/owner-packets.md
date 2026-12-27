@@ -22,7 +22,7 @@ Reply with the number and a letter, for example "2 A, 3 A". Anything you skip st
 |---|---|---|---|
 | **Quick answers** | | | |
 | 1 | **Settled, nothing to answer.** How are health factors rounded on an exact tie? (#797) | Ties to even (0.1596), everywhere, since DeFiScoring/website#1693 | #797 has no open question left |
-| 2 | What does the daily API limit count? (#798) | **A** per customer. **B** per key, so a second key brings a second allowance | Closes the last decision on #798 |
+| 2 | **Answered 2026-12-26: A.** What does the daily API limit count? (#798) | **A** per customer. **B** per key, so a second key brings a second allowance | #798 has no open question left |
 | 3 | Which plans export a personal report? ([D2](design-owner-decisions-2026-12-22.md#d2-report-exports-by-plan)) | **A** Pro and above. **B** Plus and above. **C** Pro gets data files, Plus adds PDF | U078, the last undecided plan design |
 | 4 | Who writes the assistant's answers? (#806) | **A** fixed wording until people have rated drafts (#804). **B** an approved model may draft | Which version of #806 is finished first |
 | 5 | Is this true: "No outside data residency or spend applies while we stay on option (a)"? (#528) | **A** yes. **B** no, and what applies | Closes the last item on #528 |
@@ -56,7 +56,6 @@ The same questions with their background.
 | One person to write their own answers to 15 news cases | The last open item on #854 |
 | A retention period for review telemetry | Lets the #802 store be connected |
 | Contact and incident wording for the trust page | Two of the blanks on #541 |
-| Whether the daily API limit counts per customer or per key. Recommended: per customer. Today a second key brings a second allowance | The last owner decision on #798 |
 | "The file owners proposed in `docs/contract-index.json` are confirmed". Only DeFiScoring/website#1438 is still to land | The first criterion of #1025 |
 | Whether answers from the research assistant stay in fixed wording, or an approved Workers AI model may draft them. Recommended: fixed wording until the human ratings of #804 exist | Which version of #806 is finished first |
 | Who reviews a challenged assistant answer, and on what terms | Lets the review built in DeFiScoring/website#1669 be turned on |

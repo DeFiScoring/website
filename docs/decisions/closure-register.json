@@ -2309,14 +2309,7 @@
        "ref": "test/channel-policy.mjs"
       }
      ],
-     "blockers": [
-      {
-       "kind": "owner_decision",
-       "missing": "Quota is counted per key and per grant, so a second key gets a second allowance.",
-       "owner": "designated owner",
-       "next": "Decide whether the limit applies to the customer."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,
