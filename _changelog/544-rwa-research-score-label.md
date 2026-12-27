@@ -8,8 +8,9 @@
   and "research review trend", and the chart series is "Research score
   (public filings)". The card already read "Regulatory research review".
 - The claims register exception for "compliance grade" is removed, since the
-  phrase no longer appears. Issuer text such as "SEC-compliant" is unchanged
-  and stays under its own exception (#128).
+  phrase no longer appears.
+
+Then, after the owner chose control facts only on 26 December 2026:
 
 - "Legal & Regulatory Compliance" is now "Issuer Structure and Transfer Rules".
   It shows where an issuer is registered, which identity checks it states and
