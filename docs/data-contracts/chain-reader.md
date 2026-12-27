@@ -262,8 +262,30 @@ scan and log `no_approved_finality_rule`.
 - **Log.** `chain_reader_alert_scan` names the source, block and fallbacks per
   chain. No line names a wallet, token or spender.
 
+## Portfolio, on-chain and gas routes (#1722)
+
+| Route | Family | Input and routed read | Stays on the present path |
+|---|---|---|---|
+| `/api/portfolio`, `/api/portfolio/_diag` | `portfolio` | `native_balance`: `getBalanceAt`; `token_balances`: `indexTokenHoldings` | prices |
+| `/api/onchain/snapshot` | `portfolio` | `native_balance`; `transaction_count`: `getNonceAt`; `latest_block`: `getHead` | prices |
+| `/onchain/{wallet}` | `portfolio` | `token_balances`: `balanceOf` of each token | both transaction lists: a node has no address index |
+| `/api/gas` | `gas` | `gas_price`: `getFeeData` | nothing |
+
+- **In `on`** the first three gain `input_sources`, one row per input and chain, as
+  on the wallet score. A gas row gains `source`, and `unverified_source` when the
+  present URL answered. Off and in shadow the bytes are today's.
+- **Gas** keeps an answer of mode `on` under its own cache key, `gas:reader`.
+- **A fee that is missing or malformed** goes to the present path. When that fails
+  too, `gwei` is null with an error, never 0.
+- **The proposed record gives `gas` no source**, so the flags alone change nothing.
+- **A wallet score** hands its own reader to the portfolio scan, and the family
+  `portfolio` has no effect on it.
+- **Shadow:** a fee or a head moves between two reads, so a mismatch there is usual.
+- `/onchain/{wallet}` reads up to 1,000 tokens per chain. After 300 routed reads or
+  8 seconds the rest comes from the present path.
+
 ## Not in this slice
 
 A pinned block in the response, endpoint health in routing (`isHealthy` answers
 true), the connector adapter, and any change to a stored rating. The
-[managed adapter](managed-adapter.md) serves only the wallet score.
+[managed adapter](managed-adapter.md) serves the wallet score and the portfolio.

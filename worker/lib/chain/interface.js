@@ -79,6 +79,14 @@ export const OPERATIONS = Object.freeze({
     value: (v) => Array.isArray(v) && v.every((l) => l && isBlockNo(l.blockNumber) && isStr(l.blockHash) && Number.isSafeInteger(l.logIndex)),
     pinned: true,
   },
+  // What a transaction costs now, in the chain's smallest unit. `maxPriorityFeePerGas` is null when the
+  // source does not offer it. The block is the head read just before: a fee belongs to no block.
+  getFeeData: {
+    capability: "latest_block",
+    request: (r) => r == null || typeof r === "object",
+    value: (v) => v && isDec(v.gasPrice) && (v.maxPriorityFeePerGas === null || isDec(v.maxPriorityFeePerGas)),
+    pinned: true,
+  },
   indexTokenHoldings: {
     capability: "index_token_discovery",
     request: (r) => r && isStr(r.address),

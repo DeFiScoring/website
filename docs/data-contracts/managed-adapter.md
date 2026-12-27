@@ -15,6 +15,7 @@ There is no adapter for Alchemy. The owner chose own nodes in its place
 | `identifyNetwork` | yes, by the genesis block | `unsupported` |
 | `getHead` | `latest` only | `unsupported` |
 | `getBlock` | by number only | `unsupported` |
+| `getFeeData` | the gas price only | `unsupported` |
 | `indexFirstTransaction` | yes | `unsupported` |
 | `indexTokenHoldings` | `unsupported` | yes |
 | `callAt`, `getBalanceAt`, `getNonceAt`, `getLogs`, `indexTransfers` | `unsupported` | `unsupported` |

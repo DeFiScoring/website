@@ -23,7 +23,7 @@ import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, pillarAccountAge, SCORE_MODEL_VERSION } from '../lib/score.js';
 import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
 import { scoringBudgetExhausted, scoringBudgetLeft } from '../lib/scoring-fetch.js';
-import { chainReader } from '../lib/chain/reader.js';
+import { chainReader, inputSources } from '../lib/chain/reader.js';
 import { walletSubject } from '../lib/subject.js';
 import { walletAdditive } from '../lib/legacy-additive.js';
 import { scoreFreshness } from '../lib/score-freshness.js';
@@ -161,26 +161,20 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
   const persisted = scope.complete ? await persistWalletScore(env, address, result, source) : false;
   result.scan_scope = { ...scope, positions: lp.summary, persisted };
   if (reader) {
-    const sources = inputSources(reader, chainsToScan);
+    const sources = scoreSources(reader, chainsToScan);
     if (sources) result.input_sources = sources;
     await reader.settle();
   }
   return { result, persisted };
 }
 
-/** Where each chain input of a score came from, on the chains whose reads the reader serves (`on`). Not stored. */
-function inputSources(reader, scanned) {
-  const rows = [];
-  for (const input of ['native_balance', 'token_balances', 'lending', 'account_age']) {
-    // The wallet's age is read on every tier-1 chain, whatever the scan covers.
-    for (const c of input === 'account_age' ? CHAINS.filter((x) => x.tier === 1) : scanned) {
-      const from = reader.input(input).inputOf(c.id);
-      if (!from) continue;
-      // The age of a wallet seen before comes from DEFI_CACHE, which does not say who gave it.
-      if (input === 'account_age' && from.read_status === 'not_read') from.source.effective = 'cache';
-      rows.push({ input, chain: c.id, ...from });
-    }
-  }
+/** Where each chain input of a score came from. Not stored. */
+function scoreSources(reader, scanned) {
+  // The wallet's age is read on every tier-1 chain, whatever the scan covers.
+  const ages = inputSources(reader, ['account_age'], CHAINS.filter((x) => x.tier === 1));
+  // The age of a wallet seen before comes from DEFI_CACHE, which does not say who gave it.
+  for (const a of ages) if (a.read_status === 'not_read') a.source.effective = 'cache';
+  const rows = [...inputSources(reader, ['native_balance', 'token_balances', 'lending'], scanned), ...ages];
   return rows.length ? rows : null;
 }
 

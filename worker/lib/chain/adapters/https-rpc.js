@@ -28,6 +28,7 @@ export const READ_METHODS = Object.freeze([
   "eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
   "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
   "eth_getTransactionReceipt",   // owner decision D08 (#787): receipts yes, eth_getProof no
+  "eth_gasPrice", "eth_maxPriorityFeePerGas", // getFeeData (#1722)
 ]);
 
 export const ENDPOINT_STATES = Object.freeze([
@@ -50,6 +51,11 @@ const num = (h) => {
 const dec = (h) => {
   if (typeof h !== "string" || !/^0x[0-9a-f]*$/i.test(h)) throw new ChainError("malformed", "quantity");
   return h === "0x" ? "0" : BigInt(h).toString();
+};
+/** A fee. Unlike `dec`, an empty answer is no zero. */
+const feeOf = (h) => {
+  if (typeof h !== "string" || !/^0x[0-9a-f]+$/i.test(h)) throw new ChainError("malformed", "fee");
+  return BigInt(h).toString();
 };
 const isHash = (s) => typeof s === "string" && /^0x[0-9a-f]{64}$/i.test(s);
 const isAddr = (s) => typeof s === "string" && /^0x[0-9a-f]{40}$/i.test(s);
@@ -295,6 +301,13 @@ export function createHttpsRpcAdapter({
       const { v, block } = await stateAt(req, "eth_call", [{ to: lower(req.to), data: req.data }]);
       if (typeof v !== "string" || !/^0x[0-9a-f]*$/i.test(v)) throw new ChainError("malformed", "call_result");
       return { value: v, block, finality: "at_block" };
+    },
+    async getFeeData() {
+      if (readClass === "published") throw new ChainError("unsupported", "latest_only"); // no final block holds a fee
+      await gate();
+      const b = await headOf("latest"), gasPrice = feeOf(await call("eth_gasPrice", []));
+      const tip = await call("eth_maxPriorityFeePerGas", []).then(feeOf, (e) => { if (e.code !== "unsupported") throw e; return null; });
+      return { value: { gasPrice, maxPriorityFeePerGas: tip }, block: pin(b), finality: "latest" };
     },
     async getLogs(req) {
       await gate();

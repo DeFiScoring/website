@@ -11,7 +11,7 @@ import { SimNodeError } from "./endpoints.mjs";
 
 export const READ_METHODS = Object.freeze([
   "eth_chainId", "net_version", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
-  "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
+  "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs", "eth_gasPrice",
 ]);
 
 const SELECTORS = { "0x70a08231": "balanceOf", "0x18160ddd": "totalSupply", "0x313ce567": "decimals" };
@@ -55,6 +55,7 @@ export function handleRpc(endpoint, req) {
         return ok(method === "eth_chainId" ? hex(n) : n);
       }
       case "eth_blockNumber": return ok(hex(head().latest.number));
+      case "eth_gasPrice": return ok("0x59682f00"); // synthetic; this node offers no priority fee
       case "eth_getBlockByNumber": { const r = endpoint.blockByNumber(numberOf(params[0])); return ok(block(r.value) ?? null); }
       case "eth_getBlockByHash": { const r = endpoint.blockByHash(params[0]); return ok(r.value && !r.value.orphaned ? block(r.value) : null); }
       case "eth_getBalance": return fromAnswer(endpoint.nativeBalance(String(params[0]).toLowerCase(), numberOf(params[1])), hex);

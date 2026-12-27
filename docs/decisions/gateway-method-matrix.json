@@ -101,6 +101,26 @@
       "mainnet_evidence": null
     },
     {
+      "method": "eth_gasPrice",
+      "use": "current fee (#1722)",
+      "expected": "not_needed_by_pilot",
+      "fixture": "untested",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_maxPriorityFeePerGas",
+      "use": "current fee (#1722)",
+      "expected": "not_needed_by_pilot",
+      "fixture": "untested",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
       "method": "eth_getProof",
       "use": "state proofs",
       "expected": "excluded_until_allowlisted",

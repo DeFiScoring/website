@@ -629,10 +629,12 @@ export async function getFirstTxTimestamps(chains, env, address) {
 // Latest block number for a chain, or null when it can't be had. The alerts
 // cron uses this as the upper bound of incremental log scans; null means
 // "skip the scan this tick", never "scan from zero".
-export async function getLatestBlockNumber(chain, env) {
+export async function getLatestBlockNumber(chain, env, { reader, served = () => {} } = {}) {
+  if (reader) return reader.readAs(chain.id, 'getHead', { tag: 'latest' }, (head) => head.number, (note) => getLatestBlockNumber(chain, env, { served: note }));
   try {
     const r = await etherscanCall(chain, env, { module: 'proxy', action: 'eth_blockNumber' });
     const n = Number(BigInt(r));
+    if (n > 0) served('legacy_etherscan');
     return Number.isFinite(n) && n > 0 ? n : null;
   } catch {
     return null;
@@ -640,10 +642,12 @@ export async function getLatestBlockNumber(chain, env) {
 }
 
 // Tx count (for activity-factor scoring). Cheap — single eth_getTransactionCount.
-export async function getTransactionCount(chain, env, address) {
+export async function getTransactionCount(chain, env, address, { reader, served = () => {} } = {}) {
+  if (reader) return reader.readAs(chain.id, 'getNonceAt', { address }, (n) => n, (note) => getTransactionCount(chain, env, address, { served: note }));
   if (hasNode(chain, env)) {
     try {
       const hex = await nodeRpc(chain, env, 'eth_getTransactionCount', [address, 'latest']);
+      served('legacy_public');
       return Number(hexToBigIntSafe(hex));
     } catch { /* fall through */ }
   }
@@ -652,6 +656,7 @@ export async function getTransactionCount(chain, env, address) {
       module: 'proxy', action: 'eth_getTransactionCount',
       address, tag: 'latest',
     });
+    served('legacy_etherscan');
     return Number(hexToBigIntSafe(hex));
   } catch {
     return 0;

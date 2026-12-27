@@ -23,6 +23,7 @@ import { CHAINS, CHAINS_BY_ID, TIER1_IDS } from '../lib/chains.js';
 import { getNativeBalance, getErc20Balances } from '../lib/providers.js';
 import { priceTokensWithFallback, priceMultipleNatives } from '../lib/prices.js';
 import { getUsdFxRate, FIAT_RE } from '../lib/fx.js';
+import { chainReader, inputSources } from '../lib/chain/reader.js';
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
@@ -132,8 +133,9 @@ async function scanChain(chain, env, address, fiat, nativePxMap, reader) {
   };
 }
 
-// `reader` is the chain reader of the wallet score (lib/chain/reader.js). The route passes none (#1722).
-export async function handlePortfolio(request, env, baseHeaders = {}, { reader = null } = {}) {
+// `reader` is the chain reader of the wallet score (lib/chain/reader.js), or null when it has none. The routes
+// pass nothing: then the portfolio makes its own (family `portfolio`, off by default). `readerOptions` is for tests.
+export async function handlePortfolio(request, env, baseHeaders = {}, { reader: given, readerOptions = {} } = {}) {
   const url = new URL(request.url);
   // Accept both `wallet` (legacy front-end) and `address` (new SPA + plan).
   const address = (url.searchParams.get('address') || url.searchParams.get('wallet') || '').toLowerCase();
@@ -162,6 +164,9 @@ export async function handlePortfolio(request, env, baseHeaders = {}, { reader =
   } else if (tier1Only) {
     chainsToScan = CHAINS.filter((c) => c.tier === 1);
   }
+
+  const made = given === undefined ? await chainReader(env, { ...readerOptions, family: 'portfolio' }) : null;
+  const own = made && made.mode !== 'off' ? made : null, reader = given || own;
 
   const fxProbe = await getUsdFxRate(env, requestedFiat);
   if (fxProbe.status !== 'observed') fiat = 'USD';
@@ -232,6 +237,9 @@ export async function handlePortfolio(request, env, baseHeaders = {}, { reader =
   }
   positions.sort((a, b) => (b.value_usd || 0) - (a.value_usd || 0));
 
+  const sources = own ? inputSources(own, ['native_balance', 'token_balances'], chainsToScan) : [];
+  if (own) await own.settle();
+
   return jsonRes({
     success: true,
 
@@ -257,6 +265,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}, { reader =
     updatedAt: new Date().toISOString(),
     requested_fiat: requestedFiat,
     fx,
+    ...(sources.length ? { input_sources: sources } : {}),
   }, 200, baseHeaders);
 }
 
