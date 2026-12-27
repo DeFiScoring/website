@@ -87,6 +87,7 @@ import { anySanctioned, refreshSanctionsList } from "./lib/sanctions.js";
 import { handleAdminHealth } from "./handlers/admin/health.js";
 import { handleOnchainSnapshot } from "./handlers/onchain-snapshot.js";
 import { handleQuota } from "./handlers/quota.js";
+import { handleRatingsV2 } from "./handlers/ratings-v2.js";
 import {
   handleBillingConfig, handleBillingCheckout, handleBillingPortal,
   handleStripeWebhook,
@@ -517,6 +518,11 @@ async function dispatch(request, env, peekedAddr) {
     // Pro reports (#774; docs/data-contracts/reports-v2.md): each route but capabilities is off until its PRO_REPORT_FLAGS flag.
     if (url.pathname === "/api/v2/reports" || url.pathname.startsWith("/api/v2/reports/")) {
       return handleReportsV2(request, env, { session: requireSession, r2: env.PRO_REPORTS_R2, queue: env.PRO_REPORTS_QUEUE });
+    }
+    // Ratings, evidence and stress for API keys (#797): sandbox data, off until RATINGS_V2_ENABLED is "true".
+    if (url.pathname.startsWith("/v2/")) {
+      const res = await handleRatingsV2(request, env);
+      if (res) return res;
     }
     if (request.method === "GET" && url.pathname.startsWith("/onchain/")) {
       return handleOnchain(url.pathname.slice("/onchain/".length), env);
