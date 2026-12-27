@@ -165,6 +165,21 @@ comparison purple #C084FC (lightened from #a855f7 for contrast).
 | Canvas render check (all 33 boards at their sizes) | renders; console shows SVG attribute warnings while placeholders stream (charts correct once loaded) |
 | People, devices, screen readers, 5-second / first-click tests | **Untested** |
 
+## P09 frames and results (#725)
+
+Frame IDs: `P09` (390 px, also checked at 360), `P09_320` and `P09_1440`. Entry: **Plans** inside More. Back from a
+refused change returns to the comparison. Loading, empty, partial, stale, offline, error and retry follow the state
+table above.
+
+| Check | Observed | Frames |
+|---|---|---|
+| Two plans | Pro beside Plus or Enterprise, with no sideways scroll at 320 and 360. Planned Enterprise items are marked. Renewal terms are under the disabled **Choose a plan**. Client review and signed issue are a separate permission. | [390](evidence/P09.png) · [320](evidence/P09_320.png) · [320 Enterprise](evidence/P09_320-enterprise.png) · [360 Enterprise](evidence/P09_360-enterprise.png) · [1440](evidence/P09_1440.png) |
+| Downgrade | Opened with Tab and Enter. No wallet or history is deleted, and reports already made stay readable and exportable. | [390](evidence/P09_390-downgrade.png) · [1440](evidence/P09_1440-downgrade.png) |
+| Allowance | Used up: no overage is charged. Not loaded: unknown, not 0, until the retry. | same frames, further down |
+| Not the owner | The plan cannot be changed; comparing still works. | [320](evidence/P09_320-scenario_denied.png) |
+
+`node test/prototype-713-pass5.cjs --shots <dir>` repeats the checks and the frames.
+
 ## Excluded
 
 Real wallets, signatures, prices or trades; product implementation (Session 04); billing; the PDF
