@@ -20,7 +20,7 @@ import { lpCoverage } from "../lib/risk/wallet-completeness.js";
 import { CHAINS } from '../lib/chains.js';
 import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
-import { computeWalletScore, SCORE_MODEL_VERSION } from '../lib/score.js';
+import { computeWalletScore, pillarAccountAge, SCORE_MODEL_VERSION } from '../lib/score.js';
 import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
 import { scoringBudgetExhausted } from '../lib/scoring-fetch.js';
 import { walletSubject } from '../lib/subject.js';
@@ -103,20 +103,22 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
   }
   // Run portfolio + defi scans in parallel — both are needed by the score
   // engine and each is independently rate-limited at the lower /api/portfolio
-  // and /api/defi handlers (this composite endpoint pays the same cost).
+  // and /api/defi handlers (this composite endpoint pays the same cost). The
+  // account age starts with them, because a busy explorer makes it wait.
   const portfolioReq = new Request(
     `${origin}/api/portfolio?wallet=${address}&fiat=${SCORING_CURRENCY}` +
     (chainFilter ? `&chains=${encodeURIComponent(chainFilter)}` : '') +
     (allChains ? '&tier=all' : ''),
     { method: 'GET' }
   );
-  const [portfolioRes, defiByChain] = await Promise.all([
+  const [portfolioRes, defiByChain, accountAge] = await Promise.all([
     handlePortfolio(portfolioReq, env, {}),
     getAllDeFiPositions(env, address, chainsToScan),
+    pillarAccountAge(env, address),
   ]);
   const portfolio = await portfolioRes.json();
 
-  const result = await computeWalletScore(env, address, { portfolio, defiByChain });
+  const result = await computeWalletScore(env, address, { portfolio, defiByChain, accountAge });
   markFailedInputs(result, failedInputs({ portfolio, defiByChain, pillars: result.pillars }));
   result.scoring_currency = SCORING_CURRENCY;
   // What this number is about (#156). Additive: no existing field changes.
