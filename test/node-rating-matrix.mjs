@@ -28,7 +28,7 @@ one("an operation the chain interface does not have fails", wrong((d) => { d.fam
 one("an index read cannot be relabelled as a node read", wrong((d) => { d.families.wallet_score.reads[2].kind = "node"; }), /the kind follows from the operation/);
 one("a caller that does not make the read fails", wrong((d) => { d.families.alerts.reads[3].caller = "worker/lib/approvals.js#noSuchRead"; }), /does not mention noSuchRead/);
 one("a family that claims the reader without code fails", wrong((d) => { d.families.alerts.reads[0].path = "reader"; }), /^alerts: no code makes a chain reader/);
-one("a family that got a reader and does not say so fails", checkMatrix(data, { ...context, scan: { ...context.scan, families: ["alerts", "lending"] } }), /^alerts: the code makes a chain reader/);
+one("a family that got a reader and does not say so fails", checkMatrix(data, { ...context, scan: { ...context.scan, families: ["alerts", ...context.scan.families] } }), /^alerts: the code makes a chain reader/);
 one("a new file that reads a chain must be listed", checkMatrix(data, { ...context, scan: { ...context.scan, readers: [...context.scan.readers, "worker/handlers/new-read.js"] } }), /^worker\/handlers\/new-read\.js: reads a chain/);
 one("simulator evidence for a read nobody routes fails", wrong((d) => { d.simulator_evidence[0].op = "getLogs"; }), /names a read that no production code sends/);
 one("simulator evidence from a suite that does not run fails", wrong((d) => { d.simulator_evidence[0].suite = "no-such-suite"; }), /no-such-suite does not run/);
@@ -41,6 +41,7 @@ one("a simulator result is no evidence for a real node", wrong((d) => { d.live_v
 const now = ALL_CHAIN_IDS.flatMap((c) => Object.keys(data.families).map((f) => readiness(data, context.record, f, c)));
 check("nothing is approved, reviewed or verified on a node today", now.every((r) => r.approved === "no" && r.reviewed === "no" && r.live === "no"));
 const cell = readiness(data, context.record, "lending", "ethereum");
+check("control events have a chain reader and no job, so they do not count as implemented", ALL_CHAIN_IDS.every((c) => readiness(data, context.record, "control_events", c).implemented === "no"));
 check("lending on Ethereum counts as partly implemented, not as complete", cell.implemented === "1 of 2 reads" && cell.simulator === "1 of 2 reads", cell);
 check("a chain the source record leaves out is not implemented", readiness(data, context.record, "lending", "bnb").implemented === "no");
 const record = structuredClone(context.record), row = record.rows.find((r) => r.family === "lending" && r.chain === "ethereum");
