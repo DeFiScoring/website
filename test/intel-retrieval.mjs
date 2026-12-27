@@ -199,7 +199,7 @@ check("tokens: stop words and single characters dropped", eq(tokens("return the 
   const rightsPermit = (subject, uses, t) => L.permits(ledger, xw, subject.id, uses, t);
   const adm = A.createAdmission(), items = new Map();
   let tick = NOW - 24 * HOUR;
-  const run = (cmd) => { const x = A.apply(adm, { at: iso(tick += 1000), ...cmd }, { resolveIdentity: (s) => X.resolve(xw, s.id), rightsPermit, authorizeDecision }); if (!x.ok) throw new Error(`${cmd.command}: ${x.reason}`); return x; };
+  const run = (cmd) => { const x = A.apply(adm, { at: iso(tick += 1000), ...cmd }, { evidenceCollected: (list) => ({ collected: list.every((e) => store.has(e.digest)) }), resolveIdentity: (s) => X.resolve(xw, s.id), rightsPermit, authorizeDecision }); if (!x.ok) throw new Error(`${cmd.command}: ${x.reason}`); return x; };
   const lines = (s, a, b) => s.split("\n").slice(a - 1, b).join("\n");
   const admit = async (name, title, data, depends_on = []) => {
     const id = own("knowledge", "synthetic", `kb://${name}`); grant(id);
