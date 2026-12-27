@@ -127,7 +127,7 @@
    exact box makes the swap height-neutral:
      .defi-ob__score-display = 24px padding x2 + a 56px/1 score line = 104px,
      plus its 18px margin-bottom. */
-.defi-ob__loading {
+.defi-ob__loading, .defi-ob__message {
   text-align: center; padding: 30px; color: var(--defi-text-dim); font-size: 13px;
   box-sizing: border-box;
   min-height: 104px;

@@ -49,10 +49,10 @@ Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a c
 | Call site | Type | Sub-kind / rule | Note |
 |---|---|---|---|
 | `worker/lib/providers.js#alchemyRpc` | chain_state | method: alchemy_* → chain_index (token_discovery); eth_* → chain_state |  |
-| `worker/lib/providers.js#alchemyRpcBatch` | chain_state | method: alchemy_* → chain_index (token_discovery); eth_* → chain_state |  |
+| `worker/lib/providers.js#alchemyBatch` | chain_state | method: alchemy_* → chain_index (token_discovery; alchemy_getAssetTransfers: transfer_history); eth_* → chain_state |  |
 | `worker/lib/providers.js#moralisGet` | chain_index | `token_discovery` |  |
 | `worker/lib/providers.js#etherscanCall` | chain_state | module=proxy or action=balance → chain_state; tokentx/txlist/getLogs → chain_index (transfer_history, event_logs) |  |
-| `worker/lib/providers.js#ethCall` | chain_state | `contract_call` |  |
+| `worker/lib/providers.js#nodeRpc` | chain_state | `contract_call` |  |
 | `worker/lib/prices.js#priceTokens` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#priceNative` | market_feed | `spot_price` |  |
 | `worker/lib/prices.js#priceByLlama` | market_feed | `spot_price` |  |

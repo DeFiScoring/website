@@ -136,6 +136,35 @@ const get = (env, path) => worker.fetch(
     unpriced.positions);
   check("...and says prices were unavailable", unpriced.priced === false, unpriced.priced);
 
+  // --- /onchain/:wallet: an unread fact is null or counted, never 0 -----------
+  const DAY = 86400, now = Math.floor(Date.now() / 1000), token = (n) => "0x" + String(n).repeat(40);
+  const word = (n) => "0x" + n.toString(16).padStart(64, "0");
+  const history = async ({ txs, transfers = [], balances = {} }) => {
+    globalThis.fetch = async (input) => {
+      const u = new URL(String(input?.url || input)), p = u.searchParams;
+      if (u.hostname !== "api.etherscan.io") return jsonRes({});
+      if (p.get("action") === "txlist") return jsonRes({ status: "1", result: txs });
+      if (p.get("action") === "tokentx") return jsonRes({ status: "1", result: transfers });
+      return jsonRes(balances[p.get("to")] || {});
+    };
+    return (await (await get(makeEnv(), "/onchain/" + WALLET)).json()).data.chains.ethereum;
+  };
+  const tx = (days) => ({ to: token(1), timeStamp: String(now - days * DAY) });
+  const transfer = (n, tokenDecimal) => ({ contractAddress: token(n), tokenSymbol: "T" + n, tokenName: "T", tokenDecimal });
+  let c = await history({ txs: [tx(3), tx(40)] });
+  check("history: a page that is not full ends with the first transaction", c.wallet_age_days === 40 && c.first_tx_at > 0, c);
+  c = await history({ txs: Array.from({ length: 100 }, (_, i) => tx(i)) });
+  check("history: behind a full page there may be older ones, so no age is given", c.wallet_age_days === null && c.first_tx_at === null && c.last_tx_at > 0, c);
+  c = await history({ txs: [] });
+  check("history: without a transaction the age is unknown, not 0", c.wallet_age_days === null, c);
+  c = await history({ txs: "Max rate limit reached" });
+  check("history: an answer that is no list is an error, not an empty history", !!c.error && !("wallet_age_days" in c), c);
+  c = await history({ txs: [tx(1)], transfers: [transfer(2, "6"), transfer(3, ""), transfer(4, "6"), transfer(5, "6"), transfer(6, "0")],
+    balances: { [token(2)]: { result: word(10000000000) }, [token(3)]: { result: word(10000000000) },
+      [token(4)]: { error: { message: "header not found" } }, [token(5)]: { result: word(0) }, [token(6)]: { result: word(5) } } });
+  check("history: a balance nobody read and one without decimals are counted, and neither is 0 or a guess",
+    JSON.stringify(c.tokens.map((t) => [t.symbol, t.balance])) === '[["T2",10000],["T6",5]]' && c.tokens_unread === 2, c);
+
   globalThis.fetch = realFetch;
 
   const failed = results.filter((x) => !x.ok).length;
