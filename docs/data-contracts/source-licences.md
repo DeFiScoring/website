@@ -60,6 +60,16 @@ Sourced from the code at `df2de95` (`grep` over `worker/` for upstream hosts). "
 ## 4. Register and enforcement
 
 - Register: `source-licences.json`, schema `source-licences/1`. It has licence id, source, endpoints, scope of use, redistribution class (`none`, `display_only`, `display_and_export`, `api`), attribution, effective and expiry dates, upstream lineage, `decision_ref` and reviewer. The document references are stored privately and never appear here.
+- Each row also has `terms`: the links read, the date (`read_on`) and one answer per use besides showing the value. Code: `worker/lib/source-rights.js`.
+
+  | Right | Use | Requirement | Asked by |
+  |---|---|---|---|
+  | `derive` | compute and publish scores, ranks, capitalizations | R7 | publication gate, source eligibility |
+  | `store_raw` | keep the response bytes | R6 | the ingestion gate, before any request to a live source |
+  | `keep_after_end` | keep what was stored once the licence has ended | R11 | nothing yet; reported by source eligibility |
+  | `model_training` | fit or calibrate a model on the data | not in §1 | nothing yet; reported by source eligibility |
+
+  Answers are `not_read`, `unclear`, `refused` and `permitted`. A missing answer is `not_read`, and only `permitted` permits. Any answer but `not_read` needs a link and a date. An answer is not a grant: the row must also be `active`, which needs the owner's decision. All ten rows are `not_read` today.
 - States: proposed, under_review, active, expiring (30 days before expiry), expired, terminated, rejected (needs a `decision_ref`). [source-eligibility.md](source-eligibility.md) turns them into one answer per source. **A row can be `active` only with an owner `decision_ref` and an effective date.** `registerProblems()` refuses anything else, so a grant cannot be invented in code.
 - Publish-time check (`worker/lib/licence-register.js`): `fieldDecision` / `derivedDecision` / `applyLicences` return `permitted`, `permitted_with_attribution` or `withheld` with a reason. The same function serves `page`, `export` and `api`, so a field is withheld the same way on every channel. `withheldFieldsFor()` produces the `withheldFields` set that `/api/v1` already accepts (`worker/handlers/v1/assets.js`).
 - Fixtures (`test/licence-register.mjs`): the four #195 cases (display-only vs API, expired licence withheld everywhere, shared upstream not independent), plus fail-closed edges. **45/45 pass.** The suite line in `test/run.mjs` is handed to S03, which owns the suite list.

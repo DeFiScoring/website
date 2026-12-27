@@ -5,6 +5,7 @@
  * drive the code; no person reviewed or approved anything.
  * Standalone: `node test/build-snapshot.mjs`.
  */
+import { TERMS } from "./lib/test-licences.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -33,7 +34,7 @@ const iso = (t) => new Date(t).toISOString();
 const quiet = async (fn) => { const { warn, error } = console; console.warn = console.error = () => {}; try { return await fn(); } finally { console.warn = warn; console.error = error; } };
 
 const REG = { schema: "source-licences/1", reviewed_at: "2026-12-01", licences: ["src:venue", "src:agg", "src:chain"].map((s) => (
-  { licence_id: `lic-${s}`, source: s, state: "active", redistribution: "api", attribution: null, upstreams: [s], effective: "2026-12-01", expires: null, decision_ref: "test-decision" })) };
+  { licence_id: `lic-${s}`, source: s, state: "active", redistribution: "api", attribution: null, upstreams: [s], effective: "2026-12-01", expires: null, decision_ref: "test-decision", terms: TERMS() })) };
 const GATES = Object.fromEntries(Object.entries({ entity_coverage: "0.1", withheld_rate: "0.9", unexplained_rank_changes: "0" }).map(([k, threshold]) => [k, { threshold, decision_ref: "test-decision" }]));
 const COHORT = { cohort_id: "fungible", size: 25, cadence_s: 86400, max_observation_age_s: MAX_AGE_S, gates: GATES, decision_ref: "test-decision" };
 const declare = (o = {}) => ({ schema: "rank-publications/1", sources: SOURCES, cohorts: [COHORT], publications: [], ...o });
