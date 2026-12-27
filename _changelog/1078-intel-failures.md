@@ -15,3 +15,4 @@
 - A failure that gives no reason (no message, only an exit code, or only counts) has no fingerprint, so unrelated failures are no longer grouped.
 - Jobs that were not supplied are reported and never counted as none.
 - Suite, job, step and branch names are redacted as well as messages. Redaction now also covers quoted passwords with spaces, `sk-` keys, keys in URL paths and public IP addresses.
+- A new local command writes the failure records of one completed run to a private file. It refuses the runs the collector refuses. It does not read job logs yet, so these records have no message.

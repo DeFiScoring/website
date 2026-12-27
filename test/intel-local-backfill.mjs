@@ -98,8 +98,10 @@ console.log("interrupted at any point, then run again");
   check(`killed after 1 to ${count.state.used} uses of the stores: the same`, wrong.length === 0 && cuts > 5, [cuts, ...wrong.slice(0, 1)]);
   // The process dies after the evidence is staged, before its receipt is written.
   const w = workspace();
-  await run(github(HISTORY), w, ["--deliver"], { openPipeline: (ws, o) => { const p = openPipeline(ws, o); return { ...p, deliver: async (b) => { await p.deliver(b); throw new Error("killed"); } }; } });
+  const died = await run(github(HISTORY), w, ["--deliver"], { openPipeline: (ws, o) => { const p = openPipeline(ws, o); return { ...p, deliver: async (b) => { await p.deliver(b); throw new Error("killed at someones-choice"); } }; } });
   const before = staged(w), r = await run(github(HISTORY), w, ["--deliver"]);
+  const closed = await run(github(HISTORY), workspace(), [], { openWorkspace: () => { throw new SyntaxError("someones-choice is not valid JSON"); } });
+  check("an unexpected error is named, its message is not printed", died.report.state === "failed" && closed.report.detail === "SyntaxError" && !JSON.stringify([died.report, closed.report]).includes("someones-choice"), [died.report, closed.report]);
   check("killed between evidence and receipt: nothing twice", before === "102/1" && same(w, r), [before, r.report]);
 }
 

@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { SCHEMA_VERSION, newCheckpoint, runBackfill } from "../lib/backfill.mjs";
 import { canonicalJson } from "../lib/collector.mjs";
-import { redact } from "../lib/failures.mjs";
+import { errorCode } from "./collect.mjs";
 import { openPipeline, PipelineError } from "./pipeline.mjs";
 import { openRecordStore } from "./records.mjs";
 import { openWorkspace, WorkspaceError } from "./workspace.mjs";
@@ -73,7 +73,7 @@ export async function main(argv, deps = {}) {
         let r;
         try { r = await pipe.deliver(batches); } catch (e) {
           // Not settled: the library stops on this artifact and hands it over again next time.
-          if (!(e instanceof PipelineError) || !e.final) { retry_after_s = e.retry_after_s ?? null; throw e; }
+          if (!(e instanceof PipelineError) || !e.final) { retry_after_s = e.retry_after_s ?? null; throw e instanceof PipelineError ? e : new Error(errorCode(e)); }
           r = { state: "refused", reason: e.code };
         }
         evidence[r.state] = (evidence[r.state] ?? 0) + 1;
@@ -96,7 +96,7 @@ export async function main(argv, deps = {}) {
       gaps: gapSummary(store, repo), conflicts: store.conflicts.length,
     } };
   } catch (e) {
-    return { code: 1, report: { ...report, state: "failed", reason: e instanceof WorkspaceError ? e.code : "internal", detail: redact(e?.message).text ?? "unknown error" } };
+    return { code: 1, report: { ...report, state: "failed", ...(e instanceof WorkspaceError ? { reason: e.code, detail: e.message } : { reason: "internal", detail: errorCode(e) }) } };
   } finally { for (const x of open.reverse()) x.close(); }
 }
 

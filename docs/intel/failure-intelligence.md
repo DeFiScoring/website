@@ -19,6 +19,8 @@ flowchart LR
 | Failure dossier | #1106 to #1109 | `tools/intel/lib/failure-dossier.mjs` | none (`intel.failure-dossier.v1`, below) | `test/intel-failure-dossier.mjs` |
 | Repair patterns | INT-039, #1107 | `tools/intel/lib/repair-patterns.mjs`, CLI `repair-patterns-cli.mjs` | `repair-pattern.v1.json` (`intel.repair-pattern.v1`) | `test/intel-repair-patterns.mjs` |
 
+The records of INT-010 (#1078, [failures.md](failures.md)) are another view, from the GitHub API, and no input to this chain. `tools/intel/local/failures.mjs` captures them.
+
 Where the stages sit in the INT-001 architecture:
 - They consume records that INT-011 to INT-017 have collected, validated, classified and quarantined.
 - Their outputs are `ci-internal` data (fingerprints) and `knowledge-candidate` data (repair patterns).
