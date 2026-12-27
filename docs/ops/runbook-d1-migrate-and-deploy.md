@@ -117,15 +117,12 @@ files.
       `npm ci`. Record `git rev-parse HEAD`.
 - [ ] `node scripts/release-schema-gate.mjs` (no arguments) prints the same
       file count as `ls migrations | wc -l` (73 on `d740b725`).
-- [ ] The live site has a provider key for whole wallet scans (owner). Open
-      `https://defiscoring.com/api/portfolio/_diag?address=<any public address>`
-      and look at `ALCHEMY_KEY` and `MORALIS_KEY` under `keys_present`. The
-      version you are about to deploy stores no wallet score without
-      `ALCHEMY_KEY`, or without `MORALIS_KEY` and the four nodes together
+- [ ] Our nodes and the token-list key are ready (owner). The version you are
+      about to deploy stores no wallet score without `MORALIS_KEY` and the four
+      nodes `RPC_URL_10`, `RPC_URL_42161`, `RPC_URL_8453` and `RPC_URL_137`
       (`SECRETS.md`, "What a complete wallet scan needs"): history, badges and
-      score alerts get nothing new. If neither is set, have the value ready now
-      and set it in step 7, **after** the upload. The version that is live
-      today can store a too young account age once it has the key.
+      score alerts get nothing new. `npx wrangler secret list` shows which names
+      are set. Set the missing ones in step 7, **after** the upload.
 - [ ] No deploy is running: Actions → "Deploy to Cloudflare" has no run in
       progress, so nothing activates a new Worker version mid-migration.
 - [ ] A quiet window. If you have to roll back with Time Travel, every write
@@ -316,12 +313,12 @@ Checks after the run:
   `release-record` all succeed, and the release record's end state is
   `published-verified`;
 - the `candidate` log shows the schema state `ready`;
-- with the key set, `https://defiscoring.com/api/wallet-score?wallet=<any public
-  address with transactions>` answers without `chainsUnread` under
-  `account_age`. This is the first live check of `ALCHEMY_KEY` as the second
-  source for the account age. If Optimism and Base stay listed, its plan or
-  settings do not include them: scores are still stored, and those ages are
-  lower bounds;
+- with our nodes and `MORALIS_KEY` set,
+  `https://defiscoring.com/api/wallet-score?wallet=<any public address with
+  transactions>` answers without `incomplete_inputs`. `account_age` may list
+  Optimism and Base under `chainsUnread`: a free Etherscan key leaves them out,
+  and a node keeps no list of an address's transactions. Scores are still
+  stored, and those ages are lower bounds;
 - a watcher may get one score alert about a wallet whose last stored age was too
   young. That is a correction of our number, not an event in the wallet;
 - next day, after 03:17 UTC, read-only:

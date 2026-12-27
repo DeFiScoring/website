@@ -11,8 +11,8 @@
  *   GET  /api/defi               -> NEW (T4): Aave V3 + Compound V3 + Uni V3 LP
  *                                   positions per chain via worker/handlers/defi.js.
  *   GET  /api/nfts               -> NEW (T4): NFT collections per chain via
- *                                   worker/handlers/nfts.js (Reservoir → Alchemy
- *                                   → Moralis tier fallback).
+ *                                   worker/handlers/nfts.js (Moralis → Reservoir
+ *                                   tier fallback).
  *   GET  /api/wallet-score       -> NEW (T5): multi-chain composite 300-850 score
  *                                   composing T3+T4 outputs into 5 named pillars.
  *                                   Sibling to the legacy POST /api/health-score.
@@ -38,11 +38,11 @@
  *   env.CACHE_TTL_SECONDS        – var, default "600"  (AI cache)
  *   env.SCORE_CACHE_TTL_SECONDS  – var, default "21600" (protocol cache, 6h)
  *   env.ETHERSCAN_API_KEY        – secret
- *   env.ALCHEMY_KEY              – secret (optional). When set, /api/portfolio
- *                                   prefers Alchemy over Etherscan for richer
- *                                   ERC-20 metadata + faster reads.
- *   env.MORALIS_KEY              – secret (optional). Fallback for chains
- *                                   Alchemy doesn't cover (Gnosis).
+ *   env.RPC_URL_<chainId>        – secret (optional). JSON-RPC address of the
+ *                                   operator's node for a chain; the first
+ *                                   source of its contract reads and balances.
+ *   env.MORALIS_KEY              – secret (optional). Token lists: a node has
+ *                                   no index of the tokens an address holds.
  *   env.COINGECKO_KEY            – secret (optional). Routes price calls to
  *                                   the Pro API (higher rate limit).
  */
@@ -548,10 +548,10 @@ async function dispatch(request, env, peekedAddr) {
 
     // P1 — diagnostic snapshot for /api/portfolio. Returns provider keys
     // status + per-chain success/failure summary so we can verify after
-    // ALCHEMY_KEY rotation without exposing balances or PII. The route is
+    // a key or node change without exposing balances or PII. The route is
     // public-safe: it accepts an `address` query param, runs the standard
     // scan, but only returns the diagnostic fields (no token list, no
-    // amounts). Lets us answer "did Polygon scan succeed via Alchemy or
+    // amounts). Lets us answer "did Polygon scan succeed via Moralis or
     // fall back to Etherscan?" with one curl.
     if (request.method === "GET" && url.pathname === "/api/portfolio/_diag") {
       const blockedIp = await rateLimit(request, env, "/api/portfolio/_diag", 6, 60); // 6/min/IP
@@ -573,7 +573,7 @@ async function dispatch(request, env, peekedAddr) {
         success: !!body.success,
         address: diagAddr,
         keys_present: {
-          ALCHEMY_KEY: !!env.ALCHEMY_KEY,
+          ...Object.fromEntries(["ETH_RPC_URL", "RPC_URL_1", "RPC_URL_10", "RPC_URL_42161", "RPC_URL_8453", "RPC_URL_137"].map((n) => [n, !!env[n]])),
           MORALIS_KEY: !!env.MORALIS_KEY,
           ETHERSCAN_API_KEY: !!env.ETHERSCAN_API_KEY,
           COINGECKO_KEY: !!env.COINGECKO_KEY,
@@ -615,8 +615,8 @@ async function dispatch(request, env, peekedAddr) {
       return handleDeFi(request, env, corsHeadersFor(request, env));
     }
 
-    // T4 — NFT collections handler. Reservoir (keyless free tier) → Alchemy
-    // → Moralis fallback. Cheaper per call than /api/defi (1 HTTP per chain),
+    // T4 — NFT collections handler. Moralis (when MORALIS_KEY is set) →
+    // Reservoir (keyless). Cheaper per call than /api/defi (1 HTTP per chain),
     // but cached longer (5 min) since NFT holdings move slowly.
     if (request.method === "GET" && url.pathname === "/api/nfts") {
       const blockedIp = await rateLimit(request, env, "/api/nfts", 30, 60);

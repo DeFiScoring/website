@@ -51,4 +51,4 @@ The first transaction is looked up on the five Tier 1 chains. A chain that was n
 | `chain_not_scanned` (the explorer's plan leaves the chain out, and no other source is set up for it or that source leaves it out too), with a date from another chain | Yes, as before. No retry can read that chain |
 | `chain_not_scanned`, and no date is known | No. The wallet's whole history may be there |
 
-The chains the plan leaves out are remembered for a day, for all wallets, and not asked again in that time. Setting `ALCHEMY_KEY` starts a new list.
+The chains the plan leaves out are remembered for a day, for all wallets, and not asked again in that time.
