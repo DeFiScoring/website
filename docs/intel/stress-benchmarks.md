@@ -66,7 +66,7 @@ are for checking, not a replacement for the engines.
 | `assumptions` | the family's complete assumption set (`FAMILY_ASSUMPTIONS`), ids from the vocabulary in the contract. A scenario missing one is refused |
 | `expected` | the family's result fields (`RESULT_FIELDS`) |
 | `expected_sha256` | SHA-256 of the canonical JSON (sorted keys, no spaces) of `{ family, params, expected }` |
-| `provenance` | `derivation: "hand"` (with the section of this page) or `"oracle"` (generator, oracle, PRNG, replay call, provisional markers) |
+| `provenance` | `derivation: "hand"` (with the section of this page) or `"oracle"` (generator, oracle, PRNG, replay call, arithmetic module) |
 | `status` | always `synthetic` |
 
 **Bounds** (`BOUNDS`, mirrored in the contract), enforced by `validateParams` and refused with a reason, never thrown:
@@ -116,12 +116,10 @@ canonical exact strings: a terminating decimal without trailing zeros, or `n/d`.
   - `permuteParams` and `renameNodes`;
   - the vocabulary (`ASSUMPTIONS`, `FAMILY_ASSUMPTIONS`, `RESULT_FIELDS`), the interfaces and `defaultReference`.
 
-### Injected interfaces (provisional)
+### Injected interfaces
 
-- **Numerical reference**: `REFERENCE_INTERFACE` `{ id, provisional_until, contagion, liquidity, solvency }`. The default is the oracles in `stress-oracles.js`. It is **provisional until DeFiScoring/website#1112** (INT-044, independent numerical references) supplies a qualified reference. `generateScenario` and `checkScenario` take any reference that satisfies the interface.
-- **Scenario source** (chain-state fixtures): `FIXTURE_INTERFACE` `{ id, provisional_until, synthetic, scenarios }`, **provisional until DeFiScoring/website#1113** (INT-045). Only synthetic sources exist. `validateFixtureSource` refuses a source that is not synthetic or not marked provisional.
-
-Neither #1112 nor #1113 is implemented here.
+- **Numerical reference**: `REFERENCE_INTERFACE` `{ id, arithmetic, contagion, liquidity, solvency }`. The default is the oracles in `stress-oracles.js`. They compute with the exact rationals of INT-044 (`tools/intel/lib/numref.js`, `intel-numref/1`). numref has no clearing vector and no fire sale, so the oracles state those rules themselves. `generateScenario` and `checkScenario` take any reference that satisfies the interface.
+- **Scenario source**: `FIXTURE_INTERFACE` `{ id, synthetic, scenarios }`. Only synthetic sources exist, and `validateFixtureSource` refuses any other. The INT-045 fixtures (#1113) describe tokens, a pool and a bridge, not a network of banks, so they supply no scenario here.
 
 ## Provenance
 
@@ -548,11 +546,12 @@ while three other suites ran on the same machine.
   argument is violated: the default set shrinks, the price rises, or a round
   bound is exceeded. The suite turns a throw into a FAIL.
 
-## Limitations and what is provisional
+## Limitations
 
-- **Synthetic only.** No chain-state scenario exists until #1113. No qualified
-  numerical reference exists until #1112. The oracles here are the provisional
-  default.
+- **Synthetic only.** No chain-state scenario exists, and none is admitted
+  (#1093).
+- **The oracles state the rules themselves.** INT-044 supplies the arithmetic
+  only. A person must still review the clearing and fire-sale rules.
 - **Not predictive.** The benchmarks check engines. They make no claim about
   real contagion, liquidity or solvency outcomes. They are not calibrated, not
   probabilities and not forecasts.

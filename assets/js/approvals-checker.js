@@ -21,10 +21,11 @@
  * Conventions:
  *   - Reads wallet from window.DefiWallet, re-renders on
  *     `defi:wallet-changed`. Uses project CSS classes (no Tailwind).
- *   - ethers v6 is loaded lazily from jsDelivr.
+ *   - ethers v6 is loaded lazily from /assets/vendor/ (scripts/vendor-assets.mjs).
  */
 (function () {
-  const ETHERS_CDN = "https://cdn.jsdelivr.net/npm/ethers@6.13.0/dist/ethers.umd.min.js";
+  const ETHERS_URL = "/assets/vendor/ethers/6.13.0/ethers.umd.min.js?v=6.13.0";
+  const ETHERS_INTEGRITY = "sha384-JjzOKxQsr+Jhx75Ot1XldVFnWF2UCtB4Ig2JuEcuBt4VAdUG6alucV+sHrYjPn5C";
 
   /* --------------------------------------------------------------------- */
   /* Per-chain configuration                                               */
@@ -110,10 +111,11 @@
     if (window.__defiEthersPromise) return window.__defiEthersPromise;
     window.__defiEthersPromise = new Promise(function (resolve, reject) {
       const s = document.createElement("script");
-      s.src = ETHERS_CDN;
+      s.src = ETHERS_URL;
+      s.integrity = ETHERS_INTEGRITY;
       s.async = true;
       s.onload = function () { resolve(window.ethers); };
-      s.onerror = function () { reject(new Error("Failed to load ethers from CDN")); };
+      s.onerror = function () { reject(new Error("Failed to load ethers")); };
       document.head.appendChild(s);
     });
     return window.__defiEthersPromise;
@@ -345,7 +347,7 @@
     let ethers;
     try { ethers = await loadEthers(); }
     catch (e) {
-      renderError(container, "Could not load ethers.js from the CDN. Check your network and retry.");
+      renderError(container, "Could not load the wallet library. Check your network and retry.");
       return;
     }
 

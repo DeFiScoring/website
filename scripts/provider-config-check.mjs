@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 export const NODES = ["RPC_URL_10", "RPC_URL_42161", "RPC_URL_8453", "RPC_URL_137"];
 const ETHEREUM_NODES = ["ETH_RPC_URL", "RPC_URL_1"];
-export const NAMES = ["ETHERSCAN_API_KEY", "ALCHEMY_KEY", "MORALIS_KEY", ...NODES, ...ETHEREUM_NODES];
+export const NAMES = ["ETHERSCAN_API_KEY", "MORALIS_KEY", ...NODES, ...ETHEREUM_NODES];
 
 // Which of NAMES are set (true), not set (false) or not told by this source (absent).
 export function presence(input, vars = []) {
@@ -38,10 +38,10 @@ const some = (list) => (list.includes(true) ? true : list.includes(undefined) ? 
 // What a scan can read: true, false, or undefined when this source does not say.
 export function scanCoverage(p) {
   const nodes = every([...NODES.map((n) => p[n]), some(ETHEREUM_NODES.map((n) => p[n]))]);
-  const balances = some([p.ALCHEMY_KEY, p.MORALIS_KEY]);
-  const lending = some([p.ALCHEMY_KEY, nodes]);
+  const balances = p.MORALIS_KEY;
+  const lending = nodes;
   const age = p.ETHERSCAN_API_KEY;
-  return { balances, lending, age, ageOnOptimismAndBase: every([age, p.ALCHEMY_KEY]),
+  return { balances, lending, age,
     // Without the explorer key a score is still stored, but with a neutral age that nobody read. That is not a whole one.
     stored: every([balances, lending, age]) };
 }
@@ -64,7 +64,7 @@ export function report(input, vars) {
       ...NAMES.map((n) => `${n.padEnd(18)} ${p[n] === undefined ? "not known from this input" : p[n] ? "set" : "NOT SET"}`), "",
       `Balances on every chain      ${say(c.balances)}`,
       `Lending on every chain       ${say(c.lending)}`,
-      `Account age                  ${say(c.age)}${c.age && !c.ageOnOptimismAndBase ? " (a free explorer key leaves out Optimism and Base)" : ""}`,
+      `Account age                  ${say(c.age)}${c.age ? " (a free explorer key leaves out Optimism and Base)" : ""}`,
       `A whole score can be stored  ${say(c.stored)}`,
     ].join("\n"),
   };

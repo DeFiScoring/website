@@ -17,8 +17,7 @@
 (function () {
   if (window.DefiLegalCompliance) return;
   // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
-  const R = () => window.DefiRwaResearch;
-  const TITLE = "Issuer structure and transfer rules";
+  const R = window.DefiRwaResearch;
   const FACTS = { registeredIn: "Registered in", identityChecks: "Identity checks", transferRestrictions: "Transfer restrictions" };
 
   const RECORDS = {
@@ -34,9 +33,9 @@
     "Maple": { registeredIn: "Cayman / Singapore", identityChecks: "Borrower & lender KYC (Maple Direct)", transferRestrictions: "Permissioned pools · KYC-gated" },
   };
 
-  let activeIssuer = null;
-  let inflight = null;
-  let lastResult = null;
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "legal-compliance", title: "Issuer structure and transfer rules", table: RECORDS, facts: true,
+    required: ["registeredIn", "identityChecks", "transferRestrictions"] };
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
 
@@ -49,7 +48,7 @@
     return `
       <div class="defi-card">
         <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
-          <span>${TITLE}</span>
+          <span>${PAGE.title}</span>
           <button id="legal-refresh-btn" class="defi-btn defi-btn--ghost" type="button" style="font-size:12px;padding:4px 10px">Refresh</button>
         </div>
         <p style="font-size:13px;margin:8px 0">Issuer: <strong>${esc(issuer)}</strong></p>
@@ -60,70 +59,20 @@
       </div>`;
   }
 
-  /** The report lists this module without a number: facts are not a score. */
-  function publish(g) {
-    lastResult = R().result(g, null);
-    R().publish("legalCompliance", g.ok ? Object.assign({}, lastResult, { status: "insufficient", reason: "facts_only" }) : lastResult);
-  }
-
   // -------- public render ------------------------------------------------
-  async function render(force) {
-    const container = document.getElementById("legal-compliance-container");
-    if (!container) return;
-    if (inflight && !force) return inflight;
-    inflight = (async () => {
-      try {
-        const g = R().gate({ table: RECORDS, chosen: activeIssuer, required: Object.keys(FACTS) });
-        publish(g);
-        if (!g.ok) {
-          container.innerHTML = R().stateHtml(TITLE, g, RECORDS, { scored: false });
-          R().bindChooser(container, setIssuer);
-          return;
-        }
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, g.record);
-        const btn = document.getElementById("legal-refresh-btn");
-        if (btn) btn.addEventListener("click", () => render(true));
-      } catch (err) {
-        console.warn("[legal-compliance] render failed:", err);
-        container.innerHTML = `
-          <div class="defi-card" style="text-align:center;padding:30px 20px">
-            <div style="font-size:14px">The issuer record could not be shown.</div>
-          </div>`;
-      } finally {
-        inflight = null;
-      }
-    })();
-    return inflight;
+  function show(container, g) {
+    container.innerHTML = R.recordBanner(g, PAGE) + buildHtml(g.key, g.record);
+    document.getElementById("legal-refresh-btn").addEventListener("click", view.render);
+    return null;
   }
 
-  function setIssuer(name) {
-    activeIssuer = name || null;
-    return render(true);
+  if (!R) {
+    const box = document.getElementById("legal-compliance-container");
+    if (box) box.innerHTML = `<p class="defi-card" role="alert">This page did not load completely, so no record can be shown. Reload the page to try again.</p>`;
+    return;
   }
-
-  // -------- bootstrap ----------------------------------------------------
-  function init() {
-    if (!document.getElementById("legal-compliance-container")) return;
-    render(false);
-    window.addEventListener("defi:rwa:issuer", (e) => {
-      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
-      const newIssuer = R().issuerFromEvent(e);
-      if (newIssuer !== activeIssuer) {
-        activeIssuer = newIssuer;
-        render(true);
-      }
-    });
-    if (window.DefiWallet && typeof window.DefiWallet.on === "function") {
-      window.DefiWallet.on("change", () => render(true));
-    }
-  }
-
-  window.DefiLegalCompliance = { render: () => render(false), refresh: () => render(true), setIssuer,
-    result: () => lastResult, records: RECORDS };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  const view = R.mount(PAGE, { box: "legal-compliance-container", key: "legalCompliance", show });
+  window.DefiLegalCompliance = { render: view.render, refresh: view.render, setIssuer: view.setIssuer,
+    result: view.result, records: RECORDS };
+  view.start();
 })();

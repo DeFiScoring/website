@@ -89,6 +89,7 @@ check("plan: docs (no prerequisites, unmeasured) is open", row(P, "docs").state 
 check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.plan.selection.length === 8 && P.plan.selection.every((x) => x.difficulty === 1));
 {
   const fixedQ = { ...MS, queries: { ...MS.queries, status: "mastered" } };
+  check("progression: an interval that does not follow from the counts is refused", plan({ ...BASE, mastery: { ...MS, parsing: { ...MS.parsing, ci: [0.99, 1] } } }).code === "mastery_malformed");
   const contradicted = plan({ ...BASE, mastery: fixedQ });
   check("progression: a mastery label cannot override failing held-out counts", row(contradicted, "planning").state === "blocked");
   const stronger = masteryFrom(reportFor([...PASS, ...ids("qu", 11, 30)]), LEARNER).mastery;

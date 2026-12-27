@@ -191,7 +191,7 @@ check("every refusal code is exercised here", CODES.every((c) => seenCodes.has(c
   const q = (over = {}) => ({ qualification: { contract: accepted, evidence: ev(), datasets: new Set(), operators: [], current: null, target: "L0", ...over } });
   const reason = (x) => { const r = go(x); return `${r.outcome}:${r.promotion.reason}`; };
   check("promotion: the committed contract is provisional, so nothing is eligible", reason(q({ contract: committed })) === "gap_closed:contract_provisional", reason(q({ contract: committed })));
-  check("promotion: with an accepted copy and L0 evidence the subject is eligible for L0", reason(q()) === "promotion_eligible:passed", reason(q()));
+  check("promotion: a contract that is not the installed one is a rehearsal, whatever it says about itself", reason(q()) === "promotion_rehearsal:passed", reason(q()));
   check("promotion: a closed gap does not skip levels", reason(q({ target: "L3" })) === "gap_closed:skip_level");
   check("promotion: evidence about the old version does not count", reason(q({ evidence: ev({ subject: "specialist:coder@v2" }) })) === "gap_closed:level_not_qualified");
   check("promotion: the patch author cannot approve the subject", reason(q({ evidence: ev({ approved_by: "Author-X" }) })) === "gap_closed:level_not_qualified");

@@ -751,8 +751,9 @@ const HOUR = 3600_000;
 // 20. The scan itself must not lose an alert. A simulated chain: `chain.hf`
 // gives each wallet's Aave health factor per chain, `chain.logs` its approvals.
 const hex = (n) => BigInt(n).toString(16).padStart(64, "0");
+const NODES = Object.fromEntries([1, 10, 42161, 8453, 137].map((id) => [`RPC_URL_${id}`, `https://node-${id}.invalid/`]));
 function onChain(t, chain) {
-  const at = (u) => (/arb/.test(u) ? "arbitrum" : /eth-mainnet/.test(u) ? "ethereum" : "other");
+  const at = (u) => (/node-42161\./.test(u) ? "arbitrum" : /node-1\./.test(u) ? "ethereum" : "other");
   chain.reads = [];
   return { sent: t.sent, fetch: async (url, init) => {
     const u = String(url);
@@ -779,7 +780,7 @@ const setRules = (db, kind, params) => db.prepare("UPDATE alert_rules SET kind =
 const last = (db, id = "r1") => db.prepare("SELECT last_value FROM alert_rules WHERE id = ?").bind(id).first().then((r) => JSON.parse(r.last_value));
 const live = async (opts) => {
   const w = await world({ channels: ["webhook"], ...opts });
-  Object.assign(w.env, { ALCHEMY_KEY: "k", ETHERSCAN_API_KEY: "k", ALERT_LIVE_BUDGET: "1000" });
+  Object.assign(w.env, { ...NODES, ETHERSCAN_API_KEY: "k", ALERT_LIVE_BUDGET: "1000" });
   await w.db.prepare("DELETE FROM health_scores").run();
   return w;
 };
@@ -851,7 +852,7 @@ const grant = (block, { spender = "22", amount = "f".repeat(64) } = {}) => ({ ad
 {
   const { db, env } = await world({ channels: ["webhook", "telegram"] });
   await setRules(db, "health_factor", { threshold: 1.5, direction: "below" });
-  Object.assign(env, { ALCHEMY_KEY: "k", ALERT_LIVE_BUDGET: "1000" });
+  Object.assign(env, { ...NODES, ALERT_LIVE_BUDGET: "1000" });
   const chain = { hf: { ethereum: 1.4 } }, base = transports(), oc = onChain(base, chain);
   const t = { sent: base.sent, fetch: (u, i) => (/telegram/.test(String(u)) ? base.fetch(u, i) : oc.fetch(u, i)) };
   db.db.exec("CREATE TRIGGER no_tg BEFORE INSERT ON alert_deliveries WHEN NEW.channel_id = 'ch_telegram' BEGIN SELECT RAISE(ABORT, 'd1'); END");

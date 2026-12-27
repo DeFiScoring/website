@@ -5,6 +5,8 @@ Nothing is purchased, signed or switched on by this file. No row says what a pro
 
 Machine-readable register: [`source-licences.json`](source-licences.json). Check: `worker/lib/licence-register.js`. Tests: `test/licence-register.mjs`.
 
+What search excerpts say about each source, the decisions they ask for, and which blocked issues can go on without them: [source-decision-matrix.md](source-decision-matrix.md). Excerpts are not terms that were read, so no answer below changes.
+
 ## 1. Requirements sheet
 
 Rights needed for the M1 first-25 slice (#111), and later for the top 100.
@@ -50,7 +52,6 @@ Sourced from the code at `df2de95` (`grep` over `worker/` for upstream hosts). "
 | `lic-coingecko-public-api` | api.coingecko.com (keyless), pro-api (optional key) | price, FX, token price | pages, exports, legacy API, wallet score inputs | not read | **Owner decision.** Either confirm the tier permits current display and API use, or withhold price fields from export and API |
 | `lic-defillama-coins` | coins.llama.fi (keyless) | price fallback | same as above when primary fails | not read | Same as primary. Never presented as corroboration (shares an upstream) |
 | `lic-defillama-api` | api.llama.fi (keyless) | protocol TVL, `mcap` | dashboard, protocol score, `/api` | not read | Attribute ("TVL from DefiLlama" is already shown); confirm API redistribution |
-| `lic-alchemy-nft` | Alchemy NFT API (key) | NFT holdings, floor | wallet NFT view | not read | Confirm display rights; floor values withheld from export until confirmed |
 | `lic-moralis` | deep-index.moralis.io (key) | NFT/token balances | wallet views | not read | As above |
 | `lic-reservoir` | api*.reservoir.tools (keyless) | NFT holdings, floor | wallet NFT view | not read; current availability of the service also unverified | Confirm the service is still offered; if not, remove the tier (owner: S04/S06 domain) |
 | `lic-etherscan-family` | Etherscan and chain explorers (key) | wallet history, contract metadata | wallet score inputs, approvals | not read | Inputs only. Raw responses are not republished |

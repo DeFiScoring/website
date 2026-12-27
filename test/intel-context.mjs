@@ -375,5 +375,28 @@ check('injection: ordinary accented text and code are not flagged', !['Zürich n
   check('contract withheld reasons', JSON.stringify(contract.claims.withheld_reasons) === JSON.stringify(WITHHELD));
 }
 
+// ── Exact edges ─────────────────────────────────────────────────────────────
+{
+  const one = run({ hits: hitsFor(['a']) });
+  const at = (budget_tokens, over = {}) => run({ hits: hitsFor(['a']), budget_tokens, ...over });
+  const exact = at(one.tokens_used), short = at(one.tokens_used - 1);
+  check('budget: an item that fits exactly is whole; one token less cuts or drops it', exact.citations.length === 1 && !exact.citations[0].truncated && exact.tokens_used === one.tokens_used
+    && short.ok && (short.citations.length === 0 || short.citations[0].truncated));
+  const frame = run({ hits: [] }).tokens_used;
+  check('budget: the frame alone fits in exactly its own size', at(frame, { hits: [] }).ok && at(frame - 1, { hits: [] }).code === 'budget_too_small');
+  const cut = at(one.tokens_used - 1, { min_item_tokens: 1 }), size = (cut.text.match(/<<ITEM[^]*?<<END ITEM[^\n]*\n/) ?? [''])[0];
+  const least = Math.ceil(Buffer.byteLength(size) / 3);
+  check('budget: min_item_tokens keeps a cut item of exactly that size and drops a smaller one', cut.citations[0]?.truncated === true
+    && at(one.tokens_used - 1, { min_item_tokens: least }).citations.length === 1 && at(one.tokens_used - 1, { min_item_tokens: least + 1 }).excluded[0]?.reason === 'over_budget', JSON.stringify({ least, cut: cut.citations }));
+  const twice = run({ hits: [...hitsFor(['a']), ...hitsFor(['a'])] });
+  check('hits: the same hit twice is one candidate, not an exclusion', twice.citations.length === 1 && twice.excluded.length === 0);
+  const longQuery = 'q'.repeat(4096);
+  check('query: 4096 characters is the longest', run({ query: longQuery }).ok && run({ query: `${longQuery}q` }).code === 'invalid_query');
+  const placed = (over) => { const r = { ...R.a, provenance: { ...R.a.provenance, ...over } }; return run({ hits: hitsFor(['a']), generation: { ...GEN, records: [r] } }).excluded[0]?.reason ?? null; };
+  const long = (k) => `${'d/'.repeat((k - 1) / 2)}x`;
+  const wrong = [{ path: 7 }, { path: long(513) }, { path: 'C:/x.js' }, { path: 'src//x.js' }, { commit: 7 }, { commit: 'A'.repeat(40) }, { line_start: 0, line_end: 2 }, { line_start: '10' }, { line_end: null }];
+  check('provenance: each malformed field excludes the record', placed({}) === null && placed({ path: long(511) }) === null && wrong.every((w) => placed(w) === 'provenance_invalid'), JSON.stringify(wrong.map(placed)));
+}
+
 console.log(`\n${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);
