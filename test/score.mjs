@@ -30,7 +30,7 @@ const twos = (n) => (BigInt(n) < 0n ? (1n << 256n) + BigInt(n) : BigInt(n))
 // Mirrors the real registry entry (worker/lib/chains.js) — the pricing
 // tiers key off `defillama`/`coingecko`, so a chain stub missing them
 // silently prices nothing.
-const ALCHEMY_CHAIN = { id: "ethereum", name: "Ethereum", chainId: 1, alchemy: "eth-mainnet",
+const LP_CHAIN = { id: "ethereum", name: "Ethereum", chainId: 1,
   coingecko: "ethereum", defillama: "ethereum", nativeSymbol: "ETH", nativeCoingeckoId: "ethereum" };
 // Borrows on Compound V3 with collateral behind it — the case that used to
 // score as "no lending history" because the pillar only matched aave-v3.
@@ -100,7 +100,7 @@ const env = {
   SESSION_HMAC_KEY: "k",
 };
 
-let calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, txlistChains: [], alchemyHttp: 0, alchemyCalls: 0, other: [] };
+let calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, txlistChains: [], nodeHttp: 0, nodeCalls: 0, other: [] };
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const u = String(input?.url || input);
@@ -258,7 +258,7 @@ globalThis.fetch = async (input, init) => {
       }
     }
 
-    // LP wallet via the non-Alchemy path: balanceOf on the position manager
+    // LP wallet without a node: balanceOf on the position manager
     // returns the NFT count, and there is no batch endpoint to refine it.
     if (action === "eth_call" && callData.includes(LP_WALLET.slice(2))) {
       return J({ jsonrpc: "2.0", id: 1, result: "0x" + w(LP_NFT_COUNT) });
@@ -284,13 +284,13 @@ globalThis.fetch = async (input, init) => {
     }
     return J({ status: "0", message: "NOTOK", result: "unsupported in stub" });
   }
-  // ---- Alchemy JSON-RPC (single + batch) ---------------------------------
-  if (new URL(u).hostname.endsWith(".g.alchemy.com")) {
+  // ---- the node, JSON-RPC (single + batch) ---------------------------------
+  if (new URL(u).hostname === "node-1.invalid") {
     const body = JSON.parse((init && init.body) || "{}");
     const batched = Array.isArray(body);
     const reqs = batched ? body : [body];
-    calls.alchemyHttp += 1;
-    calls.alchemyCalls += reqs.length;
+    calls.nodeHttp += 1;
+    calls.nodeCalls += reqs.length;
     const answer = (req) => {
       const pr = (req.params && req.params[0]) || {};
       const d = String(pr.data || "").toLowerCase();
@@ -366,7 +366,7 @@ async function call(path) {
 
 (async () => {
   // ---- portfolio
-  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, txlistChains: [], alchemyHttp: 0, alchemyCalls: 0, other: [] };
+  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, txlistChains: [], nodeHttp: 0, nodeCalls: 0, other: [] };
   const p = await call("/api/portfolio?wallet=" + WALLET);
   check("GET /api/portfolio succeeds", p.json.success, p.json);
   check("portfolio defaults to the 5 Tier-1 chains", (p.json.chains || []).length === 5,
@@ -381,7 +381,7 @@ async function call(path) {
   const portfolioSubrequests = calls.etherscan;
 
   // ---- wallet score
-  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, txlistChains: [], alchemyHttp: 0, alchemyCalls: 0, other: [] };
+  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, txlistChains: [], nodeHttp: 0, nodeCalls: 0, other: [] };
   const s = await call("/api/wallet-score?wallet=" + WALLET);
   check("GET /api/wallet-score succeeds", s.json.success, s.json);
   check("score is in the FICO band", s.json.score >= 300 && s.json.score <= 850, s.json.score);
@@ -653,7 +653,7 @@ async function call(path) {
   }
 
   // ---- all-chain opt-in
-  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, txlistChains: [], alchemyHttp: 0, alchemyCalls: 0, other: [] };
+  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, txlistChains: [], nodeHttp: 0, nodeCalls: 0, other: [] };
   const all = await call("/api/wallet-score?wallet=" + WALLET + "&tier=all");
   check("?tier=all is honoured end to end", all.json.success, all.json.error);
 
@@ -679,7 +679,7 @@ async function call(path) {
   // Regression: pillarLoanReliability only matched protocol === 'aave-v3',
   // so a wallet managing a Compound borrow scored as if it had never
   // borrowed at all (real:false, neutral 50).
-  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, alchemyHttp: 0, alchemyCalls: 0, other: [] };
+  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, nodeHttp: 0, nodeCalls: 0, other: [] };
   const b = await call("/api/wallet-score?wallet=" + BORROWER);
   const lr = b.json.pillars?.loan_reliability;
   check("Compound-only borrower is scored, not treated as no lending history",
@@ -999,8 +999,8 @@ async function call(path) {
   // ---- Uniswap V3: live positions, not NFT count -------------------------
   // Regression: getUniV3LpCount was a balanceOf on the position manager, so
   // a wallet holding three closed positions scored as a three-position LP.
-  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, alchemyHttp: 0, alchemyCalls: 0, other: [] };
-  const lp = await getUniV3LpCount(ALCHEMY_CHAIN, { ALCHEMY_KEY: "stub" }, LP_WALLET);
+  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, nodeHttp: 0, nodeCalls: 0, other: [] };
+  const lp = await getUniV3LpCount(LP_CHAIN, { RPC_URL_1: "https://node-1.invalid/" }, LP_WALLET);
   check("holds 3 position NFTs", lp.lpCount === LP_NFT_COUNT, lp);
   check("only the position with liquidity counts as active",
     lp.activeLpCount === 1, { activeLpCount: lp.activeLpCount, lpCount: lp.lpCount });
@@ -1017,10 +1017,10 @@ async function call(path) {
   // would blow the whole invocation on one chain.
   const LP_HTTP_BUDGET = 6;
   check("reading and valuing positions costs a fixed number of HTTP subrequests",
-    calls.alchemyHttp === LP_HTTP_BUDGET, { http: calls.alchemyHttp, rpcCalls: calls.alchemyCalls });
+    calls.nodeHttp === LP_HTTP_BUDGET, { http: calls.nodeHttp, rpcCalls: calls.nodeCalls });
   check("the per-position reads are batched, not serial",
-    calls.alchemyCalls > calls.alchemyHttp && calls.alchemyCalls >= 1 + LP_NFT_COUNT * 2,
-    { http: calls.alchemyHttp, rpcCalls: calls.alchemyCalls });
+    calls.nodeCalls > calls.nodeHttp && calls.nodeCalls >= 1 + LP_NFT_COUNT * 2,
+    { http: calls.nodeHttp, rpcCalls: calls.nodeCalls });
 
   // ---- value, not count --------------------------------------------------
   // The defect this replaces: a wallet holding twenty dust NFTs outscored a
@@ -1043,25 +1043,25 @@ async function call(path) {
   check("negative ticks are read signed, so the position does not value at zero",
     lp.lpValueUsd > 1, lp.lpValueUsd);
 
-  // Without an Alchemy key there is no batch endpoint, so the raw count
+  // Without a node there is no batch endpoint, so the raw count
   // stands — but the pillar must say so rather than implying it is live.
-  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, alchemyHttp: 0, alchemyCalls: 0, other: [] };
-  const lpNoKey = await getUniV3LpCount(ALCHEMY_CHAIN, { ETHERSCAN_API_KEY: "stub" }, LP_WALLET);
+  calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, nodeHttp: 0, nodeCalls: 0, other: [] };
+  const lpNoKey = await getUniV3LpCount(LP_CHAIN, { ETHERSCAN_API_KEY: "stub" }, LP_WALLET);
   // On Base and BNB Chain, Uniswap V3 is at other addresses. Both used to be asked at
   // the Ethereum address, where there is no contract, and "0x" was read as no positions.
   {
-    const before = calls.alchemyHttp + calls.etherscan;
-    const rows = await Promise.all(["base", "bnb"].map((id) => getUniV3LpCount({ ...ALCHEMY_CHAIN, id }, { ALCHEMY_KEY: "stub", ETHERSCAN_API_KEY: "stub" }, LP_WALLET)));
+    const before = calls.nodeHttp + calls.etherscan;
+    const rows = await Promise.all(["base", "bnb"].map((id) => getUniV3LpCount({ ...LP_CHAIN, id }, { RPC_URL_1: "https://node-1.invalid/", ETHERSCAN_API_KEY: "stub" }, LP_WALLET)));
     check("Base and BNB Chain: nobody asks the wrong address, and the row says the chain was not checked",
-      calls.alchemyHttp + calls.etherscan === before && rows.every((r) => r.unknown === true && r.reason === "chain_not_scanned" && !("lpCount" in r)), rows);
-    const none = await getUniV3LpCount({ ...ALCHEMY_CHAIN, id: "gnosis" }, { ALCHEMY_KEY: "stub" }, LP_WALLET);
+      calls.nodeHttp + calls.etherscan === before && rows.every((r) => r.unknown === true && r.reason === "chain_not_scanned" && !("lpCount" in r)), rows);
+    const none = await getUniV3LpCount({ ...LP_CHAIN, id: "gnosis" }, { RPC_URL_1: "https://node-1.invalid/" }, LP_WALLET);
     check("a chain without these contracts still reads as not deployed", none.deployed === false && !none.unknown, none);
   }
-  check("without Alchemy the raw NFT count still comes back",
+  check("without a node the raw NFT count still comes back",
     lpNoKey.lpCount === LP_NFT_COUNT, lpNoKey);
-  check("without Alchemy the active count is null, not a guessed zero",
+  check("without a node the active count is null, not a guessed zero",
     lpNoKey.activeLpCount === null, lpNoKey);
-  check("without Alchemy no batch calls are made", calls.alchemyHttp === 0, calls.alchemyHttp);
+  check("without a node no batch calls are made", calls.nodeHttp === 0, calls.nodeHttp);
 
   // ---- pillar prefers activeLpCount --------------------------------------
   const chainRow = (row) => [{ protocols: [{ protocol: "uniswap-v3-lp", ...row }] }];

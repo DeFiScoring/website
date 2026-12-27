@@ -578,7 +578,7 @@ Successful wallet scores are sent with `Cache-Control: public, max-age=120`.
 
 NFT collections held by a wallet, per chain. Pass the wallet as `?wallet=`
 (or `?address=`) and optionally `?chains=ethereum,base`. Providers are tried
-in order (Alchemy, Moralis, then the keyless Reservoir tier).
+in order (Moralis, then the keyless Reservoir tier).
 
 Every chain row and the response carry a `status` (`status_version` `"1"`):
 
@@ -693,7 +693,6 @@ GET /api/nfts?wallet=0x00000000000000000000000000000000000000e1&chains=ethereum
       "source": null,
       "reason": "all_providers_failed",
       "tiers": [
-        { "source": "alchemy", "reason": "not_configured" },
         { "source": "moralis", "reason": "not_configured" },
         { "source": "reservoir", "reason": "http_503" }
       ],

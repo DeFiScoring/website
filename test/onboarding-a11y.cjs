@@ -606,6 +606,7 @@ async function caseDrawer(browser, base, vp) {
     }
     await caseWithheldScore(browser, base, VIEWPORTS[1]);
     await require("./account-login-ui.cjs")(browser, base);
+    await require("./wallet-switch-ui.cjs")(browser, base);
     await caseNoNumber(browser, base, VIEWPORTS[1]);
     await caseConfetti(browser, base, VIEWPORTS[1]);
     for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {

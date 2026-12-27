@@ -249,7 +249,7 @@ Telegram's API does not sign webhook payloads.
 - The Worker's KV-backed rate limiter MUST fail open (allow the request)
   on KV errors — same posture as the existing `rateLimit()` helpers — to
   avoid turning a KV outage into a total outage.
-- Outbound calls (Etherscan, Alchemy, Moralis, CoinGecko, DeFiLlama)
+- Outbound calls (Etherscan, our nodes, Moralis, CoinGecko, DeFiLlama)
   MUST have explicit timeouts and never be awaited unbounded.
 - Stripe checkout creates a Stripe customer on first paid signup; we
   MUST enforce the `requireSession` middleware on `/api/billing/checkout`

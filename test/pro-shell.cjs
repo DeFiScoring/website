@@ -223,7 +223,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         positions: [
           { name: "Native ETH", chain: "Ethereum", chainId: "eth", amount: 1.5, symbol: "ETH", value_usd: 3000.1, price_status: "priced", contract: "native" },
           { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" }],
-        chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }] };
+        chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "moralis: 429" }] };
       const r = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => route.fulfill({ status: 200, contentType: "application/json",
         body: JSON.stringify(u.pathname === "/api/portfolio" ? PORT : u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" }, flags: { pro_reports: true } })
           : u.pathname === "/api/auth/me" ? { success: true, user: { id: "u1", primary_wallet: W } }
@@ -494,6 +494,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("#813 dossier: TVL, withdrawals, credit limits and debt are separate; conflicting sources named", ["TVL", "Available withdrawals", "Credit limits", "Debt outstanding"].every((l) => t.includes(l)) && /Sources disagree/.test(t));
       ok("#813 dossier: the audit does not cover the current version and is not a safety claim", /No — earlier implementation/.test(t) && /not a general safety guarantee/.test(t));
       ok("#813 dossier: the affected book opens for a member", /book bk_sample, position p1/.test(await P.locator("#pd-affected").innerText()));
+      await P.locator('.pd-book[data-book="bk_sample"] summary').focus(); await P.keyboard.press("Enter");
+      ok("#813 dossier: the keyboard opens the book, with the affected position marked", /p1[\s\S]*syn-lend:weth[\s\S]*Affected/.test(await P.locator(".pd-book table").innerText()));
       await P.selectOption("#pd-viewer", "nobody");
       const aff = await P.locator("#pd-affected").innerText();
       ok("#813 dossier: a viewer without book access sees no account information; focus stays on the control", /No book you can open is affected/.test(aff) && !/bk_|p1|p9/.test(aff) && (await P.evaluate(() => document.activeElement.id)) === "pd-viewer");

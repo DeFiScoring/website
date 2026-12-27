@@ -74,7 +74,8 @@
     if (window.Chart) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/chart.js@4";
+      s.src = "/assets/vendor/chart.js/4.4.1/chart.umd.js?v=4.4.1";
+      s.integrity = "sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG";
       s.onload = resolve;
       s.onerror = () => reject(new Error("Chart.js failed to load"));
       document.head.appendChild(s);

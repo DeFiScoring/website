@@ -956,23 +956,6 @@
    }
   },
   {
-   "licence_id": "lic-alchemy-nft",
-   "source": "alchemy",
-   "reachability": {
-    "status": "unverified",
-    "note": "called by current code; not measured for this packet"
-   },
-   "permission": {
-    "licence_state": "under_review",
-    "redistribution": "none",
-    "channels_permitted_today": []
-   },
-   "activation": {
-    "allowed": false,
-    "why": "licence not active; no owner grant (#195 deferral)"
-   }
-  },
-  {
    "licence_id": "lic-moralis",
    "source": "moralis",
    "reachability": {

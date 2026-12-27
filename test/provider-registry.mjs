@@ -92,8 +92,10 @@ const ACTOR = { id: "fixture-operator", label: "synthetic operator" };
   }).map((c) => c.id);
   check("facts: network id (eip155:<chainId>) and native unit match chains.js", drift.length === 0, drift);
   const alchemyEps = (await all("SELECT chain_id FROM provider_endpoints WHERE provider_id='alchemy'")).map((r) => r.chain_id).sort();
-  check("facts: Alchemy endpoints exactly where chains.js names an Alchemy network",
-    JSON.stringify(alchemyEps) === JSON.stringify(CHAINS.filter((c) => c.alchemy).map((c) => c.id).sort()), alchemyEps);
+  // Migration 0017 seeded them. No code calls this provider any more (test/lib/own-node-checks.mjs); they stay
+  // without traffic until a migration retires the rows.
+  const served = await all("SELECT id FROM provider_endpoints WHERE provider_id='alchemy' AND (enrollment_state <> 'registered' OR traffic_bps <> 0)");
+  check("facts: the seeded endpoints of the provider that was removed get no traffic", alchemyEps.length === 10 && served.length === 0, [alchemyEps, served]);
   check("seed: no genesis is recorded, so nothing seeded is routable",
     seeded.every((c) => c.expected_genesis_hash === null), null);
   const seedCaps = await all("SELECT DISTINCT state FROM provider_endpoint_capabilities");

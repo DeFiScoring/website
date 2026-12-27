@@ -394,7 +394,8 @@ async function advisor(browser, base, vp, kind) {
     ok(`${at}, report: both buttons are at least 44 px high`, !(await smallTargets(page, 44)).filter(([id]) => /^chat-report/.test(id)).length);
     await narrow(page, "report");
 
-    // The PDF library cannot be reached here; then a stand-in is there.
+    // The PDF library cannot be reached at first; then a stand-in is there.
+    await page.route("**/assets/vendor/jspdf**", (r) => r.abort());
     await page.locator("#chat-report-download").focus();
     await page.keyboard.press("Enter");
     await filled(page, "chat-report-error");
