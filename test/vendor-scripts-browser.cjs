@@ -143,7 +143,7 @@ const REPORT = { pdfTitle: "Synthetic profile", riskProfile: "Balanced", summary
     await page.click("#intel-refresh");
     return /Enter your ADMIN_TOKEN/.test(await page.textContent("#intel-status"));
   });
-  await step("offers the profiles of the data file", "/dashboard/risk-profiler/", {}, async (page) => page.evaluate(() => document.querySelectorAll("#risk-profile-picker button").length === window.DEFI_RISK_PROFILES.length
+  await step("offers the profiles of the data file", "/dashboard/risk-profiler/", {}, async (page) => page.evaluate(() => document.querySelectorAll("#risk-profile-picker [data-profile]").length === window.DEFI_RISK_PROFILES.length
     && window.DEFI_RISK_PROFILES.length >= 3 && Object.keys(window.DEFI_PROTOCOL_CLASSES).length > 3 && window.DEFI_RISK_PROFILES.every((p) => typeof p.target.max_ltv === "number" && p.summary)));
   for (const url of ["/", "/pricing/", "/account/", "/methodology/", "/trust/", "/research/asset/", "/research/watchlists/", "/research/portfolio/", "/dashboard/score/", "/dashboard/portfolio/", "/dashboard/alerts/", "/dashboard/reports/", "/dashboard/rwa-asset-score/", "/dashboard/rwa-chatbot/", "/dashboard/usage/", "/admin/", "/audits/"])
     await step("nothing is refused", url, {}, async () => true);
