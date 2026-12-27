@@ -6,3 +6,6 @@
 - The chain interface has a fee read, `getFeeData`. A fee that is missing or malformed
   is an error, never 0.
 - In mode `on`, each answer names the source of its chain reads.
+- Tests: lending and the wallet score give the same numbers through the chain reader on all
+  eleven chains, on simulated chains only. No chain is switched on, and the committed record
+  still permits none of the six tier-2 chains.

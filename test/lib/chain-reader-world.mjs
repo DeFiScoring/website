@@ -1,4 +1,4 @@
-// One synthetic lending world for the chain-reader checks (#212).
+// One synthetic lending world for the chain-reader checks (#212), on the tier-1 chains or on all eleven (#1722).
 //
 // The same contract answers are served two ways: by stand-ins for the legacy
 // providers (Etherscan, a configured node) and by fixture nodes, whose
@@ -23,7 +23,7 @@ const MARKET_ID = "0x" + "4d".repeat(32);
 
 /** The contract answer on `chain` for one call, or null when the call reverts. */
 export function contractAnswer(chain, to, data) {
-  const t = to.toLowerCase(), sel = data.slice(0, 10), k = BigInt(chain.tier1Index + 1);
+  const t = to.toLowerCase(), sel = data.slice(0, 10), k = BigInt(chain.index + 1);
   const is = (a) => a && a.toLowerCase() === t;
   if (sel === "0xbf92857c" && is(AAVE_V3_POOLS[chain.id])) return words(k * 10_000n * 10n ** 8n, k * 4_000n * 10n ** 8n, k * 3_500n * 10n ** 8n, 8250, 7500, 2_062500000000000000n);
   if (sel === "0xbf92857c" && is(SPARK_POOLS[chain.id])) return words(0, 0, 0, 0, 0, 2n ** 256n - 1n);
@@ -60,12 +60,12 @@ export function contractAnswer(chain, to, data) {
   return null;
 }
 
-const indexed = (c) => ({ ...c, tier1Index: TIER1.findIndex((x) => x.id === c.id) });
+const indexed = (c) => ({ ...c, index: CHAINS.findIndex((x) => x.id === c.id) }); // the tier-1 chains come first
 const rpcError = { code: 3, message: "execution reverted" };
 
-/** One simulated chain per tier-1 network, so that each has its own genesis and blocks. */
-export function fixtureChains() {
-  return new Map(TIER1.map((c) => {
+/** One simulated chain per network of `list`, so that each has its own genesis and blocks. */
+export function fixtureChains(list = TIER1) {
+  return new Map(list.map((c) => {
     const chain = createChain({ seed: "chain-reader-" + c.id, networkId: "eip155:" + c.chainId });
     chain.advance(20);
     return [c.id, chain];
@@ -93,7 +93,7 @@ export function createWorld({ chains = fixtureChains() } = {}) {
     hits.push({ host: u.hostname, method: Array.isArray(body) ? `batch:${body[0]?.method}` : body?.method ?? u.searchParams.get("action") });
     if (u.hostname === "api.etherscan.io") {
       if (state.etherscan === "down") return json({ message: "down" }, 503);
-      const q = u.searchParams, chain = TIER1.find((c) => String(c.chainId) === q.get("chainid"));
+      const q = u.searchParams, chain = CHAINS.find((c) => String(c.chainId) === q.get("chainid"));
       if (q.get("action") === "getLogs") return json({ status: "1", message: "OK", result: [{ topics: [BORROW_TOPIC, MARKET_ID, "0x" + w(WALLET)] }] });
       if (q.get("action") === "eth_call") return json(legacyRpc(chain, { id: 1, method: "eth_call", params: [{ to: q.get("to"), data: q.get("data") }] }, state.etherscan));
     }
@@ -101,7 +101,7 @@ export function createWorld({ chains = fixtureChains() } = {}) {
     const pub = u.hostname.match(/^(\w+)\.public\.test\.invalid$/);
     if (pub) {
       if (state.publicRpc === "down") return json({}, 503);
-      const c = TIER1.find((x) => x.id === pub[1]);
+      const c = CHAINS.find((x) => x.id === pub[1]);
       return json(Array.isArray(body) ? body.map((r) => legacyRpc(c, r, state.publicRpc)) : legacyRpc(c, body, state.publicRpc));
     }
     const own = u.hostname.match(/^([\w-]+)\.node\.test\.invalid$/);
@@ -117,7 +117,7 @@ export function createWorld({ chains = fixtureChains() } = {}) {
   }
   /** Put a fixture node for `chainId` behind https://<label>.node.test.invalid/. */
   function addNode(label, chainId, opts = {}) {
-    node[label] = { chain: TIER1.find((c) => c.id === chainId), endpoint: createEndpoint(chains.get(chainId), { id: label, ...opts }) };
+    node[label] = { chain: CHAINS.find((c) => c.id === chainId), endpoint: createEndpoint(chains.get(chainId), { id: label, ...opts }) };
     return `https://${label}.node.test.invalid/`;
   }
   return { fetch: fetchStub, state, hits, chains, addNode };
@@ -125,7 +125,8 @@ export function createWorld({ chains = fixtureChains() } = {}) {
 
 /** The served bytes of /api/defi with its clock field blanked. */
 export const stableBody = (text) => text.replace(/"updatedAt":"[^"]*"/, '"updatedAt":"<time>"');
-export const PUBLIC_ONLY_ENV = Object.freeze(Object.fromEntries(TIER1.map((c) => [`RPC_URL_${c.chainId}`, `https://${c.id}.public.test.invalid/`])));
+const publicEnv = (list) => Object.freeze(Object.fromEntries(list.map((c) => [`RPC_URL_${c.chainId}`, `https://${c.id}.public.test.invalid/`])));
+export const PUBLIC_ONLY_ENV = publicEnv(TIER1), ALL_CHAINS_ENV = publicEnv(CHAINS);
 export const LEGACY_ENV = Object.freeze({ ...PUBLIC_ONLY_ENV, ETHERSCAN_API_KEY: "fixture" });
 /** The three legacy situations. Our nodes alone (no explorer key) must give the bytes of the full set-up. */
 export const GOLDEN_CASES = Object.freeze({

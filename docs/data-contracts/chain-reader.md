@@ -76,6 +76,11 @@ Reasons for a legacy value: `no_routable_endpoint`, `no_routing_revision`,
 Logs hold the family, the chain, a function selector, an endpoint id and codes.
 They never hold a wallet, call data, an answer, a URL or a credential.
 
+A request over all eleven chains (`/api/defi` without a filter, `/api/wallet-score?tier=all`) stays
+inside `maxReads` in the fixture world: `test/chain-reader-tier2.mjs` prints the numbers. The record
+of [rating source modes](../decisions/rating-source-modes.json) gives the six tier-2 chains no
+source, so they stay on the present path even when `CHAIN_READER_CHAINS` lists them.
+
 ## What can answer
 
 An endpoint is asked only when all of these hold: it is routable in the
