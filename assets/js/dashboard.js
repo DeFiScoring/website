@@ -438,11 +438,11 @@
 
 // The menu drawer below 720px.
 (function () {
-  var body = document.body;
-  var openBtn = document.querySelector('[data-defi-sidebar-open]');
-  var closeEls = document.querySelectorAll('[data-defi-sidebar-close]');
   var sidebar = document.getElementById('defi-sidebar');
-  if (!openBtn || !sidebar) return;
+  var openBtn = sidebar && document.querySelector('[data-defi-sidebar-open]');
+  if (!openBtn) return;
+  var body = document.body;
+  var closeEls = document.querySelectorAll('[data-defi-sidebar-close]');
   // The open drawer covers the page with a backdrop, so the keyboard has
   // to follow it: focus moves in on open, Tab cycles inside it, and closing
   // returns focus to the menu button. Otherwise focus stayed on the hidden
@@ -501,8 +501,8 @@
 // the plan and the width, and grows when the session loads. Measured here so
 // that dashboard.css can keep focused controls clear of it.
 (function () {
-  var bar = document.querySelector('.defi-topbar');
-  if (!bar || !window.ResizeObserver) return;
+  var bar = window.ResizeObserver && document.querySelector('.defi-topbar');
+  if (!bar) return;
   new ResizeObserver(function () {
     document.documentElement.style.setProperty('--defi-topbar-h', bar.offsetHeight + 'px');
   }).observe(bar, { box: 'border-box' });

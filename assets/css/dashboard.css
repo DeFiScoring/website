@@ -1125,4 +1125,4 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 
 /* A report on /audits/ (audits/index.html). */
-.audit-link:hover { background: rgba(148, 163, 184, .06); }
+.audit-link:hover { background: var(--tok-surface-2); }

@@ -570,7 +570,6 @@
             <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(err && err.message || String(err))}</div>
             <button class="defi-btn defi-btn--ghost" type="button" style="margin-top:14px" data-rwa-retry>Try again</button>
           </div>`;
-        container.querySelector("[data-rwa-retry]").addEventListener("click", () => render(true));
       } finally {
         inflight = null;
       }
@@ -581,6 +580,7 @@
   // ---------------- bootstrap -------------------------------------------
   function init() {
     if (!document.getElementById("rwa-score-container")) return;
+    document.addEventListener("click", (e) => { if (e.target.closest("[data-rwa-retry]")) render(true); });
     render(false);
     if (window.DefiWallet && typeof window.DefiWallet.on === "function") {
       window.DefiWallet.on("change", () => render(true));

@@ -14,7 +14,7 @@
     return (base || "") + path;
   }
   function setStatus(msg, kind) {
-    statusEl.style.color = kind === "error" ? "var(--defi-danger,#ff5d6c)" : "var(--defi-text-dim)";
+    statusEl.style.color = kind === "error" ? "var(--defi-danger)" : "var(--defi-text-dim)";
     statusEl.textContent = msg || "";
   }
   function token() {

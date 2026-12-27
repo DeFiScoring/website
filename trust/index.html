@@ -34,7 +34,8 @@ sitemap: false
   <p>When a published result is corrected, it links to its replacement. Copies of the earlier result that were already shared or downloaded are not updated automatically. The <a href="/methodology/corrections/">corrections policy</a> says how a correction is decided.</p>
   <h3 id="tc-corr-h">Decided corrections</h3>
   <div id="tc-corrections" role="status" aria-live="polite"><p>Checking…</p></div>
-  <div id="tc-corr-table"></div>
+  <div class="tc-scroll" id="tc-corr-table" role="region" aria-labelledby="tc-corr-h" tabindex="0" hidden>
+    <table aria-labelledby="tc-corr-h"><thead><tr><th scope="col">Decided</th><th scope="col">Record</th><th scope="col">Decision</th></tr></thead><tbody id="tc-corr-rows"></tbody></table></div>
   <p>These are corrections to registry records, such as an asset's name, ticker or issuer.</p>
   <h2>Incident history</h2>
   <p>No incident history is published yet. That does not mean there were no incidents.</p>

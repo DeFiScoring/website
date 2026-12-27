@@ -31,9 +31,10 @@ async function loadCorrections() {
   const box = document.getElementById("tc-corrections");
   box.dataset.state = v.state;
   box.innerHTML = `<p>${esc(v.text)}</p>`;
-  document.getElementById("tc-corr-table").innerHTML = v.rows.length ? `<div class="tc-scroll" role="region" aria-labelledby="tc-corr-h" tabindex="0"><table aria-labelledby="tc-corr-h"><thead><tr><th scope="col">Decided</th><th scope="col">Record</th><th scope="col">Decision</th></tr></thead><tbody>${v.rows.map((r) =>
+  document.getElementById("tc-corr-table").hidden = !v.rows.length;
+  document.getElementById("tc-corr-rows").innerHTML = v.rows.map((r) =>
     `<tr><td>${day(r.decided_at)}</td><th scope="row">${esc(r.field)}<br><code>${esc(r.subject_id)}</code></th><td>${esc(r.decision)}${r.reason ? ` (${esc(r.reason)})` : ""}${
-      r.before && r.after ? `<br><a href="${esc(r.before)}">Record before</a> · <a href="${esc(r.after)}">Record after</a> (JSON)` : ""}</td></tr>`).join("")}</tbody></table></div>` : "";
+      r.before && r.after ? `<br><a href="${esc(r.before)}">Record before</a> · <a href="${esc(r.after)}">Record after</a> (JSON)` : ""}</td></tr>`).join("");
 }
 button.addEventListener("click", () => { load(); loadCorrections(); });
 load();
