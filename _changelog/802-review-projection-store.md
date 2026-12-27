@@ -8,7 +8,7 @@
   no-ops), rebuilding, workspace-week counts, retention and deletion by
   pseudonymous workspace id.
   - Events are kept for 180 days unless the caller names another period.
-- `test/risk-review-telemetry-d1.mjs`: 30 checks.
+- `test/risk-review-telemetry-d1.mjs`: 32 checks.
 - A submitted, approved, withdrawn or replaced client review can write a usage event.
   It holds keyed hashes only, and nothing is written until `REVIEW_TELEMETRY_ENABLED` and
   `REVIEW_TELEMETRY_KEY` are set. A failed write does not affect the review.
@@ -17,3 +17,4 @@
   unsupported, stale or unknown.
 - Deleting an account removes its figures. `expireReviewTelemetry` removes everything older
   than 180 days; no job runs it yet.
+  It deletes in blocks, with a limit for one run.

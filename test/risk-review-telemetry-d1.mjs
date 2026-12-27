@@ -143,6 +143,17 @@ const fresh = (clockMs = Date.parse(T(12))) => { const db = new D1(MIGRATIONS); 
   check("the stored weeks carry the unfinished reviews too", w.completed === 1 && w.unfinished && w.completed_rate === 1, w);
 }
 
+{
+  const now = Date.parse(T(12)), { store, db } = fresh(now), old = new Date(now - 181 * 864e5).toISOString();
+  await store.record("ten_AAAA", [1, 2, 3].map((n) => ({ ...A[3], event_id: "old" + n, decision: "dc_099" + n, at: old })));
+  await store.rebuild("ten_AAAA");
+  const first = await store.expireAll({ limits: { block: 1, cap: 2 } }), second = await store.expireAll({ limits: { block: 1, cap: 2 } });
+  check("an expiry that reaches its limit says so, and the next run finishes", first.deleted === 2 && first.more === true && second.deleted === 1 && second.more === false &&
+    (await store.events("ten_AAAA")).length === 0 && (await store.decisions("ten_AAAA")).length === 0, [first, second]);
+  const broken = new D1ReviewTelemetryStore({ prepare() { throw new Error("database down"); } }, { clock: () => now });
+  check("an expiry that fails is not reported as done", await broken.expireAll().then(() => "", (e) => e.message) === "database down");
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
