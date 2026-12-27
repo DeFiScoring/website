@@ -153,21 +153,21 @@ const searchCalls = () => log.filter((u) => u.includes("/search")).length;
     const prevFetch = globalThis.fetch;
     const scan = async (keys, answers) => {
       globalThis.fetch = async (input) => {
-        const u = new URL(String(input?.url || input)), q = u.searchParams, key = u.hostname.endsWith("g.alchemy.com") ? "alchemy" : u.hostname === "api.etherscan.io" ? "explorer" : null;
+        const u = new URL(String(input?.url || input)), q = u.searchParams, key = u.hostname === "deep-index.moralis.io" ? "moralis" : u.hostname === "api.etherscan.io" ? "explorer" : null;
         if (!key || !answers[key]) return key ? new Response("{}", { status: 500 }) : Response.json({});
-        if (key === "alchemy") return Response.json({ jsonrpc: "2.0", id: 1, result: { tokenBalances: [] } });
+        if (key === "moralis") return Response.json(u.pathname.endsWith("/balance") ? { balance: "0" } : []);
         return Response.json({ status: "1", message: "OK", result: q.get("action") === "tokentx" ? [] : "0" });
       };
       const r = await worker.fetch(new Request(`${ORIGIN}/api/portfolio?address=0x${"4".repeat(40)}&chains=ethereum`, { headers: { origin: ORIGIN } }),
         { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k", ...keys }, { waitUntil() {} });
       return (await r.json()).chains[0];
     };
-    const both = { ALCHEMY_KEY: "stub", ETHERSCAN_API_KEY: "stub" };
-    const full = await scan(both, { alchemy: 1, explorer: 1 }), last = await scan(both, { explorer: 1 }), none = await scan(both, {});
+    const both = { MORALIS_KEY: "stub", ETHERSCAN_API_KEY: "stub" };
+    const full = await scan(both, { moralis: 1, explorer: 1 }), last = await scan(both, { explorer: 1 }), none = await scan(both, {});
     check("portfolio: the list of an indexer is complete, also without a token", full.token_list === "complete" && !full.errors, full);
     check("portfolio: the explorer's list says that it holds recent tokens only, also without a token", last.token_list === "recent_only" && !(last.errors || []).some((e) => e.source === "erc20"), last);
     const lost = (none.errors || []).find((e) => e.source === "erc20") || {};
-    check("portfolio: no list at all is an error that names every reader once", none.token_list === null && (lost.message || "").split(" | ").map((m) => m.split(":")[0]).join() === "alchemy,etherscan" && !/not configured/.test(lost.message), none);
+    check("portfolio: no list at all is an error that names every reader once", none.token_list === null && (lost.message || "").split(" | ").map((m) => m.split(":")[0]).join() === "moralis,etherscan" && !/not configured/.test(lost.message), none);
     globalThis.fetch = prevFetch;
   }
 
