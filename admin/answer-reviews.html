@@ -35,6 +35,7 @@ sitemap: false
     <div class="ar" id="ar-root"><p>Loading…</p></div>
   </main>
   <noscript><p>This page needs JavaScript.</p></noscript>
+  <script src="{{ '/assets/js/private-page.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script type="module" src="{{ '/assets/js/admin-answer-reviews.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 </body>
 </html>
