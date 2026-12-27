@@ -261,7 +261,10 @@ check("the default budget leaves room under the schema's record limit", ASSERTIO
   const [one, two, plain] = plainNames(["reads /home/someone/a.txt", "reads /home/another/a.txt", "GET /api/v1/users"]);
   check("absolute paths leave check names, and two such names stay apart", !/someone|another/.test(one + two) && one !== two && plain === "GET /api/v1/users", [one, two, plain]);
   check("a check name in a record has no control character and no absolute path", names(at("a\u0007b\tc /home/someone/x")).every((n) => !/[\u0000-\u001f]|someone/.test(n)), names(at("a\u0007b\tc /home/someone/x")));
-  const stuck = spawnSync(process.execPath, ["-e", `import(${JSON.stringify(new URL("../tools/intel/ci/emit.mjs", import.meta.url).href)}).then((m) => console.log(m.emitFromRunner({ file: "/proc/nope/deep/x.jsonl", results: [], startedAt: 0, exitCode: 0, env: ${JSON.stringify(ACTIONS)}, log: () => {} }).errors?.[0]?.code ?? "?"))`], { encoding: "utf8", timeout: 10000 });
+  // The module and the environment are arguments, never part of the code that runs.
+  const stuck = spawnSync(process.execPath, ["-e", `const [module, env] = process.argv.slice(1);
+    import(module).then((m) => console.log(m.emitFromRunner({ file: "/proc/nope/deep/x.jsonl", results: [], startedAt: 0, exitCode: 0, env: JSON.parse(env), log: () => {} }).errors?.[0]?.code ?? "?"))`,
+    new URL("../tools/intel/ci/emit.mjs", import.meta.url).href, JSON.stringify(ACTIONS)], { encoding: "utf8", timeout: 10000 });
   check("a directory that cannot be made is a refusal, not a hang", stuck.status === 0 && /^E|write/.test(stuck.stdout.trim()), stuck);
 }
 
