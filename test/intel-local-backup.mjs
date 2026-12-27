@@ -57,6 +57,13 @@ let before, a, b;
   ws.close();
 }
 const create = async (w = W) => { const out = dir("bundle"); const r = await main(["create", "--workspace", w, "--out", out]); return { out, r, pin: r.report.manifest_sha256 }; };
+{
+  const w = dir("waiting"); fs.cpSync(W, w, { recursive: true });
+  check("a backup of finished work warns of nothing", !("waiting_receipts" in (await create(w)).r.report));
+  const ws = openWorkspace(w); await ws.buckets.quarantine.put("inbox/" + "a".repeat(64), "{}"); ws.close();
+  const { r } = await create(w);
+  check("a receipt that still waits is reported, because a restore cannot finish it", r.code === 0 && r.report.waiting_receipts === 1 && /finish it/.test(r.report.warning), r);
+}
 const restore = (from, pin, w, ...more) => main(["restore", "--from", from, "--pin", pin, "--workspace", w, ...more]);
 
 // ── backup, loss, restore ───────────────────────────────────────────────────

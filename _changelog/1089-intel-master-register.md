@@ -6,3 +6,4 @@
 - **Local commands.** `tools/intel/local/register.mjs` imports an export into a workspace on one machine and links its rows. Linking first reads every stored snapshot back and compares it with the database. A snapshot that differs is refused, and then nothing is linked.
 - **Log heads kept elsewhere.** The newest hash of each knowledge log is recorded in a directory apart from the database. A log that lost its end, or was written again, is refused.
 - **Restore exercise.** `tools/intel/local/backup.mjs` backs up a workspace and restores it into a new one. A bundle older than the recorded heads is refused.
+- A backup of a workspace says when an interrupted run still waits in it, because a restore cannot finish that run. Hidden files in the log-heads directory are ignored.

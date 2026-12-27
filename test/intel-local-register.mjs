@@ -122,6 +122,8 @@ const tamper = (w, sql, file = "intel.sqlite") => {
   check("a changed earlier entry shows", await code(() => heads.latest()) === "heads-broken");
   fs.writeFileSync(e1, first);
   check("control: the original entries verify", heads.latest().entry.seq === 2);
+  fs.writeFileSync(path.join(h, ".DS_Store"), "x");
+  check("a hidden file of a synchronised folder is not an entry", heads.latest().entry.seq === 2);
   fs.writeFileSync(path.join(h, "note.txt"), "x");
   check("a file that is no entry is refused", await code(() => heads.latest()) === "heads-broken");
 }

@@ -274,3 +274,8 @@ A restore that fails or is stopped leaves no usable workspace.
 `test/intel-local-backup.mjs` runs all of this, with damaged, exchanged and old
 bundles, and with a reviewed merge and its split (#1166), which come back
 exactly and also follow from the event log alone.
+
+**Finish interrupted runs first.** `create` reports `waiting_receipts` when a
+collected batch still waits to be processed. A bundle holds no ingest keys, so
+after a restore such a receipt can never be verified. Collect that run again,
+then make the backup.
