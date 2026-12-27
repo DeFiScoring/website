@@ -205,7 +205,7 @@ What the two score routes do today when their inputs cannot be read:
 |---|---|---|---|
 | `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | numeric-free abstention, 300 s |
 | `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | numeric-free abstention, 300 s |
-| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); the last-good copy is unchanged |
+| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); a complete last-good copy that may still be used is unchanged |
 | `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
 | `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s); a `partial` result is cached for the same 120 s, not 1800 s (#551, owner 2026-12-16) |
 
