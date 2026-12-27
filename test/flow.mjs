@@ -3,6 +3,7 @@ import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { toChecksumAddress } from "../worker/lib/auth.js";
+import { CHAINS } from "../worker/lib/chains.js";
 import worker from "../worker/index.js";
 
 const env = {
@@ -98,6 +99,14 @@ async function login(n, chainId) {
   check("verify sets ds_session cookie", !!COOKIE, COOKIE);
   const baseLogin = await login(1, 8453);
   check("the same wallet can establish a session with a message for Base", baseLogin.verifyRes?.json?.success && baseLogin.verifyRes.json.user.primary_wallet === a1, baseLogin.verifyRes?.json);
+
+  const everyChain = [];
+  for (const { chainId } of CHAINS) everyChain.push([chainId, (await login(1, chainId)).verifyRes?.json?.success]);
+  check("a message for each supported network signs in", everyChain.length > 1 && everyChain.every(([, ok]) => ok === true), everyChain);
+  const forged = await call("GET", "/api/auth/nonce?address=" + a1 + "&chain_id=8453");
+  const forgedMessage = siwe({ address: forged.json.address_checksum, nonce: forged.json.nonce, chainId: 8453 });
+  const forgedVerify = await call("POST", "/api/auth/verify", { message: forgedMessage, signature: personalSign(forgedMessage, 2) });
+  check("another wallet's signature for that address is refused on Base too", forgedVerify.status === 401 && !forgedVerify.json.success, forgedVerify);
 
   // ---- 3. me
   const me = await call("GET", "/api/auth/me");

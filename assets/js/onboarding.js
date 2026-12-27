@@ -341,13 +341,10 @@
         renderStep(2);
       } catch (e) {
         btn.disabled = false; btn.textContent = "Connect wallet →";
-        var msg = (e && e.message) || "Sign-in failed";
-        if (msg === "nonce_failed:unsupported_chain") msg = "Switch to Ethereum or Base in your wallet, then try again.";
-        if (msg === "wallet_chain_changed") msg = "Your wallet changed networks. Try again on the network you want to use.";
-        // Filter out the noisy user-rejected case — modal already showed
-        // the error inline if relevant.
-        if ((!e || e.code !== 4001) && !/user_rejected|user denied|cancel/i.test(msg)) {
-          alert("Couldn't sign in: " + msg);
+        var why = window.DefiWallet && window.DefiWallet.problem(e);
+        // Nothing to add when the person declined it themselves.
+        if (!e || (e.code !== "wallet_declined" && e.message !== "user_rejected_signature")) {
+          alert(why || "Couldn't sign in: " + ((e && e.message) || "Sign-in failed"));
         }
       }
     });

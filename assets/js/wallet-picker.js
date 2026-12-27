@@ -201,9 +201,6 @@
     last_signin_method: "That wallet is your only way to sign in, so it was not unlinked. Add another way under Manage account first.",
     cannot_unlink_primary_wallet: "That is your main wallet, so it cannot be unlinked.",
     recent_signin_required: "That needs a recent sign-in, so nothing was changed. Sign out, sign in again, then try within 10 minutes.",
-    unsupported_chain: "Switch to Ethereum or Base in your wallet, then try linking again.",
-    wallet_chain_changed: "Your wallet changed networks. Try linking again on the network you want to use.",
-    wallet_chain_unavailable: "Could not read the wallet network. Unlock your wallet and try again.",
     wallet_not_found: "That wallet is no longer linked to your account, so nothing was saved.",
   };
   function sayFailed(e, what, done) {
@@ -232,10 +229,10 @@
           " and you have " + d.current + ", so nothing was linked. " +
           (d.current_tier === "free" ? "Choose a larger plan to link more."
           : "Unlink " + (d.current > d.limit ? d.current - d.limit + 1 : "one") + " to make room" + (d.current_tier === "pro" ? ", or choose a larger plan." : ".")), "warn");
-      } else if (e && (typeof e.code === "number" || e.code === "user_rejected_signature")) {
-        // Wallets refuse with a number: declined, or another request is open.
-        console.warn("[dashboard] not signed:", e);
+      } else if (e && (e.code === "wallet_declined" || e.code === "user_rejected_signature")) {
         toast("Your wallet did not sign the request, so nothing was linked. Try again and approve it there.", "warn");
+      } else if (window.DefiWallet.problem(e)) {
+        toast(window.DefiWallet.problem(e) + " Nothing was linked.", "warn");
       } else if (d.__status === 401 && d.error !== "unauthorized") {
         // Not an ended session, although auth.js takes every 401 of this route
         // for one: the menu comes back when the page is loaded again.
