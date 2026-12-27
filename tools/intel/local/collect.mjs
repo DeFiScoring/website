@@ -4,7 +4,7 @@
 //     --artifact 'ci-intel-{attempt}' [--attempt N] <one destination>
 //
 //   --out DIR                    a dry run: receipts and unsigned batches as files in a new directory
-//   --workspace DIR [--create]   through the local pipeline to staged evidence
+//   --workspace DIR              through the local pipeline to staged evidence
 //   --ingest-url URL             hosted: signed requests to the ingest Worker, only from the
 //                                collector workflow; also needs --key-id
 //
@@ -60,7 +60,7 @@ function options(argv) {
   try {
     v = parseArgs({ args: argv, strict: true, allowPositionals: false, options: {
       repo: { type: "string" }, run: { type: "string" }, attempt: { type: "string" }, artifact: { type: "string", multiple: true },
-      out: { type: "string" }, workspace: { type: "string" }, create: { type: "boolean" }, "ingest-url": { type: "string" }, "key-id": { type: "string" },
+      out: { type: "string" }, workspace: { type: "string" }, "ingest-url": { type: "string" }, "key-id": { type: "string" },
     } }).values;
   } catch { usage("unknown or incomplete option"); }
   if (!new RegExp(PATTERNS.repository).test(v.repo ?? "")) usage("--repo is not owner/name");
@@ -70,7 +70,6 @@ function options(argv) {
   const modes = ["out", "workspace", "ingest-url"].filter((m) => v[m] !== undefined);
   if (modes.length !== 1) usage("name exactly one of --out, --workspace and --ingest-url");
   if (!v[modes[0]]) usage(`--${modes[0]} is empty`);
-  if (v.create && modes[0] !== "workspace") usage("--create belongs to --workspace");
   if (modes[0] === "ingest-url") {
     let host = null;
     try { host = new URL(v["ingest-url"]).host; } catch { /* below */ }
@@ -79,7 +78,7 @@ function options(argv) {
     if (!new RegExp(PATTERNS.collector).test(v["key-id"] ?? "")) usage("--key-id is not a key id");
   } else if (v["key-id"] !== undefined) usage("--key-id belongs to --ingest-url");
   return { repo: v.repo, run_id: Number(v.run), attempt: v.attempt === undefined ? null : Number(v.attempt), expected: expectedNames(v.artifact),
-    mode: modes[0], target: v[modes[0]], create: v.create === true, key_id: v["key-id"] };
+    mode: modes[0], target: v[modes[0]], key_id: v["key-id"] };
 }
 
 // ── destinations ────────────────────────────────────────────────────────────
@@ -106,7 +105,7 @@ function toFiles(dir) {
 }
 
 function toWorkspace(o, deps) {
-  const ws = (deps.openWorkspace ?? openWorkspace)(o.target, { create: o.create });
+  const ws = (deps.openWorkspace ?? openWorkspace)(o.target);
   let pipe;
   try { pipe = (deps.openPipeline ?? openPipeline)(ws, { sleep: deps.sleep }); } catch (e) { ws.close(); throw e; }
   return {

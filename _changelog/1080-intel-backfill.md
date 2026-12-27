@@ -14,3 +14,6 @@
 - Requests stop after 30 seconds without an answer. A pause follows the server's wait, up to one day.
 - Accepted records can be handed to ingestion through an `ingest` function, in the same batches after an interruption.
 - Branch names, job names and gap details are stored redacted.
+- `tools/intel/local/backfill.mjs` is the backfill command. It keeps its records and checkpoint as files in the local workspace, so the same command goes on after any interruption, adds nothing twice, says when to go on after a rate limit, and sums up what evidence is missing.
+- With `--deliver` it sends each trusted artifact through the local pipeline to staged evidence. An artifact that does not become evidence is recorded as a gap with its reason.
+- `test/intel-local-backfill.mjs` covers the command offline.

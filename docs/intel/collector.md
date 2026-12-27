@@ -6,11 +6,12 @@ Status: **provisional**.
 |---|---|
 | Contract `intel.collector-upload/1.4.0` | `tools/intel/contracts/collector-upload.v1.json` |
 | Library | `tools/intel/lib/collector.mjs` |
+| Command | `tools/intel/local/collect.mjs` ([below](#the-collector-command)) |
 | Workflow lint | `tools/intel/lib/collector-lint.mjs` |
 | Example workflow (**not active**) | `docs/intel/collector.workflow.example.yml` |
-| Test | `test/intel-collector.mjs` |
+| Tests | `test/intel-collector.mjs`, `test/intel-local-collect.mjs` (the command) |
 
-This is part of the internal engineering intelligence system (#1069). It is not customer-facing. No workflow is added under `.github/workflows`, and no secret, environment or required check is created or changed. The library downloads one CI artifact, checks it, and builds a signed upload envelope. It does not send the envelope anywhere: the ingest Worker is INT-013. INT-012 (backfill) calls `collectArtifact` for historical runs.
+This is part of the internal engineering intelligence system (#1069). It is not customer-facing. No workflow is added under `.github/workflows`, and no secret, environment or required check is created or changed. The library downloads one CI artifact, checks it, and builds a signed upload envelope. The library sends nothing: the command does, to files, to a local workspace or to the ingest Worker (INT-013). INT-012 (backfill) calls `collectArtifact` for historical runs.
 
 ## What it guarantees
 
@@ -84,11 +85,91 @@ So a copy of the workflow on a branch, or a `pull_request_target` trigger, does 
 - a command other than one `node tools/intel/….mjs` call or one quoted `echo`;
 - an action other than checkout and setup-node pinned to a commit;
 - a secret other than the signing key and `GITHUB_TOKEN`;
+- a variable other than `INTEL_INGEST_URL` and `INTEL_COLLECTOR_KEY_ID`;
 - a checkout without `persist-credentials: false`;
 - `secrets: inherit`;
 - the signing key used outside a job with `environment: intel-collector`, checked for each job.
 
 `docs/intel/collector.workflow.example.yml` passes the lint. It runs after `Tests` and `CI intelligence coverage`, the workflows that run on `main` and upload records; `CI` runs only for pull requests and the merge queue. It is kept outside `.github/workflows` so that it never runs. Activating it is an owner decision: it needs the `intel-collector` environment and its signing key (INT-004), a deployed ingest endpoint (INT-013), and INT-014 registering the INT-007 record kinds (see below).
+
+## The collector command
+
+```bash
+node --no-warnings tools/intel/local/collect.mjs --repo OWNER/NAME --run RUN_ID \
+  --artifact 'ci-intel-{attempt}' [--attempt N]  \
+  --out DIR | --workspace DIR | --ingest-url URL --key-id KEY_ID
+```
+
+It reads one run, its attempts and its artifacts from the GitHub API, collects
+each expected artifact, builds its batches and hands them to the one
+destination named:
+
+| Destination | What happens | Where it may run |
+|---|---|---|
+| `--out DIR` | A dry run. One receipt per artifact and its unsigned batches, as files in a new or empty directory. A batch in which INT-015 finds a credential or customer data is not written. | anywhere |
+| `--workspace DIR` | The real path on a local workspace ([local.md](local.md)): signed, ingested, processed, until the artifact is staged evidence. The workspace must exist. | anywhere |
+| `--ingest-url URL` | Signed requests to the hosted ingest Worker. | only the collector workflow |
+
+- **Expected artifacts.** `--artifact` can be repeated or be a comma-separated
+  list. `{attempt}` stands for the attempt number. `tests.yml=NAME` expects the
+  name only from runs of that workflow file. A missing one is reported as `absent`.
+- **Attempts.** Without `--attempt`, all of them. The workflow names the attempt
+  that triggered it, so a new attempt that is already running does not matter.
+- **Untrusted runs** are never delivered. A dry run keeps their receipt only.
+- **In GitHub Actions** the [context](#collector-workflow-context) is checked before any request, whatever the destination.
+- It needs no installed package, only the Node version of `.node-version`.
+
+Exit codes: **0** every expected artifact arrived; **1** something was refused,
+held, absent or failed; **2** wrong usage. The report on stdout is JSON and names
+each artifact's `state` and `reason`. It holds no token, key or record text. The
+local Workers' log lines go to stderr.
+
+### Delivering to a workspace
+
+The two Worker modules run as they are, with the workspace's bindings
+(`tools/intel/local/pipeline.mjs`). The signing key is made for the run and stays
+in memory. Its **public** half is written to `ingest-keys.sqlite` in the workspace
+before it is first used: after a crash, the next run can still verify what the
+last one stored.
+
+- A run that stopped anywhere is finished by running it again. It first processes
+  what is still waiting in the inbox, and does not send a settled batch again.
+  It may wait up to two minutes for work the dead run had claimed.
+- `held`, `dead` and `refused` are final. `held` means that a credential was found.
+- INT-006's quota applies here too: 600 batches an hour.
+- **Backup.** Finish an interrupted run before you back up the workspace. The
+  public keys are not in the bundle, so a receipt that is still waiting cannot be
+  verified after a restore.
+
+### Hosted contract
+
+This is what the owner has to provide. Nothing of it exists yet, and the example
+workflow is not active.
+
+| | |
+|---|---|
+| Identity | `collector`, audience `intel-ingest` ([identities.md](identities.md)) |
+| Job | `intel-collector.yml` on `main`, event `workflow_run`, environment `intel-collector`, permissions `contents: read` and `actions: read` |
+| Secret (name) | `INTEL_COLLECTOR_SIGNING_KEY` in that environment: an Ed25519 private key in PKCS #8, as PEM or as one line of base64 |
+| Variables of the same environment | `INTEL_INGEST_URL`: exactly `https://<host>/ingest`. `INTEL_COLLECTOR_KEY_ID`: the key's id in `INTEL_COLLECTOR_VERIFY_KEYS` on both Workers |
+| Token | `GH_TOKEN`, the job's own token. It goes to `api.github.com` only |
+| Network (all https) | `api.github.com`; the storage hosts under `redirect_hosts` in the contract; the ingest host |
+
+| The endpoint answers | The command |
+|---|---|
+| 200 or 202 about the same batch id | goes on. `exact: false` means that ingest removed a credential: reported as `held` |
+| no answer, 5xx, 429, or a 2xx that cannot be read | sends the same batch again with a new nonce and signature: at most 4 times, waiting for `Retry-After` or 2, 8 and 30 seconds. A wait over 60 seconds, or 240 seconds in all, ends the run with `retry_after_s` |
+| 409, 413 or 422 | final for this artifact; the others go on |
+| any other 4xx | final for the run |
+| a redirect | final for the run, never followed |
+
+429 is the one 4xx that is tried again: it is how ingest says that the queue is
+busy or the quota used ([ingest-api.md](ingest-api.md)). A failed job can be run
+again as it is, because ingest and the processor recognise a repeated batch.
+
+When you rotate the key, keep the old public key on both Workers for the overlap.
+While a batch waits for the processor, ingest refuses the same batch under
+another key id (409); it can be sent again once it has been processed.
 
 ## Upload envelope
 
@@ -136,7 +217,7 @@ One full `npm test` with coverage on 2026-12-25 (551 suites, 34,372 records, 13.
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-collector.mjs
 ```
 
-Result on this branch: **204/204 passed**, offline. `test/lib/net-guard.mjs` blocks real network access; the GitHub API and the storage host are fakes that record every request. Every zip is built by the test, including hostile ones. The token is a made-up string. The Ed25519 key pairs are generated for each run and never written anywhere.
+Result on this branch: **206/206 passed**, offline. `test/lib/net-guard.mjs` blocks real network access; the GitHub API and the storage host are fakes that record every request. Every zip is built by the test, including hostile ones. The token is a made-up string. The Ed25519 key pairs are generated for each run and never written anywhere.
 
 What the test covers:
 - **Positive control:** a trusted artifact is accepted and the envelope validates.
@@ -149,7 +230,7 @@ What the test covers:
 - **Binding:** seven run, commit, name and attempt mismatches.
 - **Redirects:** five bad redirect targets and a second redirect. The token is never sent to storage.
 - **HTTP classification:** rate-limit, 401, 404 and network errors.
-- **NT-T04-a:** seven context refusals and 24 workflow-lint variants.
+- **NT-T04-a:** seven context refusals and 26 workflow-lint variants.
 - **Envelope:** contract checks.
 - **Code boundaries:** the library contains no `child_process`, `eval`, dynamic `import()` or file writes, and a `.js` member is never executed.
 
@@ -159,7 +240,7 @@ The test is listed in `test/manifest.json` in lane `deferred`. Adding it to `tes
 
 - **Contracts are provisional.** Version 1.4.0 follows INT-007, INT-013, INT-014 and INT-018 as merged. Their contracts are themselves provisional or proposed.
 - **Attempt binding is approximate.** The artifacts API does not say which attempt uploaded an artifact. The collector requires the run to be on the expected attempt and the artifact to be created after that attempt started. An artifact uploaded by a later attempt of the same run, after the listing was taken, is not detected. The caller should list artifacts and collect them in one pass.
-- **The workflow lint is an allow-list, not proof that a workflow is safe.** A real collector command will need its own entry on the list. actionlint and owner review still apply once a workflow is proposed under `.github/workflows`.
+- **The workflow lint is an allow-list, not proof that a workflow is safe.** actionlint and owner review still apply once a workflow is proposed under `.github/workflows`.
 - **Redirect hosts are a suffix list** (`.blob.core.windows.net`, `.actions.githubusercontent.com`). If GitHub moves artifact storage, downloads are refused (`redirect-untrusted`) until the contract is updated. They do not fall back to an open redirect.
 - **Not tried against the live API.** Real GitHub responses were not fetched. The fakes follow the documented shapes of `GET /repos/{owner}/{repo}/actions/runs/{id}`, `…/artifacts` and `…/artifacts/{id}/zip`.
 - **The programme's Google documents were not read.** They are not reachable from the session that wrote this. The design follows the issue text, #1141 (`interfaces.v1.json`, `threats.v1.json`) and #1142 (identities).

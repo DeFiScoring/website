@@ -2,7 +2,7 @@
 //
 //   node --no-warnings tools/intel/local/backfill.mjs --repo owner/name \
 //     --workflow .github/workflows/tests.yml --artifact 'ci-intel-{attempt}' \
-//     --from 2026-12-01T00:00:00Z --to 2026-12-15T00:00:00Z --workspace DIR [--create] [--deliver]
+//     --from 2026-12-01T00:00:00Z --to 2026-12-15T00:00:00Z --workspace DIR [--deliver]
 //
 // Runs, or resumes, one range. Records and the checkpoint are files in the
 // workspace, written as the work goes on, so the same command line again goes
@@ -33,7 +33,7 @@ function options(argv) {
   try {
     v = parseArgs({ args: argv, strict: true, allowPositionals: false, options: {
       repo: { type: "string" }, workflow: { type: "string" }, artifact: { type: "string", multiple: true }, from: { type: "string" }, to: { type: "string" },
-      workspace: { type: "string" }, create: { type: "boolean" }, deliver: { type: "boolean" },
+      workspace: { type: "string" }, deliver: { type: "boolean" },
     } }).values;
   } catch { return { problems: ["unknown or incomplete option"] }; }
   return v.workspace ? { ...v, artifact: (v.artifact ?? []).flatMap((a) => a.split(",")), problems: [] } : { problems: ["--workspace names no directory"] };
@@ -59,7 +59,7 @@ export async function main(argv, deps = {}) {
     Object.assign(report, { ...expect, delivered: o.deliver === true });
     if (!env.GH_TOKEN) return { code: 1, report: { ...report, reason: "no-token", detail: "GH_TOKEN is not set" } };
 
-    const ws = (deps.openWorkspace ?? openWorkspace)(o.workspace, { create: o.create === true });
+    const ws = (deps.openWorkspace ?? openWorkspace)(o.workspace);
     open.push(ws);
     const store = openRecordStore(ws, { delivered: o.deliver === true });
     open.push(store);
