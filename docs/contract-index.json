@@ -738,7 +738,7 @@
    "file": "0087_answer_challenges.sql",
    "status": "planned",
    "owner_issue": 806,
-   "pr": 1669,
+   "pr": 1809,
    "note": "claimed by DFS-20261225-S08B on #200 (issuecomment-8076010255); answer_challenges and answer_challenge_events: challenged assistant answers and their human review; triggers keep the history and refuse a self-review; additive, written only when ANSWER_REVIEW_ENABLED is \"true\", unset"
   },
   {

@@ -1,6 +1,6 @@
 # The second migration batch (#1723)
 
-Prepared 26 December 2026; refreshed 27 December against `main` at `79c4a56f6`,
+Prepared 26 December 2026; refreshed 27 December against `main` at `bcd89d0d9`,
 which has the same 73 files. It plans the 16 migration files that wait in open pull
 requests. **Nothing here
 may merge before the first production run has ended `published-verified` and the
@@ -27,7 +27,7 @@ checked by `test/contract-index.mjs`. Files that are not on `main`:
 | 0084 | `0084_endpoint_notices.sql` | #1713 | `292ddf68b7db7b7c` |
 | 0085 | `0085_pro_policies.sql` | #1599 | `cfd5921c2a4bb365` |
 | 0086 | `0086_ha_controller_guards.sql` | #1713 | `12f83fecdf07d227` |
-| 0087 | `0087_answer_challenges.sql` | #1809 | `47b1585d13c19e88` |
+| 0087 | `0087_answer_challenges.sql` | #1809 | `87ad8bdcf6e45496` |
 | 0088 | `0088_model_people.sql` | #1665 | `c06eb279082d7e70` |
 | 0090 | `0090_publication_fence.sql` | #1707 | `78988f539a99eca4` |
 
@@ -35,8 +35,9 @@ Slot 0057 is retired: files past it are recorded in production. The next free
 slot is **0091**. Every copy of a file in several pull requests is identical.
 
 **0087 has a pull request again: #1809.** #1669 had been merged into the branch of
-#1603 after #1603 was on `main`. The file has changed since 26 December, when its
-checksum was `f675230b91adf136`.
+#1603 after #1603 was on `main`. The file changed twice: `f675230b91adf136` on
+26 December, `47b1585d13c19e88` on the morning of 27 December, and the one above
+since that evening. The other 15 files are unchanged.
 
 ## Order
 
@@ -65,6 +66,8 @@ them on 27 December:
 | Pull request | Conflicts to expect |
 |---|---|
 | #1476 | **Real work, already with today's `main`.** #1690 changed how alerts are sent, in the same functions: `worker/handlers/cron.js` (8 places), `worker/handlers/alerts.js`, `worker/lib/alerts.js`, with their tests and contracts. Its holder decides |
+| #1480 | Also with today's `main`, since #1699: `assets/css/research.css` and `assets/js/reviewer-incident.js` |
+| #1809 | Also with today's `main`: `test/lib/stress-lab-world.mjs` |
 | #1480, #1509, #1809 | `docs/worker-entry-ratchet.json`: keep both entries, the last one with the real line count |
 | #1509 with #1576 and #1581 | One list line each in `worker/lib/account-delete.js` and `account-export.js`: keep both. Write `test/fixtures/entry-parity.json` again |
 | #1599 | `test/fixtures/entry-parity.json`, as above |
@@ -75,13 +78,21 @@ them on 27 December:
 
 ## Rehearsed on 27 December, locally
 
-With the 16 files as they are in the pull requests now, 0087 of #1809 included:
+Run again in the evening, with the 0087 that #1809 has now, on `main` at `bcd89d0d9`:
 
 | Check | Result |
 |---|---|
 | `scripts/migration-rehearsal-d1.mjs --batch`: production's recorded ledger with made-up rows, then 73 files, then the 16 | 89 of 89 recorded, no earlier row changed, no broken foreign key, readiness `ready` after both, second apply finds nothing |
-| **The pull requests above merged into one tree,** `test/migrations-order.mjs` | 173 of 173 |
+| `main` with the 16 files and the seed rows of #1509, #1544, #1665 and #1713, `test/migrations-order.mjs` | 173 of 173 |
 | The same tree, `test/worker-schema-compat.mjs --old f4eb06da2 --old origin/main`: the Worker in production and the one on `main`, each on all 89 files | 68 of 68 |
+
+That tree has the files, not the code of the pull requests. The code was merged into
+one tree in the morning, with the older 0087:
+
+| Check | Result |
+|---|---|
+| **The pull requests above merged into one tree,** `test/migrations-order.mjs` | 173 of 173 |
+| The same tree, `test/worker-schema-compat.mjs`, as above | 68 of 68 |
 
 The tree has the two files of #1476 but not its code, because of the conflicts above.
 On 26 December, and not again: the first run's evidence is refused as `pending` against
