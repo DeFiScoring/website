@@ -34,6 +34,7 @@ import { attemptOrder, createPolicyCache, createPolicyRouter, resolveEffective }
 import { resolveCredential } from "./credentials.js";
 import { createBudget, rpcCall } from "./egress.js";
 import { createCompatAdapter } from "./adapters/https-rpc.js";
+import { publishable, targetPointer } from "./finality.js";
 
 export const READER_LIMITS = Object.freeze({
   loadMs: 500,          // registry load, before the first read
@@ -51,6 +52,10 @@ const LEGACY_TIERS = Object.freeze(["legacy_public", "legacy_etherscan", "legacy
 
 // Per-isolate request budgets from the registry rows. Limits only, never an answer.
 const EGRESS_BUDGET = createBudget();
+
+// Finality rules by chain. None is stored yet (#208), so no chain can serve a
+// published read: the depth of a chain is a decision, not a default.
+const NO_POLICIES = new Map();
 
 const TIMED_OUT = Symbol("timed out");
 function within(promise, ms) {
@@ -126,7 +131,7 @@ export async function shadowCompare(label, legacyFn, readerFn, { defer = null, b
 export async function chainReader(env, {
   family, readClass = "interactive", now = () => Date.now(), record = RECORD, profile = "production",
   isHealthy = () => true, fetch = scoringFetch, buildAdapter = null, limits: limitsIn = {}, log: logIn = writeLog,
-  routingKey = crypto.randomUUID(), random = Math.random,
+  routingKey = crypto.randomUUID(), random = Math.random, finalityPolicies = NO_POLICIES,
 } = {}) {
   const off = (reason) => Object.freeze({ mode: "off", reason });
   const asked = env && env.CHAIN_READER_MODE;
@@ -162,6 +167,8 @@ export async function chainReader(env, {
   const down = new Map();       // chain → reason: no further routed read on it in this request
   const served = new Map();     // chain → set of sources that answered
   const reasons = new Map();    // chain → set of reasons for a legacy value
+  const blocks = new Map();     // chain → the block every routed answer was read at
+  const unanswered = new Set(); // chains with a read that neither path answered
   const deferred = [];
   let reads = 0;
 
@@ -246,12 +253,35 @@ export async function chainReader(env, {
     return { ...r, reason };
   }
 
-  /** One contract read at the head. All calls of a request on a chain use the head read first. */
+  /**
+   * The block all contract reads of a chain use: the newest one for an
+   * interactive reader, and for a published one the block the chain's approved
+   * finality rule names. Without such a rule a published read is refused.
+   */
+  async function pointer(chainId) {
+    const policy = finalityPolicies.get(chainId) || null;
+    if (readClass === "published") {
+      const may = publishable(policy);
+      if (!may.ok || policy.chain_id !== chainId) return refused(may.ok ? "policy_of_another_chain" : may.reason);
+    }
+    let failure = null;
+    const keep = async (r) => { r = await r; if (!r.ok) failure = r; return r; };
+    const p = await targetPointer({ getHead: (q) => keep(read(chainId, "getHead", q)), getBlock: (q) => keep(read(chainId, "getBlock", q)) }, policy, readClass);
+    return p.ok ? { ok: true, value: { number: p.number, hash: p.hash }, finality: p.method } : failure || refused("finality_unavailable");
+  }
+
+  /** One contract read at that block. */
   async function callLatest(chainId, to, data) {
-    if (!heads.has(chainId)) heads.set(chainId, read(chainId, "getHead", { tag: readClass === "published" ? "finalized" : "latest" }));
+    if (!heads.has(chainId)) heads.set(chainId, pointer(chainId));
     const head = await heads.get(chainId);
     if (!head.ok) return head;
     const r = await read(chainId, "callAt", { to, data, block: head.value.number });
+    // A block number is not a block. After a reorg, or from an endpoint on another
+    // fork, the same number holds other state, so the answer may not join the rest.
+    if (r.ok && String(r.block?.hash).toLowerCase() !== String(head.value.hash).toLowerCase()) {
+      down.set(chainId, "block_replaced");
+      return refused("block_replaced");
+    }
     // No contract view the ratings read answers with nothing, so the present path is asked instead.
     return r.ok && r.value === "0x" ? refused("empty_answer") : r;
   }
@@ -269,12 +299,35 @@ export async function chainReader(env, {
       return shadowCompare(label, () => legacy(() => {}), routed, { defer: (compare) => deferred.push(compare), fields: { family, chain: chainId }, log, now });
     }
     const r = await routed();
-    if (r.ok) { for (const id of r.endpointIds || [r.endpointId]) add(served, chainId, id); return r.value; }
+    if (r.ok) {
+      for (const id of r.endpointIds || [r.endpointId]) add(served, chainId, id);
+      if (heads.has(chainId)) blocks.set(chainId, await blockOf(chainId));
+      return r.value;
+    }
     if (!reasons.get(chainId)?.has(r.reason)) {
       add(reasons, chainId, r.reason);
       log({ event: "chain_reader_fallback", family, chain: chainId, label, reason: r.reason });
     }
-    return legacy((tier) => add(served, chainId, tier));
+    let answered = false;
+    try {
+      const value = await legacy((tier) => { answered = true; add(served, chainId, tier); });
+      // A batch of the present path holds null for each call that failed.
+      if (Array.isArray(value) && value.some((v) => v == null)) answered = false;
+      return value;
+    } finally { if (!answered) unanswered.add(chainId); }
+  }
+  const blockOf = async (chainId) => { const { value, finality } = await heads.get(chainId); return { number: value.number, hash: value.hash, finality }; };
+
+  /**
+   * What the contract reads of a chain in `on` amount to: `complete` (the reader
+   * answered all of them, at one block), `mixed` (some or all came from the
+   * present path, which names no block), `partial` or `failed` (some or none
+   * were answered), `not_read`.
+   */
+  function readStatus(chainId) {
+    const by = [...(served.get(chainId) || [])];
+    if (unanswered.has(chainId)) return by.length ? "partial" : "failed";
+    return !by.length ? "not_read" : by.some((t) => LEGACY_TIERS.includes(t)) ? "mixed" : "complete";
   }
 
   /** Which source answered the contract reads of a chain in `on`; null for any other chain. */
@@ -306,7 +359,8 @@ export async function chainReader(env, {
     call: (chainId, to, data, legacy) => serve(chainId, "eth_call " + String(data).slice(0, 10), () => callLatest(chainId, to, data), legacy),
     callMany: (chainId, calls, legacy) => serve(chainId, `eth_call batch ${calls.length} ${String(calls[0]?.data).slice(0, 10)}`, () => callAll(chainId, calls), legacy),
     sourceOf,
-    trace: () => Object.fromEntries([...plans].map(([c, p]) => [c, { mode: p.mode, mode_reason: p.reason, ...(sourceOf(c) || {}), reasons: [...(reasons.get(c) || [])] }])),
+    trace: () => Object.fromEntries([...plans].map(([c, p]) => [c, { mode: p.mode, mode_reason: p.reason, ...(sourceOf(c) || {}), reasons: [...(reasons.get(c) || [])],
+      ...(p.mode === "on" ? { read_status: readStatus(c), block: blocks.get(c) || null } : {}) }])),
     /**
      * Run the deferred shadow reads, a few at a time, for at most limits.shadowMs
      * together. In random order: the limits leave most of them out, and a fixed
