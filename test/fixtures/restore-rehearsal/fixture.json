@@ -13,8 +13,8 @@
     "CREATE TABLE snapshots (id TEXT PRIMARY KEY, published_at TEXT, evidence_refs TEXT)",
     "CREATE TABLE evidence_manifest (digest TEXT PRIMARY KEY, object_key TEXT)",
     "CREATE TABLE audit_log (seq INTEGER PRIMARY KEY, at TEXT, action TEXT, actor_account_id TEXT)",
-    "CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, \"audit_log is append-only\"); END",
-    "CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, \"audit_log is append-only\"); END"
+    "CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END",
+    "CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END"
   ],
   "rows": {
     "d1_migrations": [

@@ -20,7 +20,7 @@ None of the four responses carries a prompt version today. The audit, profile an
 ## Client consumers
 | File | Endpoint | What it renders |
 |---|---|---|
-| `assets/js/ai-auditor.js` | audit | `safetyScore` with a Low/Medium/High risk band, three sub-scores with bands, summary and tags, in the "AI Insights" box on every dashboard page |
+| `assets/js/ai-auditor.js` | audit | `safetyScore` with a Low/Medium/High risk band, three sub-scores with bands, summary and tags, in the "AI Insights" box, only on a page with `data-audit`; none has one today |
 | `assets/js/risk-chatbot.js` | chatbot | Risk-profile chip, recommendations with risk-level chips, summary, and a PDF |
 | `assets/js/rwa-chatbot.js` | chatbot | Profile chip, an "AI score" chip and a PDF line. Context is built from three-digit numbers scraped from module containers and averaged |
 | `assets/js/dashboard-score.js` | explain | Explanation text under the score |

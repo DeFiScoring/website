@@ -19,6 +19,11 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import worker from "../worker/index.js";
 import { suiteResult } from "./lib/suite-result.mjs";
+import { MAIL_SETTINGS, mailFetch } from "./lib/mailbox.mjs";
+
+// Adding an email channel sends it a code; nothing else here may go out.
+const inbox = [];
+globalThis.fetch = mailFetch(inbox, globalThis.fetch);
 
 const env = {
   HEALTH_DB: new D1("./migrations"),
@@ -28,6 +33,7 @@ const env = {
   ALLOWED_ORIGINS: "https://defiscoring.com",
   ADMIN_TOKEN: "test-admin-token-not-real-000000",
   STRIPE_SECRET_KEY: "sk_test_placeholder_not_real",
+  ...MAIL_SETTINGS,
 };
 const ORIGIN = "https://defiscoring.com";
 const keyFor = (n) => new Uint8Array(32).fill(n);
@@ -120,7 +126,8 @@ const PROTECTED = [
   ["GET", "/api/alerts/rules"], ["POST", "/api/alerts/rules", { kind: "health_score_drop", threshold: 5 }],
   ["PUT", "/api/alerts/rules/" + (ruleId ?? "1"), { threshold: 1 }], ["DELETE", "/api/alerts/rules/" + (ruleId ?? "1")],
   ["GET", "/api/alerts/channels"], ["POST", "/api/alerts/channels", { kind: "email", target: "x@example.com" }],
-  ["POST", "/api/alerts/channels/" + (chId ?? "1") + "/verify", { token: "000000" }], ["DELETE", "/api/alerts/channels/" + (chId ?? "1")],
+  ["POST", "/api/alerts/channels/" + (chId ?? "1") + "/code"], ["POST", "/api/alerts/channels/" + (chId ?? "1") + "/verify", { code: "00000000" }],
+  ["DELETE", "/api/alerts/channels/" + (chId ?? "1")],
   ["GET", "/api/alerts/deliveries"],
   ["POST", "/api/billing/checkout", { tier: "pro" }], ["POST", "/api/billing/portal", {}],
   ["GET", "/api/account/export"], ["POST", "/api/account/delete", {}],
@@ -188,7 +195,8 @@ for (const [method, path, body] of ADMIN) {
     wwId != null && ["DELETE", "/api/watched-wallets/" + wwId, undefined, "watched_wallets", wwId],
     ruleId != null && ["PUT", "/api/alerts/rules/" + ruleId, { threshold: 99 }, "alert_rules", ruleId],
     ruleId != null && ["DELETE", "/api/alerts/rules/" + ruleId, undefined, "alert_rules", ruleId],
-    chId != null && ["POST", "/api/alerts/channels/" + chId + "/verify", { token: "000000" }, "alert_channels", chId],
+    chId != null && ["POST", "/api/alerts/channels/" + chId + "/code", undefined, "alert_channels", chId],
+    chId != null && ["POST", "/api/alerts/channels/" + chId + "/verify", { code: "00000000" }, "alert_channels", chId],
     chId != null && ["DELETE", "/api/alerts/channels/" + chId, undefined, "alert_channels", chId],
     keyId != null && ["DELETE", "/api/keys/" + keyId, undefined, "api_keys", keyId],
   ].filter(Boolean);

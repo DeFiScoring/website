@@ -6,8 +6,10 @@ import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { Liquid } from "liquidjs";
 import { build, renderMarkdown, releaseIdentity, checkPublishManifest, outputProblem, mergeConfig, loadConfig, cliOptions } from "../scripts/build-site.mjs";
 import { compare, normalise, REQUIRED_ROUTES } from "../scripts/parity.mjs";
+import { checkVendor, checkSite, outsideScripts } from "../scripts/vendor-assets.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "site-build-"));
 const OUT = path.join(TMP, "site");
@@ -194,6 +196,49 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     check("api/migration.md is the published copy of docs/api-migration.md, word for word",
       pub.startsWith("---\n") && at > 0 && body === src.replace(/\n+$/, "") + CLOSE, { at, body: body?.length, src: src.length });
   }
+  // ---- third-party scripts (#1731): served from here, byte for byte as published
+  {
+    check("vendored scripts: every file matches its size, checksum and licence in assets/vendor/manifest.json", checkVendor().length === 0, checkVendor());
+    const s = checkSite(DIST);
+    check("no page or script loads a script from another site, and each vendored file is named with its integrity value", s.problems.length === 0, s.problems);
+    check("…and the five libraries are all in use", s.used.join() === "chart.js,ethers,jspdf,jspdf-autotable,lucide", s.used);
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
+    const V = path.join(tmp, "assets/vendor"), fresh = () => { fs.rmSync(V, { recursive: true, force: true }); fs.cpSync("assets/vendor", V, { recursive: true }); };
+    const files = JSON.parse(fs.readFileSync("assets/vendor/manifest.json", "utf8")).files;
+    const caught = (code, f) => checkVendor(tmp).some((p) => p.code === code && p.file === f);
+    const missed = [];
+    for (const v of files) {
+      fresh();
+      const at = path.join(tmp, v.file), b = fs.readFileSync(at);
+      b[b.length >> 1] ^= 1; fs.writeFileSync(at, b);
+      if (!caught("checksum", v.file) || !caught("integrity", v.file)) missed.push(v.file);
+    }
+    check("one changed bit in any vendored file is caught", files.length === 5 && missed.length === 0, missed);
+    fresh(); fs.writeFileSync(path.join(V, "extra.js"), "1"); check("a vendored file nobody listed is caught", caught("not_listed", "assets/vendor/extra.js"));
+    fresh(); fs.rmSync(path.join(tmp, files[0].licence_file)); check("a missing licence is caught", caught("licence_missing", files[0].licence_file));
+    fresh(); fs.rmSync(path.join(tmp, files[1].file)); check("a missing library is caught", caught("file_missing", files[1].file));
+    fs.rmSync(tmp, { recursive: true, force: true });
+
+    const el = 'var s = document.createElement("script");';
+    const refused = {
+      "a tag": '<script src="https://cdn.example/x.js"></script>', "a tag without a scheme": "<script defer src='//cdn.example/x.js'></script>",
+      "a tag without quotes": "<script src=https://cdn.example/x.js></script>", "a data address": '<script src="data:text/javascript,1"></script>',
+      "a run-time element": `${el} s.src = "https://cdn.example/x.js";`, "a constant": `const U = "https://cdn.example/x.js"; ${el} s.src = U;`,
+      "setAttribute": `${el} s.setAttribute("src", "https://cdn.example/x.js");`, "an element of another document": 'el = doc.createElement(\'script\'); el.src = "//cdn.example/x.js";',
+      "a computed address": `${el} s.src = base + "/x.js";`, "a template": `${el} s.src = \`https://\${h}/x.js\`;`,
+      "a constant set twice": `let u = "/a.js"; u = pick(); ${el} s.src = u;`, "a second address": `${el} s.src = "/a.js"; s.src = "https://cdn.example/x.js";`,
+      "a second element with the same name": `${el} s.src = "/a.js"; ${el} s.src = "https://cdn.example/x.js";`,
+      "an element with no name": 'document.body.appendChild(document.createElement("script"));',
+      "import()": 'import("https://cdn.example/x.js")', "a static import": 'import x from "https://cdn.example/x.js";', "importScripts": 'importScripts("https://cdn.example/x.js")',
+    };
+    const through = Object.entries(refused).filter(([, t]) => outsideScripts("a.js", t).length === 0).map(([k]) => k);
+    check("a script from another site is refused however it is loaded", through.length === 0, through);
+    const allowed = { "a tag": '<script src="/assets/js/a.js"></script>', "an element": `${el} s.src = "/assets/js/a.js";`, "a constant": `const U = "/a.js"; ${el} s.src = U;`,
+      "an import": 'import("./a.js")', "a Node sample on a page": 'import { createHmac } from "node:crypto";', "an outside link": '<a href="https://example.org/x.js">x</a>' };
+    const blocked = Object.entries(allowed).filter(([, t]) => outsideScripts("a.js", t).length).map(([k]) => k);
+    check("…and one from this site is not", blocked.length === 0, blocked);
+  }
   check("a dead navigation link would be caught", !resolves("/dashboard/no-such-section/", "index.html") && !resolves("/#no-such-anchor", "index.html"));
 
   // ---- release identity: one revision, the exact checkout (pull_request runs
@@ -359,6 +404,49 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     renderMarkdown("```js\nx\n```\n").startsWith('<div class="language-js highlighter-rouge">'), null);
   check("kramdown {#id} becomes the heading id and is not visible text",
     renderMarkdown("## 7. Asset risk ratings (demo model) {#asset-risk}\n").includes('<h2 id="asset-risk">7. Asset risk ratings (demo model)</h2>'));
+
+  // ---- markdown: a wide table or code block scrolls in a named box
+  const boxed = renderMarkdown('## 2. "Limits" & `GET /a`\n\n| Plan | Requests |  |\n|---|---|---|\n| Free | `real: true` | 1 |\n\n```json\n{}\n```\n\n### Next\n\n```\nx\n```\n\n```\ny\n```\n');
+  check("a table sits in a focusable box named after its heading and columns, with quotes and markup escaped",
+    boxed.includes('<div class="mh-scroll" role="region" tabindex="0" aria-label="2. “Limits” &amp; GET /a table: Plan, Requests">\n<table>') && boxed.includes("</table>\n</div>\n"), boxed.slice(0, 400));
+  check("a code block is focusable, named after its heading and numbered under it",
+    ["2. “Limits” &amp; GET /a, code example 1", "Next, code example 1", "Next, code example 2"].every((n) => boxed.includes(`<pre class="highlight" role="group" tabindex="0" aria-label="${n}">`)), boxed);
+  check("without a heading the names still say what the box is",
+    /aria-label="Table: A, B"/.test(renderMarkdown("| A | B |\n|---|---|\n| 1 | 2 |\n")) && /aria-label="Code example 1"/.test(renderMarkdown("```\nx\n```\n")));
+  const rows = (...codes) => renderMarkdown(`| Code | Meaning |\n|---|---|\n${codes.map((c) => `| ${c} | text |\n`).join("")}`);
+  check("codes too long to stand beside their meaning are marked, two in a cell included; short codes and words are not",
+    / mh-codes"/.test(rows("`GET /a`, `GET /api/v1/assets/{id}`")) && ![rows("`needs-evidence`"), rows("`GET /api/v1/assets/{id}`", "Free"), rows("the asset risk methodology")].some((h) => h.includes("mh-codes")));
+  check("a short code in a table is marked to stay on one line; a long one and one outside a table are not",
+    boxed.includes('highlighter-rouge mh-short">real: true</code>') && !rows("`GET /api/v1/assets/{id}`").includes("mh-short") && !renderMarkdown("`real: true`\n").includes("mh-short"));
+  for (const f of ["api/index.html", "api/migration/index.html", "methodology/index.html", "methodology/capitalization/index.html", "methodology/corrections/index.html", "methodology/inclusion-policy/index.html"]) {
+    const html = read(f), names = [...html.matchAll(/<div class="mh-scroll[^"]*" role="region" tabindex="0" aria-label="([^"]+)">\n<table>/g)].map((m) => m[1]);
+    check(`${f}: every table is in a box, and no two boxes share a name`, names.length > 0 && names.length === (html.match(/<table/g) || []).length && new Set(names).size === names.length, names);
+  }
+
+  // ---- what a page loads only when it has a use for it
+  // Every dashboard page used to load the score pill and the AI review of a
+  // contract, and the home page the styles of the legal and account pages.
+  const everyPage = fs.readdirSync(DIST, { recursive: true }).filter((f) => f.endsWith(".html") && !f.startsWith("prototype")).map((f) => [f, read(f)]);
+  for (const [what, uses, file] of [
+    ["the protocol score pill", /\sdata-protocol="/, "js/risk-badge.js"],
+    ["the AI review of a contract", /\sdata-(audit="|auto-audit)/, "js/ai-auditor.js"],
+    ["the reading pages' styles", /class="legal-page"/, "css/reading.css"],
+    ["the account pages' styles", /class="(account|privacy)-page"/, "css/account.css"],
+  ]) {
+    const wrong = everyPage.filter(([, html]) => uses.test(html) !== html.includes(`/assets/${file}`)).map(([f]) => f);
+    check(`${file}: loaded by exactly the pages that use ${what}`, wrong.length === 0, wrong);
+  }
+  const dashLayout = new Liquid();
+  dashLayout.registerFilter("relative_url", (x) => x);
+  const optional = fs.readFileSync(new URL("../_layouts/dashboard.html", import.meta.url), "utf8").split("\n").filter((l) => /risk-badge\.js|ai-auditor\.js/.test(l)).join("\n");
+  const loads = (content) => (dashLayout.parseAndRenderSync(optional, { content }).match(/[\w-]+\.js/g) || []).join();
+  check("the dashboard layout loads each script as soon as a page has an element for it, and not for a look-alike",
+    loads('<i data-protocol="aave-v3"></i>') === "risk-badge.js" && loads('<div data-audit="0x1"></div>') === "ai-auditor.js" &&
+    loads("<div data-auto-audit></div>") === "ai-auditor.js" && loads('<p data-audit-count></p><p data-protocols="2"></p>') === "",
+    optional);
+  const accountCss = read("assets/css/account.css");
+  check("reduced motion still stops the privacy switch: its rule follows the one it overrides",
+    accountCss.lastIndexOf(".switch-slider::before { transition: none; }") > accountCss.lastIndexOf("transition: transform .2s") && !read("assets/css/landing.css").includes("switch-slider"));
 
   // ---- markdown: kramdown-compatible anchors that in-page links rely on
   const apiPage = read("api/index.html");

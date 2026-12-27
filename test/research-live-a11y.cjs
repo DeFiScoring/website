@@ -262,6 +262,8 @@ async function late(browser, base, vp) {
     return { o, page: o.page, finish: async () => {
       await o.page.waitForFunction(() => /loading/i.test(document.querySelector('[data-state="loading"]')?.dataset.state || ""), null, { timeout: 8000 });
       await o.page.goBack(); await settled(o.page);
+      // The page announces its result one frame after it draws it, and that text is part of the view.
+      await o.page.waitForFunction(() => document.querySelector("[data-defi-live]")?.textContent, null, { timeout: 8000 });
       const before = await text(o.page);
       release(); await o.page.waitForTimeout(700); await settled(o.page);
       const after = await text(o.page); await o.ctx.close();

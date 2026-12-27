@@ -17,7 +17,7 @@ There is no adapter for Alchemy. The owner chose own nodes in its place
 | `getBlock` | by number only | `unsupported` |
 | `indexFirstTransaction` | yes | `unsupported` |
 | `indexTokenHoldings` | `unsupported` | yes |
-| `callAt`, `getBalanceAt`, `getNonceAt`, `getLogs`, `indexTransfers` | `unsupported` | `unsupported` |
+| `callAt`, `getBalanceAt`, `getNonceAt`, `getCodeAt`, `getStorageAt`, `getLogs`, `indexTransfers` | `unsupported` | `unsupported` |
 
 `callAt` stays out for Etherscan because no recorded answer shows that the
 explorer reads the block it is asked for and not the head. A real answer that
@@ -65,7 +65,8 @@ off by default.
 
 - **A second source.** A routing revision needs two endpoints. Without Alchemy
   each index read has one provider, so no revision can be made (`no_fallback`).
-  This needs a second source or a decision by the owner.
+  This needs a second source or a decision by the owner. The options are in
+  [index-read-fallback](../decisions/index-read-fallback.md).
 - **Completeness of the token list.** The code takes the list that
   `getErc20Balances` takes today. Whether the provider cuts it short for an
   address with very many tokens has not been checked against the live service.

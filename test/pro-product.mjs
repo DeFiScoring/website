@@ -8,7 +8,7 @@ import { buildInbox, parseShock, stressPosition, comparisonDraft } from "../asse
 import { buildRevision } from "../assets/js/pro/revision.js";
 import { offeredRules, createCaseBook } from "../assets/js/pro/alert-cases.js";
 import { createLedger } from "../assets/js/pro/coverage-ledger.js";
-import { buildDossier, affectedPositions, evidenceSection, AUDIT_NOTE } from "../assets/js/pro/dossier.js";
+import { buildDossier, affectedPositions, openBook, evidenceSection, AUDIT_NOTE } from "../assets/js/pro/dossier.js";
 import { classSection, comparePeers, CLASS_TEMPLATES } from "../assets/js/pro/asset-sections.js";
 import { lookThroughClaims, applyWaterfall, availability } from "../assets/js/pro/exposure.js";
 import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, draftLocationLabel, currencyOnReturn, dataRightsReceipt, teamRoster, notificationSettings, enterpriseSignInReadiness } from "../assets/js/pro/scope.js";
@@ -98,6 +98,13 @@ for (const r of rules.filter((x) => x.enabled)) {
   const rec = b.ingest({ rule_id: r.id, subject: "s", kind: "recovered", at: LATER(), observed_at: LATER(), evidence_id: "ev2" });
   check(`#811 rule ${r.id}: producer → firing → recovery fixture`, f.ok && rec.ok && b.get(f.case_id).state === "recovering");
 }
+for (const [first, note] of [["recovered", /fired again after recovery/], ["retracted", /earlier firing was retracted/]]) {
+  const b = createCaseBook(), at = (h) => `2026-12-10T${h}:00:00Z`, ev = (kind, t) => b.ingest({ rule_id: "r", subject: "s", kind, at: t, observed_at: t, evidence_id: t });
+  const id = ev("fired", at("10")).case_id; b.ack(id, "analyst1", at("10")); ev(first, at("11"));
+  const again = ev("fired", at("14")), c = b.get(id);
+  check(`#811 a new firing hours after "${first}" opens the case again and needs a new acknowledgement`,
+    again.state === "open" && c.state === "open" && c.ack === null && c.earlier_acks[0].by === "analyst1" && note.test(c.events.at(-1).note), c);
+}
 function LATER() { return "2026-12-10T13:00:00Z"; }
 
 /* ============ #812 coverage ledger ============ */
@@ -165,13 +172,37 @@ const d = buildDossier({
 }, { at: "2026-12-10" });
 check("#813 changed implementation: old and new intervals, stale assurance withheld", d.deployments[0].effective_to === "2026-11-01" && d.current_implementation === "0ximplB" && d.assessments[0].status === "withheld");
 check("#813 proposed threshold distinct from effective", d.parameters.map((p) => p.state).join() === "effective,proposed");
-check("#813 TVL separate from withdrawals, credit limits and debt; conflicts flagged", d.liquidity.tvl !== d.liquidity.available_withdrawals && d.liquidity.credit_limits && d.liquidity.debt_outstanding && d.conflicts[0].field === "tvl");
+check("#813 TVL separate from withdrawals, credit limits and debt; conflicts flagged", d.liquidity.tvl === null && d.liquidity.available_withdrawals && d.liquidity.credit_limits && d.liquidity.debt_outstanding && d.conflicts[0].field === "tvl");
 check("#813 audit reference never implies safety", d.audits[0].covers_current === false && /not a general safety guarantee/.test(AUDIT_NOTE));
 check("#813 unknown applicability and ownership uncertainty flagged", d.dimensions.every((x) => x.applicability === "unknown") && d.ownership_concentration.state === "uncertain");
 const books = [{ id: "bk_mine", members: ["me"], positions: [{ id: "p1", market: "syn-lend:weth" }] }, { id: "bk_theirs", members: ["other"], positions: [{ id: "p9", market: "syn-lend:weth" }] }];
 const aff = affectedPositions({ market: "syn-lend:weth", at: NOW, kind: "parameter_change" }, books, "me");
 check("#813 protocol event opens only the viewer's affected book; no account info otherwise", aff.affected.length === 1 && aff.affected[0].book_id === "bk_mine" && !JSON.stringify(aff).includes("bk_theirs") && affectedPositions({ market: "syn-lend:weth" }, books, "nobody").affected.length === 0);
-check("#813 dated evidence section for a report", evidenceSection(d, { cutoff: "2026-12-10" }).cutoff === "2026-12-10" && evidenceSection(d, { cutoff: "x" }).parameters.some((p) => /not in effect/.test(p.label)));
+check("#813 dated evidence section for a report", evidenceSection(d, { cutoff: "2026-12-10" }).cutoff === "2026-12-10" && evidenceSection(d, { cutoff: "2026-12-10T00:00:00Z" }).parameters.some((p) => /not in effect/.test(p.label)));
+
+{ // Gaps found by an independent review (2026-12-27).
+  const input = {
+    protocol: "syn-lend", kind: "lending",
+    deployments: [{ implementation: "C", effective_from: "2027-01-15" }, { implementation: "A", effective_from: "2026-01-01" }, { implementation: "B", effective_from: "2026-11-01" }],
+    assessments: [{ id: "old", implementation: "A", date: "2026-06-01" }, { id: "now", implementation: "B", date: "2026-11-05" }, { id: "none", date: "2026-11-06" }, { id: "later", implementation: "B", date: "2026-12-20" }],
+    parameters: [{ name: "LT", value: "0.80", effective_at: "2026-01-01" }, { name: "LT", value: "0.78", effective_at: "2026-10-01" }, { name: "LT", value: "0.70", proposed_at: "2026-12-01", effective_at: "2027-01-01" }, { name: "Cap", value: "5", effective_at: "2026-02-01" }],
+    liquidity: { tvl: "10", debt_outstanding: "6", sources: [{ tvl: "10" }, { tvl: "9" }] },
+    audits: [{ ref: "AUD-9", date: "2025-12-01" }], incidents: [{ title: "Oracle paused", at: "2026-09-01" }],
+  };
+  const at = (day, over = {}) => buildDossier({ ...input, ...over }, { at: day });
+  const x = at("2026-12-10");
+  check("#813 a scheduled upgrade: the running version is current, the coming one is scheduled", x.deployments.map((v) => `${v.implementation}:${v.state}`).join() === "A:superseded,B:current,C:scheduled" && x.current_implementation === "B" && at("2027-01-15T00:00:00Z").current_implementation === "C");
+  check("#813 one value of a parameter is in effect; earlier ones are replaced, a later one is scheduled", x.parameters.map((p) => p.state).join() === "replaced,effective,scheduled,effective" && at("2026-05-01").parameters.map((p) => p.state).join() === "effective,scheduled,effective", x.parameters);
+  check("#813 an assessment or audit that names no version covers none, and one dated later is not shown", x.assessments.map((a) => `${a.id}:${a.reason}`).join() === "old:implementation_changed_since_assessment,now:null,none:implementation_unknown" && !x.audits[0].covers_current
+    && at("2026-12-10", { deployments: [{ effective_from: "2026-01-01" }] }).assessments.every((a) => a.status === "withheld"), x.assessments);
+  check("#813 where sources disagree no figure is shown; one source alone is", x.liquidity.tvl === null && x.liquidity.debt_outstanding === "6");
+  check("#813 incidents are on the timeline in order of time", x.control_timeline.map((e) => e.at).join() === "2026-01-01,2026-01-01,2026-02-01,2026-09-01,2026-10-01,2026-11-01,2027-01-01,2027-01-15" && x.control_timeline[3].kind === "incident", x.control_timeline);
+  let threw = null; try { evidenceSection(x, { cutoff: "2026-10-15" }); } catch (e) { threw = e.name; }
+  const early = evidenceSection(at("2026-10-15"), { cutoff: "2026-10-15" });
+  check("#813 a section for an earlier cutoff is refused from a later dossier, and built at that date it shows the version of then", threw === "TypeError" && early.implementation === "A" && early.deployments[1].state === "scheduled");
+  const member = openBook("bk_mine", books, "me", { market: "syn-lend:weth" });
+  check("#813 a book opens for its member with the affected position marked, and for nobody else", member.positions[0].affected === true && openBook("bk_theirs", books, "me", {}) === null && openBook("bk_mine", books, "nobody", {}) === null && openBook("bk_absent", books, "me", {}) === null);
+}
 
 /* ============ #814 class sections ============ */
 const ev = (value, extra = {}) => ({ value, at: "2026-12-01", evidence_id: `ev_${value}`, ...extra });

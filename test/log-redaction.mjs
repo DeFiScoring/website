@@ -116,6 +116,7 @@ const NOW = Date.now();
 async function scan({ failState }) {
   const db = new D1(path.join(root, "migrations"));
   await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind("u1", WALLET, NOW, NOW).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'pro', 'active', ?, ?)").bind(NOW, NOW).run();
   await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, created_at, updated_at)
     VALUES ('r1', 'u1', ?, 'health_factor', ?, '[]', 60, ?, ?)`).bind(WALLET, JSON.stringify({ threshold: 1.2 }), NOW, NOW).run();
   await db.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)")

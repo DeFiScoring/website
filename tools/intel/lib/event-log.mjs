@@ -13,8 +13,10 @@
 // the library's to say, on replay. Web APIs only.
 const GENESIS = "0".repeat(64);
 const PAGE = 500;
-/** Events in one save; D1 runs them as one transaction. */
-export const MAX_SAVE = 500;
+/** Events in one save; D1 runs them as one transaction. Enough for a whole register export. */
+export const MAX_SAVE = 20_000;
+/** One statement carries up to this many events, as one JSON parameter: D1 takes 100 parameters and 2 MB for each. */
+const PART = 500, PART_CHARS = 500_000;
 export const STREAMS = Object.freeze(["crosswalk", "rights", "admission", "reviewer-authz"]);
 
 async function eventHash(stream, seq, prev, text) {
@@ -70,7 +72,7 @@ export async function saveLogs(db, streams, { now = () => Date.now() } = {}) {
     for (const event of log.slice(head.seq)) {
       const text = JSON.stringify(event), seq = h.seq + 1;
       const hash = await eventHash(stream, seq, h.hash, text);
-      rows.push(db.prepare("INSERT INTO ei_event_log (stream, seq, event_json, prev_hash, hash, recorded_at) VALUES (?, ?, ?, ?, ?, ?)").bind(stream, seq, text, h.hash, hash, at));
+      rows.push([stream, seq, text, h.hash, hash]);
       h = { seq, hash };
     }
     if (h === head) guards.push(guard(db, stream, head));
@@ -78,7 +80,15 @@ export async function saveLogs(db, streams, { now = () => Date.now() } = {}) {
   }
   if (rows.length > MAX_SAVE) throw new RangeError(`at most ${MAX_SAVE} events in one save`);
   if (!rows.length) return next;
-  try { await db.batch([...guards, ...rows]); } catch (e) {
+  const parts = [];
+  let chars = Infinity;
+  for (const row of rows) {
+    if (chars + row[2].length > PART_CHARS || parts.at(-1).length >= PART) { parts.push([]); chars = 0; }
+    parts.at(-1).push(row); chars += row[2].length;
+  }
+  const inserts = parts.map((p) => db.prepare(`INSERT INTO ei_event_log (stream, seq, event_json, prev_hash, hash, recorded_at)
+      SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'), json_extract(value, '$[4]'), ?2 FROM json_each(?1) ORDER BY key`).bind(JSON.stringify(p), at));
+  try { await db.batch([...guards, ...inserts]); } catch (e) {
     let saved = true, moved = false;
     for (const [stream, { head }] of Object.entries(streams)) {
       const cur = (await headOf(db, stream)) ?? { seq: 0, hash: GENESIS };

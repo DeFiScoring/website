@@ -241,6 +241,17 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   check("validation.md says when promote() applies the gate", /governance cutover/.test(doc) && doc.includes("promote()") && !/not wired/i.test(doc));
   check("validation.md and the decision say an AI session is not a validator",
     [doc, fs.readFileSync(path.join(root, "docs/models/validation-decision-527.md"), "utf8")].every((d) => /AI session[^.]*(is not|cannot be)[^.]*validator/i.test(d)));
+  // A role is not a person: no current page may offer a second role as the way to validate a model.
+  const page = (f) => fs.readFileSync(path.join(root, "docs/models", f), "utf8");
+  const rule = page("roles-and-people.md"), old = page("independent-validation.md");
+  check("the older package is marked superseded before its interim rule, and points to the decision in force",
+    old.indexOf("Superseded on 2026-12-23") > 0 && old.indexOf("Superseded on 2026-12-23") < old.indexOf("option 1 applies as the interim rule") && old.includes("validation-decision-527.md"));
+  check("the card template uses the statement the code returns for a version without a validation",
+    page("cards/_template.md").includes(`"${V.validationStatement({ policy: V.VALIDATION_POLICY, records: [], version_id: "x" })}"`) && !page("cards/_template.md").includes("Reviewed internally by a second role"));
+  const cards = fs.readdirSync(path.join(root, "docs/models/cards"), { recursive: true }).filter((f) => f.endsWith(".md"));
+  check("no model card presents a second role as a review of the model", cards.length > 10 && cards.every((f) => !/reviewed internally by a second role/i.test(page(`cards/${f}`))), cards.length);
+  check("the rule page says a role is not a person, that an AI session is not a validator, and names no person",
+    /A role is not a person/.test(rule) && /AI session is neither a person nor a validator/.test(rule) && !/@[A-Za-z0-9_-]+|[\w.]+@[\w.]+/.test(rule));
   check("validation.md lists every independence level", V.INDEPENDENCE_LEVELS.every((l) => doc.includes(`\`${l}\``)));
 }
 

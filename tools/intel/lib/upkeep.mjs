@@ -16,7 +16,8 @@
 // reported and removed, and no step can keep the walk from moving on.
 //
 // There is no cron (INT-003 refuses one), so with no queue traffic nothing is
-// removed; a {"kind":"smoke"} message is enough to run it.
+// removed; a {"kind":"smoke"} message is enough to run it, unless the kill
+// switch is "stopped": this walk queues work, so then it does not run.
 import LIMITS from "../contracts/limits.v1.json" with { type: "json" };
 import { retentionDecision } from "./limits.mjs";
 import { INCIDENT_REASONS } from "./quarantine.js";

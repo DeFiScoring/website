@@ -9,6 +9,7 @@
  * body is stored once before its rows, and no default registration or cron
  * is added. Synthetic data; no network.
  */
+import { licenceForTest } from "./lib/test-licences.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -179,6 +180,19 @@ const rB = await tick(dbB, reg);
   await tick(db2, marketRegistrations(srcs().slice(0, 1), { evidence: { put: async () => {} }, subjects: FX.subjects, allowRecorded: true, transport: tr2, timeoutMs: 20 }));
   const st2 = await partState(db2, "src:feed-a:price");
   check("timeout: unavailable (reason timeout), last_complete_as_of unset", st2.state === "unavailable" && st2.error === "timeout" && st2.last_complete_as_of == null, st2);
+}
+
+/* ---------- a licence that ends while the adapter is in use ---------- */
+{
+  const end = licenceForTest(["src:feed-a"], { expires: "2099-01-01" });
+  const tr = recordedTransport();
+  const [src] = FX.sources.slice(0, 1).map((s) => jsonFeedAdapter({ ...s, recorded: false, licence_id: "lic-test-src:feed-a", redistribution: "api", datasets: ["price"] }));
+  const ad = marketAdapter(src, { subjects: FX.subjects, transport: tr });
+  const before = await ad.fetchObservations(null, "price", null, { now: Date.parse("2098-12-31T23:59:59Z") }), sent = tr.calls.length;
+  const after = await ad.fetchObservations(null, "price", null, { now: Date.parse("2099-01-01T00:00:00Z") });
+  check("a licensed live source is asked until its last second", sent === 1 && before.status !== "disabled", before);
+  check("…and not once after it: disabled, with the reason, no request", tr.calls.length === sent && after.status === "disabled" && after.reason === "source_disabled:licence_expired", after);
+  end();
 }
 
 /* ---------- a gated source sends nothing and says why ---------- */

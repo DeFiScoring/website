@@ -73,7 +73,7 @@ function seedCore(db, tag = "x") {
   check("the shared D1 shim (test/d1.mjs) applies the same migrations",
     (await d1.prepare("SELECT MAX(version) v FROM ei_schema_versions").first("v")) === CONTRACT.current_schema_version);
   refuses("re-applying a migration is refused (schema version is unique; no silent double-apply)",
-    () => db.exec(readFileSync(path.join(DIR, FILES[0]), "utf8")), /UNIQUE constraint failed: ei_schema_versions/);
+    () => db.exec(readFileSync(path.join(DIR, FILES[0]), "utf8")), /never replaced/);
 }
 
 // ── 2. From the prior schema (0001 only) with data ────────────────────────
@@ -154,7 +154,7 @@ function seedCore(db, tag = "x") {
   db.prepare("UPDATE ei_evidence SET state='admitted', decided_at=? WHERE id=?").run(T0 + 1, s.evidenceId);
   const cand = db.prepare("INSERT INTO ei_candidates (id,kind,content_digest,proposer_role,proposer_id,proposed_at) VALUES (?,?,?,?,?,?)");
   cand.run("cnd_a0000001", "flaky-test", s.digest, "processor", "proc-1", T0 + 2);
-  refuses("candidate: same (kind, content) twice refused", () => cand.run("cnd_a0000002", "flaky-test", s.digest, "processor", "proc-2", T0), /UNIQUE constraint failed/);
+  refuses("candidate: same (kind, content) twice refused", () => cand.run("cnd_a0000002", "flaky-test", s.digest, "processor", "proc-2", T0), /never replaced/);
   refuses("candidate: proposer must be the processor role", () => cand.run("cnd_a0000003", "k", s.digest, "reviewer", "rev-1", T0), /CHECK constraint failed/);
   refuses("candidate: content must be an evidence-bucket artifact", () => cand.run("cnd_a0000004", "k", hex("nope"), "processor", "p", T0), /FOREIGN KEY constraint failed/);
   refuses("candidate: UPDATE refused", () => db.prepare("UPDATE ei_candidates SET kind='x'").run(), /append-only/);
@@ -164,7 +164,7 @@ function seedCore(db, tag = "x") {
   refuses("candidate may not cite staged evidence", () => link.run("cnd_a0000001", st.evidenceId), /only admitted evidence/);
   refuses("candidate may not cite unknown evidence", () => link.run("cnd_a0000001", "evd_missing1"), /only admitted evidence|FOREIGN KEY/);
   link.run("cnd_a0000001", s.evidenceId);
-  refuses("candidate-evidence link twice refused", () => link.run("cnd_a0000001", s.evidenceId), /UNIQUE constraint failed|PRIMARY KEY/);
+  refuses("candidate-evidence link twice refused", () => link.run("cnd_a0000001", s.evidenceId), /never replaced/);
   refuses("candidate-evidence DELETE refused", () => db.prepare("DELETE FROM ei_candidate_evidence").run(), /append-only/);
 
   const dec = db.prepare("INSERT INTO ei_admission_decisions (candidate_id,seq,decision,reviewer_role,reviewer_id,reason,decided_at) VALUES (?,?,?,?,?,?,?)");
@@ -186,7 +186,7 @@ function seedCore(db, tag = "x") {
   refuses("release: manifest must be a releases-bucket artifact", () => rel.run("rel_bad00001", 1, s.digest, "release", "k1", T0), /FOREIGN KEY constraint failed/);
   refuses("release: signer must be the release role", () => rel.run("rel_bad00002", 1, mdig, "reviewer", "k1", T0), /CHECK constraint failed/);
   rel.run("rel_00000001", 1, mdig, "release", "k1", T0 + 4);
-  refuses("release: version reused refused", () => rel.run("rel_00000002", 1, mdig, "release", "k1", T0), /UNIQUE constraint failed/);
+  refuses("release: version reused refused", () => rel.run("rel_00000002", 1, mdig, "release", "k1", T0), /never replaced/);
   refuses("release: UPDATE refused", () => db.prepare("UPDATE ei_releases SET version=9").run(), /immutable/);
   refuses("release: DELETE refused", () => db.prepare("DELETE FROM ei_releases").run(), /immutable/);
 
@@ -194,7 +194,7 @@ function seedCore(db, tag = "x") {
   mem.run("rel_00000001", "cnd_a0000001", d1);
   check("release member citing the current admitted decision is accepted",
     db.prepare("SELECT COUNT(*) n FROM ei_release_members").get().n === 1);
-  refuses("release member twice refused", () => mem.run("rel_00000001", "cnd_a0000001", d1), /UNIQUE|PRIMARY KEY/);
+  refuses("release member twice refused", () => mem.run("rel_00000001", "cnd_a0000001", d1), /never replaced/);
   dec.run("cnd_a0000001", 2, "revoked", "reviewer", "rev-2", "regressed on main", T0 + 5);
   const mdig2 = hex("manifest-2");
   db.prepare("INSERT INTO ei_artifacts (digest,bucket,object_key,size_bytes,media_type,stored_at) VALUES (?,?,?,?,?,?)").run(mdig2, "releases", `sha256/${mdig2}`, 99, "application/json", T0);
@@ -207,6 +207,27 @@ function seedCore(db, tag = "x") {
   refuses("release member citing a rejected decision refused", () => mem.run("rel_00000002", "cnd_r0000001", dr), /must be admitted/);
   refuses("release member DELETE refused", () => db.prepare("DELETE FROM ei_release_members").run(), /immutable/);
   check("FK check clean after the scenario", db.prepare("PRAGMA foreign_key_check").all().length === 0);
+}
+
+// ── 4b. Guards of 0006: no replacement, no unnamed row, no second spelling ─
+{
+  const db = fresh(), s = seedCore(db);
+  const state = () => JSON.stringify(["ei_schema_versions", "ei_candidates", "ei_admission_decisions"].map((t) => db.prepare(`SELECT * FROM ${t}`).all()));
+  db.prepare("INSERT INTO ei_candidates (id, kind, content_digest, proposer_role, proposer_id, proposed_at) VALUES (?, ?, ?, ?, ?, ?)").run("cnd_g0000001", "flaky-test", s.digest, "processor", "proposer-1", T0);
+  const decide = (verb, id, who) => db.prepare(`${verb} INTO ei_admission_decisions (id, candidate_id, seq, decision, reviewer_role, reviewer_id, reason, decided_at) VALUES (?, 'cnd_g0000001', (SELECT COALESCE(MAX(seq), 0) + 1 FROM ei_admission_decisions), 'rejected', 'reviewer', ?, 'synthetic', ?)`).run(id, who, T0);
+  for (const who of ["Proposer-1", " proposer-1 ", "PROPOSER-1"]) refuses(`decision: the proposer written as ${JSON.stringify(who)} is refused`, () => decide("INSERT", 1, who), /separation of duties/);
+  decide("INSERT", 1, "reviewer-1");
+  const before = state();
+  refuses("decision: INSERT OR REPLACE cannot erase a recorded one", () => decide("INSERT OR REPLACE", 1, "reviewer-2"), /never replaced/);
+  refuses("candidate: INSERT OR REPLACE cannot rewrite one", () => db.exec(`INSERT OR REPLACE INTO ei_candidates (id, kind, content_digest, proposer_role, proposer_id, proposed_at) VALUES ('cnd_g0000001', 'other', '${s.digest}', 'processor', 'proposer-2', ${T0})`), /never replaced/);
+  refuses("schema versions: a row is never changed", () => db.exec("UPDATE ei_schema_versions SET name = 'x' WHERE version = 1"), /append-only/);
+  refuses("schema versions: a row is never removed", () => db.exec("DELETE FROM ei_schema_versions"), /append-only/);
+  refuses("candidate: a missing id is refused", () => db.exec(`INSERT INTO ei_candidates (id, kind, content_digest, proposer_role, proposer_id, proposed_at) VALUES (NULL, 'other', '${s.digest}', 'processor', 'p', ${T0})`), /id is required/);
+  refuses("evidence: a transition cannot remove the id", () => db.exec("UPDATE ei_evidence SET id = NULL, state = 'admitted', decided_at = 9"), /key of a row never changes/);
+  check("0006: the refused statements changed nothing", state() === before);
+  const code = readdirSync(path.join(root, "tools/intel"), { recursive: true }).filter((f) => /\.(js|mjs)$/.test(f) && f !== path.join("lib", "infra.mjs")) // the migration checker only names the statement
+   .filter((f) => /\bREPLACE\s+INTO\b/i.test(readFileSync(path.join(root, "tools/intel", f), "utf8")));
+  check("no intel code uses INSERT OR REPLACE, which no delete trigger sees", code.length === 0, code);
 }
 
 // ── 5. Query plans: hot lookups use indexes ───────────────────────────────
@@ -321,6 +342,12 @@ function seedCore(db, tag = "x") {
   for (let n = 400; n <= 1200; n += 400) h = await saveLog(many, "rights", h, big.slice(0, n));
   const all = await loadLog(many, "rights", { expect: h });
   check("event log: a log longer than one page loads whole and in order", all.log.length === 1200 && all.log.every((e, i) => e.i === i));
+
+  // One register export is about 4,700 events, all in one save.
+  const whole = Array.from({ length: 4716 }, (_, i) => ({ i, note: i % 7 ? 'q"\\ \u00e9' : "n".repeat(3000) })), wide = new D1(DIR), calls = [];
+  const send = wide.batch.bind(wide); wide.batch = (st) => { calls.push(st.length); return send(st); };
+  const wideHead = await saveLog(wide, "crosswalk", { seq: 0, hash: "0".repeat(64) }, whole);
+  check("event log: a whole register is one save in few statements, and reads back the same", JSON.stringify((await loadLog(wide, "crosswalk", { expect: wideHead })).log) === JSON.stringify(whole) && calls.length === 1 && calls[0] < 40, calls);
 
   const ins = (seq, prev) => `INSERT OR REPLACE INTO ei_event_log (stream, seq, event_json, prev_hash, hash, recorded_at) VALUES ('rights', ${seq}, '{}', '${prev}', '${"a".repeat(64)}', 1)`;
   refuses("event log: INSERT OR REPLACE cannot rewrite an event", () => many.db.exec(ins(3, h.hash)), /not the next event/);

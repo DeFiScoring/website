@@ -123,6 +123,7 @@ export async function shadowCompare(label, legacyFn, readerFn, { defer = null, b
  *   { mode, reason, modeOf(chainId), read(chainId, op, request),
  *     callLatest(chainId, to, data), adapterFor(chainId, capability),
  *     call(chainId, to, data, legacy), callMany(chainId, calls, legacy),
+ *     logs(chainId, { address, topics }, pick, legacy),
  *     sourceOf(chainId), input(name), logRange(chainId), trace(), settle() }
  *
  * One reader serves one request. `call` and `callMany` are what the rating
@@ -155,7 +156,8 @@ export async function chainReader(env, {
   try {
     const loaded = await within(Promise.all([
       loadRegistry(db),
-      db.prepare("SELECT a.revision_id FROM routing_active a JOIN routing_revisions r ON r.id = a.revision_id LIMIT 1").first(),
+      // In a function of its own, so that a handle that throws at once leaves no promise behind that nobody waits for.
+      (async () => db.prepare("SELECT a.revision_id FROM routing_active a JOIN routing_revisions r ON r.id = a.revision_id LIMIT 1").first())(),
     ]), limits.loadMs);
     if (loaded === TIMED_OUT) return off("registry_timeout");
     registry = loaded[0];
@@ -209,14 +211,14 @@ export async function chainReader(env, {
   }
 
   /** Router for one chain and capability, or the reason there is none. */
-  async function resolveRoute(chainId, capability) {
-    const adapters = await adaptersOf(chainId);
-    if (!candidates(registry, chainId, [capability], {}, { profile }).some((e) => adapters[e.id] && isHealthy(e.id))) return { reason: "no_routable_endpoint" };
+  async function resolveRoute(chainId, capability, fits = () => true) {
+    const adapters = await adaptersOf(chainId), usable = (id) => isHealthy(id) && fits(id);
+    if (!candidates(registry, chainId, [capability], {}, { profile }).some((e) => adapters[e.id] && usable(e.id))) return { reason: "no_routable_endpoint" };
     const { revision } = await policies.get({ env: env.ENVIRONMENT, chainId, capability, workload: family });
     if (!revision) return { reason: "no_routing_revision" };
     const revocation = { asOf: started };
     const onWrongNetwork = (id) => log({ event: "chain_reader_wrong_network", family, chain: chainId, endpoint_id: id });
-    return { adapters, revision, revocation, router: createPolicyRouter({ registry, adapters, revision, revocation, now, profile, isHealthy, onWrongNetwork }) };
+    return { adapters, revision, revocation, router: createPolicyRouter({ registry, adapters, revision, revocation, now, profile, isHealthy: usable, onWrongNetwork }) };
   }
   function routeFor(chainId, capability) {
     const k = chainId + "|" + capability;
@@ -224,7 +226,8 @@ export async function chainReader(env, {
     return routes.get(k);
   }
 
-  async function read(chainId, op, request = {}) {
+  const read = (chainId, op, request = {}) => readBy(chainId, op, request, (capability) => routeFor(chainId, capability));
+  async function readBy(chainId, op, request, routeOf) {
     const plan = plans.get(chainId);
     if (!plan) return refused("not_permitted");
     const capability = capabilityFor(op, request), part = chainId + "|" + capability;
@@ -238,7 +241,7 @@ export async function chainReader(env, {
     let r;
     try {
       r = await within((async () => {
-        const route = await routeFor(chainId, capability);
+        const route = await routeOf(capability);
         return route.router ? route.router.read(op, request, { routingKey }) : refused(route.reason);
       })(), Math.min(limits.readMs, left));
     } catch { r = refused("reader_error"); }
@@ -288,6 +291,28 @@ export async function chainReader(env, {
     const r = await atHead(chainId, "callAt", { to, data });
     // No contract view the ratings read answers with nothing, so the present path is asked instead.
     return r.ok && r.value === "0x" ? refused("empty_answer") : r;
+  }
+  /**
+   * Every event of a contract that matches the topics, from the first block up
+   * to the block of the contract reads. A node without the old events answers
+   * with fewer, or with none, and that looks like a true answer. So only an
+   * endpoint is asked whose registry row declares events from block 0 and a
+   * range that is wide enough.
+   */
+  async function allLogs(chainId, { address, topics }) {
+    if (!heads.has(chainId)) heads.set(chainId, pointer(chainId));
+    const head = await heads.get(chainId);
+    if (!head.ok) return head;
+    const toBlock = head.value.number;
+    const whole = (id) => registry.capabilities.some((c) => c.endpoint_id === id && c.capability === "logs" && c.earliest_block != null && Number(c.earliest_block) === 0
+      && (c.max_log_range == null || Number(c.max_log_range) > toBlock));
+    if (!routes.has(chainId + "|all logs")) routes.set(chainId + "|all logs", resolveRoute(chainId, "logs", whole));
+    const r = await readBy(chainId, "getLogs", { fromBlock: 0, toBlock, address, topics }, () => routes.get(chainId + "|all logs"));
+    if (r.ok && String(r.block?.hash).toLowerCase() !== String(head.value.hash).toLowerCase()) {
+      down.set(chainId, "block_replaced");
+      return refused("block_replaced");
+    }
+    return r;
   }
   /** Every answer, or the first failure: a batch is never part routed and part legacy. */
   async function callAll(chainId, calls) {
@@ -377,6 +402,11 @@ export async function chainReader(env, {
       sourceOf, readStatus, inputOf, reasonsOf: (chainId) => [...(reasons.get(chainId) || [])], blockOf: (chainId) => blocks.get(chainId) || null,
       call: (chainId, to, data, legacy) => serve(chainId, "eth_call " + String(data).slice(0, 10), () => callLatest(chainId, to, data), legacy),
       callMany: (chainId, calls, legacy) => serve(chainId, `eth_call batch ${calls.length} ${String(calls[0]?.data).slice(0, 10)}`, () => callAll(chainId, calls), legacy),
+      /** Every matching event since the first block. `pick` turns the events into what `legacy` answers, so that both can be compared. */
+      logs: (chainId, request, pick, legacy) => serve(chainId, "eth_getLogs " + String(request.topics[0]).slice(0, 10), async () => {
+        const r = await allLogs(chainId, request);
+        return r.ok ? { ...r, value: pick(r.value), reads: [r] } : r;
+      }, legacy),
       readAs: (chainId, op, params, adapt, legacy) => serve(chainId, op, () => readAs(chainId, op, params, adapt), legacy),
     };
   }
@@ -405,7 +435,7 @@ export async function chainReader(env, {
         return ranges.length && ranges.every((n) => Number.isSafeInteger(n) && n > 0) ? Math.min(...ranges) : null;
       } catch { return null; }
     },
-    call: all.call, callMany: all.callMany, sourceOf: all.sourceOf,
+    call: all.call, callMany: all.callMany, logs: all.logs, sourceOf: all.sourceOf,
     /** The same reader for one named input of a score: { modeOf, call, callMany, readAs, inputOf }. Blocks and limits are shared. */
     input(name) {
       if (!inputs.has(name)) inputs.set(name, Object.freeze({ modeOf: this.modeOf, ...recorder(name) }));

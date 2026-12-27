@@ -23,7 +23,7 @@
 
 import { circulatingCapUsd, sumCaps, parseDecimal, formatFixed, roundHalfEven, CAP_STATUS } from './cap-math.js';
 
-export const COHORT_TRANSFORMS_VERSION = '2.1.0';
+export const COHORT_TRANSFORMS_VERSION = '2.2.0';
 
 // RWA (rules 2.0.0, docs/methodology/rwa-cohorts.md): both RWA cohorts rank
 // one value, supply x issuer NAV per token, as RWA.xyz's bridged token value
@@ -73,16 +73,33 @@ const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // ---- shared ---------------------------------------------------------------------
 
-/** Latest observation for (subject, kind) at or before asOf. */
+const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null');
+const NOT_VALUE = new Set(['source', 'evidence', 'obs_id', 'curated']);
+const valueOf = (o) => canonical(Object.fromEntries(Object.entries(o).filter(([k]) => !NOT_VALUE.has(k))));
+const reported = (o) => o.status !== 'unavailable' && o.status !== 'empty';
+
+/**
+ * Latest observation for (subject, kind) at or before asOf. Several at that same
+ * time must agree: when they differ, none is chosen and the status is
+ * `conflicting`. When they agree, the pick does not depend on the input order.
+ */
 function latest(observations, subjectId, kind, asOf) {
-  let best = null;
+  let same = [];
   for (const o of observations) {
     if (!o || o.subject_id !== subjectId || o.kind !== kind) continue;
     if (asOf != null && o.observed_at > asOf) continue;
-    if (!best || o.observed_at > best.observed_at) best = o;
+    if (!same.length || o.observed_at > same[0].observed_at) same = [o];
+    else if (o.observed_at === same[0].observed_at) same.push(o);
   }
-  return best;
+  if (same.length < 2) return same[0] ?? null;
+  // A source that failed beside one that answered is no contradiction.
+  if (same.some(reported)) same = same.filter(reported);
+  if (new Set(same.map(valueOf)).size > 1) return { subject_id: subjectId, kind, observed_at: same[0].observed_at, status: 'conflicting' };
+  const keyed = same.map((o) => [canonical(o), o]);
+  return keyed.reduce((a, b) => (b[0] < a[0] ? b : a))[1];
 }
+const isBudget = (ms) => Number.isFinite(ms) && ms >= 0;
 
 /** A decimal amount in `currency` converted to exact USD (cap-math). */
 function amountUsd(value, currency, fx, measure) {
@@ -209,6 +226,7 @@ const usable = (o, asOf) => {
   if (!o) return 'no-observation';
   if (o.status === 'empty') return 'empty-feed';
   if (o.status === 'unavailable') return 'source-unavailable';
+  if (o.status === 'conflicting') return 'conflicting-observations';
   const cp = curatedProblem(o.curated, asOf);
   if (cp) return cp;
   if (!o.curated && (!o.source || !o.evidence)) return 'no-evidence';
@@ -237,10 +255,11 @@ function perTokenValue(supply, perToken, fx, measure) {
  *                 observed_at, source, evidence, curated? } issuer-reported
  *     price:    { price: {amount, currency}, fx?, observed_at, source, evidence }   comparison only
  *     fund_nav: { amount: {value, currency}, valuation_date, fx?, observed_at, source, evidence } comparison only
- * A stale NAV is withheld with dated history. (RWA.xyz carries the last NAV
+ * `navBudgetMs` is required: without it nothing is ranked. `supplyBudgetMs`
+ * defaults to it. A stale NAV is withheld with dated history. (RWA.xyz carries the last NAV
  * forward; this transform does not present a stale value as current.)
  */
-export function rwaRow(asset, observations, { asOf, navBudgetMs } = {}) {
+export function rwaRow(asset, observations, { asOf, navBudgetMs, supplyBudgetMs = navBudgetMs } = {}) {
   const measure = MEASURE.rwaNavValue;
   const tt = tokenizationType(asset, { asOf });
   const base = { id: asset.id, measure, tokenizationType: tt.type, ...(tt.evidence ? { typeEvidence: tt.evidence } : {}) };
@@ -255,25 +274,31 @@ export function rwaRow(asset, observations, { asOf, navBudgetMs } = {}) {
   const supply = { base: so.supply?.base, decimals: so.supply?.decimals, observedAt: so.observed_at, source: so.source ?? null,
     ...(so.curated ? { curated: { stewardRole: so.curated.steward_role, documentRef: so.curated.document_ref, reviewDate: so.curated.review_date } } : {}) };
 
+  if (!Number.isFinite(asOf)) return { ...base, supply, status: ROW_STATUS.withheld, reason: 'as-of-not-set' };
+  if (!isBudget(navBudgetMs)) return { ...base, supply, status: ROW_STATUS.withheld, reason: 'nav:budget-not-set' };
+  if (!isBudget(supplyBudgetMs)) return { ...base, supply, status: ROW_STATUS.withheld, reason: 'supply:budget-not-set' };
+
   const no = latest(observations, asset.id, 'nav', asOf);
   const np = usable(no, asOf);
   if (np) return { ...base, supply, status: withheldStatus(np), reason: `nav:${np}` };
   const nt = no.navPerToken;
   if (!nt || !ISO.test(String(nt.currency || ''))) return { ...base, supply, status: ROW_STATUS.withheld, reason: 'nav:currency-invalid' };
   if (!Number.isInteger(no.valuation_date)) return { ...base, supply, status: ROW_STATUS.withheld, reason: 'nav:without-valuation-date' };
+  if (no.valuation_date > asOf) return { ...base, supply, valuationDate: no.valuation_date, status: ROW_STATUS.withheld, reason: 'nav:valuation-after-snapshot' };
   // The FX used for a non-USD NAV must be observed for the valuation date.
   if (nt.currency !== 'USD' && no.fx && no.fx.date !== isoDay(no.valuation_date)) {
     return { ...base, supply, valuationDate: no.valuation_date, status: ROW_STATUS.withheld, reason: 'nav:fx-not-for-valuation-date' };
   }
   const nav = { perToken: nt.amount, currency: nt.currency, valuationDate: no.valuation_date, series: no.series ?? null, source: no.source ?? null,
     ...(no.curated ? { curated: { stewardRole: no.curated.steward_role, documentRef: no.curated.document_ref, reviewDate: no.curated.review_date } } : {}) };
-  const navAgeMs = asOf != null ? asOf - no.valuation_date : null;
+  const navAgeMs = asOf - no.valuation_date;
   const v = perTokenValue({ base: supply.base, decimals: supply.decimals }, { amount: nt.amount, currency: nt.currency }, no.fx, measure);
   if (!v.value) return { ...base, supply, nav, status: ROW_STATUS.withheld, reason: `value:${v.reason}` };
-  if (navBudgetMs != null && navAgeMs != null && navAgeMs > navBudgetMs) {
+  if (navAgeMs > navBudgetMs) {
     return { ...base, supply, nav, navAgeMs, status: ROW_STATUS.staleNav, reason: 'nav-older-than-budget',
       history: { value: v.value.value, currency: 'USD', valuationDate: no.valuation_date } };
   }
+  if (!(asOf - so.observed_at <= supplyBudgetMs)) return { ...base, supply, nav, navAgeMs, status: ROW_STATUS.withheld, reason: 'supply:older-than-budget' };
   return { ...base, supply, nav, navAgeMs, value: v.value, status: so.curated || no.curated ? ROW_STATUS.curated : ROW_STATUS.computed };
 }
 
@@ -307,7 +332,7 @@ function rwaComparisons(asset, row, observations, asOf) {
     if (m.value && row.value) out.marketToNavValue = ratio6(m.value, row.value);
   }
   const fo = latest(observations, asset.id, 'fund_nav', asOf);
-  if (fo && !usable(fo, asOf) && fo.amount && Number.isInteger(fo.valuation_date)) {
+  if (fo && !usable(fo, asOf) && fo.amount && Number.isInteger(fo.valuation_date) && fo.valuation_date <= asOf) {
     const f = amountUsd(fo.amount.value, fo.amount.currency, fo.fx, MEASURE.rwaFundNav);
     if (f.status === CAP_STATUS.computed) {
       out.fundNav = { measure: MEASURE.rwaFundNav, value: f.value, valuationDate: fo.valuation_date };
@@ -327,11 +352,11 @@ function rwaComparisons(asset, row, observations, asOf) {
  * market/NAV ratio is flagged only when the caller passes
  * `divergenceThreshold` (set after baseline measurement).
  */
-export function rwaCohorts(assets, observations, { asOf, navBudgetMs, references = {}, referenceBudgetMs, divergenceThreshold } = {}) {
+export function rwaCohorts(assets, observations, { asOf, navBudgetMs, supplyBudgetMs, references = {}, referenceBudgetMs, divergenceThreshold } = {}) {
   const rowsBy = { distributed: [], represented: [] };
   const unclassified = [], comparisons = [];
   for (const a of [...assets].sort(byId)) {
-    const row = rwaRow(a, observations, { asOf, navBudgetMs });
+    const row = rwaRow(a, observations, { asOf, navBudgetMs, supplyBudgetMs });
     if (row.tokenizationType) rowsBy[row.tokenizationType].push(row);
     else unclassified.push({ id: a.id, status: row.status, reason: row.reason });
     if (row.status === ROW_STATUS.excludedStablecoin || row.status === ROW_STATUS.typeUnclassified) continue;
@@ -381,6 +406,7 @@ function floorUsd(floor, observations, asOf, budgetMs) {
   if (ISO.test(String(floor.currency || ''))) return { amount: floor.amount, currency: floor.currency, fx: floor.fx };
   if (floor.quoteAssetId) {
     const p = latest(observations, floor.quoteAssetId, 'price', asOf);
+    if (p?.status === 'conflicting') return { error: 'quote-price-conflicting' };
     if (!p || p.status === 'unavailable') return { error: 'no-quote-price' };
     if (budgetMs != null && Math.abs(floor.observed_at - p.observed_at) > budgetMs) return { error: 'quote-price-not-contemporaneous' };
     const amt = mulDec(floor.amount, p.amount);
@@ -392,14 +418,15 @@ function floorUsd(floor, observations, asOf, budgetMs) {
 /**
  * One NFT collection. Inclusion (#153) is decided upstream and passed in as
  * `collection.inclusion`; identity must be resolved to a contract (and token
- * range when a contract hosts several collections).
+ * range when a contract hosts several collections). `floorBudgetMs` is required:
+ * without it nothing is ranked. `eligibleBudgetMs` defaults to it.
  *   observations: floor { amount, currency | quoteAssetId, observed_at, source, status? }
  *                 eligible { base, definition: 'nft_eligible', observed_at, source }
  *                 sales { window, count, volume: {amount, currency}, observed_at, source, status? }
  *                 bids { levels: [{ price, quantity }], observed_at, source, status? }
  *                 price (of a quote asset) { amount (USD), observed_at }
  */
-export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevels = DEFAULT_BID_LEVELS } = {}) {
+export function nftRow(collection, observations, { asOf, floorBudgetMs, eligibleBudgetMs = floorBudgetMs, bidLevels = DEFAULT_BID_LEVELS } = {}) {
   const measure = MEASURE.nftIndicative;
   const base = { id: collection.id, measure, label: 'indicative', identity: { contract: collection.contract ?? null, tokenRange: collection.tokenRange ?? null } };
   if (collection.inclusion && collection.inclusion.status === 'excluded') {
@@ -415,14 +442,19 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
   const fl = latest(observations, collection.id, 'floor', asOf);
   if (!fl) return { ...base, status: ROW_STATUS.noFloor, reason: 'no valid listing observed' };
   if (fl.status === 'unavailable') return { ...base, status: ROW_STATUS.unavailable, reason: 'floor source unavailable', observedAt: fl.observed_at };
+  if (fl.status === 'conflicting') return { ...base, status: ROW_STATUS.withheld, reason: 'floor:conflicting-observations', observedAt: fl.observed_at };
   const floor = { amount: fl.amount, currency: fl.currency ?? null, quoteAssetId: fl.quoteAssetId ?? null, observedAt: fl.observed_at, source: fl.source ?? null };
-  if (floorBudgetMs != null && asOf != null && asOf - fl.observed_at > floorBudgetMs) {
+  if (!Number.isFinite(asOf)) return { ...base, status: ROW_STATUS.withheld, reason: 'as-of-not-set', floor };
+  if (!isBudget(floorBudgetMs) || !isBudget(eligibleBudgetMs)) return { ...base, status: ROW_STATUS.withheld, reason: 'floor:budget-not-set', floor };
+  if (asOf - fl.observed_at > floorBudgetMs) {
     return { ...base, status: ROW_STATUS.staleFloor, reason: 'floor older than budget', history: floor };
   }
   const el = latest(observations, collection.id, 'eligible', asOf);
+  if (el?.status === 'conflicting') return { ...base, status: ROW_STATUS.withheld, reason: 'eligible-supply:conflicting-observations', floor };
   if (!el || el.status === 'unavailable' || typeof el.base !== 'string' || !/^(0|[1-9][0-9]*)$/.test(el.base) || el.base === '0') {
     return { ...base, status: ROW_STATUS.noEligibleSupply, reason: 'eligible supply unavailable', floor };
   }
+  if (!(asOf - el.observed_at <= eligibleBudgetMs)) return { ...base, status: ROW_STATUS.noEligibleSupply, reason: 'eligible supply older than budget', floor };
   const usd = floorUsd(fl, observations, asOf, floorBudgetMs);
   if (usd.error) return { ...base, status: ROW_STATUS.withheld, reason: usd.error, floor };
   const v = circulatingCapUsd({ base: el.base, decimals: 0 }, { amount: usd.amount, currency: usd.currency }, usd.fx);
@@ -434,7 +466,8 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
   // change it. Each is used only when fresh against the same budget as the
   // floor, in the floor's unit (bids without a stated unit are quoted like the
   // floor), and well-formed. Otherwise it is listed as missing, with a reason.
-  const stale = (o) => floorBudgetMs != null && asOf != null && asOf - o.observed_at > floorBudgetMs;
+  const stale = (o) => asOf - o.observed_at > floorBudgetMs;
+  const disagree = (o) => ({ status: 'conflicting', reason: 'observations of the same time disagree', observedAt: o.observed_at });
   const unitOf = (o) => (o.currency ? { currency: o.currency } : o.quoteAssetId ? { quoteAssetId: o.quoteAssetId } : null);
   const floorUnit = fl.quoteAssetId ? { quoteAssetId: fl.quoteAssetId } : { currency: fl.currency };
   const sameUnit = (u) => !u || (u.currency && u.currency === floorUnit.currency) || (u.quoteAssetId && u.quoteAssetId === floorUnit.quoteAssetId);
@@ -444,14 +477,15 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
   const sl = latest(observations, collection.id, 'sales', asOf);
   let sales;
   if (!sl || sl.status === 'unavailable') { parts.push('sales'); sales = { status: 'unavailable' }; }
+  else if (sl.status === 'conflicting') { parts.push('sales'); sales = disagree(sl); }
   else if (stale(sl)) { parts.push('sales'); sales = { status: 'stale', reason: 'sales observation older than budget', observedAt: sl.observed_at }; }
   else if (!INT.test(String(sl.count))) { parts.push('sales'); sales = { status: 'rejected-input', reason: 'sales count not a whole number', observedAt: sl.observed_at }; }
   else {
-    sales = { status: sl.count === '0' ? 'observed-zero' : 'observed', window: sl.window, count: sl.count, volume: sl.volume ?? null, observedAt: sl.observed_at, source: sl.source ?? null, washTradingFlag: null /* reserved for #113 */ };
+    sales = { status: String(sl.count) === '0' ? 'observed-zero' : 'observed', window: sl.window, count: String(sl.count), volume: sl.volume ?? null, observedAt: sl.observed_at, source: sl.source ?? null, washTradingFlag: null /* reserved for #113 */ };
     // Average executed price against the floor: evidence only, no threshold
     // (a threshold would be an invented number; #113 owns manipulation).
     const vol = sl.volume;
-    if (sl.count !== '0' && vol && DEC.test(String(vol.amount))) {
+    if (String(sl.count) !== '0' && vol && DEC.test(String(vol.amount))) {
       const volUsd = vol.currency === 'USD' ? vol.amount : sameUnit(unitOf(vol)) && unitOf(vol) ? toUsd(vol.amount) : null;
       const f = parseDecimal(usd.amount), v = volUsd && parseDecimal(volUsd);
       sales.averageToFloor = v && f.int > 0n
@@ -464,6 +498,7 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
   const bd = latest(observations, collection.id, 'bids', asOf);
   let bids;
   if (!bd || bd.status === 'unavailable') { parts.push('bids'); bids = { status: 'unavailable' }; }
+  else if (bd.status === 'conflicting') { parts.push('bids'); bids = disagree(bd); }
   else if (stale(bd)) { parts.push('bids'); bids = { status: 'stale', reason: 'bid book older than budget', observedAt: bd.observed_at }; }
   else if (!sameUnit(unitOf(bd))) { parts.push('bids'); bids = { status: 'unit-mismatch', reason: 'bids quoted in a different unit from the floor', observedAt: bd.observed_at }; }
   else if (!(bd.levels || []).every((b) => b && DEC.test(String(b.price)) && INT.test(String(b.quantity)))) {
@@ -521,7 +556,7 @@ export function nftEvidence(row) {
   };
 }
 
-export function nftIndicativeCohort(collections, observations, { asOf, floorBudgetMs, bidLevels, reference, referenceBudgetMs } = {}) {
-  const rows = [...collections].sort(byId).map((c) => nftRow(c, observations, { asOf, floorBudgetMs, bidLevels }));
+export function nftIndicativeCohort(collections, observations, { asOf, floorBudgetMs, eligibleBudgetMs, bidLevels, reference, referenceBudgetMs } = {}) {
+  const rows = [...collections].sort(byId).map((c) => nftRow(c, observations, { asOf, floorBudgetMs, eligibleBudgetMs, bidLevels }));
   return rankCohort('nft-indicative', rows, { asOf, reference, referenceBudgetMs });
 }

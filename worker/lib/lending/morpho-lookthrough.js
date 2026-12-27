@@ -224,6 +224,8 @@ export function lookThrough({ markets, vault, holder }) {
   if (misnamed) return { withheld: true, reason: "market_id_mismatch", market: misnamed[0] };
   const hs = BigInt(vault.holders[holder] ?? 0), ts = BigInt(vault.total_shares);
   const issued = Object.values(vault.holders).reduce((a, v) => a + BigInt(v), 0n);
+  // A holder who is not in the list holds nothing only when the list accounts for every share.
+  if (vault.holders[holder] == null && issued < ts) return { withheld: true, reason: "vault_holder_not_read", holder, unread_shares: (ts - issued).toString() };
   if (hs < 0n || hs > ts || issued > ts) return { withheld: true, reason: "vault_shares_inconsistent", holder_shares: hs.toString(), total_shares: ts.toString() };
   const times = new Set(Object.values(markets).map((m) => m.lastUpdate));
   if (times.size > 1) return { withheld: true, reason: "markets_not_accrued_to_one_time", times: [...times].sort() };

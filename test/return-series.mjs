@@ -8,10 +8,11 @@ import { D1 } from "./d1.mjs";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { recordObservation, observationsAsOf, recordFeature } from "../worker/lib/lineage.js";
 import {
-  buildReturnSeries, seriesVolatility, seriesDrawdown, seriesLineage, seriesFeature, configProblems,
+  buildReturnSeries, seriesVolatility, seriesDrawdown, seriesLineage, seriesFeature, configProblems, KNOWN_EDGE_KINDS,
   RETURN_SERIES_CONFIG, RETURN_SERIES_VERSION, FLAGS, POINT_STATES, FLAG_STATES, SERIES_STATES,
 } from "../worker/lib/return-series.js";
 import { realizedVolatility } from "../worker/lib/common-dimensions.js";
+import { RELATIONSHIP_KINDS } from "../worker/lib/registry.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -258,6 +259,58 @@ const states = (s) => s.points.map((p) => p.state[0]).join("");
   let threw = 0;
   for (const fn of [() => seriesFeature("sharpe", s, ctx), () => seriesFeature("max_drawdown", { ...s }, ctx), () => seriesFeature("max_drawdown", buildReturnSeries(spec(3), bare), ctx)]) try { fn(); } catch { threw++; }
   check("lineage: an unknown feature, a hand-made series and inputs with no stored id are refused", threw === 3);
+}
+
+/* ---------- a print no other source was compared with ---------- */
+{
+  const second = (i, v, src) => ob(i, v, { source_id: src });
+  const obs = [100, 101, 900, 102, 103].map((v, i) => ob(i, v)).concat(["src:b", "src:c"].map((s) => second(0, 100, s)), [second(1, 101, "src:b")]);
+  const s = buildReturnSeries(spec(5), obs), f = s.flags.cross_source_outlier;
+  check("cross-source: one of five prints compared → partial, with both counts", f.state === "partial" && f.points_checked === 1 && f.points_unchecked === 4, f);
+  check("cross-source: each print that was not compared says so", s.points.map((p) => !!p.unchecked?.includes("cross_source_outlier")).join() === "false,true,true,true,true", s.points);
+  const split = buildReturnSeries(spec(3), [ob(0, 100), ob(1, 100), ob(2, 100), ...[0, 1, 2].flatMap((i) => [second(i, 100, "src:b"), second(i, i === 1 ? 300 : 100, "src:c")])]);
+  check("cross-source: other sources that disagree with each other are no comparison", split.flags.cross_source_outlier.points_unchecked === 1 && split.points[1].unchecked.join() === "cross_source_outlier", split.flags);
+  const all = buildReturnSeries(spec(3), [0, 1, 2].flatMap((i) => [ob(i, 100), second(i, 100, "src:b"), second(i, 100, "src:c")]));
+  const lone = buildReturnSeries(spec(3), [0, 1, 2].map((i) => ob(i, 100)));
+  check("cross-source: a series with no other source is not_evaluated, and its prints list nothing", lone.flags.cross_source_outlier.state === "not_evaluated" && lone.points.every((p) => !p.unchecked));
+  check("cross-source: every print compared → evaluated", all.flags.cross_source_outlier.state === "evaluated" && all.points.every((p) => !p.unchecked));
+}
+
+/* ---------- a check that was not made is never read as passed (#512, criterion 5) ---------- */
+{
+  const lim = (limits) => ({ config: { version: "t", change_ref: "test/return-series.mjs", limits: { min_points: 2, ...limits } } });
+  const five = [100, 101, 102, 103, 104].map((v, i) => ob(i, v));
+  const edge = (o = {}) => ({ id: "edge:1", kind: "redenominated_to", from: "asset:a", to: "asset:b", ratio: "100", effective_at: at(2), ...o });
+  const run = (o, obs = five) => buildReturnSeries(spec(5, { lifecycle_edges: [edge(o)] }), obs);
+  const raw = { id: 1, kind: "redenominated_to", from_id: "asset:a", to_id: "asset:b", ratio: "100", valid_from: Date.parse(at(2)) };
+  const refusals = [[raw], [null], [edge({ kind: "redenominated" })], [edge({ state: "maybe" })], [edge({ to: "asset:a" })], [edge({ kind: "split_into" })], [edge({ kind: "merged_into" })],
+    [edge(), edge({ id: "edge:2", from: "asset:b", to: "asset:a", effective_at: at(3) })], "all"].map((e) => buildReturnSeries(spec(5, { lifecycle_edges: e }), five));
+  check("edges: a raw registry row, no edge, an unknown kind or state, an edge to itself, a split, a merger, a cycle, no list → refused, each with its reason",
+    refusals.every((x) => x.state === "refused" && x.reasons.length === 1) && refusals.map((x) => x.reasons[0].split(":")[0]).join()
+      === "lifecycle_edge_unreadable,lifecycle_edge_unreadable,lifecycle_edge_unreadable,lifecycle_edge_unreadable,lifecycle_edge_to_itself,lifecycle_edge_unsupported,lifecycle_edge_unsupported,lifecycle_edges_cycle,lifecycle_edges_unreadable", refusals);
+  check("…and a refused series gives no figure", realizedVolatility(refusals[0], { periods_per_year: 365 }).state === "insufficient");
+  check("edges that do not touch the price scale, a split after the window or of another asset, and a closed edge change nothing",
+    [{ kind: "wraps" }, { kind: "split_into", effective_at: at(9) }, { kind: "split_into", from: "asset:z" }, { state: "closed" }].every((o) => states(run(o)) === "uuuuu"));
+  check("a disputed edge is not applied: the points it would have scaled are excluded", states(run({ state: "disputed" })) === "eeeee" && run({ state: "disputed" }).excluded_reasons.lifecycle_break === 5, run({ state: "disputed" }).counts);
+  check("this list of kinds is the registry's", [...KNOWN_EDGE_KINDS].sort().join() === [...RELATIONSHIP_KINDS].sort().join());
+
+  const apart = buildReturnSeries(spec(5, lim({ repeated_stale_max_repeats: 0 })), [ob(0, 100), ob(2, 100), ob(4, 100)]);
+  check("repeats: prints that stand alone between gaps were compared with nothing → not_evaluated, never 'evaluated'",
+    apart.flags.repeated_stale.state === "not_evaluated" && apart.flags.repeated_stale.reason === "no_point_checkable" && apart.points[2].unchecked.join() === FLAGS.REPEATED_STALE, apart.flags.repeated_stale);
+  const partly = buildReturnSeries(spec(5, lim({ repeated_stale_max_repeats: 0 })), [ob(0, 100), ob(1, 101), ob(3, 101)]).flags.repeated_stale;
+  check("…with one pair and one alone → partial, 2 checked and 1 not", partly.state === "partial" && partly.points_checked === 2 && partly.points_unchecked === 1, partly);
+  const neg = (volume_text, depth_text) => buildReturnSeries(spec(5, lim({ inflated_volume_max_turnover: 2 })), [...five.slice(0, 4).map((o) => ({ ...o, volume_text: "1", depth_text: "1" })), ob(4, 104, { volume_text, depth_text })]).flags.inflated_volume;
+  check("volume: a negative volume or depth is not a measurement, so that print is unchecked", [neg("-5", "1"), neg("5", "-1")].every((f) => f.state === "partial" && f.points_checked === 4 && f.points_unchecked === 1), neg("-5", "1"));
+  check("cross-source: a rule that needs no agreeing source is refused", configProblems(lim({ cross_source_min_agreeing: 0 }).config).join() === "bad_limit:cross_source_min_agreeing");
+
+  const late = [...five.slice(0, 4), ob(4, 104), ob(4, 50, { observed_at: "soon", observation_id: "obs:lost" })];
+  const l = buildReturnSeries(spec(5), late), lin = seriesLineage(l);
+  check("a primary print with no readable time is counted and listed, not dropped without a word",
+    lin.excluded.reasons.unreadable_time === 1 && lin.excluded_observation_ids.some((x) => x.observation_id === "obs:lost" && x.reasons.join() === "unreadable_time"), lin);
+  const f = seriesFeature("max_drawdown", l, { metric_key: "m", computed_at: at(9) }).feature;
+  check("…and the feature is partial, naming it", f.status === "partial" && f.missingness.some((m) => m.reason === "unreadable_time" && m.count === 1), f);
+  let threw = 0; for (const g of [() => { l.state = "sufficient"; }, () => { l.returns.push({ log_return: 0 }); }, () => { l.points[0].value = 1; }, () => { l.flags.thin_liquidity.state = "evaluated"; }]) try { g(); } catch { threw++; }
+  check("a built series cannot be changed before a feature reads it", threw === 4, threw);
 }
 
 const failed = results.filter((r) => !r.ok);
