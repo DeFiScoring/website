@@ -53,7 +53,7 @@ export function durableControlRecord(stub) {
     if (!res.ok) throw new Error(body.error);
     return body.value;
   };
-  return Object.fromEntries(["initialise", "get", "cas", "begin", "finish", "effects"].map((op) => [op, call(op)]));
+  return Object.fromEntries(["initialise", "get", "cas", "quiesce", "begin", "finish", "effects"].map((op) => [op, call(op)]));
 }
 
 /** The record behind env.RECOVERY_CONTROL, or null when nothing is bound. Null refuses every publication. */

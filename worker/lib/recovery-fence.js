@@ -90,6 +90,18 @@ export function controlOperations(store) {
       store.saveRecord({ ...next, version: r.version + 1 });
       return true;
     },
+    /**
+     * Stop new leases, in one step. A read followed by `cas` loses to every
+     * lease taken or released in between, so on a busy record it could give up
+     * and leave the record open.
+     */
+    quiesce({ by, at }) {
+      const r = known();
+      if (r.state !== FENCE_STATE.OPEN) return { ok: false, error: `cannot_quiesce:${r.state}` };
+      const record = { ...r, state: FENCE_STATE.QUIESCED, version: r.version + 1, history: [...r.history, { step: "quiesce", by, at, generation: r.generation }] };
+      store.saveRecord(record);
+      return { ok: true, record };
+    },
     /** Check the lease and note the effect in one step, before D1 is touched. */
     begin({ lease, ref, kind, key = null }) {
       const r = known();
@@ -139,7 +151,7 @@ export function createControlRecord(initial = {}) {
     return ops[name](...args);
   };
   return {
-    get: call("get"), cas: call("cas"), begin: call("begin"), finish: call("finish"), effects: call("effects"),
+    get: call("get"), cas: call("cas"), quiesce: call("quiesce"), begin: call("begin"), finish: call("finish"), effects: call("effects"),
     setAvailable(v) { available = !!v; },
   };
 }
@@ -316,13 +328,16 @@ export async function fencedCommit(control, lease, commit) {
   return { ok: true, generation: r.generation };
 }
 
-/** Stop new leases. Existing leases may finish. */
+/**
+ * Stop new leases. Existing leases may finish. The record changes in one step
+ * of its own, so lease traffic cannot make this fail. Success is reported only
+ * for a record that came back quiesced.
+ */
 export async function quiesce(control, { by, at }) {
   try {
-    return await update(control, (r) => {
-      if (r.state !== FENCE_STATE.OPEN) return { error: `cannot_quiesce:${r.state}` };
-      return { ...r, state: FENCE_STATE.QUIESCED, history: [...r.history, { step: "quiesce", by, at, generation: r.generation }] };
-    });
+    const q = await control.quiesce({ by, at });
+    if (q.ok !== true) return { ok: false, error: q.error ?? "authority_unavailable" };
+    return q.record?.state === FENCE_STATE.QUIESCED ? { ok: true, record: q.record } : { ok: false, error: "authority_unavailable" };
   } catch { return { ok: false, error: "authority_unavailable" }; }
 }
 
