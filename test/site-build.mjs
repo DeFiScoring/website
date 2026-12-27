@@ -65,7 +65,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     { built, listed: DASHBOARD.length + PUBLIC.length + AUDITS.length });
 
   // ---- never published
-  const NEVER = ["SECRETS.md", "threat_model.md", "AUDIT.md", "CHANGELOG.md", "package.json", "package-lock.json",
+  const NEVER = ["SECRETS.md", "threat_model.md", "AUDIT.md", "CLAUDE.md", "CHANGELOG.md", "package.json", "package-lock.json",
     "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "wrangler.analysis-workflow.jsonc", "_config.yml",
     "Gemfile", "Gemfile.lock", ".github", "node_modules", "_site", "README.md", "replit.md", "_data", "_includes", "_layouts",
     "_changelog",  // per-PR changelog notes (#598)

@@ -20,6 +20,7 @@ import worker from "../worker/index.js";
 import { jobSummary } from "../worker/lib/jobs.js";
 import { jobLag } from "../worker/lib/job-lag.js";
 import { runScheduledJob } from "../worker/lib/scheduled-run.js";
+import { runRetentionPrune } from "../worker/lib/retention-prune.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -142,6 +143,28 @@ try {
   const on = await worldAt({ RANK_SNAPSHOT_JOB_ENABLED: "1" });
   check("build-snapshot (#165): switched on with nothing declared, it still builds nothing and disturbs no other job",
     built(on).length === 1 && built(on)[0].outcome === "skipped" && !on.escaped && JSON.stringify(on.others.filter((r) => r.job !== "build-snapshot")) === JSON.stringify(calm.others.filter((r) => r.job !== "build-snapshot")), on.others);
+
+  /* ---------- the prune deletes in blocks, up to a cap per run (#1732) ---------- */
+  {
+    const e = { HEALTH_DB: new D1("./migrations") }, sql = e.HEALTH_DB.db;
+    const fill = (n, at, tag) => sql.prepare("WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < ?) INSERT INTO intel_events (id, hashed_wallet, event_type, created_at) SELECT ? || n, 'h', 'score_render', ? FROM i").run(n, tag, at);
+    const left = (tag) => sql.prepare("SELECT COUNT(*) AS n FROM intel_events WHERE id LIKE ? || '%'").get(tag).n;
+    fill(12000, clock - 181 * DAY, "old"); fill(300, clock - 179 * DAY, "new");
+    const sizes = [], prepare = e.HEALTH_DB.prepare.bind(e.HEALTH_DB);
+    e.HEALTH_DB.prepare = (text) => { const st = prepare(text); if (!/^DELETE FROM intel_events/.test(text)) return st;
+      return { bind: (...b) => ({ run: async () => { const r = await st.bind(...b).run(); sizes.push(r.meta.changes); return r; } }) }; };
+    const runs = [];
+    for (let i = 0; i < 3; i++) { const s = await runRetentionPrune(e, { block: 2000, cap: 5000 }); runs.push([s.ok, s.deleted.intel_events, s.remaining.join(), left("old")]); }
+    check("12,000 expired rows with a cap of 5,000 are gone after three runs, and each run says whether work is left",
+      JSON.stringify(runs) === JSON.stringify([[true, 5000, "intel_events", 7000], [true, 5000, "intel_events", 2000], [true, 2000, "", 0]]), runs);
+    check("no statement deletes more than one block, and no newer row is touched", Math.max(...sizes) === 2000 && left("new") === 300, { sizes, left: left("new") });
+
+    fill(5000, clock - 181 * DAY, "again");
+    let calls = 0;
+    e.HEALTH_DB.prepare = (text) => { if (/^DELETE FROM intel_events/.test(text) && ++calls === 2) throw new Error("synthetic storage fault"); return prepare(text); };
+    const half = await runRetentionPrune(e, { block: 2000, cap: 5000 });
+    check("a fault in the second block fails the run and still counts the first", half.ok === false && half.intel_events_error === "retention_query_failed" && half.deleted.intel_events === 2000 && half.deleted.sessions === 0 && left("again") === 3000, half);
+  }
 } finally {
   Date.now = realNow;
 }

@@ -11,6 +11,7 @@
 
 import { $, copyText, dateInput, deviceStorage, download, draw, endOfDay, esc, memberId, say, shortDigest, warn, when, words } from "./page-kit.js";
 import { COPY_LABELS, createClient, EVENT_REASONS, manifestDigest, openReviewFile, reviewActions, reviewFile, reviewFileName, revisionChanges, revisionFromDraft, ROLE_LABELS, ROLE_TEXT, STATE_LABELS, errorText } from "./client-work.js";
+import { SAMPLE_BOOK_ID } from "./handoff.js";
 import { createLibrary } from "./library.js";
 
 const api = createClient((...a) => fetch(...a));
@@ -123,7 +124,8 @@ async function loadBook(focus, message = "") {
 }
 
 function reviewsPart(b, r) {
-  const drafts = b.role === "reviewer" ? [] : lib.list().drafts.filter((d) => d.input && d.revision_digest);
+  // A report on a sample page's invented book is never offered for a client.
+  const drafts = b.role === "reviewer" ? [] : lib.list().drafts.filter((d) => d.input && d.revision_digest && d.input.book_id !== SAMPLE_BOOK_ID);
   const rows = r.ok ? r.body.reviews : [];
   return `<h3 class="pr-h3">Reports</h3>${r.ok ? "" : warn(r.message)}
     ${rows.length ? `<ul class="pr-list">${rows.map((x) => `<li>Report ${shortDigest(x.revision_digest)} · <strong>${esc(STATE_LABELS[x.state])}</strong><br><span class="pr-muted">By ${esc(personName(x.author_user_id))} · ${when(x.updated_at)}</span><br>
@@ -131,7 +133,7 @@ function reviewsPart(b, r) {
     ${b.role === "reviewer" ? "" : drafts.length ? `<form id="cr-start"><label class="pr-label" for="cr-draft">Start a review from a saved report</label><select class="pr-input" id="cr-draft">${options(drafts.map((d) => [d.id, `${d.name} · ${(d.scope?.cutoff || d.input.cutoff || "").slice(0, 10)}`]))}</select>
       ${rows.length ? `<label class="pr-label" for="cr-replaces">Does it replace a report above?</label><select class="pr-input" id="cr-replaces">${options([["", "No"], ...rows.map((x) => [x.revision_digest, `Yes, ${x.revision_digest.slice(7, 19)} (${STATE_LABELS[x.state]})`])])}</select>` : ""}
       <p class="pr-muted">Only the report's digest is sent. The figures stay on this device.</p><button class="pr-btn pr-btn--primary">Start review</button></form>`
-      : `<p class="pr-muted">To start a review, <a href="/dashboard/reports/">preview and save a report</a> of your own data on this device.</p>`}`;
+      : `<p class="pr-muted">To start a review, <a href="/dashboard/reports/">preview and save a report</a> of your own data on this device. Sample reports cannot be used.</p>`}`;
 }
 function wireReviews(b, path) {
   for (const x of $("#cr-book").querySelectorAll("[data-rv]")) x.addEventListener("click", () => openReview(x.dataset.rv));

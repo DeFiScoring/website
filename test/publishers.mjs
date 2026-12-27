@@ -212,6 +212,13 @@ check("scripts: every repository script that publishes or changes the Worker has
   pubFiles.every((f) => listedFiles.has(f)), { pubFiles, listed: [...listedFiles] });
 check("scripts: scripts/setup-worker-secrets.sh (`wrangler secret put`) is detected and listed",
   pubFiles.includes("scripts/setup-worker-secrets.sh") && listedFiles.has("scripts/setup-worker-secrets.sh"), pubFiles);
+{
+  // Without these no wallet score is stored (SECRETS.md), so the script must ask for them, and not as optional.
+  const group = (name) => (read("scripts/setup-worker-secrets.sh").match(new RegExp(`^${name}=\\(\\n([\\s\\S]*?)^\\)`, "m"))?.[1].match(/^\s+[A-Z][A-Z0-9_]+/gm) || []).map((s) => s.trim()).join();
+  check("scripts: setup-worker-secrets.sh asks for the keys of a complete wallet scan, one set or the other",
+    group("SCAN_SECRETS") === "ALCHEMY_KEY" && group("SCAN_SECRETS_WITHOUT_ALCHEMY") === "MORALIS_KEY,RPC_URL_10,RPC_URL_42161,RPC_URL_8453,RPC_URL_137"
+      && !/ALCHEMY|MORALIS/.test(group("OPTIONAL_SECRETS")), [group("SCAN_SECRETS"), group("SCAN_SECRETS_WITHOUT_ALCHEMY"), group("OPTIONAL_SECRETS")]);
+}
 
 // ---- gates agree with the evidence code ----
 // Behavioural: with the default options, a last build (d - 1 h) ago is not
