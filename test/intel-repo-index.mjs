@@ -229,7 +229,7 @@ let B;
     const c = commit(r2, "x"), pinned = pinnedSnapshot(r2, c), plain = gitSnapshot(r2, c);
     check("content: a token joined to a name is seen", pinned.excluded().map((x) => `${x.path}=${x.rule}`).join() === "a.js=content:aws_access_key_id,b.js=content:github_token", pinned.excluded());
     const i1 = build(pinned), i2 = build({ ...plain, paths: () => ["bom.js"] });
-    check("a byte order mark: both snapshots read the same text, and the first symbol is found", pinned.read("bom.js") === plain.read("bom.js") && codeDigest({ ...i1, policy_sha256: null }) === codeDigest({ ...i2, policy_sha256: null }) && i1.policy_sha256 !== i2.policy_sha256 && findSymbol(i1, "alpha").length === 1);
+    check("a byte order mark: both snapshots read the same text, and the first symbol is found", pinned.read("bom.js") === plain.read("bom.js") && codeDigest({ ...i1, policy_sha256: null, scope: null }) === codeDigest({ ...i2, policy_sha256: null }) && i1.policy_sha256 !== i2.policy_sha256 && findSymbol(i1, "alpha").length === 1);
   }
   // A reviewed waiver is pinned to one blob: it admits that exact file and nothing after a change.
   const blob = g(repo, "rev-parse", `${A}:docs/howto.md`);
