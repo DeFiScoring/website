@@ -7,8 +7,12 @@ import { D1 } from "./d1.mjs";
 import { REGISTRY_TABLES, listDeployments, relationshipsAsOf, addMapping, addRelationship, createEntity } from "../worker/lib/registry.js";
 import {
   applyEvent, resolveAsset, resolveContract, resolveTicker, nameAt, publishedDeployments,
-  mintRegistryId, isIssued, rename, merge, split, createAssetOp, OP_RESULT, OPERATIONS,
+  mintRegistryId, isIssued, rename, merge, split, createAssetOp, OP_RESULT, OPERATIONS, planEvent,
 } from "../worker/lib/registry-lifecycle.js";
+import { mintId } from "../worker/lib/ids.js";
+import { mappingAt } from "../worker/lib/crosswalk-apply.js";
+import { assertLabel, classify } from "../worker/lib/classification.js";
+import { appendSupply } from "../worker/lib/observations.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -363,6 +367,111 @@ function projection(db) {
   check("overlap, two different assets: both are applied", free.other.status === "applied" && free.r.status === "applied", free);
   const again = await overlap(rename0("AAA"), rename0("BBB"));
   check("overlap, a refused rename can be retried under the same key after a new read", (await again.retry()).status === "applied");
+}
+
+// ---- undoing and correcting (#149, #154, #158) ------------------------------------
+{
+  const db = new D1("./migrations"), T = 1_700_000_000_000, D = 86400000;
+  let n = 0;
+  const prov = (t) => ({ sourceRef: "steward", observedAt: t, recordedAt: t, recordedBy: "steward:t", evidenceLocator: `fixture:undo#${++n}` });
+  const op = (name, at, args) => OPERATIONS[name](db, args, prov(at), { reason: "fixture", eventKey: `undo:${++n}` });
+  const mint = (k) => mintRegistryId(db, k), sql = (q, ...b) => db.db.prepare(q).all(...b);
+  const A = await mint("asset"), B = await mint("asset"), d1 = await mint("deployment"), E1 = await mint("entity"), E2 = await mint("entity");
+  for (const id of [A, B]) await op("create-asset", T, { id, effectiveAt: T });
+  for (const id of [E1, E2]) await createEntity(db, { id, kind: "issuer", validFrom: T }, prov(T), { reason: "fixture", eventKey: `undo:${id}` });
+  const refused = async (name, r, why) => check(name, (await r).status === OP_RESULT.conflict && why.test((await r).error), await r);
+
+  // Relisting
+  await refused("relist: an asset that is not delisted is refused", op("relist", T + D, { assetId: A, effectiveAt: T + D }), /not delisted/);
+  await op("delist", T + 2 * D, { assetId: A, effectiveAt: T + 2 * D });
+  await refused("relist: a date before the delisting is refused", op("relist", T + 3 * D, { assetId: A, effectiveAt: T + D }), /predates/);
+  const re = await op("relist", T + 4 * D, { assetId: A, effectiveAt: T + 4 * D });
+  const life = async (asOf, knownAt = asOf) => (await resolveAsset(db, A, { asOf, knownAt })).lifecycle;
+  check("relist: active, delisted, active again, each on its own dates and as known then", re.status === "applied" && [await life(T + D), await life(T + 3 * D), await life(T + 4 * D), await life(T + 4 * D, T + 4 * D - 1)].join() === "active,delisted,active,delisted", re);
+
+  // Finalizing
+  const parts = { chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: "0x" + "4d".repeat(20) };
+  await op("add-deployment", T, { effectiveAt: T, deployment: { id: d1, assetId: A, ...parts, decimals: 18, finalized: false } });
+  const seen = async (asOf, knownAt) => [(await resolveContract(db, parts, { asOf, knownAt })).status, (await publishedDeployments(db, A, { asOf, knownAt })).length].join();
+  const before = await seen(T + D, T + D);
+  let threw = null; try { await op("finalize-deployment", T + 2 * D, { deploymentId: d1, effectiveAt: T }); } catch (e) { threw = e.code; }
+  const fin = await op("finalize-deployment", T + 2 * D, { deploymentId: d1, finalizedRef: "eip155:1/block:100", effectiveAt: T });
+  check("finalize: needs the final block, then the contract is public", threw === "BAD_VALUE" && fin.status === "applied" && before === "provisional,0" && await seen(T + D, T + 2 * D) === "resolved,1", [threw, fin]);
+  check("finalize: a read as known before it still finds a provisional contract, not published", await seen(T + D, T + D) === "provisional,0", await seen(T + D, T + D));
+  await refused("finalize: only once", op("finalize-deployment", T + 3 * D, { deploymentId: d1, finalizedRef: "x", effectiveAt: T }), /is active/);
+  await op("withdraw-deployment", T + 5 * D, { deploymentId: d1, effectiveAt: T + 5 * D });
+  check("finalize, then withdraw: provisional, public and withdrawn, each as known then", [await seen(T + D, T + D), await seen(T + D, T + 4 * D), await seen(T + D, T + 5 * D)].join(" ") === "provisional,0 resolved,1 tombstoned,0", [await seen(T + D, T + 4 * D), await seen(T + D, T + 5 * D)]);
+  const d2 = await mint("deployment"), parts2 = { ...parts, assetReference: "0x" + "5e".repeat(20) };
+  await op("add-deployment", T, { effectiveAt: T, deployment: { id: d2, assetId: A, ...parts2, decimals: 18, finalized: false } });
+  await op("withdraw-deployment", T + 5 * D, { deploymentId: d2, effectiveAt: T + 5 * D });
+  await refused("finalize: a withdrawn contract cannot be finalized", op("finalize-deployment", T + 6 * D, { deploymentId: d2, finalizedRef: "x", effectiveAt: T }), /is withdrawn/);
+
+  // A mapping to the wrong subject
+  await op("add-mapping", T + D, { provider: "fixture-px", providerId: "p-1", subjectId: A, method: "steward", validFrom: T + D });
+  const mapped = async (at, knownAt) => (await mappingAt(db, { provider: "fixture-px", providerId: "p-1", at, knownAt })).subject_id;
+  await refused("mapping: the same subject again is refused", op("correct-mapping", T + 6 * D, { provider: "fixture-px", providerId: "p-1", subjectId: A }), /already names/);
+  await refused("mapping: an unknown subject is refused", op("correct-mapping", T + 6 * D, { provider: "fixture-px", providerId: "p-1", subjectId: mintId("asset") }), /not registered/);
+  const cm = await op("correct-mapping", T + 6 * D, { provider: "fixture-px", providerId: "p-1", subjectId: B });
+  check("mapping: corrected for its whole time, and as known before it still names the old subject", cm.status === "applied" && await mapped(T + 2 * D, T + 6 * D) === B && await mapped(T + 2 * D, T + 5 * D) === A, cm);
+  const cl = await op("correct-mapping", T + 8 * D, { provider: "fixture-px", providerId: "p-1", effectiveAt: T + 7 * D });
+  check("mapping: with a date it only ends there, and with no subject nothing replaces it", cl.status === "applied" && await mapped(T + 7 * D - 1, T + 8 * D) === B && await mapped(T + 7 * D, T + 8 * D) === null, cl);
+  check("mapping: the event, which the public log shows, carries no provider id", !sql("SELECT before_json, after_json FROM registry_events WHERE op = 'correct-mapping'").some((e) => JSON.stringify(e).includes("p-1")));
+
+  // A wrong class
+  const lab = (subjectId, label, x = {}) => assertLabel(db, { subjectId, label, effectiveAt: T, ...x }, prov(T), { reason: "fixture", eventKey: `undo:l${++n}` });
+  await lab(A, "stablecoin"); await lab(A, "rwa");
+  const cls = async (asOf, knownAt) => classify(sql(`SELECT * FROM registry_labels WHERE subject_id = '${A}' AND valid_from <= ${asOf} AND recorded_at <= ${knownAt} AND (valid_to IS NULL OR valid_to > ${asOf} OR closed_at > ${knownAt})`)).primary;
+  const from0 = await cls(T + D, T + D), other = from0 === "rwa" ? "stablecoin" : "rwa";
+  const wrong = await op("correct-class", T + 9 * D, { subjectId: A, from: from0, to: "governance_token" }).catch((e) => ({ threw: e.code }));
+  check("class: a label outside the vocabulary is an error", wrong.threw === "BAD_LABEL", wrong);
+  const cc = await op("correct-class", T + 9 * D, { subjectId: A, from: from0, to: "protocol_token" });
+  check("class: the corrected one decides at once, even over a label that comes first in precedence", cc.status === "applied" && await cls(T + D, T + 9 * D) === "protocol_token" && await cls(T + D, T + 8 * D) === from0, [cc, await cls(T + D, T + 9 * D)]);
+  await refused("class: a label it does not carry cannot be corrected", op("correct-class", T + 9 * D, { subjectId: A, from: from0, to: null }), /carries no open label/);
+  await refused("class: refused while another marked label would still decide", op("correct-class", T + 9 * D, { subjectId: A, from: other, to: "native_crypto" }), /still be classed protocol_token/);
+  const rm = await op("correct-class", T + 10 * D, { subjectId: A, from: "protocol_token", to: null });
+  check("class: removing one leaves the other label to decide", rm.status === "applied" && await cls(T + 9 * D, T + 10 * D) === other, rm);
+
+  // A wrong supply figure
+  const sup = (o = {}) => ({ subject: { subject_type: "asset", subject_id: A }, observed_at: T + D, ingested_at: T + D, source_id: "fixture-src", evidence_locator: "fixture:s", status: "observed", definition: "circulating", amount_base: "1000", decimals: 0, units: "token", attribution: "issuer_reported", methodology_ref: "fixture", ...o });
+  const s1 = await appendSupply(db, sup()), old = sql("SELECT * FROM supply_observations")[0];
+  const fix = (o) => op("correct-supply", T + 11 * D, { observation: { observed_at: T + D, source_id: "fixture-src", status: "observed", amount_base: "900", decimals: 0, units: "token", attribution: "issuer_reported", methodology_ref: "fixture", supersedes: s1.obs_id, ...o } });
+  await refused("supply: the observation it replaces must exist", fix({ supersedes: "sob_none" }), /must name a recorded/);
+  await refused("supply: the same figure again is refused", fix({ amount_base: "1000" }), /repeats/);
+  const cs = await fix({ definition: "total", subject: { subject_type: "asset", subject_id: B } }), after = sql("SELECT * FROM supply_observations ORDER BY rowid");
+  check("supply: a restatement is appended for the same series whatever the arguments say, and the old row is byte-identical", cs.status === "applied" && after.length === 2 && JSON.stringify(after[0]) === JSON.stringify(old) && after[1].supersedes === s1.obs_id && after[1].definition === "circulating" && after[1].subject_id === A && after[1].amount_base === "900" && after[1].ingested_at === T + 11 * D, [cs, after]);
+  await refused("supply: a figure is replaced once; the next correction names the newer one", fix({ amount_base: "800" }), /changed while/);
+  check("supply: the public log gets the two observation ids and no amount", sql("SELECT before_json, after_json FROM registry_events WHERE op = 'correct-supply'").every((e) => !/amount|900|1000/.test(e.before_json + e.after_json.replace(/"effective_at":\d+/, ""))));
+  check("supply: it is not a change of the asset's status", (await resolveAsset(db, A, { asOf: T + 12 * D, knownAt: T + 12 * D })).lifecycle === "active");
+
+  // A wrong relationship
+  await addRelationship(db, { kind: "wraps", fromId: A, toId: B, validFrom: T }, prov(T), { reason: "fixture", eventKey: "undo:edge" });
+  const C = await mint("asset"); await op("create-asset", T, { id: C, effectiveAt: T });
+  const edges = async (asOf, knownAt) => (await relationshipsAsOf(db, A, { asOf, knownAt })).relationships.filter((e) => e.kind === "wraps").map((e) => e.to_id).join();
+  await refused("relationship: a target of another kind is refused", op("correct-relationship", T + 12 * D, { kind: "wraps", fromId: A, toId: B, newToId: E1 }), /cannot replace/);
+  await refused("relationship: an unknown target is refused", op("correct-relationship", T + 12 * D, { kind: "wraps", fromId: A, toId: B, newToId: mintId("asset") }), /not registered/);
+  let lineage = null; try { await op("correct-relationship", T + 12 * D, { kind: "merged_into", fromId: A, toId: B }); } catch (e) { lineage = e.code; }
+  const cr = await op("correct-relationship", T + 12 * D, { kind: "wraps", fromId: A, toId: B, newToId: C });
+  check("relationship: corrected for its whole time, kept as known before, and lineage edges are refused", cr.status === "applied" && lineage === "BAD_VALUE" && await edges(T + D, T + 12 * D) === C && await edges(T + D, T + 11 * D) === B, [cr, lineage]);
+
+  // Two corrections prepared from the same state: one is stored.
+  await op("add-mapping", T + 13 * D, { provider: "fixture-px", providerId: "p-2", subjectId: A, method: "steward", validFrom: T });
+  await lab(B, "rwa");
+  const s3 = await appendSupply(db, sup({ definition: "total", amount_base: "5000" }));
+  await op("delist", T + 13 * D, { assetId: C, effectiveAt: T + 13 * D });
+  const d3 = await mint("deployment"); await op("add-deployment", T, { effectiveAt: T, deployment: { id: d3, assetId: B, ...parts, assetReference: "0x" + "6f".repeat(20), decimals: 18, finalized: false } });
+  const base = { observed_at: T + D, source_id: "fixture-src", status: "observed", decimals: 0, units: "token", attribution: "issuer_reported", methodology_ref: "fixture", supersedes: s3.obs_id };
+  for (const [name, a, b] of [
+    ["correct-mapping", { provider: "fixture-px", providerId: "p-2", subjectId: B }, { provider: "fixture-px", providerId: "p-2", subjectId: C }],
+    ["correct-class", { subjectId: B, from: "rwa", to: "protocol_token" }, { subjectId: B, from: "rwa", to: "native_crypto" }],
+    ["correct-supply", { observation: { ...base, amount_base: "1" } }, { observation: { ...base, amount_base: "2" } }],
+    ["correct-relationship", { kind: "wraps", fromId: A, toId: C, newToId: B }, { kind: "wraps", fromId: A, toId: C }],
+    ["relist", { assetId: C, effectiveAt: T + 14 * D }, { assetId: C, effectiveAt: T + 15 * D }],
+    ["finalize-deployment", { deploymentId: d3, finalizedRef: "b1", effectiveAt: T }, { deploymentId: d3, finalizedRef: "b2", effectiveAt: T }],
+  ]) {
+    const plans = []; for (const args of [a, b]) plans.push(await planEvent(db, { op: name, args, reason: "fixture", eventKey: `undo:race${++n}`, prov: prov(T + 16 * D) }));
+    const out = []; for (const p of plans) out.push(p.status === "ready" ? await db.batch(p.statements).then(() => "stored", (e) => (/cas_conflict/.test(e.message) ? "refused" : e.message)) : p);
+    check(`${name}: of two prepared from the same state, the second is refused`, out.join() === "stored,refused", out);
+  }
 }
 
 const failed = results.filter((r) => !r.ok).length;

@@ -313,6 +313,7 @@
         // "Observed zero" beside a withheld value would state the value.
         return Object.assign({}, e, { status: e.withheld_under_licence ? "unavailable" : e.status, summary: (e.summary || "").replace(/: (-?[\d.]+) (\d.*)$/, ": $1 ($2)") || "Value withheld under source licence: " + e.licence });
       });
+      s.cap_inputs = null; // the capitalization on the page is read by itself, so the inputs of another time do not go with it
       s.rating = Object.assign({}, s.rating, { snapshot_id: s.snapshot_id, model_version: s.model_version });
       return s;
     }

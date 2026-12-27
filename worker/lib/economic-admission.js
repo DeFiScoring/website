@@ -163,25 +163,35 @@ export function resolve(records, query, ctx = {}) {
     return out('suspended', known ? 'material_upgrade' : 'upgrade_unresolved', rec, blocked_by, ctx, { suspended_from: Number.isNaN(when(upgrade.at)) ? null : upgrade.at, implementation_hash: upgrade.implementation_hash ?? null });
   }
 
-  const why = admissionGaps(rec);
+  const why = admissionGaps(rec, { at, upgrades: ctx.upgrades });
   if (why.length) return out('candidate', why[0], rec, blocked_by, ctx, { gaps: why });
   if (when(rec.next_review) < t(at)) return out('candidate', 'review_overdue', rec, blocked_by, ctx, null);
   return out('admitted', 'admitted', rec, blocked_by, ctx, null);
 }
 
-/** What stops a record from being admitted. Reinstatement after a suspension needs fresh evidence and a recorded review. */
-export function admissionGaps(rec) {
+/**
+ * What stops a record from being admitted at `at`. Its evidence and its review need a readable date, and
+ * one later than `at` was not known then. Reinstatement after a suspension needs both to be fresh, whether
+ * the record says so (`reinstates`) or the upgrade history shows it.
+ */
+export function admissionGaps(rec, { at, upgrades } = {}) {
   const g = [];
+  const evidenceAt = when(rec.evidence?.collected_at), reviewAt = when(rec.review?.reviewed_at);
+  const known = (x) => x <= t(at);
   if (!rec.evidence || !rec.evidence.manifest) g.push('evidence_manifest_missing');
   if (!rec.evidence || !rec.evidence.implementation_verified) g.push('implementation_evidence_missing');
   if (!rec.evidence || rec.evidence.fee_behavior !== 'known') g.push('fee_behavior_unknown');
   if (!rec.evidence || rec.evidence.reconciled !== true) g.push('packet_not_reconciled');
   if (!rec.review || !rec.review.reviewer || !rec.review.reviewed_at) g.push('review_not_recorded');
+  else if (!known(reviewAt)) g.push('review_date_invalid');
+  if (rec.evidence && !known(evidenceAt)) g.push('evidence_date_invalid');
   if (Number.isNaN(when(rec.next_review))) g.push('next_review_missing');
-  if (rec.reinstates) {
-    if (!rec.evidence || !(t(rec.evidence.collected_at) >= t(rec.effective_from))) g.push('reinstatement_requires_fresh_evidence');
-    if (!rec.review || !(t(rec.review.reviewed_at) >= t(rec.effective_from))) g.push('reinstatement_requires_review');
-  }
+  // The upgrades that led to the implementation this record covers. One with no readable date cannot be shown to be older than the evidence.
+  const since = (upgrades || []).filter((u) => u && u.material !== false && u.chain_id === rec.chain_id && u.deployment === rec.deployment &&
+    !(when(u.at) > t(at)) && (u.implementation_hash === rec.implementation_hash || when(u.at) <= t(rec.effective_from))).map((u) => when(u.at));
+  if (rec.reinstates) since.push(t(rec.effective_from));
+  if (!since.every((x) => evidenceAt >= x)) g.push('reinstatement_requires_fresh_evidence');
+  if (!since.every((x) => reviewAt >= x)) g.push('reinstatement_requires_review');
   return g;
 }
 

@@ -10,7 +10,7 @@
 // `fixture` describes what the adapter's backing data holds:
 //   { network: { networkId, genesisHash },
 //     head: { number, hash }, finalized?: { number, hash },
-//     block: { number, hash, parentHash },
+//     block: { number, hash, parentHash, byHash?: false },
 //     account?: { address, balanceAtBlock: "<decimal>", nonceAtBlock: <int>, atBlock: <number> },
 //     logs?: { fromBlock, toBlock, count } }
 // `failing` (optional) is the same adapter over a transport that fails every
@@ -50,7 +50,9 @@ export async function runConformance({ name, adapter, fixture, failing = null })
   check("getBlock(number) returns number, hash and parent hash",
     pinned(blk) && blk.value.hash === fixture.block.hash && blk.value.parentHash === fixture.block.parentHash, blk);
   const byHash = await adapter.getBlock({ blockHash: fixture.block.hash });
-  check("getBlock(hash) agrees with getBlock(number)", pinned(byHash) && byHash.value.number === fixture.block.number, byHash);
+  // A source that cannot look a block up by its hash says so (fixture.block.byHash: false).
+  if (fixture.block.byHash === false) check("getBlock(hash) → unsupported", !byHash.ok && byHash.error.code === "unsupported" && !("value" in byHash), byHash);
+  else check("getBlock(hash) agrees with getBlock(number)", pinned(byHash) && byHash.value.number === fixture.block.number, byHash);
 
   if (fixture.account) {
     const a = fixture.account;

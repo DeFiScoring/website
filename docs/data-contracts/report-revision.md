@@ -132,6 +132,7 @@ The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `po
 | `news_incident` | `incidents` | the news impact view (`news-impact.js`): effective and proposed impacts kept apart, the side-by-side comparison and dissent (#855) |
 | `treasury_schedule` | `exposure` | the R15 treasury schedule (`risk-sections.js` over `pro-report-sections.js`): per-bill amount, covered, shortfall and its range, cutoffs, evidence, exclusions and the frozen section hash (#783); see [risk-pro-report-export.md](risk-pro-report-export.md) |
 | `performance_attribution` | `exposure` | the R16 return bridge: opening, flows, closing, investor outcome (money) and time-weighted return (exact ratio) kept apart, LP owed, collected and outstanding, withheld marks and suspended rankings (#784) |
+| `fx_treasury_annex` | `exposure` | the multi-currency annex (`risk-sections.js` over `fx-treasury.js`): each bill in its own currency with what is settled, guaranteed, conditional, restricted, late and unknown, original and restated rates side by side (#829); see [risk-pro-report-export.md](risk-pro-report-export.md) |
 
 An attachment has `{id, kind, title, as_of, book_id, source_route, rows[], notes[]}`. A row may hold only `label`, `value`, `state`, `at`, `evidence_id` and `reason`. `buildRevision` refuses the attachment, and so the revision, when any of these is true:
 
@@ -149,6 +150,8 @@ An attachment has `{id, kind, title, as_of, book_id, source_route, rows[], notes
 | a row time after the cutoff | `attachment_row_after_cutoff` |
 
 An attachment selects its section. `source_route` must be a same-site path, otherwise it is set to `null`. Attachments are sorted by id. The preview keeps only those whose section the layout shows. Every export carries them: the JSON as `attachments`, the CSV as `attachment`, `attachment_row` and `attachment_note` records, and the print HTML as a "frozen in this revision" table. `computedFacts` includes them, so a changed attachment breaks the seal.
+
+What a reader may see of an attachment is decided at preview (`attachmentFor`); the frozen attachment does not change. For anyone but the owner, an `incident` loses the notes on its events, the people who acknowledged or were assigned to it, and the names of delivery destinations. With `quantity` withheld, look-through units and flow amounts are withheld. With `value` withheld, every attached figure and note is withheld. Each item left out is listed in `redactions`.
 
 The screens hand an attachment to Reports through `sessionStorage["defiscoring.pro.handoff"]` (`attachmentHandoff`) and open `/dashboard/reports/?from=<inbox|dossiers|flows>&template=personal_risk_review`. Where storage is blocked, the screen says so and nothing is saved. Pinned by `test/pro-attachments.mjs` and the browser checks in `test/pro-shell.cjs`.
 

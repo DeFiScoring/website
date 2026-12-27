@@ -5,6 +5,7 @@
  *   GET  /api/v1/portfolios/{id}/lookthrough?as_of=&depth=
  *   GET  /api/v1/portfolios/{id}/lookthrough/runs?limit=&after=
  *   GET  /api/v1/portfolios/{id}/concentration?by=&as_of=&depth=
+ *   GET  /api/v1/portfolios/{id}/analysis?as_of=&depth=&scenario=&asset_id=&discount=
  *   GET  /api/v1/scenarios/templates          public: parameters, bounds, what is not modelled
  *   POST /api/v1/scenarios/run                paid plans; counts against simulator.runs.day
  *   GET  /api/v1/scenarios/runs/{run_id}
@@ -27,12 +28,14 @@ import { listTemplates, runScenario, SCENARIO_DISCLAIMER, TEMPLATES } from "../l
 import { listShockTemplates, runComposite, runShockScenario, SHOCK_TEMPLATES } from "../lib/scenario-shocks.js";
 import { REDEMPTION_RUN_TEMPLATE } from "../lib/reserve-ladder.js";
 import { envelope, parseAsOf, respond } from "../lib/read-envelope.js";
+import { analysisFromRun } from "../lib/portfolio-analysis.js";
 import { runObservations } from "../lib/portfolio-view-run.js";
 
 export const PORTFOLIO_RISK_ROUTES = Object.freeze([
   { method: "GET", path: "/api/v1/portfolios/{id}/lookthrough", issue: 230 },
   { method: "GET", path: "/api/v1/portfolios/{id}/lookthrough/runs", issue: 233 },
   { method: "GET", path: "/api/v1/portfolios/{id}/concentration", issue: 230 },
+  { method: "GET", path: "/api/v1/portfolios/{id}/analysis", issue: 230 },
   { method: "GET", path: "/api/v1/scenarios/templates", issue: 231 },
   { method: "POST", path: "/api/v1/scenarios/run", issue: 231 },
   { method: "GET", path: "/api/v1/scenarios/runs/{id}", issue: 231 },
@@ -68,7 +71,7 @@ export function templateCatalog() {
 
 export async function handlePortfolioRiskV1(request, env, opts = {}) {
   const url = new URL(request.url), method = request.method;
-  const read = /^\/api\/v1\/portfolios\/([^/]+)\/(lookthrough\/runs|lookthrough|concentration)\/?$/.exec(url.pathname);
+  const read = /^\/api\/v1\/portfolios\/([^/]+)\/(lookthrough\/runs|lookthrough|concentration|analysis)\/?$/.exec(url.pathname);
   const scenario = /^\/api\/v1\/scenarios\/(?:(templates)|(run)|runs\/([^/]+))\/?$/.exec(url.pathname);
   if (!read && !scenario) return null;
 
@@ -85,6 +88,7 @@ export async function handlePortfolioRiskV1(request, env, opts = {}) {
   const store = new D1PortfolioStore(env.HEALTH_DB, { clock: () => now });
 
   if (read?.[2] === "lookthrough/runs") return listRuns(url, store, user, read[1], now);
+  if (read?.[2] === "analysis") return readAnalysis(url, store, user, read[1], now);
   if (read) return readRun(request, url, store, user, read[1], read[2], now);
   if (scenario[2]) return postScenario(request, env, store, user, now);
   if (!/^scn_[0-9a-f]{32}$/.test(scenario[3])) return refuse("not_found", 404);
@@ -112,8 +116,7 @@ async function readRun(request, url, store, user, portfolio_id, kind, now) {
   if (!found.run) {
     // Nothing held is a known, empty answer. Holdings without a run are not,
     // and neither is a wallet nobody has read yet.
-    const empty = !historical && !(await store.listPositions(user, portfolio_id))?.length
-      && !(await store.db.prepare("SELECT 1 AS x FROM portfolio_membership_events WHERE portfolio_id = ? LIMIT 1").bind(portfolio_id).first());
+    const empty = !historical && await holdsNothing(store, user, portfolio_id);
     return send(lookthroughEnvelope({ kind, result: empty ? lookThrough([], {}) : null, portfolio_id, query, now, self }));
   }
   const { run, graph, input_positions } = found;
@@ -125,6 +128,41 @@ async function readRun(request, url, store, user, portfolio_id, kind, now) {
   body.data.run = { run_id: run.run_id, as_of: run.as_of, currency: run.currency, positions_changed_since: changed, snapshot };
   if (changed && body.status === "populated") body.status = "stale";
   return send(body);
+}
+
+const holdsNothing = async (store, user, portfolio_id) => !(await store.listPositions(user, portfolio_id))?.length
+  && !(await store.db.prepare("SELECT 1 AS x FROM portfolio_membership_events WHERE portfolio_id = ? LIMIT 1").bind(portfolio_id).first());
+
+/**
+ * Everything /research/portfolio/ shows, in one answer: totals, positions, concentration and, when it was run before,
+ * the scenario. This read runs no scenario: that is the POST, which has its own plan check and quota.
+ */
+async function readAnalysis(url, store, user, portfolio_id, now) {
+  const p = url.searchParams, unknown = [...p.keys()].find((k) => !["as_of", "depth", "scenario", "asset_id", "discount"].includes(k));
+  if (unknown) return refuse("invalid_request", 400, { field: unknown });
+  const query = parseLookthroughQuery(new URLSearchParams(["as_of", "depth"].filter((k) => p.has(k)).map((k) => [k, p.get(k)])), { now, kind: "lookthrough" });
+  if (!query.ok) return refuse("invalid_request", 400, { field: query.field });
+  const historical = query.as_of.explicit && !query.as_of.clamped, as_of = new Date(query.as_of.ms).toISOString();
+  const found = await store.latestLookthroughRun(user, portfolio_id, { as_of });
+  if (!found.ok) return refuse("not_found", 404);
+  const { base_currency } = await store.getPortfolio(user, portfolio_id);
+  const base = { portfolio_id, requested_currency: base_currency, found, as_of };
+  if (!found.run) {
+    if (!historical && await holdsNothing(store, user, portfolio_id)) return json(analysisFromRun(base));
+    return refuse("insufficient_inputs", 422, { missing: [{ input: "lookthrough_run", evidence: "a stored portfolio run", id: portfolio_id }] });
+  }
+  let scenario = null;
+  if (p.has("scenario")) {
+    const template = TEMPLATES.find((t) => t.id === p.get("scenario"));
+    if (!template) return refuse("invalid_request", 400, { field: "scenario" });
+    const parameters = Object.fromEntries(["asset_id", "discount"].filter((k) => p.has(k)).map((k) => [k, p.get(k)]));
+    const out = found.run.currency === "USD" ? computeScenario({ template_id: template.id, template_version: template.version, subject: { id: portfolio_id }, parameters }, found) : { ok: false };
+    const stored = out.ok ? await store.loadScenarioRun(user, out.run.run_id) : { ok: false };
+    if (stored.ok) scenario = stored.run;
+  }
+  const { snapshot, changed } = await basisOf(store, user, portfolio_id, found, historical);
+  const analysis = analysisFromRun({ ...base, depth: p.get("depth") ? query.depth : null, scenario, changed });
+  return json({ ...analysis, run: { run_id: found.run.run_id, as_of: found.run.as_of, positions_changed_since: changed, snapshot } });
 }
 
 /** The stored runs, newest date first, so a caller can name one with ?run=. No figure is listed. */

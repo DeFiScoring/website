@@ -10,6 +10,7 @@
 //   protocolAttachment(section, { book_id })          from dossier evidenceSection()
 //   classAttachment(section, { book_id, peers })      from asset-sections classSection() (+ comparePeers())
 //   lookthroughAttachment(lt, { book_id, at, availability, waterfall })   from exposure.js
+//   attachmentFor(attachment, { audience, restricted, hideValues, redactions })   what one reader may see of it
 //   attachmentDraft({ book_id, cutoff, attachments }) → revision input for a report draft
 //   attachmentHandoff({ source, route, book_id, cutoff, attachments }) → report-handoff/1
 // ----------------------------------------------------------------------------
@@ -93,6 +94,33 @@ export function lookthroughAttachment(lt, { book_id, at, availability = null, wa
     title: "Position look-through", source_route: "/dashboard/dossiers/#exposure", rows,
     notes: [availability?.note, "Each leaf claim is counted once, at the owner's share along each path."].filter(Boolean),
   };
+}
+
+const UNITS = /^\S+ units (via .+)$/;
+
+/**
+ * The attached section as one reader may see it. A row is text from another screen, so the report's field rules
+ * are applied here, on the frozen row: `quantity` covers token amounts, `value` covers every figure and note.
+ * Someone other than the owner never gets a case's internal notes, the people working on it or where alerts go.
+ * Each thing left out is added to `redactions`.
+ */
+export function attachmentFor(a, { audience = "owner", restricted = new Set(), hideValues = false, redactions = [] } = {}) {
+  const out = [], noAmounts = hideValues || restricted.has("quantity"), left = (i, what) => redactions.push(`${a.id}.${i}.${what}`);
+  a.rows.forEach((row, i) => {
+    const r = { ...row };
+    if (audience !== "owner" && a.kind === "incident") {
+      if (r.state === "acknowledged" || r.state === "assigned") { left(i, "person"); return; }
+      if (/^Delivery to /.test(r.label)) { r.label = "Delivery"; left(i, "destination"); }
+      if (/^Event: /.test(r.label) && r.value != null) { r.value = null; r.reason = "internal note withheld"; left(i, "note"); }
+    }
+    if (noAmounts && a.kind === "lookthrough" && UNITS.test(r.state || "")) { r.state = r.state.replace(UNITS, "units withheld, $1"); left(i, "quantity"); }
+    if (hideValues || (noAmounts && a.kind === "flow_trace")) {
+      if (r.value != null) left(i, hideValues ? "value" : "quantity");
+      r.value = null; r.reason = "restricted";
+    }
+    out.push(r);
+  });
+  return { ...a, rows: out, ...(hideValues && { notes: [] }) };
 }
 
 function clean(r) {

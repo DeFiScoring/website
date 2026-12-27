@@ -36,6 +36,10 @@ key: one address on two networks is two holders. The best-status observation
 is kept (`observed` < `stale` < `observed_zero` < `unpriced` < `unknown_asset`
 < `unavailable`), with ties going to the lowest `position_id`. The others are
 reported in `duplicates[] { position_id, source_id, duplicate_of }`.
+A row with `lending` fields has its own key, which adds the collateral, debt and
+threshold: two loans on one asset, or a loan and a plain holding of it, are
+never duplicates. A loan is a duplicate only of a loan with the same figures
+from another source (added 2026-12-26).
 
 ## Look-through (#230)
 

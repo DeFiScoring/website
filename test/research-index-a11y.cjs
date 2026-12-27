@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Public asset index (#217) in a real Chromium, at 1280px and 390px.
+// Public asset index (#217) in a real Chromium, at 320, 390, 1280 and 1440px.
 //
 // Signed out, no API except what each case serves. The demo fixtures are the
 // default source; cases that need a state the fixtures do not show (slow,
@@ -19,7 +19,9 @@ const T = H.counter();
 const ok = T.check;
 const FIX = JSON.parse(fs.readFileSync(path.join(H.SITE, "assets/fixtures/research/rankings-fungible-2026-12-01.json"), "utf8"));
 const COHORTS = JSON.parse(fs.readFileSync(path.join(H.SITE, "assets/fixtures/research/index.json"), "utf8")).cohorts.map((c) => c.label);
-const VPS = [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }];
+// The last two are the frames #759 names: the narrowest phone and the desktop.
+const VPS = [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 },
+  { name: "320px", width: 320, height: 568 }, { name: "1440px", width: 1440, height: 900 }];
 
 async function open(browser, base, vp, url, { route, live, init } = {}) {
   const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: route && route.api });

@@ -15,7 +15,7 @@
 // can change a grant, a publication or a customer permission.
 // ----------------------------------------------------------------------------
 
-import { getRating, getEvidence, postStress, purposeAllows, authorityFresh, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
+import { getRating, getEvidence, postStress, purposeAllows, authorityFresh, chargeQuota, customerQuotaId, INPUT_SCHEMA } from '../lib/ratings-v2.js';
 import { grantFor, bindResource, MCP_SCOPES, TOOL_SCOPE, recordActivity } from '../lib/mcp-grants.js';
 import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioQuotaResult, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
@@ -227,7 +227,7 @@ export function createMcpServer(deps) {
         if (r.ok && r.body.status === 'ok') {
           let quota;
           try {
-            quota = await deps.portfolio.dataQuota.consume({ grant_id: grant.grant_id, units: tool._meta.data_budget.units });
+            quota = await deps.portfolio.dataQuota.consume({ grant_id: grant.grant_id, quota_id: customerQuotaId({ tenant: grant.tenant, env: deps.store.environment }), units: tool._meta.data_budget.units });
           } catch {
             quota = null;
           }
