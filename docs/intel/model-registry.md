@@ -73,7 +73,7 @@ selectModel(registry, { use, model_id?, version?, features?, context_tokens }, {
 ```
 
 A model is selectable only when **all** of these hold:
-1. Its status is `qualified`. Otherwise the reason is `not-qualified`, `suspended` or `revoked`.
+1. Its status is `qualified`. For the use `evaluation`, `rights-qualified` is enough: the `qualify` step needs an evaluation run as evidence, so the run must come first. The owner's authorization of that run is a separate check in INT-054. Otherwise the reason is `not-qualified`, `suspended` or `revoked`.
 2. In operational mode, its evidence is not synthetic. Otherwise: `synthetic-evidence`.
 3. `permitted_uses[use]` is `granted`. Unresolved counts as denied. Otherwise: `use-not-granted`.
 4. The INT-023 rights evaluator permits `storage` plus the mapped rights use (`fine-tuning → training`, `commercial`, `redistribution`) at time `at`. Otherwise: `rights-denied`. In operational mode, a missing evaluator gives `rights-unavailable`.
@@ -84,6 +84,8 @@ A model is selectable only when **all** of these hold:
 For discovery, the highest eligible version of the first model id wins. Supply both `model_id` and `version` to check one registry entry.
 
 `runtimeAuthorizer(registry, options)` is the INT-049 `authorizeModel` gate. The caller supplies `resolveBinding(providerId, modelId)`, a synchronous lookup of the provider's loaded `{ version, source_revision }` from trusted local metadata. The gate requires an exact match on each request. Missing bindings, mismatched revisions, and entries that have been suspended or revoked are refused. The provider adapter remains responsible for verifying the loaded files against the registry.
+
+`evaluationEvidence(record, { model_id, digest })` in `tools/intel/lib/bench.js` turns an INT-054 result record into the `evidence` of a `qualify` event. It refuses an edited record or one of other weights, and marks every run that is not measured, authorized and on a non-synthetic dataset as `synthetic`. `digest` is `modelDigest(entry)` from `tools/intel/runtime/local-run.mjs`, over the source revision and every file digest.
 
 ### INT-023 adapter
 

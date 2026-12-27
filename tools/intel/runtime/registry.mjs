@@ -29,6 +29,8 @@
  *     qualified, not suspended or revoked, the use is granted, the usage-rights
  *     ledger (INT-023, injected) agrees, its features and context are enough,
  *     and its weights plus KV cache fit the hardware budget (INT-050).
+ *     For the "evaluation" use, rights-qualified is enough: that run is what
+ *     produces the evidence the "qualify" step needs.
  *
  * The contract is tools/intel/contracts/model-registry.v1.json;
  * test/intel-model-registry.mjs fails when the two drift.
@@ -288,7 +290,7 @@ export function selectModel(registry, query, { budget, rights, mode = "operation
     const e = v.entry, reasons = [];
     if (v.status === "revoked") reasons.push("revoked");
     else if (v.status === "suspended") reasons.push("suspended");
-    else if (v.status !== "qualified") reasons.push("not-qualified");
+    else if (v.status !== "qualified" && !(query.use === "evaluation" && v.status === "rights-qualified")) reasons.push("not-qualified");
     if (v.status === "qualified" && v.evidence && v.evidence.synthetic && mode === "operational") reasons.push("synthetic-evidence");
     if (e.permitted_uses[query.use] !== "granted") reasons.push("use-not-granted");
     if (typeof rights === "function") {

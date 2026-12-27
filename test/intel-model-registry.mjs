@@ -162,9 +162,14 @@ for (const [name, e] of Object.entries(E)) {
   register(reg, E["apache-coder-v1"]);
   let s = G.selectModel(reg, q(), opts);
   check("select: a proposed model is not selectable", !s.ok && s.rejected[0].reasons.includes("not-qualified"));
+  check("select: a proposed model may not be evaluated either", G.selectModel(reg, q("evaluation"), { budget: mac, rights: allowRights }).reasons.includes("not-qualified"));
   apply(reg, { action: "qualify-rights", model_id: "fixture/apache-coder", version: 1, by: RV });
   s = G.selectModel(reg, q(), opts);
   check("select: a rights-qualified model is not selectable", !s.ok && s.rejected[0].reasons.includes("not-qualified"));
+  const forEvaluation = (r) => G.selectModel(r, q("evaluation"), { budget: mac, rights: allowRights });
+  check("select: a rights-qualified model may be evaluated, because that run is the evidence qualify needs", forEvaluation(reg).ok, forEvaluation(reg));
+  check("select: but for no other use", G.MODEL_USES.filter((use) => use !== "evaluation").every((use) => !G.selectModel(reg, q(use), { budget: mac, rights: allowRights }).ok));
+  check("select: nor when its rights are refused", G.selectModel(reg, q("evaluation"), { budget: mac, rights: () => ({ permitted: false }) }).reasons.includes("rights-denied"));
   apply(reg, { action: "qualify", model_id: "fixture/apache-coder", version: 1, by: RV, evidence: evidence() });
   s = G.selectModel(reg, q(), opts);
   check("select: a qualified model is selected and placed", s.ok && s.model.model_id === "fixture/apache-coder" && s.model.version === 1 && ["cpu", "metal"].includes(s.model.placement.backend) && s.model.files[0].sha256 === E["apache-coder-v1"].files[0].sha256, s);

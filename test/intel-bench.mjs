@@ -301,7 +301,9 @@ check("mock run: measured false, qualification_eligible false, not_capability_ev
   const realJson = JSON.stringify(realRun.record);
   check("result metadata contains no hostname", host.length < 3 || !realJson.includes(host), host);
   check("result metadata contains no username or home directory", (!user || user.length < 4 || !realJson.includes(`"${user}"`)) && !realJson.includes(os.homedir() + "/"), user);
-  check("hardware has platform, arch, cpu model, cores, memory and node version from this host", hw.platform === os.platform() && hw.arch === os.arch() && hw.cpu_count === os.cpus().length && hw.node_version === process.version && hw.total_memory_mb > 0);
+  check("hardware has platform, arch, cpu model, cores, memory and node version from this host", hw.platform === os.platform() && hw.arch === os.arch() && hw.cpu_count === Math.min(os.cpus().length, os.availableParallelism()) && hw.node_version === process.version && hw.total_memory_mb > 0);
+  const boxed = B.hardwareInfo({ platform: "linux", arch: "x64", cpus: [{ model: "host-of-someone" }], total_memory_bytes: 64 * 2 ** 30, available_memory_bytes: 2 ** 30, cgroup_memory_limit_bytes: 8 * 2 ** 30 });
+  check("hardware in a container is the container's, and a free-text CPU name is withheld", boxed.total_memory_mb === 8192 && boxed.cpu_model === "unknown" && JSON.stringify(Object.keys(boxed).sort()) === JSON.stringify(B.HARDWARE_FIELDS), boxed);
 }
 
 // ───────────────────────────── contract agreement
