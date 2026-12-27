@@ -551,10 +551,11 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   ok("two books in the period: the person chooses", await two.page.locator("[data-figures]").count() === 2 && (await lib(two.page)).length === 2);
   await two.ctx.close();
   // The hand-over of a sample page's own button, then the draft: a sample is never the member's figures. The sample
-  // pages open with pro_shell only (test/pro-shell.cjs presses the button there), so the hand-over is made here.
+  // pages open with pro_shell only (test/pro-shell.cjs presses the button there), so the hand-over is made here,
+  // on a page that never reads it: the reports page clears it when it starts, which can be after this.
   const { attachmentHandoff } = await load("assets/js/pro/attachments.js");
   const { INBOX_BOOK } = await load("assets/js/pro/screen-samples.js");
-  const demo = await person(PERSON, "/dashboard/reports/");
+  const demo = await person(PERSON, "/pricing/");
   await demo.page.evaluate((h) => sessionStorage.setItem("defiscoring.pro.handoff", JSON.stringify(h)), attachmentHandoff({ source: "inbox", route: "/dashboard/inbox/#cases", book_id: INBOX_BOOK.book_id, cutoff: INBOX_BOOK.cutoff, attachments: [] }));
   await demo.page.goto(base + "/dashboard/reports/?from=inbox&template=personal_risk_review");
   await demo.page.locator("#pr-preview-btn").click(); await demo.page.locator("#pr-save").click();
