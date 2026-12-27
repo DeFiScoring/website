@@ -1,6 +1,7 @@
 // #531 recovery objectives by class, coordinated restore groups, and a rehearsed restore that
 // covers accounts, configuration, registry and audit history together. Offline, synthetic.
 import fs from "node:fs";
+import { D1 } from "./d1.mjs";
 import { rehearse, manifestOf, exportManifest } from "../scripts/restore-rehearsal.mjs";
 
 const results = [];
@@ -23,6 +24,24 @@ check("2: each group states why and what follows the restore", Object.values(rc.
 check("2: accounts, configuration and audit restore together; snapshots with registry, models and evidence; observations with job state",
   rc.groups.identity_and_money.classes.join() === "1,2,7" && rc.groups.publication.classes.join() === "3,5,6,9" && rc.groups.ingestion.classes.join() === "4,8", rc.groups);
 check("2: recovery.md documents the coordinated groups", /## Coordinated restore/.test(doc) && /identity_and_money/.test(doc), null);
+
+// 2b. The classes name the tables that exist, not only the fixture's
+{
+  const db = new D1("./migrations").db;
+  const real = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((x) => x.name);
+  const at = new Map(rc.classes.flatMap((c) => c.database_tables.map((t) => [t, c]))), listed = rc.classes.flatMap((c) => c.database_tables);
+  check("2b: every listed table is created by a migration, and belongs to one class", listed.length === at.size && listed.every((t) => real.includes(t)), listed.filter((t, i) => !real.includes(t) || listed.indexOf(t) !== i));
+  // Pull requests still hold migration numbers. A migration that arrives later is not judged until the list covers it.
+  const covered = new Set(rc.migrations_covered), dir = new URL("../migrations/", import.meta.url);
+  const later = new Set(fs.readdirSync(dir).filter((f) => f.endsWith(".sql") && !covered.has(Number(f.slice(0, 4))))
+    .flatMap((f) => [...fs.readFileSync(new URL(f, dir), "utf8").matchAll(/CREATE TABLE (?:IF NOT EXISTS )?([a-z0-9_]+)/gi)].map((x) => x[1])));
+  const missing = real.filter((t) => !at.has(t) && !later.has(t));
+  check("2b: no table of the database is without a class", missing.length === 0, missing);
+  const group = (t) => at.get(t)?.group, links = new Set();
+  for (const t of listed) for (const f of db.prepare(`PRAGMA foreign_key_list(${t})`).all()) if (group(t) !== group(f.table)) links.add(`${t}>${f.table}`);
+  const said = rc.links_between_groups.map((l) => `${l.from}>${l.to}`);
+  check("2b: a foreign key that leaves its restore group is named, with the rule for the restore", [...links].sort().join() === [...said].sort().join() && rc.links_between_groups.every((l) => l.rule.length > 40), { links: [...links], said });
+}
 
 // 3. Restore covers accounts, configuration, registry and audit history
 const r = run(fx);

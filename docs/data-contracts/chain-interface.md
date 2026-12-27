@@ -54,11 +54,12 @@ moves on. Results carry `routing.outcome` (`served_by_primary`,
 
 `runConformance({ name, adapter, fixture, failing })` from
 `test/chain-conformance.mjs` is the one kit every adapter runs unchanged:
-managed (#205, second slice), simulator (#206), scoped HTTPS (#212) and
+managed (#1717), simulator (#206), scoped HTTPS (#212) and
 connector (#213).
 
 ## Not in this slice
 
-The managed-provider adapter waits on #199 replay datasets and the #194 envelope.
+The [managed-provider adapter](managed-adapter.md) has no contract read at a block
+until a recorded answer (#199) shows that the provider respects the block.
 Ratings reach these adapters through the [chain reader](chain-reader.md), which
 is off by default; so far only the lending reads of `GET /api/defi` are handed to it.
