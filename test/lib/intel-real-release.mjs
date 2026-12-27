@@ -34,7 +34,7 @@ export async function realRelease(bodies) {
   const rightsPermit = () => ({ permitted: true });
   const adm = A.createAdmission(), items = new Map();
   let t = T0;
-  const run = (cmd) => must(A.apply(adm, { at: iso(t += 1000), ...cmd }, { resolveIdentity: () => ({ status: "resolved" }), rightsPermit, authorizeDecision }), cmd.command);
+  const run = (cmd) => must(A.apply(adm, { at: iso(t += 1000), ...cmd }, { evidenceCollected: (list) => ({ collected: list.every((e) => store.has(e.digest)) }), resolveIdentity: () => ({ status: "resolved" }), rightsPermit, authorizeDecision }), cmd.command);
   const PROC = { role: "processor", id: "intel-processor" }, ENG = { role: "reviewer", id: "eng-1" }, REV = { role: "reviewer", id: "rev-1" };
   for (const body of bodies) {
     const digest = await put(P.candidateBytes(body));
