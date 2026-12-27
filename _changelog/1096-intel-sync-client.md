@@ -12,3 +12,4 @@
 - `tools/intel/local/passages.mjs` proposes lines of a git commit as knowledge. The text is read from the commit, never from the working tree. The proposal must cite evidence collected from a CI run of the same commit. Someone else must still approve it.
 - `tools/intel/local/sync.mjs` runs the client on one machine: sync, status, context, verify, rollback and recover. A rollback needs a signed notice that names the generation.
 - `docs/intel/releases.md`, `sync.md` and `context.md` say what the hosted parts need. Nothing is deployed.
+- A sync downloads only the records that no kept generation already holds. A held copy that is damaged is downloaded again.

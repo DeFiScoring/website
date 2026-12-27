@@ -20,6 +20,7 @@ import { checkName } from "./check-name.mjs";
 import { cutToFit, dropCutTail, safeNames, safeText } from "./safe-text.mjs";
 import { resolveLines } from "./assertion-source.mjs";
 import { collectExecution } from "./execution.mjs";
+import UPLOAD from "../contracts/collector-upload.v1.json" with { type: "json" };
 import { readCoverageDir, mergeV8, summarise, reconcile, normaliseScope, RECORD_PATH, DEFAULT_SCOPE } from "./coverage.mjs";
 
 export const PRODUCER = Object.freeze({ name: "defi-test-runner", version: "1.1.0" });
@@ -106,6 +107,30 @@ function makeDir(dir) {
 // below the schema's record limit. Once one check is dropped, every later
 // one is too, so no occurrence is skipped; the dropped are counted.
 export const ASSERTION_BUDGET = LIMITS.records - 50_000;
+
+/** What the collector accepts of one artifact, less a margin for text that grows when it is redacted. */
+export const BYTE_BUDGET = UPLOAD.ingest.max_artifact_bytes - 512 * 1024;
+
+/**
+ * Leaves out the check records of passed suites, the largest suites first, until the rest fits.
+ * Nothing that failed is left out, and a suite is left out whole. Its test record still has the
+ * counts, so checks_total without assertion records says that they were left out.
+ */
+export function fitBytes(records, budget = BYTE_BUDGET) {
+  const size = new Map(), count = new Map();
+  let total = 0;
+  for (const r of records) {
+    const n = Buffer.byteLength(JSON.stringify(r)) + 1;
+    total += n;
+    if (r.schema === "ci-intel/assertion/1") { size.set(r.test, (size.get(r.test) ?? 0) + n); count.set(r.test, (count.get(r.test) ?? 0) + 1); }
+  }
+  const out = new Set();
+  for (const t of total > budget ? records.filter((r) => r.schema === "ci-intel/test/1" && r.status === "passed" && size.has(r.id)).sort((a, b) => size.get(b.id) - size.get(a.id) || (a.id < b.id ? -1 : 1)) : []) {
+    if (total <= budget) break;
+    out.add(t.id); total -= size.get(t.id);
+  }
+  return { records: out.size ? records.filter((r) => r.schema !== "ci-intel/assertion/1" || !out.has(r.test)) : records, suites: out.size, checks: [...out].reduce((n, id) => n + count.get(id), 0), fits: total <= budget };
+}
 
 /**
  * Builds the records for one runner invocation.
@@ -233,7 +258,7 @@ export function writeArtifact(file, records) {
 }
 
 /** The hook test/run.mjs calls. Logs one line; returns the write result. */
-export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now(), exitCode, env = process.env, cwd = process.cwd(), coverageDir = null, coverageScope = DEFAULT_SCOPE, log = (s) => process.stderr.write(s + "\n") }) {
+export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now(), exitCode, env = process.env, cwd = process.cwd(), coverageDir = null, coverageScope = DEFAULT_SCOPE, byteBudget = BYTE_BUDGET, log = (s) => process.stderr.write(s + "\n") }) {
   let res, cov = { coverage: null, status: "disabled", problems: [] };
   try {
     const provenance = provenanceFromEnv(env, { cwd, now: finishedAt });
@@ -243,13 +268,14 @@ export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now
     if (coverageDir !== null) cov = rejected.length || !scope.length ? { coverage: null, status: "failed", problems: ["coverage_scope_rejected"] } : coverageFrom(coverageDir, { root: cwd, scope });
     const execution = collectExecution({ root: cwd, env, coverage: cov.status, coverageScope: (scope.length ? scope : DEFAULT_SCOPE).join(",") });
     const recs = buildRecords({ results, provenance, startedAt, finishedAt, exitCode, root: cwd, execution, coverage: cov.coverage });
-    res = { ...writeArtifact(file, recs), dropped: recs.dropped, withheld: recs.withheld };
+    const fit = fitBytes(recs, byteBudget);
+    res = { ...writeArtifact(file, fit.records), left_out: { suites: fit.suites, checks: fit.checks, fits: fit.fits }, dropped: recs.dropped, withheld: recs.withheld };
   } catch (e) {
     res = { written: false, records: 0, errors: [{ code: "build_failed", field: null }] };
   }
   const dropped = (Array.isArray(results) ? results.reduce((n, r) => n + (r?.assertionsDropped || 0), 0) : 0) + (res?.dropped || 0);
   log(res.written
-    ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the cap not recorded)` : ""}${res.withheld ? ` (${res.withheld} check name(s) withheld)` : ""}${cov.status === "failed" ? `; coverage failed (${cov.problems.join(", ")}), recorded as failed` : ""}`
+    ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the cap not recorded)` : ""}${res.withheld ? ` (${res.withheld} check name(s) withheld)` : ""}${res.left_out.suites ? ` (${res.left_out.checks} passed check(s) of the ${res.left_out.suites} largest suite(s) left out, to stay under the collector's size limit)` : ""}${res.left_out.fits ? "" : " (still over the collector's size limit)"}${cov.status === "failed" ? `; coverage failed (${cov.problems.join(", ")}), recorded as failed` : ""}`
     : `ci-intel: artifact not written (${res.errors.map((e) => e.code + (e.field ? `:${e.field}` : "")).join(", ")}); the test result is unaffected`);
   return res;
 }

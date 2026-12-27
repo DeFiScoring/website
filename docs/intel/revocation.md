@@ -92,6 +92,6 @@ A release is activated only under a notice issued no earlier than the release it
 - **Suppression window.** A channel that keeps serving the last applied notice can keep the client on releases created before that notice, so a newer revocation is delayed by at most that notice's validity (default 2 days); after that the client fails closed. Release binding (above) stops newer releases being activated meanwhile. No client can learn of a revocation it never receives; the bound is the notice validity. Proposal to INT-027 (#1095): each manifest also carries `min_revocation_sequence`.
 - **Chain across gaps.** `previous_notice_sha256` is checked for sequence `n + 1` only. When a client skips notices, it checks that the new one keeps every earlier entry and does not lower `min_generation`, but not the digests in between. A fork across a gap needs the release key.
 
-- INT-025 (#1093) has not landed. `admissionPlan()` returns the candidates to move to `revoked`, but nothing writes them to `ei_admission_decisions` yet.
+- `admissionPlan()` returns the candidates to move to `revoked`. Nobody moves them by itself: a reviewer sends `revoke` for each (`/review/decide`).
 - Revoked object bytes remain inside a still-active or retained generation directory until that generation is pruned. They are excluded from retrieval, not erased. For `secret-leak`, also revoke the generation, so its directory is pruned at the next sync.
 - No notice is published anywhere, and no key exists. Publishing and key custody are owner actions.

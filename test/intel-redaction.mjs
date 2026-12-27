@@ -37,6 +37,7 @@ const j = (...p) => p.join("");
 const canary = {
   github_token: () => j("gh", "p_", pick(AN, 36)),
   github_pat: () => j("github", "_pat_", pick(AN + "_", 60)),
+  gitlab_token: () => j("gl", "pat-", pick(B64U, 20)),
   aws_access_key_id: () => j("AK", "IA", pick(UP, 16)),
   slack_token: () => j("xo", "xb-", pick("0123456789", 11), "-", pick(AN, 24)),
   stripe_key: () => j("sk", "_live_", pick(AN, 24)),
@@ -76,7 +77,7 @@ const clean = { record_type: "synthetic_case", record_id: "case-1", name: "rende
 }
 
 // ---------------------------------------------------------------- detectors
-const definite = ["github_token", "github_pat", "aws_access_key_id", "slack_token", "stripe_key", "google_api_key", "npm_token", "jwt", "private_key"];
+const definite = ["github_token", "github_pat", "gitlab_token", "aws_access_key_id", "slack_token", "stripe_key", "google_api_key", "npm_token", "jwt", "private_key"];
 for (const k of definite) {
   const id = k === "github_pat" ? "github_token" : k;
   const c = mk(k);
@@ -124,6 +125,7 @@ for (const k of definite) {
 // ---------------------------------------------------------------- joined to a name
 {
   const kinds = [..."pousr"].map((x) => ["github_token", j("gh", x, "_"), pick(AN, 36)]).concat([..."abeoprs"].map((x) => ["slack_token", j("xo", "x", x, "-"), pick(AN, 12)]),
+    ["pat", "dt", "rt", "cbt", "ptt", "ft", "soat", "oas", "agent", "imt"].map((x) => ["gitlab_token", j("gl", x, "-"), pick(AN, 20)]),
     ["sk", "rk", "pk"].flatMap((x) => ["live", "test"].map((y) => ["stripe_key", j(x, "_", y, "_"), pick(AN, 16)])), ["AK", "AS"].map((x) => ["aws_access_key_id", j(x, "IA"), pick(UP, 16)]));
   const missed = kinds.filter(([id, prefix, rest]) => !classifyText(`KEY_${prefix}${rest}`).findings.some((f) => f.detector === id)).map(([, prefix]) => prefix);
   check(`every prefix of a token format is known (${kinds.length})`, missed.length === 0, missed);
@@ -317,9 +319,9 @@ const log = createLogger((l) => sinkLines.push(l));
   log("batch.rejected", { code: "parse", line: 3, path: "meta.<key>", raw_body: "anything", message: "free text with spaces", err: new Error("x"), detail: { a: 1 } });
   const r = JSON.parse(sinkLines.at(-1));
   check("logger: unknown fields, free text and objects dropped and counted", r.code === "parse" && r.path === "meta.<key>" && r.dropped_fields === 4 && !("raw_body" in r), r);
-  log("auth.failed", { identity: mk("github_token"), request_id: mk("aws_access_key_id"), batch_id: mk("high_entropy"), status: 401 });
+  log("auth.failed", { identity: mk("github_token"), request_id: mk("aws_access_key_id"), batch_id: mk("high_entropy"), object_key: mk("gitlab_token"), status: 401 });
   const a = JSON.parse(sinkLines.at(-1));
-  check("logger: identifier-shaped canaries are dropped, not printed", a.status === 401 && a.dropped_fields === 3 && !("identity" in a), a);
+  check("logger: identifier-shaped canaries are dropped, not printed", a.status === 401 && a.dropped_fields === 4 && !("identity" in a), a);
   log("Bad Event " + mk("npm_token"), {});
   check("logger: an invalid event name is replaced", JSON.parse(sinkLines.at(-1)).event === "invalid_event");
   log("x", { records: NaN, bytes: Infinity, line: 1 });

@@ -27,7 +27,7 @@ where expired windows are removed, and `ei_upkeep`.
 | `ei_schema_versions` | 0001 | One row per applied migration. | Insert only. A second apply of the same migration fails on `UNIQUE`. |
 | `ei_artifacts` | 0001 | One row per distinct byte sequence per private bucket (`quarantine`, `evidence`, `releases`). `object_key` must equal `sha256/<digest>`. Also stores size, media type and the INT-007 record `schema_id`. | Immutable. |
 | `ei_provenance` | 0001 | Where an artifact came from. Uses the INT-016 (#1084) manifest fields: repository, commit, workflow run, run attempt, artifact name, collector identity. | Append-only. `(repository, workflow_run_id, run_attempt, artifact_name)` is unique. |
-| `ei_evidence` | 0001 | An evidence-bucket artifact staged for review. | `staged → admitted` or `staged → rejected`, exactly once. Identity columns never change. Admitted evidence is immutable. |
+| `ei_evidence` | 0001 | An evidence-bucket artifact staged for review. | `staged → admitted` (by the approval that cites it) or `staged → rejected`, exactly once. Identity columns never change. Admitted evidence is immutable. |
 | `ei_candidates` | 0002 | Proposed knowledge (role `processor`), bound to the content digest in the evidence bucket. | Append-only. `(kind, content_digest)` is unique. |
 | `ei_candidate_evidence` | 0002 | Which evidence a candidate cites. | Append-only. Only **admitted** evidence may be cited. |
 | `ei_admission_decisions` | 0002 | The decision log for a candidate: `admitted`, `rejected` or `revoked`. The current decision is the row with the highest `seq`. | Append-only. `seq` is contiguous from 1. `revoked` may only follow `admitted`. The reviewer (role `reviewer`) is never the proposer. |

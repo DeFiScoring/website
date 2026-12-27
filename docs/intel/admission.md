@@ -107,6 +107,7 @@ The shape was coordinated with INT-039 (#1183):
 
 ## Limitations
 
-- **In memory only.** The machine is a library. Nothing persists the log to D1 or R2 yet, and no Worker route calls it. Wiring it to the INT-019 tables and the reviewer's protected GitHub environment is later work and needs the provisioned resources.
+- **The library keeps nothing.** `tools/intel/lib/knowledge.mjs` saves the log to `ei_event_log`, and the review endpoint of `intel-engine` calls it ([pipeline.md](pipeline.md)). That log is the record of every decision.
+- **What an approval changes in D1.** The cited `ei_evidence` rows become `admitted`, in the same transaction. Their source then stays in quarantine storage past 14 days, and damage to them is critical. `ei_candidates`, `ei_candidate_evidence`, `ei_admission_decisions`, `ei_releases` and `ei_release_members` are not written: they would repeat what the log and the signed manifests say.
 - **Identity is a parameter.** `actor` is whatever the caller passes. The caller must derive it from the authenticated principal (INT-004 `authorize()`, INT-026); the machine checks roles and independence, not authentication.
 - **Rights are checked at approval time only.** A later revocation in INT-023 does not change an approved item by itself; INT-029 propagates revocations.
