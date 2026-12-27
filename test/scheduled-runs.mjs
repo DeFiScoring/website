@@ -94,6 +94,7 @@ async function fire(env, cron) {
   const env = freshEnv();
   const now = Date.now();
   await env.HEALTH_DB.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', '0x00000000000000000000000000000000000000f1', 1, 1)").run();
+  await env.HEALTH_DB.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'pro', 'active', 1, 1)").run();
   const wallets = Array.from({ length: 11 }, (_, i) => "0x" + (0xa00 + i).toString(16).padStart(40, "0"));
   const stmts = [];
   for (let i = 0; i < 1001; i++) {

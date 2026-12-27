@@ -36,6 +36,8 @@ import { checkOrdering, checkPopulatedUpgrade, loadDir, contentFindings, checkAl
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const git = (...a) => execFileSync("git", a, { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 << 20 }).trim();
+// A file's exact content: --write-dir feeds checks that compare checksums, so the last newline counts.
+const blob = (spec) => execFileSync("git", ["show", spec], { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 << 20 });
 
 const argv = process.argv.slice(2);
 const json = argv.includes("--json");
@@ -61,7 +63,7 @@ git("fetch", "-q", "origin", "main");
 const baseSha = git("rev-parse", baseRef);
 const files = new Map(); // name -> {sql, from}
 for (const name of git("ls-tree", "--name-only", `${baseSha}:migrations`).split("\n").filter(Boolean)) {
-  files.set(name, { sql: git("show", `${baseSha}:migrations/${name}`), from: "main" });
+  files.set(name, { sql: blob(`${baseSha}:migrations/${name}`), from: "main" });
 }
 
 const heads = [];
@@ -84,7 +86,7 @@ for (const spec of specs) {
   for (const r of removed) errors.push(`#${pr}: deletes or renames ${r} (historical migrations are immutable)`);
   const simulated = [];
   for (const orig of changed) {
-    const sql = git("show", `${sha}:migrations/${orig}`);
+    const sql = blob(`${sha}:migrations/${orig}`);
     const rn = renames.find((r) => r.pr === Number(pr) && r.from === orig);
     const name = rn ? rn.to : orig;
     if (rn) simulated.push(`${orig} -> ${name}`);

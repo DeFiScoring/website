@@ -44,7 +44,7 @@ try {
   browser = await chromium.launch(harness.chromiumLaunchOptions());
   if (write) await mkdir(evidence, { recursive: true });
 
-  async function open(width, height, { plan = "pro", report = input, ai = false } = {}) {
+  async function open(width, height, { plan = "pro", report = input, ai = false, note = accepted } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
     let commentaryAllowed = ai;
     const errors = [];
@@ -72,7 +72,7 @@ try {
         if (url.pathname === "/api/v2/reports/capabilities") return route.fulfill({ json: {
           ...resolveCapabilities({ account: { id: "solo-fixture", plan, plan_status: "active" }, flags: { pro_reports: true } }),
           account_ref: "acct_fixture_solo", commentary_available: ai,
-          ...(commentaryAllowed && url.searchParams.get("revision") === revision.digest ? { accepted_commentary: accepted } : {}),
+          ...(commentaryAllowed && url.searchParams.get("revision") === revision.digest ? { accepted_commentary: note } : {}),
         } });
         return route.fulfill({ status: 404 });
       }
@@ -172,6 +172,9 @@ try {
   check("The previously accepted commentary includes named method and revision evidence",
     explained.commentary?.method === accepted.method && explained.commentary.revision_digest === revision.digest
     && explained.commentary.evidence_ids.join() === accepted.evidence_ids.sort().join());
+  check("The preview and the JSON name the explanation as AI text, apart from the owner's notes",
+    await doc.getByText(/^AI-generated text, not written by the author of this report/).isVisible() && explained.commentary.origin === "ai_generated"
+    && explained.notes.every((n) => n.kind === "commentary" && !n.origin));
   await doc.getByText(data.commentary.text, { exact: true }).evaluate((note) => note.scrollIntoView({ block: "center" }));
   await frame(page, "desktop-commentary-1440");
   // The Chromium print producer uses the same HTML passed to the iframe's
@@ -185,6 +188,7 @@ try {
   check("A real Chromium PDF preserves the revision, scoped breach and labelled trade attribution",
     pdfText.includes(revision.digest) && /Cold storage [^\n]{0,80}0\.8000 -400\.00 USD Breach/.test(printWords) && printWords.includes("Main wallet")
     && printWords.includes("pool-leg inputs 399.5") && printWords.includes("not member volume") && !/\b1\.16\b/.test(pdfText));
+  check("The PDF labels the explanation as AI text", printWords.includes("AI-generated text, not written by the author of this report"));
   check("The rendered PDF carries accepted evidence and omits private notes, wallet addresses, and grant details",
     pdfText.includes(accepted.method) && !pdfText.includes(data.notes[0].text) && !pdfText.includes(data.commentary.grant_id)
     && !pdfText.includes(data.commentary.ai_spend_usd) && Object.values(data.accounts).every((address) => !pdfText.toLowerCase().includes(address.slice(2).toLowerCase())));
@@ -234,6 +238,41 @@ try {
       check("320px at 200% text size still reflows", await reflow());
     }
     await shot.context.close();
+  }
+
+  const address = Object.values(data.accounts)[0];
+  const named = await open(1440, 900, { ai: true, note: { ...accepted, text: `Wallet ${address} is below its threshold.` } });
+  const beforeRefusal = JSON.parse(await download(named.page, "JSON"));
+  await named.page.getByRole("checkbox", { name: "Include prior AI commentary" }).check();
+  const refusal = "The AI explanation was left out because its text or details contain what looks like a wallet address. The figures are unchanged.";
+  await currentDocument(named.page).getByText(refusal, { exact: true }).waitFor();
+  await named.page.locator("#pro-live").getByText(refusal, { exact: true }).waitFor({ state: "attached" });
+  const { commentary_omitted, ...refused } = JSON.parse(await download(named.page, "JSON"));
+  check("An explanation that names a wallet address is refused with its reason on screen, and the figures stay the same",
+    commentary_omitted === "wallet_address" && !JSON.stringify(refused).includes(address) && facts(refused) === facts(beforeRefusal));
+  await named.context.close();
+
+  for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
+    const { page: q, context, commentaryAllowed } = await open(width, height, { ai: true, note: { ...accepted, text: `Wallet _${"4".repeat(44)}_ is low.` } });
+    const box = q.getByRole("checkbox", { name: "Include prior AI commentary" });
+    await box.focus();
+    await q.keyboard.press("Space");
+    const why = q.locator("#pr-wallet-summary").getByText(refusal, { exact: true });
+    await why.waitFor({ timeout: 5000 });
+    check(`At ${width}px the reason for a refused explanation is on screen beside its checkbox, without overflow`,
+      await buttonIsOnScreen(why) && await box.evaluate((el) => document.activeElement === el && document.getElementById(el.getAttribute("aria-describedby"))?.textContent) === refusal
+      && await q.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    const status = q.locator("#pr-export-status");
+    const kept = JSON.parse(await download(q, "JSON"));
+    await status.getByText(/Download requested/).waitFor();
+    check(`At ${width}px the export status says that the explanation was left out, and focus stays on the button`,
+      kept.commentary_omitted === "wallet_address" && (await status.textContent()).includes(refusal) && await role(q, "JSON").evaluate((el) => document.activeElement === el));
+    commentaryAllowed(false);
+    const withdrawn = JSON.parse(await download(q, "JSON"));
+    await status.getByText(/Download requested/).waitFor();
+    check(`At ${width}px a refusal is not exported after the authorization is withdrawn`,
+      !("commentary_omitted" in withdrawn) && /authorization could not be confirmed/.test(await status.textContent()) && !await why.count() && !await box.isChecked());
+    await context.close();
   }
 
   const denied = await open(1440, 900, { plan: "free" });

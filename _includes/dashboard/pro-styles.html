@@ -23,6 +23,7 @@
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   /* On a phone each row of a .pr-stack table becomes a block of "label: value" lines, so no word is split. */
   @media (max-width:760px){.pr-stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.pr-stack,.pr-stack caption,.pr-stack tbody,.pr-stack tr,.pr-stack th,.pr-stack td{display:block}.pr-stack tr{padding:8px 0;border-bottom:1px solid var(--defi-text-dim,currentColor)}.pr-stack tbody th,.pr-stack tbody td{border:0;padding:2px 0}.pr-stack td[data-label]:empty{display:none}.pr-stack td[data-label]::before{content:attr(data-label) ": ";font-weight:400;opacity:.8}}
-  #ar-view-h{scroll-margin-top:140px}
+  /* Tables shown as cards give every part the full width; a hidden caption would then widen the page. */
+  .pr-table caption.sr-only{max-width:1px}
   @media (min-width:1024px){.pw--split{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
 </style>

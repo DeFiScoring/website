@@ -19,6 +19,14 @@ keywords: "DeFi scoring pricing, on-chain credit score plans, Pro Plus Enterpris
   <div id="pr-current-plan" class="pr-current-plan" hidden></div>
 </section>
 
+<!-- Filled by pricing.js. The empty regions are here from the start, because a
+     live region that is added together with its text is often not read out. -->
+<div id="pr-notice" role="status"></div>
+<div class="pr-toasts">
+  <div id="pr-toast-status" role="status"></div>
+  <div id="pr-toast-alert" role="alert"></div>
+</div>
+
 <section class="pr-grid">
 
   <!-- ──────────────── FREE ──────────────── -->
@@ -42,7 +50,7 @@ keywords: "DeFi scoring pricing, on-chain credit score plans, Pro Plus Enterpris
   </article>
 
   <!-- ──────────────── PRO ──────────────── -->
-  <article class="pr-tier pr-tier--popular" data-tier="pro">
+  <article class="pr-tier pr-tier--popular" data-tier="pro" id="plan-pro">
     <span class="pr-popular-flag">Most popular</span>
     <header class="pr-tier__head">
       <h2 class="pr-tier__name">Pro</h2>
@@ -208,7 +216,7 @@ keywords: "DeFi scoring pricing, on-chain credit score plans, Pro Plus Enterpris
     </details>
     <details class="pr-faq__item">
       <summary>How is billing handled?</summary>
-      <p>All payments go through Stripe Checkout — we never see your card. Your subscription auto-renews monthly and you can cancel from the customer portal at any time.</p>
+      <p>All payments go through Stripe Checkout — we never see your card. Your subscription auto-renews monthly and you can cancel from the billing portal at any time.</p>
     </details>
     <details class="pr-faq__item">
       <summary>What happens if I downgrade or cancel?</summary>

@@ -89,11 +89,16 @@ function base(row, status, quantity, value) {
 // a valued read beats an unpriced one, which beats an unreadable one.
 const KEEP_RANK = { observed: 0, stale: 1, observed_zero: 2, unpriced: 3, unknown_asset: 4, unavailable: 5 };
 
+// An account can have two loans on one asset and hold it as well: a loan is never a repeat of a plain
+// holding, of another loan from its own source, or of a loan with other figures.
+const loanKey = (l) => (l ? canonicalJson(["collateral_value", "debt_value", "liquidation_threshold"].map((k) => (D.isDecimal(l[k]) ? D.add(l[k], "0") : l[k] ?? null))) : "");
+
 /**
  * The same holding seen through two sources (an address source and a wallet
  * reference to the same wallet) is counted once: the key is holder, chain and
- * asset. The best-status observation is kept (ties: lowest position_id); the
- * rest are reported as duplicates. A failed read never displaces a good one.
+ * asset, and for a loan its figures too. The best-status observation is kept
+ * (ties: lowest position_id); the rest are reported as duplicates. A failed
+ * read never displaces a good one.
  */
 export function dedupePositions(positions) {
   const sorted = [...positions].sort((a, b) =>
@@ -102,9 +107,9 @@ export function dedupePositions(positions) {
   const kept = [], duplicates = [];
   for (const p of sorted) {
     if (p.holder_ref == null || p.asset_id == null) { kept.push(p); continue; }
-    const k = `${p.holder_ref}|${p.chain}|${p.asset_id}`;
-    if (seen.has(k)) duplicates.push({ position_id: p.position_id, source_id: p.source_id, duplicate_of: seen.get(k) });
-    else { seen.set(k, p.position_id); kept.push(p); }
+    const k = `${p.holder_ref}|${p.chain}|${p.asset_id}|${loanKey(p.lending)}`, first = seen.get(k);
+    if (first && !(p.lending && first.source_id === p.source_id)) duplicates.push({ position_id: p.position_id, source_id: p.source_id, duplicate_of: first.position_id });
+    else { if (!first) seen.set(k, p); kept.push(p); }
   }
   kept.sort((a, b) => cmpStr(a.position_id, b.position_id));
   duplicates.sort((a, b) => cmpStr(a.position_id, b.position_id));
@@ -214,7 +219,9 @@ function expand(assetId, value, path, bridges, lineage, status, common, graph, m
   for (const e of [...outs].sort((a, b) => cmpStr(a.asset_id, b.asset_id))) {
     const edge = { from: assetId, to: e.asset_id, relation: node.relation ?? null, share: e.share,
       as_of: e.as_of ?? null, source: e.source ?? null, status: e.status ?? "observed", bridge_id: e.bridge_id ?? null };
-    edges.set(`${edge.from}>${edge.to}`, edge);
+    // Two relations between the same two assets (two bridges, say) are two edges.
+    edges.set(canonicalJson(edge), edge);
+    if (D.isDecimal(e.share) && D.cmp(e.share, "0") < 0) throw new RangeError(`a share out of ${assetId} is negative`);
     if (edge.status !== "observed" || !D.isDecimal(e.share)) continue;      // opaque remainder below
     if (path.includes(e.asset_id)) {
       guards.cycles.push([...path, e.asset_id]);

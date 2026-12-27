@@ -15,7 +15,7 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 
 ## Rules, in the order they are applied
 
-1. **The generation gate fails closed.** The generation must have `verified === true` and must not be revoked. Duplicate or missing record IDs and invalid revocation fields refuse the whole generation. The local sync client sets `verified` after checking the release signature and digests (INT-028). This module relies on that flag. Refusals are `generation_unverified`, `generation_revoked` and `invalid_generation`.
+1. **The generation gate fails closed.** The generation must have `verified === true` and must not be revoked. Duplicate or missing record IDs and invalid revocation fields refuse the whole generation. The local sync client's `contextGeneration()` sets `verified` after checking the release signature, digests and revocations (INT-028, `docs/intel/sync.md`). This module relies on that flag. Refusals are `generation_unverified`, `generation_revoked` and `invalid_generation`.
 2. **Each hit**, highest score first (ties by record id), is included or excluded with a reason:
 
    | Check | Exclusion |
@@ -25,6 +25,7 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
    | `sha256(text)` equals the recorded digest | `digest_mismatch` |
    | Its state is not `quarantined` | `quarantined` |
    | Its state is `admitted` | `not_admitted` |
+   | Every record its `depends_on` reaches, in any number of steps, is in this generation, admitted, not revoked and hashes to its digest | `dependency_unavailable` |
    | It passes the INT-062 exclusions for holdout markers (any `eval_holdout` other than absent or `false`), reserved paths, record IDs and digests | `heldout_evaluation` |
    | Its data class may be shown (see below) | `class_not_releasable` |
    | It holds no credential in one of the fixed formats of INT-015 (`credential_detectors` in the contract), as stored or as shown after escaping. The record id and source path are checked too | `credential_detected` |
@@ -89,14 +90,14 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
 | Interface | Owner | What this module expects |
 |---|---|---|
 | Ranked hits | INT-036 (#1104) | `[{record_id, score}]` |
-| Release generation | INT-027 (#1095), INT-028 (#1096), INT-029 (#1097) | `{generation_id, manifest_sha256, verified, revoked, revocations, records}` |
+| Release generation | INT-027 (#1095), INT-028 (#1096), INT-029 (#1097) | `{generation_id, manifest_sha256, verified, revoked, revocations, records}`, from the sync client's `contextGeneration()` |
 | Usage rights | INT-023 (#1091, merged via #1150) | `rights(record, 'rag')`. For canonical record IDs, use `(r, use) => evaluate(ledger, crosswalk, r.record_id, use, now).permitted`. |
 | Held-out set | INT-062 (#1130) | ids or digests |
 | Runtime abstraction (INT-049, #1117), registry (INT-051, #1119) | — | Not used directly. INT-053 routes the assembled prompt, with `context_tokens = tokens_used`. |
 
 ## Limitations
 
-- This module does not verify signatures. It relies on the sync client's `verified` flag. A caller that sets `verified: true` without verifying defeats the gate. INT-028 must be the only producer of generation objects.
+- This module does not verify signatures. It relies on the sync client's `verified` flag. A caller that sets `verified: true` without verifying defeats the gate. `contextGeneration()` must be the only producer of generation objects outside tests.
 - Ranking is the retriever's. Assembly only orders by score, then packs greedily. It does not re-rank or diversify.
 - Injection detection is a pattern list, and an attacker can phrase around it. Isolation comes from fencing, escaping and admission (T06 controls). The patterns only add a label.
 - The token count is for the context frame. Callers budget separately for the rest of the prompt and use model-specific tokenization when available.

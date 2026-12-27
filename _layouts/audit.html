@@ -3,6 +3,25 @@ layout: dashboard
 dashboard_section: audits
 ---
 
+{%- comment -%}
+  The labels are whole questions and a report URL has no spaces, so both columns
+  may shrink and a URL may break anywhere.
+{%- endcomment %}
+<style>
+  .defi-audit__facts {
+    display: grid;
+    grid-template-columns: minmax(0, max(14rem, 30%)) minmax(0, 1fr);
+    gap: 4px 14px;
+    margin: 0 0 8px;
+  }
+  .defi-audit__facts dd { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 560px) {
+    .defi-audit__facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .defi-audit__facts dt { font-weight: 600; margin-top: 10px; }
+    .defi-audit__facts dt:first-of-type { margin-top: 0; }
+  }
+</style>
+
 <article class="defi-card defi-audit">
   <header style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-bottom:18px">
     <div>
@@ -17,7 +36,7 @@ dashboard_section: audits
     <a class="defi-btn defi-btn--primary" href="{{ page.report_url }}" target="_blank" rel="noopener">Open report ↗</a>
   </header>
 
-  <div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:20px">
+  <div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:20px">
     {%- assign sev = page.severity_breakdown -%}
     <div class="defi-card defi-audit__sev" style="background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.4)">
       <div class="defi-card__title" style="color:#fca5a5">High</div>
@@ -43,11 +62,17 @@ dashboard_section: audits
   </div>
 
   <section class="defi-audit__evidence" aria-label="Evidence limits" style="margin-bottom:20px;padding:12px 14px;border:1px solid var(--defi-border);border-radius:10px;font-size:13px;color:var(--defi-text-dim)">
-    <dl style="display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0 0 8px">
-      <dt>As of</dt><dd style="margin:0">{{ page.date | date: "%Y-%m-%d" }} (report date as stated)</dd>
-      <dt>Source</dt><dd style="margin:0"><a href="{{ page.report_url }}" target="_blank" rel="noopener">{{ page.report_url }}</a></dd>
-      <dt>Correspondence to deployed code</dt><dd style="margin:0">{{ page.correspondence | default: "not-assessed" }}</dd>
-      <dt>Not reviewed as stated</dt><dd style="margin:0">{{ page.not_reviewed | default: "unknown" }}</dd>
+    {%- comment -%}
+      The two defaults are what the page record says when nothing was entered.
+      They are printed as sentences; any other recorded value prints as it is.
+    {%- endcomment -%}
+    {%- assign corr = page.correspondence | default: "not-assessed" -%}
+    {%- assign nr = page.not_reviewed | default: "unknown" %}
+    <dl class="defi-audit__facts">
+      <dt>As of</dt><dd>{{ page.date | date: "%Y-%m-%d" }} (report date as stated)</dd>
+      <dt>Source</dt><dd><a href="{{ page.report_url }}" target="_blank" rel="noopener">{{ page.report_url }}</a></dd>
+      <dt>Does the deployed code match what was reviewed?</dt><dd>{% if corr == "not-assessed" %}Not checked by DeFi Scoring{% else %}{{ corr }}{% endif %}</dd>
+      <dt>Parts the report says it did not review</dt><dd>{% if nr == "unknown" %}Not recorded here; see the report{% else %}{{ nr }}{% endif %}</dd>
     </dl>
     <p style="margin:0">An audit or tool result covers the stated scope at the stated version only. It does not show that a protocol is safe, that the deployed code matches what was reviewed, or that parts outside the scope were reviewed.</p>
   </section>
