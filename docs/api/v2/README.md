@@ -50,7 +50,7 @@ An unknown or repeated query parameter is refused with 422 `invalid_query`, afte
 
 ## Keys and quota
 
-- **Rotation keeps the quota.** A key and its rotations share one `quota_id`, so rotating does not grant a fresh daily allowance.
+- **The daily limit is per customer.** Every key and every assistant connection of a customer draws on one allowance, so a second key or a rotation brings no more. The counter gets the customer as `quota_id`, and `key_id` or `grant_id` to show which one used it. Sandbox and production are counted apart.
 - **An expired key can't be rotated.** It returns `expired`; create a new key instead.
 - **Restoring a backup keeps revocations.** `restoreKeys` re-applies the append-only revocation journal and refuses to run without it.
 

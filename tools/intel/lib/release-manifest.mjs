@@ -92,7 +92,8 @@ const b64u = (buf) => {
 const unb64u = (s) => {
   if (typeof s !== "string" || !/^[A-Za-z0-9_-]+$/.test(s)) return null;
   const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
-  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+  const bytes = Uint8Array.from(b, (c) => c.charCodeAt(0));
+  return b64u(bytes) === s ? bytes : null; // one spelling per value: the unused last bits are zero
 };
 
 export async function sha256Digest(bytes) {
@@ -111,7 +112,8 @@ export async function manifestDigest(manifest) {
  *   admission,            // INT-025 admission ledger (createAdmission/replay)
  *   items: [{ item_id, media_type }],
  *   generation,           // integer >= 1, > previous.generation
- *   previous,             // null for the first release, or { generation, manifest_digest }
+ *   previous,             // null for the first release, or { generation, manifest_digest, manifest }:
+ *                         // the log must still hold every entry that manifest was built from
  *   created_at, expires_at,
  * }
  * deps: {
@@ -128,6 +130,9 @@ export async function buildManifest(input, deps = {}) {
   if (input.previous !== null) {
     if (!isObj(input.previous) || !Number.isSafeInteger(input.previous.generation) || !DIGEST.test(input.previous.manifest_digest ?? "")) return fail("malformed-input");
     if (input.generation <= input.previous.generation) return fail("invalid-generation");
+    let same = false;
+    try { same = input.previous.manifest.generation === input.previous.generation && (await manifestDigest(input.previous.manifest)) === input.previous.manifest_digest; } catch { same = false; }
+    if (!same) return fail("previous-mismatch");
   } else if (input.generation !== 1) return fail("invalid-generation");
   if (!isTime(input.created_at) || !isTime(input.expires_at)) return fail("invalid-window");
   const span = Date.parse(input.expires_at) - Date.parse(input.created_at);
@@ -137,6 +142,9 @@ export async function buildManifest(input, deps = {}) {
   if (typeof deps.getObject !== "function") return fail("object-store-unavailable");
   const audit = verifyAudit(input.admission.log);
   if (!audit.ok) return fail("admission-log-invalid", { detail: audit.problems.slice(0, 5) });
+
+  // A cut-off end leaves a log that verifies, and could hide a revocation.
+  if (input.previous !== null && !logExtends(input.admission.log, input.previous.manifest.admission_log)) return fail("admission-log-invalid", { detail: "does not extend the previous release's log" });
 
   // The state comes from the verified log. The item map beside it is not covered by the hash chain.
   const admission = replay(input.admission.log);
@@ -190,6 +198,11 @@ export async function buildManifest(input, deps = {}) {
   return { ok: true, reason: "ok", manifest: { release_id, ...body }, excluded };
 }
 
+/** Does the log still hold, as its first entries, the log a manifest recorded as { length, head }? */
+export function logExtends(log, recorded) {
+  return isObj(recorded) && Number.isSafeInteger(recorded.length) && recorded.length > 0 && recorded.length <= log.length && log[recorded.length - 1].hash === recorded.head;
+}
+
 /** Sign a manifest. privateKey: an Ed25519 CryptoKey with usage "sign". */
 export async function signManifest(manifest, { keyId, privateKey }) {
   if (!isObj(manifest) || manifest.schema !== RELEASE_SCHEMA) throw new TypeError("signManifest: not a release manifest");
@@ -224,9 +237,10 @@ export async function verifyRelease(envelope, opts = {}) {
   const shape = manifestShapeProblem(m);
   if (shape) return no("malformed-envelope", shape);
   if (opts.rawBytes !== undefined) {
-    let parsed;
-    try { parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(opts.rawBytes)); } catch { return no("non-canonical"); }
-    if (canonicalJson(parsed) !== new TextDecoder().decode(opts.rawBytes)) return no("non-canonical");
+    // ignoreBOM keeps a leading byte order mark in the text, so it counts as a difference.
+    let text, parsed;
+    try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(opts.rawBytes); parsed = JSON.parse(text); } catch { return no("non-canonical"); }
+    if (canonicalJson(parsed) !== text) return no("non-canonical");
     if (canonicalJson(parsed) !== canonicalJson(envelope)) return no("non-canonical");
   }
 

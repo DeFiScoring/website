@@ -12,6 +12,8 @@ import {
   CONTRACT, SCHEMA_VERSION, newCheckpoint, checkpointProblems, runBackfill, createMemoryStore, contentHash,
 } from "../tools/intel/lib/backfill.mjs";
 
+import { buildRecords } from "../tools/intel/ci/emit.mjs";
+
 const results = [];
 function check(name, ok, detail) {
   results.push({ name, ok: !!ok });
@@ -386,6 +388,147 @@ for (const crashAt of [1, 9, 23, 40]) {
     state === "done" && calls > 0 && most <= 300 && JSON.stringify(store.hashes()) === JSON.stringify(refHashes), { state, calls, most });
 }
 
+// ── listings that end early, cursors past the end ───────────────────────────
+{
+  // A fake that answers one listing with a total larger than what it lists.
+  const lying = async (match, by = 1) => {
+    const hx = harness(), inner = hx.net.fetchImpl;
+    hx.net.fetchImpl = async (url, init) => {
+      const res = await inner(url, init);
+      if (!match.test(url)) return res;
+      const j = await res.json();
+      return new Response(JSON.stringify({ ...j, total_count: j.total_count + by }), { status: 200 });
+    };
+    return runToEnd({ hx, maxCalls: 5 });
+  };
+  const gaps = (out) => out.store.records().filter((r) => r.kind === "ci.evidence-gap").map((r) => `${r.scope}|${r.reason}`);
+  const jobs = await lying(/runs\/103\/attempts\/1\/jobs/);
+  check("a job listing shorter than its total → jobs-incomplete gap, attempt not complete",
+    gaps(jobs).includes("run:103:attempt:1|jobs-incomplete") && jobs.store.get(`attempt:${REPO}:103:1`).jobs_complete === false && jobs.r.state === "done", gaps(jobs));
+  const arts = await lying(/runs\/101\/artifacts/);
+  check("an artifact listing shorter than its total → artifacts-incomplete gap", gaps(arts).includes("run:101|artifacts-incomplete") && arts.r.state === "done", gaps(arts));
+  const runs = await lying(/created=2026-12-01/);
+  check("a run listing shorter than its total → window-incomplete gap", gaps(runs).some((g) => /^window:2026-12-01.*window-incomplete$/.test(g)) && runs.r.state === "done", gaps(runs));
+  const short = await lying(/created=2026-12-03T01/, 3);
+  check("…a short page ends the run listing, without another request", short.r.state === "done" && short.hx.net.calls.filter((c) => /created=2026-12-03T01/.test(c.url)).length === 1 && gaps(short).some((g) => /window-incomplete$/.test(g)));
+  const full = await lying(/runs\/103\/attempts\/1\/jobs/, 4);
+  check("…and an empty page before the total ends the listing", full.r.state === "done" && full.hx.net.calls.filter((c) => /runs\/103\/attempts\/1\/jobs/.test(c.url)).length === 2);
+  const capped = { ...LIMITS, max_jobs_pages: 1 }, hx = harness(), store = createMemoryStore();
+  await runBackfill({ checkpoint: fresh(), store, fetchImpl: hx.net.fetchImpl, clock: hx.clock, sleep: hx.sleep, limits: capped });
+  check("jobs past the page limit → jobs-truncated gap, attempt not complete",
+    gaps({ store }).includes("run:103:attempt:1|jobs-truncated") && store.get(`attempt:${REPO}:103:1`).jobs_complete === false && store.get(`attempt:${REPO}:101:1`).jobs_complete === true);
+  // Without a total, a listing ends at its first short page.
+  const nt = harness(), inner = nt.net.fetchImpl;
+  nt.net.fetchImpl = async (url, init) => { const res = await inner(url, init); if (!/\/runs\?|\/jobs\?|\/artifacts\?/.test(url)) return res; const { total_count, ...j } = await res.json(); return new Response(JSON.stringify(j), { status: 200 }); };
+  const bare = await runToEnd({ hx: nt, maxCalls: 5 });
+  check("listings without a total are read to their first short page", bare.r.state === "done" && bare.store.has(`run:${REPO}:104:1`) && bare.store.get(`attempt:${REPO}:103:1`).jobs.length === 5 && bare.store.has(`run:${REPO}:321:1`));
+  for (const [label, cursor] of [["page", { page: 9 }], ["index", { index: 99 }]]) {
+    const cp = fresh();
+    Object.assign(cp.cursor, cursor);
+    const h2 = harness(), s2 = createMemoryStore();
+    const r = await runBackfill({ checkpoint: cp, store: s2, fetchImpl: h2.net.fetchImpl, token: TOKEN, clock: h2.clock, sleep: h2.sleep, limits: LIMITS });
+    check(`a cursor ${label} past the end of the listing skips nothing`, r.state === "done" && JSON.stringify(s2.hashes()) === JSON.stringify(refHashes), r.state);
+  }
+}
+
+// ── attempts, free text, timeouts and waits ─────────────────────────────────
+{
+  // As tests.yml names them: one artifact per attempt.
+  const perAttempt = (h) => {
+    const [a] = h.artifacts.get(102), first = { ...a, id: 7001, name: "ci-intel-1", created_at: "2026-12-01T05:20:00Z" };
+    h.blobs.set(7001, h.blobs.get(a.id));
+    for (const [id, arts] of h.artifacts) h.artifacts.set(id, arts.map((x) => ({ ...x, name: id === 102 ? "ci-intel-2" : "ci-intel-1" })));
+    h.artifacts.get(102).unshift(first);
+  };
+  const checkpoint = () => newCheckpoint({ repo: REPO, workflow_path: WF, expected_artifacts: ["ci-intel-{attempt}"], from: FROM, to: TO, now: "2026-12-19T12:00:00Z", limits: LIMITS }).checkpoint;
+  const go = async (change, o = {}) => {
+    const hx = harness(), store = createMemoryStore();
+    perAttempt(hx.h); change?.(hx.h);
+    let saved = checkpoint(), r, n = 0;
+    do { r = await runBackfill({ checkpoint: saved, store, fetchImpl: hx.net.fetchImpl, token: TOKEN, clock: hx.clock, sleep: hx.sleep, limits: LIMITS, ...o }); saved = r.checkpoint; } while (r.state === "running" && ++n < 500);
+    return { r, store, hx };
+  };
+  const receipts = (s) => s.records().filter((r) => r.kind === "ci.artifact-receipt" && r.run_id === 102).map((r) => [r.name, r.attempt, r.envelope.provenance.run_attempt, r.envelope.provenance.run_started_at]);
+  const one = await go();
+  const want = [["ci-intel-2", 2, 2, "2026-12-01T05:30:00Z"], ["ci-intel-1", 1, 1, "2026-12-01T05:00:00Z"]];
+  check("{attempt}: every attempt's artifact is collected and bound to its own attempt", one.r.state === "done" && JSON.stringify(receipts(one.store)) === JSON.stringify(want), receipts(one.store));
+  check("{attempt}: the same records when every call has a small budget", JSON.stringify((await go(null, { maxRequests: 9 })).store.hashes()) === JSON.stringify(one.store.hashes()));
+  const wrong = await go((h) => { h.artifacts.get(102)[0].created_at = "2026-12-01T05:35:00Z"; });
+  check("{attempt}: an artifact created in another attempt than its name says is refused", receipts(wrong.store).length === 1 && wrong.store.records().some((r) => r.id === `gap:${REPO}:artifact:7001:rejected:mismatched`));
+  const none = await go((h) => { h.artifacts.get(102).shift(); });
+  check("{attempt}: an attempt without its artifact is an absent gap", none.store.records().some((r) => r.reason === "absent" && r.scope === "run:102:artifact:ci-intel-1"));
+  const plain = harness();
+  plain.h.artifacts.get(102)[0].created_at = "2026-12-01T05:20:00Z";
+  const p = await runToEnd({ hx: plain });
+  check("a plain name: an artifact of attempt 1 of a retried run is bound to attempt 1", p.store.records().find((r) => r.kind === "ci.artifact-receipt" && r.run_id === 102)?.attempt === 1);
+
+  const again = harness(), store = createMemoryStore();
+  await runToEnd({ hx: again, store });
+  const zips = () => again.net.calls.filter((c) => /\/zip$/.test(c.url)).length, before = zips();
+  await runToEnd({ hx: again, store });
+  const kept = store.records().filter((r) => r.kind === "ci.artifact-receipt").length;
+  check("a second backfill over the same store downloads no collected artifact again", kept > 0 && zips() - before === before - kept, [before, zips(), kept]);
+}
+{
+  const address = ["person", "example.com"].join("@"), hx = harness();
+  hx.h.runs.find((r) => r.id === 101).head_branch = `fix/${address}`;
+  hx.h.jobs.get("101/1")[0].name = `job for ${address}`;
+  const out = await runToEnd({ hx });
+  check("an address in a branch or job name is not stored", out.r.state === "done" && !JSON.stringify(out.store.records()).includes(address));
+
+  const slow = harness(), limits = { ...LIMITS, request_timeout_ms: 20, transient_retries: 0 };
+  const hang = (url, init) => new Promise((_, no) => { const t = setTimeout(() => no(new Error("no timeout was set")), 2000); init.signal?.addEventListener("abort", () => { clearTimeout(t); no(init.signal.reason); }); });
+  const t0 = performance.now();
+  const r = await runBackfill({ checkpoint: fresh(), store: createMemoryStore(), fetchImpl: hang, clock: slow.clock, sleep: slow.sleep, limits });
+  check("a request that never answers is abandoned after request_timeout_ms", r.state === "failed" && performance.now() - t0 < 1500, r.detail);
+
+  const pause = async (headers, match = /\/actions\/artifacts\/5002\/zip$/) => {
+    const h2 = harness({ faults: [{ match, times: 1, status: 429, headers }] });
+    const r2 = await runBackfill({ checkpoint: fresh(), store: createMemoryStore(), fetchImpl: h2.net.fetchImpl, token: TOKEN, clock: h2.clock, sleep: h2.sleep, limits: LIMITS }).catch((e) => ({ threw: e.message }));
+    return r2.checkpoint?.resume_after ? (Date.parse(r2.checkpoint.resume_after) - NOW) / 1000 : r2;
+  };
+  check("a rate-limited download pauses for as long as the server says", await pause({ "retry-after": "1800" }) === 1800 && await pause({ "x-ratelimit-reset": String(NOW / 1000 + 900) }) === 900);
+  check("an absurd wait is cut to max_pause_s, on a download and on a listing", await pause({ "retry-after": "1e300" }) === LIMITS.max_pause_s && await pause({ "retry-after": "1e300" }, /\/runs\/101\/artifacts/) === LIMITS.max_pause_s);
+}
+
+// ── hand-over to ingestion ──────────────────────────────────────────────────
+{
+  const h0 = history(), T0 = Date.parse("2026-12-01T01:00:00Z"), run101 = h0.runs.find((r) => r.id === 101);
+  const recs = buildRecords({
+    results: [{ name: "test/a.mjs", code: 0, signal: null, status: "passed", passed: 1, total: 1, ms: 5, startedAt: T0, assertions: [{ name: "ok one", outcome: "passed" }] }],
+    provenance: { repository: REPO, commit: run101.head_sha, ref: "refs/heads/main", event: "push", source_trust: "trusted-default-branch", run_id: "101", run_attempt: 1,
+      job: "tests", workflow: "CI", producer: { name: "defi-test-runner", version: "1.0.0" }, produced_at: "2026-12-01T01:01:00Z" },
+    startedAt: T0, finishedAt: T0 + 60000, exitCode: 0,
+  });
+  const bytes = storedZip([["ci-intel.jsonl", recs.map((x) => JSON.stringify(x)).join("\n") + "\n"]]);
+  const go = async (o = {}) => {
+    const hx = harness(), art = hx.h.artifacts.get(101)[0], store = o.store ?? createMemoryStore(), sent = [];
+    hx.h.blobs.set(art.id, bytes);
+    art.size_in_bytes = bytes.length; art.digest = `sha256:${crypto.createHash("sha256").update(bytes).digest("hex")}`;
+    let saved = o.checkpoint ?? fresh(), r, n = 0;
+    do {
+      r = await runBackfill({ checkpoint: saved, store, fetchImpl: hx.net.fetchImpl, token: TOKEN, clock: hx.clock, sleep: hx.sleep, limits: LIMITS, maxRequests: o.maxRequests,
+        ingest: async (batches) => { o.fail?.(); sent.push(...batches.map((b) => [b.header.batch_id, crypto.createHash("sha256").update(b.body).digest("hex")])); } });
+      saved = r.checkpoint;
+    } while (r.state === "running" && ++n < 500);
+    return { r, store, sent, art };
+  };
+  const a = await go(), gapFor = (s) => s.records().filter((x) => /^not-ingested:/.test(x.reason ?? ""));
+  check("ingest: the records of a trusted artifact are handed over once, in batches named after run, attempt and artifact",
+    a.r.state === "done" && a.sent.length === 1 && a.sent[0][0].startsWith(`backfill-101-1-${a.art.id}`), [a.r.state, a.sent]);
+  check("ingest: an artifact whose records INT-007 refuses is a not-ingested gap, and is not handed over", gapFor(a.store).length > 0 && gapFor(a.store).every((g) => g.reason === "not-ingested:invalid-records"));
+  check("ingest: an untrusted artifact is neither handed over nor a gap", !gapFor(a.store).some((g) => g.scope === `artifact:${history().artifacts.get(204)[0].id}`));
+  const small = await go({ maxRequests: 7 });
+  check("ingest: resuming after every few requests hands over nothing twice", JSON.stringify(small.sent) === JSON.stringify(a.sent) && JSON.stringify(small.store.hashes()) === JSON.stringify(a.store.hashes()), small.sent);
+  let down = true;
+  const store = createMemoryStore();
+  const f1 = await go({ store, fail: () => { if (down) throw new Error("ingest is down"); } });
+  check("ingest: a failed hand-over stops the backfill as failed, without a receipt", f1.r.state === "failed" && !store.has(`artifact:${REPO}:${f1.art.id}`) && /ingest/.test(f1.r.checkpoint.last_error), f1.r.checkpoint.last_error);
+  down = false;
+  const f2 = await go({ store, checkpoint: f1.r.checkpoint });
+  check("ingest: the next call hands over the same bytes under the same id and finishes", f2.r.state === "done" && JSON.stringify(f2.sent) === JSON.stringify(a.sent), f2.sent);
+}
+
 // ── checkpoint refusals ─────────────────────────────────────────────────────
 {
   const cp = fresh();
@@ -406,6 +549,8 @@ for (const crashAt of [1, 9, 23, 40]) {
   await refuse("a cursor outside the range", (c) => { c.cursor.window_start = "2026-11-01T00:00:00Z"; });
   await refuse("page 0", (c) => { c.cursor.page = 0; });
   await refuse("a negative index", (c) => { c.cursor.index = -1; });
+  await refuse("a done state before the end of the range", (c) => { c.state = "done"; });
+  await refuse("a window of zero hours", (c) => { c.window_hours = c.min_window_hours = c.cursor.window_hours = 0; });
   await refuse("a window larger than configured", (c) => { c.cursor.window_hours = 48; });
   await refuse("an unknown state", (c) => { c.state = "half-done"; });
   await refuse("stats that are not counts", (c) => { c.stats.requests = -3; });
@@ -446,7 +591,7 @@ for (const crashAt of [1, 9, 23, 40]) {
   check("…beyond 90 days they are recorded as rejected:stale gaps", r2.state === "done" && store2.records().some((x) => x.reason === "rejected:stale") && !store2.records().some((x) => x.kind === "ci.artifact-receipt"));
 }
 
-check("the contract is provisional and owned by #1080", CONTRACT.status === "provisional" && CONTRACT.issue === 1080 && SCHEMA_VERSION === "intel.backfill-checkpoint/1.2.0");
+check("the contract is provisional and owned by #1080", CONTRACT.status === "provisional" && CONTRACT.issue === 1080 && SCHEMA_VERSION === "intel.backfill-checkpoint/1.3.0");
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

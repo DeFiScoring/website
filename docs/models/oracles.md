@@ -186,3 +186,7 @@ S07 removed the stale outage overlap register entry after reproducing #704 on ma
 - Network profiles (#514) have their own oracle and definitions: [`oracles-network.md`](oracles-network.md).
 - `tracePtLoop` (#771): its edge-walk rules are covered by `test/risk-synthetic-leverage.mjs`.
 - Chain-specific address spelling in `topNShare`, covered by `test/common-dimensions.mjs`.
+
+## Vault, staking, liquidity and bridge ledgers
+
+`scripts/oracle/ledger_oracle.py` is the reference for `vault-waterfall.js`, `staking-ledger.js`, `lp-ledger.js` and `bridge-ledger.js` in `worker/lib/risk/`, written from their contracts in `docs/data-contracts/`. The bridge reference keeps no running balance and reads each balance from the whole event history. Its 450 artificial cases are frozen in `test/fixtures/risk-ledger-oracle.json`; the four `test/risk-*` suites of these modules compare every figure exactly. `python3 -I scripts/oracle/ledger_oracle.py --check` compares the fixture with the reference.
