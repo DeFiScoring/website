@@ -19,6 +19,8 @@ import { createOverride, revokeOverride, overrideProblems, listOverrides, overri
   CONDITION_CODES, CRITICAL_CONDITIONS, CONDITIONS_VERSION, CONDITION_STATES, conditionSummary, conditionState, conditionAbsentText, overrideExportFields } from "../worker/lib/overrides.js";
 import { TYPE_NAMES } from "../worker/lib/evidence.js";
 import { canonicalJson } from "../worker/lib/model-registry.js";
+import { decideFor } from "../worker/lib/snapshot.js";
+import { REFERENCE_BANDS } from "../worker/lib/asset-bands.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -521,6 +523,35 @@ check("the wallet score does not read overrides", !/overrides/.test(fs.readFileS
 const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
 check("methodology describes overrides: withhold or less favourable only, always expiring, marked, and not applied to the wallet score",
   /override/i.test(meth) && /never (make|makes) a rating more favourable/i.test(meth) && /expir/i.test(meth) && /wallet score is not subject to overrides/i.test(meth));
+
+// ── #525: a floor reaches the rating whatever the model does with its dimension ──
+{
+  const at = T(0, 12), KEYS = ["a", "b", "bridge"], bandAt = (s) => REFERENCE_BANDS.bands.find((b) => s >= b.floor).key, RANK = REFERENCE_BANDS.bands.map((b) => b.key).reverse();
+  const doc = (aggregation, hysteresis = 0) => ({ severity_scale: { min: 0, max: 100 }, horizon: "P30D", bands: REFERENCE_BANDS.bands, hysteresis, dimensions: { required: ["a", "b"], optional: ["bridge"] }, aggregation,
+    onboarding: { min_required_assessed: 2, min_coverage: 0, min_sources: 1, max_input_age_days: 30, min_history_days: 0, effective_from: "2026-01-01" } });
+  const worst = { method: "worst_of" }, mean = { method: "weighted_mean", weights: { a: 9, b: 1 }, non_compensating: ["a"] };
+  const dim = (key, severity) => ({ key, state: severity === null ? "insufficient" : "assessed", severity, as_of: at });
+  const capOn = (dimension_key, min_severity, id = "ovr_f") => ({ override_id: id, kind: "cap_dimension", dimension_key, min_severity, reason_code: "material_incident", expires_at: T(9) });
+  const rate = (params, sev, overrides, prev_band = null) => decideFor({ params, features: [], evaluator: () => KEYS.map((k, i) => dim(k, sev[i])), subject: { subject_type: "asset", subject_id: "asset:synthetic/floor" },
+    ctx: { class: "c", coverage: 1, sources: 2, history_days: 90 }, class_label: "c", as_of: at, gate_passed: true, state: "active", overrides, prev_band });
+  const shown = (r) => [r.decision.overall?.severity, r.decision.overall?.band].join();
+  const lost = [["held by hysteresis", doc(worst, 5), [65, 10, 10], "a", "high"], ["optional and not assessed", doc(worst), [10, 10, null], "bridge"],
+    ["not declared by the version", doc(worst), [10, 10, 10], "other"], ["averaged down", doc(mean), [10, 10, 10], "b"]].map(([n, p, s, k, prev]) => [n, shown(rate(p, s, [capOn(k, 80)], prev))]);
+  check("#525: a floor of 80 gives Severe when its dimension is held by hysteresis, not assessed, not declared, or averaged", lost.every(([, x]) => x === "80,severe"), lost);
+  check("#525: a floor never rates a subject whose required dimension is missing", rate(doc(worst), [null, 10, 10], [capOn("bridge", 80)]).decision.overall === null);
+  check("#525: a floor that is not a whole number withholds", [NaN, 80.5].every((x) => rate(doc(worst), [10, 10, 10], [capOn("bridge", x)]).decision.reasons[0] === "override_withholding"));
+
+  let seed = 525; const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; }, int = (n) => Math.floor(rnd() * n);
+  const bad = [];
+  for (let i = 0; i < 3000 && !bad.length; i++) {
+    const params = doc(rnd() < 0.5 ? worst : mean, int(8)), sev = [int(101), int(101), rnd() < 0.3 ? null : int(101)], prev = rnd() < 0.5 ? null : RANK[int(5)];
+    const caps = Array.from({ length: 1 + int(3) }, (_, j) => capOn(["a", "b", "bridge", "other"][int(4)], int(101), "ovr_" + j)), top = Math.max(...caps.map((c) => c.min_severity));
+    const plain = rate(params, sev, [], prev).decision.overall, held = rate(params, sev, caps, prev).decision.overall, turned = rate(params, sev, [...caps].reverse(), prev).decision.overall;
+    if (!(held.severity >= top && RANK.indexOf(held.band) >= RANK.indexOf(bandAt(top)) && held.severity >= plain.severity && RANK.indexOf(held.band) >= RANK.indexOf(plain.band) && shown({ decision: { overall: turned } }) === shown({ decision: { overall: held } })))
+      bad.push({ i, params: params.aggregation.method, h: params.hysteresis, sev, prev, caps: caps.map((c) => [c.dimension_key, c.min_severity]), plain, held, turned });
+  }
+  check("#525: over 3,000 random cases the rating is at or above every floor, never better than without it, and the order of the floors does not matter", !bad.length, bad);
+}
 
 const fails = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - fails}/${results.length} checks passed`);

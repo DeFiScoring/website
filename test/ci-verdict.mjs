@@ -33,8 +33,9 @@ check("rule table: " + RULES_FILE + " is valid", validateRules(RULES).length ===
 check("rule table: every prerequisite is required on pull_request and merge_group",
   RULES.prerequisites.every((r) => same([...r.required_on].sort(), ["merge_group", "pull_request"])), RULES.prerequisites.map((r) => [r.id, r.required_on]));
 check("rule table: the verdict check is named \"CI verdict\"", RULES.verdict_name === "CI verdict");
-check("rule table: merge_group needs Dependency review evidence per pull request",
-  same(RULES.constituent_evidence?.on, ["merge_group"]) && RULES.constituent_evidence?.check_name === "Dependency review");
+const EVIDENCE = "Dependency review and source quality";   // the job's name in security-quality.yml (test/security-quality.mjs)
+check("rule table: merge_group needs the dependency review job's evidence per pull request",
+  same(RULES.constituent_evidence?.on, ["merge_group"]) && RULES.constituent_evidence?.check_name === EVIDENCE);
 
 const bad = (mut) => { const r = clone(RULES); mut(r); return codes(validateRules(r)); };
 check("rule table rejects: a skip with no reason", bad((r) => { r.prerequisites[0].skip_allowed_on = { pull_request: "" }; }).includes("skip-without-reason"));
@@ -283,8 +284,8 @@ const MG_API = {
   ] },
   "/repos/o/r/pulls/21": { head: { sha: "p21" } },
   "/repos/o/r/pulls/22": { head: { sha: "p22" } },
-  "/repos/o/r/commits/p21/check-runs?per_page=100": { check_runs: [{ id: 5, name: "Security and quality / Dependency review", conclusion: "success", started_at: "2026-12-14T10:00:00Z" }] },
-  "/repos/o/r/commits/p22/check-runs?per_page=100": { check_runs: [{ id: 6, name: "Security and quality / Dependency review", conclusion: "success", started_at: "2026-12-14T10:00:00Z" }] },
+  "/repos/o/r/commits/p21/check-runs?per_page=100": { check_runs: [{ id: 5, name: "Security and quality / " + EVIDENCE, conclusion: "success", started_at: "2026-12-14T10:00:00Z" }] },
+  "/repos/o/r/commits/p22/check-runs?per_page=100": { check_runs: [{ id: 6, name: "Security and quality / " + EVIDENCE, conclusion: "success", started_at: "2026-12-14T10:00:00Z" }] },
 };
 let seenAuth = null;
 const server = http.createServer((req, res) => {

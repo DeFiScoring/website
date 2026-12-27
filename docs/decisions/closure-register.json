@@ -3185,7 +3185,7 @@
      "blockers": [
       {
        "kind": "independent_human",
-       "missing": "67 studies list several issues, 40 have none, and no person owns a row.",
+       "missing": "No person has confirmed the mapping of the 193 study rows, and 52 of them need a person to choose the lead issue.",
        "owner": "designated owner (names a reviewer)",
        "next": "Name an owner to confirm the mapping. See E5 in external-review.md."
       }

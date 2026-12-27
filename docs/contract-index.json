@@ -4318,6 +4318,13 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "revoked-reads",
+   "test": "test/revoked-reads.mjs",
+   "pr": 1760,
+   "status": "main"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "revocation-ledger",
    "test": "test/revocation-ledger.mjs",
    "pr": 941,
@@ -5316,6 +5323,14 @@
    "pr": 698,
    "status": "main",
    "note": "requested by S01 7740777482 on #200; registered by session 03 in the 2026-12-15 integration sweep (#200)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "browser-scope",
+   "test": "test/browser-scope.mjs",
+   "pr": 1729,
+   "status": "main",
+   "note": "runner line added by the integrator with the suite itself (#1729, 2026-12-26)"
   },
   {
    "file": "test/run.mjs",

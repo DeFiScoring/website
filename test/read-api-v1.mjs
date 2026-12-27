@@ -374,8 +374,8 @@ check("batched list items equal the per-subject detail projection, field for fie
   const asOfOnly = await g(`/api/v1/assets/${R8.A}?as_of=${at}`);
   check("S04-035: as of T, known before the correction: the published wrong value", before.body.data.ticker === "WRNG", before.body.data.ticker);
   check("S04-035: as of T, known after it (or now): the corrected value", after.body.data.ticker === "RIGHT" && asOfOnly.body.data.ticker === "RIGHT");
-  check("a read pinned on both axes is immutable and cached long; envelope states known_at",
-    before.headers.get("cache-control").includes("86400") && before.body.meta.known_at === new Date(ev.prov.recordedAt - 1).toISOString(), { cc: before.headers.get("cache-control"), meta: before.body.meta });
+  check("a read pinned on both axes is cached for five minutes; envelope states known_at",
+    before.headers.get("cache-control") === "public, max-age=300, must-revalidate" && before.body.meta.known_at === new Date(ev.prov.recordedAt - 1).toISOString(), { cc: before.headers.get("cache-control"), meta: before.body.meta });
   const res = await g(`/api/v1/resolve?ticker=WRNG&as_of=${at}&known_at=${ev.prov.recordedAt - 1}`);
   check("resolve honours known_at too", res.body.data.resolution === "resolved" && res.body.data.subject_id === R8.A, res.body.data);
   check("a malformed known_at is a typed 400", (await g(`/api/v1/assets/${R8.A}?known_at=yesterday`)).status === 400);

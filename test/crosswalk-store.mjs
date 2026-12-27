@@ -254,7 +254,7 @@ check("a disputed mapping counts as disputed, never as mapped, and still reconci
   const h = await read(`scope=crosswalk&as_of=${t8 + 2000}&known_at=${t8 + 2000}`);
   check("HTTP: every provider with its own totals, per chain, reconciling to the registry", h.status === 200 && h.body.data.length === 3 && h.body.meta.coverage.registry.deployments === 5
     && h.body.data.every((p) => p.totals.mapped + p.totals.disputed + p.totals.unmapped === 5 && p.by_chain.reduce((n, c) => n + c.registry, 0) === 5), h.body);
-  check("HTTP: states its as-of time; pinned on both times it is cached long", h.body.meta.as_of === new Date(t8 + 2000).toISOString() && h.cc.includes("86400"), h.body.meta);
+  check("HTTP: states its as-of time; pinned on both times it is cached for five minutes", h.body.meta.as_of === new Date(t8 + 2000).toISOString() && h.cc.includes("max-age=300"), h.body.meta);
   const c = h.body.data.find((p) => p.provider === "provider-c");
   check("HTTP: a provider never run has last_run null with a reason", c.last_run === null && c.reason === "no-run-recorded", c);
   check("HTTP: no provider id, run id or finding detail is served", !/pb-c|pc-d|run-\d/.test(JSON.stringify(h.body)));
