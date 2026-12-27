@@ -55,12 +55,12 @@ Re-read these pages before a decision relies on them. Time Travel restores in pl
   2. Re-apply the corrective ledger, which is the record of what happened after the restore point:
      - accounts deleted after it are deleted again;
      - sessions and API keys revoked after it are revoked again;
-     - billing events processed after it are marked processed, so a replay skips them and does not re-apply them;
+     - billing events processed after it are recorded as processed, so a replay skips them and does not re-apply them. An event first received after the restore point has no row in the dump, so its id is added;
      - wallet links revoked after it are revoked again, and identities unlinked after it are unlinked again (#751). Deleting an account cascades to its sessions, keys, wallet links and identities.
   3. Run the post-restore checks.
 - **Post-restore checks.**
   - The content hash of every immutable table matches the manifest.
-  - Append-only triggers are still enforced.
+  - Append-only triggers are still enforced, on every row of the audit log.
   - Every published snapshot's evidence references resolve.
   - The audit sequence is continuous.
   - No revoked session or key is active.
@@ -72,7 +72,7 @@ Re-read these pages before a decision relies on them. Time Travel restores in pl
 - **States.**
   - `passed`.
   - `failed`, naming the check.
-  - `refused`, naming the reason.
+  - `refused`, naming the reason. A corrective ledger with an entry of an unknown kind is refused (`ledger_kind_unknown`), because that event would be lost silently. The in-memory form refuses the isolated target even once its register row is approved (`isolated_needs_dump`): use the dump target for it.
 
 Each fixture produces its named check:
 
@@ -80,7 +80,7 @@ Each fixture produces its named check:
 |---|---|
 | Account deleted after the restore point | `account_redeleted`: passes after the ledger; the account is not readable |
 | Session and API key revoked after it | `credential_rerevoked`: passes; neither is active |
-| Billing event processed after it | `billing_not_reapplied`: passes; a replay applies nothing |
+| Billing event processed after it, in the dump or first received later | `billing_not_reapplied`: passes; a replay applies nothing |
 | Tampered immutable row | `immutable_hash_mismatch`: fails, naming the table |
 | Snapshot whose evidence reference is missing | `snapshot_evidence_missing`: fails, naming the snapshot |
 

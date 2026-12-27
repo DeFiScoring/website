@@ -22,6 +22,8 @@ A D1 restore rewinds every table, so a "who may write" row kept in D1 would be r
 5. **reconcile**: check the restored rows against the bucket, the inventory and the release manifest. It produces a record with a digest.
 6. **reopen**: requires the rotated generation, a passing record, and approval evidence that names the record's digest.
 
+**close** may come at any time. From `open` or `quiesced` it also moves to the next generation and drops every lease: a writer that paused before the close must not commit after a reopening. While reconciling, the generation is already new and stays.
+
 ## The mutation boundary
 
 `fencedManifest(manifest, control, lease)` wraps the evidence manifest and is the only way evidence rows may change. For each insert or tombstone it:

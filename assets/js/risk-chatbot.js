@@ -189,9 +189,10 @@
     return new Promise(function (resolve, reject) {
       if (window.jspdf && window.jspdf.jsPDF) return resolve(window.jspdf);
       const s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js";
+      s.src = "/assets/vendor/jspdf/2.5.1/jspdf.umd.min.js?v=2.5.1";
+      s.integrity = "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk";
       s.onload  = function () { resolve(window.jspdf); };
-      s.onerror = function () { reject(new Error("Failed to load jsPDF from CDN")); };
+      s.onerror = function () { reject(new Error("Failed to load jsPDF")); };
       document.head.appendChild(s);
     });
   }
