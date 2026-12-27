@@ -6,8 +6,9 @@
 // production key cannot be issued without an approval reference.
 //
 //   draftKey → confirmKey (raw shown once) | cancelDraft (nothing issued)
-//   rotateKey → new key, old key valid only for a bounded overlap; both draw
-//     on one quota (quota_id), and an expired key cannot be renewed this way
+//   rotateKey → new key, old key valid only for a bounded overlap; an expired
+//     key cannot be renewed this way
+//   All keys of a customer draw on one daily allowance (customerQuotaId, #798).
 //   revokeKey → refused from the next request on
 //   (rotate and revoke need a key admin of the key's own tenant; anyone
 //    else gets not_found, exactly like a nonexistent key: S12 criterion 23)
@@ -23,7 +24,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
-import { SCOPES } from './ratings-v2.js';
+import { SCOPES, customerQuotaId } from './ratings-v2.js';
 
 export const PREFIX = Object.freeze({ sandbox: 'dfs_sbx_', production: 'dfs_prd_' });
 export const SECRET_HEX = 40;
@@ -42,7 +43,7 @@ function digest(raw, pepper) {
 /** Metadata safe to show anywhere: no secret, no hash. */
 export function redact(rec) {
   return {
-    key_id: rec.key_id, quota_id: rec.quota_id, label: rec.label, env: rec.env, prefix: rec.prefix, tenant: rec.tenant,
+    key_id: rec.key_id, quota_id: customerQuotaId(rec), label: rec.label, env: rec.env, prefix: rec.prefix, tenant: rec.tenant,
     scopes: [...rec.scopes], books: [...rec.books], created_at: rec.created_at, expires_at: rec.expires_at,
     revoked_at: rec.revoked_at ?? null, rotated_to: rec.rotated_to ?? null, last_used_day: rec.last_used_day ?? null,
   };
@@ -90,7 +91,7 @@ export function confirmKey(store, draft_id, { now, random, pepper, actor }) {
   if (!KEY_RE.test(raw)) throw new Error('random() must return hex');
   const key_id = 'key_' + random(8);
   const rec = {
-    key_id, quota_id: key_id, label: d.label, env: d.env, tenant: d.tenant, prefix: raw.slice(0, PREFIX[d.env].length + 4),
+    key_id, label: d.label, env: d.env, tenant: d.tenant, prefix: raw.slice(0, PREFIX[d.env].length + 4),
     hash: digest(raw, pepper), scopes: [...d.scopes], books: [...d.books], created_by: d.created_by,
     approval_ref: d.approval_ref ?? null, created_at: now, expires_at: d.expires_at, revoked_at: null, rotated_to: null,
   };
@@ -111,7 +112,7 @@ function canManage(k, actor, isKeyAdmin) {
   try { return isKeyAdmin(k.tenant, actor) === true; } catch { return false; }
 }
 
-/** New key with the same grants, expiry and quota; the old one keeps working for `overlap_ms` only. */
+/** New key with the same grants and expiry; the old one keeps working for `overlap_ms` only. */
 export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_ms, isKeyAdmin }) {
   const old = store.keys.get(key_id);
   // Another tenant's key answers exactly like a nonexistent one.
@@ -125,9 +126,6 @@ export function rotateKey(store, key_id, { now, random, pepper, actor, overlap_m
   if (!d.ok) return d;
   const c = confirmKey(store, d.draft_id, { now, random, pepper, actor });
   if (!c.ok) return c;
-  // Same quota as before: rotating must not hand out a fresh daily allowance.
-  store.keys.get(c.key.key_id).quota_id = old.quota_id;
-  c.key.quota_id = old.quota_id;
   old.rotated_to = c.key.key_id;
   old.expires_at = Math.min(old.expires_at, now + overlap_ms);
   store.revocations.push({ key_id, expires_at: old.expires_at, rotated_to: old.rotated_to });
@@ -154,7 +152,7 @@ export function authenticate(store, raw, { now, pepper, isActiveMember }) {
   if (now >= k.expires_at) return fail('expired');
   // Permission loss: a key dies with its creator's membership in the tenant.
   if (isActiveMember(k.tenant, k.created_by) !== true) return fail('permission_lost');
-  return { ok: true, auth: { tenant: k.tenant, key_id: k.key_id, quota_id: k.quota_id, env: k.env, scopes: [...k.scopes], books: [...k.books] } };
+  return { ok: true, auth: { tenant: k.tenant, key_id: k.key_id, env: k.env, scopes: [...k.scopes], books: [...k.books] } };
 }
 
 /**
@@ -166,7 +164,9 @@ export function quotaFor(counter, { limitPerDay }) {
   // A missing limit would compare as "never reached".
   if (!Number.isSafeInteger(limitPerDay) || limitPerDay < 0) throw new TypeError('quotaFor needs a whole daily limit');
   return {
-    consume({ key_id, quota_id = key_id, now }) {
+    consume({ quota_id, now }) {
+      // Counting under no name would give every such caller one shared, unlimited-looking count.
+      if (typeof quota_id !== 'string' || !quota_id) throw new TypeError('quotaFor needs a quota_id');
       const day = new Date(now).toISOString().slice(0, 10);
       const n = counter.increment(quota_id, day);         // throws when unavailable
       if (!Number.isInteger(n)) throw new Error('counter returned no count');
@@ -179,7 +179,7 @@ export function quotaFor(counter, { limitPerDay }) {
   };
 }
 
-/** Usage chart rows for one quota_id (shared by a key and its rotations). A missing day is null (unknown), never 0. */
+/** Usage chart rows for one quota_id (all keys and connections of a customer). A missing day is null (unknown), never 0. */
 export function usageSeries(counter, quota_id, days) {
   return days.map((day) => {
     let n = null, reason = null;

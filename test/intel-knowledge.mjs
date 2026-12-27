@@ -7,12 +7,14 @@
  *   node --no-warnings test/intel-knowledge.mjs
  */
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { MemoryR2 } from "../tools/intel/lib/backup.js";
 import worker from "../tools/intel/worker/index.js";
 import { COMMANDS, OPEN_LIMIT, createKnowledge, loadGrants } from "../tools/intel/lib/knowledge.mjs";
+import { loadExport, planImport } from "../tools/intel/lib/register.mjs";
 import { loadLog, saveLogs } from "../tools/intel/lib/event-log.mjs";
 import { ADMISSION_CONTRACT, admissionRecord, verifyAudit } from "../tools/intel/lib/admission.mjs";
 import { pending } from "../tools/intel/lib/crosswalk.js";
@@ -102,8 +104,10 @@ console.log("identity questions");
   check("a reviewer who only revokes cannot merge", (await s.decide("reviewer-b", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "reviewer_not_authorized");
   check("a reviewer merges", (await s.decide("reviewer-a", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "ok");
   check("the reviewer who merged cannot split it", (await s.decide("reviewer-a", { command: "crosswalk", candidate_id: id, decision: "split", reason: "wrong" })).code === "reviewer_is_merge_reviewer");
-  const sp = await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ" });
+  check("a split without evidence is refused", (await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ" })).code === "missing_evidence");
+  const sp = await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ", evidence: [dg("diff")] });
   check("another one splits it, and is told what to look at again", sp.status === 200 && sp.body.recheck.canonical_ids.length === 2, sp);
+  check("open also lists merges that a split left without support", (await s.open()).body.crosswalk.unsupported_merges.length === 0);
 }
 
 console.log("decisions made at the same moment");
@@ -190,6 +194,39 @@ console.log("a damaged log");
   check("a changed event stops every decision and list: 503, nothing saved", r.status === 503 && r.code === "store_error" && (await s.open()).status === 503 && s.rows() === n, r);
 }
 
+{
+  const s = system(), c = await candidate(s);
+  await s.decide("reviewer-a", { command: "reject", item_id: c.item_id, rationale: "does not reproduce" });
+  const heads = (await s.k.load()).heads;
+  const at = (recorded) => createKnowledge({ db: s.db, registry: loadGrants(s.env.INTEL_REVIEWER_GRANTS), environment: "intel-local", recorded });
+  const reads = (k) => k.load().then(() => true, () => false);
+  check("recorded heads: the log they were taken from loads, and so does a longer one", await reads(at(heads)) && (await candidate(s, "2")).ok && await reads(at(heads)));
+  const t = system(), d = await candidate(t);
+  await t.decide("reviewer-a", { command: "reject", item_id: d.item_id, rationale: "does not reproduce" });
+  const kept = (await t.k.load()).heads;
+  t.db.db.exec("DROP TRIGGER trg_ei_event_log_no_delete");
+  t.db.db.prepare("DELETE FROM ei_event_log WHERE stream = 'admission' AND seq = ?").run(kept.admission.seq);
+  const cut = createKnowledge({ db: t.db, registry: loadGrants(t.env.INTEL_REVIEWER_GRANTS), environment: "intel-local", recorded: kept });
+  check("recorded heads: a log whose last decision was removed still verifies on its own, and is refused beside its recorded head", await reads(t.k) && !(await reads(cut)) && await cut.decide({ id: "reviewer-a", key_id: "k1", issued_at: iso(-1) }, { command: "open_review", item_id: d.item_id }).then(() => false, (e) => /shorter than the recorded head/.test(e.message)));
+  check("recorded heads: a different history at the head is refused", !(await reads(at({ ...heads, admission: { ...heads.admission, hash: "f".repeat(64) } }))));
+  for (const [name, r] of [["an unknown stream", { admissions: heads.admission }], ["no hash", { admission: { seq: 1 } }], ["null", null]]) { let threw = false; try { at(r); } catch { threw = true; } check(`recorded heads: ${name} is an error, not ignored`, threw); }
+}
+
+console.log("a retired subject");
+{
+  const s = system(), a = await candidate(s, "a");
+  await s.decide("reviewer-a", { command: "reject", item_id: a.item_id, rationale: "wrong cause" });
+  const again = async (kind, id) => {
+    const sub = await s.k.submit("intel-processor", { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind, id, digest: a.digest, data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: "submitter-p" }, evidence: [] } });
+    return s.k.submit("intel-processor", { command: "promote", item_id: sub.item.item_id, evidence: EV });
+  };
+  check("the rejected subject under another kind is refused", (await again("failure-pattern", a.id)).reason === "duplicate-subject");
+  const copy = await s.k.observe(observation("b", { content_digest: dg("content-a") }));
+  const q = (await s.open()).body.crosswalk.rows[0];
+  await s.decide("reviewer-a", { command: "crosswalk", candidate_id: q.candidate_id, decision: "merge", survivor: copy.canonical_id, reason: "same" });
+  check("so is a second identity merged with it, whichever of the two survives", (await again("repair-pattern", copy.canonical_id)).reason === "duplicate-subject");
+}
+
 console.log("how much is listed");
 {
   const s = system();
@@ -200,5 +237,17 @@ console.log("how much is listed");
 
 check("nothing a reviewer typed reaches the Worker's log", !logs.some((l) => /Evidence reproduced|licence withdrawn|synthetic-reviewer/.test(l)));
 const failed = results.filter((x) => !x).length;
+// ── A whole register export is linked through the store ─────────────────────
+{
+  const s = system(), dir = path.join(root, "test/fixtures/intel-register/v1"), contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/master-register.v2.json"), "utf8"));
+  const files = new Map(fs.readdirSync(dir).filter((f) => f !== "manifest.json").map((f) => [f, new Uint8Array(fs.readFileSync(path.join(dir, f)))]));
+  const bundle = await loadExport({ manifestBytes: new Uint8Array(fs.readFileSync(path.join(dir, "manifest.json"))), files }, contract);
+  const input = { plan: planImport(bundle, contract), manifest: bundle.manifest, contract };
+  const first = await s.k.linkRegister(input), n = s.rows(), again = await s.k.linkRegister(input);
+  check("register: an export is linked and saved in the event log", first.ok && first.linked > 0 && n > 0, first);
+  check("register: linking the same export again saves nothing new", again.ok && again.linked === first.linked && s.rows() === n);
+  check("register: a refused snapshot saves nothing", (await s.k.linkRegister({ ...input, plan: { refused: true, sheets: [] } })).ok === false && s.rows() === n);
+}
+
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

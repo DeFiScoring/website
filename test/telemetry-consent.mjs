@@ -12,13 +12,13 @@ const check = (name, ok, detail) => { results.push(!!ok); console.log((ok ? "PAS
 
 async function visit(stored) {
   const store = new Map(stored == null ? [] : [[KEY, stored]]), els = {}, sent = [], on = {}, disk = { full: false };
-  const el = (id) => (els[id] ||= { dataset: {}, classList: { add() { this.shown = true; }, remove() {} }, addEventListener(t, f) { this[t] = f; } });
+  const el = (id) => (els[id] ||= { dataset: {}, parentNode: {}, textContent: "", addEventListener(t, f) { this[t] = f; } });
   const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { if (disk.full) throw new Error("full"); store.set(k, v); }, removeItem: (k) => store.delete(k) };
   const window = { DefiWallet: { address: "0x" + "a".repeat(40) }, dispatchEvent() {}, addEventListener(t, f) { on[t] = f; }, crypto: webcrypto };
-  const ctx = vm.createContext({ window, localStorage, document: { getElementById: el, addEventListener() {} }, crypto: webcrypto, TextEncoder, Uint8Array, CustomEvent: class {}, setTimeout() {}, console, navigator: {}, fetch: async (...a) => { sent.push(a); return { ok: true }; } });
+  const ctx = vm.createContext({ window, localStorage, document: { getElementById: el, addEventListener(t, f) { if (t === "DOMContentLoaded") f(); } }, crypto: webcrypto, TextEncoder, Uint8Array, CustomEvent: class {}, setTimeout() {}, console, navigator: {}, fetch: async (...a) => { sent.push(a); return { ok: true }; } });
   vm.runInContext(logger, ctx); vm.runInContext(pageJs, ctx);
   const sends = async (type) => { const n = sent.length; await window.DefiIntel.log(type, {}); await new Promise((r) => setTimeout(r, 5)); return sent.length > n; };
-  return { shown: () => el("toggle-intel").checked, turn: (on) => { el("toggle-intel").checked = on; el("toggle-intel").change(); }, sends, choose: (v) => window.DefiIntel.setConsent(v), fire: (t) => on[t]?.({}), disk, saved: () => !!el("flash-intel").classList.shown };
+  return { shown: () => el("pref-usage").checked, turn: (on) => { el("pref-usage").checked = on; el("pref-usage").change(); }, sends, choose: (v) => window.DefiIntel.setConsent(v), fire: (t) => on[t]?.({}), disk, saved: () => /^Saved/.test(el("pref-usage-note").textContent) };
 }
 for (const stored of [null, "on", "off", "granted", "denied"]) {
   const v = await visit(stored), sends = await v.sends("a");

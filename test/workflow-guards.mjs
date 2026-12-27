@@ -303,19 +303,16 @@ function aggregateOk(f, name) {
   const edit = (f) => { const w = structuredClone(W); f(w); return audit(w).length > 0; };
   check("superseded pull request runs: a workflow group, a job without a group, one that never cancels, or a shared deploy group is noticed", [
     (w) => { w["ci.yml"].concurrency = { group: "ci-${{ github.ref }}", "cancel-in-progress": true }; }, (w) => { w["tests.yml"].concurrency.group = "tests-${{ github.ref }}"; },
-    (w) => { delete w["tests.yml"].jobs["worker-tests"].concurrency; }, (w) => { w["security-quality.yml"].jobs["source-quality"].concurrency["cancel-in-progress"] = false; },
+    (w) => { delete w["tests.yml"].jobs["worker-tests"].concurrency; }, (w) => { w["security-quality.yml"].jobs.quality.concurrency["cancel-in-progress"] = false; },
     (w) => { w["tests.yml"].jobs["site-build"].concurrency.group = "site-build-${{ github.ref }}"; }, (w) => { w["tests.yml"].jobs.required.concurrency = { group: "x-${{ github.ref }}" }; },
   ].every(edit));
 }
-await knownGap("aggregate:tests.yml", "tests.yml: \"Tests result\" runs always() and needs every other job, and fails unless all succeeded", async () => {
+await knownGap("aggregate:tests.yml", "tests.yml: \"Tests result\" runs always(), needs every other job and reads all their results in one step", async () => {
   const [ok, d] = aggregateOk("tests.yml", "Tests result");
   if (!ok) return [false, d];
-  const s = W["tests.yml"].jobs[d.id].steps.find((x) => x.run);
-  const t = standIns();
-  const good = await runStep(s.run, { RESULTS: "success success" }, { standIns: t });
-  const bad = await Promise.all(["success skipped", "failure success", "success cancelled"].map((x) => runStep(s.run, { RESULTS: x }, { standIns: t })));
-  t.cleanup();
-  return [good.code === 0 && bad.every((b) => b.code !== 0) && s.env?.RESULTS === "${{ join(needs.*.result, ' ') }}", { good: good.code, bad: bad.map((b) => b.code) }];
+  // test/browser-scope.mjs runs the step on every combination of results (#1729).
+  const x = W["tests.yml"].jobs[d.id], s = x.steps[0];
+  return [x.steps.length === 1 && !s.if && !s["continue-on-error"] && s.env?.NEEDS === "${{ toJSON(needs) }}" && s.env?.EVENT === "${{ github.event_name }}", s];
 });
 await knownGap("aggregate:pages.yml", "pages.yml: \"Pages result\" runs always(), needs every other job and states one end state with scripts/pages-outcome.mjs", () => {
   const [ok, d] = aggregateOk("pages.yml", "Pages result");

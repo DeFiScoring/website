@@ -209,6 +209,15 @@ check("approved and copied: published", p.state === "published" && pub.published
   const e = only(await z.tick()), zd = declare({ publications: [recordsOf(e)] });
   const { publishSnapshot } = await import("../worker/lib/publication-gate.js"), { readUniverse, assembleCohort } = await import("../worker/lib/cohort-assembly.js");
   const asm = assembleCohort(await readUniverse(z.db, { at: T, knownAt: PUB1 }), z.options), built = await buildSnapshot(asm.input), rec = zd.publications[0];
+  // A steward's inclusion that ran out before the snapshot time ranks nothing (#153).
+  const id = asm.input.members.find((m) => m.decision === "eligible").subject_id, v = await setup(); await v.crawled(T);
+  const { recordDecision } = await import("../worker/lib/inclusion.js");
+  const mine = async () => { const r = assembleCohort(await readUniverse(v.db, { at: T, knownAt: PUB1 }), v.options).input.members.find((m) => m.subject_id === id); return [r.decision, r.reason ?? null].join(); };
+  const override = (at, expires_at) => recordDecision(v.db, { subject: { subject_type: "asset", subject_id: id }, decided_at: at, override: { decision: "included", actor: "steward:fixture", reason: "fixture", expires_at } });
+  await override(T - 2, T + 1);
+  const inForce = await mine();
+  await override(T - 1, T);
+  check("an included override that has expired by the snapshot time leaves the asset pending, not eligible", inForce === "eligible," && await mine() === "pending,not-evaluated", [inForce, await mine()]);
   const direct = await publishSnapshot(z.db, built, { coverage: asm.coverage, register: REG, gates: GATES, reconstruction: rec.reconstruction, approval: rec.approval }, { now: iso(PUB1), control: createControlRecord() });
   check("publishSnapshot without the option still publishes, and says nothing about a copy", direct.result === "applied" && !("archive" in direct) && await z.count("evidence_objects") === 0);
   const back = only(await z.tick({ declaration: zd, now: PUB1 + 5 * MIN }));

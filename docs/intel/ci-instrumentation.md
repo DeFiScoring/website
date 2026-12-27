@@ -43,7 +43,9 @@ Some data is deliberately left out:
 - The `→` detail after a failing check. It can hold values from the suite under test.
 - Suite output.
 - Environment values other than the provenance variables above.
-- Absolute paths. Control characters in names are replaced, and messages are cut to 500 characters.
+- Absolute paths, in messages and in check names. Two names that differ only in the path stay apart: `reads <path> (path withheld, 1 of 2)`. The total is part of the name for the same reason as below.
+- Control characters in names are replaced, and messages are cut to 500 characters.
+- Counts that contradict each other (more passed than the total) are `null`.
 - Any check name, reason or message that looks like a credential or customer data (next section).
 
 ## Names that look sensitive
@@ -162,7 +164,7 @@ Missing coverage is always explicit:
 |---|---|
 | A file in scope that no process loaded | A file record with `status: not_loaded` and null counts. It is never reported as 0%. |
 | No file in scope was loaded at all | The run record is `not_loaded`. |
-| The coverage directory is missing, a coverage file is unreadable, or the totals do not reconcile | No coverage records, and the `execution` record says `coverage: failed`. The `ci-intel:` line names the problem. |
+| The coverage directory could not be made or is missing, a coverage file is unreadable, or the totals do not reconcile | No coverage records, and the `execution` record says `coverage: failed`. The `ci-intel:` line names the problem. |
 | Coverage not requested | No coverage records, and `coverage: disabled`. |
 
 **Reconciliation.** Before anything is written, `reconcile()` recounts every measured file from the merged hit counts, separately from the code that produced the summary, and checks that:

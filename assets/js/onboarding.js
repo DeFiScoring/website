@@ -12,7 +12,9 @@
      2. First scan → fetch /api/wallet-score (GET), show 300-850 number,
         confetti for >= 670.
      3. Stay protected → pre-fill HF<1.3 rule for largest borrow position;
-        Pro+ users can one-click create, free users see upgrade CTA.
+        Pro+ users can one-click create, and add the address they sign in
+        with when there is none for alerts (onboarding-rule.js). Free users
+        see upgrade CTA.
      4. Unlock more → soft upsell to /pricing/ + "Done"
 
    Soft nudge: after the user's 5th scan on the free tier we show a
@@ -159,6 +161,8 @@
 
   function onModalKeydown(e) {
     if (!isOpen() || anotherModalOnTop()) return;
+    // A held Enter key is one press: it must not go on to the buttons that come up next.
+    if (e.repeat && e.key === "Enter") { e.preventDefault(); return; }
     var dlg = document.getElementById("defi-ob");
     if (e.key === "Escape") {
       e.preventDefault();
@@ -354,7 +358,7 @@
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 2 of 4</div>' +
       '<h2 class="defi-ob__title" id="defi-ob-title">Your free DeFi credit score</h2>' +
-      '<p class="defi-ob__desc">Scoring your on-chain activity now — repayments, liquidations, age, diversification…</p>' +
+      '<p class="defi-ob__desc">Reading what your wallet does on-chain: loans, balances, Uniswap positions, governance votes and its first transaction…</p>' +
       '<div id="ob-score-area" class="defi-ob__loading">Computing your score…</div>' +
       '<div class="defi-ob__actions">' +
         '<button class="defi-ob__skip" id="ob-skip2">Skip</button>' +
@@ -389,6 +393,21 @@
       var score = (r && r.score) || (r && r.data && r.data.score);
       // The band's name comes from the shared table, like every other surface.
       var band = typeof score === "number" && window.DefiBands ? window.DefiBands.forScore(score).label : (r && r.score_band) || "—";
+      // No number while scores are paused (#820). And with a read missing nobody
+      // knows that there is no history, only that no score could be made.
+      var unread = [].concat((r && r.inputs_failed) || [], (r && r.inputs_unread) || []);
+      var noScore = r && r.current_score_hold
+        ? "Current scores are paused because a price feed has stopped. This is not about your wallet."
+        : r && r.scored === false && r.reason !== "data_unavailable" && unread.length
+        ? "Some of our data sources did not answer, and the others found no activity, so no score was computed." : "";
+      if (noScore) {
+        var said = document.getElementById("ob-score-area");
+        said.classList.remove("defi-ob__loading");
+        said.innerHTML = '<p style="margin:0 0 18px;text-align:center">' + noScore + " You can still continue.</p>";
+        document.getElementById("ob-next2").disabled = false;
+        bumpScanCount();
+        return;
+      }
       if (r && r.scored === false) {
         // #173: the score was withheld (no on-chain history, or no source
         // answered) — say that, not "backend unreachable", and show no number.
@@ -457,12 +476,12 @@
         ' via email, with a 1-hour cooldown.' +
       '</div>' +
       (isPaid ?
-        '<div id="ob-alert-result" style="margin-bottom:14px"></div>' : '') +
+        '<div id="ob-alert-result" role="status" style="margin-bottom:14px;font-size:13px;overflow-wrap:anywhere"></div>' : '') +
       (!isPaid ?
         '<div class="defi-ob__upsell">' +
           '<h4>Alerts unlock with Pro ($15/mo)</h4>' +
           '<ul><li>Email + Telegram alerts, evaluated on a 5-minute schedule</li>' +
-              '<li>Up to 25 active rules</li>' +
+              '<li>Up to 10 active rules</li>' +
               '<li>30-day score history</li></ul>' +
         '</div>' : '') +
       '<div class="defi-ob__actions">' +
@@ -477,8 +496,9 @@
     document.getElementById("ob-skip3").addEventListener("click", function () { finishOnboarding("skipped"); });
 
     if (isPaid) {
+      loadRuleFile();
       document.getElementById("ob-skip-rule").addEventListener("click", function () { renderStep(4); });
-      document.getElementById("ob-create-rule").addEventListener("click", createSuggestedRule);
+      document.getElementById("ob-create-rule").addEventListener("click", function () { createRule(this); });
     } else {
       document.getElementById("ob-go-pricing").addEventListener("click", function () {
         // We mark complete BEFORE the navigation so the modal doesn't pop again on return.
@@ -487,45 +507,37 @@
     }
   }
 
-  async function createSuggestedRule() {
-    var snap = window.DefiAuth.snapshot();
-    var btn = document.getElementById("ob-create-rule");
-    var resultEl = document.getElementById("ob-alert-result");
-    btn.disabled = true; btn.textContent = "Creating…";
-
-    // Best-effort: ensure the user has at least one email channel. If not,
-    // we surface a hint pointing them to the alerts page rather than asking
-    // for an email here (keeps the modal simple).
-    var chans = await api("/api/alerts/channels");
-    var emailChan = (chans && chans.channels || []).find(function (c) { return c.kind === "email"; });
-    if (!emailChan) {
-      resultEl.innerHTML =
-        '<div style="color:var(--defi-warn);font-size:13px">' +
-        'No email channel set up yet. We\'ll save the rule once you add one on the ' +
-        '<a href="/dashboard/alerts/" style="color:var(--defi-accent)">Alerts page</a>.' +
-        '</div>';
-      btn.disabled = false; btn.textContent = "Create rule →";
-      return;
-    }
-
-    var r = await api("/api/alerts/rules", {
-      method: "POST",
-      body: JSON.stringify({
-        wallet_address: snap.primaryWallet,
-        kind: "health_factor",
-        params: { lt: 1.3 },
-        channels: ["email"],
-        cooldown_secs: 3600,
-      }),
+  // What "Create rule" does is in a file of its own, because few page views open
+  // this step. It is loaded with the step, and by a press when it is not there.
+  var RULE_FILE = document.currentScript.src.replace("onboarding.js", "onboarding-rule.js"), loading = null;
+  function loadRuleFile() {
+    if (window.DefiTourRule) return Promise.resolve();
+    return loading = loading || new Promise(function (resolve) {
+      var s = document.createElement("script");
+      s.src = RULE_FILE;
+      s.onload = s.onerror = function () { s.remove(); loading = null; resolve(); };
+      document.head.appendChild(s);
     });
-    if (!r.success) {
-      resultEl.innerHTML = '<div style="color:var(--defi-bad);font-size:13px">' +
-        'Couldn\'t create rule: ' + r.error + '</div>';
-      btn.disabled = false; btn.textContent = "Create rule →";
-      return;
+  }
+  async function createRule(btn) {
+    if (!window.DefiTourRule) {
+      if (btn.getAttribute("aria-busy")) return;
+      var label = btn.textContent, result = document.getElementById("ob-alert-result");
+      if (result.firstChild) result.firstChild.style.visibility = "hidden"; // keeps its room, so nothing moves
+      btn.setAttribute("aria-busy", "true"); // not disabled: disabling would drop keyboard focus
+      btn.textContent = "Creating…";
+      await loadRuleFile();
+      btn.removeAttribute("aria-busy");
+      btn.textContent = label;
+      if (!window.DefiTourRule) {
+        result.innerHTML = '<span style="color:var(--defi-bad)">Part of this page did not load, so no rule was made. Check your connection and try again.</span>';
+        btn.scrollIntoView({ block: "center" }); // the message can push it out of a low dialog
+        return;
+      }
     }
-    resultEl.innerHTML = '<div style="color:var(--defi-good);font-size:13px">✓ Rule active. Rules are evaluated on a 5-minute schedule, and we\'ll email you when this one sees HF below 1.3.</div>';
-    setTimeout(function () { renderStep(4); }, 1100);
+    // Once the rule is made this step is done, also when the page is left before Next.
+    var made = function () { setOb({ step: 4 }); };
+    window.DefiTourRule(btn, { api: api, finish: finishOnboarding, step: renderStep, made: made });
   }
 
   function renderStep4(body) {
@@ -540,7 +552,7 @@
         '<h4>Want longer history & more wallets?</h4>' +
         '<ul>' +
           '<li><strong>Pro $15/mo</strong> — 30-day history, 3 wallets, 10 alert rules</li>' +
-          '<li><strong>Plus $49/mo</strong> — 1-year history, 10 wallets, Telegram + webhook</li>' +
+          '<li><strong>Plus $49/mo</strong> — 1-year history, 10 wallets, webhook delivery</li>' +
         '</ul>' +
       '</div>' +
       '<div class="defi-ob__actions">' +
@@ -563,7 +575,14 @@
     return n;
   }
 
+  // /dashboard/score/?wallet=… is where badges and shared cards lead, for a
+  // reader who may have no wallet: nothing may stand in front of it.
+  function isAddressLookup() {
+    return /^\/dashboard\/score\/?$/.test(location.pathname) && new URLSearchParams(location.search).has("wallet");
+  }
+
   function shouldShowNudge() {
+    if (isAddressLookup()) return false;
     var snap = window.DefiAuth ? window.DefiAuth.snapshot() : { tier: "free" };
     if (snap.tier && snap.tier !== "free") return false;
     var n = parseInt(localStorage.getItem(KEY_SCAN) || "0", 10);
@@ -626,6 +645,7 @@
     // visit there is not met with a wallet prompt (#108). Someone already part
     // way through the steps still resumes them.
     if (st.status === "new" && /^\/audits(\/|$)/.test(location.pathname)) return;
+    if (isAddressLookup()) return;
     ensureModal();
     renderStep(st.step || 1);
     openModal();

@@ -49,6 +49,22 @@ const c = H.counter(), ok = c.check;
       ok(n("no page error, nothing kept in the browser"), !errors.length && await page.evaluate(() => localStorage.length + sessionStorage.length) === 0, errors);
       await ctx.close();
     }
+    {
+      // Going back by keyboard in a low window: the sticky bar covers nothing.
+      who = "auditor";
+      const { ctx, page } = await open(1280, "nodes");
+      await page.setViewportSize({ width: 1280, height: 400 });
+      await page.evaluate(() => { const all = document.querySelectorAll("main a, main button, main [tabindex='0']"); all[all.length - 1].focus(); scrollTo(0, document.documentElement.scrollHeight); });
+      const under = []; let back = 0;
+      for (; back < 60; back++) {
+        await page.keyboard.press("Shift+Tab");
+        const at = await page.evaluate(() => { const e = document.activeElement; return e.closest("main") && { name: e.textContent.trim().slice(0, 40), top: e.getBoundingClientRect().top, bar: document.querySelector(".ds-admin__topbar").getBoundingClientRect().bottom, high: e.offsetHeight }; });
+        if (!at) break;
+        if (at.high < 200 && at.top < at.bar - 1) under.push(at);
+      }
+      ok("Shift+Tab: no control ends up under the bar", back > 3 && !under.length, { back, under });
+      await ctx.close();
+    }
     for (const role of Object.keys(ROLES)) {
       const wrong = [];
       for (const [p, action] of Object.entries(PAGES)) {

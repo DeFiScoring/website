@@ -19,9 +19,9 @@ import { ingest, pending, resolve, canonicalJson, sha256Hex } from "./crosswalk.
 export const REGISTER_AGENT = "master-register";
 export const rowUri = (registerId, sheet, id) => `register://${registerId}/${encodeURIComponent(sheet)}/${encodeURIComponent(id)}`;
 
-/** The digest that finds copies: the row without its id and blank cells. A row with nothing else keeps its id, so empty rows are not copies of each other. */
-export function rowDigest(spec, row) {
-  const cells = Object.entries(row.data).map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v && k !== spec.id_column);
+/** The digest that finds copies: the row without its id and blank cells. A row with nothing else keeps its id, so empty rows are not copies of each other. `idHeader` is the id column's heading in this export, which may differ from the contract's in case or punctuation. */
+export function rowDigest(spec, row, idHeader = spec.id_column) {
+  const cells = Object.entries(row.data).map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v && k !== idHeader);
   return "sha256:" + sha256Hex(canonicalJson(cells.length ? Object.fromEntries(cells) : { [spec.id_column]: row.id }));
 }
 
@@ -43,16 +43,29 @@ export function linkRegister(store, { plan, manifest, contract }) {
     if (s.status !== "imported" || !kind) { not_linked.push({ sheet: s.name, id: null, reason: "sheet-not-imported" }); continue; }
     for (const id of [...s.rejectedIds].sort()) not_linked.push({ sheet: s.name, id, reason: "row-rejected" });
     for (const row of s.accepted) {
-      const content_digest = rowDigest(spec, row);
+      const content_digest = rowDigest(spec, row, s.idHeader);
       const r = ingest(store, { kind, agent_id: REGISTER_AGENT, agent_ref: refOf(s.name, row.id), source: { system: contract.register_id, uri: rowUri(contract.register_id, s.name, row.id) },
-        // The register has no revision per row. The content is the revision, so an unchanged row in a later export adds nothing.
-        source_revision: content_digest, content_digest, observed_at });
+        source_revision: revisionOf(store, kind, contract.register_id, rowUri(contract.register_id, s.name, row.id), content_digest, observed_at), content_digest, observed_at });
       if (!r.ok) { not_linked.push({ sheet: s.name, id: row.id, reason: r.rejection.code }); continue; }
       linked++;
       results[r.result] = (results[r.result] ?? 0) + 1;
     }
   }
   return { ok: true, linked, results, not_linked, duplicates: registerDuplicates(store, contract.register_id) };
+}
+
+/**
+ * The register has no revision per row. The content is the revision, so an unchanged row in a
+ * later export adds nothing. A row that goes back to what it said earlier is a new revision,
+ * named by its content and the export's time, or the crosswalk would still show the text before it.
+ */
+function revisionOf(store, kind, system, uri, digest, at) {
+  const r = resolve(store, { kind, system, uri });
+  const revisions = r.status === "resolved" ? store.canonicals.get(r.chain[0]).revisions : [];
+  const known = revisions.findLast((x) => x.content_digest === digest);
+  if (!known) return digest;
+  const latest = revisions.reduce((a, b) => (Date.parse(b.observed_at) >= Date.parse(a.observed_at) ? b : a));
+  return latest === known || Date.parse(at) <= Date.parse(latest.observed_at) ? known.source_revision : `${digest}@${at}`;
 }
 
 /** Names over 200 characters or with control characters are not valid agent refs, so those use a digest of the name. */

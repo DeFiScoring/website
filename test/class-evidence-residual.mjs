@@ -109,28 +109,28 @@ export const PROBES = [
   [1, "#171", "RWA distributed measures use the issued-unit denominator", (M) => {
     if (!v2(M)) {
       const { asset, obs } = rwaInput(M, "rwa_a", "distributed");
-      const r = M.ct.rwaRow(asset, "distributed", obs, { asOf: T0 });
+      const r = M.ct.rwaRow(asset, "distributed", obs, { asOf: T0, navBudgetMs: 10 * DAY });
       return res(false, `cohort-transforms ${M.ct.COHORT_TRANSFORMS_VERSION}: distributed = supply × market price (${r.value?.value}); #171 decision is chain-observed supply × issuer NAV per token`);
     }
-    const ok = M.ct.rwaRow(rwaInput(M, "rwa_a", "distributed").asset, rwaInput(M, "rwa_a", "distributed").obs, { asOf: T0 });
+    const ok = M.ct.rwaRow(rwaInput(M, "rwa_a", "distributed").asset, rwaInput(M, "rwa_a", "distributed").obs, { asOf: T0, navBudgetMs: 10 * DAY });
     const cur = rwaInput(M, "rwa_b", "distributed", { curatedSupply: true });
-    const bad = M.ct.rwaRow(cur.asset, cur.obs, { asOf: T0 });
+    const bad = M.ct.rwaRow(cur.asset, cur.obs, { asOf: T0, navBudgetMs: 10 * DAY });
     return all({ "value = 1000 issued units × NAV 1.01": num(ok.value) === 1010, "supply units shown": ok.supply?.base === "1000",
       "platform-reported supply refused for distributed": bad.status === "withheld" && /chain-observed/.test(bad.reason) });
   }],
   [2, "#171", "represented measures distinguish legal claims from token balances", (M) => {
     if (v2(M)) {
       const r = rwaInput(M, "rwa_r", "represented", { curatedSupply: true });
-      const row = M.ct.rwaRow(r.asset, r.obs, { asOf: T0 });
+      const row = M.ct.rwaRow(r.asset, r.obs, { asOf: T0, navBudgetMs: 10 * DAY });
       const d = rwaInput(M, "rwa_d", "distributed", { curatedSupply: true });
       return all({ "represented units come from the register with a document": row.supply?.curated?.documentRef === "synthetic-doc/register-1",
         "type itself carries evidence": !!row.typeEvidence?.documentRef,
-        "distributed refuses register-reported units": M.ct.rwaRow(d.asset, d.obs, { asOf: T0 }).status === "withheld" });
+        "distributed refuses register-reported units": M.ct.rwaRow(d.asset, d.obs, { asOf: T0, navBudgetMs: 10 * DAY }).status === "withheld" });
     }
     const { asset, obs } = rwaInput(M, "rwa_r", "represented");
-    const rep = M.ct.rwaRow(asset, "represented", obs, { asOf: T0 });
+    const rep = M.ct.rwaRow(asset, "represented", obs, { asOf: T0, navBudgetMs: 10 * DAY });
     const cur = rwaInput(M, "rwa_d", "distributed", { curatedSupply: true });
-    const dist = M.ct.rwaRow(cur.asset, "distributed", cur.obs, { asOf: T0 });
+    const dist = M.ct.rwaRow(cur.asset, "distributed", cur.obs, { asOf: T0, navBudgetMs: 10 * DAY });
     const ev = rwaEval(M, RF.complete("rwa_ok"));
     return all({ "represented is a documented register amount": rep.curated?.documentRef === "synthetic-doc/register-1" && rep.supply === undefined,
       "distributed refuses register amounts": dist.status === "withheld" && dist.reason === "distributed-must-be-chain-observed",
@@ -232,8 +232,8 @@ export const PROBES = [
     const { asset, obs } = rwaInput(M, "rwa_c", "distributed");
     const fix = obs.map((o) => (o.kind === "nav" ? { ...o, observed_at: T0 - 60e3, ...(v2(M) ? { navPerToken: { amount: "1.00", currency: "USD" } } : { amount: { value: "1000", currency: "USD" } }) } : o));
     const all2 = [...obs, ...fix.filter((o) => o.kind === "nav")];
-    const before = v2(M) ? M.ct.rwaRow(asset, all2, { asOf: T0 - 120e3 }) : M.ct.rwaRow(asset, "nav", all2, { asOf: T0 - 120e3 });
-    const after = v2(M) ? M.ct.rwaRow(asset, all2, { asOf: T0 }) : M.ct.rwaRow(asset, "nav", all2, { asOf: T0 });
+    const before = v2(M) ? M.ct.rwaRow(asset, all2, { asOf: T0 - 120e3, navBudgetMs: 10 * DAY }) : M.ct.rwaRow(asset, "nav", all2, { asOf: T0 - 120e3, navBudgetMs: 10 * DAY });
+    const after = v2(M) ? M.ct.rwaRow(asset, all2, { asOf: T0, navBudgetMs: 10 * DAY }) : M.ct.rwaRow(asset, "nav", all2, { asOf: T0, navBudgetMs: 10 * DAY });
     return all({ "both items kept in the evidence ids": nav?.evidence_ids?.includes("e_nav") && nav.evidence_ids.includes("e_nav_corr"),
       "snapshot before the correction reproduces the earlier value": num(before.value) === num(a.value) && num(after.value) === 1000 });
   }],
@@ -266,9 +266,9 @@ export const PROBES = [
   }],
   [18, "#171/#167", "cohort inclusion can be reconstructed as of the snapshot date", (M) => {
     const late = rwaInput(M, "rwa_late", v2(M) ? "represented" : "distributed", { typeReview: T0 + 5 * DAY });
-    const at = (asOf) => (v2(M) ? M.ct.rwaRow(late.asset, late.obs, { asOf }) : M.ct.rwaRow(late.asset, "represented", late.obs, { asOf }));
+    const at = (asOf) => (v2(M) ? M.ct.rwaRow(late.asset, late.obs, { asOf, navBudgetMs: 10 * DAY }) : M.ct.rwaRow(late.asset, "represented", late.obs, { asOf, navBudgetMs: 10 * DAY }));
     const r = at(T0);
-    const early = v2(M) ? M.ct.rwaRow(late.asset, late.obs, { asOf: T0 - 3 * DAY }) : M.ct.rwaRow(late.asset, "nav", late.obs, { asOf: T0 - 3 * DAY });
+    const early = v2(M) ? M.ct.rwaRow(late.asset, late.obs, { asOf: T0 - 3 * DAY, navBudgetMs: 10 * DAY }) : M.ct.rwaRow(late.asset, "nav", late.obs, { asOf: T0 - 3 * DAY, navBudgetMs: 10 * DAY });
     return all({ "observation after the snapshot is not used": early.status !== "computed" || early.valuationDate < T0 - 3 * DAY,
       "steward evidence reviewed after the snapshot does not include the asset": !["computed", "curated"].includes(r.status) });
   }],
@@ -277,7 +277,7 @@ export const PROBES = [
   [19, "#192/#172", "NFT collection identity is separate from token identity", (M) => {
     const ev = nftEval(M, NF.healthy());
     const itemBid = nftEval(M, NF.healthy("col_ib", { bids: { ...NF.healthy().bids, levels: [{ price: 5, quantity: 50, token_id: 7 }, ...NF.healthy().bids.levels] } }));
-    const rows = [nftCol("col_s1", { tokenRange: [0, 999] }), nftCol("col_s2", { tokenRange: [1000, 1999] })].map((c) => M.ct.nftRow(c, nftObs(c.id), { asOf: T0 }));
+    const rows = [nftCol("col_s1", { tokenRange: [0, 999] }), nftCol("col_s2", { tokenRange: [1000, 1999] })].map((c) => M.ct.nftRow(c, nftObs(c.id), { asOf: T0, floorBudgetMs: 2 * DAY }));
     return all({ "subject is the collection": ev.scope === "collection" && ev.statement === M.nft.COLLECTION_STATEMENT,
       "token bids are not collection depth": itemBid.factors.bid_depth.item_bids_excluded === 1,
       "shared contract → two identities": rows[0].identity.contract === rows[1].identity.contract && rows[0].identity.tokenRange !== rows[1].identity.tokenRange && rows.every((r) => r.status === "computed") });
@@ -296,44 +296,44 @@ export const PROBES = [
   }],
   [22, "#192/#172", "executed sales are separated from listings and bids", (M) => {
     const ev = nftEval(M, NF.healthy());
-    const row = M.ct.nftRow(nftCol("col_x"), nftObs("col_x"), { asOf: T0 });
+    const row = M.ct.nftRow(nftCol("col_x"), nftObs("col_x"), { asOf: T0, floorBudgetMs: 2 * DAY });
     return all({ "class: floors are labelled ask floors, apart from sales": ev.display.floors.every((x) => /ask floor/.test(x.label)) && ev.factors.sales_activity.raw.provenance.kind === "source_records",
       "class: bids a separate dimension": !!ev.factors.bid_depth.depth,
       "cohort: floor, sales and bids are separate parts": !!row.floor && row.sales.status === "observed" && row.bids.status === "observed" });
   }],
   [23, "#192/#172", "bid depth is tied to a defined execution size", (M) => {
     const d = nftEval(M, NF.healthy()).factors.bid_depth;
-    const row = M.ct.nftRow(nftCol("col_b"), nftObs("col_b"), { asOf: T0 });
+    const row = M.ct.nftRow(nftCol("col_b"), nftObs("col_b"), { asOf: T0, floorBudgetMs: 2 * DAY });
     return all({ "class: one row per stated quantity (≥3)": d.depth.length >= 3 && d.depth.every((x) => Number.isInteger(x.quantity)),
       "class: reference quantity named": d.reference?.quantity === NF.FIXTURE_PARAMS.bids.reference_quantity,
       "cohort: depth per stated level with quantity": row.bids.depth.every((x) => x.level && x.quantity != null) && row.bids.absorbableFloorSales != null });
   }],
   [24, "#172", "floor prices with no eligible supply are withheld", (M) => {
-    const none = M.ct.nftRow(nftCol("col_n"), nftObs("col_n", { eligible: null }), { asOf: T0 });
-    const zero = M.ct.nftRow(nftCol("col_z"), nftObs("col_z", { eligible: "0" }), { asOf: T0 });
+    const none = M.ct.nftRow(nftCol("col_n"), nftObs("col_n", { eligible: null }), { asOf: T0, floorBudgetMs: 2 * DAY });
+    const zero = M.ct.nftRow(nftCol("col_z"), nftObs("col_z", { eligible: "0" }), { asOf: T0, floorBudgetMs: 2 * DAY });
     const c = M.ct.rankCohort("nft-indicative", [none, zero]);
     return all({ "no-eligible-supply, no value": [none, zero].every((r) => r.status === "no-eligible-supply" && !r.value), "not ranked": c.ranked.length === 0 && c.coverage.withheld === 2 });
   }],
   [25, "#172", "eligible NFT supply rules are documented", (M) => {
     const p = path.join(M.root, "docs/methodology/nft-indicative-cohort.md");
     const t = fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
-    const row = M.ct.nftRow(nftCol("col_e"), nftObs("col_e"), { asOf: T0 });
+    const row = M.ct.nftRow(nftCol("col_e"), nftObs("col_e"), { asOf: T0, floorBudgetMs: 2 * DAY });
     return all({ "methodology file exists (#172 names it)": !!t, "defines eligible supply incl. burned and locked tokens": /eligible supply/i.test(t) && /burn/i.test(t) && /lock/i.test(t),
       "row states the definition used": row.eligibleSupply?.definition === "nft_eligible" });
   }],
   [26, "#172/#192", "spam and suspected wash activity affect eligibility explicitly", (M) => {
-    const spam = M.ct.nftRow(nftCol("col_sp", { inclusion: { status: "excluded", reason: "spam-lookalike" } }), nftObs("col_sp"), { asOf: T0 });
+    const spam = M.ct.nftRow(nftCol("col_sp", { inclusion: { status: "excluded", reason: "spam-lookalike" } }), nftObs("col_sp"), { asOf: T0, floorBudgetMs: 2 * DAY });
     const look = nftEval(M, NF.healthy("col_look", { identity: { ...NF.healthy().identity, lookalike_of: "col_healthy" } }));
     const wash = nftEval(M, NF.FIXTURES.find((x) => x.id === "wash_pair").dossier);
     return all({ "cohort: spam excluded with reason": spam.status === "excluded-spam" && spam.reason === "spam-lookalike",
       "class: lookalike excluded": look.subject_state === "excluded" && look.reason === "spam_or_lookalike",
       "class: wash-sensitive sales withheld, not scored": wash.factors.sales_activity.state === "wash_sensitive",
-      "cohort: wash flag reserved (null until #113)": M.ct.nftRow(nftCol("col_w"), nftObs("col_w"), { asOf: T0 }).sales.washTradingFlag === null });
+      "cohort: wash flag reserved (null until #113)": M.ct.nftRow(nftCol("col_w"), nftObs("col_w"), { asOf: T0, floorBudgetMs: 2 * DAY }).sales.washTradingFlag === null });
   }],
   [27, "#192/#172", "thin trading cannot imply reliable floor valuation", (M) => {
     const inactive = nftEval(M, NF.healthy("col_thin", { sales: { ...NF.healthy().sales, lifetime_trades: 3 } }));
     const dormant = nftEval(M, NF.healthy("col_dorm", { sales: { ...NF.healthy().sales, trades: [] } }));
-    const row = M.ct.nftRow(nftCol("col_t"), nftObs("col_t", { sales: { count: "0" } }), { asOf: T0 });
+    const row = M.ct.nftRow(nftCol("col_t"), nftObs("col_t", { sales: { count: "0" } }), { asOf: T0, floorBudgetMs: 2 * DAY });
     return all({ "below activity minimum excluded": inactive.subject_state === "excluded" && inactive.reason === "inactive_below_minimum",
       "no window sales: high severity, stated": dormant.factors.sales_activity.state === "observed_none" && /No executed sale/.test(dormant.factors.sales_activity.statement),
       "cohort: zero sales labelled indicative, sales observed-zero": row.label === "indicative" && row.sales.status === "observed-zero" });
@@ -349,26 +349,26 @@ export const PROBES = [
   }],
   [30, "#192/#172", "collection and token views do not mix their metrics", (M) => {
     const h = M.nft.holdingsFigure(3, 2.5);
-    const c = M.ct.rankCohort("nft-indicative", [M.ct.nftRow(nftCol("col_v"), nftObs("col_v"), { asOf: T0 })]);
+    const c = M.ct.rankCohort("nft-indicative", [M.ct.nftRow(nftCol("col_v"), nftObs("col_v"), { asOf: T0, floorBudgetMs: 2 * DAY })]);
     let threw = false;
     try { M.ct.rankCohort("nft-indicative", [{ id: "x", measure: "circulating_cap", status: "computed" }]); } catch { threw = true; }
     return all({ "wallet figure labelled count × collection figure": /collection figure/.test(h.label) && h.statement === M.nft.COLLECTION_STATEMENT,
       "cohort labelled indicative": c.label === "indicative", "a fungible row cannot enter the NFT cohort": threw });
   }],
   [31, "#172/#192", "excluded collections retain a reason and review state", (M) => {
-    const row = M.ct.nftRow(nftCol("col_ex", { inclusion: { status: "excluded", reason: "spam-lookalike", review_state: "confirmed", reviewed_at: T0 - DAY, reviewer_role: "nft-steward" } }), nftObs("col_ex"), { asOf: T0 });
+    const row = M.ct.nftRow(nftCol("col_ex", { inclusion: { status: "excluded", reason: "spam-lookalike", review_state: "confirmed", reviewed_at: T0 - DAY, reviewer_role: "nft-steward" } }), nftObs("col_ex"), { asOf: T0, floorBudgetMs: 2 * DAY });
     const ev = nftEval(M, NF.healthy("col_lk", { identity: { ...NF.healthy().identity, lookalike_of: "col_healthy" }, review: { state: "confirmed", reviewed_at: NF.daysFrom(-2), reviewer_role: "nft-steward" } }));
     return all({ "cohort: reason kept": row.reason === "spam-lookalike", "cohort: review state kept": row.review?.state === "confirmed",
       "class: reason kept": ev.reason === "spam_or_lookalike", "class: review state kept": ev.review?.state === "confirmed" });
   }],
   [32, "#172", "NFT price corrections preserve prior snapshot values", (M) => {
     const obs = [...nftObs("col_c"), { subject_id: "col_c", kind: "floor", amount: "1.5", currency: "USD", observed_at: T0 - 60e3, source: "synthetic_market", corrects: T0 - 3600e3 }];
-    const before = M.ct.nftRow(nftCol("col_c"), obs, { asOf: T0 - 120e3 });
-    const after = M.ct.nftRow(nftCol("col_c"), obs, { asOf: T0 });
+    const before = M.ct.nftRow(nftCol("col_c"), obs, { asOf: T0 - 120e3, floorBudgetMs: 2 * DAY });
+    const after = M.ct.nftRow(nftCol("col_c"), obs, { asOf: T0, floorBudgetMs: 2 * DAY });
     return all({ "snapshot before the correction keeps floor 2": before.floor.amount === "2" && num(before.value) === 2000, "after: corrected floor": after.floor.amount === "1.5" });
   }],
   [33, "#172/#192", "NFT cohort output distinguishes indicative values from executed sales", (M) => {
-    const row = M.ct.nftRow(nftCol("col_i"), nftObs("col_i"), { asOf: T0 });
+    const row = M.ct.nftRow(nftCol("col_i"), nftObs("col_i"), { asOf: T0, floorBudgetMs: 2 * DAY });
     return all({ "value is nft_indicative_value, labelled": row.value.measure === "nft_indicative_value" && row.label === "indicative",
       "sales are counts and volumes, not a value": row.sales.count === "12" && row.sales.volume?.amount === "24" && !("value" in row.sales) });
   }],

@@ -13,10 +13,12 @@ import { Q } from "./liquidation-journal.js";
 
 export const STAKING_LEDGER_VERSION = "staking-ledger/1";
 const q = Q.of, t = (s) => Date.parse(s);
+const within = (name, v, ok) => { const x = q(v); if (!ok(x)) throw new RangeError(`${name} is out of range`); return x; };
+const notNegative = (x) => x.cmp(0) >= 0;
 
 /** One economic exposure: shares × rate = underlying. A receipt replaces shares; it never adds capital. */
 export function openStake({ id, holder, shares, rate, operator, product_version }) {
-  return { id, product_version, operator, shares: q(shares), rate: q(rate), receipts: [], claims_total: q(0), holder, log: [] };
+  return { id, product_version, operator, shares: within("shares", shares, notNegative), rate: within("rate", rate, notNegative), receipts: [], claims_total: q(0), holder, log: [] };
 }
 
 export function exposure(s) {
@@ -25,9 +27,10 @@ export function exposure(s) {
   return { shares_underlying: inShares.toString(), receipts_underlying: inReceipts.toString(), economic_exposure: inShares.add(inReceipts).toString() };
 }
 
-/** Request a withdrawal: burn shares, issue a queue receipt for the same underlying. */
+/** Request a withdrawal: burn shares the stake has, issue a queue receipt for the same underlying. Each receipt id is used once. */
 export function requestWithdrawal(s, { receipt_id, shares, requested_at }) {
-  const sh = q(shares), u = sh.mul(s.rate);
+  const sh = within("shares to withdraw", shares, (x) => x.cmp(0) > 0 && x.cmp(s.shares) <= 0), u = sh.mul(s.rate);
+  if (s.receipts.some((r) => r.id === receipt_id)) throw new RangeError(`receipt ${receipt_id} already exists`);
   s.shares = s.shares.sub(sh);
   s.receipts.push({ id: receipt_id, holder: s.holder, underlying: u, requested_at, finalized_at: null, state: "queued" });
   s.log.push({ kind: "withdrawal_requested", receipt_id, underlying: u.toString() });
@@ -46,7 +49,9 @@ export function transferReceipt(s, { receipt_id, to }) {
 /**
  * Terminal recovery for a queued receipt under a reviewed loss policy.
  * policy: { version, reviewed: true, rule: "pass_through_until_finalization" | "cutoff_at_request" | "documented_cutoff", cutoff_at? }
- * penalties: [{ kind: "consensus"|"service", amount, interval_end }]
+ * penalties: [{ kind: "consensus"|"service", amount, interval_start?, interval_end }]
+ * A penalty that cannot be placed against the cutoff leaves the exposure unresolved: leaving it out
+ * would report a recovery that is too high.
  */
 export function terminalRecovery(receipt, policy, penalties, { finalized_at }) {
   if (!policy?.reviewed) return { state: "unresolved", reason: "loss_policy_unreviewed", exposure: receipt.underlying.toString() };
@@ -54,7 +59,16 @@ export function terminalRecovery(receipt, policy, penalties, { finalized_at }) {
   if (policy.rule === "pass_through_until_finalization") cutoff = finalized_at;
   else if (policy.rule === "cutoff_at_request") cutoff = receipt.requested_at;
   else if (policy.rule === "documented_cutoff") cutoff = policy.cutoff_at ?? null;
-  if (!cutoff) return { state: "unresolved", reason: "penalty_cutoff_missing", exposure: receipt.underlying.toString() };
+  const unresolved = (reason) => ({ state: "unresolved", reason, exposure: receipt.underlying.toString() });
+  if (!cutoff) return unresolved("penalty_cutoff_missing");
+  if (Number.isNaN(t(cutoff))) return unresolved("penalty_cutoff_unreadable");
+  for (const p of penalties) {
+    if (!["consensus", "service"].includes(p.kind)) return unresolved("penalty_kind_unknown");
+    within("penalty", p.amount, notNegative);
+    if (Number.isNaN(t(p.interval_end)) || (p.interval_start != null && !(t(p.interval_start) <= t(p.interval_end)))) return unresolved("penalty_interval_unreadable");
+    // Per-epoch detail would be needed to split it (UNSUPPORTED_CASES).
+    if (p.interval_start != null && t(p.interval_start) <= t(cutoff) && t(p.interval_end) > t(cutoff)) return unresolved("penalty_interval_spans_cutoff");
+  }
   const applied = penalties.filter((p) => t(p.interval_end) <= t(cutoff));
   const byKind = { consensus: q(0), service: q(0) };
   for (const p of applied) byKind[p.kind] = byKind[p.kind].add(p.amount);
@@ -66,9 +80,11 @@ export function terminalRecovery(receipt, policy, penalties, { finalized_at }) {
 /**
  * Exit alternatives are mutually exclusive: a quoted secondary sale (with a
  * market discount) or a delayed protocol redemption (with a time-to-cash).
- * Choosing both is refused. The receipt amount is counted once.
+ * Choosing both is refused. The receipt amount is counted once. A negative
+ * discount is a premium; a discount above 1 would be a negative price.
  */
 export function exitAlternatives(receipt, { sale_quote_discount, redemption_eta_days }) {
+  within("sale_quote_discount", sale_quote_discount, (x) => x.cmp(1) <= 0);
   return {
     mutually_exclusive: true,
     alternatives: [
@@ -85,7 +101,7 @@ export function chooseExit(alts, routes) {
 
 /** Restaking adds operator (service) allocation; consensus penalties stay separate. */
 export function restakingAllocation({ underlying, operators }) {
-  const total = operators.reduce((a, o) => a.add(o.allocated), q(0));
+  const total = operators.reduce((a, o) => a.add(within("allocated", o.allocated, notNegative)), q(0));
   // One economic exposure: the underlying, however many operators it is
   // allocated to; the allocation is slashing exposure, not capital (#769).
   return { underlying: q(underlying).toString(), economic_exposure: q(underlying).toString(), allocated: total.toString(), over_allocated: total.cmp(underlying) > 0,
