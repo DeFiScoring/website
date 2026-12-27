@@ -364,6 +364,8 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   ok("both files hold the same exclusions as the page", excl.length > 0 && excl.length === doc.exclusions.from.length + doc.exclusions.to.length && excl.length === (csv.bytes.toString().match(/^exclusion,/gm) || []).length && [...doc.exclusions.from, ...doc.exclusions.to].every((x) => excl.some((t) => t.startsWith(x.position_id) && t.includes(x.reason.replaceAll("_", " ")))), { excl, ex: doc.exclusions });
   ok("390 px: the comparison fits the width", (await H.horizontalOverflow(pp)) <= 0);
   await shot(pp, "compare-390");
+  const wide = async (page, name) => { const v = page.viewportSize(); await page.setViewportSize({ width: 1440, height: 900 }); const over = await H.horizontalOverflow(page); await shot(page, name); await page.setViewportSize(v); return over; };
+  ok("1440 px: the comparison fits the width", (await wide(pp, "compare-1440")) <= 0);
   await press(pp, "Set reminder");
   await press(pp, "Pause", "#rp-remind");
   await press(pp, "Resume", "#rp-remind");
@@ -461,6 +463,10 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
     await t.page.waitForSelector("#rp-tpl");
     const got = await t.page.$$eval("#rp-tpl option", (l) => l.map((o) => [o.value, o.textContent]).filter(([v]) => v.startsWith("layout/")));
     ok("a template saved on this device can be chosen for a schedule, by its name, with only its sections as the value", JSON.stringify(got) === JSON.stringify([[`layout/1:${own.join(",")}`, "Your template “My <b>stress</b> view”"]]), got);
+    await t.page.selectOption("#rp-tpl", got[0][0]); await press(t.page, "Add schedule"); await seen(t.page, "Your own section order: Summary, Scenario", "#rp-schedules");
+    const kept = sql("SELECT * FROM pro_schedules WHERE owner_user_id = ?", PERSON);
+    ok("…the schedule holds that section order and neither the template's name nor its settings", kept.length === 1 && kept[0].template_id === got[0][0] && !/stress|EUR/.test(JSON.stringify(kept)), kept);
+    db.db.prepare("DELETE FROM pro_schedules WHERE owner_user_id = ?").run(PERSON);
     if (await t.page.locator("#rp-revoke").count()) { await t.page.click("#rp-revoke"); await seen(t.page, "Permission withdrawn", "#pro-live, [role=status], #rp-server"); }
     await t.ctx.close();
   }
@@ -520,6 +526,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   ok("older missed periods are listed, the rest counted, with no claim about the time between", /Not prepared for (\d{4}-\d{2}, ){5}\d{4}-\d{2} and [1-4] earlier/.test(list) && /Nothing is watched in between/.test(await inner(kp, "#rp-server")), list);
   ok("390 px: the schedule with its draft fits the width", (await H.horizontalOverflow(kp)) <= 0);
   await shot(kp, "schedule-390");
+  ok("1440 px: the schedule with its draft fits the width", (await wide(kp, "schedule-1440")) <= 0);
   const mark = calls.length;
   await tabTo(kp, `a[href$="${DR}"]`); await kp.keyboard.press("Enter");
   await kp.waitForSelector("#pr-freshness, #pr-doc");
