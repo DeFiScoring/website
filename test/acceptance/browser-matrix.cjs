@@ -178,9 +178,11 @@ async function settle(probe, ok, ms = 2500) {
   while (!ok(v) && Date.now() < end) { await new Promise((r) => setTimeout(r, 100)); v = await probe(); }
   return v;
 }
+// <body> clips on a phone, so a page that is too wide shows it in the body's
+// width and not in the document's: take the larger one.
 const overflow = (page) => page.evaluate(() => {
-  const d = document.documentElement;
-  return { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth, overflows: d.scrollWidth > d.clientWidth + 1 };
+  const d = document.documentElement, scrollWidth = Math.max(d.scrollWidth, document.body.scrollWidth);
+  return { scrollWidth, clientWidth: d.clientWidth, overflows: scrollWidth > d.clientWidth + 1 };
 });
 // Links, controls and badges in <main> that cover one another. Only near
 // neighbours in the document are compared; fixed and sticky ones are meant to.

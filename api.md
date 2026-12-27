@@ -26,7 +26,8 @@ Every request shown in a `http` block on this page, and the response beneath it,
 ## 2. Authentication
 
 **No key is required to read a score.** `GET /api/wallet-score` is public and
-stays that way, under a shared per-IP rate limit.
+stays that way, under a shared per-IP rate limit. To look at one address in a
+browser instead, use the [public score page](/dashboard/score/?wallet=).
 
 A key changes *which budget you spend*, not what you can reach. Present one and
 your requests are metered against your plan's own daily quota instead of the
@@ -290,7 +291,7 @@ GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
     },
     "liquidity_provision": {
       "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
-      "rationale": "No Uniswap V3 LP positions found — neutral score."
+      "rationale": "No Uniswap V3 LP positions found; Base is not checked yet — neutral score."
     },
     "governance": {
       "weight": 0.1, "real": true, "value": 55, "voteCount": 2, "uniqueDaos": 2,
@@ -336,6 +337,13 @@ five pillars are real, but they weigh 0.25 + 0.10 + 0.15, so `coverage` is
 placeholders. A 720 at `coverage: 1.0` and a 720 at `coverage: 0.4` are not
 the same claim, and the API tells you which one you have.
 
+**Why a pillar is `real: false`.** For loan reliability, portfolio health and
+liquidity provision it means that nothing was found, unless `inputs_failed` or
+`inputs_unread` (both below) names one of that pillar's reads. Then nobody
+knows, and the pillar must not be read as "no loans" or "no liquidity".
+Governance and account age are `false` only when their read failed: zero votes
+and a wallet without transactions are results of their own, with `real: true`.
+
 **`as_of` and `freshness` (#146).** Every wallet score response, scored or
 not, carries `as_of`, the time the score describes (the same instant as
 `timestamp`), and `freshness`, the label the `wallet_score` budget of the
@@ -352,14 +360,20 @@ and never stored with the score.
 wallet's score can move without its on-chain position changing.
 
 **Failed inputs.** A scored response carries `status`. It is `observed`
-when every portfolio, DeFi, governance and account-age read answered. It is
+when every portfolio, DeFi, governance and account-age read answered, apart
+from the position reads named in `inputs_unread`. It is
 `partial` when any of those reads failed, with the exceptions for the account
 age described below; the response then lists
 `inputs_failed`, each entry an `{ input, chain, source }` failure class with
 no provider message. A failed read is scored like an empty one (a neutral
 pillar; the account age is neutral only when no date is known), so a `partial` number can differ from the wallet's real score. It
 is therefore **not stored**: score history, the badge and `score_change`
-alerts only ever compare complete observations.
+alerts only ever compare scores with the status `observed`.
+
+**Unread positions.** `inputs_unread` lists, in the same form, the position
+reads that got no answer and that `status` does not count as failed. The score
+treats them as "no position". The field is absent when there are none, and it
+is not stored with the score.
 
 **When the account age is a lower bound.** The first transaction is looked up
 on the five Tier 1 chains. When only some of them could be read, `account_age`
@@ -418,7 +432,7 @@ GET /api/wallet-score?wallet=0x00000000000000000000000000000000000000e1
     },
     "liquidity_provision": {
       "weight": 0.15, "real": false, "value": 50, "lpCount": 0,
-      "rationale": "No Uniswap V3 LP positions found — neutral score."
+      "rationale": "No Uniswap V3 LP positions found; Base is not checked yet — neutral score."
     },
     "governance": {
       "weight": 0.1, "real": true, "value": 30, "voteCount": 0, "uniqueDaos": 0,
@@ -769,13 +783,37 @@ curl "https://defiscoring.com/api/score/aave-v3"
 ## 6. Webhooks (Plus and Enterprise)
 
 Alert rules on a watched wallet (health factor, liquidation risk, score
-change, price, token approvals, protocol events) can deliver to an HTTPS
+change, price, token approvals) can deliver to an HTTPS
 webhook as well as to email or Telegram. Webhook channels are available on the
 **Plus** and **Enterprise** plans; alert rules themselves start at Pro. Add the
-channel under alert settings on the dashboard. As with every alert channel,
-deliveries start once the channel is verified.
+channel on the [Alerts page](/dashboard/alerts/) of the dashboard. As with every
+alert channel, alerts are sent once the channel is confirmed.
 
-When a rule fires we send one `POST` with a JSON body to your URL:
+**Confirming the endpoint.** When you add the channel, and each time you choose
+**Send a new code**, we send one test event to your URL:
+
+```json
+// channel.confirmation
+{
+  "event": "channel.confirmation",
+  "sent_at": 1796745000000,
+  "code": "48210573",
+  "expires_at": 1796746800000,
+  "message": "This endpoint was added to an account on DeFi Scoring (defiscoring.com) to receive its alerts. To confirm it, enter the code on the Alerts page within 30 minutes. If you did not ask for this, ignore this message. No alerts are sent here unless the code is entered.",
+  "alerts_url": "https://defiscoring.com/dashboard/alerts/"
+}
+```
+
+Enter the `code` on the Alerts page. It is valid for 30 minutes and five
+attempts, and a new code replaces the one before. The event has the same headers
+and the same signature as an alert, so an endpoint that refuses unsigned
+requests needs the signing secret first. If it answers with an error, or not
+within 5 seconds, the code is withdrawn: correct the endpoint and send a new
+one. We send at most 3 codes to one URL, and 10 for one account, in 10 minutes.
+A code that your endpoint answered with an error or a redirect is not counted.
+An account can ask for a code at most 30 times in 10 minutes.
+
+**Alerts.** When a rule fires we send one `POST` with a JSON body to your URL:
 
 ```json
 // alert.fired
@@ -785,22 +823,23 @@ When a rule fires we send one `POST` with a JSON body to your URL:
   "rule": {
     "id": "01JEV7Q8M2ZK4T6N9B3XWHC5RD",
     "kind": "score_change",
-    "wallet_address": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f"
+    "wallet_address": "0x1111111111111111111111111111111111111111"
   },
   "reason": "score_changed_by_-62",
   "snapshot": { "score": 598, "previous": 660, "delta": -62 },
-  "dashboard_url": "https://defiscoring.com/dashboard/?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f"
+  "dashboard_url": "https://defiscoring.com/dashboard/score/?wallet=0x1111111111111111111111111111111111111111"
 }
 ```
 
 `fired_at` is Unix milliseconds. `snapshot` depends on the rule's `kind`.
 
-Headers sent with every delivery:
+`sent_at` and `expires_at` above are Unix milliseconds too. Headers sent with
+every delivery:
 
 | Header | Value |
 |---|---|
 | `Content-Type` | `application/json` |
-| `X-DeFiScoring-Event` | `alert.fired` |
+| `X-DeFiScoring-Event` | `alert.fired`, or `channel.confirmation` for the test event |
 | `X-DeFiScoring-Delivery` | A delivery id, unique per delivery. |
 | `X-DeFiScoring-Signature` | `t=<unix_ms>,v1=<hex>` |
 
@@ -826,9 +865,17 @@ function verify(rawBody, header, secret, toleranceMs = 5 * 60 * 1000) {
 
 **Delivery rules.** The URL must be `https` on port 443 with a public hostname
 (no IP literals, no embedded credentials, no `localhost` or internal names).
-Redirects are not followed. A non-2xx response, a redirect, or no response
-within 10 seconds is recorded as a failed delivery; deliveries are not retried
-automatically.
+Redirects are not followed. A non-2xx response or a redirect is recorded as a
+failed delivery. No response within 5 seconds is recorded as not confirmed,
+because your endpoint may have received the event. Deliveries are not retried
+automatically. Your other rules that are sent only to that endpoint then wait
+until the next check, about five minutes later. A rule that is also sent
+somewhere else does not wait: the event for the endpoint is listed as failed. A
+new token approval does not wait either: it is listed as failed.
+
+**When your plan changes.** Without a paid plan your rules are not checked and
+nothing is sent. Below Plus nothing is sent to a webhook. Your rules and
+channels are kept, and go on when your plan includes them again.
 
 ## 7. Versioning and legacy scales
 

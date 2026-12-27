@@ -136,7 +136,8 @@ reader, switching the flag off restores the present numbers at once, and
 stay in the shared cache.
 
 With the reader off or in shadow, the response has the same bytes as before it
-existed (`test/fixtures/chain-reader/defi-golden.json`). A chain that is `on`
+existed (`test/fixtures/chain-reader/defi-golden.json`), apart from the Uniswap
+row on Base, which now says that its contracts are not read. A chain that is `on`
 gains:
 
 - `source.requested`: `chain_reader`;
@@ -154,9 +155,9 @@ fixture wallet over the five tier-1 chains (`test/chain-reader.mjs` measures it)
 
 | Mode | D1 statements | Node requests | Requests of the present path |
 |---|---|---|---|
-| `off` | 0 | 0 | 81 |
-| `shadow` | 241 at most | 72 at most | 81 |
-| `on` | 925 | 300 | 1 |
+| `off` | 0 | 0 | 75 |
+| `shadow` | 241 at most | 72 at most | 75 |
+| `on` | 844 | 273 | 1 |
 
 Loading the registry takes 5 statements. The first routed read of a chain then
 takes 22 statements and 6 node requests, each later one 9 and 3 (block, call,

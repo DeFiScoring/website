@@ -61,6 +61,10 @@ const plan = planSeed(lists);
   check("receipt whose underlying ticker matches two assets → underlying reported ambiguous, not linked", r.warnings.includes("underlying-ticker-ambiguous:SYN") && !("underlying_id" in r.writes));
   const bl = plan.rows.find((x) => x.key.endsWith("0x7712c34205737192402172409a8f7ccef8aa2aec"));
   check("an issuer string naming two parties is reported, with no issuer link", bl.warnings.some((w) => w.startsWith("issuer-names-multiple-parties")) && bl.writes.issuer === null);
+  // From Ondo's address list and Etherscan. The list once had Curve's 3Crv contract as OUSG, so anyone
+  // holding 3Crv was told that they held tokenized Treasuries.
+  const OUSG = "0x1b19c19393e2d034d8ff31ff34c81252fcbbee92", THREE_CRV = "0x6c3f90f043a72fa612cbac8115ee7e52bde6e490"; // identity-hygiene: public-contract
+  check("OUSG stands for Ondo's own contract, and Curve's 3Crv is not a tracked RWA token", lists.rwaTokens[OUSG]?.symbol === "OUSG" && !lists.rwaTokens[THREE_CRV]);
   check("RWA categories outside the #151 vocabulary are reported unclassified", plan.rows.filter((x) => x.list === "rwa_tokens" && x.writes).every((x) => x.warnings.some((w) => w.startsWith("category-unclassified"))));
   const dup = plan.rows.find((x) => x.list === "rwa_tokens" && x.outcome === "skipped-duplicate");
   check("a token in both lists is seeded once; the second is skipped-duplicate naming the first", dup && dup.reasons[0].startsWith("same-deployment-as:yield_tokens:"));
