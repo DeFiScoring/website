@@ -54,7 +54,7 @@ const codes = (d) => d.blockers.map((b) => b.code);
 {
   const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/promotion.v1.json"), "utf8"));
   check("contract enums equal the module's", canonicalJson(c.blockers) === canonicalJson(BLOCKERS) && canonicalJson(c.candidate_kinds) === canonicalJson(CANDIDATE_KINDS) && c.max_evidence_age_days === MAX_EVIDENCE_AGE_DAYS, c);
-  check("consumed interfaces record landing status", c.consumes.length >= 6 && c.consumes.every((x) => x.status === (x.from === "INT-064" ? "landed" : "provisional")));
+  check("consumed interfaces record landing status", c.consumes.length >= 6 && c.consumes.every((x) => x.status === "landed"));
   const doc = fs.readFileSync(path.join(root, "docs/intel/promotion.md"), "utf8");
   check("docs name every blocker", BLOCKERS.every((b) => doc.includes("`" + b + "`")));
 }
