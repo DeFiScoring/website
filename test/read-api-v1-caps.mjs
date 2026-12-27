@@ -20,6 +20,7 @@ import { appendPrice, appendSupply, computeFdv as computeFdvAt } from "../worker
 const computeFdv = (d, o, c) => computeFdvAt(d, o, c ?? { now: o?.recorded_at ?? Date.now() });
 import { mintId } from "../worker/lib/ids.js";
 import { createAsset, addDeployment } from "../worker/lib/registry.js";
+import { applyEvent, mintRegistryId, withdrawDeployment } from "../worker/lib/registry-lifecycle.js";
 import { NETTING_RULES_VERSION } from "../worker/lib/supply-netting.js";
 import { assertLabel } from "../worker/lib/classification.js";
 import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
@@ -708,6 +709,16 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   w.db.db.prepare(`INSERT INTO registry_names (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(...cols.map((c) => later[c]));
   check("display fields: a later name does not change an addressed snapshot", (await api(pinned)) === bytes);
   check("display fields: control, the directory shows the later name", JSON.parse(await api(`/api/v1/assets/${w.ranked}`)).data.ticker === "RENAMED");
+
+  // Its only deployment is withdrawn after publication: the addressed snapshot, and its chain filter, keep what was known.
+  const dep = await mintRegistryId(w.db, "deployment"), P = (t, k) => ({ sourceRef: "src:fixture", observedAt: t, recordedAt: t, recordedBy: "job:fixture", evidenceLocator: `fixture:chains#${k}` });
+  const added = await applyEvent(w.db, { eventKey: "chains:add", op: "add-deployment", reason: "fixture", prov: P(published - 1000, "a"),
+    args: { effectiveAt: Date.parse(before.meta.as_of) - DAY, deployment: { id: dep, assetId: w.ranked, chainNamespace: "eip155", chainReference: "424242", assetNamespace: "erc20", assetReference: "0x" + "3c".repeat(20), decimals: 18, finalized: true, firstSeenRef: "b1" } } });
+  const chainRead = `${pinned}&chain=eip155:424242`, chainsOf = async () => row(JSON.parse(await api(pinned)), w.ranked).chains, was = [await api(pinned), await api(chainRead)];
+  check("chains: (fixture) the deployment recorded before publication is listed", added.status === "applied" && (await chainsOf()).includes("eip155:424242") && JSON.parse(was[1]).data.length === 1, [added, await chainsOf()]);
+  const gone = await withdrawDeployment(w.db, { deploymentId: dep, effectiveAt: published + 1000 }, P(published + 1000, "w"), { reason: "reorg", eventKey: "chains:w" });
+  check("chains: a withdrawal recorded after publication changes neither the addressed snapshot nor its chain filter", gone.status === "applied" && (await api(pinned)) === was[0] && (await api(chainRead)) === was[1], [gone, await chainsOf()]);
+  check("chains: control, the directory no longer lists it", !JSON.parse(await api(`/api/v1/assets/${w.ranked}`)).data.chains.includes("eip155:424242"));
 
   const lic = JSON.parse(await api(list, { withheldFields: ["ticker"] }));
   check("display fields: a licence-withheld ticker is null with reason licence", lic.data.every((r) => r.ticker === null && r.null_reasons.ticker === "licence"), lic.data[0]);

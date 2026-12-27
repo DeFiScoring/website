@@ -1,6 +1,6 @@
 # RWA size cohorts: definitions and sources
 
-Status: **decided, rules 2.0.0** (#171), with the as-of rule added in 2.1.0. The project owner chose to follow RWA.xyz's structure. Transform: `worker/lib/cohort-transforms.js` (`COHORT_TRANSFORMS_VERSION` 2.1.0).
+Status: **decided, rules 2.0.0** (#171), with the as-of rule added in 2.1.0 and the refusals in 2.2.0 ([cohort-transforms.md](cohort-transforms.md)). The project owner chose to follow RWA.xyz's structure. Transform: `worker/lib/cohort-transforms.js` (`COHORT_TRANSFORMS_VERSION` 2.2.0).
 
 #171 asked for working definitions to be written only after the referenced distributed/represented framework had been read. That framework is RWA.xyz's. This note quotes it from primary sources, retrieved 11 December 2026, states the rules the transform follows, and lists what remains open. Nothing here is measured data, and no budget or threshold value is set.
 
@@ -70,7 +70,7 @@ Rules 1.0.0 ranked three separate measures (`rwa_distributed` = supply × market
 
 1. **The Represented boundary.** RWA.xyz's eligibility rules exclude assets that "only reference blockchain for recordkeeping", but where Represented ends is not defined ([coverage](https://docs.rwa.xyz/methodology/coverage)). Reclassification history (backfilled or preserved) was not found.
 2. **Which NAV series.** Transaction NAV and mark-to-market NAV (DOLXX), and the daily checkpoint and continuous extrapolated price (USTB), have different time meanings. The transform takes one series per asset, with its valuation date. Which series, per issuer, is a steward decision recorded with evidence.
-3. **NAV age budget.** RWA.xyz states none. Ours (`navBudgetMs`) stays unset until a baseline is measured; the tests use a labelled fixture value.
+3. **NAV age budget.** RWA.xyz states none. Ours (`navBudgetMs`) stays unset until a baseline is measured, and while it is unset nothing is ranked; the tests use a labelled fixture value.
 
 ## 4. Not claimed
 

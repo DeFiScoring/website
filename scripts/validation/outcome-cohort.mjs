@@ -71,6 +71,8 @@ function eligibilityReason(plan, e) {
   if (e.deployment !== plan.deployment) return 'other_deployment';
   if (!Number.isFinite(ms(e.opened_at))) return 'opening_date_missing';
   if (ms(e.opened_at) > ms(plan.cutoff)) return 'opened_after_cutoff';
+  // An unknown debt does not pass a minimum debt: it would count as a small loan with no event.
+  if (el.min_debt_usd != null && (e.debt_usd == null || String(e.debt_usd).trim() === '' || !Number.isFinite(Number(e.debt_usd)))) return 'debt_missing';
   if (el.min_debt_usd != null && Number(e.debt_usd) < el.min_debt_usd) return 'below_min_debt';
   return null;
 }

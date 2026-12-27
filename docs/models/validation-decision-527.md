@@ -49,6 +49,8 @@ None. Option 2 needs no budget or outside party, so no entry is added to the #20
 
 ## Still open
 
+The owner's decisions, with a recommendation for each, are in [`roles-and-people.md`](roles-and-people.md#decision-packet-for-the-owner-527).
+
 | Item | State | Who |
 | --- | --- | --- |
 | A separate human validator | None available on 2026-12-23. Until one is appointed, every new model stays unpublished. | Owner |

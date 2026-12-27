@@ -1005,7 +1005,7 @@ async function fetchWalletState(env, wallet, kinds, shared) {
     } else if (live.source === "live") {
       state.health = live.healthFactor != null
         ? { healthFactor: live.healthFactor, source: "live", ...(live.partial ? { partial: true } : {}) }
-        : null; // no leveraged positions — nothing to alert on, honestly
+        : { healthFactor: null, noDebt: true, source: "live" }; // read completely: no debt, so no figure
     } else {
       if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot", readAt: row.computed_at };
       console.warn(`[cron] live HF unavailable for ${walletRef(wallet)} (${live.source}); ` +

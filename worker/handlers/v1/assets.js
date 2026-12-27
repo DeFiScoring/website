@@ -150,11 +150,11 @@ async function prefetch(ctx) {
   const [names, labels, deps, events, decisions] = await Promise.all([
     all(ctx.db, `SELECT * FROM registry_names WHERE state <> 'disputed' AND ${R.AS_OF_SQL} ORDER BY subject_id, recorded_at DESC, id DESC`, ...b),
     all(ctx.db, `SELECT * FROM registry_labels WHERE ${R.AS_OF_SQL} ORDER BY subject_id, id`, ...b),
-    all(ctx.db, `SELECT * FROM registry_deployments WHERE provisional = 0 AND status <> 'withdrawn' AND ${R.AS_OF_SQL}
-      ORDER BY asset_id, valid_from, id`, ...b),
+    all(ctx.db, `SELECT * FROM registry_deployments WHERE ${R.PUBLISHED_SQL} AND ${R.AS_OF_SQL}
+      ORDER BY asset_id, valid_from, id`, ctx.knownAt, ...b),
     all(ctx.db, `SELECT row_ref, after_json, evidence_locator FROM registry_events
       WHERE table_name = 'registry_assets' AND recorded_at <= ? ORDER BY id`, ctx.knownAt),
-    decisionsAt(ctx.db, ctx.asOf),
+    decisionsAt(ctx.db, ctx.asOf, ctx.knownAt),
   ]);
   const group = (rows, key) => { const m = new Map(); for (const r of rows) { const k = r[key]; if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
   return { names: group(names, 'subject_id'), labels: group(labels, 'subject_id'), deps: group(deps, 'asset_id'), events: group(events, 'row_ref'), decisions };
@@ -176,7 +176,7 @@ async function summarize(ctx, asset, { detail = false, pre = null, lifecycle } =
   } else {
     [names, labels, deps, decision] = await Promise.all([
       namesAt(ctx, asset.id), labelsAsOf(ctx.db, asset.id, T(ctx)), publishedDeployments(ctx.db, asset.id, T(ctx)),
-      decisionAt(ctx.db, subject, ctx.asOf),
+      decisionAt(ctx.db, subject, ctx.asOf, ctx.knownAt),
     ]);
   }
   const cls = labels.classification || classify([]);
@@ -405,6 +405,12 @@ async function resolve(ctx) {
     if (r.invalid) return ctx.fail('invalid_parameter', 'address is not valid for this standard; give chain+address');
   } else {
     return ctx.fail('invalid_parameter', 'give chain+address, address, provider+provider_id, ticker or name');
+  }
+  // One asset or collection answered: when it has itself been merged, split or
+  // redenominated, say so and name its successor, whichever way it was looked up.
+  if (['resolved', 'resolved-historical'].includes(r.status) && ['asset', 'collection'].includes(parseId(r.id).kind)) {
+    const a = await resolveAsset(ctx.db, r.id, T(ctx));
+    if (a.status === 'tombstoned') r = { ...r, status: 'tombstoned', tombstone: a.tombstone };
   }
   const data = {
     by, resolution: r.status, subject_id: r.status === 'ambiguous' ? null : (r.id ?? null),

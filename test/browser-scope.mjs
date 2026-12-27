@@ -63,7 +63,7 @@ check("another event, an unreadable list, an empty list or a broken entry runs t
 {
   const wf = loadWorkflow(".github/workflows/tests.yml", ROOT);
   const scripts = new Set();
-  for (const j of ["site-build", "more-browser"]) for (const s of wf.jobs[j].steps) for (const m of String(s.run || "").matchAll(/\b(?:test|scripts|tools)\/[\w./-]+\.[cm]?js\b/g)) scripts.add(m[0]);
+  for (const j of Object.keys(wf.jobs).filter((k) => /^(site-build|browser-)/.test(k))) for (const s of wf.jobs[j].steps) for (const m of String(s.run || "").matchAll(/\b(?:test|scripts|tools)\/[\w./-]+\.[cm]?js\b/g)) scripts.add(m[0]);
   const readers = [], seen = new Set();
   const visit = (f, from) => {
     if (seen.has(f) || !fs.existsSync(path.join(ROOT, f))) return; seen.add(f);
@@ -88,10 +88,12 @@ const wf = loadWorkflow(".github/workflows/tests.yml", ROOT);
     // GitHub counts a failed or skipped job in `needs` as "not success()".
     return { lookup: (k) => v[k], failed: result !== "success" && result !== "" };
   };
-  const runs = (c) => ["site-build", "more-browser"].map((j) => stepRuns(wf.jobs[j].if, c)).join();
-  check("the browser jobs are left out only when the decision succeeded and said skip", runs(at("pull_request", "success", "skip")) === "false,false" &&
-    [["success", "run"], ["success", ""], ["failure", "skip"], ["cancelled", "skip"], ["skipped", ""], ["failure", ""]].every(([r, b]) => runs(at("pull_request", r, b)) === "true,true"));
-  check("a deploy runs its browser job and nothing else here", runs(at("push", "skipped", "", "site")) === "true,false" && stepRuns(wf.jobs.scope.if, at("push", "", "", "site")) === false);
+  const runs = (c) => String(stepRuns(wf.jobs["site-build"].if, c));
+  check("the browser jobs are left out only when the decision succeeded and said skip", runs(at("pull_request", "success", "skip")) === "false" &&
+    [["success", "run"], ["success", ""], ["failure", "skip"], ["cancelled", "skip"], ["skipped", ""], ["failure", ""]].every(([r, b]) => runs(at("pull_request", r, b)) === "true"));
+  check("a deploy builds the site here, without the decision", runs(at("push", "skipped", "", "site")) === "true" && stepRuns(wf.jobs.scope.if, at("push", "", "", "site")) === false);
+  // The browser jobs follow the build: left out with it, and only with it.
+  check("each browser job runs exactly when the site build succeeded", ["browser-1", "browser-2", "browser-3"].every((j) => ["success", "failure", "cancelled", "skipped"].every((r) => stepRuns(wf.jobs[j].if, { lookup: (k) => (k === "needs.site-build.result" ? r : ""), failed: true }) === (r === "success"))));
   check("the decision runs on every pull request, reads the merge commit and cannot fail quietly", stepRuns(wf.jobs.scope.if, at("pull_request", "", "")) === true && !wf.jobs.scope["continue-on-error"] &&
     wf.jobs.scope.steps.every((s) => !s["continue-on-error"] && !s.if) && wf.jobs.scope.steps.some((s) => s.with?.["fetch-depth"] === 2) && wf.jobs.scope.outputs.browser === "${{ steps.decide.outputs.browser }}");
   check("the suites do not wait for the decision and are never left out by it", !wf.jobs["worker-tests"].needs && !/scope\.outputs/.test(String(wf.jobs["worker-tests"].if)));
@@ -100,22 +102,24 @@ const wf = loadWorkflow(".github/workflows/tests.yml", ROOT);
 // ── "Tests result", its own step on every combination ────────────────────────
 {
   const step = wf.jobs.required.steps[0], R = ["success", "failure", "cancelled", "skipped"];
-  const cases = [];
-  for (const event of ["pull_request", "merge_group", "push"]) for (const scope of R) for (const browser of ["skip", "run", ""]) for (const w of R) for (const site of R) for (const more of R) {
+  const cases = [], BR = ["browser-1", "browser-2", "browser-3", "browser-evidence"];
+  // Every result for the build, one browser job and the rest of them; which one it is goes round.
+  let turn = 0;
+  for (const event of ["pull_request", "merge_group", "push"]) for (const scope of R) for (const browser of ["skip", "run", ""]) for (const w of R) for (const site of R) for (const one of R) for (const rest of R) {
     const left = event === "pull_request" && scope === "success" && browser === "skip";
     const fine = (r) => r === "success" || (left && r === "skipped");
-    const ok = w === "success" && fine(site) && fine(more) && (scope === "success" || (scope === "skipped" && event !== "pull_request"));
-    const outputs = browser ? { browser } : {};
-    cases.push({ event, ok, needs: { scope: { result: scope, outputs }, "worker-tests": { result: w, outputs: {} }, "site-build": { result: site, outputs: {} }, "more-browser": { result: more, outputs: {} } } });
+    const ok = w === "success" && fine(site) && fine(one) && fine(rest) && (scope === "success" || (scope === "skipped" && event !== "pull_request"));
+    const outputs = browser ? { browser } : {}, odd = BR[turn++ % BR.length];
+    cases.push({ event, ok, needs: { scope: { result: scope, outputs }, "worker-tests": { result: w, outputs: {} }, "site-build": { result: site, outputs: {} }, ...Object.fromEntries(BR.map((k) => [k, { result: k === odd ? one : rest, outputs: {} }])) } });
   }
   const shell = (c) => spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step.run], { encoding: "utf8", env: { PATH: process.env.PATH, EVENT: c.event, NEEDS: c.raw ?? JSON.stringify(c.needs), GITHUB_STEP_SUMMARY: path.join(tmp, "summary.md") } });
   // Every case that must pass, and every failing case that is one result away from passing.
   const good = cases.filter((c) => c.ok);
   const near = cases.filter((c) => !c.ok && good.some((g) => g.event === c.event && JSON.stringify(g.needs.scope.outputs) === JSON.stringify(c.needs.scope.outputs) && Object.keys(c.needs).filter((k) => c.needs[k].result !== g.needs[k].result).length === 1));
   const wrong = [...good, ...near].filter((c) => (shell(c).status === 0) !== c.ok);
-  check(`Tests result: ${good.length} accepted and ${near.length} refused combinations of results come out right`, good.length === 18 && near.length > 80 && wrong.length === 0, wrong.slice(0, 3));
-  const base = good.find((c) => c.event === "pull_request").needs, { "site-build": gone, ...missing } = base;
-  check("Tests result: a missing job, an empty list or text that is not JSON fails", !!gone && [JSON.stringify(missing), "{}", "", " ", "null", "[]", "not json"].every((raw) => shell({ event: "pull_request", raw }).status !== 0));
+  check(`Tests result: ${good.length} accepted and ${near.length} refused combinations of results come out right`, good.length === 22 && near.length > 200 && wrong.length === 0, wrong.slice(0, 3));
+  const base = good.find((c) => c.event === "pull_request").needs, without = (k) => { const { [k]: gone, ...rest } = base; return JSON.stringify(rest); };
+  check("Tests result: any missing job, an empty list or text that is not JSON fails", [...Object.keys(base).map(without), "{}", "", " ", "null", "[]", "not json"].every((raw) => shell({ event: "pull_request", raw }).status !== 0));
   const said = shell({ event: "pull_request", needs: { ...base, "worker-tests": { result: "failure", outputs: {} } } });
   check("Tests result: a failure names the job", said.status === 1 && /::error::worker-tests ended failure/.test(said.stdout), said);
 }

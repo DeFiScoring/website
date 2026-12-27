@@ -101,6 +101,22 @@ check("acceptance needs a steward actor, never a job", threw);
   check("the same proposal from a complete run applies", good[0].status === "applied", good);
 }
 
+/* --- closed by a steward, then listed again --- */
+{
+  const F = mintId("asset"), KF = "eip155:990003/erc20:0x" + "f".repeat(40), t = (n) => T0 + n * DAY;
+  await createAsset(db, { id: F, validFrom: T0 }, prov(T0, "aF"), { reason: "fixture", eventKey: "xwt:aF" });
+  const p = { proposals: [{ provider: "provider-d", provider_id_kind: "asset", provider_id: "pd-1", subject_id: F, method: "contract-exact", evidence: [KF] }], blocked_subjects: [] };
+  const at = (n) => [{ provider: "provider-d", observedAt: t(n), run, items: [{ providerId: "pd-1", providerIdKind: "asset", deployments: [dep(KF)] }] }];
+  const take = async (n, rec) => (await applyAcceptedProposals(db, p, at(n), { accepted: new Set([proposalKey(p.proposals[0])]), steward: "steward:alice", recordedAt: t(rec) }))[0].status;
+  const first = await take(1, 2), again = await take(1, 2);
+  const open = () => db.prepare("SELECT id FROM registry_identifier_mappings WHERE provider = 'provider-d' AND valid_to IS NULL").first();
+  await closeRow(db, "registry_identifier_mappings", (await open()).id, { validTo: t(5) }, prov(t(5), "cF"), { reason: "delisted", eventKey: "xwt:cF" });
+  const replay = await take(1, 6), seenBefore = await take(4, 6), none = await open();
+  const later = await take(7, 8), rows = (await db.prepare("SELECT valid_from, valid_to FROM registry_identifier_mappings WHERE provider = 'provider-d' ORDER BY id").all()).results;
+  check("relisted: replaying the first acceptance is a no-op, and a listing from before the closing cannot reopen it", [first, again, replay, seenBefore].join() === "applied,no-op,no-op,rejected-stale" && none === null, [first, again, replay, seenBefore]);
+  check("relisted: a newer listing opens a new mapping and the closed one stays as it was", later === "applied" && rows.length === 2 && rows[0].valid_to === t(5) && rows[1].valid_from === t(7) && rows[1].valid_to === null, [later, rows]);
+}
+
 /* --- attribution of observations (#161 input) --- */
 {
   const at = T0 + 2 * DAY;

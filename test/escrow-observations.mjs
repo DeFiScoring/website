@@ -3,6 +3,7 @@
 // Synthetic assets and amounts only.
 //
 //   node --no-warnings --import ./test/lib/net-guard.mjs test/escrow-observations.mjs
+import { TERMS } from "./lib/test-licences.mjs";
 import { cohortWorld, account, T, PUB, H, MIN } from "./lib/cohort-world.mjs";
 import { appendEscrow } from "../worker/lib/observations.js";
 import { readUniverse, assembleCohort } from "../worker/lib/cohort-assembly.js";
@@ -142,7 +143,7 @@ check("gate: every ranked bridged leg is backed by the rows it cites", (await ba
     ["a balance read after the snapshot", await backed(swap({ observed_at: T + 1 })), "escrow-unusable"],
     ["a balance off by one unit", await backed(swap({ amount_base: String(BigInt(obs.escrow.get(first).amount_base) + 1n) })), "escrow-and-minted-differ"],
   ]) check(`gate: ${name} → ${want}`, got.join() === want, got);
-  const reg = { schema: "source-licences/1", reviewed_at: "2026-12-01", licences: ["src:venue", "src:agg", "src:chain"].map((s) => ({ licence_id: `lic-${s}`, source: s, state: "active", redistribution: "api", attribution: null, upstreams: [s], effective: "2026-12-01", expires: null, decision_ref: "test-decision" })) };
+  const reg = { schema: "source-licences/1", reviewed_at: "2026-12-01", licences: ["src:venue", "src:agg", "src:chain"].map((s) => ({ licence_id: `lic-${s}`, source: s, state: "active", redistribution: "api", attribution: null, upstreams: [s], effective: "2026-12-01", expires: null, decision_ref: "test-decision", terms: TERMS() })) };
   const g = await evaluatePublication({ built: b, observations: { ...obs, ...swap({ source_id: "src:other" }) }, coverage: a.coverage, previous: null, register: reg, now: new Date(PUB).toISOString() });
   check("gate: the escrow's source needs publication rights too", g.failing.filter((f) => f.gate === "source-rights").map((f) => f.source).join() === "src:other,src:other", g.failing);
 }

@@ -16,6 +16,8 @@ noindex: true
      research services exist, and says so. -->
 {% include dashboard/pro-styles.html %}
 <style>
+  #pd-root .pr-table :is(th,td){overflow-wrap:break-word}
+  @media(max-width:760px){#panel-news #pd-news-evidence table{min-width:0}}
   #panel-news{display:grid;gap:16px}
   #panel-news[hidden]{display:none}
   #panel-news :is(p,dl){margin-block:4px}

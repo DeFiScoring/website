@@ -247,6 +247,28 @@ check("staking, LP fees, pending exits and synthetic margin keep their own kinds
 const cyc = reportInputFromPortfolio({ book, snapshot, view, wrapped: { basis, holdings: [{ id: "h_cyc", account_id: acct("A"), wrapper: "w1", units: "1", observed_at: OBS }], wrappers: { w1: { total_units: "1", legs: [{ to: "w2", units: "1" }] }, w2: { total_units: "1", legs: [{ to: "w1", units: "1" }] } }, assets: {} } });
 check("a wrapper cycle is unresolved value shown as missing, never counted", cyc.ok && cyc.input.positions.length === 1 && cyc.input.positions[0].reason === "unresolved_cycle");
 
+{
+  const rev = (over) => { const r = bridge({ holdings: [], wrapped: undefined, loans: undefined, flows: undefined, ...over }); const v = r.ok && buildRevision(r.input); return { r, v: v?.revision, dup: r.duplicates?.length }; };
+  const L = (claim_id, side, value_usd, extra = {}) => ({ claim_id, account_id: acct("A"), protocol: "lend-z", scope: "account", side, asset_id: side === "debt" ? "ast_usdc" : "ast_eth", value_usd, threshold: side === "debt" ? undefined : "0.8", observed_at: OBS, ...extra });
+  const loans = (...positions) => ({ loans: { basis, positions } });
+  const two = [L("c", "collateral", "1000"), L("d", "debt", "100"), L("d", "debt", "2000")], base = (x) => x.v.lending.baseline;
+  for (const [name, rows] of [["first", two], ["last", [two[0], two[2], two[1]]]]) {
+    const x = rev(loans(...rows));
+    check(`one debt reported with two amounts withholds the loan, the smaller one ${name}`, base(x).length === 1 && base(x)[0].status === "withheld" && base(x)[0].health_factor === null && x.v.positions.filter((p) => p.reason === "conflicting_claim" && p.status === "missing").length === 2, base(x));
+  }
+  const chains = rev(loans(L("e", "collateral", "10000", { chain: "eip155:1" }), L("f", "collateral", "50", { chain: "eip155:42161" }), L("g", "debt", "1000", { chain: "eip155:42161" })));
+  check("one protocol on two chains is two loans in the report, and the breached one is shown", base(chains).length === 2 && base(chains).some((m) => m.breach && m.health_factor === "0.04"), base(chains));
+  const vault = (o = {}) => ({ wrapped: { basis, holdings: [{ id: "claim_v", account_id: acct("A"), wrapper: "vw", units: "10", observed_at: OBS }], wrappers: { vw: { total_units: "100", legs: o.legs || [{ to: "ast_eth", units: "120", kind: "principal" }] } }, assets: { ast_eth: { price: "100" } } } });
+  const held = (value, extra = {}) => ({ claim_id: "claim_v", account_id: acct("A"), asset: "vw", quantity: "10", value, observed_at: OBS, basis, ...extra });
+  const worth = (x) => dec.sum(x.v.positions.filter((p) => p.status === "assessed" && p.kind !== "debt").map((p) => p.value));
+  const once = rev({ holdings: [held("1200")], ...vault() }), posted = rev({ ...loans(L("claim_v", "collateral", "1200"), L("d", "debt", "100")), ...vault() });
+  check("a claim given as a holding or as collateral and again as a wrapper counts once", worth(once) === "1200" && once.dup === 1 && worth(posted) === "1200" && posted.dup === 1, [worth(once), worth(posted)]);
+  const split = rev(vault({ legs: [{ to: "ast_eth", units: "60", kind: "principal" }, { to: "ast_eth", units: "60", kind: "principal" }] }));
+  check("a wrapper with two legs into one asset is reported with both", split.v && worth(split) === "1200" && split.v.positions.length === 2, split.r.error);
+  const odd = rev({ holdings: [held("1200"), held("900"), held("-500", { claim_id: "neg" })] });
+  check("a holding with two answers or a negative value has no value", odd.v.positions.length === 2 && odd.v.positions.every((p) => p.status === "missing") && odd.v.positions.some((p) => p.reason === "conflicting_claim"), odd.v.positions);
+}
+
 /* ================= §1 #743–#778 ================= */
 section("§1 #743–#778: create, save, reopen, preview and export locally");
 const caps = resolveCapabilities({ account: { id: "u_solo", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } });
