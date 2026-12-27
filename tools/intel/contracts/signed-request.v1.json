@@ -60,7 +60,7 @@
       "identity": "one of identities; a key belongs to exactly one identity",
       "public_key": "raw Ed25519 public key (32 bytes) as canonical base64url, or a public JWK {kty: OKP, crv: Ed25519, x} with optional alg EdDSA|Ed25519, use sig, kid, key_ops [verify]; non-canonical or small-order points are rejected",
       "not_before": "unix seconds or ISO-8601",
-      "not_after": "unix seconds or ISO-8601, after not_before",
+      "not_after": "unix seconds or ISO-8601, after not_before by at most the identity's rotation_max_days plus overlap_days (identities.v1.json; max_rotation_days for an identity without a credential)",
       "status": "one of rotation_states",
       "comment": "optional free text"
     },

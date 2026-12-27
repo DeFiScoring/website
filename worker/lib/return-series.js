@@ -120,6 +120,7 @@ export function buildReturnSeries(spec, observations) {
   const volumeFlagCounts = {};
   const hasVolumeAny = (observations || []).some((o) => Number.isFinite(num(o.volume_text)));
   const hasDepthAny = (observations || []).some((o) => Number.isFinite(num(o.depth_text)));
+  const hasSecondary = (observations || []).some((o) => o.source_id !== spec.primary_source);
   const points = [];
   let prevValue = null, repeats = 0;
   for (const t of slots) {
@@ -176,15 +177,19 @@ export function buildReturnSeries(spec, observations) {
     }
     for (const f of volumeFlags) volumeFlagCounts[f] = (volumeFlagCounts[f] || 0) + 1;
     if (L.cross_source_max_deviation != null && L.cross_source_min_agreeing != null) {
+      let compared = false;
       const others = latestPerSource(inSlot.filter((o) => o.source_id !== spec.primary_source && o.subject_id === owner.subject)).map((o) => num(o.value_text)).filter((x) => Number.isFinite(x) && x > 0);
       if (others.length >= L.cross_source_min_agreeing && others.length > 0) {
         const med = median(others);
         const agree = others.filter((x) => !above(Math.abs(x - med) / med, L.cross_source_max_deviation)).length;
         if (agree >= L.cross_source_min_agreeing) {
+          compared = true;
           flagUse[FLAGS.CROSS_SOURCE_OUTLIER].checked++;
           if (above(Math.abs(raw - med) / med, L.cross_source_max_deviation)) flags.push(FLAGS.CROSS_SOURCE_OUTLIER);
         }
       }
+      // Too few other sources, or they disagree: this print was not compared, and is not passed as agreeing.
+      if (!compared && hasSecondary) { flagUse[FLAGS.CROSS_SOURCE_OUTLIER].unchecked++; unchecked.push(FLAGS.CROSS_SOURCE_OUTLIER); }
     }
     // The adjusted value too: a ratio can push a price out of the number range.
     if (!Number.isFinite(raw) || raw <= 0 || (owner.ratio_valid && !(Number.isFinite(value) && value > 0))) flags.push("unusable_value");
@@ -230,7 +235,7 @@ export function buildReturnSeries(spec, observations) {
   fs(FLAGS.THIN_LIQUIDITY, L.thin_liquidity_min_volume != null, hasVolume, "volume");
   fs(FLAGS.INFLATED_VOLUME, L.inflated_volume_max_turnover != null, hasVolume && hasDepth, hasVolume ? "depth" : "volume");
   fs(FLAGS.CROSS_SOURCE_OUTLIER, L.cross_source_max_deviation != null && L.cross_source_min_agreeing != null,
-    (observations || []).some((o) => o.source_id !== spec.primary_source), "secondary_source");
+    hasSecondary, "secondary_source");
   flagStates[FLAGS.VENUE_OUTAGE_GAP] = { state: "evaluated", points_checked: flagUse[FLAGS.VENUE_OUTAGE_GAP].checked };
   flagStates[FLAGS.LIFECYCLE_BREAK] = Array.isArray(edges)
     ? { state: "evaluated", points_checked: flagUse[FLAGS.LIFECYCLE_BREAK].checked, edges_applied: chain.slice(1).map((c) => c.edge_id) }

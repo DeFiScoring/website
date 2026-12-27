@@ -96,10 +96,21 @@ function environmentOk(ctx, store) {
   return (ctx.auth.env || 'sandbox') === (store.environment || 'sandbox');
 }
 
+/**
+ * Whose daily allowance a request uses: the customer's (owner decision of 2026-12-26, #798). Every key
+ * and every assistant connection of a tenant draws on one count, so another key brings no more. Test
+ * traffic is counted apart from production. Built from the checked authority only, never from a value
+ * on a key or in a request; without a tenant or a known environment there is no allowance to use.
+ */
+export function customerQuotaId({ tenant, env = 'sandbox' } = {}) {
+  if (typeof tenant !== 'string' || !tenant || !['sandbox', 'production'].includes(env)) throw new TypeError('no customer to count for');
+  return `customer:${env}:${tenant}`;
+}
+
 export function chargeQuota(ctx, op) {
   let r;
   try {
-    r = ctx.quota.consume({ tenant: ctx.auth.tenant, key_id: ctx.auth.key_id, quota_id: ctx.auth.quota_id ?? ctx.auth.key_id, op, now: ctx.now });
+    r = ctx.quota.consume({ tenant: ctx.auth.tenant, key_id: ctx.auth.key_id, quota_id: customerQuotaId(ctx.auth), op, now: ctx.now });
   } catch {
     return fail('quota_unavailable', { retry_after_s: 30 });   // lost counter: fail closed, count nothing
   }

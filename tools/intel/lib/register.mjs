@@ -26,7 +26,10 @@ export class RegisterError extends Error {
 
 const enc = new TextEncoder();
 const decUtf8 = new TextDecoder("utf-8", { fatal: true });
-const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+// Letters and digits of any script: a heading in another alphabet is a name too.
+const norm = (s) => String(s).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+/** The date part is a day that exists: Date.parse rolls 30 February into March. */
+const realDay = (v, iso) => { const ms = Date.parse(iso); return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === v.slice(0, 10); };
 
 // ── CSV (RFC 4180) ─────────────────────────────────────────────────────────
 /** Parse CSV text into rows of strings. Each row carries its 1-based line number. */
@@ -67,8 +70,8 @@ export function parseCsv(text) {
 const TYPE_CHECKS = {
   text: () => true,
   integer: (v) => /^-?[0-9]+$/.test(v),
-  date: (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + "T00:00:00Z")) && new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v)
-    || (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/.test(v) && !Number.isNaN(Date.parse(v))),
+  date: (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v) && realDay(v, v + "T00:00:00Z"))
+    || (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/.test(v) && realDay(v, v)),
   "issue-ref": (v) => /^#\d+$/.test(v) || /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+#\d+$/.test(v) || /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+\/(issues|pull)\/\d+$/.test(v),
 };
 function typeOk(col, v) {
@@ -84,11 +87,13 @@ export const SECRET_PATTERNS = [
   ["private-key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ["github-token", /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
   ["github-pat", /\bgithub_pat_[A-Za-z0-9_]{40,}\b/],
-  ["aws-access-key", /\bAKIA[0-9A-Z]{16}\b/],
+  ["aws-access-key", /\bA[KS]IA[0-9A-Z]{16}\b/],
   ["slack-token", /\bxox[abprs]-[A-Za-z0-9-]{10,}/],
   ["google-api-key", /\bAIza[0-9A-Za-z_-]{35}\b/],
   ["google-oauth-token", /\bya29\.[0-9A-Za-z_-]{20,}/],
   ["stripe-key", /\b[sr]k_(live|test)_[0-9A-Za-z]{16,}\b/],
+  ["model-provider-key", /\bsk-(?:ant|proj|svcacct|admin)-[0-9A-Za-z_-]{16,}/],
+  ["json-web-token", /\beyJ[0-9A-Za-z_-]{8,}\.eyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}/],
   ["service-account-json", /"private_key"\s*:|"client_secret"\s*:/],
 ];
 export function secretKind(v) { for (const [k, re] of SECRET_PATTERNS) if (re.test(v)) return k; return null; }
@@ -164,7 +169,14 @@ export async function loadExport({ manifestBytes, files }, contract) {
 // ── analysis (pure) ────────────────────────────────────────────────────────
 function analyzeHeader(sheet, header, spec, dev) {
   const byNorm = new Map();
-  header.forEach((h, i) => { const k = norm(h); if (byNorm.has(k)) dev({ code: "duplicate-column", sheet, column_name: h, detail: `column "${h}" appears more than once` }); else byNorm.set(k, i); });
+  // Two columns clash when the row data could hold only one of them, or when both could be the same contracted column.
+  const contracted = new Set(spec.columns.map((c) => norm(c.name))), seen = new Set(), clash = new Set();
+  header.forEach((h, i) => {
+    const k = norm(h);
+    if (seen.has(h) || (contracted.has(k) && byNorm.has(k))) { clash.add(i); dev({ code: "duplicate-column", sheet, column_name: h, detail: `column "${h}" appears more than once` }); }
+    seen.add(h);
+    if (!byNorm.has(k)) byNorm.set(k, i);
+  });
   const mapping = new Map();              // expected name → header index
   const used = new Set();
   for (const col of spec.columns) {
@@ -179,7 +191,7 @@ function analyzeHeader(sheet, header, spec, dev) {
     if (col.required) dev({ code: "missing-required-column", sheet, column_name: col.name, detail: `required column "${col.name}" is absent; sheet blocked` });
     else dev({ code: "missing-column", sheet, column_name: col.name, detail: `expected column "${col.name}" is absent` });
   }
-  header.forEach((h, i) => { if (!used.has(i) && byNorm.get(norm(h)) === i) dev({ code: "extra-column", sheet, column_name: h, detail: `column "${h}" is not in the contract; kept in the raw snapshot and the row data` }); });
+  header.forEach((h, i) => { if (!used.has(i) && !clash.has(i)) dev({ code: "extra-column", sheet, column_name: h, detail: `column "${h}" is not in the contract; kept in the raw snapshot and the row data` }); });
   const order = spec.columns.filter((c) => mapping.has(c.name)).map((c) => mapping.get(c.name));
   if (order.some((v, i) => i > 0 && v < order[i - 1])) dev({ code: "reordered-columns", sheet, detail: "contracted columns are in a different order than the contract; matched by name" });
   return mapping;
@@ -224,18 +236,23 @@ export function planImport(bundle, contract, previous = {}) {
     const mapping = analyzeHeader(s.name, header, spec, dev);
     if (deviations.slice(before).some((d) => d.severity === "blocking")) { out.status = "blocked"; out.rejected = live.length; continue; }
     const idIdx = mapping.get(spec.id_column);
-    const ids = new Map();
+    out.idHeader = header[idIdx];
+    const ids = new Map(), broken = new Map(); // broken: ids of rows refused for their own fault, with their lines
+    const refuseRow = (r, rid) => { r.rejected = true; if (rid && rid.length <= 200) { out.rejectedIds.add(rid); broken.set(rid, [...(broken.get(rid) ?? []), r.line]); } };
     for (const r of live) {
-      if (r.length !== header.length) { dev({ code: "ragged-row", sheet: s.name, line: r.line, detail: `${r.length} cells, header has ${header.length}` }); r.rejected = true; const rid = (r[idIdx] ?? "").trim(); if (rid && rid.length <= 200) out.rejectedIds.add(rid); continue; }
+      if (r.length !== header.length) { dev({ code: "ragged-row", sheet: s.name, line: r.line, detail: `${r.length} cells, header has ${header.length}` }); refuseRow(r, (r[idIdx] ?? "").trim()); continue; }
       const id = r[idIdx].trim();
       if (!id) { dev({ code: "blank-id", sheet: s.name, line: r.line, detail: `blank ${spec.id_column}` }); r.rejected = true; continue; }
       if (id.length > 200) { dev({ code: "blank-id", sheet: s.name, line: r.line, detail: `${spec.id_column} longer than 200 characters` }); r.rejected = true; continue; }
+      // An id is taken as written or not at all. Trimmed, it would be an id that nobody wrote.
+      if (id !== r[idIdx]) { dev({ code: "id-whitespace", sheet: s.name, row_id: id, line: r.line, detail: `${spec.id_column} has spaces around it; not imported until the register is corrected` }); refuseRow(r, id); continue; }
       if (!ids.has(id)) ids.set(id, []);
       ids.get(id).push(r);
     }
     for (const [id, group] of ids) {
-      if (group.length > 1) {
-        dev({ code: "duplicate-id", sheet: s.name, row_id: id, line: group[0].line, detail: `${group.length} rows share this id (lines ${group.map((g) => g.line).join(", ")}); none imported` });
+      const lines = [...group.map((g) => g.line), ...(broken.get(id) ?? [])].sort((a, b) => a - b);
+      if (lines.length > 1) {
+        dev({ code: "duplicate-id", sheet: s.name, row_id: id, line: lines[0], detail: `${lines.length} rows share this id (lines ${lines.join(", ")}); none imported` });
         group.forEach((g) => { g.rejected = true; });
         out.rejectedIds.add(id);
         continue;

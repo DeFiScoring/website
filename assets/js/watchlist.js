@@ -45,6 +45,7 @@
     .defi-wl__remove:hover{background:rgba(252,165,165,.12);color:#fca5a5}
     .defi-wl__empty{text-align:center;color:var(--defi-text-dim,#94a3b8);font-size:13px;padding:20px;font-style:italic}
     .defi-wl__hint{font-size:11px;color:var(--defi-text-dim,#94a3b8);line-height:1.5}
+    .defi-wl__hint code{overflow-wrap:anywhere}
   `;
 
   const POPULAR_PROTOCOLS = [

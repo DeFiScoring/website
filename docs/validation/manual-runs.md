@@ -2,6 +2,8 @@
 
 **No run has happened. Every result is blank.** Automated browser checks exist ([emulation](../design/issue-713/qa/emulation.md)), but they cannot stand in for these three. Do not fill in a row for a run that did not take place, and do not copy an automated result into it.
 
+For the full set of runs a tester needs, in order, start at [`device-test-packet.md`](device-test-packet.md).
+
 | Check | Who | Needs |
 |---|---|---|
 | U093 Keyboard and zoom | Anyone who did not build the page, without a mouse | A computer with Chrome and one other browser |

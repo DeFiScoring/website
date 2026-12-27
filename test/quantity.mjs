@@ -28,11 +28,24 @@ const DOC = "docs/data-contracts/quantities.md";
 const SCHEMA_FILE = "docs/data-contracts/schemas/quantity.schema.json";
 const blockRe = (name) => new RegExp(`(<!-- BEGIN GENERATED: ${name} -->\\n)([\\s\\S]*?)(<!-- END GENERATED: ${name} -->)`);
 const fillBlocks = (text, blocks) => Object.entries(blocks).reduce((t, [n, md]) => t.replace(blockRe(n), (_, a, __, c) => a + md + "\n" + c), text);
+// Risk measures: one definition each, rendered from risk-measures.json.
+const MEASURES_DOC = "docs/data-contracts/risk-measures.md";
+const RM = JSON.parse(read("docs/data-contracts/risk-measures.json"));
+const measuresText = () => RM.measures.map((m) => [
+  `### \`${m.id}\``, "", m.question, "",
+  `- **Unit:** ${m.unit}.${m.quantity ? ` Quantity: \`${m.quantity}\`.` : ""}`, `- **Precision:** ${m.precision}`,
+  `- **Direction:** ${/^[a-z_]+$/.test(m.direction) && m.direction !== "none" ? `\`${m.direction}\`` : m.direction}${m.direction.endsWith(".") ? "" : "."}`, `- **Horizon:** ${m.horizon}`,
+  `- **Assumes:** ${m.assumptions.join(" ")}`, `- **Leaves out:** ${m.exclusions.join(" ")}`,
+  `- **Withheld when:** ${m.abstains.length ? m.abstains.map((c) => `\`${c}\``).join(", ") + "." : m.abstains_note}`,
+  `- **Legacy:** ${m.legacy}`, `- **Published:** ${m.published}`,
+  `- **Code:** ${m.code.map((c) => `\`${c}\``).join(", ")}. Contract: ${m.contracts.map((c) => `[\`${path.basename(c)}\`](${path.relative("docs/data-contracts", c)})`).join(", ")}.`,
+].join("\n")).join("\n\n");
 const schemaText = () => JSON.stringify(quantitySchema(), null, 2) + "\n";
 if (process.argv.includes("--write")) {
   fs.writeFileSync(path.join(root, DOC), fillBlocks(read(DOC), renderQuantityTables()));
   fs.writeFileSync(path.join(root, SCHEMA_FILE), schemaText());
-  console.log(`wrote ${DOC} and ${SCHEMA_FILE}`);
+  fs.writeFileSync(path.join(root, MEASURES_DOC), fillBlocks(read(MEASURES_DOC), { measures: measuresText() }));
+  console.log(`wrote ${DOC}, ${MEASURES_DOC} and ${SCHEMA_FILE}`);
 }
 
 const results = [];
@@ -427,6 +440,87 @@ check("portfolio takes total value and aggregate risk as separate quantities, pl
 check("the legacy protocol number stays labelled with its legacy scale and non-conforming direction",
   (() => { const e = LEGACY_INVENTORY.find((i) => i.id === "protocol_safety_score");
     return e.scale === "0–100" && e.direction === "higher_is_safer" && e.conforms === false && e.quantity === "risk_severity"; })());
+
+// ── 11. one definition per risk measure (risk-measures.json) ────────────────
+{
+  const load = (f) => import(new URL(`../${f}`, import.meta.url));
+  const [AB, CM, CD, PM, SC, SH, TR, OU, RE] = await Promise.all(["worker/lib/asset-bands.js", "worker/lib/cap-math.js", "worker/lib/common-dimensions.js", "worker/lib/portfolio-measures.js",
+    "worker/lib/scenarios.js", "worker/lib/scenario-shocks.js", "scripts/validation/tail-risk.mjs", "scripts/validation/outcomes.mjs", "scripts/validation/rare-event.mjs"].map(load));
+  const M = Object.fromEntries(RM.measures.map((m) => [m.id, m]));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const FIELDS = ["id", "question", "unit", "precision", "direction", "horizon", "legacy", "published"];
+  check("every measure states its question, unit, precision, direction, horizon, assumptions, exclusions, legacy scale and publication state",
+    RM.measures.every((m) => FIELDS.every((f) => typeof m[f] === "string" && m[f].trim()) && m.assumptions.length && m.exclusions.length && (m.abstains.length || m.abstains_note)) && new Set(RM.measures.map((m) => m.id)).size === RM.measures.length);
+  check("the five quantities are each covered once, with the direction the library states",
+    same(RM.measures.map((m) => m.quantity).filter(Boolean).sort(), [...QUANTITY_KEYS].sort()) && RM.measures.every((m) => !m.quantity || m.direction === QUANTITIES[m.quantity].direction));
+  const missing = [];
+  for (const m of RM.measures) {
+    for (const c of m.contracts) if (!fs.existsSync(path.join(root, c))) missing.push(c);
+    for (const c of m.code) { const [f, name] = c.split("#"); if (!(name in await load(f))) missing.push(c); }
+  }
+  check("every named function and contract exists", !missing.length, missing);
+  const block = read(MEASURES_DOC).match(blockRe("measures"));
+  check(`${MEASURES_DOC} equals the rendered definitions (run \`node test/quantity.mjs --write\`)`, block && block[2] === measuresText() + "\n");
+
+  // Every reason code comes out of the real function. A code nobody returns, or one left out, fails.
+  const L = [1000, 10000, 100000], book = (o = {}) => CD.exitCostOrderBook({ bids: [{ price: 99, size: 50 }], mid: 100, ...o }, L);
+  const steps = (r) => r.steps.map((s) => s.state).filter((s) => s !== "assessed")[0];
+  const leg = [{ position_id: "p", underlying_id: "u", value: "100", status: "observed" }];
+  const exit = (d) => PM.exitCapacity(leg, d, { participation: "0.1" }).rows[0].reason;
+  const days = (n, o = {}) => TR.toEntries("S", Array.from({ length: n }, (_, i) => (i % 2 ? 0.01 : -0.012)), o);
+  const at = (n) => new Date(Date.parse("2020-01-01T02:00:00Z") + n * 864e5).toISOString();
+  const tail = (entries, n, o = {}) => { const r = TR.tailRiskAt(entries, { subject_id: "S", as_of: at(n), methods: ["historical"], ...o }).methods.historical; return r.reason ?? r.state; };
+  const hourly = days(40).map((e, i) => { const t = Date.parse("2020-01-01T00:00:00Z") + i * 36e5; return { ...e, observed_at: new Date(t).toISOString(), ingested_at: new Date(t).toISOString() }; });
+  const req = { template_id: "peg_loss", template_version: 1, subject: { type: "wallet", id: "w" }, as_of: "2026-12-01T00:00:00Z", parameters: { asset_id: "ast_x", discount: "0.1" } };
+  const run = (o, t) => SC.runScenario({ ...req, ...o }, { legs: [] }, t).error;
+  const retired = { templates: [{ ...SC.TEMPLATES[0], status: "retired" }] };
+  const bridge = (view) => SH.runShockScenario({ template_id: "bridge_failure", template_version: 1, subject: req.subject, as_of: req.as_of, parameters: { bridge_id: "ent_x", mode: "non_transferable" } }, { legs: [], dependency_view: view }).error;
+  const label = (o, cutoff = "2026-06-01") => RE.labelObservation({ id: 1, group: "g", predicted_at: "2026-01-01", horizon_days: 30, outcome: "none", observed_until: "2026-05-01", ...o }, { cutoff });
+  const held = (o, rule = 0) => RE.gate({ labelled: [label(o)], min_independent: rule }).reasons;
+  const range = { start: "2026-01-01", end: "2026-02-01" };
+  const usd = { amount: "1", currency: "USD" }, one = { base: "1", decimals: 0 };
+  const returned = {
+    risk_severity: [...AB.REASON_CODES],
+    market_capitalization: [CM.circulatingCapUsd({ base: "x", decimals: 0 }, usd).status, CM.circulatingCapUsd(one, { amount: "1", currency: "EUR" }).status, CM.circulatingCapUsd(one, usd, { base: "EUR", quote: "USD", rate: "1" }).status],
+    exit_cost: [CD.exitCostOrderBook({ bids: [{ price: 1, size: 1 }], mid: 1 }, [1, 2]).reason, CD.liquidityAtLadder([], [3, 2, 1]).reason, CD.liquidityAtLadder({ tvl: 5 }, L).reason, book({ bids: [] }).reason, book({ bids: [{ price: 101, size: 1 }] }).reason,
+      CD.exitCostConstantProduct({ reserve_base: 1e308, reserve_quote: 1e-300, fee: 0 }, L).reason, CD.liquidityAtLadder([], L).reason, steps(book())],
+    exit_time: [exit({}), exit({ u: { usd_per_period: "0" } }), PM.exitLadder(leg, { u: { rungs: {} } }, { ladder: ["1"], participation: "0.1" }).rows[0].rungs[0].reason],
+    expected_shortfall: [tail([], 1), tail([...days(40), ...days(40, { source: "other" })], 40), tail(days(40), 60), tail(days(40, { skip: [10, 11, 12, 13] }), 40), tail(hourly, 2),
+      tail(TR.toEntries("S", Array(40).fill(0)), 40), tail(days(40), 40, { class_hint: "stablecoin" }), tail(days(300), 300, { params: { ...TR.REFERENCE_PARAMS, horizon_days: 7 } }), tail(days(40), 40)],
+    stress_loss: [run({ template_id: "none" }), run({}, retired), run({ as_of: 5 }), run({ parameters: { asset_id: "ast_x", discount: "2" } }), bridge(undefined), bridge({ edges: [] })],
+    event_probability: [OU.calibrationCell({ events: 0, subjects_at_risk: 9, horizon: "P30D", data_range: range, min_events: 1 }).status],
+    calibration: [held({}, 1), held({}, null), held({ observed_until: "2026-01-02" }), held({ label_revised_at: "2026-07-01" }), held({ predicted_at: "x" }), held({ outcome: "?" }), held({ outcome: "loss", group: null })].flat(),
+  };
+  for (const [id, codes] of Object.entries(returned)) check(`${id}: the reason codes are exactly those the code returns`, same([...new Set(codes)].sort(), [...M[id].abstains].sort()), { returned: [...new Set(codes)], stated: M[id].abstains });
+  const wallet = read("worker/lib/score.js");
+  check("creditworthiness: the two reasons for no score are the ones in score.js", same([...wallet.match(/const reason = .*\? "(\w+)" : "(\w+)"/)].slice(1), M.creditworthiness.abstains));
+
+  // The stated numbers are the ones the code uses.
+  const P = TR.REFERENCE_PARAMS;
+  check("the stated limits are the code's: 6 decimals, 3 sizes, 1 day, 97.5% and 99%, 3-day gaps, P30D, a bound of 3 / n, 2 to 100 bins",
+    M.market_capitalization.precision.includes(`${CM.ROUNDING}, to ${CM.OUTPUT_SCALE} decimals`) && CD.MIN_LADDER_STEPS === 3 && P.horizon_days === 1 && same(P.levels, [0.975, 0.99]) && P.max_gap_days === 3
+    && Object.values(OU.OUTCOME_DEFINITIONS).every((d) => d.horizon === "P30D") && RE.zeroEventStatement(100).upper_bound_95 === 0.03
+    && [2, 100].every((bins) => !RE.calibrationRuleProblems({ method: "equal_width_bins", bins }).length) && [1, 101].every((bins) => RE.calibrationRuleProblems({ method: "equal_width_bins", bins }).length));
+
+  // What the definitions claim about each figure.
+  const cost = (n) => CD.exitCostConstantProduct({ reserve_base: 1000, reserve_quote: 1000, fee: 0.003 }, [n, n * 2, n * 3]).steps.map((s) => s.cost_bps);
+  check("exit cost: a larger sale never costs less, and the best single venue counts", [1, 10, 100].every((n) => { const c = cost(n); return c[0] < c[1] && c[1] < c[2]; })
+    && (() => { const a = CD.exitCostConstantProduct({ reserve_base: 1e4, reserve_quote: 1e4 }, L), b = CD.exitCostConstantProduct({ reserve_base: 1e6, reserve_quote: 1e6 }, L); return same(CD.liquidityAtLadder([a, b], L).steps.map((s) => s.best_cost_bps), b.steps.map((s) => s.cost_bps)); })());
+  check("exit time: rounded up to whole periods, and holdings of one asset share its depth",
+    (() => { const r = PM.exitCapacity([...leg, { ...leg[0], position_id: "q" }], { u: { usd_per_period: "900", period: "day" } }, { participation: "0.1" }); return r.rows.every((x) => x.periods_to_exit === "2") && r.by_underlying[0].periods_to_exit === "3"; })());
+  let seed = 174; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  let worst = 0, below = 0, exact = 0;
+  for (let i = 0; i < 400; i++) {
+    const n = 20 + Math.floor(rnd() * 200), lv = [0.9, 0.975, 0.99][i % 3], draw = () => Array.from({ length: n }, () => Math.round((rnd() - 0.5) * 20) / 100);
+    const a = draw(), b = draw(), es = (x) => TR.varEs(x, lv);
+    worst = Math.max(worst, es(a.map((x, k) => x + b[k])).es - es(a).es - es(b).es);
+    if (es(a).es < es(a).var - 1e-12) below++;
+    // Independent: the mean of the worst (1 − level) share, with the last observation counted in part.
+    let left = n * (1 - lv), sum = 0; for (const x of [...a].sort((p, q) => q - p)) { const w = Math.min(1, left); sum += w * x; left -= w; if (left <= 1e-12) break; }
+    exact = Math.max(exact, Math.abs(sum / (n * (1 - lv)) - es(a).es));
+  }
+  check("expected shortfall: over 400 samples with ties it is the mean of the worst share, never below the quantile, and never larger for two holdings together than for the two added", exact < 1e-9 && below === 0 && worst < 1e-9, { exact, below, worst });
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

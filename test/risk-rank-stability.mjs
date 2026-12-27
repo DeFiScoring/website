@@ -62,6 +62,19 @@ const cohort = {
   const stable = sensitivityMatrix(cohort, { supply_kinds: ["circulating"], cutoffs: [D2, D2], price_date: D2, published_at: D2 });
   check("identical choices are stable", stable.decision.state === "order_stable");
 }
+{
+  const ids = ["A", "B", "C"], known_at = D1, sup = (id, kind, amount) => ({ id, date: D1, kind, amount, known_at });
+  const c = (supply) => ({ members: ids.map((id) => ({ id, listed_from: D1 })), prices: Object.fromEntries(ids.map((id) => [id, { [D1]: 1 }])), supply });
+  const mx = (rows, kinds) => sensitivityMatrix(c(rows), { supply_kinds: kinds, cutoffs: [D1], price_date: D1, published_at: D1 }).decision;
+  const tieFirst = [sup("A", "k0", 5), sup("B", "k0", 5), sup("A", "k1", 6), sup("B", "k1", 5), sup("A", "k2", 5), sup("B", "k2", 6), ...["k0", "k1", "k2"].map((k) => sup("C", k, 1))];
+  check("a reversal between two choices, neither the first, makes the order unstable", mx(tieFirst, ["k0", "k1", "k2"]).reason === "order_unstable_across_plausible_choices" && mx(tieFirst, ["k0", "k1"]).state === "order_stable", mx(tieFirst, ["k0", "k1", "k2"]));
+  const lost = [sup("A", "k0", 9), sup("B", "k0", 5), sup("C", "k0", 1), sup("B", "k1", 5), sup("C", "k1", 1)];
+  check("the first asset has no rank under one choice: no stable order, and it is named", mx(lost, ["k0", "k1"]).reason === "rank_missing_under_some_choices" && mx(lost, ["k0", "k1"]).not_always_ranked.join() === "A", mx(lost, ["k0", "k1"]));
+  check("…an asset with no rank under any choice does not change the order", mx(lost.filter((x) => x.id !== "A"), ["k0", "k1"]).state === "order_stable");
+  const two = [sup("A", "k0", 9), sup("A", "k0", 2), sup("B", "k0", 5)];
+  check("two amounts known at the same time that differ give no rank, in either order", [two, [two[1], two[0], two[2]]].every((s) => { const r = rankAt(c(s), D1, { supply_kind: "k0" }); return r.unrankable.some((u) => u.id === "A" && u.reason === "supply_unknown") && r.ranked[0].id === "B"; }));
+  check("…the same amount twice is one amount", rankAt(c([two[0], two[0], two[2]]), D1, { supply_kind: "k0" }).ranked[0].id === "A");
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
