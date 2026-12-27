@@ -568,8 +568,9 @@
           <div class="defi-card" style="text-align:center;padding:30px 20px" data-status="unavailable">
             <div style="color:#fca5a5;font-size:14px">Could not load RWA data right now.</div>
             <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(err && err.message || String(err))}</div>
-            <button class="defi-btn defi-btn--ghost" type="button" style="margin-top:14px" onclick="window.DefiRWAScore.refresh()">Try again</button>
+            <button class="defi-btn defi-btn--ghost" type="button" style="margin-top:14px" data-rwa-retry>Try again</button>
           </div>`;
+        container.querySelector("[data-rwa-retry]").addEventListener("click", () => render(true));
       } finally {
         inflight = null;
       }

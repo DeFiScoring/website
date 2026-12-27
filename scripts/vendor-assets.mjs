@@ -97,6 +97,29 @@ export function outsideScripts(file, text, reviewed = REVIEWED_LOADERS) {
   return found;
 }
 
+// The design prototypes are frozen documents with scripts of their own (#713, #744).
+const INLINE_ALLOWED = /^prototype\//;
+
+/**
+ * Code inside a page: a script without src, or a handler in a tag. A stricter
+ * response policy refuses both. Data blocks (JSON) are not code. In a script
+ * file, only a handler written into markup counts.
+ */
+export function inlineCode(file, text) {
+  if (INLINE_ALLOWED.test(file)) return [];
+  const found = [];
+  const add = (code, index, detail) => found.push({ code, file, line: lineOf(text, index), detail: String(detail).trim().slice(0, 120) });
+  const page = /\.html?$/i.test(file);
+  if (page) for (const m of text.matchAll(/<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi)) {
+    if (!/\ssrc\s*=/i.test(m[1]) && !/\stype\s*=\s*["']?application\/(?:ld\+)?json\b/i.test(m[1])) add("inline_script", m.index, m[0]);
+  }
+  // Without the bodies of data blocks, which may quote markup.
+  const markup = page ? text.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script)/gi, (all, open, body, close) => open + body.replace(/[^\n]/g, " ") + close) : text;
+  for (const m of markup.matchAll(/<[a-z][\w-]*(?=\s)(?:\s+[\w:-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*?\s+(on[a-z]+)\s*=/gi)) add("inline_handler", m.index, m[1]);
+  for (const m of markup.matchAll(/\b(?:href|src|action)\s*=\s*["']?\s*javascript:/gi)) add("inline_handler", m.index, m[0]);
+  return found;
+}
+
 /** Every outside script in a built site, and every tag or loader whose integrity value is not the listed one. */
 export function checkSite(site, root = ROOT) {
   const { files } = JSON.parse(fs.readFileSync(path.join(root, DIR, "manifest.json"), "utf8"));
@@ -108,7 +131,7 @@ export function checkSite(site, root = ROOT) {
   const inUse = sources.some(([f, text]) => !f.startsWith(UNUSED) && text.includes(UNUSED));
   for (const [f, text] of sources) {
     if (f.startsWith(UNUSED) && !inUse) continue;
-    problems.push(...outsideScripts(f, text));
+    problems.push(...outsideScripts(f, text), ...inlineCode(f, text));
     if (!text.includes(`/${DIR}/`)) continue;
     for (const m of text.matchAll(new RegExp(`/${DIR}/[^"'\`\\s)]+`, "g"))) {
       if (!known.has(m[0]) && /\.m?js/.test(m[0])) problems.push({ code: "unknown_vendor_file", file: f, line: lineOf(text, m.index), detail: m[0] });

@@ -28,6 +28,14 @@
  *   window.DEFI_RISK_WORKER_URL = "https://defiscoring-risk-profiler.<sub>.workers.dev";
  */
 (function () {
+  // _data/risk_profiles.yml, as the page carries it. dashboard-risk.js runs after this file.
+  const el = typeof document !== "undefined" && document.getElementById("defi-risk-profiles");
+  if (el) {
+    const data = JSON.parse(el.textContent);
+    window.DEFI_PROTOCOL_CLASSES = data.protocol_classes;
+    window.DEFI_RISK_PROFILES = data.profiles;
+  }
+
   function classOf(name) {
     const map = (window.DEFI_PROTOCOL_CLASSES) || {};
     return map[name] || "long_tail";
