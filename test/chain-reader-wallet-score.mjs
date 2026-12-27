@@ -120,6 +120,8 @@ const effective = (r, input) => from(r, input).map((s) => s.source.effective);
   check("on and shadow: an input that nobody could read is still a failed input, never zero or no history, and the score is not stored", bad.length === 0, bad);
   const h = await ask({ mode: "on", set: SCORE_CASES.history_down });
   check("on: such an input is read_status failed with no source", from(h, "account_age").every((s) => s.read_status === "failed" && s.source.effective === "none" && s.trace === null), from(h, "account_age")[0]);
+  const half = await ask({ mode: "on", set: { moralis: "holdings_down", tokens: "unread" } });
+  check("on: a token list that broke off after one source had answered is failed too, not mixed", from(half, "token_balances").every((s) => ["failed", "partial"].includes(s.read_status)) && half.json.inputs_failed?.some((f) => f.source === "erc20") && !half.persisted, from(half, "token_balances")[0]);
   const none = await ask({ mode: "on", set: { history: "none" } }), noneOff = await ask({ set: { history: "none" } });
   check("on: a confirmed absence of transactions gives what it gives today", plain(none.body) === plain(noneOff.body) && none.json.pillars.account_age.value === 20, none.json.pillars.account_age);
 }

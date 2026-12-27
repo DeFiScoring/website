@@ -16,6 +16,7 @@ const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers
  * createScoreWorld({ chains }) → the lending world, and in `state`:
  *   moralis   "ok" | "down" | "holdings_down" | "no_decimals"
  *   history   "ok" | "down" | "none" (no transactions) | "routed_down" (only the read that starts at a head fails)
+ *   tokens    "unread" = the transfer list names two tokens, and only the balance of the first can be read
  *   nodeBalance  what a node answers for a balance; undefined = the wallet's
  */
 export function createScoreWorld({ chains = fixtureChains() } = {}) {
@@ -37,6 +38,7 @@ export function createScoreWorld({ chains = fixtureChains() } = {}) {
         if (state.history === "down") return J({ status: "0", message: "NOTOK", result: "Invalid API Key" });
         return state.history === "none" ? J({ status: "0", message: "No transactions found", result: [] }) : J({ status: "1", message: "OK", result: [firstTxOf(chain)] });
       }
+      if (action === "tokentx" && state.tokens === "unread") { note(action); return J({ status: "1", message: "OK", result: [TOKEN, "0x" + "c2".repeat(20)].map((a) => ({ contractAddress: a, tokenSymbol: "SYN", tokenName: "Synthetic", tokenDecimal: "6" })) }); }
       if (action === "tokentx") { note(action); return J({ status: "0", message: "No token transfers found", result: [] }); }
       if (action === "balance") { note(action); return J({ status: "1", message: "OK", result: balanceOf(chain).toString() }); }
       if (action === "eth_blockNumber") { note(action); return J({ jsonrpc: "2.0", id: 1, result: hex(sim.head.number) }); }
@@ -52,6 +54,11 @@ export function createScoreWorld({ chains = fixtureChains() } = {}) {
       return J(Object.fromEntries((q.get("contract_addresses") || "").toLowerCase().split(",").map((a) => [a, { usd: 1 }])));
     }
     if (u.hostname === "hub.snapshot.org") { note("votes"); return J({ data: { votes: [] } }); }
+    const asked = body?.method === "eth_call" ? body.params[0].to : q.get("action") === "eth_call" ? q.get("to") : null;
+    if (state.tokens === "unread" && asked?.startsWith("0xc")) {
+      note("eth_call");
+      return asked === TOKEN ? J({ jsonrpc: "2.0", id: body?.id ?? 1, result: "0x" + "5".padStart(64, "0") }) : J({}, 503);
+    }
     const node = u.hostname.match(/^([\w-]+)\.(node|public)\.test\.invalid$/);
     if (node && body?.method === "eth_getBalance") {
       const own = node[2] === "node" ? state.node[node[1]] : null, chain = own ? own.chain : TIER1.find((c) => c.id === node[1]);

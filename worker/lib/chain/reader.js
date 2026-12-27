@@ -132,7 +132,7 @@ export async function shadowCompare(label, legacyFn, readerFn, { defer = null, b
 export async function chainReader(env, {
   family, readClass = "interactive", now = () => Date.now(), record = RECORD, profile = "production",
   isHealthy = () => true, fetch = scoringFetch, buildAdapter = null, limits: limitsIn = {}, log: logIn = writeLog,
-  routingKey = crypto.randomUUID(), random = Math.random, finalityPolicies = NO_POLICIES,
+  routingKey: keyIn = null, random = Math.random, finalityPolicies = NO_POLICIES,
 } = {}) {
   const off = (reason) => Object.freeze({ mode: "off", reason });
   const asked = env && env.CHAIN_READER_MODE;
@@ -148,6 +148,7 @@ export async function chainReader(env, {
   if (!db) return off("no_database");
 
   const limits = { ...READER_LIMITS, ...limitsIn };
+  const routingKey = keyIn ?? crypto.randomUUID();
   const log = (line) => { try { logIn(line); } catch { /* a log that fails changes nothing */ } };
   const started = now();
   let registry;
@@ -335,7 +336,7 @@ export async function chainReader(env, {
         // A batch of the present path holds null for each call that failed.
         if (Array.isArray(value) && value.some((v) => v == null)) answered = false;
         return value;
-      } finally { if (!answered) unanswered.add(chainId); }
+      } catch (e) { answered = false; throw e; } finally { if (!answered) unanswered.add(chainId); }
     }
     /**
      * What the contract reads of a chain in `on` amount to: `complete` (the reader
@@ -367,7 +368,8 @@ export async function chainReader(env, {
      */
     function inputOf(chainId) {
       if (plans.get(chainId)?.mode !== "on") return null;
-      const records = [...(routedReads.get(chainId) || [])].map((routed) => traceInput({ inputId: name, chainId, routed, readClass, registry }));
+      let records = [];
+      try { records = [...(routedReads.get(chainId) || [])].map((routed) => traceInput({ inputId: name, chainId, routed, readClass, registry })); } catch { /* a trace that cannot be built is null; the score stands */ }
       return { ...sourceOf(chainId), read_status: readStatus(chainId), block: blocks.get(chainId) || null, trace: records.length ? valueDigest(records) : null };
     }
 

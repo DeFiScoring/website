@@ -626,34 +626,6 @@ export async function getFirstTxTimestamps(chains, env, address) {
   return answers;
 }
 
-/**
- * The same through the chain reader. The chains whose routed read gives no
- * answer are asked together in one present lookup, which keeps its pauses. In
- * `shadow` that is all of them, before any routed read.
- */
-export async function getFirstTxTimestampsVia(reader, chains, env, address) {
-  const waiting = [];
-  let open = chains.length;
-  const decided = () => {
-    if (--open || !waiting.length) return;
-    getFirstTxTimestamps(waiting.map((w) => w.chain), env, address)
-      .then((rs) => waiting.forEach((w, i) => w.go(rs[i])), (e) => waiting.forEach((w) => w.fail(e)));
-  };
-  return Promise.all(chains.map(async (chain) => {
-    let asked = false;
-    const found = await reader.readAs(chain.id, 'indexFirstTransaction', { address },
-      (v) => (v.none ? { ok: true, firstTxAt: null } : isTxTime(v.timestamp * 1000) ? { ok: true, firstTxAt: v.timestamp * 1000 } : undefined),
-      async (note) => {
-        asked = true;
-        const { chain: _, ...r } = await new Promise((go, fail) => { waiting.push({ chain, go, fail }); decided(); });
-        if (r.ok) note('legacy_etherscan');
-        return r;
-      });
-    if (!asked) decided();
-    return { chain, ...found };
-  }));
-}
-
 // Latest block number for a chain, or null when it can't be had. The alerts
 // cron uses this as the upper bound of incremental log scans; null means
 // "skip the scan this tick", never "scan from zero".
