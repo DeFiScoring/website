@@ -31,9 +31,10 @@ function everyChain(family, uses) {
   for (const row of r.rows) if (row.family === family) { row.approved = true; Object.assign(row.uses, uses); }
   return r;
 }
+const EVENTS = { capabilities: ["latest_block", "state_at_block", "logs"], logRow: { earliest_block: 0 } }; // for the Morpho borrow events
 const FAMILIES = {
-  lending: { record: everyChain("lending", { external_rpc: "publish" }), db: await seedRegistry({ chains }) },
-  wallet_score: { record: everyChain("wallet_score", { external_rpc: "publish", managed_provider: "publish" }), db: await addManaged(await seedRegistry({ chains, family: "wallet_score" }), { chains, keys: SCORE_ENV }) },
+  lending: { record: everyChain("lending", { external_rpc: "publish" }), db: await seedRegistry({ chains, ...EVENTS }) },
+  wallet_score: { record: everyChain("wallet_score", { external_rpc: "publish", managed_provider: "publish" }), db: await addManaged(await seedRegistry({ chains, family: "wallet_score", ...EVENTS }), { chains, keys: SCORE_ENV }) },
 };
 const isNode = (h) => h.host.endsWith(".node.test.invalid");
 

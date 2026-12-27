@@ -60,6 +60,9 @@ d1/<table>.jsonl              one canonical JSON row per line, sorted by primary
 r2/objects/<sha256>           the bytes of every object, named by digest
 ```
 
+- **One moment.** A source with a broken foreign key is refused
+  (`fk_violation`), and so is one that was written to while it was read
+  (`source_changed`). Stop both Workers first.
 - **D1 tables.** Each row is written with sorted keys and no whitespace, in
   primary-key order. Values are encoded as follows:
   - integers beyond 2^53 become `{"$int": "…"}`;
@@ -119,6 +122,8 @@ these is true:
    `prod`, `production` or `live`.
 3. A name does not contain an isolation marker token: `intel`, `rehearsal` or
    `local`.
+4. A name or id equals one that the live intelligence Workers use (the two
+   configs in `tools/intel/infra/`), whatever its case and punctuation.
 
 A token is a lower-cased run of `[a-z0-9]`.
 
@@ -127,7 +132,8 @@ any user table, or any target bucket holding an object, gets
 `target_not_empty`. A target with no store for one of the manifest's buckets
 gets `bucket_missing`. A
 refused restore writes nothing. A restore that fails part-way rolls back the
-D1 transaction before any object is written.
+D1 transaction. If a bucket failed, `objects_written` says how many objects are
+already there; the target is then not empty, so use a new one.
 
 ## 4. Recovery procedure
 
@@ -141,6 +147,8 @@ restore into an isolated target only:
    checked only against itself, and the restore report then carries the warning
    `manifest_not_pinned`. A fully re-sealed forgery passes that check;
    the test `forgery: a fully re-sealed bundle passes …` shows this.
+   Whatever the pin, the bundle's SQL runs only if every statement is one
+   `CREATE` of the intel object it is filed under (`ddl_not_allowed`).
 2. **Check the bundle before touching any target.** Run
    `verifyBundle(bundle, { expectedManifestSha256 })`. It checks:
    - the schema id, the manifest hash and the pin;
@@ -161,8 +169,8 @@ restore into an isolated target only:
       backup. This also means trigger-enforced invariants are **not**
       re-validated on restore. The hash chain and the pin protect them; table
       `CHECK`, `UNIQUE` and `NOT NULL` constraints still apply;
-   5. commits;
-   6. writes every object with its SHA-256 checksum;
+   5. writes every object with its SHA-256 checksum;
+   6. commits, so a database never looks restored without its objects;
    7. verifies the result.
 5. **Verify**, again at any later time: `verifyRestore(manifest, { db, r2 })`.
    It re-derives everything from the target and checks:

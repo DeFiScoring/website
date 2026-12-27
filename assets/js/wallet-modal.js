@@ -123,7 +123,10 @@
     .defi-wm__empty{padding:24px 8px;text-align:center;color:var(--defi-text-dim,#94a3b8);font-size:13px;line-height:1.6}
     .defi-wm__empty a{color:var(--defi-accent,#5b8cff);text-decoration:none;font-weight:600}
     .defi-wm__empty a:hover{text-decoration:underline}
+    .defi-wm__alt{margin:0;font-size:13px;text-align:center}
+    .defi-wm__alt a{display:inline-block;padding:10px 8px 2px;color:var(--defi-accent);line-height:1.5}
     .defi-wm__footer{margin-top:12px;font-size:11px;color:var(--defi-text-dim,#94a3b8);text-align:center;line-height:1.5}
+    .defi-wm__footer a{color:inherit;text-decoration:underline}
     .defi-wm__error{margin-top:10px;font-size:12px;color:#fca5a5;text-align:center}
     @keyframes defi-wm-fade{from{opacity:0}to{opacity:1}}
   `;
@@ -152,7 +155,7 @@
         <div class="defi-wm__body">
           <ul class="defi-wm__list" id="defi-wm-list"></ul>
           <div class="defi-wm__error" id="defi-wm-err" role="alert"></div>
-          <div class="defi-wm__footer">By connecting, you confirm that you have read and agree to the project terms. Sign-in requires a separate signed message. Your wallet address is shared when you sign in or run a scan.</div>
+          <div class="defi-wm__footer">By connecting, you confirm that you have read and agree to the <a href="/terms/">project terms</a>. Sign-in requires a separate signed message. Your wallet address is shared when you sign in or run a scan.</div>
         </div>
       </div>`;
     document.body.appendChild(overlay);
@@ -253,7 +256,8 @@
         <div class="defi-wm__icon" style="display:flex;align-items:center;justify-content:center">⚡</div>
         <span class="defi-wm__name">${esc(autoLabel)}</span>
         ${autoPill}
-      </button>`;
+      </button>
+      ${auto ? "" : '<p class="defi-wm__alt"><a href="/dashboard/score/?wallet=">No wallet? Check any address</a></p>'}`;
     autoLi.querySelector("button").addEventListener("click", async () => {
       if (!auto) {
         errSlot.textContent = "No browser wallet found. Pick one from the list to install it.";

@@ -12,6 +12,7 @@
 //     head: { number, hash }, finalized?: { number, hash },
 //     block: { number, hash, parentHash, byHash?: false },
 //     account?: { address, balanceAtBlock: "<decimal>", nonceAtBlock: <int>, atBlock: <number> },
+//     contract?: { address, code, slot, word, emptyAddress, atBlock },
 //     logs?: { fromBlock, toBlock, count } }
 // `failing` (optional) is the same adapter over a transport that fails every
 // call; it must produce closed-set errors, never a value.
@@ -62,6 +63,15 @@ export async function runConformance({ name, adapter, fixture, failing = null })
     const nonce = await adapter.getNonceAt({ address: a.address, block: a.atBlock });
     check("getNonceAt is an integer pinned to the requested block", pinned(nonce) && nonce.value === a.nonceAtBlock, nonce);
   }
+  if (fixture.contract) {
+    const c = fixture.contract;
+    const code = await adapter.getCodeAt({ address: c.address, block: c.atBlock });
+    check("getCodeAt returns the code pinned to the requested block", pinned(code) && code.value.code === c.code && code.block.number === c.atBlock && code.finality === "at_block", code);
+    const none = await adapter.getCodeAt({ address: c.emptyAddress, block: c.atBlock });
+    check("getCodeAt says `none` where there is no code, never an empty string", pinned(none) && none.value.none === true && !("code" in none.value), none);
+    const word = await adapter.getStorageAt({ address: c.address, slot: c.slot, block: c.atBlock });
+    check("getStorageAt returns the whole word pinned to the requested block", pinned(word) && word.value === c.word && word.block.number === c.atBlock, word);
+  }
   if (fixture.logs) {
     const logs = await adapter.getLogs({ fromBlock: fixture.logs.fromBlock, toBlock: fixture.logs.toBlock });
     check("getLogs returns pinned logs with block identity", pinned(logs) && logs.value.length === fixture.logs.count, logs);
@@ -77,7 +87,7 @@ export async function runConformance({ name, adapter, fixture, failing = null })
   for (const op of Object.keys(OPERATIONS)) {
     if (adapter.supports(op)) continue;
     const req = op === "getHead" ? { tag: "latest" } : op === "getLogs" ? { fromBlock: 0, toBlock: 0 }
-      : { address: "x", to: "x", data: "", block: 0 };
+      : { address: "x", to: "x", data: "", slot: "0", block: 0 };
     const r = await adapter[op](req);
     check(`${op} (not implemented) → unsupported`, !r.ok && r.error.code === "unsupported" && !("value" in r), r);
   }

@@ -64,7 +64,7 @@ To check that Wrangler accepts the config without uploading anything:
 WRANGLER_SEND_METRICS=false npx wrangler deploy --dry-run --config tools/intel/infra/wrangler.jsonc --outdir "$(mktemp -d)"
 ```
 
-`--dry-run` lists exactly the five bindings and three vars above (add `--env intel-staging` for staging). Never run either command with `--remote`, and never run `wrangler deploy` without `--dry-run`. INT-005 owns the only deploy path.
+`--dry-run` lists the four named bindings and three vars above; it does not list the queue consumer (add `--env intel-staging` for staging). Never run either command with `--remote`, and never run `wrangler deploy` without `--dry-run`. INT-005 owns the only deploy path.
 
 ## Provisioning (designated owner only)
 

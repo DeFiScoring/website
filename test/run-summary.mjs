@@ -441,6 +441,9 @@ function check(name, cond, detail) {
   } finally { rmSync(box, { recursive: true, force: true }); }
 }
 
+check("more checks passed than the total is a failure, printed or built by hand",
+  classify({ code: 0, ...parseSuiteOutput("3/2 passed\n") }).status === "failed" && classify({ code: 0, passed: 3, total: 2 }).status === "failed" && classify({ code: 0, ...parseSuiteOutput("2/2 passed\n") }).status === "passed");
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 // The deliberate refusal above is the guard working; do not let it fail this suite at exit.

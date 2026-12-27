@@ -3,22 +3,17 @@
 // the existing toolkit without losing its local mode"). Synthetic data only.
 //   node scripts/build-site.mjs && node test/rwa-export-browser.cjs
 //
-// The page loads jsPDF from a CDN, pinned by hash. By default the CDN is blocked
-// and a recording stub is defined in the page instead. To run
-// the published files instead, unpack jspdf@2.5.1 and jspdf-autotable@3.8.2 and set
-//   JSPDF_FILE=<…/jspdf.umd.min.js> AUTOTABLE_FILE=<…/jspdf.plugin.autotable.min.js>
+// The page loads jsPDF and its table plugin from assets/vendor/ (#1731), so the
+// files under test are the ones a visitor gets.
 "use strict";
 const fs = require("node:fs");
+const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
 H.requireBuilt("dashboard/audit-toolkit/index.html");
 
-const REAL = process.env.JSPDF_FILE ? { core: fs.readFileSync(process.env.JSPDF_FILE, "utf8"), table: fs.readFileSync(process.env.AUTOTABLE_FILE, "utf8") } : null;
-// Writes what the page asks for as plain text and downloads it under the same name.
-const STUB = `(() => { class jsPDF { constructor() { this.t = ["%PDF-stub"]; this["internal"] = { pageSize: { getWidth: () => 595, getHeight: () => 842 }, getNumberOfPages: () => 1 }; this.lastAutoTable = { finalY: 300 };
-  return new Proxy(this, { get: (o, k) => k in o ? o[k] : k === "text" ? (x) => { o.t.push([].concat(x).join("\\n")); } : k === "autoTable" ? (a) => { o.t.push(JSON.stringify([a.head, a.body])); o.lastAutoTable = { finalY: 300 }; }
-    : k === "splitTextToSize" ? (x) => [x] : k === "save" ? (n) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([o.t.join("\\n")])); a.download = n; document.body.appendChild(a); a.click(); a.remove(); } : () => o }); } }
-  window.jspdf = { jsPDF }; })();`;
+const PDF_FILES = "**/assets/vendor/jspdf**";
+const PDF_LIBS = JSON.parse(fs.readFileSync(path.join(__dirname, "../assets/vendor/manifest.json"), "utf8")).files.filter((f) => f.name.startsWith("jspdf")).map((f) => path.join(__dirname, "..", f.file));
 
 // Repeated-digit addresses: synthetic, nobody's wallet or contract.
 const fake = (digit) => "0x" + digit.repeat(40);
@@ -32,11 +27,7 @@ const fake = (digit) => "0x" + digit.repeat(40);
 
   async function open({ width = 1440, height = 900, pdf = true, wallet = null } = {}) {
     const r = await H.newPage(browser, base, { width, height });
-    if (pdf && !REAL) await r.ctx.addInitScript(STUB);
-    if (pdf && REAL) {
-      await r.ctx.route(/cdn\.jsdelivr\.net\/npm\/jspdf@/, (x) => x.fulfill({ contentType: "application/javascript", headers: { "access-control-allow-origin": "*" }, body: REAL.core }));
-      await r.ctx.route(/cdn\.jsdelivr\.net\/npm\/jspdf-autotable@/, (x) => x.fulfill({ contentType: "application/javascript", headers: { "access-control-allow-origin": "*" }, body: REAL.table }));
-    }
+    if (!pdf) await r.ctx.route(PDF_FILES, (x) => x.abort());
     await r.ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
     await r.page.goto(base + "/dashboard/audit-toolkit/");
     if (wallet) await r.page.evaluate(({ address, holdings, modules }) => {
@@ -124,8 +115,7 @@ const fake = (digit) => "0x" + digit.repeat(40);
     ok("without the PDF library, the full report still gives CSV and JSON and says the PDF failed", Object.keys(files).length === 2 && /PDF library not loaded/.test(status) && /CSV \+ JSON/.test(status), { files: Object.keys(files), status: status.slice(0, 200) });
     const none = await downloads(page, 0, () => page.click("#audit-btn-pdf"));
     ok("PDF only: nothing is downloaded and the reason is shown", Object.keys(none).length === 0 && /PDF library not loaded/.test(await page.locator("#audit-toolkit-status").innerText()));
-    await page.evaluate(REAL ? REAL.core : STUB);
-    if (REAL) await page.evaluate(REAL.table);
+    for (const lib of PDF_LIBS) await page.addScriptTag({ path: lib });
     const retry = await downloads(page, 1, () => page.click("#audit-btn-pdf"));
     ok("once the library is there, the same button works", Object.keys(retry).length === 1 && /\.pdf$/.test(Object.keys(retry)[0]), Object.keys(retry));
     await ctx.close();
@@ -147,6 +137,6 @@ const fake = (digit) => "0x" + digit.repeat(40);
   await browser.close();
   server.close();
   const n = results.filter(Boolean).length;
-  console.log(`\n${n}/${results.length} passed${REAL ? " (published jsPDF files)" : " (jsPDF stub)"}`);
+  console.log(`\n${n}/${results.length} passed`);
   process.exit(n === results.length ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(1); });

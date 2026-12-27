@@ -56,6 +56,8 @@ H.requireBuilt("dashboard/reports/index.html");
     return page.evaluate(() => document.querySelector("#pr-doc").contentDocument.body.innerText);
   };
 
+  const shot = async (page, name) => { if (!process.env.SHOTS) return; await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(150); await page.screenshot({ path: path.join(process.env.SHOTS, name + ".png"), fullPage: true }); };
+
   // --- 390×844 phone journey ---
   {
     const { ctx, page, errors } = await open({ width: 390, height: 844, api: api("pro") });
@@ -254,6 +256,16 @@ H.requireBuilt("dashboard/reports/index.html");
   const settled = async (label, fn) => { try { await fn(); } catch (e) { ok(label + ": completed", false, String(e).slice(0, 400)); } };
 
   const sized = async (width, height) => {
+    const kind = width < 700 ? "phone" : "desktop";
+    if (process.env.SHOTS) await settled(`${width}px pictures`, async () => {
+      const { ctx, page } = await open({ width, height, api: api("pro") });
+      await press(page, "Lending stress"); await shot(page, `${kind}-composer`);
+      await press(page, "Preview report"); await frameText(page); await shot(page, `${kind}-preview`);
+      await press(page, "Save draft"); await page.reload(); await page.waitForSelector("[data-open]"); await shot(page, `${kind}-library`);
+      await ctx.close();
+      const free = await open({ width, height, api: api("free") });
+      await shot(free.page, `${kind}-free-denied`); await free.ctx.close();
+    });
     await settled(`${width}px settings`, async () => {
       const { ctx, page, errors } = await open({ width, height, api: api("pro") });
       await press(page, "Personal risk review"); await press(page, "Preview report"); await frameText(page);
@@ -272,8 +284,19 @@ H.requireBuilt("dashboard/reports/index.html");
       await page.click("#pr-logo");
       ok(`${width}px: the logo space shows in the preview, with no image`, /class="logo"/.test(await srcdoc(page)) && await page.frameLocator("#pr-doc").getByText("Logo space").isVisible() && await page.frameLocator("#pr-doc").locator("img").count() === 0);
 
+      await shot(page, `${kind}-settings-letter`);
+
+      // Printing: a closed dialog and a browser that cannot print. Neither is recorded as delivered.
+      await press(page, "Save draft"); const [unprinted] = await drafts(page);
+      const print = async (fn) => { await page.evaluate((f) => { document.querySelector("#pr-doc").contentWindow.print = f ? () => { window.printed = true; } : undefined; }, fn); await page.click("[data-export=pdf]"); await page.waitForFunction(() => document.querySelector("#pr-export-status").textContent); return page.innerText("#pr-export-status"); };
+      const opened = await print(true), dialog = await page.evaluate(() => window.printed === true);
+      await page.evaluate(() => { document.querySelector("#pr-export-status").textContent = ""; });
+      const refused = await print(false);
+      ok(`${width}px: a print dialog is never reported as a saved file`, dialog && /Print dialog opened/.test(opened) && !/saved\.|Downloaded/.test(opened), opened);
+      ok(`${width}px: without print support the page says so and names what still works; the draft is unchanged`, /Printing is not available here/.test(refused) && /CSV or JSON/.test(refused) && /Straight to file/.test(await frameText(page)) && JSON.stringify((await drafts(page))[0]) === JSON.stringify(unprinted), refused);
+
       // Notes on a layout without a notes section.
-      await press(page, "Back to library"); await press(page, "Drop changes"); await press(page, "Blank report");
+      await press(page, "Back to library"); await press(page, "Blank report");
       ok(`${width}px: a layout without a notes section shows notes as off`, !(await page.isChecked("#pr-notes")) && !(await page.isVisible("#pr-note-own")));
       await page.click("#pr-notes");
       ok(`${width}px: turning notes on adds the section and the fields`, await page.locator('[data-sec="notes"]').count() === 1 && await page.isChecked("#pr-notes") && await page.isVisible("#pr-note-own"));
@@ -283,6 +306,7 @@ H.requireBuilt("dashboard/reports/index.html");
       const own = JSON.parse(await file(page, "json"));
       ok(`${width}px: notes change no figure; the private one is in the owner's file and not on paper`, await figures() === before && own.notes.some((n) => n.text === "PRIVATE plan" && n.kind === "commentary") && !/PRIVATE plan/.test(await srcdoc(page)));
       ok(`${width}px: a note is shown as commentary text, never run as markup`, /Commentary — not a computed figure/.test(await srcdoc(page)) && /=1\+1 <img/.test(await frameText(page)) && await page.evaluate(() => window.hit) === undefined);
+      await shot(page, `${kind}-notes`);
       await page.click("#pr-recipient");
       const rcsv = await file(page, "csv"), rjson = await file(page, "json");
       ok(`${width}px: a recipient's copy has the shared note only, safe in a spreadsheet`, !/PRIVATE plan/.test(rcsv + rjson + await srcdoc(page)) && /\r\nnote,,note_recipient,commentary,.*"'=1\+1 /.test(rcsv));
@@ -302,6 +326,7 @@ H.requireBuilt("dashboard/reports/index.html");
       ok(`${width}px: it holds the layout only, no figure or note`, !/positions|12500|Owner-only|evidence/.test(raw), raw);
       await press(page, "Back to library"); await press(page, "Drop changes");
       await page.reload(); await page.waitForSelector("#pr-mine-h", { timeout: 5000 });
+      await shot(page, `${kind}-templates`);
       await press(page, "House <i>");
       ok(`${width}px: a report starts from it after a reload`, await page.inputValue("#pr-title") === "House style" && await page.inputValue("#pr-paper") === "Letter" && await page.isChecked("#pr-logo") && await page.inputValue("#pr-ccy") === "EUR"
         && (await page.locator("[data-sec]").evaluateAll((e) => e.map((x) => x.dataset.sec))).slice(0, 2).join() === "loans,summary");
@@ -323,6 +348,7 @@ H.requireBuilt("dashboard/reports/index.html");
       const { ctx, page, errors } = await open({ width, height, api: api("pro") });
       await arrive(page, wallet(1, ago(3 * DAY), 111.25)); await press(page, "Preview report");
       ok(`${width}px: a real book past the limit is not shown as current`, await page.locator("#pr-doc").count() === 0 && await page.isVisible("#pr-hist") && await page.isVisible("#pr-refresh") && !/111\.25/.test(await preview(page)), await preview(page));
+      await shot(page, `${kind}-old-data`);
       await page.click("#pr-refresh");
       ok(`${width}px: an unsaved report must be saved before a refresh`, /Save this report first/.test(await page.innerText("#pr-refresh-how")) && await page.evaluate(() => document.activeElement.id) === "pr-save");
       await page.click("#pr-hist");
@@ -334,6 +360,7 @@ H.requireBuilt("dashboard/reports/index.html");
       const text = await frameText(page);
       ok(`${width}px: the refresh starts a new report with newer data and the same settings`, /222\.50 USD/.test(text) && !/111\.25/.test(text) && !/Historical/.test(text) && await page.inputValue("#pr-title") === "Kept title" && await page.inputValue("#pr-note-own") === "copied words" && /linked to the earlier report/.test(await page.innerText("#pr-refreshed")));
       ok(`${width}px: it names the earlier revision, on screen and in the file`, (await preview(page)).includes(was.revision_digest) && JSON.parse(await file(page, "json")).parent_revision === was.revision_digest);
+      await shot(page, `${kind}-refreshed`);
       const now = await drafts(page);
       ok(`${width}px: the earlier report is unchanged`, now.length === 1 && JSON.stringify(now[0]) === JSON.stringify(was));
       await press(page, "Save draft"); ok(`${width}px: both are kept`, (await drafts(page)).length === 2);

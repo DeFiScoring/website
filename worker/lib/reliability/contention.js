@@ -284,7 +284,7 @@ export function simulate({ policy = DEFAULT_POLICY, cycles, arrivals, budget = I
   const oldest = Object.fromEntries(LANES.map((l) => [l, 0]));
   for (let cycle = 0; cycle < cycles; cycle++) {
     for (const a of arrivals(cycle) ?? []) {
-      const key = a.idempotency_key ?? a.job_id;
+      const key = `${a.tenant}\u0000${a.idempotency_key ?? a.job_id}`;   // per tenant, as in schedule()
       if (seen.has(key)) continue;
       seen.add(key);
       queues[a.lane].push({ ...a, arrived: cycle, attempts: 0 });

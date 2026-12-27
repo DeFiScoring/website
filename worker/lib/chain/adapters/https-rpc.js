@@ -27,6 +27,7 @@ import { ChainError, defineAdapter } from "../interface.js";
 export const READ_METHODS = Object.freeze([
   "eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
   "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
+  "eth_getCode", "eth_getStorageAt",
   "eth_getTransactionReceipt",   // owner decision D08 (#787): receipts yes, eth_getProof no
   "eth_gasPrice", "eth_maxPriorityFeePerGas", // getFeeData (#1722)
 ]);
@@ -309,27 +310,40 @@ export function createHttpsRpcAdapter({
       const tip = await call("eth_maxPriorityFeePerGas", []).then(feeOf, (e) => { if (e.code !== "unsupported") throw e; return null; });
       return { value: { gasPrice, maxPriorityFeePerGas: tip }, block: pin(b), finality: "latest" };
     },
+    async getCodeAt(req) {
+      await gate();
+      if (!isAddr(req.address)) throw new ChainError("malformed", "address");
+      const { v, block } = await stateAt(req, "eth_getCode", [lower(req.address)]);
+      if (typeof v !== "string" || !/^0x([0-9a-f]{2})*$/i.test(v)) throw new ChainError("malformed", "code");
+      return { value: v === "0x" ? { none: true } : { code: lower(v) }, block, finality: "at_block" };
+    },
+    async getStorageAt(req) {
+      await gate();
+      if (!isAddr(req.address) || !isHash(req.slot)) throw new ChainError("malformed", "slot");
+      const { v, block } = await stateAt(req, "eth_getStorageAt", [lower(req.address), lower(req.slot)]);
+      // The full word or nothing: "0x" is not an empty slot.
+      if (!isHash(v)) throw new ChainError("malformed", "storage_word");
+      return { value: lower(v), block, finality: "at_block" };
+    },
     async getLogs(req) {
       await gate();
       if (req.address != null && !isAddr(req.address)) throw new ChainError("malformed", "address");
-      if (req.topics && (req.topics.length > 4 || !req.topics.every((t) => t === null || isHash(t)))) throw new ChainError("malformed", "topics");
+      if (req.topics && !req.topics.every((t) => t === null || isHash(t))) throw new ChainError("malformed", "topics");
       if (caps.max_log_range != null && req.toBlock - req.fromBlock + 1 > caps.max_log_range) throw new ChainError("range_too_large", "max_log_range=" + caps.max_log_range);
       const to = await resolve({ block: req.toBlock });
-      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}), ...(req.topics ? { topics: req.topics.map((t) => t && lower(t)) } : {}) }]);
+      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}), ...(req.topics ? { topics: req.topics.map((t) => (t === null ? null : lower(t))) } : {}) }]);
       if (!Array.isArray(raw)) throw new ChainError("malformed", "logs");
       const value = raw.map((l) => {
         if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics)) throw new ChainError("malformed", "log");
         const out = { blockNumber: num(l.blockNumber), blockHash: l.blockHash, logIndex: num(l.logIndex), address: lower(l.address) };
         if (out.blockNumber < req.fromBlock || out.blockNumber > req.toBlock || (req.address && out.address !== lower(req.address))) throw new ChainError("malformed", "log_outside_request");
-        // A source that ignores the filter must not hand over other people's logs.
-        if (req.topics?.some((t, i) => t && lower(l.topics[i]) !== lower(t))) throw new ChainError("malformed", "log_outside_request");
-        if (isHash(l.transactionHash)) out.transactionHash = lower(l.transactionHash);
         if (out.blockNumber === to.number && lower(out.blockHash) !== lower(to.hash)) throw new ChainError("unavailable", "reorged_during_read");
         if (l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3) {
           Object.assign(out, { event: "Transfer", from: "0x" + lower(l.topics[1]).slice(-40), to: "0x" + lower(l.topics[2]).slice(-40), amount: dec(l.data) });
         } else {
           Object.assign(out, { topics: l.topics.map(lower), data: l.data });
         }
+        if (isHash(l.transactionHash)) out.transactionHash = lower(l.transactionHash);
         return out;
       });
       return { value, block: pin(to), finality: "at_block" };

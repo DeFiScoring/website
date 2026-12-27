@@ -18,7 +18,6 @@ export const EXCLUSION = Object.freeze({
   SYNTHETIC_CHECK: "synthetic_check",       // a probe, not a user
   UNSUPPORTED: "unsupported_request",       // route/method we do not serve
   DELIBERATE_SKIP: "deliberate_skip",       // asset intentionally not scored
-  DUPLICATE: "duplicate_instrumentation",   // same logical request counted twice
 });
 
 // A service outcome for one eligible logical request.
@@ -34,23 +33,31 @@ export const OUTCOME = Object.freeze({
  * logical id, then classify each as eligible or excluded.
  *
  * @param {Array<{logical_id, is_synthetic?, unsupported?, deliberately_skipped?, duplicated?}>} stream
- * @returns {{requests: Map<string, object>, excluded: Map<string, string>}}
+ * Copies of one request that report different outcomes, or that disagree on
+ * whether it was eligible, give an unknown outcome (`outcome_conflict`),
+ * whichever came first. A copy is no exclusion: the request it repeats is
+ * already counted, once, on one side only.
+ *
+ * @returns {{requests: Map<string, object>, excluded: Map<string, string>, duplicates: Map<string, number>}}
  *   requests: logical_id -> first-seen record (eligible). excluded: logical_id -> reason.
+ *   duplicates: logical_id -> extra copies seen.
  */
 export function dedupeEligibility(stream) {
-  const requests = new Map();
-  const excluded = new Map();
-  const seen = new Set();
+  const requests = new Map(), excluded = new Map(), duplicates = new Map();
+  const order = [EXCLUSION.SYNTHETIC_CHECK, EXCLUSION.UNSUPPORTED, EXCLUSION.DELIBERATE_SKIP];
   for (const r of stream) {
     const id = r.logical_id;
-    if (seen.has(id)) { excluded.set(id, EXCLUSION.DUPLICATE); continue; }
-    seen.add(id);
-    if (r.is_synthetic) { excluded.set(id, EXCLUSION.SYNTHETIC_CHECK); continue; }
-    if (r.unsupported) { excluded.set(id, EXCLUSION.UNSUPPORTED); continue; }
-    if (r.deliberately_skipped) { excluded.set(id, EXCLUSION.DELIBERATE_SKIP); continue; }
-    requests.set(id, r);
+    const reason = r.is_synthetic ? EXCLUSION.SYNTHETIC_CHECK : r.unsupported ? EXCLUSION.UNSUPPORTED : r.deliberately_skipped ? EXCLUSION.DELIBERATE_SKIP : null;
+    const first = requests.get(id), out = excluded.get(id);
+    if (!first && !out) { if (reason) excluded.set(id, reason); else requests.set(id, r); continue; }
+    duplicates.set(id, (duplicates.get(id) ?? 0) + 1);
+    if (first) {
+      if (reason || r.outcome !== first.outcome) requests.set(id, { ...first, outcome_conflict: true });
+    } else if (!reason) {
+      excluded.delete(id); requests.set(id, { ...r, outcome_conflict: true });
+    } else if (order.indexOf(reason) < order.indexOf(out)) excluded.set(id, reason);
   }
-  return { requests, excluded };
+  return { requests, excluded, duplicates };
 }
 
 /**
@@ -68,7 +75,7 @@ export function reconcile(eligible, outcomeOf) {
   if (eligible.size === 0) return { ...counts, empty: true, data: false, unknown: 0 };
   let unknown = 0;
   for (const rec of eligible.values()) {
-    const o = outcomeOf(rec);
+    const o = rec.outcome_conflict ? null : outcomeOf(rec);
     counts.eligible++;
     if (o === OUTCOME.GOOD) counts.good++;
     else if (o === OUTCOME.WITHHELD) counts.withheld++;
@@ -133,7 +140,8 @@ export const BLIND_SPOT = Object.freeze({
 /**
  * Decide whether the reported numbers are measured or uncertain. An
  * evaluation counts as good only if it ran, succeeded, saw rows and its logs
- * were not suppressed. Once the newest good evaluation is two configured
+ * were not suppressed. One with an unreadable or future time is no evidence.
+ * Once the newest good evaluation is two configured
  * intervals old the state is `uncertain`: the evaluator reports it on its next
  * run, which is at most two intervals after the last good one.
  *
@@ -142,7 +150,7 @@ export const BLIND_SPOT = Object.freeze({
  */
 export function monitoringState(evaluations, { interval_ms, now }) {
   const t = Date.parse(now);
-  const sorted = [...evaluations].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const sorted = evaluations.filter((e) => Date.parse(e.at) <= t).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const good = sorted.filter((e) => e.ok === true && e.rows > 0 && e.logs_suppressed !== true);
   const lastGood = good.length ? good[good.length - 1] : null;
   const latest = sorted.length ? sorted[sorted.length - 1] : null;
@@ -150,9 +158,9 @@ export function monitoringState(evaluations, { interval_ms, now }) {
   if (latest && latest.ok !== true) reasons.push("evaluation_failed");
   if (latest && latest.ok === true && !(latest.rows > 0)) reasons.push("zero_rows");
   if (latest && latest.logs_suppressed === true) reasons.push("logs_suppressed");
-  if (!latest) reasons.push("never_evaluated");
+  if (!latest) reasons.push(evaluations.length ? "no_readable_evaluation_time" : "never_evaluated");
   const age = lastGood ? t - Date.parse(lastGood.at) : Infinity;
-  const uncertain = age >= 2 * interval_ms;
+  const uncertain = !(age < 2 * interval_ms);
   return {
     state: uncertain ? MONITORING.UNCERTAIN : MONITORING.MEASURED,
     last_good_at: lastGood ? lastGood.at : null,
@@ -166,15 +174,24 @@ export function monitoringState(evaluations, { interval_ms, now }) {
 /** Attributes a diagnostic row may carry; everything else is dropped. */
 export const DIAGNOSTIC_ALLOWLIST = Object.freeze(["logical_id", "at", "route_class", "outcome", "reason", "latency_ms", "job", "slot"]);
 
-const MARKER_PATTERNS = [/0x[0-9a-fA-F]{6,}/, /wallet[:=]/i, /portfolio[:=]/i, /[?&][a-z_]+=/i, /PRIVATE/];
+const code = (v) => typeof v === "string" && /^[a-z][a-z_]{0,39}$/.test(v);
+const time = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/.test(v);
+// What each attribute may hold. A list of forbidden patterns lets through whatever nobody thought of: a
+// wallet of another chain, a name, a nested body. So a value is kept only when it has its attribute's own shape.
+const SHAPES = Object.freeze({
+  logical_id: (v) => typeof v === "string" && (/^[a-z]{2,8}-[0-9a-f][0-9a-f-]{0,39}$/.test(v) || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)),
+  at: time, slot: time,
+  outcome: (v) => Object.values(OUTCOME).includes(v),
+  route_class: code, reason: code, job: (v) => typeof v === "string" && /^[a-z][a-z-]{0,39}$/.test(v),
+  latency_ms: (v) => typeof v === "number" && Number.isFinite(v) && v >= 0,
+});
 
-/** Keep only allow-listed attributes; redact any value that looks like a body, query, wallet or portfolio. */
+/** Keep only allow-listed attributes, and of those only values in the attribute's own shape; anything else reads "[redacted]". */
 export function scrubDiagnostic(row) {
   const out = {};
   for (const k of DIAGNOSTIC_ALLOWLIST) {
     if (!(k in row)) continue;
-    const v = row[k];
-    out[k] = typeof v === "string" && MARKER_PATTERNS.some((re) => re.test(v)) ? "[redacted]" : v;
+    out[k] = row[k] == null || SHAPES[k](row[k]) ? row[k] : "[redacted]";
   }
   return out;
 }
@@ -193,11 +210,11 @@ export function sampledIn(logical_id, fraction) {
  * totals are counted from every request, never from the sample.
  */
 export function diagnosticsFor(stream, fraction) {
-  const { requests, excluded } = dedupeEligibility(stream);
+  const { requests, excluded, duplicates } = dedupeEligibility(stream);
   const business = reconcile(requests, (r) => r.outcome);
   const rows = [];
   for (const r of stream) if (sampledIn(r.logical_id, fraction)) rows.push(scrubDiagnostic(r));
-  return { business: { ...business, excluded: excluded.size }, rows, fraction };
+  return { business: { ...business, excluded: excluded.size, duplicated: duplicates.size }, rows, fraction };
 }
 
 /** Drop diagnostic rows older than the retention period. */

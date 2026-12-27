@@ -1,5 +1,6 @@
 // Source eligibility (#195, #114, #161) and ranking readiness (#169, #170).
 // Synthetic vendors and thresholds only; none is a decision. Offline.
+import { TERMS } from "./lib/test-licences.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -7,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import * as L from "../worker/lib/licence-register.js";
 import { sourceEligibility, allSourceEligibility, independentCount, freshnessBoundary, ELIGIBILITY } from "../worker/lib/source-eligibility.js";
 import { rankingReadiness, REQUIRED_INPUTS } from "../worker/lib/ranking-readiness.js";
-import { PUBLICATION_CHANNELS } from "../worker/lib/publication-gate.js";
+import { PUBLICATION_CHANNELS, PUBLICATION_RIGHTS } from "../worker/lib/publication-gate.js";
+import { RIGHTS, ANSWERS, rightDecision, termsProblems } from "../worker/lib/source-rights.js";
 import { SOURCE_POLICY_V1 } from "../worker/lib/source-policy.js";
 import { DATASETS } from "../worker/lib/freshness.js";
 import { GATES } from "../worker/lib/cohort-expansion.js";
@@ -22,7 +24,7 @@ function check(name, cond, detail) {
 const throws = (f) => { try { f(); return false; } catch (e) { return e instanceof TypeError; } };
 const NOW = Date.parse("2026-12-26T00:00:00Z"), DAY = 86400000;
 const row = (source, x = {}) => ({ licence_id: `lic-${source}`, source, state: "active", redistribution: "api", attribution: null, upstreams: [source],
-  effective: "2026-01-01", expires: null, decision_ref: "fixture", ...x });
+  effective: "2026-01-01", expires: null, decision_ref: "fixture", terms: TERMS(), ...x });
 const reg = (...licences) => ({ schema: "source-licences/1", licences });
 const of = (r, source = "v", o = {}) => sourceEligibility(r, source, { now: NOW, ...o });
 
@@ -68,14 +70,41 @@ check("freshness bounds come from freshness.js and say whether they are approved
 check("an input with no freshness budget has no bound, not a guessed one", fresh.nav === null && freshnessBoundary(["constructor"]).constructor === null);
 check("time and channels are required to be valid", throws(() => sourceEligibility(reg(), "v", {})) && throws(() => of(reg(), "v", { channels: ["mail"] })) && throws(() => of(reg(), "v", { channels: [] })));
 
+/* ------------------------------------ rights besides showing the value (#195 R6, R7, R11) */
+for (const [answer, status] of [["not_read", "under_review"], ["unclear", "under_review"], ["refused", "restricted"], ["permitted", "licensed"]]) {
+  const e = of(reg(row("v", { terms: TERMS({ derive: answer }) })));
+  check(`deriving a rank, terms ${answer}: ${status}`, e.status === status && e.reason === (answer === "permitted" ? null : `right_derive_${answer}`) && e.rights.derive.permitted === (answer === "permitted"), e);
+}
+{
+  const only = (right) => reg(row("v", { terms: TERMS(Object.fromEntries(RIGHTS.map((r) => [r, r === right ? "permitted" : "refused"]))) }));
+  check("a yes to one use is not a yes to another", RIGHTS.every((a) => RIGHTS.every((b) => rightDecision(only(a), "lic-v", b, NOW).permitted === (a === b))));
+  check("showing a value does not allow training on it", of(reg(row("v", { terms: TERMS({ model_training: "refused" }) }))).channels.api.permitted && of(reg(row("v", { terms: TERMS({ model_training: "refused" }) }))).rights.model_training.reason === "right_model_training_refused");
+  check("a caller that only shows the value need not derive", of(only("store_raw"), "v", { rights: [] }).status === "licensed" && of(only("store_raw"), "v", { rights: ["store_raw"] }).status === "licensed");
+  for (const [name, x] of [["expired", { expires: "2026-12-01" }], ["terminated", { state: "terminated" }]]) {
+    const r = reg(row("v", x)), no = reg(row("v", { ...x, terms: TERMS({ keep_after_end: "refused" }) }));
+    check(`${name}: only what was stored may be kept, and only if the terms say so`, RIGHTS.every((k) => rightDecision(r, "lic-v", k, NOW).permitted === (k === "keep_after_end")) && !rightDecision(no, "lic-v", "keep_after_end", NOW).permitted);
+  }
+  check("permitted terms grant nothing while the licence is under review", RIGHTS.every((k) => rightDecision(reg(row("v", { state: "under_review" })), "lic-v", k, NOW).reason === "licence_under_review"));
+  check("terms dated ahead were not read", rightDecision(reg(row("v", { terms: { ...TERMS(), read_on: "2026-12-27" } })), "lic-v", "derive", NOW).reason === "terms_read_in_future");
+  check("two rows: a use needs both", !of(reg(row("v"), row("v", { licence_id: "lic-v2", terms: undefined }))).rights.derive.permitted);
+  check("unknown licence, right or time", rightDecision(reg(), "lic-v", "derive", NOW).reason === "licence_unknown" && throws(() => rightDecision(reg(row("v")), "lic-v", "constructor", NOW)) && throws(() => rightDecision(reg(row("v")), "lic-v", "derive")) && throws(() => of(reg(row("v")), "v", { rights: ["display"] })));
+  for (const [name, terms] of [["no link", { ...TERMS(), urls: [] }], ["no date", { ...TERMS(), read_on: null }], ["an impossible answer", TERMS({ derive: "yes" })], ["an unknown right", TERMS({ resale: "permitted" })],
+    ["a link that is not https", { ...TERMS(), urls: ["http://vendor.example"] }], ["a date that is no day", { ...TERMS(), read_on: "soon" }], ["a list", []]])
+    check(`terms with ${name} make the register invalid`, termsProblems(row("v", { terms })).length > 0 && L.registerProblems(reg(row("v", { terms }))).length > 0 && !rightDecision(reg(row("v", { terms })), "lic-v", "derive", NOW).permitted);
+  const real = JSON.parse(fs.readFileSync(path.join(root, "docs/data-contracts/source-licences.json"), "utf8"));
+  check("every real row answers every right, with a link and a date for anything but not_read", real.licences.every((l) => RIGHTS.every((r) => ANSWERS.includes(l.terms?.rights?.[r])) && !termsProblems(l).length));
+  check("no real source may be derived from, stored or trained on today", real.licences.every((l) => RIGHTS.every((r) => !rightDecision(real, l.licence_id, r, NOW).permitted)));
+}
+
 // `licensed` is exactly what the publication gate accepts, for every state, class and date.
 {
   let n = 0; const wrong = [];
-  for (const state of L.LICENCE_STATES) for (const redistribution of Object.keys(L.REDISTRIBUTION)) for (const effective of ["2026-01-01", "2026-12-26", "2026-12-27", null]) for (const expires of [null, "2026-12-26", "2026-12-27", "2030-01-01"]) for (const second of [false, true]) {
-    const r = reg(row("v", { state, redistribution, effective, expires }), ...(second ? [row("v", { licence_id: "lic-v2" })] : []));
-    const gate = L.registerProblems(r).length === 0 && PUBLICATION_CHANNELS.every((c) => L.derivedDecision(r, r.licences.map((l) => l.licence_id), c, NOW).decision !== "withheld");
+  for (const state of L.LICENCE_STATES) for (const redistribution of Object.keys(L.REDISTRIBUTION)) for (const effective of ["2026-01-01", "2026-12-26", "2026-12-27", null]) for (const expires of [null, "2026-12-26", "2026-12-27", "2030-01-01"]) for (const second of [false, true]) for (const derive of ["permitted", "refused"]) {
+    const r = reg(row("v", { state, redistribution, effective, expires, terms: TERMS({ derive }) }), ...(second ? [row("v", { licence_id: "lic-v2" })] : []));
+    const gate = L.registerProblems(r).length === 0 && PUBLICATION_CHANNELS.every((c) => L.derivedDecision(r, r.licences.map((l) => l.licence_id), c, NOW).decision !== "withheld")
+      && PUBLICATION_RIGHTS.every((x) => r.licences.every((l) => rightDecision(r, l.licence_id, x, NOW).permitted));
     const e = of(r); n++;
-    if ((e.status === "licensed") !== gate || !ELIGIBILITY.includes(e.status) || (e.status !== "licensed" && !e.reason)) wrong.push({ state, redistribution, effective, expires, second, status: e.status, gate });
+    if ((e.status === "licensed") !== gate || !ELIGIBILITY.includes(e.status) || (e.status !== "licensed" && !e.reason)) wrong.push({ state, redistribution, effective, expires, derive, second, status: e.status, gate });
   }
   check(`licensed means the publication gate permits it, in ${n} combinations`, wrong.length === 0, wrong.slice(0, 3));
 }

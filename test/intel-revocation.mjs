@@ -15,6 +15,7 @@ import {
   revocationHooks, buildNotice, signNotice, noticeSha, validateNotice, checkSuccession, dependentClosure, admissionPlan, filterRecords, noticeView,
   REASONS, REASON_CODES, NOTICE_FIELDS, GENERATION_ENTRY_FIELDS, RECORD_ENTRY_FIELDS, NOTICE_PATH, POLICY_DEFAULTS, POLICY_CAPS, REVOCATION_CONTRACT_VERSION,
 } from "../tools/intel/lib/revocation.mjs";
+import { assembleContext } from "../tools/intel/lib/context.js";
 import { CHANNEL, T0, iso, makeKey, keyringOf, record, buildRelease, sign, manifestSha, channelStore } from "./lib/intel-release-double.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -314,6 +315,143 @@ const ids = (s) => (s.ok ? s.hits.map((h) => h.record_id).sort() : s);
   ch.map.set(NOTICE_PATH, (await pub.next({ issuedAt: T0 + 3600e3 - NOTICE_OFFSET })).bytes); // re-issued with the release
   const r3 = await c.sync();
   check("binding: once the publisher issues a notice with the release, it activates", r3.ok && (await c.status()).generation === 2, r3);
+}
+
+/* ---------- the release key is replaced while clients hold a notice it signed ---------- */
+for (const how of ["revoked", "ended"]) {
+  const newKey = await makeKey("release-2026c");
+  const oldKey = await makeKey("release-2026old", how === "ended" ? { notAfter: BASE + 3600e3 } : {});
+  const ring = keyringOf(oldKey, newKey);
+  const put = (n, k) => signNotice(n, { privateKey: k.privateKey, keyId: k.keyId });
+  const chain = async (prev, o = {}) => { const n = buildNotice({ previous: prev?.n ?? null, previousSha: prev?.sha ?? null, channel: CHANNEL, issuedAt: iso(BASE), ttlS: 86400, ...o }); return { n, sha: await noticeSha(n) }; };
+  const n1 = await chain(null), n2 = await chain(n1, { minGeneration: 1, addRecords: [{ record_id: "rec_other_retired", digest: null, reason_code: "poisoned" }] });
+  const dir = tmpRoot(), ch = channelStore();
+  const open = () => createSyncClient({ root: dir, keyring: ring, channel: CHANNEL, transport: memoryTransport(ch.map), now, revocation: revocationHooks({ keyring: ring, channel: CHANNEL, root: dir }) });
+  ch.map.set(NOTICE_PATH, await put(n2.n, oldKey));
+  await ch.publish(oldKey, rel2);
+  const first = await open().sync();
+  if (how === "revoked") ring[oldKey.keyId].status = "revoked"; else clock = BASE + 7200e3;
+  const reason = how === "revoked" ? "key-not-usable" : "key-outside-window";
+  const held = () => JSON.stringify(open().loadState().state);
+  const before = held();
+  check(`key ${how}: what the old key signed is no longer served`, first.ok && (await open().search("retry")).reason === reason, first);
+
+  // The holder of the old key also controls the channel.
+  const jump = await chain(n2, { minGeneration: 1 });
+  jump.n.sequence = 900; jump.n.previous_notice_sha256 = "a".repeat(64);
+  ch.map.set(NOTICE_PATH, await put(jump.n, oldKey));
+  const a1 = await open().sync();
+  const forged = JSON.parse(new TextDecoder().decode(await put(jump.n, oldKey)));
+  forged.signature.key_id = newKey.keyId;
+  ch.map.set(NOTICE_PATH, enc.encode(JSON.stringify(forged)));
+  const a2 = await open().sync();
+  check(`key ${how}: its holder cannot issue the next notice, under its own name or the new key's; the state does not move`, a1.reason === reason && a2.reason === "signature-invalid" && held() === before, { a1, a2 });
+
+  // The floor of the old notice holds for notices the new key signs, replayed or mistaken.
+  const wrong = {
+    "notice-rollback": n1.n,
+    "notice-equivocation": { ...n2.n, issued_at: iso(BASE + 1000) },
+    "notice-chain-mismatch": { ...(await chain(n2)).n, previous_notice_sha256: "b".repeat(64) },
+    "notice-drops-entry": { ...(await chain(n2)).n, revoked_records: [] },
+  };
+  const got = {};
+  for (const [want, n] of Object.entries(wrong)) { ch.map.set(NOTICE_PATH, await put(n, newKey)); got[want] = (await open().sync()).reason; }
+  check(`key ${how}: sequence, digest, chain and entries of the old notice stay the floor`, Object.entries(got).every(([w, g]) => w === g) && held() === before, got);
+
+  // A changed store is still refused, also when the new notice is good.
+  const n3 = await chain(n2, { addGenerations: [{ generation: 2, reason_code: "compromised-key" }], minGeneration: 3 });
+  ch.map.set(NOTICE_PATH, await put(n3.n, newKey));
+  const stateFile = path.join(dir, "state.json"), noticeFile = path.join(dir, "revocations", `notice-${n2.sha}.json`);
+  const good = fs.readFileSync(noticeFile), goodState = fs.readFileSync(stateFile, "utf8");
+  const swapped = await put(n1.n, oldKey), badSig = JSON.parse(good.toString());
+  badSig.signature.sig = (badSig.signature.sig[0] === "A" ? "B" : "A") + badSig.signature.sig.slice(1);
+  const tampered = {};
+  for (const [name, bytes] of [["another notice", swapped], ["a changed signature", enc.encode(JSON.stringify(badSig))], ["a cut-off file", good.subarray(0, 200)]]) { fs.writeFileSync(noticeFile, bytes); tampered[name] = (await open().sync()).reason; }
+  // A lower floor written by hand, in both files: the notice in the store was never signed.
+  const low = JSON.parse(Buffer.from(swapped).toString()); low.signature.sig = badSig.signature.sig;
+  fs.writeFileSync(path.join(dir, "revocations", `notice-${n1.sha}.json`), JSON.stringify(low));
+  fs.writeFileSync(noticeFile, good);
+  fs.writeFileSync(stateFile, goodState.replace(n2.sha, n1.sha));
+  tampered["another digest in state.json"] = (await open().sync()).reason;
+  check(`key ${how}: a changed stored notice or state.json is still refused (local-tampered)`, Object.values(tampered).every((r) => r === REASONS.TAMPERED), tampered);
+  fs.rmSync(path.join(dir, "revocations", `notice-${n1.sha}.json`));
+  fs.writeFileSync(stateFile, goodState);
+
+  const r = await open().sync(), s = open().loadState().state;
+  check(`key ${how}: the next notice under the new key is applied; the generation the old key signed is gone and the generation floor is kept`, s.revocation.notice_sha256 === n3.sha && s.active === null && s.high_water.generation === 2 && !r.ok, { r, s });
+  await ch.publish(newKey, rel3);
+  const r3 = await open().sync();
+  check(`key ${how}: …and the next release under the new key activates`, r3.ok && r3.generation === 3 && (await open().search("exposure")).ok, r3);
+  clock = BASE;
+}
+{
+  // The notice alone rests on the lost key: what it says is no longer known to be the publisher's word.
+  const oldKey = await makeKey("release-2026old"), ring = keyringOf(oldKey, relKey), dir = tmpRoot(), ch = channelStore();
+  const c = createSyncClient({ root: dir, keyring: ring, channel: CHANNEL, transport: memoryTransport(ch.map), now, revocation: revocationHooks({ keyring: ring, channel: CHANNEL, root: dir }) });
+  ch.map.set(NOTICE_PATH, await signNotice(buildNotice({ channel: CHANNEL, issuedAt: iso(BASE), ttlS: 86400 }), { privateKey: oldKey.privateKey, keyId: oldKey.keyId }));
+  await ch.publish(relKey, rel1);
+  const r = await c.sync(), before = await c.search("retry");
+  ring[oldKey.keyId].status = "revoked";
+  const after = await c.search("retry");
+  check("key revoked: a release under a good key is not served on a notice the revoked key signed", r.ok && before.ok && !after.ok && after.reason === "key-not-usable", { r, after });
+}
+{
+  // The publisher signs the current notice and release again under the new key, without changing them.
+  const oldKey = await makeKey("release-2026old"), newKey = await makeKey("release-2026c"), ring = keyringOf(oldKey, newKey);
+  const dir = tmpRoot(), ch = channelStore();
+  const open = () => createSyncClient({ root: dir, keyring: ring, channel: CHANNEL, transport: memoryTransport(ch.map), now, revocation: revocationHooks({ keyring: ring, channel: CHANNEL, root: dir }) });
+  const n = buildNotice({ channel: CHANNEL, issuedAt: iso(BASE), ttlS: 86400 });
+  for (const k of [oldKey, newKey]) { ch.map.set(NOTICE_PATH, await signNotice(n, { privateKey: k.privateKey, keyId: k.keyId })); await ch.publish(k, rel1); if (k === oldKey) { await open().sync(); ring[oldKey.keyId].status = "revoked"; } }
+  const r = await open().sync();
+  check("key revoked: the same notice and release signed again by the new key restore retrieval", r.ok && (await open().search("retry")).ok, r);
+}
+{
+  // A disk that takes only part of a write must not leave a cut-off notice under its final name.
+  const ch = channelStore(), pub = publisher(), dir = tmpRoot();
+  ch.map.set(NOTICE_PATH, (await pub.next()).bytes);
+  await ch.publish(relKey, rel1);
+  const real = fs.writeSync;
+  fs.writeSync = (fd, b, off, len, pos) => (typeof b === "string" ? real(fd, b, off, len) : real(fd, b, off ?? 0, Math.min(len ?? b.length, 100), pos));
+  let r;
+  try { r = await client(ch, { root: dir }).sync(); } finally { fs.writeSync = real; }
+  check("short writes: the stored notice is complete, and retrieval works after a restart", r.ok && (await client(ch, { root: dir }).search("retry")).ok, r);
+}
+
+/* ---------- from the verified store to context assembly (INT-052) ---------- */
+{
+  const passage = (n, over = {}) => ({ path: `src/m${n}.js`, commit: "c".repeat(40), line_start: 3, line_end: 4, text: `const limit = ${n};\nretry(limit);`, ...over });
+  const pBase = record("rec_ctx_base", { title: "Base", data: passage(1) });
+  const pDep = record("rec_ctx_dep", { title: "Builds on base", data: passage(2), depends_on: ["rec_ctx_base"] });
+  const pNote = record("rec_ctx_note", { title: "Names no source", data: { cause: "synthetic" } });
+  const pOnNote = record("rec_ctx_on_note", { title: "Builds on the note", data: passage(3), depends_on: ["rec_ctx_note"] });
+  const pHeld = record("rec_ctx_held", { title: "Held out", data: passage(4, { eval_holdout: true }) });
+  const all = [pBase, pDep, pNote, pOnNote, pHeld];
+  const rel = await buildRelease(all, { generation: 1 });
+  const ch = channelStore(), pub = publisher(), dir = tmpRoot(), c = client(ch, { root: dir });
+  check("context: nothing synced, no generation", (await c.contextGeneration()).ok === false);
+  ch.map.set(NOTICE_PATH, (await pub.next()).bytes);
+  await ch.publish(relKey, rel);
+  await c.sync();
+  const ask = async (generation) => assembleContext({ query: "retry limit", hits: all.map((r, i) => ({ record_id: r.record_id, score: 9 - i })), generation, budget_tokens: 2000, rights: () => true });
+  const g1 = await c.contextGeneration(), a1 = await ask(g1.generation);
+  const included = (a) => a.citations.map((x) => x.record_id).sort().join();
+  const why = (a, id) => a.excluded.find((x) => x.record_id === id)?.reason;
+  check("context: the client's verified records are accepted, with the source each names in its signed data", g1.ok && a1.ok && included(a1) === "rec_ctx_base,rec_ctx_dep,rec_ctx_on_note" && a1.manifest_sha256 === "sha256:" + await manifestSha(rel.manifest) && a1.citations[0].citation === `[C1] src/m1.js:L3-L4@${"c".repeat(40)}` && a1.text.includes("const limit = 1;"), a1);
+  check("context: a record that names no source, and a held-out one, are excluded with the reason", why(a1, "rec_ctx_note") === "provenance_invalid" && why(a1, "rec_ctx_held") === "heldout_evaluation", a1.excluded);
+  ch.map.set(NOTICE_PATH, (await pub.next({ issuedAt: T0 + 60e3, addRecords: [{ record_id: "rec_ctx_base", digest: digestOf(rel, "rec_ctx_base"), reason_code: "poisoned" }] })).bytes);
+  await c.sync();
+  const g2 = await c.contextGeneration(), a2 = await ask(g2.generation);
+  check("context: a revoked record and what builds on it are not in the next generation", included(a2) === "rec_ctx_on_note" && !JSON.stringify(g2.generation.records).includes("const limit = 1"), a2);
+  const f = path.join(c.dirs.gens, fs.readdirSync(c.dirs.gens)[0], "objects", digestOf(rel, "rec_ctx_dep").slice(7));
+  const good = fs.readFileSync(f);
+  fs.writeFileSync(f, good.toString().replace("limit = 2", "limit = 9"));
+  const bad = await c.contextGeneration();
+  check("context: a changed object gives no generation at all (local-tampered)", !bad.ok && bad.reason === REASONS.TAMPERED && bad.generation === undefined, bad);
+  fs.writeFileSync(f, good);
+  clock = T0 + NOTICE_OFFSET + 3 * 86400e3;
+  const old = await c.contextGeneration();
+  check("context: nor does a stale one", !old.ok && old.reason === REASONS.STALE, old);
+  clock = BASE;
 }
 
 /* ---------- local tampering cannot un-revoke ---------- */

@@ -305,6 +305,7 @@ try {
   {
     const h = (c) => "0x" + c.repeat(64), blk = (n, hash) => ({ number: "0x" + n.toString(16), hash, parentHash: h("0"), timestamp: "0x1" });
     const canon = blk(5, h("b")), orphan = blk(5, h("c")), to = "0x" + "11".repeat(20);
+    const filters = [];
     // A node that still knows the replaced block by hash, as nodes do. `reorg` swaps block 5 during the state read.
     const node = ({ reorg = false, logs = [] } = {}) => {
       let at5 = canon;
@@ -314,7 +315,7 @@ try {
         if (r.method === "eth_chainId") return ok("0x1");
         if (r.method === "eth_getBlockByNumber") return ok(p[0] === "0x0" ? blk(0, h("a")) : p[0] === "0x5" ? at5 : blk(9, h("d")));
         if (r.method === "eth_getBlockByHash") return ok([canon, orphan].find((b) => b.hash === p[0]) ?? null);
-        if (r.method === "eth_getLogs") return ok(logs);
+        if (r.method === "eth_getLogs") { filters.push(p[0]); return ok(logs); }
         if (reorg) at5 = orphan;
         return ok("0x64");
       } };
@@ -338,16 +339,18 @@ try {
     check("a fee that is empty, null, a number, decimal or no number is malformed, never 0; a failed one keeps its code",
       odd.every((r) => !r.ok && r.error.code === "malformed" && !("value" in r)) && down.error.code === "unavailable" && without.error.code === "unsupported", { odd, down, without });
     check("a published adapter gives no fee, and asks nothing: no final block holds one", !published.ok && published.error.code === "unsupported" && published.asked.length === 0, published);
-    const T = [h("1"), h("2")], topical = (topics, logs) => on("interactive", { logs }).getLogs({ fromBlock: 5, toBlock: 5, topics });
-    const hit = { blockNumber: "0x5", blockHash: h("b"), logIndex: "0x0", address: to, topics: [...T, h("3")], data: "0x", transactionHash: h("f") };
-    const mine = await topical(T, [hit]), any = await topical([T[0], null], [hit]), foreign = await topical([T[0], h("9")], [hit]), short = await topical(T, [{ ...hit, topics: [T[0]] }]);
-    const shapes = await Promise.all([[], ["0x1"], [...T, ...T, h("4")], "0x" + "1".repeat(64)].map((t) => topical(t, [hit])));
-    check("logs by topic: the answer holds the filter's logs with their transaction; a log outside it, or a filter that is no list of hashes, is malformed",
-      mine.ok && mine.value[0].transactionHash === h("f") && any.ok && [foreign, short, ...shapes].every((r) => !r.ok && r.error.code === "malformed"), { mine, any, foreign, short, shapes });
+    const hit = { blockNumber: "0x5", blockHash: h("b"), logIndex: "0x0", address: to, topics: [h("1")], data: "0x", transactionHash: h("f") };
+    const [named, unnamed] = await Promise.all([hit, { ...hit, transactionHash: "0x1" }].map((l) => on("interactive", { logs: [l] }).getLogs({ fromBlock: 5, toBlock: 5 })));
+    check("a log names its transaction when the node gives a whole hash", named.ok && named.value[0].transactionHash === h("f") && unnamed.ok && !("transactionHash" in unnamed.value[0]), { named, unnamed });
     const log = (o) => ({ blockNumber: "0x5", blockHash: h("b"), logIndex: "0x0", address: to, topics: [], data: "0x", ...o });
     const logs = (l) => on("published", { logs: [l] }).getLogs({ fromBlock: 4, toBlock: 5, address: to });
     const outside = await Promise.all([logs(log({ blockNumber: "0x3" })), logs(log({ blockNumber: "0x6" })), logs(log({ address: "0x" + "22".repeat(20) }))]);
     check("a log outside the asked range or address is malformed", (await logs(log())).ok && outside.every((r) => !r.ok && r.error.detail === "log_outside_request"), outside);
+    const topics = [h("1"), null, h("2")], ask = (t) => on("published", { logs: [log({ topics: t })] }).getLogs({ fromBlock: 4, toBlock: 5, address: to, topics });
+    const match = await ask([h("1"), h("9"), h("2")]), stray = await ask([h("1"), h("9"), h("3")]);
+    check("the topic filter reaches the node as it was asked, and an event that does not match it is refused", match.ok && JSON.stringify(filters.at(-1).topics) === JSON.stringify(topics) && !("topics" in filters[0]) && !stray.ok && stray.error.detail === "log_outside_request", [filters.at(-1), stray]);
+    const sent = filters.length, short = await on("published").getLogs({ fromBlock: 4, toBlock: 5, address: to, topics: ["0x1"] });
+    check("a topic that is no 32-byte value is not sent to the node", !short.ok && short.error.detail === "topics" && filters.length === sent, short);
     const other = await logs(log({ blockHash: h("c") }));
     check("a log from another block than the one the answer names is refused", !other.ok && other.error.detail === "reorged_during_read", other);
   }

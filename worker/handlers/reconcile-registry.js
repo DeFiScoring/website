@@ -20,13 +20,14 @@ import { sourceGate } from '../lib/sources/contract.js';
 
 export const DEFAULT_LISTING_TIMEOUT_MS = 20_000;
 
-/** The registry state reconcile() compares against: published and provisional deployments, and mappings in force. */
+/** The registry state reconcile() compares against: published and provisional deployments, those that ended, and mappings in force. */
 export async function registryView(db) {
   const [deployments, mappings] = await Promise.all([
-    db.prepare("SELECT id, natural_key, asset_id, decimals FROM registry_deployments WHERE valid_to IS NULL AND status <> 'withdrawn' ORDER BY id").all(),
+    db.prepare('SELECT id, natural_key, asset_id, decimals, status, valid_to FROM registry_deployments ORDER BY id').all(),
     db.prepare("SELECT provider, provider_id_kind, provider_id, subject_id, state FROM registry_identifier_mappings WHERE state <> 'closed' ORDER BY id").all(),
   ]);
-  return { deployments: deployments.results, mappings: mappings.results };
+  const inForce = (d) => d.valid_to == null && d.status !== 'withdrawn';
+  return { deployments: deployments.results.filter(inForce), retired: deployments.results.filter((d) => !inForce(d)), mappings: mappings.results };
 }
 
 /** One source's listing. Whatever goes wrong becomes a run status, never an empty listing. */

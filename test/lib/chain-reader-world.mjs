@@ -60,6 +60,13 @@ export function contractAnswer(chain, to, data) {
   return null;
 }
 
+/** The one borrow of the fixture wallet, as a node gives it. Another wallet has none. */
+export function borrowLogs({ chain, address, asked }) {
+  const owner = "0x" + w(WALLET);
+  if (asked.topics?.[0] !== BORROW_TOPIC || (asked.topics[2] && asked.topics[2] !== owner)) return [];
+  return [{ address, blockNumber: "0x5", blockHash: chain.blockByNumber(5).value.hash, logIndex: "0x0", topics: [BORROW_TOPIC, MARKET_ID, owner, owner], data: "0x" }];
+}
+
 const indexed = (c) => ({ ...c, index: CHAINS.findIndex((x) => x.id === c.id) }); // the tier-1 chains come first
 const rpcError = { code: 3, message: "execution reverted" };
 
@@ -76,7 +83,7 @@ export function fixtureChains(list = TIER1) {
  * createWorld({ chains }) → { fetch, state, hits }
  *   state.etherscan / publicRpc   "ok" | "down" | "short" (an answer too short to decode)
  *   state.node[<host label>]                a simulated endpoint, plus { delayMs, callAnswer }
- *   hits                                    [{ host, method }] in order
+ *   hits                                    [{ host, method, block }] in order; block only for a single contract read
  */
 export function createWorld({ chains = fixtureChains() } = {}) {
   const hits = [], node = {}, state = { etherscan: "ok", publicRpc: "ok", node };
@@ -90,7 +97,7 @@ export function createWorld({ chains = fixtureChains() } = {}) {
   };
   async function fetchStub(input, init) {
     const u = new URL(String(input?.url ?? input)), body = init?.body ? JSON.parse(init.body) : null;
-    hits.push({ host: u.hostname, method: Array.isArray(body) ? `batch:${body[0]?.method}` : body?.method ?? u.searchParams.get("action") });
+    hits.push({ host: u.hostname, method: Array.isArray(body) ? `batch:${body[0]?.method}` : body?.method ?? u.searchParams.get("action"), ...(body?.method === "eth_call" ? { block: body.params[1] } : {}) });
     if (u.hostname === "api.etherscan.io") {
       if (state.etherscan === "down") return json({ message: "down" }, 503);
       const q = u.searchParams, chain = CHAINS.find((c) => String(c.chainId) === q.get("chainid"));
@@ -109,6 +116,8 @@ export function createWorld({ chains = fixtureChains() } = {}) {
       const n = node[own[1]], req = body;
       if (n.delayMs) await new Promise((r) => setTimeout(r, n.delayMs));
       if (n.down) return json({}, 503);
+      const asked = req.params?.[0], morpho = MORPHO_BLUE[n.chain.id]?.toLowerCase();
+      if (req.method === "eth_getLogs" && asked.address === morpho) return json({ jsonrpc: "2.0", id: req.id, result: (n.borrows ?? borrowLogs)({ chain: n.endpoint, address: morpho, asked }) });
       if (req.method !== "eth_call") return json(handleRpc(n.endpoint, req));
       const v = n.callAnswer ? n.callAnswer(req) : contractAnswer(indexed(n.chain), req.params[0].to, req.params[0].data);
       return json(v == null ? { jsonrpc: "2.0", id: req.id, error: rpcError } : { jsonrpc: "2.0", id: req.id, result: v });

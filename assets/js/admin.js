@@ -529,7 +529,7 @@
 
   // -- panel: retention ----------------------------------------------------
   async function runRetention() {
-    if (!confirm("Run retention prune now? Deletes intel_events + health_scores beyond the retention window.")) return;
+    if (!confirm("Run retention prune now? Deletes intel_events beyond the retention window, and health_scores older than the longest score history a plan sells.")) return;
     const reason = askReason("Retention prune");
     if (!reason) return;
     const btn = $("#retention-run");
