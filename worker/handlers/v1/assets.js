@@ -72,8 +72,10 @@ export async function handleV1Directory(request, env, opts = {}) {
   // when a retroactive correction is recorded, so it is not cached long.
   const knownP = parseAsOf(url.searchParams.get('known_at'), now);
   if (!knownP.ok) return fail('invalid_as_of', 'known_at must be ISO-8601 or unix ms');
+  // A time after the request clock is read as now, so that answer can still change.
+  const fixed = (t) => t.explicit && !t.clamped;
   const ctx = {
-    db, url, now, self, request, asOf: asOfP.ms, explicitAsOf: asOfP.explicit && knownP.explicit, knownAt: knownP.ms,
+    db, url, now, self, request, asOf: asOfP.ms, explicitAsOf: fixed(asOfP) && fixed(knownP), knownAt: knownP.ms,
     inPast: asOfP.explicit || knownP.explicit, asOfGiven: asOfP.explicit,
     withheld: opts.withheldFields instanceof Set ? opts.withheldFields : new Set(opts.withheldFields || []), fail,
   };

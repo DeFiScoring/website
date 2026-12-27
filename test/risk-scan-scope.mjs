@@ -153,7 +153,8 @@ async function lpScan(next) {
 }
 {
   const ok = await lpScan({ held: 3 });
-  check("LP wallet read in full: saved, 1 active and 2 closed", ok.rows === 1 && ok.scope.complete && ok.scope.positions.complete && ok.scope.positions.active === 1 && ok.scope.positions.closed === 2, ok);
+  check("LP wallet read in full: saved, 1 active and 2 closed", ok.rows === 1 && ok.scope.complete && ok.scope.positions.active === 1 && ok.scope.positions.closed === 2, ok);
+  check("…and Base, whose Uniswap contracts are not read, is the one chain named as unread", ok.scope.positions.count_unread.join() === "base" && !ok.scope.positions.complete, ok.scope.positions);
   const part = await lpScan({ held: 20, fail: (i) => i > 0 });
   check("19 of 20 positions fail to read: not saved, labelled partial, 19 unknown", part.rows === 0 && part.status === "partial" && part.scope.excluded_from_history.includes("positions_unread") && part.scope.positions.active === 1 && part.scope.positions.unknown === 19, part);
   const all = await lpScan({ held: 3, fail: () => true });

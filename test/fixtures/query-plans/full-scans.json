@@ -2,7 +2,7 @@
  "about": "Statements of the deployed code that read a whole table. test/query-plans.mjs compares the counts. Remove an entry, or lower its count, when a statement is fixed.",
  "unjudged": 44,
  "tables": [
-  {"table":"alert_deliveries","statements":5,"reason":"To fix: no index starts with fired_at, and none covers channel_id when a channel is deleted.","issue":"#1732"},
+  {"table":"alert_deliveries","statements":6,"reason":"To fix: no index starts with fired_at, and none covers channel_id when a channel is deleted. Accepted: the insert that adds a channel. SQLite plans a scan for its foreign key and skips it while no key is broken.","issue":"#1732"},
   {"table":"alert_events","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
   {"table":"alert_observations","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
   {"table":"alert_rule_state","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},

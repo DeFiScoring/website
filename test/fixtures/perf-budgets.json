@@ -292,35 +292,35 @@
       "1280px/complete": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
+        "style_bytes": 91136,
         "total_bytes": 401408,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
+        "style_bytes": 91136,
         "total_bytes": 401408,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
+        "style_bytes": 91136,
         "total_bytes": 401408,
         "cls": 0.18
       },
       "390px/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
+        "style_bytes": 91136,
         "total_bytes": 401408,
         "cls": 0.18
       },
       "390px-slow4g-cpu4x/complete": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
+        "style_bytes": 91136,
         "total_bytes": 401408,
         "cls": 0.1,
         "fcp_ms": 2300,
@@ -331,7 +331,7 @@
       "390px-slow4g-cpu4x/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
+        "style_bytes": 91136,
         "total_bytes": 401408,
         "cls": 0.1,
         "fcp_ms": 2300,
@@ -382,6 +382,12 @@
       "date": "2026-12-22",
       "cells": "dashboard-home: lcp_ms at 390px-slow4g-cpu4x, complete and unavailable",
       "reason": "#537: step 1 of the onboarding dialog, a new visitor's largest paint, opens when onboarding.js runs instead of at DOMContentLoaded. Measured 3,056-3,104 ms over three runs per state: lowered to max x 1.25, rounded up to 100 ms (3,104 -> 3,900).",
+      "ref": "#537"
+    },
+    {
+      "date": "2026-12-25",
+      "cells": "dashboard-home: style_bytes, all profiles and states",
+      "reason": "dashboard.css and wallet-picker.css carry the look of the shared message box (assets/js/toast.js), the rules that turn wide tables into cards, the alert rules' switch and the phone order of Home. Measured 88,533 style bytes; before, 82,309. Max x 1.05 would be 91 KiB; 89 KiB holds. The total stays at 392 KiB (395,978 measured): the scripts of the protocol score pill and of the AI contract review (20,396 bytes) now load only on pages with an element for them.",
       "ref": "#537"
     }
   ]

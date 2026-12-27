@@ -10,7 +10,6 @@
 .mh-page h2 { font-size: 19px; margin: 28px 0 8px; }
 .mh-page p, .mh-page li { max-width: 75ch; overflow-wrap: anywhere; }
 .mh-page code { font-size: 12.5px; overflow-wrap: anywhere; }
-.mh-page section { scroll-margin-top: 80px; }
 
 .mh-status, .mh-note {
   margin: 0 0 16px; padding: 12px 14px; border-radius: 10px;

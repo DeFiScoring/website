@@ -254,7 +254,7 @@ check("a disputed mapping counts as disputed, never as mapped, and still reconci
   const h = await read(`scope=crosswalk&as_of=${t8 + 2000}&known_at=${t8 + 2000}`);
   check("HTTP: every provider with its own totals, per chain, reconciling to the registry", h.status === 200 && h.body.data.length === 3 && h.body.meta.coverage.registry.deployments === 5
     && h.body.data.every((p) => p.totals.mapped + p.totals.disputed + p.totals.unmapped === 5 && p.by_chain.reduce((n, c) => n + c.registry, 0) === 5), h.body);
-  check("HTTP: states its as-of time; pinned on both times it is cached long", h.body.meta.as_of === new Date(t8 + 2000).toISOString() && h.cc.includes("86400"), h.body.meta);
+  check("HTTP: states its as-of time; pinned on both times it is cached for five minutes", h.body.meta.as_of === new Date(t8 + 2000).toISOString() && h.cc.includes("max-age=300"), h.body.meta);
   const c = h.body.data.find((p) => p.provider === "provider-c"), a = h.body.data.find((p) => p.provider === "provider-a");
   check("HTTP: the newest compared listing carries its age and the kind of budget; a provider never compared has none",
     /^\d{4}-.*Z$/.test(a.last_complete.observed_at) && ["fresh", "stale", "expired"].includes(a.last_complete.freshness) && a.last_complete.budget === "provisional" && c.last_complete === null, { a, c });
