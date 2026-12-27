@@ -23,7 +23,7 @@
 // ----------------------------------------------------------------------------
 
 import { CHAINS } from "../../chains.js";
-import { etherscanCall, explorerRefusal, isTxTime, moralisGet } from "../../providers.js";
+import { etherscanCall, explorerRefusal, isTxTime, moralisTokens } from "../../providers.js";
 import { ChainError, defineAdapter } from "../interface.js";
 
 const KEY_OF = Object.freeze({ etherscan: "ETHERSCAN_API_KEY", moralis: "MORALIS_KEY" });
@@ -52,6 +52,7 @@ export function managedError(error) {
   const refusal = explorerRefusal(error), text = String(error?.message || "");
   if (refusal === "plan") return new ChainError("unsupported", "plan");
   if (refusal) return new ChainError("rate_limited", refusal);
+  if (text.startsWith("moralis: token list missing")) return new ChainError("malformed", "token_list");
   const status = /^(?:etherscan|moralis) http (\d{3})$/.exec(text)?.[1];
   if (status === "429") return new ChainError("rate_limited", "http_429");
   return new ChainError("unavailable", status ? `http_${status}` : text === "subrequest_budget_exhausted" ? text : "refused");
@@ -63,7 +64,6 @@ export function managedError(error) {
  * guess. One row that cannot be read fails the list, which would else look whole.
  */
 function holdingsOf(rows) {
-  if (!Array.isArray(rows)) throw malformed("token_list");
   const seen = new Set();
   return rows.map((t) => {
     if (!isAddr(t?.token_address)) throw malformed("token_address");
@@ -134,7 +134,7 @@ export function createManagedAdapter(env, { provider, chain, endpointId = `${pro
       const h = head ? await head() : null;
       if (!h?.ok || h.finality !== "latest") throw new ChainError("unavailable", "no_head");
       const block = { number: h.value.number, hash: h.value.hash };
-      return { value: holdingsOf(await ask("moralis", () => moralisGet(config, env, `/${who}/erc20`))), block, finality: "latest" };
+      return { value: holdingsOf(await ask("moralis", () => moralisTokens(config, env, who))), block, finality: "latest" };
     },
   } : {
     async identifyNetwork() {

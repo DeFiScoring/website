@@ -142,13 +142,23 @@ async function alchemyBatch(chain, env, calls, signal) {
 
 // ----- Moralis ---------------------------------------------------------------
 
-// Exported for the typed adapter (lib/chain/adapters/managed.js).
-export async function moralisGet(chain, env, path) {
+async function moralisGet(chain, env, path) {
   if (!chain.moralis || !env.MORALIS_KEY) throw new Error('moralis unavailable');
   const url = `https://deep-index.moralis.io/api/v2.2${path}${path.includes('?') ? '&' : '?'}chain=${chain.moralis}`;
   const r = await scoringFetch(url, { headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' } });
   if (!r.ok) throw new Error(`moralis http ${r.status}`);
   return r.json();
+}
+
+// The tokens of an address as Moralis lists them. Exported for the typed adapter
+// (lib/chain/adapters/managed.js). The list is an array; anything else (Moralis's
+// {message} error body on a 200) is a failed read, not "holds no tokens" (#119).
+export async function moralisTokens(chain, env, address) {
+  const j = await moralisGet(chain, env, `/${address}/erc20`);
+  if (!Array.isArray(j)) {
+    throw new Error('moralis: token list missing from response' + (j && j.message ? ` (${j.message})` : ''));
+  }
+  return j;
 }
 
 // ----- Etherscan v2 (single key, every chain via chainid param) -------------
@@ -434,13 +444,7 @@ export async function getErc20Balances(chain, env, address) {
   // Tier 2 — Moralis
   if (chain.moralis && env.MORALIS_KEY) {
     try {
-      const j = await moralisGet(chain, env, `/${address}/erc20`);
-      // The token list is an array; anything else (Moralis's {message} error
-      // body on a 200) is a failed read, not "holds no tokens" (#119).
-      if (!Array.isArray(j)) {
-        throw new Error('moralis: token list missing from response' + (j && j.message ? ` (${j.message})` : ''));
-      }
-      const mapped = j.map((t) => ({
+      const mapped = (await moralisTokens(chain, env, address)).map((t) => ({
         contract: (t.token_address || '').toLowerCase(),
         symbol: t.symbol || 'UNKNOWN',
         name: t.name || 'Unknown',
