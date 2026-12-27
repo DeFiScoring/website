@@ -8,7 +8,8 @@
 //   3. approval    a registered human approver, not the submitter, signed
 //                  (Ed25519) an approval over the exact repository, base,
 //                  base commit, head, patch digest, title and body; unexpired; unused
-//   4. GitHub      the base is still at base_sha; the head does not exist
+//   4. token       it holds exactly the permissions the policy lists
+//   5. GitHub      the base is still at base_sha; the head does not exist
 // The client exposes only getRef, createRef, createCommit, updateRef
 // (never forced, never a base branch) and createPull (always draft). It
 // has no merge, delete or settings operation. Every attempt, allowed or
@@ -107,7 +108,7 @@ export function restrictedClient(transport, token, policy) {
 export function checkTokenScope(permissions, policy) {
   for (const [p, lvl] of Object.entries(policy.token.required)) if (permissions?.[p] !== lvl) return { ok: false, reason: "token_scope_missing", permission: p };
   for (const p of policy.token.forbidden) if (permissions?.[p] && permissions[p] !== "none") return { ok: false, reason: "token_scope_excessive", permission: p };
-  for (const p of Object.keys(permissions || {})) if (!(p in policy.token.required) && !["metadata"].includes(p) && permissions[p] !== "none" && permissions[p] !== "read") return { ok: false, reason: "token_scope_excessive", permission: p };
+  for (const p of Object.keys(permissions || {})) if (!(p in policy.token.required) && permissions[p] !== "none" && permissions[p] !== "read") return { ok: false, reason: "token_scope_excessive", permission: p };
   return { ok: true };
 }
 
@@ -172,9 +173,11 @@ const TRANSPORT_CODES = new Set([
 
 /**
  * submitPullRequest(request, { policy, approval, verification, approvers,
- *   submitter, client, now, audit, used })
+ *   submitter, client, token_permissions, now, audit, used })
  * request: { repository, base, base_sha, head, files: [{ path, content|null }],
  *            title, body, patch_digest }
+ * token_permissions: what GitHub reports for the submitter's token, e.g.
+ *   { contents: "write", pull_requests: "write", metadata: "read" }
  * used: a Set of approval ids already consumed (persisted by the caller).
  * Returns { ok, reason, pull?, commit?, head_created?, failed_step? }.
  */
@@ -197,6 +200,9 @@ export function submitPullRequest(request, ctx) {
   if (same(verification.verifier, submitter) || same(verification.suite_author, submitter)) return record("refused", "verifier_not_independent");
   const a = checkApproval(req, approval, { ...ctx, time });
   if (a) return record("refused", a);
+  // Refused before the approval is spent. The transport declares what the token may do.
+  const scope = checkTokenScope(ctx.token_permissions, policy);
+  if (!scope.ok) return record("refused", scope.reason, { permission: scope.permission });
   // The approval is consumed before any write, so a failure below cannot be replayed.
   used.add(approval.approval_id);
 
