@@ -39,6 +39,7 @@
 // as in handlers/snapshots.js); max-age 300.
 // ----------------------------------------------------------------------------
 
+import { handleV1Rankings } from './rankings.js';
 import { envelope, canonicalJson, parseAsOf, errorBody, ERROR_CODES, LICENSE_NOTICE } from '../../lib/read-envelope.js';
 import { getItem, currentPointer } from '../../lib/snapshot.js';
 import { evidenceExport } from '../../lib/risk-cohort.js';
@@ -132,13 +133,17 @@ export async function handleV1Evidence(request, env, opts = {}) {
     }
     const register = resolveRegister(opts, now);
     const data = await evidenceBody(db, got, { id, register, now });
+    // The capitalization known when this risk snapshot was published (#222). compare.js reads it by itself.
+    const cap = opts.capitalization === false ? {} : await capitalizationFor(request, env, opts, data, { register, now });
+    Object.assign(data.snapshot, cap.fields);
+    const cache = withdrawn || cap.unread ? 'no-store' : MARKED;
     const body = envelope({
       data, status: data.snapshot.rating.status === 'partially_assessed' ? 'partial' : 'populated',
       asOf: ms(data.snapshot.as_of), knownAt: ms(data.snapshot.published_at), now, self,
       methodologyUrl: data.snapshot.model_card_url || undefined,
     });
     body.meta.license_notice = LICENSE_NOTICE;
-    if (!format) return reply(body, { request, cache: withdrawn ? 'no-store' : MARKED, etagPrefix: data.snapshot.snapshot_id });
+    if (!format) return reply(body, { request, cache, etagPrefix: data.snapshot.snapshot_id });
     const X = globalThis.DefiResearchExport;
     const x = X.build(data, register);
     const text = format === 'csv' ? X.toCSV(x) : X.toJSON(x);
@@ -146,7 +151,7 @@ export async function handleV1Evidence(request, env, opts = {}) {
     const headers = {
       'content-type': format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
       'content-disposition': `attachment; filename="${X.fileName(x, format)}"`,
-      'cache-control': withdrawn ? 'no-store' : MARKED, etag, 'x-content-type-options': 'nosniff',
+      'cache-control': cache, etag, 'x-content-type-options': 'nosniff',
     };
     if (!withdrawn && request.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
     return new Response(request.method === 'HEAD' ? null : text, { status: 200, headers });
@@ -206,6 +211,55 @@ async function selectSnapshot(db, id, { snapParam, asOf, now }) {
   current.sort((a, b) => ms(b.as_of) - ms(a.as_of) || ms(b.published_at) - ms(a.published_at));
   return current[0] ? { snapshot_id: current[0].snapshot_id }
     : { error: { text: `asset ${id} is not in any cohort's current snapshot; ask for a past one with ?as_of= or ?snapshot=`, extra: { reason: 'no_current_snapshot', snapshots: list(all) } } };
+}
+
+/**
+ * The capitalization of this asset in the ranking that was published at this risk snapshot's time, from the #166
+ * read, in the shape the export builder reads: value, rank, price, supply and the arithmetic. Never today's
+ * figure under an older snapshot. A failed read says so and its file is not cached.
+ */
+async function capitalizationFor(request, env, opts, data, { register, now }) {
+  const s = data.snapshot, id = data.subject.subject_id;
+  const none = (reason) => ({ cap_usd: null, cap_status: 'unavailable', cap_as_of: null, rank: null, rank_status: 'unavailable', rank_reason: reason });
+  let d;
+  try {
+    const u = new URL(`${PREFIX}/assets/${encodeURIComponent(id)}/capitalization`, request.url);
+    u.searchParams.set('as_of', s.as_of);
+    u.searchParams.set('known_at', s.published_at);
+    const res = await handleV1Rankings(new Request(u), env, { ...opts, now: () => now });
+    if (res.status === 400 || res.status === 404) return { fields: none('not_in_a_published_ranking') };
+    if (res.status !== 200) throw new Error(`capitalization answered ${res.status}`);
+    d = (await res.json()).data;
+  } catch (e) {
+    console.error('[v1 evidence] capitalization not read:', e?.message || e);
+    return { unread: true, fields: none('capitalization_unreadable') };
+  }
+  const cap = d.circulating_market_cap;
+  if (!cap || !d.snapshot_id) return { fields: none('not_in_a_published_ranking') };
+  // A value the ranking read withheld names its licence, as every other withheld value does.
+  const input = (o, value, unit) => {
+    if (!o) return { value: null, unit, status: 'unavailable', reason: 'not_recorded', observed_at: null, source: null };
+    const held = o.null_reasons?.value === 'licence';
+    return { value: held ? null : value(o), unit, status: held ? 'unavailable' : o.status, observed_at: o.observed_at, source: o.source_id,
+      ...(held ? { reason: `withheld_under_licence: ${withheld(register, o.source_id).licence}` } : {}) };
+  };
+  const ccy = d.price?.quote_currency ?? 'USD', fx = d.fx, netted = d.representations_netted?.length ?? 0;
+  const formula = `cap_usd = price_${ccy.toLowerCase()} x circulating_supply`
+    + (fx ? ` x ${fx.null_reasons ? 'withheld' : fx.value} (${fx.quote} per ${fx.base}, ${fx.fx_date}, ${fx.source_id})` : '')
+    + (netted ? `, with ${netted} other form${netted === 1 ? '' : 's'} of the asset netted: see the capitalization record` : '');
+  return { fields: {
+    cap_usd: cap.value, cap_status: cap.value == null ? 'unavailable' : 'observed',
+    cap_as_of: cap.value == null ? null : [d.price?.observed_at, d.supply?.observed_at].filter(Boolean).sort()[0] ?? d.effective_at,
+    rank: d.rank, rank_status: d.rank == null ? d.rank_status : 'ranked', rank_reason: cap.reason ?? d.reason ?? null,
+    cap_inputs: { formula, price: input(d.price, (o) => o.value, `${ccy} per unit`), circulating_supply: input(d.supply, (o) => units(o.value, o.decimals), 'units') },
+  } };
+}
+
+/** Base units as a decimal string of whole units, exact. */
+function units(base, decimals) {
+  if (!/^\d+$/.test(String(base)) || !Number.isInteger(decimals)) return null;
+  const t = String(base).padStart(decimals + 1, '0'), cut = t.length - decimals;
+  return decimals ? `${t.slice(0, cut)}.${t.slice(cut)}`.replace(/\.?0+$/, '') : t;
 }
 
 /** Licence marker in the shape the browser export reads. */
@@ -304,7 +358,7 @@ export async function evidenceBody(db, got, { id, register, now }) {
       dimensions,
       unattributed_features: unattributed,
       evidence,
-      // A risk snapshot holds no capitalization: that is the #166 read, named here rather than filled.
+      // A risk snapshot holds no capitalization: that is the #166 read. The handler adds what it answers for this time.
       cap_usd: null, cap_status: 'unavailable', rank: null, rank_status: 'unavailable', rank_reason: 'not_in_risk_snapshot',
       links: { capitalization: `/api/v1/assets/${encodeURIComponent(id)}/capitalization`, item: item.url, reconstruct: item.url + '/reconstruct' },
       critical_condition: item.critical_condition,

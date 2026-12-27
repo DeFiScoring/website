@@ -14,7 +14,7 @@ result only.
   Jump to a board with `#artboard-<ID>`, for example `#artboard-P04_320`.
 - **Prototype pages:** `prototype/713/pass5/<ID>.html` (built by `scripts/build-prototype-713.mjs`).
   Every page has a **State** select, and `?scenario=<state>` opens it in that state.
-  The boards here were changed on 24 December 2026 (P00, P01, P02, P06); the Claude Design canvas still holds the earlier version.
+  The boards here were changed on 24 December 2026 (P00, P01, P02, P06) and 26 December 2026 (P09); the Claude Design canvas still holds the earlier version.
 - **Screenshots:** `evidence/` (390 × 844, 320 × 568, 1440 × 900, plus key states).
 - **Tests:** `node scripts/build-prototype-713.mjs && node test/prototype-713-pass5.cjs`.
 
@@ -167,13 +167,13 @@ comparison purple #C084FC (lightened from #a855f7 for contrast).
 
 ## Excluded
 
-Real wallets, signatures, prices or trades; product implementation (Session 04); billing; PDF export
-(see D2); AI report drafting.
+Real wallets, signatures, prices or trades; product implementation (Session 04); billing; the PDF
+file itself; AI report drafting.
 
 ## Outstanding dependencies
 
 - PR #912 tokens not merged; boards use its values literally.
-- D2: which plans get PDF export (pricing says Plus; issue text differs) — P08/P09 show it as undecided.
+- D2 is settled by the published plan table: Pro and above export personal reports as PDF, CSV and JSON on the device; the separate "PDF report export" is part of Plus and Enterprise. P09 says so (26 December 2026). `pro_reports` is the one switch for personal reports (owner decision R1).
 - D1: book metadata a viewer role may see on denial.
 - Research flag name for `/research/` not set; draft retention period and FX source are `[NOT SET]`.
 - `test/claims-register.mjs` fails repo-wide on pre-existing pass 2/3 and site copy (not pass 5).
