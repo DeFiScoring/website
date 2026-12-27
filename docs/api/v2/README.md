@@ -31,11 +31,12 @@ Each read checks these in order before it reads a value:
 3. Kind.
 4. Subject. Another tenant's subject is 404, so the API never confirms it exists. This comes before the scope check: a caller without the scope gets the same 404 for a foreign subject as for one that doesn't exist.
 5. Grant (scope and book).
-6. Publication authority. Older than 15 minutes means 503 `stale` with `Retry-After`.
-7. Quota. 429 with `Retry-After`. A lost counter means 503 and nothing is counted.
-8. Revision at `as_of`.
-9. Evidence: same book and final.
-10. Data rights. A withheld field is null with reason `licence`.
+6. Purpose. Customer data needs a recorded authorization for this use and recipient: 403 `purpose_denied` with the policy's `reason`, or 503 `purpose_unavailable` when it can't be decided. See [the purpose policy](../../data-contracts/purpose-policy.md#where-it-is-asked).
+7. Publication authority. Older than 15 minutes means 503 `stale` with `Retry-After`.
+8. Quota. 429 with `Retry-After`. A lost counter means 503 and nothing is counted.
+9. Revision at `as_of`.
+10. Evidence: same book and final.
+11. Data rights. A withheld field is null with reason `licence`.
 
 An unknown or repeated query parameter is refused with 422 `invalid_query`, after authentication. A misspelled `asof` would otherwise return the current rating as if it were the historical one.
 
