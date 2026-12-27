@@ -92,7 +92,10 @@ export class D1ReviewTelemetryStore {
   async expireAll({ days = REVIEW_TELEMETRY_RETENTION_DAYS } = {}) {
     if (!(Number.isInteger(days) && days > 0)) throw new Error("retention days must be a positive integer");
     const cut = new Date(this.clock() - days * 864e5).toISOString();
-    const r = await this.db.batch(["review_events", "review_decisions"].map((t) => this.db.prepare(`DELETE FROM ${t} WHERE at < ?`).bind(cut)));
+    const r = await this.db.batch([
+      this.db.prepare("DELETE FROM review_events WHERE at < ?").bind(cut),
+      this.db.prepare("DELETE FROM review_decisions WHERE at < ?").bind(cut),
+    ]);
     return { deleted: r[0].meta.changes };
   }
 

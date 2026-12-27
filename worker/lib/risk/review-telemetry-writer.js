@@ -95,5 +95,8 @@ export async function memberTelemetryDeletes(db, userId, key) {
     return [];
   }
   const tenant = await pseudonym(key, "mb", userId);
-  return ["review_events", "review_decisions"].map((table) => [table, db.prepare(`DELETE FROM ${table} WHERE tenant = ?`).bind(tenant)]);
+  return [
+    ["review_events", db.prepare("DELETE FROM review_events WHERE tenant = ?").bind(tenant)],
+    ["review_decisions", db.prepare("DELETE FROM review_decisions WHERE tenant = ?").bind(tenant)],
+  ];
 }
