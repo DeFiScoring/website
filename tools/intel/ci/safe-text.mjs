@@ -51,5 +51,12 @@ export function safeNames(names) {
 export function dropCutTail(text, cap) {
   const t = String(text);
   if (t.length < cap || (/(?:^|\s)[a-z]*$/.test(t) && !/[:=]\s*[a-z]*$/.test(t))) return t;
-  return t.replace(/(?:[:=]\s*)?\S*$/, "").trimEnd() + " (cut)";
+  return cutToFit(t, t.length, " (cut)");
+}
+
+/** The text without its last words, so that it fits in cap with the suffix. Never half a word. */
+export function cutToFit(text, cap, suffix) {
+  let t = text;
+  do t = t.replace(/(?:[:=]\s*)?\S*$/, "").trimEnd(); while (t.length + suffix.length > cap);
+  return t + suffix;
 }
