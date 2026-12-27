@@ -22,9 +22,11 @@ module.exports = async function walletSwitchCases(browser, base) {
     };
     window.__a = wallet("first", "First Wallet", a);
     window.__b = wallet("second", "Second Wallet", b);
+    const quiet = sessionStorage.getItem("quiet"); // the first wallet does not announce itself
+    if (quiet) window.__a.provider.isCoinbaseWallet = window.__a.provider.isCoinbaseBrowser = true;
     window.ethereum = window.__a.provider; // the older way: one extension owns this name
     window.addEventListener("eip6963:requestProvider", () => {
-      for (const detail of [window.__a, window.__b]) window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail }));
+      for (const detail of quiet ? [window.__b] : [window.__a, window.__b]) window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail }));
     });
   }, [A, B]);
   await context.route("**/*", (route) => {
@@ -100,6 +102,30 @@ module.exports = async function walletSwitchCases(browser, base) {
     await is(A2, "the second wallet no longer changes anything");
     await say("__a", "disconnect");
     await is(null, "a disconnect of the wallet in use is followed");
+    // A wallet that never announces itself, like the Coinbase in-app browser, keeps its
+    // name and is still followed after a reload, also when another one is refused.
+    await page.evaluate(() => sessionStorage.setItem("quiet", "1"));
+    await page.reload();
+    await pick(/^Coinbase Wallet Detected$/);
+    await dialog.waitFor({ state: "hidden" });
+    await is(A, "the quiet wallet is connected");
+    await page.evaluate(() => { window.__b.provider.refuse = true; });
+    await pick(/Second Wallet Detected/);
+    await page.getByText("Connection cancelled or rejected.").waitFor();
+    await page.reload();
+    assert.equal(await page.evaluate(() => localStorage.getItem("defi.wallet.providerRdns")), "com.coinbase.wallet", "its name is kept");
+    await is(A, "its address is kept");
+    await say("__a", "accountsChanged", [A2]);
+    await is(A2, "it is followed after a reload");
+    await pick(/^Coinbase Wallet Last used$/);
+    await dialog.waitFor({ state: "hidden" });
+    // Picking an announced wallet after it replaces the name.
+    await pick(/Second Wallet Detected/);
+    await dialog.waitFor({ state: "hidden" });
+    await page.reload();
+    assert.equal(await page.evaluate(() => localStorage.getItem("defi.wallet.providerRdns")), "test.second", "the announced wallet's name replaces it");
+    await say("__a", "accountsChanged", [A]);
+    await is(B, "and the quiet wallet no longer changes anything");
     assert.deepEqual(errors, []);
     console.log("  PASS  Two wallets in one browser: only the picked one changes the address, and a refused prompt keeps the earlier one");
   } finally { await context.close(); }

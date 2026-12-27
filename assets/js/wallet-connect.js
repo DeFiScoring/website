@@ -17,6 +17,7 @@
 (function () {
   const STORAGE_KEY = "defi.wallet";
   const PROVIDER_KEY = "defi.wallet.providerRdns";
+  const QUIET_KEY = "defi.wallet.providerQuiet"; // "1": the wallet in use never announces itself
   const listeners = { change: [] };
 
   const state = {
@@ -94,11 +95,21 @@
     provider.on("disconnect", () => follow(null));
   }
 
-  // Keep the picked wallet's name for the next visit; one without a name keeps none.
+  // The name of the wallet in use, kept for the next visit. The dialog writes the
+  // name of the wallet that is being tried before it answers, so it is set right here.
+  let inUse = localStorage.getItem(PROVIDER_KEY);
+  let quiet = localStorage.getItem(QUIET_KEY) === "1";
   function remember(provider) {
-    const known = provider && state.providers.find((p) => p.provider === provider);
-    if (known && known.info.rdns) localStorage.setItem(PROVIDER_KEY, known.info.rdns);
-    else localStorage.removeItem(PROVIDER_KEY);
+    if (provider) {
+      const known = state.providers.find((p) => p.provider === provider);
+      const tried = localStorage.getItem(PROVIDER_KEY);
+      // A wallet that does not announce itself (an in-app browser) has only the
+      // name the dialog gave it, unless that name is an announced wallet's.
+      inUse = known ? known.info.rdns : state.providers.some((p) => p.info.rdns === tried) ? null : tried;
+      quiet = !known;
+    } else if (!state.address) { inUse = null; quiet = false; }
+    if (inUse) localStorage.setItem(PROVIDER_KEY, inUse); else localStorage.removeItem(PROVIDER_KEY);
+    if (inUse && quiet) localStorage.setItem(QUIET_KEY, "1"); else localStorage.removeItem(QUIET_KEY);
   }
 
   async function connectWith(provider) {
@@ -115,7 +126,7 @@
       return addr;
     } catch (err) {
       console.warn("Wallet connect rejected", err);
-      remember(state.address ? state.selectedProvider : null); // the earlier wallet stays
+      remember(null); // the earlier wallet, if there is one, stays
       return null;
     }
   }
@@ -143,13 +154,13 @@
 
   function disconnect() {
     setAddress(null);
-    localStorage.removeItem(PROVIDER_KEY);
+    remember(null);
   }
 
   // Bind events on legacy provider too, so accountsChanged still fires when
-  // the user connected via injected window.ethereum. Not when another wallet was
-  // picked: that one is bound when it announces itself.
-  if (window.ethereum && typeof window.ethereum.on === "function" && !state.selectedProvider && !localStorage.getItem(PROVIDER_KEY)) {
+  // the user connected via injected window.ethereum. Not when a wallet that
+  // announces itself was picked: that one is bound when it does.
+  if (window.ethereum && typeof window.ethereum.on === "function" && !state.selectedProvider && (!inUse || quiet)) {
     bindProviderEvents(window.ethereum);
   }
 
