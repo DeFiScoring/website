@@ -27,7 +27,9 @@ A plain node answers questions about blocks, contracts, balances and events. It 
 | `control_events` | newest block | a node | `getHead` | `latest_block` | the code reads through an adapter, and no job calls it |
 | `control_events` | block by number, to notice a replaced block | a node | `getBlock` | `latest_block` | the code reads through an adapter, and no job calls it |
 | `control_events` | role, upgrade, pause and oracle events | a node | `getLogs` | `logs` | the code reads through an adapter, and no job calls it |
-| `ingest` | not specified yet ([#144](https://github.com/DeFiScoring/website/issues/144), [#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
+| `ingest` | state of registered contracts at a final block | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `ingest` | native balance of a named address at a final block | a node | `getBalanceAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `ingest` | events of registered contracts | a node | `getLogs` | `logs` | no code reads it yet |
 | `look_through` | not specified yet ([#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
 | `treasury` | not specified yet ([#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
 | `protocol_score` | age of a contract (first transaction) | an index | `indexFirstTransaction` | `index_first_tx` | production reads it without the chain reader |
@@ -92,7 +94,8 @@ The five answers are separate. None follows from another.
 | `portfolio` | ethereum, optimism, arbitrum, base, polygon | 2 of 3 reads | 2 of 3 reads | no | no | no |
 | `portfolio` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `control_events` | all 11 | no | no | no | no | no |
-| `ingest` | all 11 | no | no | no | no | no |
+| `ingest` | ethereum | 2 of 3 reads | 2 of 3 reads | no | no | no |
+| `ingest` | optimism, arbitrum, base, polygon, bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `look_through` | all 11 | no | no | no | no | no |
 | `treasury` | all 11 | no | no | no | no | no |
 | `protocol_score` | all 11 | no | no | no | no | no |
@@ -107,6 +110,7 @@ Suites with the simulator results. Whether a suite runs in CI yet is in `test/ma
 - `chain-reader-wallet-score`: wallet_score `getBalanceAt` (ethereum, optimism, arbitrum, base, polygon); wallet_score `indexTokenHoldings` (ethereum, optimism, arbitrum, base, polygon); wallet_score `indexFirstTransaction` (ethereum, optimism, arbitrum, base, polygon); wallet_score `callAt` (ethereum, optimism, arbitrum, base, polygon)
 - `chain-reader-alerts`: alerts `callAt` (ethereum, optimism, arbitrum, base, polygon); alerts `getHead` (ethereum); alerts `getLogs` (ethereum)
 - `chain-reader-routes`: portfolio `getBalanceAt` (ethereum, optimism, arbitrum, base, polygon); portfolio `indexTokenHoldings` (ethereum, optimism, arbitrum, base, polygon); gas `getFeeData` (ethereum, arbitrum, polygon)
+- `ingest-chain-state`: ingest `callAt` (ethereum); ingest `getBalanceAt` (ethereum)
 
 ## What the owner and the operator have to do
 

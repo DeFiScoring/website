@@ -59,6 +59,7 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites }) {
       if (r.op ? !Object.hasOwn(OPERATIONS, r.op) : !KINDS.includes(r.kind)) bad(where, "needs an operation of the chain interface, or a kind when there is none");
       if (r.op && r.kind) bad(where, "the kind follows from the operation; remove it");
       if (!Object.hasOwn(data.paths, r.path)) bad(where, "unknown path");
+      if (r.path === "not_built") { if (r.caller !== null) bad(where, "has a caller, so it is built"); continue; }
       const [file, symbol] = String(r.caller).split("#");
       named.add(file);
       if (!exists(file)) bad(where, `${file} does not exist`);
@@ -90,7 +91,7 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites }) {
 export function readiness(data, record, family, chain) {
   const reads = data.families[family].reads, row = record.rows.find((r) => r.family === family && r.chain === chain);
   const permitted = Object.values(row.uses).some((u) => u !== "none");
-  // An alert scan reads up to a final block, so it uses a node only where a finality rule is approved.
+  // A read that needs a final block uses a node only where a finality rule is approved.
   const routed = permitted ? reads.filter((r) => r.path === "reader" && (!r.needs_final_rule || APPROVED_RULES.has(chain))) : [];
   const tested = routed.filter((r) => data.simulator_evidence.some((e) => e.family === family && e.op === r.op && e.chains.includes(chain)));
   const share = (part) => (!reads.length ? "no" : part.length === reads.length ? "yes" : part.length ? `${part.length} of ${reads.length} reads` : "no");

@@ -9,26 +9,30 @@
 //   {
 //     id: string,
 //     costPerPage: number,            // subrequests one call may use (budget reservation)
-//     async fetchObservations(source, partition, cursor, { fetch, now }) → {
+//     async fetchObservations(source, partition, cursor, { fetch, now, env, settings }) → {
 //       observations: [{ subject_id, quantity, value, unit, status, observed_at, locator }],
 //       nextCursor: string | null,    // null = this partition's cycle is complete
 //       asOf: number | null,          // source time the page represents (ms)
-//       status: "ok" | "empty" | "partial" | "unavailable",
+//       status: "ok" | "empty" | "partial" | "unavailable" | "disabled", // disabled = refused before any request
 //       reason?: string,              // for partial / unavailable: timeout, http_429, malformed, …
 //       retryAfterSec?: number,       // the source's Retry-After, when it sent one
 //       subrequests: number,          // actually used
 //       block?: { number, hash, parent_hash },  // chain-derived pages only
 //     }
 //   }
+// `env` is the Worker's, and `settings` the source's entry of INGEST_SOURCES.
+// A backfill passes { fetch, now, backfill: true } and neither of the two.
 // A source error is returned as status "unavailable", never thrown and never
 // turned into an empty page. "empty" means the source answered and had
 // nothing: a verified empty page.
 //
 // The first real adapters are chosen by #111. Until then the registry
-// holds only the fixture adapter, which reads a synthetic paged endpoint
-// that tests serve through a stubbed fetch.
+// holds the fixture adapter, which reads a synthetic paged endpoint that tests
+// serve through a stubbed fetch, and `chain-state` (ingest-chain-state.js),
+// which reads nothing while the chain reader is off.
 
 import { safeLocator } from "./evidence.js";
+import { chainStateAdapter } from "./ingest-chain-state.js";
 
 export const FIXTURE_BASE = "https://ingest-fixture.invalid/v1/observations";
 
@@ -81,4 +85,4 @@ export const fixtureAdapter = Object.freeze({
   },
 });
 
-export const ADAPTERS = Object.freeze({ fixture: fixtureAdapter });
+export const ADAPTERS = Object.freeze({ fixture: fixtureAdapter, "chain-state": chainStateAdapter });

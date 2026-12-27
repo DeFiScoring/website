@@ -37,7 +37,8 @@ check("a complete review entry is accepted", wrong((d) => { d.independent_review
 one("a review without a date fails", wrong((d) => { d.independent_reviews.push({ ...review, on: "soon" }); }), /needs reviewer_role, a date and a reference/);
 one("a simulator result is no evidence for a real node", wrong((d) => { d.live_verifications.push({ family: "lending", chain: "ethereum", operator_role: "operator", on: "2026-12-26", reference: "simulator run 4" }); }), /is not evidence here/);
 
-check("the scan finds every family that makes a reader, also with a wrapped environment", context.scan.families.join() === "alerts,gas,lending,portfolio,wallet_score", context.scan.families);
+one("a read that is not built and names a caller fails", wrong((d) => { d.families.ingest.reads[2].caller = "worker/lib/ingest-chain-state.js#getLogs"; }), /^ingest, events.*so it is built/);
+check("the scan finds every family that makes a reader, also with a wrapped environment", context.scan.families.join() === "alerts,gas,ingest,lending,portfolio,wallet_score", context.scan.families);
 
 /* ---------- the five answers stay separate ---------- */
 const now = ALL_CHAIN_IDS.flatMap((c) => Object.keys(data.families).map((f) => readiness(data, context.record, f, c)));

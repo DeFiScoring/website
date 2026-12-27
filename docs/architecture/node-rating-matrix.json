@@ -58,7 +58,11 @@
       "read_class": "published",
       "fallback": "None. A failed read is unavailable, and nothing is stored.",
       "issues": [144, 1721],
-      "reads": []
+      "reads": [
+        {"what": "state of registered contracts at a final block", "op": "callAt", "caller": "worker/lib/ingest-chain-state.js#callAt", "path": "reader", "needs_final_rule": true},
+        {"what": "native balance of a named address at a final block", "op": "getBalanceAt", "caller": "worker/lib/ingest-chain-state.js#getBalanceAt", "path": "reader", "needs_final_rule": true},
+        {"what": "events of registered contracts", "op": "getLogs", "caller": null, "path": "not_built"}
+      ]
     },
     "look_through": {
       "read_class": null,
@@ -102,6 +106,7 @@
   "paths": {
     "present": "production reads it without the chain reader",
     "reader": "production can read it through the chain reader, which is off by default",
+    "not_built": "no code reads it yet",
     "unscheduled": "the code reads through an adapter, and no job calls it",
     "offline": "only tests and the pilot tools use it"
   },
@@ -123,7 +128,9 @@
     {"family": "alerts", "op": "getLogs", "chains": ["ethereum"], "suite": "chain-reader-alerts"},
     {"family": "portfolio", "op": "getBalanceAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-routes"},
     {"family": "portfolio", "op": "indexTokenHoldings", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-routes"},
-    {"family": "gas", "op": "getFeeData", "chains": ["ethereum", "arbitrum", "polygon"], "suite": "chain-reader-routes"}
+    {"family": "gas", "op": "getFeeData", "chains": ["ethereum", "arbitrum", "polygon"], "suite": "chain-reader-routes"},
+    {"family": "ingest", "op": "callAt", "chains": ["ethereum"], "suite": "ingest-chain-state"},
+    {"family": "ingest", "op": "getBalanceAt", "chains": ["ethereum"], "suite": "ingest-chain-state"}
   ],
   "independent_reviews": [],
   "live_verifications": [],

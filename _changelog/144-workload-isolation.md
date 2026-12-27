@@ -47,3 +47,10 @@ Unreleased — Two ingestion runs at the same time store an observation once (#1
   call once, and compares the result with an uninterrupted run. It also covers a
   restart, overlapping runs, a used-up budget and an outage of every source.
 - Ingestion is switched off in production, so no stored data was affected.
+
+Unreleased — Contract state of registered deployments can be ingested, off by default (#144)
+
+- Added: the ingestion adapter `chain-state` stores contract state of registered deployments at a
+  final block, with number, hash and parent hash. A failed read makes its page unavailable and is
+  never stored as 0. It stores nothing until ingestion and the chain reader are switched on and a
+  source is approved for it. Simulated chain only.
