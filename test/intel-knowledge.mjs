@@ -190,6 +190,39 @@ console.log("a damaged log");
   check("a changed event stops every decision and list: 503, nothing saved", r.status === 503 && r.code === "store_error" && (await s.open()).status === 503 && s.rows() === n, r);
 }
 
+{
+  const s = system(), c = await candidate(s);
+  await s.decide("reviewer-a", { command: "reject", item_id: c.item_id, rationale: "does not reproduce" });
+  const heads = (await s.k.load()).heads;
+  const at = (recorded) => createKnowledge({ db: s.db, registry: loadGrants(s.env.INTEL_REVIEWER_GRANTS), environment: "intel-local", recorded });
+  const reads = (k) => k.load().then(() => true, () => false);
+  check("recorded heads: the log they were taken from loads, and so does a longer one", await reads(at(heads)) && (await candidate(s, "2")).ok && await reads(at(heads)));
+  const t = system(), d = await candidate(t);
+  await t.decide("reviewer-a", { command: "reject", item_id: d.item_id, rationale: "does not reproduce" });
+  const kept = (await t.k.load()).heads;
+  t.db.db.exec("DROP TRIGGER trg_ei_event_log_no_delete");
+  t.db.db.prepare("DELETE FROM ei_event_log WHERE stream = 'admission' AND seq = ?").run(kept.admission.seq);
+  const cut = createKnowledge({ db: t.db, registry: loadGrants(t.env.INTEL_REVIEWER_GRANTS), environment: "intel-local", recorded: kept });
+  check("recorded heads: a log whose last decision was removed still verifies on its own, and is refused beside its recorded head", await reads(t.k) && !(await reads(cut)) && await cut.decide({ id: "reviewer-a", key_id: "k1", issued_at: iso(-1) }, { command: "open_review", item_id: d.item_id }).then(() => false, (e) => /shorter than the recorded head/.test(e.message)));
+  check("recorded heads: a different history at the head is refused", !(await reads(at({ ...heads, admission: { ...heads.admission, hash: "f".repeat(64) } }))));
+  for (const [name, r] of [["an unknown stream", { admissions: heads.admission }], ["no hash", { admission: { seq: 1 } }], ["null", null]]) { let threw = false; try { at(r); } catch { threw = true; } check(`recorded heads: ${name} is an error, not ignored`, threw); }
+}
+
+console.log("a retired subject");
+{
+  const s = system(), a = await candidate(s, "a");
+  await s.decide("reviewer-a", { command: "reject", item_id: a.item_id, rationale: "wrong cause" });
+  const again = async (kind, id) => {
+    const sub = await s.k.submit("intel-processor", { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind, id, digest: a.digest, data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: "submitter-p" }, evidence: [] } });
+    return s.k.submit("intel-processor", { command: "promote", item_id: sub.item.item_id, evidence: EV });
+  };
+  check("the rejected subject under another kind is refused", (await again("failure-pattern", a.id)).reason === "duplicate-subject");
+  const copy = await s.k.observe(observation("b", { content_digest: dg("content-a") }));
+  const q = (await s.open()).body.crosswalk.rows[0];
+  await s.decide("reviewer-a", { command: "crosswalk", candidate_id: q.candidate_id, decision: "merge", survivor: copy.canonical_id, reason: "same" });
+  check("so is a second identity merged with it, whichever of the two survives", (await again("repair-pattern", copy.canonical_id)).reason === "duplicate-subject");
+}
+
 console.log("how much is listed");
 {
   const s = system();

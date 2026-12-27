@@ -29,7 +29,7 @@ import * as rights from "./rights.js";
 import * as admission from "./admission.mjs";
 import { CONFLICTING_DUTIES, reviewerGate, validateRegistry, verifyAuthzAudit } from "./reviewer-authz.mjs";
 import { authorize as authorizeService, containsSecretMaterial } from "./identities.mjs";
-import { loadLog, saveLogs } from "./event-log.mjs";
+import { loadLog, saveLogs, STREAMS } from "./event-log.mjs";
 
 export const CREDENTIAL = "INTEL_REVIEWER_TOKEN";
 /** Rows of each list that open() returns; the counts are always complete. */
@@ -61,12 +61,15 @@ export function loadGrants(text) {
 /**
  * registry:    INT-026 grants, or null (then every reviewer decision is refused)
  * revocations: INT-004 shape, optional
+ * recorded:    { stream: { seq, hash } }, optional: heads kept outside this database (load() returns
+ *              them). A log cut short of one, or different at it, is not read: its own hashes cannot show that.
  */
-export function createKnowledge({ db, registry = null, environment, revocations, now = () => Date.now() }) {
+export function createKnowledge({ db, registry = null, environment, revocations, recorded = {}, now = () => Date.now() }) {
+  if (!isObj(recorded) || Object.entries(recorded).some(([s, h]) => !STREAMS.includes(s) || !Number.isSafeInteger(h?.seq) || h.seq < 0 || !/^[0-9a-f]{64}$/.test(h.hash))) throw new TypeError("recorded heads are malformed");
   const clock = () => new Date(now()).toISOString();
 
   async function load() {
-    const [x, r, a, z] = await Promise.all(["crosswalk", "rights", "admission", "reviewer-authz"].map((s) => loadLog(db, s)));
+    const [x, r, a, z] = await Promise.all(["crosswalk", "rights", "admission", "reviewer-authz"].map((s) => loadLog(db, s, { expect: recorded[s] })));
     if (!verifyAuthzAudit(z.log).ok) throw new Error("the authorization audit does not verify");
     return {
       heads: { crosswalk: x.head, rights: r.head, admission: a.head, "reviewer-authz": z.head },
