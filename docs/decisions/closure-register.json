@@ -1,7 +1,7 @@
 {
  "version": "closure-register/1",
  "as_of": "2026-12-26",
- "main": "d740b725",
+ "main": "f47494fef",
  "assigned": [
   105,
   195,
@@ -1538,6 +1538,7 @@
     720,
     722,
     723,
+    724,
     726,
     727,
     728,
@@ -1547,8 +1548,10 @@
     732,
     733,
     734,
+    736,
     737,
-    738
+    738,
+    740
    ],
    "criteria": [
     {
@@ -1770,8 +1773,8 @@
     774,
     775,
     776,
-    808,
-    817
+    817,
+    808
    ],
    "criteria": [
     {
@@ -2012,7 +2015,7 @@
   {
    "issue": 740,
    "title": "Design P25: model governance, support and cost",
-   "github_state": "open",
+   "github_state": "closed",
    "note": "Queue growth was missing from the usage board and is added with this register.",
    "criteria": [
     {
@@ -3663,6 +3666,9 @@
     844,
     846,
     847,
+    848,
+    851,
+    852,
     853,
     855,
     856,
