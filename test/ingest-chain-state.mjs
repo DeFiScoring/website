@@ -163,6 +163,18 @@ for (const [what, data] of [["no data", "0x"], ["half a word", "0x" + "0".repeat
   check("…and nothing of such a page is stored", (await s.rows()).length === 0 && r.outcome === "failed", part(r));
 }
 
+{
+  // Every node stops answering from the k-th answer on, so each step of a page fails once, the last block read included.
+  const got = [];
+  for (let k = 1; k <= PAGE_REQUESTS; k++) {
+    const s = await scene(), real = s.world.fetch; let n = 0;
+    s.world.fetch = async (...a) => { const r = await real(...a); return ++n < k ? r : new Response("{}", { status: 503 }); };
+    try { const p = await s.page(); got.push(p.status === "ok" ? "ok" : p.observations.length ? "ROWS" : p.reason ? "unavailable" : "NO REASON"); } catch (e) { got.push("THROWN " + e.message); }
+  }
+  const first = got.indexOf("ok");
+  check("the nodes stop at any answer of a page: unavailable with a reason, never thrown, until the page is complete", first > 5 && got.every((g, i) => g === (i < first ? "unavailable" : "ok")), got);
+}
+
 /* ---------- what may be asked ---------- */
 await nothing("a read that is not in the list is refused before any request", { reads: ["erc20.total_supply", "erc20.allowance"] }, "unknown_read:erc20.allowance", { disabled: true });
 await nothing("…also the name of an object property", { reads: ["constructor"] }, "unknown_read:constructor", { disabled: true });
@@ -195,7 +207,7 @@ check("answers of another form give nothing", decodeOutputs(["paused:bool"], wor
   let n = 1; while ((await s.rows()).length < 5 && n < 6) { await s.tick(); n++; }
   const rows = await s.rows();
   check("…and the next runs go on from the cursor until the cycle is complete, each read once", rows.length === 5 && n === 3 && new Set(rows.map((r) => r.envelope.dataset)).size === 5, [rows.length, n]);
-  const p = await s.page("a.read.that.left@the.list");
+  const p = await s.page("erc20.gone");
   check("a cursor whose read left the list starts the cycle again", p.observations[0]?.quantity === "erc20.total_supply", p.reason);
 }
 {
