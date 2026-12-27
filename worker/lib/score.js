@@ -29,7 +29,7 @@
 import { scoringFetch } from "./scoring-fetch.js";
 import { CHAINS } from './chains.js';
 import { getAllDeFiPositions } from './defi.js';
-import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamps, isTxTime } from './providers.js';
+import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamps, getFirstTxTimestampsVia, isTxTime } from './providers.js';
 // Circular with score-freshness.js (it imports coverageOf from here). Both
 // sides only call each other's hoisted functions at run time, never while the
 // modules load, so the cycle is safe.
@@ -637,7 +637,8 @@ function withheldExplanation(reason, unread, accountAge) {
     (later ? 're-scan later, or after using the wallet.' : 'use the wallet and re-scan.');
 }
 
-export async function pillarAccountAge(env, wallet) {
+/** `reader`: the chain reader for this input (`reader.input(name)`, lib/chain/reader.js), or nothing. */
+export async function pillarAccountAge(env, wallet, { reader = null } = {}) {
   if (!env.ETHERSCAN_API_KEY) {
     return { real: false, value: 50, rationale: 'No Etherscan key — neutral score.' };
   }
@@ -665,7 +666,8 @@ export async function pillarAccountAge(env, wallet) {
   const toAsk = missing.filter((c) => !leftOut.has(c.id));
 
   // One call per chain, all in flight together. Only a refused one costs more.
-  const results = toAsk.length ? await getFirstTxTimestamps(toAsk, env, addr) : [];
+  const results = !toAsk.length ? []
+    : reader ? await getFirstTxTimestampsVia(reader, toAsk, env, addr) : await getFirstTxTimestamps(toAsk, env, addr);
   const answered = results.filter((r) => r.ok);
   const refusedByPlan = results.filter((r) => r.refusal === 'plan').map((r) => r.chain.id);
   if (refusedByPlan.length) {

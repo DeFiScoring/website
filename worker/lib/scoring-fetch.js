@@ -12,6 +12,12 @@ export function scoringBudgetExhausted() {
   return scoringBudget.getStore()?.exhausted === true;
 }
 
+/** How many requests the scan may still make. Without a budget there is no limit here. */
+export function scoringBudgetLeft() {
+  const budget = scoringBudget.getStore();
+  return budget ? Math.max(0, budget.limit - budget.used) : Infinity;
+}
+
 export async function scoringFetch(...args) {
   const budget = scoringBudget.getStore();
   if (budget) {

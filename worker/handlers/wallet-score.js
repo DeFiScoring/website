@@ -22,7 +22,8 @@ import { handlePortfolio } from './portfolio.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { computeWalletScore, pillarAccountAge, SCORE_MODEL_VERSION } from '../lib/score.js';
 import { failedInputs, markFailedInputs, hasFailedInputs } from '../lib/score-inputs.js';
-import { scoringBudgetExhausted } from '../lib/scoring-fetch.js';
+import { scoringBudgetExhausted, scoringBudgetLeft } from '../lib/scoring-fetch.js';
+import { chainReader } from '../lib/chain/reader.js';
 import { walletSubject } from '../lib/subject.js';
 import { walletAdditive } from '../lib/legacy-additive.js';
 import { scoreFreshness } from '../lib/score-freshness.js';
@@ -42,6 +43,13 @@ import { currentScoreHold } from '../lib/public-status.js';
 // dashboard asks /api/portfolio for its chosen currency, and that path is
 // unchanged. test/currency.mjs pins both halves.
 export const SCORING_CURRENCY = 'USD';
+
+// The requests a scan needs left before it may use the chain reader: the most the
+// reader makes for one score (300 reads of 3 requests), and after it the present
+// path again, in case the reader fails late. A scheduled rescore has 80 in all (rescore.js), so it
+// stays on the present path until RESCORE_SUBREQUEST_BUDGET is raised above this.
+// test/chain-reader-wallet-score.mjs measures both parts.
+export const READER_MIN_BUDGET = 1000;
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
@@ -96,8 +104,9 @@ export async function heldScore(env, result) {
  * Shared by GET /api/wallet-score and the legacy POST /api/health-score
  * (#173), so the two routes cannot disagree on scored vs unscored or write
  * rows without a model identifier. Returns { result, persisted }.
+ * `readerOptions` is for tests; no caller passes any.
  */
-export async function scoreAndPersistWallet(env, origin, address, { chainFilter = null, allChains = false, chainsToScan = null, requestedFiat = SCORING_CURRENCY, source = 'wallet-score' } = {}) {
+export async function scoreAndPersistWallet(env, origin, address, { chainFilter = null, allChains = false, chainsToScan = null, requestedFiat = SCORING_CURRENCY, source = 'wallet-score' } = {}, readerOptions = {}) {
   if (!chainsToScan) {
     chainsToScan = allChains ? CHAINS : CHAINS.filter((c) => c.tier === 1);
   }
@@ -111,10 +120,13 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
     (allChains ? '&tier=all' : ''),
     { method: 'GET' }
   );
+  // One chain reader per score (lib/chain/reader.js, off by default). Off, nothing below differs.
+  const made = scoringBudgetLeft() < READER_MIN_BUDGET ? null : await chainReader(env, { ...readerOptions, family: 'wallet_score' });
+  const reader = made && made.mode !== 'off' ? made : null;
   const [portfolioRes, defiByChain, accountAge] = await Promise.all([
-    handlePortfolio(portfolioReq, env, {}),
-    getAllDeFiPositions(env, address, chainsToScan),
-    pillarAccountAge(env, address),
+    handlePortfolio(portfolioReq, env, {}, { reader }),
+    getAllDeFiPositions(env, address, chainsToScan, reader ? { reader: reader.input('lending') } : {}),
+    pillarAccountAge(env, address, { reader: reader?.input('account_age') }),
   ]);
   const portfolio = await portfolioRes.json();
 
@@ -148,7 +160,28 @@ export async function scoreAndPersistWallet(env, origin, address, { chainFilter 
   });
   const persisted = scope.complete ? await persistWalletScore(env, address, result, source) : false;
   result.scan_scope = { ...scope, positions: lp.summary, persisted };
+  if (reader) {
+    const sources = inputSources(reader, chainsToScan);
+    if (sources) result.input_sources = sources;
+    await reader.settle();
+  }
   return { result, persisted };
+}
+
+/** Where each chain input of a score came from, on the chains whose reads the reader serves (`on`). Not stored. */
+function inputSources(reader, scanned) {
+  const rows = [];
+  for (const input of ['native_balance', 'token_balances', 'lending', 'account_age']) {
+    // The wallet's age is read on every tier-1 chain, whatever the scan covers.
+    for (const c of input === 'account_age' ? CHAINS.filter((x) => x.tier === 1) : scanned) {
+      const from = reader.input(input).inputOf(c.id);
+      if (!from) continue;
+      // The age of a wallet seen before comes from DEFI_CACHE, which does not say who gave it.
+      if (input === 'account_age' && from.read_status === 'not_read') from.source.effective = 'cache';
+      rows.push({ input, chain: c.id, ...from });
+    }
+  }
+  return rows.length ? rows : null;
 }
 
 async function persistWalletScore(env, wallet, payload, source = 'wallet-score') {

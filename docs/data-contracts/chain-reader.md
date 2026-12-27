@@ -191,8 +191,44 @@ Before switching `shadow` or `on`, check two limits of the Worker's plan per
 invocation: D1 queries and subrequests. On a plan with 50 of either, neither
 mode fits. Listing fewer chains lowers both numbers.
 
+## Wallet score reads (`GET /api/wallet-score`)
+
+Family `wallet_score`. `scoreAndPersistWallet` makes one reader per score, also
+for `POST /api/health-score`. Four inputs go through it, each under its own name:
+
+| Input | Routed read | Present path |
+|---|---|---|
+| `native_balance` | `getBalanceAt` at the chain's block | node, Moralis, Etherscan |
+| `token_balances` | `indexTokenHoldings` | Moralis, Etherscan |
+| `lending` | contract reads at the same block | node, Etherscan |
+| `account_age` | `indexFirstTransaction` | Etherscan |
+
+Snapshot votes and prices are not chain reads and stay as they are.
+
+- **`input_sources`.** In `on`, the answer gains one row per input and chain:
+  `source` as above, `read_status`, `block` and `trace`. `trace` is a digest over
+  the trace records ([input-trace](input-trace.md)) of the routed reads, null when
+  there were none. The digest holds no address. The rows are not stored.
+- **`legacy_moralis`** is a third legacy name. `cache` stands for a first
+  transaction remembered in `DEFI_CACHE`, which does not say who gave it. That
+  entry is shared with the present path and is written in `on` as well.
+- **A token without decimals** sends the whole token list to the present path:
+  its contract would be asked through another source than the one named.
+- **One missing index source** stops that input only. The chain's other reads go on.
+- **A failed input stays failed.** The score is then not stored, as before.
+- **Shadow** compares after the score is stored, so it cannot change it.
+
+**Scheduled rescores stay on the present path.** One score may cost 300 routed
+reads of 3 requests, and a rescore has 80 requests in all. A scan with fewer than
+1,000 requests left gets no reader (`READER_MIN_BUDGET`). To use the reader there,
+raise `RESCORE_SUBREQUEST_BUDGET` first. For the fixture wallet a score takes 97
+requests without the reader and 352 in `on`.
+
+The two index reads cannot be routed yet: each has one provider, and a routing
+revision needs two ([managed-adapter](managed-adapter.md)).
+
 ## Not in this slice
 
 A pinned block in the response, endpoint health in routing (`isHealthy` answers
 true), the connector adapter, and any change to a stored rating. The
-[managed adapter](managed-adapter.md) is built, but no rating calls it.
+[managed adapter](managed-adapter.md) serves only the wallet score.

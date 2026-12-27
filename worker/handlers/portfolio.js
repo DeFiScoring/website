@@ -54,16 +54,16 @@ export function pricingSummary(chainRows) {
   return { unpricedCount, pricingStatus: unpricedCount ? 'partial' : 'complete' };
 }
 
-async function scanChain(chain, env, address, fiat, nativePxMap) {
+async function scanChain(chain, env, address, fiat, nativePxMap, reader) {
   // Capture per-source errors so we can surface "Polygon: rate limited" in
   // the UI instead of the user staring at $0 with no explanation.
   const errors = [];
   const [native, tokens] = await Promise.all([
-    getNativeBalance(chain, env, address).catch((e) => {
+    getNativeBalance(chain, env, address, { reader: reader?.input('native_balance') }).catch((e) => {
       errors.push({ source: 'native', message: String(e.message || e) });
       return 0;
     }),
-    getErc20Balances(chain, env, address).catch((e) => {
+    getErc20Balances(chain, env, address, { reader: reader?.input('token_balances') }).catch((e) => {
       errors.push({ source: 'erc20', message: String(e.message || e) });
       return [];
     }),
@@ -132,7 +132,8 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
   };
 }
 
-export async function handlePortfolio(request, env, baseHeaders = {}) {
+// `reader` is the chain reader of the wallet score (lib/chain/reader.js). The route passes none (#1722).
+export async function handlePortfolio(request, env, baseHeaders = {}, { reader = null } = {}) {
   const url = new URL(request.url);
   // Accept both `wallet` (legacy front-end) and `address` (new SPA + plan).
   const address = (url.searchParams.get('address') || url.searchParams.get('wallet') || '').toLowerCase();
@@ -173,7 +174,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   const nativePxMap = await priceMultipleNatives(env, fiat, nativeIds).catch(() => ({}));
 
   const perChain = await Promise.all(chainsToScan.map((c) =>
-    scanChain(c, env, address, fiat, nativePxMap).catch((err) => ({
+    scanChain(c, env, address, fiat, nativePxMap, reader).catch((err) => ({
       chain: c.id, chainName: c.name, chainId: c.chainId, tier: c.tier,
       tokens: [], totalFiat: 0, sources: [],
       errors: [{ source: 'scan', message: String(err.message || err) }],
