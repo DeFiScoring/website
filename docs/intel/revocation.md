@@ -47,6 +47,8 @@ Publisher helpers (pure; the private key is passed in and never stored):
 
 A crash before `fetch-revocation` or `apply-revocation` leaves the previous notice in force, and the next sync applies the new one. A notice file that `state.json` does not name yet counts as not applied.
 
+**A replaced release key.** Once the key that signed the applied notice is revoked in the client's keyring, or its window has ended, nothing is served. The old notice still counts as the floor: its bytes must match the digest in `state.json` and its signature must be that key's, so an edited store gives `local-tampered` as before. The next notice must be signed by a usable key and must succeed the old one: a higher sequence, every earlier entry, the same or a higher `min_generation`. Whoever holds the old key can therefore neither issue a notice nor lower the floor. The current notice signed again by the new key, unchanged, is accepted too.
+
 ## Reasons
 
 - **Notice shape and time:** `notice-malformed`, `notice-wrong-channel`, `notice-expired`, `notice-not-yet-valid`, `notice-validity-too-long`, `notice-over-limits`.
@@ -68,7 +70,7 @@ The defaults, with hard caps in the contract:
 
 - **Revoke a record:** publish the next notice with the record (and its dependents; `buildNotice` adds them). Clients drop it at their next sync.
 - **Revoke a release:** publish the next notice with the generation and a `rollback_to` that clients retain. Clients keep 3 generations by default. Then publish a new, clean generation.
-- **Key compromise:** revoke the generations signed by that key, mark the key `revoked` in the clients' keyring, and publish under a new key. The keyring change itself is an owner action.
+- **Key compromise:** revoke the generations signed by that key, mark the key `revoked` in the clients' keyring, and publish the next notice and release under a new key. Clients that hold a notice signed by the old key take both at their next sync. Keep the old key's entry in the keyring: without it the stored notice cannot be recognised, and the client stays at `key-unknown`. The keyring change itself is an owner action. If the thief managed to publish before that, clients may hold a very high sequence or generation signed by the old key and answer `notice-rollback` or `rollback-refused`; `recoverState()` clears it, because it counts only what a usable key signed.
 - **Keep notices fresh:** publish at least once per validity period, even when nothing has changed. Otherwise clients fail closed as `stale`. This is the "stale clients fail closed" policy.
 
 ## Run the tests

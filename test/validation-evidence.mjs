@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 import { SCHEMA, buildEvidence, canonical, digestOf, sha256, verifyEvidence, browserScripts } from "../scripts/validation-evidence.mjs";
 import { summaryRecord } from "./lib/run-summary.mjs";
+import { stepRuns } from "./lib/workflow-step.mjs";
 import { runnerSuites } from "../scripts/test-manifest.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -130,6 +131,8 @@ check("browser list: no step in the pull-request browser job has continue-on-err
 // The deploy runs the pull-request browser job itself, and `build` refuses to
 // start without its evidence. Each edit below must be noticed.
 {
+  const RUN = { "github.event_name": "push", "inputs.scope": "site", "needs.scope.result": "skipped", "needs.scope.outputs.browser": "" };
+  const lookup = (k) => RUN[k];
   const covered = (d, t) => {
     const j = d.jobs.browser || {}, b = d.jobs.build, at = b.steps.findIndex((st) => /--require-browser-from \.github\/workflows\/tests\.yml:site-build/.test(st.run || ""));
     const ver = b.steps[at], stamp = b.steps.findIndex((st) => /check-dryrun\.mjs --run/.test(st.run || ""));   // builds and stamps (#79)
@@ -140,7 +143,8 @@ check("browser list: no step in the pull-request browser job has continue-on-err
       /--sha "\$GITHUB_SHA"/.test(ver.run) && /--lockfile package-lock\.json/.test(ver.run) && /--digest "\$EVIDENCE_DIGEST"/.test(ver.run) && /--run-id "\$GITHUB_RUN_ID"/.test(ver.run) &&
       /--attempt "\$EVIDENCE_ATTEMPT"/.test(ver.run) && /--require-prereq job\b/.test(ver.run) && ver.env?.EVIDENCE_DIGEST === "${{ needs.browser.outputs.site_evidence_digest }}" &&
       ["digest", "attempt", "artifact_id"].every((k) => outs[`site_evidence_${k}`]?.value === `\${{ jobs.site-build.outputs.evidence_${k} }}` && site.outputs?.[`evidence_${k}`]) &&
-      !site.if && /tests-site-\{0\}', github\.run_id/.test(t.concurrency.group);
+      // `scope` is skipped in a deploy, and that never leaves the browser job out (#1729).
+      stepRuns(site.if, { lookup, failed: true }) === true && stepRuns(t.jobs.scope.if, { lookup }) === false && /tests-site-\{0\}', github\.run_id/.test(t.concurrency.group);
   };
   check(`deploy: all ${prList.length} pull-request browser scripts run on the commit being deployed, and build verifies their evidence first`, covered(DEPLOY, TESTS), DEPLOY.jobs.browser);
   const edit = (f) => { const d = structuredClone(DEPLOY), t = structuredClone(TESTS); f(d, t); return covered(d, t); };
@@ -149,9 +153,10 @@ check("browser list: no step in the pull-request browser job has continue-on-err
     (d) => { delete d.jobs.browser; }, (d) => { d.jobs.build.needs = ["test"]; }, (d) => { d.jobs.browser.with.scope = "all"; },
     (d) => { verStep(d)["continue-on-error"] = true; }, (d) => { verStep(d).run = verStep(d).run.replace(/--require-browser-from \S+/, ""); },
     (d, t) => { t.concurrency.group = "tests-${{ github.ref }}"; }, (d, t) => { t.jobs["site-build"].if = "false"; },
+    (d, t) => { t.jobs["site-build"].if = "needs.scope.outputs.browser == 'run'"; }, (d, t) => { delete t.jobs["site-build"].if; },
   ].every((f) => !edit(f)));
   const CI = wf("ci.yml");
-  check("pull requests: ci.yml calls tests.yml with no scope, so both jobs and Tests result always run",
+  check("pull requests: ci.yml calls tests.yml with no scope, so the suites and Tests result always run",
     CI.jobs.tests.uses === "./.github/workflows/tests.yml" && CI.jobs.tests.with === undefined && TESTS.on.workflow_call.inputs.scope.default === "all" &&
     TESTS.jobs["worker-tests"].if === "inputs.scope != 'site'" && TESTS.jobs.required.if === "always() && inputs.scope != 'site'", CI.jobs.tests);
 }

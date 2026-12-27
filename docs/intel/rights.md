@@ -78,7 +78,7 @@ Older ledger events without explicit scope use crosswalk merge history at their 
 
 ## Limitations
 
-- The ledger is in memory, and `evaluate` scans the log. That is fine for fixtures, but it needs the D1 projections proposed in the contract once INT-019 (#1087) lands. No migration is added here.
+- `evaluate` scans the whole log. The log itself is kept in `ei_event_log` (`knowledge.mjs`), but there is no indexed projection of it.
 - `at` is supplied by the caller. Callers must use trusted recording time, not agent clocks.
 - The module does not judge licences. It records what a steward decided from a licence and enforces it.
 - Legacy scope recovery depends on the original crosswalk history and trusted recording timestamps.

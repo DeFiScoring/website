@@ -480,7 +480,7 @@ for (const [name, says, want, failed] of [
     const { result } = await scan(world({ explorer }));
     box.fetch = async () => J(result);
     const f = (await box.DefiAPI.getScore(W)).factors.at(-1);
-    return { f, next: box.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null, f.bound), html: box.DefiCredential.contributionHtml([f]) };
+    return { f, rationale: result.pillars.account_age.rationale, next: box.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null, f.failed, f.bound), html: box.DefiCredential.contributionHtml([f]) };
   };
   const OLDER = "Nothing on your side — an older transaction on a chain that was not read would raise this. It also rises on its own with time.";
   for (const [name, explorer, next] of [
@@ -491,6 +491,8 @@ for (const [name, says, want, failed] of [
     ["no date", { [ETH]: "busy", [OP]: "plan" }, "Nothing on your side — no first transaction was found, and not every chain was read. That is not an age of zero."],
   ]) {
     const p = await page(explorer);
+    check(`page, ${name}: the finding is shown, without the words that repeat the note`,
+      p.f.detail.startsWith(p.rationale.replace(/ — neutral score\.$/, "")) && !p.f.detail.includes("neutral score"), [p.f.detail, p.rationale]);
     check(`page, ${name}: the advice fits`, p.next === next && p.html.includes(`data-factor-bound="${p.f.bound || ""}"`), p);
   }
 }

@@ -114,15 +114,18 @@ export async function signEnvelope({ payloadType, payload, privateKey, keyId }) 
   return enc.encode(canonicalJson(envelope));
 }
 
-/** Which key in the keyring may verify now, or the reason none may. */
-export function usableKey(keyring, keyId, nowS) {
+/**
+ * Which key in the keyring may verify now, or the reason none may. With anyState, a revoked key or
+ * one outside its window still counts: only for reading what this client accepted before.
+ */
+export function usableKey(keyring, keyId, nowS, { anyState = false } = {}) {
   if (!isObj(keyring) || !Object.prototype.hasOwnProperty.call(keyring, keyId)) return { ok: false, reason: REASONS.UNKNOWN_KEY };
   const k = keyring[keyId];
   if (!isObj(k)) return { ok: false, reason: REASONS.UNKNOWN_KEY };
   if (k.identity !== SIGNER_IDENTITY) return { ok: false, reason: REASONS.KEY_IDENTITY };
-  if (!KEY_STATES.includes(k.status) || k.status === "revoked") return { ok: false, reason: REASONS.KEY_STATE };
+  if (!KEY_STATES.includes(k.status) || (k.status === "revoked" && !anyState)) return { ok: false, reason: REASONS.KEY_STATE };
   const nb = toSeconds(k.not_before), na = toSeconds(k.not_after);
-  if (!Number.isFinite(nb) || !Number.isFinite(na) || nowS < nb || nowS >= na) return { ok: false, reason: REASONS.KEY_WINDOW };
+  if (!Number.isFinite(nb) || !Number.isFinite(na) || (!anyState && (nowS < nb || nowS >= na))) return { ok: false, reason: REASONS.KEY_WINDOW };
   let raw;
   // INT-018 keyrings hold a base64url raw key or an Ed25519 JWK ({ kty: "OKP", crv: "Ed25519", x }).
   const pk = k.public_key;
@@ -135,9 +138,10 @@ export function usableKey(keyring, keyId, nowS) {
 
 /**
  * Verify envelope bytes. expectType pins the payload type. nowS is unix
- * seconds (the key window is checked at that time).
+ * seconds (the key window is checked at that time). anyKeyState: see usableKey;
+ * never for bytes that come from a channel.
  */
-export async function verifyEnvelope(bytes, { keyring, expectType, nowS, maxBytes = MAX_ENVELOPE_BYTES }) {
+export async function verifyEnvelope(bytes, { keyring, expectType, nowS, maxBytes = MAX_ENVELOPE_BYTES, anyKeyState = false }) {
   try {
     if (!(bytes instanceof Uint8Array)) return { ok: false, reason: REASONS.MALFORMED };
     if (bytes.length > maxBytes) return { ok: false, reason: REASONS.OVERSIZED };
@@ -148,7 +152,7 @@ export async function verifyEnvelope(bytes, { keyring, expectType, nowS, maxByte
     if (!isObj(env.signature) || !eqKeys(env.signature, ["key_id", "sig"]) || typeof env.signature.key_id !== "string" || typeof env.signature.sig !== "string") return { ok: false, reason: REASONS.MALFORMED };
     if (typeof env.payload !== "string") return { ok: false, reason: REASONS.MALFORMED };
     if (env.payload_type !== expectType) return { ok: false, reason: REASONS.WRONG_TYPE };
-    const key = usableKey(keyring, env.signature.key_id, nowS);
+    const key = usableKey(keyring, env.signature.key_id, nowS, { anyState: anyKeyState });
     if (!key.ok) return key;
     let sig, payloadBytes;
     try { sig = fromBase64Url(env.signature.sig); payloadBytes = fromBase64Url(env.payload); } catch { return { ok: false, reason: REASONS.MALFORMED }; }
