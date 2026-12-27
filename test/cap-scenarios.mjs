@@ -38,7 +38,7 @@ export const STAGES = {
 for (const s of Object.values(STAGES)) if (s.probe) s.present = exists(s.probe);
 
 // ---- fixture pipeline ---------------------------------------------------------------
-const FLOOR_BUDGET_MS = 3 * DAY; // fixture budget; #172/#146 set the real one after baseline measurement
+const FLOOR_BUDGET_MS = 3 * DAY; // fixture budget; #172/#146 set the real one after baseline measurement The supply is recorded once per collection, so it has its own limit.
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 function canon(v) {
   if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
@@ -128,7 +128,7 @@ export function publish(st, asOf, m = {}) {
     if (sales) nftObs.push({ subject_id: c.id, kind: "sales", window: sales.window, count: sales.count, observed_at: c.at, source: "fixture" });
   }
   for (const f of st.floors) nftObs.push({ subject_id: f.subject_id, kind: "floor", amount: f.amount, currency: f.currency, observed_at: f.observed_at, source: f.source });
-  const cohort = nftIndicativeCohort(collections, nftObs, { asOf, floorBudgetMs: m.ignoreStale ? undefined : FLOOR_BUDGET_MS });
+  const cohort = nftIndicativeCohort(collections, nftObs, { asOf, floorBudgetMs: m.ignoreStale ? Number.MAX_SAFE_INTEGER : FLOOR_BUDGET_MS, eligibleBudgetMs: 3650 * DAY });
   const nft = {
     ranked: cohort.ranked.map((r) => ({ collectionId: r.id, measure: r.measure, label: r.label, value: r.value.value, sortKey: r.value.sortKey, floorObservedAt: r.floor.observedAt, status: r.status, rank: r.rank })),
     withheld: cohort.withheld.map((r) => ({ collectionId: r.id, status: r.status, reason: r.reason ?? null,
