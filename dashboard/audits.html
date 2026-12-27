@@ -147,7 +147,8 @@ description: Browse the leading smart contract audit firms and their published r
   .recent-audits td:last-child a { display: inline-block; padding: 3px 0; margin-right: 14px; white-space: nowrap; }
   /* On a phone a card has two columns: who, what was found and when, side by side. */
   @media (max-width: 640px) {
-    .recent-audits.defi-cards tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 14px; padding: 12px 14px; }
+    .recent-audits.defi-cards tbody tr[hidden] { display: none; }
+    .recent-audits.defi-cards tbody tr:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 14px; padding: 12px 14px; }
     .recent-audits.defi-cards td { padding: 3px 0; border: 0; overflow-wrap: anywhere; }
     .recent-audits.defi-cards td:nth-child(3), .recent-audits.defi-cards td:last-child { grid-column: 1 / -1; }
     .recent-audits.defi-cards td:last-child { padding: 0; margin-bottom: -8px; }
