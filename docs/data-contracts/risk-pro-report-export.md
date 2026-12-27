@@ -28,7 +28,7 @@ allocate() / returns()                         worker/lib/risk (deterministic)
   → reconcileSectionExports()                  JSON, CSV and print are checked row by row against the attachment
 ```
 
-Both kinds render in the **Exposure** section, after the book's own tables. If a layout leaves out Exposure, the figures are not printed, and every output lists Exposure under `omitted_sections`.
+All kinds render in the **Exposure** section, after the book's own tables. If a layout leaves out Exposure, the figures are not printed, and every output lists Exposure under `omitted_sections`.
 
 ## Attachment produced from a section
 
@@ -44,6 +44,20 @@ Both kinds render in the **Exposure** section, after the book's own tables. If a
 | `section_undated` | no `as_of` time. Performance sections must be given the time their window was frozen, because the window itself may be date-only. |
 
 The revision then applies the rules that hold for every attachment: `attachment_after_cutoff`, `attachment_other_book`, `attachment_row_after_cutoff`, and only the six row fields `label`, `value`, `state`, `at`, `evidence_id` and `reason`.
+
+### Multi-currency annex rows (#829)
+
+`fxTreasurySection(views, { as_of, obligations, evidence_ids })` freezes `obligationView()` results. `fxTreasuryAttachment(section, { book_id })` copies them. It takes no report currency: each bill stays in its own, and nothing is added up across currencies.
+
+| Row label | `value` | `state` | `reason` |
+|---|---|---|---|
+| `<bill> · original rates` or `restated rates` ` · amount due (<ccy>)` | the bill | `due` | UTC deadline and the cutoff for rates and receipts |
+| `… · settled`, `guaranteed by deadline`, `conditional`, `restricted`, `late`, `unknown` | the amount | the word, with "not spendable" where that holds | rounded text for an exact fraction |
+| `… · spendable by the deadline` | settled plus guaranteed | `spendable` | — |
+| `… · shortfall` | the shortfall; empty when an amount could not be valued | `covered`, `short` or `withheld` | why it is withheld |
+| `… · from <leg>` | the converted amount | its bucket, or `not valued` | reason, rate, side, rate version and date, fee |
+
+The section is refused when two views have one key, a view has no single matching bill, or a rate or cutoff is dated after `as_of`. The server route `POST /api/v1/report-sections` does not make this kind yet.
 
 ### Treasury schedule rows
 

@@ -14,18 +14,19 @@ switch (`docs/intel/limits-and-shutdown.md`, #1074).
 
 ## One config, one schema, one deploy path
 
-There is exactly one intelligence Wrangler config and one migrations
-directory. The earlier INT-005 duplicates (a second config with its own
+There is one deployable intelligence Wrangler config and one migrations
+directory. The ingest Worker has a config of its own, `wrangler.ingest.jsonc`,
+which is checked and built but accepted by no deploy path. The earlier INT-005 duplicates (a second config with its own
 Worker name, a synthetic `intel_` migration and a 503 stub Worker) are
-retired. The infrastructure check refuses a second Wrangler config
-or a second `.sql` directory under `tools/intel/`.
+retired. The infrastructure check refuses a Wrangler config the
+inventory does not name, or a second `.sql` directory under `tools/intel/`.
 
 | File | What it is |
 |---|---|
 | `tools/intel/infra/wrangler.jsonc` | The Worker `intel-engine` (INT-002). Bindings: D1 `INTEL_DB` → `intel-metadata-db` (the owner-provisioned id), R2 `INTEL_QUARANTINE` → `intel-quarantine`, `INTEL_EVIDENCE` → `intel-artifact-store`, queue `INTEL_PROCESSING` → `intel-work-queue` with dead-letter queue `intel-work-queue-dlq`. `INTEL_INGEST_ENABLED` = `"0"` and `INTEL_INGEST_STATE` = `"stopped"`. No route, cron, workers.dev or preview URL. No `account_id`: the account is shared (owner decision 2026-12-22) and the deploy environment supplies it. An `intel-staging` block names staging resources, all unprovisioned. |
 | `tools/intel/contracts/bindings.v1.json` | The INT-002 binding inventory the config must match exactly (INT-003). |
 | `tools/intel/infra/migrations/` | The one D1 schema: the `ei_` tables, indexes and abort-only triggers of INT-019/INT-021 (`tools/intel/contracts/d1-schema.v1.json`). |
-| `tools/intel/worker/index.js` | The Worker, shipped with ingestion off: `/ingest` answers 503 and work messages are put back ([pipeline.md](pipeline.md)). |
+| `tools/intel/worker/index.js` | The processor Worker, shipped stopped: work messages are put back and reviews are refused. It has no `/ingest` (404); that is `tools/intel/worker/ingest.js`, which answers 503 while off ([pipeline.md](pipeline.md)). |
 | `tools/intel/infra/deploy.v1.json` | The deploy contract: Worker, config, inventory, migrations directory, environment, allowed event and ref, the credential and variable names, the five provisioned resources, what is not provisioned, the owner actions, and `deployment_hold`. No credential value or account id. |
 | `tools/intel/isolation.mjs` | INT-003: config validation against the inventory and the production config, the preflight, and the deploy command-line allowlist. |
 | `tools/intel/lib/infra.mjs` | INT-005: the provisioned-resource allowlist, the migration rules, the deploy-contract check and the deploy decision. Pure functions. |
@@ -59,9 +60,9 @@ imports from `worker/`.
   - `account_mode` is `separate` or `shared` (`account-mode`).
 - **One path.**
   - The D1 `migrations_dir` of every environment resolves to the contract's directory, and the schema contract names the same one.
-  - There is no second Wrangler config or `.sql` directory under `tools/intel/`.
+  - There is no Wrangler config under `tools/intel/` that the inventory does not name, and no second `.sql` directory.
   - There is no symlink under `tools/intel/` (`symlink-in-intel`).
-  - There is no `.env` or `.dev.vars` beside the config (`env-file-beside-config`).
+  - There is no `.env*` or `.dev.vars*` file, whatever its suffix, at the repository root (`env-file-at-root`) or beside an intel config (`env-file-beside-config`), on disk or tracked by git. Wrangler would load it after the checks, and it can rename the Worker.
   - Every `cloudflare-worker-secret` verifier in the identity contract is scoped to a Worker the inventory names or plans.
   - Every other config the inventory names passes INT-003 against its own entry. No deploy path accepts one.
 - **The migrations.** They are read as SQL tokens, so a comment marker inside a string, a keyword inside a quoted name or a quoted name with a space cannot hide a statement. Only `*.sql` files count; the directory's README is not a migration.
@@ -285,10 +286,10 @@ CLOUDFLARE_API_TOKEN="" WRANGLER_SEND_METRICS=false npx --no-install wrangler de
 `test/intel-infra.mjs` also applies the schema with Wrangler's local D1
 emulation (`--local --persist-to` a temporary directory):
 - to an empty database;
-- and on top of the prior schema (0001–0003, then 0004).
+- and on top of the prior schema (0001–0003, then the rest).
 
 It then checks:
-- that both runs reach the same 27 `ei_` tables and 54 `trg_ei_` triggers;
+- that both runs reach the same `ei_` tables and `trg_ei_` triggers (the suite holds the counts);
 - that an artifact row is immutable;
 - uniqueness, CHECK constraints and foreign keys.
 
@@ -297,8 +298,10 @@ Nothing is applied to a remote database.
 ## Rollback and shutdown
 
 - `wrangler rollback <version-id> --config tools/intel/infra/wrangler.jsonc`
-  restores an earlier version.
-- Setting `INTEL_INGEST_STATE` to `stopped` halts ingestion
+  restores an earlier version. It is not verified whether that also restores the
+  older `INTEL_INGEST_STATE`: check the value on the Worker after any rollback.
+- Setting `INTEL_INGEST_STATE` to `stopped` on **both** `intel-ingest` and
+  `intel-engine` halts the pipeline
   (`docs/intel/limits-and-shutdown.md`, #1074).
 - Deleting the intel Worker and resources does not touch production
   resources. They share no name, id, binding or credential. In the shared

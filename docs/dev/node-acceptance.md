@@ -76,3 +76,23 @@ Features still come from the reference follower in `test/sim/replay.mjs`, so eve
 - `credentials.js` in outcome 6 (since #359 merged).
 
 Switching each outcome to its production module, with the same assertions, is the remaining M3 work. Nothing here shows readiness for a real node. It shows that the contract holds on synthetic fixtures.
+
+## Failures seen by a rating
+
+`test/node-failure-acceptance.mjs` runs nine failures through the
+[chain reader](../data-contracts/chain-reader.md) and the event follower, in both
+modes and with two adapters (the simulator, and the HTTPS adapter over a local
+server): wrong chain identity, stale revocation, missing registry tables, nodes
+that disagree about a block, incomplete batches, rate limits, missing index
+data, reorgs and duplicate events.
+
+```
+node --no-warnings --import ./test/lib/net-guard.mjs test/node-failure-acceptance.mjs
+```
+
+It uses simulated nodes only, so a pass admits no network, endpoint or source.
+
+**Known limit.** In `on`, one node answers. If it is on the right network and
+right about the block, but wrong about a value, the reader believes it. Only the
+comparison in `shadow` finds that. Whether a published value needs a second,
+independent source is not decided.

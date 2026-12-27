@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import {
   CROSSWALK_VERSION, KINDS, DECISIONS, CANDIDATE_REASONS, INGEST_RESULTS, REJECTIONS,
   canonicalJson, sha256Hex, canonicalIdFor, validateObservation, createStore, ingest, decide,
-  resolve, namesOf, pending, decisions, replay, snapshot,
+  resolve, namesOf, pending, decisions, replay, unsupportedMerges, snapshot,
 } from '../tools/intel/lib/crosswalk.js';
 
 let pass = 0; let fail = 0;
@@ -193,7 +193,7 @@ let sameContent;
   check('evidence canonical untouched', resolve(s, idE).canonical_id === idE);
 
   // Kind mismatch: forge a candidate across kinds through the log, then try to merge.
-  const forged = replay([...s.log, { type: 'candidate_opened', candidate_id: 'cand:forged', kind: 'resource', a: idA, b: idE, reason: 'similarity_hint', alias: null, proposed_by: 'collector-z', at: T(13) }]);
+  const forged = replay([...s.log, { type: 'candidate_opened', candidate_id: 'cand:forged', kind: 'resource', a: idE, b: idA, reason: 'similarity_hint', alias: null, proposed_by: 'collector-z', at: T(13) }]);
   check('merge across kinds refused', decide(forged, { candidate_id: 'cand:forged', decision: 'merge', reviewer: 'reviewer-1', reason: 'x', at: T(14), survivor: idA }, allow).rejection?.code === 'kind_mismatch');
   const forged2 = replay([...s.log, { type: 'candidate_opened', candidate_id: 'cand:loop', kind: 'resource', a: idC, b: idA, reason: 'similarity_hint', alias: null, proposed_by: 'collector-z', at: T(13) }]);
   check('merge of ids that already share a final refused as cycle', decide(forged2, { candidate_id: 'cand:loop', decision: 'merge', reviewer: 'reviewer-1', reason: 'x', at: T(14), survivor: idC }, allow).rejection?.code === 'merge_cycle');
@@ -217,7 +217,7 @@ let sameContent;
   const b = ingest(s, copy);
   const candidate_id = b.candidates[0];
   const merge = { candidate_id, decision: 'merge', reviewer: 'reviewer-1', reason: 'same item', at: T(2), survivor: idA };
-  const split = { candidate_id, decision: 'split', reviewer: 'reviewer-2', reason: 'reviewed distinct sources', at: T(6) };
+  const split = { candidate_id, decision: 'split', reviewer: 'reviewer-2', reason: 'reviewed distinct sources', at: T(6), evidence: [dg('what showed the merge to be wrong')] };
   const alias = (agent_ref) => ({ agent_id: 'collector-a', agent_ref });
   const equivalentReviewer = { authorize: (id) => allow.authorize(id.trim().toLowerCase()) };
   const before = s.log.length;
@@ -281,7 +281,7 @@ let sameContent;
   review(first, idA, T(4));
   const next = pending(s).find((p) => [p.a, p.b].includes(c.canonical_id) && [p.a, p.b].includes(idA));
   review(next.candidate_id, c.canonical_id, T(5));
-  const split = decide(s, { candidate_id: first, decision: 'split', reviewer: 'reviewer-2', reason: 'separate B', at: T(6) }, allow);
+  const split = decide(s, { candidate_id: first, decision: 'split', reviewer: 'reviewer-2', reason: 'separate B', at: T(6), evidence: [dg('what showed the merge to be wrong')] }, allow);
   check('splitting a nested edge preserves the unrelated live merge', split.ok && resolve(s, b.canonical_id).canonical_id === b.canonical_id
     && resolve(s, idA).canonical_id === c.canonical_id && split.recheck.canonical_ids.length === 3);
 }
@@ -319,13 +319,14 @@ let sameContent;
   const s = createStore();
   const id = Object.fromEntries(['a', 'b', 'c'].map((n) => [n, ingest(s, obs({ agent_ref: n, source: { system: 'git', uri: `repo://synthetic/${n}` } })).canonical_id]));
   const cand = (x, y) => [...s.candidates.values()].find((p) => [p.a, p.b].includes(id[x]) && [p.a, p.b].includes(id[y])).candidate_id;
-  const say = (candidate_id, decision, survivor, reviewer, at) => decide(s, { candidate_id, decision, survivor, reviewer, reason: 'synthetic', at }, { authorize: () => true });
+  const say = (candidate_id, decision, survivor, reviewer, at) => decide(s, { candidate_id, decision, survivor, reviewer, reason: 'synthetic', at, ...(decision === 'split' && { evidence: [dg('what showed the merge to be wrong')] }) }, { authorize: () => true });
   const ab = cand('a', 'b'), bc = cand('b', 'c'), ac = cand('a', 'c');
   say(ab, 'merge', id.a, 'reviewer-1', T(1)); say(bc, 'merge', id.b, 'reviewer-1', T(2));
   const before = snapshot(s);
   check('distinct is refused for two that are one through a third', say(ac, 'distinct', null, 'reviewer-1', T(3)).rejection?.code === 'already_merged' && snapshot(s) === before);
   const r = say(ab, 'split', null, 'reviewer-2', T(4));
   check('a split names the merges whose reviewed pair it took apart', r.recheck.unsupported_merges.join() === bc && resolve(s, id.c).canonical_id === id.a, JSON.stringify(r.recheck));
+  check('that list can be read again at any time', unsupportedMerges(s).join() === bc && unsupportedMerges(replay(s.log)).join() === bc);
   const r2 = say(bc, 'split', null, 'reviewer-2', T(5));
   check('splitting those too leaves every item on its own', r2.ok && r2.recheck.unsupported_merges.length === 0 && ['a', 'b', 'c'].every((n) => resolve(s, id[n]).canonical_id === id[n]));
   check('now distinct is accepted', say(ac, 'distinct', null, 'reviewer-1', T(6)).ok);
@@ -351,6 +352,69 @@ let sameContent;
   check('it can be decided, and again after another move', pin(one, T(7)).ok && resolve(s, name).canonical_id === one
     && see('repo://synthetic/two', 'r2', T(8)).candidates.length === 1 && pin(two, T(9)).ok && resolve(s, name).canonical_id === two);
   check('the reopened questions replay to the same state', snapshot(replay(s.log)) === snapshot(s));
+}
+
+// ── A split is a ruling: a merge through a third item cannot undo it (regression) ─
+{
+  const mk = () => {
+    const s = createStore();
+    const see = (n, rev = 'rev-1') => ingest(s, obs({ agent_ref: n, source: { system: 'git', uri: `repo://synthetic/${n}` }, source_revision: rev, observed_at: T(rev === 'rev-1' ? 0 : 20) }));
+    const id = Object.fromEntries(['a', 'b', 'c'].map((n) => [n, see(n).canonical_id]));
+    const cand = (x, y) => pending(s).find((p) => [p.a, p.b].includes(id[x]) && [p.a, p.b].includes(id[y]))?.candidate_id;
+    const say = (candidate_id, decision, survivor, reviewer, at, more) => decide(s, { candidate_id, decision, survivor, reviewer, reason: 'synthetic', at, ...(decision === 'split' && { evidence: [dg('proof')] }), ...more }, allow);
+    return { s, id, see, cand, say };
+  };
+  const { s, id, see, cand, say } = mk();
+  const ab = cand('a', 'b'), bc = cand('b', 'c');
+  say(ab, 'merge', id.a, 'reviewer-1', T(1)); say(ab, 'split', null, 'reviewer-2', T(2));
+  check('after a split, one side may merge with a third item', say(cand('a', 'c'), 'merge', id.a, 'reviewer-1', T(3)).ok);
+  const before = snapshot(s), r = say(bc, 'merge', id.b, 'reviewer-1', T(4));
+  check('the merge that would rejoin a split pair is refused, names the split and writes nothing',
+    r.rejection?.code === 'distinct_conflict' && r.rejection.candidates.join() === ab && snapshot(s) === before, JSON.stringify(r));
+  see('b', 'rev-2');
+  check('new evidence and a reviewer can still rejoin the pair itself', say(cand('a', 'b'), 'merge', id.a, 'reviewer-1', T(21)).ok && resolve(s, id.b).canonical_id === resolve(s, id.a).canonical_id);
+  check('a pair rejoined by review is no longer held apart by its old split', say(bc, 'merge', id.b, 'reviewer-1', T(22)).rejection?.code === 'merge_cycle');
+  check('these decisions replay to the same state', snapshot(replay(s.log)) === snapshot(s));
+
+  const e = mk(), x = e.cand('a', 'b');
+  e.say(x, 'merge', e.id.a, 'reviewer-1', T(1));
+  const n = e.s.log.length;
+  for (const [what, evidence] of [['no evidence', undefined], ['an empty list', []], ['prose', ['they looked different']], ['the same entry twice', [dg('p'), dg('p')]], ['a string', dg('p')], ['21 entries', Array.from({ length: 21 }, (_, i) => dg(`p${i}`))]]) {
+    check(`a split with ${what} is refused`, e.say(x, 'split', null, 'reviewer-2', T(2), { evidence }).rejection?.code === 'missing_evidence' && e.s.log.length === n);
+  }
+  check('a split keeps its evidence, digests and crosswalk ids alike', e.say(x, 'split', null, 'reviewer-2', T(2), { evidence: [e.id.c, dg('p')] }).ok
+    && decisions(replay(e.s.log)).at(-1).evidence.join() === [e.id.c, dg('p')].sort().join());
+}
+
+// ── Replay refuses a history the rules would not have written (regression) ───
+{
+  const s = createStore();
+  const id = Object.fromEntries(['a', 'b'].map((n) => [n, ingest(s, obs({ agent_ref: n, source: { system: 'git', uri: `repo://synthetic/${n}` } })).canonical_id]));
+  const candidate_id = pending(s)[0].candidate_id;
+  decide(s, { candidate_id, decision: 'merge', survivor: id.a, reviewer: 'reviewer-1', reason: 'synthetic', at: T(1) }, allow);
+  decide(s, { candidate_id, decision: 'split', reviewer: 'reviewer-2', reason: 'synthetic', at: T(2), evidence: [dg('p')] }, allow);
+  const bad = (type, change) => { try { replay(s.log.map((ev) => (ev.type === type ? { ...ev, ...change } : ev))); return null; } catch (e) { return e.message.match(/not legal: (\w+)/)?.[1]; } };
+  const cases = [
+    ['a merge approved by its proposer', 'decision_recorded', { reviewer: 'collector-a' }, 'reviewer_is_proposer'],
+    ['a merge without a reason', 'decision_recorded', { reason: '' }, 'missing_reason'],
+    ['a merge that moved another item', 'decision_recorded', { merged: id.a, into: id.b }, 'different_effect'],
+    ['a split by the merge reviewer', 'split_recorded', { reviewer: 'reviewer-1' }, 'reviewer_is_merge_reviewer'],
+    ['a split without evidence', 'split_recorded', { evidence: null }, 'missing_evidence'],
+    ['an id that is not the one of its source', 'canonical_created', { source: { system: 'git', uri: 'repo://other' } }, 'identity'],
+  ];
+  for (const [what, type, change, code] of cases) check(`replay refuses ${what}`, bad(type, change) === code, bad(type, change));
+  let twice = null; try { replay([...s.log, s.log.find((ev) => ev.type === 'split_recorded')]); } catch (e) { twice = e.message; }
+  check('replay refuses the same split twice', /already_split/.test(twice), twice);
+}
+
+// ── A name that moved cannot be left with no question to answer (regression) ─
+{
+  const s = createStore();
+  for (const [uri, at] of [['repo://synthetic/one', T(1)], ['repo://synthetic/two', T(2)]]) ingest(s, obs({ agent_ref: 'moving', source: { system: 'git', uri }, content_digest: dg(uri), observed_at: at }));
+  const c = pending(s)[0], n = s.log.length;
+  const say = (decision, more) => decide(s, { candidate_id: c.candidate_id, decision, reviewer: 'reviewer-1', reason: 'synthetic', at: T(3), ...more }, allow);
+  check('`distinct` is no answer to a moved name', c.reason === 'agent_ref_moved' && say('distinct').rejection?.code === 'name_needs_owner' && s.log.length === n && pending(s).length === 1);
+  check('pinning the name answers it', say('alias', { alias: c.alias, survivor: c.a }).ok && resolve(s, { agent_id: 'collector-a', agent_ref: 'moving' }).canonical_id === c.a);
 }
 
 // ── Order independence of the exact-duplicate rule (regression) ──────────────
