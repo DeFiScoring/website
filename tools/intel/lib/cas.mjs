@@ -232,7 +232,8 @@ export async function reconcile({ bucket, bucketName, db, verifyContent = true, 
       }
     }
   }
-  for (const d of rows.keys()) if (!seen.has(d)) findings.push({ code: "missing-object", key: KEY_PREFIX + d, digest: d, severity: sev(d) });
+  // The listing came first, so an artifact stored since then is asked for by name before it is called missing.
+  for (const d of rows.keys()) if (!seen.has(d) && !(await bucket.head(KEY_PREFIX + d))) findings.push({ code: "missing-object", key: KEY_PREFIX + d, digest: d, severity: sev(d) });
   findings.sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   const counts = { objects: objects.length, rows: rows.size };
   for (const f of findings) counts[f.code] = (counts[f.code] || 0) + 1;

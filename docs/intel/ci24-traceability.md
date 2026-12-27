@@ -132,8 +132,8 @@ without a length) and the two "CI24-03" cases in `test/intel-backfill.mjs`.
   length, depth and duplicates;
 - symlinks, encryption and compression methods;
 - declared sizes, the total and the compression ratio;
-- overlapping or out-of-range data, and local and central headers that
-  disagree.
+- overlapping or out-of-range data, bytes that belong to no entry, and local
+  and central headers that disagree.
 
 `extractEntries` then inflates each entry with an output cap and checks its
 size and CRC. Nothing is written to disk and nothing is executed.
@@ -156,8 +156,8 @@ in the collector's process, with no separate sandbox, CPU or wall-time limit.
   specification's own fixture token passed through unredacted, because the
   pattern did not allow underscores. That is fixed and tested, and Stripe,
   Google and npm keys were added.
-- **Collector (#1079):** the collector does not redact. It forwards the
-  artifact's records to the ingest Worker, which classifies each record with
+- **Collector (#1079):** the receipt carries branch and entry names redacted.
+  The collector does not redact records. It forwards the artifact's records to the ingest Worker, which classifies each record with
   INT-015 (`classifyRecord`).
 - **Quarantine (#1081, #1083):** the documents disagreed on whether raw
   credentials may be stored in quarantine. The owner decided on 2026-12-22:
@@ -200,9 +200,10 @@ What `tools/intel/lib/backfill.mjs` does:
    artifacts (tampered, oversized, no digest) become gaps. The architecture
    allows "explicit terminal quarantine"; a reviewer should confirm that a gap
    record counts.
-4. **"Durable admission" is not reached.** The backfill does not submit to the
-   ingest Worker. Advancing only on its 200 or 202 is still to do, and waits
-   for the record-kind gap under CI24-07.
+4. **"Durable admission" is not reached.** Since 1.3.0 the backfill can hand
+   accepted records to a caller's `ingest` function and stops when it fails.
+   Sending them to the ingest Worker and waiting for its 200 or 202 is that
+   function's work and is still to do.
 
 ### CI24-07 Strict parsing and closed schemas
 
@@ -245,6 +246,8 @@ What `tools/intel/lib/backfill.mjs` does:
 - **Attempt binding is approximate.** The artifacts API does not say which
   attempt uploaded an artifact. The collector requires the run to be on the
   expected attempt and the artifact to be created after that attempt started.
+  For an earlier attempt the backfill also requires it to be created before the
+  next one started.
 - **Jobs are not bound.** INT-007 names a job by its workflow key
   (`GITHUB_JOB`) and the API gives only the display name.
 

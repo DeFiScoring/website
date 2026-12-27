@@ -88,14 +88,16 @@ export function buildStore({ environment = "sandbox", checkedAt = T0 + 2 * H } =
 
 /** In-memory quota counter. `lost: true` simulates a counter that cannot be read. */
 export function quotaCounter({ limit = 100, lost = false, windowS = 60 } = {}) {
-  const used = new Map();
+  // The limit counts per customer (quota_id); `used` shows which key or connection used it.
+  const used = new Map(), spent = new Map();
   return {
-    used,
-    consume({ key_id }) {
+    used, spent,
+    consume({ key_id, quota_id }) {
       if (lost) throw new Error("counter unavailable");
-      const n = used.get(key_id) || 0;
+      const n = spent.get(quota_id) || 0;
       if (n >= limit) return { ok: false, retry_after_s: windowS };
-      used.set(key_id, n + 1);
+      spent.set(quota_id, n + 1);
+      used.set(key_id, (used.get(key_id) || 0) + 1);
       return { ok: true, remaining: limit - n - 1 };
     },
   };

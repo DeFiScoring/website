@@ -187,6 +187,18 @@ const circ = { a: 1 }; circ.self = circ;
 check("redactForLog survives a circular object", redactForLog(circ).self === "[circular]");
 
 for (const [k, v] of Object.entries(FAKE)) check(`containsSecretMaterial detects a ${k} shape`, containsSecretMaterial(v));
+// Built from parts, as every canary here. Joined to a name, or in a format only INT-015 listed.
+const alnum = "aB3".repeat(12), joined = {
+  "AWS key after a name": "KEY_" + "AK" + "IA" + "ABCDEFGHIJKLMNOP", "temporary AWS key": "AS" + "IA" + "ABCDEFGHIJKLMNOP", "GitHub token in a file name": "x_" + "gh" + "p_" + alnum + ".mjs",
+  "Google API key": "AI" + "za" + "aB3-_".repeat(7), "npm token": "np" + "m_" + alnum, "restricted Stripe key": "a_" + "rk" + "_live_" + alnum,
+  "quoted password with spaces": 'password = "' + "my dog rex 1984" + '"', "single-quoted passphrase": "DB_PASSPHRASE='" + "my dog rex 1984" + "'",
+};
+for (const [k, v] of Object.entries(joined)) check(`containsSecretMaterial detects: ${k}`, containsSecretMaterial(`see ${v} here`) && containsSecretMaterial(`see ${v} here`));
+{
+  const t0 = performance.now();
+  for (const p of ["password", "passphrase-", "ey" + "J-", "SECRET_", "?token", '"api_key']) containsSecretMaterial(p.repeat(Math.ceil(16000 / p.length)) + "!");
+  check("containsSecretMaterial takes linear time on repeated pieces of its own patterns", performance.now() - t0 < 2000);
+}
 const benign = ["INTEL_COLLECTOR_SIGNING_KEY", "sha256:" + "ab".repeat(32), "0fb0165a1e9ee788ebd1bc00d61e89b5b2323745", '"signing_key": "<redacted>"', "key_id=collector-2026-12", "Bearer token required"];
 check("containsSecretMaterial passes names, digests, commit SHAs and redacted values", benign.every((s) => !containsSecretMaterial(s)), benign.filter(containsSecretMaterial));
 
@@ -235,7 +247,7 @@ try {
 // ---------------------------------------------------------------- isolation
 const lib = read("tools/intel/lib/identities.mjs");
 const imports = [...lib.matchAll(/^\s*import\s[^;]*?from\s+["']([^"']+)["']/gm)].map((x) => x[1]);
-check("the intel module imports nothing (no worker/ code, no network)", imports.length === 0 && !/\bfetch\s*\(|process\.env|Date\.now\s*\(|new Date\s*\(\s*\)/.test(lib), imports);
+check("the intel module imports only redaction.js, which imports nothing (no worker/ code, no network)", imports.join() === "./redaction.js" && !/\bfetch\s*\(|process\.env|Date\.now\s*\(|new Date\s*\(\s*\)/.test(lib), imports);
 const pub = JSON.parse(read("scripts/publish-manifest.json"));
 check("neither site build publishes tools/ or docs/ (publish allowlist and Jekyll exclude)", !pub.top_level.includes("tools") && !pub.top_level.includes("docs") && /^\s+- tools$/m.test(read("_config.yml")) && /^\s+- docs$/m.test(read("_config.yml")));
 const wr = read("wrangler.jsonc");

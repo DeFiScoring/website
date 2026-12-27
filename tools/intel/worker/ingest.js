@@ -9,18 +9,15 @@
 // switches ship off, so /ingest answers 503.
 //
 // It imports nothing outside tools/intel (threat T15).
-import { checkEnvironment } from "../lib/ingest.js";
+import { checkEnvironment, createResponder, DEFAULT_PATH } from "../lib/ingest.js";
 import { ingestRole } from "../lib/ingest-role.mjs";
-
-const json = (status, body) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== "/ingest") return json(404, { error: { code: "not_found" } });
+    if (new URL(request.url).pathname !== DEFAULT_PATH) return createResponder().refuse("not_found");
     // The switches come first, so a stopped Worker touches no store.
     const e = checkEnvironment(env);
-    if (!e.ok) return json(503, { error: { code: e.code } });
+    if (!e.ok) return createResponder().refuse(e.code, {}, { code: e.reason });
     return ingestRole(env).fetch(request, env);
   },
 };

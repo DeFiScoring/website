@@ -276,14 +276,26 @@ export async function openFindings(db, { knownAt = Number.MAX_SAFE_INTEGER, prov
 }
 
 /**
- * Registry ids that may not be ranked as known at `knownAt`: every subject an
- * open mapping conflict names (#154, #153). A failed read throws. No table →
+ * Registry ids that may not be ranked as known at `knownAt`: every subject named
+ * by a mapping conflict that is open, or that a steward accepted (it is real) and
+ * nobody has settled yet: no mapping, deployment, merge or split of one of its
+ * subjects is recorded since the conflict was. A dismissed one blocks nothing
+ * (#154, #153). A failed read throws. No table →
  * `status: 'unavailable'`, which a caller must not read as "nothing blocked".
  */
 export async function blockedSubjects(db, { knownAt } = {}) {
   const open = await openFindings(db, knownAt === undefined ? {} : { knownAt });
   if (open.status !== 'ok') return { status: open.status, subjects: [] };
-  return { status: 'ok', subjects: [...new Set(open.findings.filter((f) => f.type === 'mapping-conflict').flatMap((f) => f.subjects))].sort() };
+  const t = knownAt ?? Number.MAX_SAFE_INTEGER;
+  const { results: accepted } = await db.prepare(
+    `SELECT f.subjects_json FROM crosswalk_findings f
+      WHERE f.finding_type = 'mapping-conflict' AND f.state = 'accepted' AND f.closed_at <= ?
+        AND NOT EXISTS (SELECT 1 FROM json_each(f.subjects_json) s JOIN registry_events e ON e.subject_id = s.value
+          WHERE (e.table_name IN ('registry_identifier_mappings', 'registry_deployments') OR e.op IN ('merge', 'split')) AND e.recorded_at > f.recorded_at AND e.recorded_at <= ?)`,
+  ).bind(t, t).all();
+  return { status: 'ok', subjects: [...new Set([
+    ...open.findings.filter((f) => f.type === 'mapping-conflict').flatMap((f) => f.subjects),
+    ...accepted.flatMap((f) => JSON.parse(f.subjects_json))])].sort() };
 }
 
 // The age of the newest compared listing, judged at the time asked about.

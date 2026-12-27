@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import * as iface from "../worker/lib/chain/interface.js";
 import { chainReader, permittedPlan, shadowCompare, sourceClass, READER_LIMITS } from "../worker/lib/chain/reader.js";
+import { validatePolicy } from "../worker/lib/chain/finality.js";
 import { fingerprint } from "../worker/lib/chain/credentials.js";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
 import { checkSourceModes, renderSourceModes } from "../scripts/rating-source-modes.mjs";
@@ -191,6 +192,77 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   let threw = null;
   try { await nothing.reader.callMany("ethereum", calls, async () => { throw new Error("legacy batch failed"); }); } catch (e) { threw = e.message; }
   check("on: a legacy path that throws still throws", threw === "legacy batch failed", threw);
+}
+
+/* ---------- one block for all answers of a request ---------- */
+{
+  // A chain of its own: replacing its last blocks changes no other check.
+  const forked = async (seed) => {
+    const c = createChain({ seed, networkId: "eip155:1" });
+    c.mint(A, 500n); c.advance(3);
+    const m = await mk({ database: await seedRegistry({ chains: new Map([["ethereum", c]]) }), buildAdapter: (e) => createSimulator205Adapter(iface, createEndpoint(c, { id: e.id }), { expected: { networkId: c.networkId, genesisHash: c.genesisHash } }) });
+    return { ...m, c, data: [{ to: c.token.address, data: BALANCE }, { to: c.token.address, data: "0x313ce567" }] };
+  };
+  const { reader, lines, c, data } = await forked("one-block"), read1 = (r, l) => r.call("ethereum", data[0].to, data[0].data, l);
+  check("trace: nothing is read yet", reader.trace().ethereum.read_status === "not_read" && reader.trace().ethereum.block === null, reader.trace());
+  const first = c.head, v1 = await read1(reader, legacyOf("0xdead")), t1 = reader.trace().ethereum;
+  check("trace: the number, the hash and the finality of the block, and that every read was answered at it", v1 === LEGACY && t1.read_status === "complete" && JSON.stringify(t1.block) === JSON.stringify({ number: first.number, hash: first.hash, finality: "latest" }), t1);
+  c.reorg(2);
+  const v2 = await read1(reader, legacyOf("0xbeef")), t2 = reader.trace().ethereum;
+  check("on: after a reorg between two reads the answer of the new block does not join the first one: the present path answers, and the reason is block_replaced",
+    c.head.number === first.number && c.head.hash !== first.hash && v2 === "0xbeef" && t2.source.reason === "block_replaced" && t2.source.mixed === true && t2.read_status === "mixed", t2);
+  await read1(reader, legacyOf("0xbeef"));
+  check("on: the chain is not asked again in that request, and the reason is logged once", lines.filter((l) => l.reason === "block_replaced").length === 1 && reader.sourceOf("ethereum").source.reason === "block_replaced", lines);
+  const next = await forked("one-block-batch"), calls = next.data;
+  await next.reader.callMany("ethereum", calls, async () => ["L", "L"]);
+  next.c.reorg(1);
+  check("on: a batch after a reorg comes whole from the present path", (await next.reader.callMany("ethereum", calls, async (served) => { served("legacy_alchemy"); return ["L", "L"]; })).join() === "L,L");
+
+  // Two endpoints that are both up and disagree about the newest block.
+  const other = createChain({ seed: "one-block-other", networkId: "eip155:1" });
+  let n = 0;
+  const swap = await mk({ wrap: (a) => ({ ...a, callAt: async (q) => { const r = await a.callAt(q); return n++ ? { ...r, block: { number: r.block.number, hash: other.genesisHash } } : r; } }) });
+  const same = await swap.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead")), fork = await swap.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xbeef"));
+  check("on: an answer from another fork at the same number is refused", same === LEGACY && fork === "0xbeef" && swap.reader.sourceOf("ethereum").source.reason === "block_replaced", swap.reader.trace());
+
+  const sh = await forked("one-block-shadow"), shadow = await mk({ flags: { CHAIN_READER_MODE: "shadow" }, wrap: (a) => ({ ...a, callAt: async (q) => { const r = await a.callAt(q); return { ...r, block: { ...r.block, hash: sh.c.genesisHash } }; } }) });
+  const sv = await shadow.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead")); await shadow.reader.settle();
+  check("shadow: a replaced block is no comparison, neither a match nor a mismatch, and the present value stands", sv === "0xdead" && shadow.lines.length === 1 && shadow.lines[0].match === null && shadow.lines[0].reason === "block_replaced", shadow.lines);
+
+  const half = await mk({ limits: { maxReads: 2 } });
+  await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf());
+  await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf(null));
+  const holes = await mk({ limits: { maxReads: 0 } });
+  const hv = await holes.reader.callMany("ethereum", [{ to: TOKEN, data: BALANCE }, { to: TOKEN, data: "0x313ce567" }], async (served) => { served("legacy_alchemy"); return [LEGACY, null]; });
+  check("trace: a batch of the present path in which one call failed is partial, not mixed", hv[1] === null && holes.reader.trace().ethereum.read_status === "partial", holes.reader.trace());
+  const none = await mk({ database: new D1("./migrations") });
+  let threw = null;
+  try { await none.reader.call("ethereum", TOKEN, BALANCE, async () => { throw new Error("present path down"); }); } catch (e) { threw = e.message; }
+  check("trace: a read that nobody answered makes the chain partial, or failed when nothing was answered; never complete", half.reader.trace().ethereum.read_status === "partial" && none.reader.trace().ethereum.read_status === "failed" && threw === "present path down", [half.reader.trace(), none.reader.trace(), threw]);
+}
+
+/* ---------- published reads need an approved finality rule ---------- */
+{
+  // Fixture values. No chain has a stored rule, and none is proposed here.
+  const rule = (o = {}) => validatePolicy({ chain_id: "ethereum", method: "finalized_tag", max_reorg_depth: 4, source_ref: "fixture rule", status: "approved", approved_by: "fixture", approved_at: 1, ...o });
+  const c = createChain({ seed: "published", networkId: "eip155:1" });
+  c.mint(A, 500n); c.advance(6); c.finalize(2);
+  c.mint(A, 7n); c.advance(1); // newer than the final block: a published read must not see it
+  const database = await seedRegistry({ chains: new Map([["ethereum", c]]), capabilities: ["latest_block", "finalized_block", "state_at_block"] }), data = { to: c.token.address, data: BALANCE };
+  const ask = async (readClass, policy, cfg = {}) => {
+    const m = await mk({ database, readClass, ...(policy === undefined ? {} : { finalityPolicies: new Map([["ethereum", policy]]) }), buildAdapter: (e) => createSimulator205Adapter(iface, createEndpoint(c, { id: e.id, ...cfg }), { expected: { networkId: c.networkId, genesisHash: c.genesisHash } }) });
+    return { v: await m.reader.call("ethereum", data.to, data.data, legacyOf("0xdead")), t: m.reader.trace().ethereum };
+  };
+  const tag = await ask("published", rule()), deep = await ask("published", rule({ method: "confirmation_depth", depth: 3 })), newest = await ask("interactive");
+  check("published: the answer is the one of the finalized block, not of the newest", BigInt(tag.v) === 500n && tag.t.block.number === 2 && tag.t.block.finality === "finalized_tag" && BigInt(newest.v) === 507n && newest.t.block.finality === "latest", [tag, newest]);
+  check("published: a rule by depth reads that many blocks below the head", BigInt(deep.v) === 500n && deep.t.block.number === c.head.number - 3 && deep.t.block.finality === "confirmation_depth", deep);
+  const refusals = {
+    no_policy: await ask("published"), policy_draft: await ask("published", rule({ status: "draft", approved_by: undefined, approved_at: undefined })),
+    policy_suspended: await ask("published", rule({ status: "suspended" })), policy_of_another_chain: await ask("published", rule({ chain_id: "base" })),
+  };
+  check(`published: refused without an approved rule of that chain (${Object.keys(refusals).join(", ")})`, Object.entries(refusals).every(([why, { v, t }]) => v === "0xdead" && t.source.reason === why && t.block === null), refusals);
+  const noTag = await ask("published", rule(), { capabilities: { finalized_block: false } });
+  check("published: an endpoint that knows no finalized block does not answer with its newest one", noTag.v === "0xdead" && noTag.t.block === null, noTag);
 }
 
 /* ---------- an endpoint whose provider needs a credential ---------- */

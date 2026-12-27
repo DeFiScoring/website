@@ -51,7 +51,7 @@ console.log("edge cases");
   const dup = mv({ tx_hash: "0xdup", from: EXT, to: W1, amount: "10", purpose: "deposit" });
   const r = F.reconcile({ members, movements: [
     dup, { ...dup },
-    mv({ from: EXT, to: P1, amount: "75", on_behalf_of: W2 }),
+    mv({ from: EXT, to: P1, amount: "75", on_behalf_of: W2, purpose: "repayment" }),
     mv({ from: W1, to: W2, amount: "100", received_amount: "98" }),
     mv({ kind: "swap_leg", route_id: "r9", from: W1, to: P1, amount: "5", route_candidates: ["r9", "r10"] }),
     mv({ from: W2, to: EXT, amount: "3", traced: false }),
@@ -182,6 +182,10 @@ console.log("split routes, refunds and supplies for a member (#849)");
   const fee = forMember({ purpose: "repayment", received_amount: "98" });
   check("a repayment for a member counts what arrived, not what was sent", fee.contributions[0]?.amount === "98" && fee.contributions[0].kind === "delegated_repayment", fee);
   check("a supply for a member is a deposit, not a repayment", forMember({ purpose: "deposit" }).contributions[0]?.kind === "external_deposit", null);
+  const unstated = forMember({});
+  check("a payment for a member without a stated purpose is unresolved: a repayment is not assumed", unstated.contributions.length === 0 && unstated.unresolved[0]?.direction === "in" && /purpose not established/.test(unstated.unresolved[0].reason), unstated);
+  const wd = (received_amount) => one([mv({ from: W1, to: EXT, purpose: "withdrawal", amount: "100", received_amount })]);
+  check("a withdrawal counts what was sent; one that arrived larger is quarantined", wd("98").withdrawals[0]?.amount === "100" && wd("101").withdrawals.length === 0 && wd("101").quarantine.length === 1, [wd("98"), wd("101")]);
   const more = forMember({ purpose: "repayment", received_amount: "101" });
   check("more arrived than was sent: quarantined", more.contributions.length === 0 && more.quarantine.length === 1, more);
 }

@@ -5,7 +5,7 @@
 //
 // The result contract (#593). Every suite ends in exactly one of three states:
 //   passed      exit 0 and a complete, consistent result;
-//   failed      non-zero exit, a signal, a FAIL line, passed below total, a
+//   failed      non-zero exit, a signal, a FAIL line, passed not equal to total, a
 //               result line naming another suite, or more PASS/FAIL lines
 //               than the final total claims (conflicting counts);
 //   incomplete  exit 0 without a complete result: no final total line, or a
@@ -180,7 +180,7 @@ export function classify(r, { expectedSuite = r.expectedSuite ?? null } = {}) {
     if (lines.pass > 0) return { status: "incomplete", reason: `exit 0 with ${lines.pass} PASS line(s) but no final total line` };
     return { status: "incomplete", reason: r.outputLines ? "exit 0 without a final total line" : "exit 0 with no output" };
   }
-  if (f.failed > 0 || f.passed < f.total) return { status: "failed", reason: `exit 0 but ${f.passed}/${f.total} passed` };
+  if (f.failed > 0 || f.passed !== f.total) return { status: "failed", reason: `exit 0 but ${f.passed}/${f.total} passed` };
   if (f.total === 0) return { status: "incomplete", reason: "exit 0 with a total of zero checks" };
   if (lines.pass + lines.fail > f.total) {
     return { status: "failed", reason: `conflicting counts: ${lines.pass + lines.fail} PASS/FAIL lines but a final total of ${f.total}` };
@@ -287,6 +287,15 @@ export function knownFailureTotals(rows) {
 }
 const secs = (ms) => (ms == null ? "" : (ms / 1000).toFixed(1));
 
+// The slowest suites of a run and the time of all of them (#1729). `ms` is
+// null when no suite was timed. Suites run side by side, so the total is work,
+// not waiting time.
+export const SLOWEST = 20;
+export function slowest(rows, n = SLOWEST) {
+  const timed = rows.filter((r) => Number.isFinite(r.ms));
+  return { ms: timed.length ? timed.reduce((a, r) => a + r.ms, 0) : null, timed: timed.length, rows: [...timed].sort((a, b) => b.ms - a.ms || String(a.name).localeCompare(String(b.name))).slice(0, n) };
+}
+
 // Returns the number of suites that did not pass (failed + incomplete).
 export function report(results, { env = process.env, log = console.log } = {}) {
   const rows = results.map((r) => ({ ...r, ...verdict(r) }));
@@ -321,8 +330,15 @@ export function report(results, { env = process.env, log = console.log } = {}) {
   }
   if (env.GITHUB_STEP_SUMMARY) {
     const cell = (v) => (v == null ? "" : String(v));
+    const slow = slowest(rows);
     const md = [
       `### Worker suites: ${rows.length - bad.length}/${rows.length} passed${tail} (${checks}/${total} checks)`, "",
+      // The table below already shows every time when there are only a few.
+      ...(slow.timed <= SLOWEST ? [] : [
+        `#### Slowest ${slow.rows.length} of ${slow.timed} timed suites; all together ${secs(slow.ms)} s of work`, "",
+        "| Suite | Seconds | Time budget |", "|---|---|---|",
+        ...slow.rows.map((r) => `| \`${r.name}\` | ${secs(r.ms)} | ${secs(r.budgetMs)} |`), "",
+      ]),
       "| Suite | Result | Checks | Passed | Failed | Total | Complete | Net-guard refused | Seconds | First failing check or reason |",
       "|---|---|---|---|---|---|---|---|---|---|",
       ...[...bad, ...rows.filter((r) => r.status === "passed")].map((r) =>
@@ -344,7 +360,8 @@ export function report(results, { env = process.env, log = console.log } = {}) {
 
 // Machine-readable totals for validation evidence (#571): one row per suite
 // with its verdict and counts, and the run totals. test/run.mjs writes it to
-// $RUN_SUMMARY_JSON when that is set; scripts/validation-evidence.mjs reads it.
+// $RUN_SUMMARY_JSON when that is set; scripts/validation-evidence.mjs reads it,
+// and scripts/suite-budgets.mjs reads the times (`ms`, null when not measured).
 export function summaryRecord(results) {
   const rows = results.map((r) => ({ ...r, ...verdict(r) }));
   const names = (s) => rows.filter((r) => r.status === s).map((r) => r.name);
@@ -356,6 +373,6 @@ export function summaryRecord(results) {
     incomplete_suites: names("incomplete"),
     checks_passed: rows.reduce((a, r) => a + (r.passed || 0), 0),
     checks_total: rows.reduce((a, r) => a + (r.total || 0), 0),
-    rows: rows.map((r) => ({ name: r.name, status: r.status, passed: r.passed ?? null, total: r.total ?? null })),
+    rows: rows.map((r) => ({ name: r.name, status: r.status, passed: r.passed ?? null, total: r.total ?? null, ms: Number.isFinite(r.ms) ? r.ms : null })),
   };
 }

@@ -62,7 +62,10 @@ below), and a target will be set once a baseline exists.
 ### How an accepted correction is applied
 
 - A correction is applied **only through the registry's lifecycle operations**
-  (#152): correct, rename, migrate, delist, merge, split.
+  (#152): correct a name, a class, a supply figure, a relationship or a provider
+  mapping; rename, migrate, delist, relist, merge, split.
+- **A corrected supply figure is not shown in this log.** The log names the old
+  and the new observation. The figure is shown where its licence allows it.
 - **Registry history is appended to, never edited.** Anyone reading "as known
   before the correction" still sees what was published then.
 - **A frozen rank snapshot is never edited.** If a correction changes one, the

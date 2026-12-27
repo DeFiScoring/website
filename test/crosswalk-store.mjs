@@ -359,6 +359,20 @@ check("no network access in this suite", net === 0, net);
   await tick([src("feed-a", [it("fa-x", "X"), it("fa-y", "Y")])]);
   check("job: a later complete listing without the conflict lifts the block", (await blockedSubjects(jdb)).subjects.length === 0);
 
+  // A steward's answer to a conflict: dismissing says there is none; accepting says it is real, which settles nothing yet.
+  const settle = async (state) => { const f = (await openFindings(jdb)).findings.find((x) => x.type === "mapping-conflict"); return closeFinding(jdb, { id: f.id, state, steward: "steward:s1", reason: "fixture", at: T0 + day * DAY + 1 }); };
+  const blockedNow = async (o) => (await blockedSubjects(jdb, o)).subjects.join() === [X, Y].sort().join();
+  await tick([src("feed-a", [it("fa-x", "X", "Y")])]);
+  await settle("accepted");
+  await tick([src("feed-a", [it("fa-x", "X", "Y")])]);
+  const held = await blockedNow(), openThen = (await openFindings(jdb)).findings.filter((f) => f.type === "mapping-conflict").length, settledAt = T0 + day * DAY + 10;
+  await closeRow(jdb, "registry_identifier_mappings", (await jdb.prepare("SELECT id FROM registry_identifier_mappings WHERE provider_id = 'fa-x' AND valid_to IS NULL").first()).id, { validTo: settledAt }, { ...prov(settledAt, "fix"), recordedAt: settledAt }, { reason: "conflict settled", eventKey: "job:fix" });
+  check("job: an accepted conflict keeps blocking until a mapping of one of its assets changes, and an earlier date still shows the block", held && openThen === 0 && (await blockedSubjects(jdb)).subjects.length === 0 && await blockedNow({ knownAt: settledAt - 1 }), { held, openThen, now: await blockedSubjects(jdb) });
+  await tick([src("feed-a", [it("fa-w", "Y", "Z")])]);
+  const other = (await blockedSubjects(jdb)).subjects.length;
+  await settle("dismissed");
+  check("job: a dismissed conflict blocks nothing", other === 2 && (await blockedSubjects(jdb)).subjects.length === 0, other);
+
   const noStore = new D1(MIGRATIONS); noStore.db.exec("PRAGMA foreign_keys = OFF; DROP TABLE crosswalk_findings");
   asked = 0;
   const gone = await tick([spy], {}, { HEALTH_DB: noStore, RECONCILE_ENABLED: "1" });
