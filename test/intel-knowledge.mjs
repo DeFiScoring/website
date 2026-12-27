@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { stageEvidence } from "./lib/intel-evidence.mjs";
 import { MemoryR2 } from "../tools/intel/lib/backup.js";
 import worker from "../tools/intel/worker/index.js";
 import { COMMANDS, OPEN_LIMIT, createKnowledge, loadGrants } from "../tools/intel/lib/knowledge.mjs";
@@ -37,6 +38,7 @@ const grants = (over = {}) => ({ version: 1, grants: Object.entries(PEOPLE).filt
 
 function system(over = {}) {
   const db = new D1(path.join(root, "tools/intel/infra/migrations"));
+  for (const e of EV) stageEvidence(db.db, e);
   const env = { INTEL_DB: db, INTEL_QUARANTINE: new MemoryR2("q"), INTEL_EVIDENCE: new MemoryR2("e"), INTEL_PROCESSING: {}, INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "0", INTEL_INGEST_STATE: "drain",
     INTEL_COLLECTOR_VERIFY_KEYS: "{}", INTEL_REVIEWER_TOKEN_HASHES: TOKENS, INTEL_REVIEWER_GRANTS: JSON.stringify(grants()), ...over };
   const k = createKnowledge({ db, registry: loadGrants(env.INTEL_REVIEWER_GRANTS), environment: "intel-local" });
@@ -88,6 +90,23 @@ console.log("one item, from observation to revocation");
   check("a revoked right returns what must be purged", w.status === 200 && w.body.plan.items[0].canonical_id === c.id, w);
   check("the approving role cannot revoke the item; the revocation reviewer can", (await s.decide("reviewer-a", { command: "revoke", item_id: c.item_id, rationale: "r" })).code === "reviewer-not-authorized" && (await s.decide("reviewer-b", { command: "revoke", item_id: c.item_id, rationale: "right withdrawn" })).code === "ok");
   check("a revoked item stays revoked", (await s.decide("reviewer-b", { command: "revoke", item_id: c.item_id, rationale: "again" })).code === "terminal-state" && admissionRecord((await s.k.load()).adm, c.item_id).state === "revoked");
+}
+
+console.log("evidence that was never collected");
+{
+  const s = system(), c = await candidate(s);
+  await s.decide("reviewer-a", { command: "open_review", item_id: c.item_id });
+  for (const use of ["storage", "indexing", "rag"]) await s.decide("steward-s", right(c.id, use));
+  const refused = async (evidence) => (await s.decide("reviewer-a", approve(c, { evidence }))).code;
+  check("an approval on a digest nobody collected is refused", await refused([{ kind: "ci-artifact", digest: dg("invented") }]) === "evidence-not-collected");
+  check("so is one real digest beside an invented one", await refused([...EV, { kind: "ci-artifact", digest: dg("invented") }]) === "evidence-not-collected");
+  check("so is a real digest under another kind", await refused([{ ...EV[0], kind: "test-result" }]) === "evidence-not-collected");
+  stageEvidence(s.db.db, { kind: "ci-artifact", digest: dg("rejected") }, { state: "rejected", n: 2 });
+  check("so is evidence that was rejected", await refused([{ kind: "ci-artifact", digest: dg("rejected") }]) === "evidence-not-collected");
+  const id = (await s.k.observe(observation("2"))).canonical_id;
+  const sub = await s.k.submit("intel-processor", { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind: "repair-pattern", id, digest: dg("content-2"), data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: "submitter-p" }, evidence: [] } });
+  check("the processor cannot promote on it either", (await s.k.submit("intel-processor", { command: "promote", item_id: sub.item.item_id, evidence: [{ kind: "ci-artifact", digest: dg("invented") }] })).reason === "evidence-not-collected");
+  check("control: the collected evidence is accepted", (await s.decide("reviewer-a", approve(c))).code === "ok");
 }
 
 console.log("identity questions");

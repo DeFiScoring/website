@@ -81,15 +81,24 @@ export function createKnowledge({ db, registry = null, environment, revocations,
     const log = { crosswalk: xw.log, rights: ledger.log, admission: adm.log, "reviewer-authz": audit.log };
     return saveLogs(db, Object.fromEntries(Object.entries(log).map(([s, l]) => [s, { head: heads[s], log: l }])), { now });
   }
-  /** Runs fn on the current state and saves what it appended, refusals included. */
-  async function change(fn) {
+  /** Which of the cited artifacts are staged or admitted evidence. A cited kind has to be the recorded one. */
+  async function collected(cited) {
+    const digests = Array.isArray(cited) ? cited.map((e) => String(e?.digest ?? "").replace(/^sha256:/, "")).slice(0, 256) : [];
+    if (!digests.length) return new Set();
+    const { results } = await db.prepare("SELECT artifact_digest, kind FROM ei_evidence WHERE state <> 'rejected' AND artifact_digest IN (SELECT value FROM json_each(?))").bind(JSON.stringify(digests)).all();
+    return new Set(results.map((r) => `${r.kind} sha256:${r.artifact_digest}`));
+  }
+  /** Runs fn on the current state and saves what it appended, refusals included. cited: the evidence the command rests on. */
+  async function change(fn, cited) {
     const s = await load();
+    s.collected = await collected(cited);
     const r = fn(s, clock());
     return (await save(s)) ? r : no("conflict");
   }
 
   const gates = (s) => ({
     // An admission subject is named by its crosswalk identity.
+    evidenceCollected: (list) => ({ collected: list.every((e) => s.collected.has(`${e.kind} ${e.digest}`)) }),
     resolveIdentity: (subject) => crosswalk.resolve(s.xw, subject.id),
     rightsPermit: (subject, uses, at) => rights.permits(s.ledger, s.xw, subject.id, uses, at),
   });
@@ -136,7 +145,7 @@ export function createKnowledge({ db, registry = null, environment, revocations,
     submit: (actorId, cmd) => change((s, at) => {
       const r = admission.apply(s.adm, { ...cmd, actor: { role: "processor", id: actorId }, at }, gates(s));
       return r.ok ? { ok: true, item: r.item } : no(r.reason);
-    }),
+    }, cmd?.evidence),
     /**
      * who: { id, key_id, issued_at } from the verified token.
      * request: { command, ...fields } with the fields of REQUESTS.
@@ -147,7 +156,7 @@ export function createKnowledge({ db, registry = null, environment, revocations,
       if (Object.keys(request).some((k) => k !== "command" && !fields.includes(k))) return no("bad_request");
       if (secretIn(request)) return no("contains_secret");
       if (!registry) return no("no_grants");
-      return change((s, at) => run(s, who, request, at));
+      return change((s, at) => run(s, who, request, at), request.command === "approve" ? request.evidence : undefined);
     },
     /** What waits for a person: identity questions and admission items, oldest first. */
     async open() {

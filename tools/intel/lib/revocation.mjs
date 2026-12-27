@@ -285,14 +285,14 @@ export function revocationHooks({ keyring, channel, root, policy }) {
     return { ok: true, notice: v.payload, sha };
   }
 
-  /** The highest-sequence notice stored locally that still verifies (expired allowed). */
+  /** The highest-sequence notice stored locally whose signature verifies, as a floor: expired or with an ended key too. */
   async function bestStored(nowS) {
     let best = null;
     let names = [];
     try { names = fs.readdirSync(noticeDir).filter((n) => /^notice-[0-9a-f]{64}\.json$/.test(n)); } catch { return null; }
     for (const n of names) {
       const sha = n.slice(7, 71);
-      const a = await loadApplied({ revocation: { notice_sha256: sha, failed_closed: false } }, nowS, { allowExpired: true });
+      const a = await loadApplied({ revocation: { notice_sha256: sha, failed_closed: false } }, nowS, { asFloor: true });
       if (a.ok && (!best || a.notice.sequence > best.notice.sequence)) best = a;
     }
     return best;
