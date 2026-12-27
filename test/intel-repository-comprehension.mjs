@@ -10,8 +10,9 @@ import { assembleContext, digestOf } from '../tools/intel/lib/context.js';
 import { loadDataset, renderPrompt, runBenchmark } from '../tools/intel/lib/bench.js';
 import { createMockRuntime } from '../tools/intel/lib/routing.js';
 import {
-  COMPREHENSION_VERSION, QUESTION_RELATIONS, comprehendRepository,
+  COMPREHENSION_VERSION, QUESTION_RELATIONS, comprehendRepository, factRecordData, releasedFacts,
 } from '../tools/intel/lib/repository-comprehension.js';
+import { realRelease } from './lib/intel-real-release.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -131,6 +132,35 @@ const tightContext = assembleContext({ query: 'chartValue', generation: tightGen
 check('an excerpt that fits only after truncation cannot support a finding', tightContext.citations[0]?.truncated
   && abstained(run('symbol', 'chartValue', { generation: tightGeneration, budget_tokens: 250 })));
 
+// ---------- malformed input abstains with its reason, one field at a time ----------
+{
+  const question = { ...pin, kind: 'symbol', subject: 'chartValue' };
+  const cases = [
+    ['invalid_question', { question: { ...question, repository: 7 } }], ['invalid_question', { question: { ...question, repository: 'atlas' } }],
+    ['invalid_question', { question: { ...question, repository: `a/${'b'.repeat(199)}` } }], ['invalid_question', { question: { ...question, commit: [commit] } }],
+    ['invalid_question', { question: { ...question, subject: 7 } }], ['invalid_question', { question: { ...question, subject: 'two words' } }],
+    ['invalid_question', { question: { ...question, kind: 'change-impact', subject: 'src/../x.js' } }],
+    ['invalid_input', { hits: 'all' }], ['invalid_input', { heldout: ['x'] }],
+    ['invalid_budget', { budget_tokens: 0 }], ['invalid_budget', { budget_tokens: 1.5 }],
+    ['invalid_generation', { generation: null }], ['invalid_generation', { generation: { ...generation, records: 'x' } }],
+    ['invalid_generation', { generation: { ...generation, revoked: 'no' } }], ['invalid_generation', { generation: { ...generation, revocations: [''] } }],
+    ['invalid_generation', { generation: { ...generation, revocations: [7] } }], ['invalid_generation', { generation: { ...generation, records: [symbol, { ...direct, record_id: '' }] } }],
+    ['generation_unverified', { generation: { ...generation, verified: 1 } }],
+    ['no_citable_evidence', { hits: [{ record_id: symbol.record_id, score: NaN }, { record_id: 7, score: 1 }] }],
+    ...[{ provenance: null }, { provenance: { ...symbol.provenance, path: '../x.js' } }, { provenance: { ...symbol.provenance, line_start: '31' } }, { provenance: { ...symbol.provenance, line_end: null } },
+      { text: null }, { text: 'export function chartValue(point) {\r  return point.value;\r}' }, { repository_fact: null }, { repository_fact: { ...symbol.repository_fact, kind: 'architecture' } },
+      { repository_fact: { ...symbol.repository_fact, relation: 'dependency' } }, { repository_fact: { ...symbol.repository_fact, target_path: '/x.js' } }]
+      .map((over) => ['no_citable_evidence', { generation: { ...generation, records: [{ ...symbol, ...over }] } }]),
+  ];
+  const got = cases.map(([reason, over]) => {
+    try { return abstained(run('symbol', 'chartValue', over), reason) ? null : JSON.stringify([reason, over]).slice(0, 200); } catch (e) { return `${reason}: ${e.message}`; }
+  }).filter(Boolean);
+  if (got.length) console.log(got.join('\n'));
+  check(`${cases.length} malformed inputs each abstain with their reason and never throw`, got.length === 0);
+  const self = record('self', 'change-impact', 'src/atlas/format.js', 'direct-dependent', 'src/atlas/format.js', 'src/atlas/format.js', 1, "import { x } from './format.js';");
+  check('a file is not its own dependent', abstained(run('change-impact', 'src/atlas/format.js', { generation: { ...generation, records: [self] }, hits: hits([self]) })));
+}
+
 // ---------- a fact must be shown by its own excerpt, and nothing is dropped silently ----------
 const importLine = "import { formatCell } from './format.js';";
 const twin = record('table-consumer', 'change-impact', 'src/atlas/format.js', 'direct-dependent', 'src/atlas/table.js',
@@ -191,6 +221,34 @@ for (const [name, call] of [
   let refused = false;
   try { call(); } catch { refused = true; }
   check(`the producer refuses ${name}`, refused);
+}
+
+// ---------- the same facts through a real, signed release (INT-025 to INT-029) ----------
+{
+  // No reviewer role covers a "repository-fact" kind yet (reviewer-authz.v1.json), so a kind that one covers stands in.
+  const world = await realRelease(mini.records.map((f) => ({
+    record_id: f.record_id, kind: "repair-pattern", title: `${f.repository_fact.kind} ${f.repository_fact.subject}`, data: factRecordData(f),
+  })));
+  try {
+    const idOf = (kind) => mini.records.find((f) => f.repository_fact.kind === kind && ['fee', 'src/lib/fee.js', 'a'].includes(f.repository_fact.subject));
+    const askReleased = async (kind, subject, change = (g) => g) => {
+      const { ok, generation: g } = await releasedFacts(world.client, hits(mini.records));
+      return ok && comprehendRepository({ question: { ...pin, kind, subject }, generation: change(g), hits: hits(mini.records), budget_tokens: 4096, rights });
+    };
+    const answers = [await askReleased('symbol', 'fee'), await askReleased('change-impact', 'src/lib/fee.js'), await askReleased('architecture', 'a')];
+    check('facts from a real signed release answer all three question kinds, with their source', answers.map((a) => a.findings?.map((f) => f.target_path).join()).join('|') === 'src/lib/fee.js|src/a/index.js|src/lib/fee.js'
+      && answers.every((a) => a.citations.every((c) => c.commit === commit && c.repository === repository)));
+    check('the released record holds the fact its producer wrote', JSON.stringify((await releasedFacts(world.client, hits(mini.records))).generation.records.map((r) => [r.record_id, r.text, r.repository_fact]).sort())
+      === JSON.stringify(mini.records.map((r) => [r.record_id, r.text, r.repository_fact]).sort()));
+    check('a question about another commit abstains', abstained(await comprehendRepository({ question: { ...pin, commit: '8'.repeat(40), kind: 'symbol', subject: 'fee' },
+      generation: (await releasedFacts(world.client, hits(mini.records))).generation, hits: hits(mini.records), budget_tokens: 4096, rights })));
+    const swapped = { ...world.client, get: async (id) => { const r = await world.client.get(id); return { ...r, hit: { ...r.hit, provenance: { ...r.hit.provenance, object_digest: `sha256:${'0'.repeat(64)}` } } }; } };
+    check('a fact read from another version of the record is not attached', (await releasedFacts(swapped, hits(mini.records))).generation.records.every((r) => r.repository_fact === undefined));
+    await world.revoke(idOf('symbol').record_id);
+    check('a revoked fact is gone at the next question; the others still answer', abstained(await askReleased('symbol', 'fee')) && (await askReleased('change-impact', 'src/lib/fee.js')).status === 'answered');
+    const without = await releasedFacts({ contextGeneration: async () => ({ ok: false, reason: 'stale' }) }, []);
+    check('no verified generation, no facts', without.ok === false && without.reason === 'stale');
+  } finally { world.cleanup(); }
 }
 
 // ---------- this repository at HEAD, against an independent oracle ----------
