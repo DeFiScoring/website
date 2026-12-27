@@ -3,13 +3,13 @@ import { apply, createAdmission } from "../../../tools/intel/lib/admission.mjs";
 
 /**
  * The log that the real INT-025 state machine writes for some submissions, with
- * the identity and rights gates open. items: [{ submission, reviewer?, until? }],
+ * the evidence, identity and rights gates open. items: [{ submission, reviewer?, until? }],
  * until: "quarantine" | "candidate" | "review" | "approved" | "rejected" | "revoked".
  * A step the state machine refuses is in the log as refused, and the item stays where it was.
  */
 export function admissionLog(items) {
   const adm = createAdmission();
-  const open = { resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }) };
+  const open = { evidenceCollected: () => ({ collected: true }), resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }) };
   const ev = [{ kind: "ci-artifact", digest: "sha256:" + "e".repeat(64) }], why = "Synthetic decision.";
   let n = 0;
   const run = (cmd) => apply(adm, { at: new Date(Date.UTC(2026, 11, 20) + ++n * 1000).toISOString(), ...cmd }, open);
