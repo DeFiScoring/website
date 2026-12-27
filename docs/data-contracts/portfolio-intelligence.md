@@ -42,3 +42,9 @@ No issue here is fully complete. Each still needs some of the following, as the 
 - the Durable Object binding;
 - Claude Design frames and #833 evidence for the UI-bearing issues (#850, #851);
 - owner-approved live qualification (#857).
+
+## Updates on 2026-12-26 (#230, #850, #871)
+
+- **#850** `loan-health.js`: a row may name its `chain`. One account in one protocol on two chains is two scopes, so collateral on one never covers debt on the other; the scope key then ends in `|<chain>`. If some rows of an account and protocol name a chain and others do not, all of those scopes are `unknown` (`unidentified[].reason: "no_chain"`). One EVM address in two letter cases is one account.
+- **#871** `pro/portfolio-report.js` counts loans with the same `uniqueClaims` rule. Rows that share a claim but disagree have no value (`conflicting_claim`), and the loan is withheld. A claim already counted as a loan or a direct holding is not counted again through a wrapper. A market on a named chain has the id `<protocol>:<market|account>@<chain>`. A negative amount has no value.
+- **#230** `lookthrough.js`: a loan is not a duplicate of another loan on the same asset or of a plain holding of it ([lookthrough.md](lookthrough.md)).

@@ -50,11 +50,15 @@ export function createCaseBook({ falseRecoveryWindowMs = 15 * 60e3 } = {}) {
     c.events.push(evaluation);
     switch (e.kind) {
       case "fired":
-        if (c.state === "recovering" && last && Date.parse(e.at) - Date.parse(last.at) <= falseRecoveryWindowMs) {
-          c.state = "open"; c.events[c.events.length - 1].note = "false recovery: condition returned inside the recovery window";
-        } else if (c.state === "interrupted") {
-          c.state = "open";
+        // The condition holds again, whatever the case said before: it is open.
+        if (c.state === "recovering" || c.state === "retracted") {
+          const soon = c.state === "recovering" && last && Date.parse(e.at) - Date.parse(last.at) <= falseRecoveryWindowMs;
+          evaluation.note = soon ? "false recovery: condition returned inside the recovery window"
+            : c.state === "retracted" ? "fired again after an earlier firing was retracted" : "fired again after recovery";
+          // Someone acknowledged the earlier firing, not this one. Their acknowledgement stays in the record.
+          if (!soon && c.ack) { (c.earlier_acks ||= []).push(c.ack); c.ack = null; }
         }
+        c.state = "open";
         c.notifications.push({ at: e.at, due: true });
         break;
       case "recovered": c.state = "recovering"; c.recovered_at = e.at; break;

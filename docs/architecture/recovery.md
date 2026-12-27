@@ -217,6 +217,17 @@ Some records must come back from the same restore point, because a fact in one i
 
 Caches (class 10) are rebuilt, not restored.
 
+**Table names.** `tables` in `recovery-classes.json` holds the names of the synthetic fixture. `database_tables` holds the tables of the real database: every table that the listed migrations create belongs to exactly one class. A table without a class would be restored to any point without anyone noticing.
+
+Two foreign keys leave their group. Each has a rule in `links_between_groups`:
+
+| From | To | Rule |
+|---|---|---|
+| `escrow_observations` (observations) | `registry_deployments` (registry) | Restore the registry to the same point or a later one |
+| `evaluation_inputs` (models) | `features` (observations) | Restore the observations to the same point or a later one |
+
+This assignment is a proposal, like the rest of this record. The classes and groups themselves are unchanged.
+
 The coordinated fixture (`test/fixtures/restore-rehearsal/coordinated.json`, checked by `test/restore-coordinated.mjs`) adds four things to the base fixture:
 - configuration deletions and edits;
 - a registry lifecycle event;

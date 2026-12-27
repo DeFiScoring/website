@@ -137,6 +137,25 @@ for (const k of Object.keys(CLASS_TEMPLATES)) {
   check("#815 CSV: units, path and kind are reconstructable row by row", csv.some((r) => /ETH · pending withdrawal/.test(r.detail) && r.value === "4000") && csv.some((r) => /Unresolved: pos → SYN/.test(r.detail)));
 }
 
+/* ---------------- what a recipient may see ---------------- */
+{
+  const lt = lookThroughClaims(LOOKTHROUGH.shared.holdings, LOOKTHROUGH.shared.wrappers, LOOKTHROUGH.assets);
+  const look = lookthroughAttachment(lt, { book_id: BOOK, at: RESEARCH_AT });
+  const flow = { id: "att_flow_x", kind: "flow_trace", book_id: BOOK, as_of: toIso(RESEARCH_AT), title: "Wallet flows traced to receipts", rows: [{ label: "2026-12-01 Swap: gave (AAA)", value: "731.25", state: "swap" }], notes: ["Amounts are token units."] };
+  const incident = { ...inc, rows: [...inc.rows, { label: "Event: note", value: "call the client on Monday", state: "event" }, { label: "Person: member-one", state: "acknowledged" }, { label: "Person: member-two", state: "assigned" }, { label: "Delivery to ops-room", state: "delivered" }] };
+  const input = attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [incident, look, flow] }), r = buildRevision(input);
+  const files = (opts) => { const m = previewModel(r.revision, defaultLayout(REVIEW), opts); return { m, all: toJSON(m) + toCSV(m) + toPrintHTML(m) }; };
+  const own = files({ audience: "owner" }), rec = files({ audience: "recipient" }), units = files({ audience: "recipient", restricted_fields: ["quantity"] }), none = files({ audience: "recipient", restricted_fields: ["value"] });
+  const inside = ["call the client on Monday", "member-one", "member-two", "ops-room"], amounts = look.rows.map((x) => /^(\S+) units via/.exec(x.state || "")?.[1]).filter(Boolean);
+  check("the owner's copy keeps the whole incident record and the look-through units", r.ok && inside.every((t) => own.all.includes(t)) && amounts.length > 0 && own.m.redactions.length === 0, [r, own.m?.redactions]);
+  check("a recipient's PDF, CSV and JSON have no internal note, person or delivery address, and say how much was left out", !inside.some((t) => rec.all.includes(t)) && rec.m.redactions.length >= 4 && /withheld from this audience/.test(toPrintHTML(rec.m)), rec.m.redactions);
+  check("the incident itself stays readable for the recipient", rec.m.attachments.find((x) => x.kind === "incident").rows.some((x) => /^Interruption/.test(x.label) || x.state === "event") && rec.m.attachments.length === 3);
+  const shownLook = units.m.attachments.find((x) => x.kind === "lookthrough"), shownFlow = units.m.attachments.find((x) => x.kind === "flow_trace");
+  check("withheld quantities are withheld in attached sections too: look-through units and flow amounts, paths kept", shownLook.rows.every((x) => !/^[\d.]+ units/.test(x.state || "")) && shownLook.rows.some((x) => /^units withheld, via \d+ path/.test(x.state || "")) && !units.all.includes("731.25") && shownFlow.rows[0].reason === "restricted", [shownLook.rows, shownFlow.rows]);
+  check("withheld values take every attached figure, unit and note with them", none.m.attachments.every((x) => x.rows.every((y) => y.value == null && !/^[\d.]+ units/.test(y.state || "")) && x.notes.length === 0) && !none.all.includes("731.25"), none.m.attachments);
+  check("the frozen revision is unchanged by what a reader may see", verifyRevision(r.revision).ok !== false && JSON.stringify(r.revision.attachments).includes("ops-room"));
+}
+
 /* ---------------- layout and hand-off ---------------- */
 {
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [prot] }), ["summary", "coverage", "methodology"]);

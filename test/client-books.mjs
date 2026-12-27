@@ -6,8 +6,9 @@ import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { runSchedules } from "../worker/handlers/reports-v2.js";
 import { LIMITS } from "../worker/handlers/client-books.js";
-import { consentDigest } from "../worker/lib/pro/books.js";
-import { approvalRecheck, ed25519Signer, processIssueJob, verifyIssued } from "../worker/lib/pro/issuance.js";
+import { consentDigest, transition } from "../worker/lib/pro/books.js";
+import { approvalRefusal } from "../worker/lib/pro/release-gate.js";
+import { approvalRecheck, createIssueJob, ed25519Signer, processIssueJob, verifyIssued } from "../worker/lib/pro/issuance.js";
 import * as schedules from "../worker/lib/pro/schedules.js";
 
 let pass = 0, fail = 0;
@@ -157,6 +158,55 @@ check("a withdrawal closes the link for good and keeps the replacement on record
 await fix({ kind: "withdrawal", reason: "Issued in error" }, "u-owner", B2.artifact_id);
 check("withdrawing a copy also ends the approval behind it", one("SELECT state FROM pro_reviews WHERE review_id = ?", RV2).state === "invalidated", null);
 
+// ── an approval follows the revision and the person ─────────────────────────
+{
+  const start = (d, extra = {}, e = env) => call("u-analyst", "POST", `/books/${BOOK}/reviews`, { revision_digest: d, manifest_digest: D("f"), ...extra }, { e });
+  const row = (rv) => one("SELECT state, version FROM pro_reviews WHERE review_id = ?", rv);
+  const old = (await start(D("3"))).body.review.review_id;
+  await state("u-analyst", "submitted", 1, {}, old, D("3"));
+  // The reviewer decides after the replacement was sent and before it is written.
+  let decision = null;
+  const racing = new Proxy(db, { get(t, p) {
+    if (p === "batch") return async (list) => { decision ??= await transition(db, { review_id: old, to: "approved", actor: "u-reviewer", expected_version: 2, now: iso(T) }); return t.batch(list); };
+    const v = t[p]; return typeof v === "function" ? v.bind(t) : v;
+  } });
+  const next = await start(D("4"), { replaces: D("3") }, { ...env, HEALTH_DB: racing });
+  const log = db.db.prepare("SELECT from_state, to_state, version FROM pro_review_events WHERE review_id = ? ORDER BY version").all(old).map((r) => `${r.version} ${r.from_state}>${r.to_state}`);
+  check("an approval given while its replacement arrives is ended too, with both steps on record", decision.ok && next.status === 201 && next.body.replaced_approval === true && row(old).state === "invalidated"
+    && JSON.stringify(log) === JSON.stringify(["2 draft>submitted", "3 submitted>approved", "4 approved>invalidated"]), { decision, next: next.body, log });
+  const n = one("SELECT COUNT(*) AS n FROM pro_reviews").n, lost = await start(D("5"), { replaces: D("9") });
+  check("a report said to replace one this client does not have is refused, and nothing is started", lost.status === 404 && lost.body.error === "replaced_report_not_found" && one("SELECT COUNT(*) AS n FROM pro_reviews").n === n, lost.body);
+
+  const rv = next.body.review.review_id, approve = (uid, body) => call(uid, "POST", `/${rv}/approve`, body);
+  await add("u-stranger", "analyst"); // sends a colleague's report, then becomes reviewer
+  await call("u-stranger", "POST", `/reviews/${rv}/state`, { to: "submitted", expected_version: 1, revision_digest: D("4") });
+  await add("u-stranger", "reviewer");
+  const own = [await approve("u-stranger", { expected_version: 2, revision_digest: D("4") }), await state("u-stranger", "approved", 2, {}, rv, D("4"))];
+  check("whoever sent a report for approval cannot approve it, in any later role, and does not find it in the inbox", own.every((r) => r.status === 403 && r.body.error === "self_approval") && !(await call("u-stranger", "GET", "/reviews")).body.reviews.some((r) => r.review_id === rv) && (await call("u-reviewer", "GET", "/reviews")).body.reviews.some((r) => r.review_id === rv), own.map((r) => r.body));
+  const vague = [await approve("u-reviewer", {}), await approve("u-reviewer", { expected_version: 2 }), await approve("u-reviewer", { expected_version: 2, revision_digest: D("3") }), await approve("u-client", { expected_version: 2, revision_digest: D("4") })];
+  check("an approval names the version and the exact revision", JSON.stringify(errs(vague)) === JSON.stringify(["400 expected_version_required", "409 different_revision", "409 different_revision", "404 not_found"]) && row(rv).state === "submitted", errs(vague));
+  check("named in full, it is accepted once", (await approve("u-reviewer", { expected_version: 2, revision_digest: D("4") })).status === 200 && (await approve("u-reviewer", { expected_version: 2, revision_digest: D("4") })).status === 409, null);
+  // A record from before this rule: the person who approved had also sent it.
+  const said = await approvalRefusal(db, { review_id: rv, book_id: BOOK, revision_digest: D("4"), now: iso(T) });
+  db.db.prepare("DROP TRIGGER pro_review_events_no_update").run();
+  run("UPDATE pro_review_events SET actor_user_id = 'u-reviewer' WHERE review_id = ? AND to_state = 'submitted'", rv);
+  check("no copy is made from an approval by the person who sent it", said === null && await approvalRefusal(db, { review_id: rv, book_id: BOOK, revision_digest: D("4"), now: iso(T) }) === "self_approval", said);
+  run("UPDATE pro_review_events SET actor_user_id = 'u-stranger' WHERE review_id = ? AND to_state = 'submitted'", rv);
+  await call("u-owner", "DELETE", `/books/${BOOK}/members/u-stranger`);
+
+  // The same button press after a refusal or a failure.
+  const ask = () => createIssueJob(db, { org_id: "u-owner", idempotency_key: "press-again-1", book_id: BOOK, review_id: rv, revision_digest: D("4"), formats: ["json"], archive: true, now: iso(T) });
+  const job = (await ask()).job.id, deps = (recheck) => ({ now: iso(T), recheck, render: async () => new TextEncoder().encode("{}"), r2: { ...r2, async delete(k) { objects.delete(k); } }, signer });
+  const no = await processIssueJob(db, job, deps(async () => ({ ok: false, reason: "consent_required" })));
+  const second = await ask();
+  const made = await processIssueJob(db, job, deps(approvalRecheck(db, iso(T))));
+  check("a refused issue request can be sent again once its conditions are back: same job, one copy", no.state === "denied" && second.status === 202 && second.job.id === job && second.job.state === "queued" && second.job.attempts === 1
+    && made.state === "finalized" && one("SELECT COUNT(*) AS n FROM pro_issued WHERE job_id = ?", job).n === 1 && (await ask()).job.state === "finalized", { no, second, made });
+  const far = await Promise.all([Date.UTC(2100, 0, 1), T + (LIMITS.link_days + 1) * DAY, "x", null, {}].map((expires_at) => call("u-owner", "POST", `/issued/${made.artifacts[0].artifact_id}/links`, { expires_at })));
+  check("the end date of a link is limited however it is written", JSON.stringify(errs(far)) === JSON.stringify(["400 expiry_too_far", "400 expiry_too_far", "400 invalid_expiry", "400 invalid_expiry", "400 invalid_expiry"]), errs(far));
+  run("DELETE FROM pro_access_grants WHERE artifact_id = ?", made.artifacts[0].artifact_id);
+}
+
 // ── changed and removed members ─────────────────────────────────────────────
 const e3 = await call("u-analyst", "POST", `/books/${BOOK}/reviews`, { revision_digest: D("1"), manifest_digest: D("2") });
 await state("u-analyst", "submitted", 1, {}, e3.body.review.review_id, D("1"));
@@ -166,7 +216,7 @@ const gone = await call("u-owner", "DELETE", `/books/${BOOK}/members/u-reviewer`
 check("removing them ends every role they held", gone.body.revoked === 2 && (await call("u-reviewer", "GET", "/books")).body.books.length === 0 && (await call("u-reviewer", "GET", `/books/${BOOK}/issued`)).status === 404, gone.body);
 check("the owner cannot be removed, and only the owner removes", (await call("u-owner", "DELETE", `/books/${BOOK}/members/u-owner`)).status === 409 && (await call("u-analyst", "DELETE", `/books/${BOOK}/members/u-client`)).status === 403, null);
 const twin = await Promise.all([add("u-stranger", "analyst"), add("u-stranger", "client_viewer")]);
-check("two grants made at once get different revisions", twin.every((r) => r.status === 201) && new Set(db.db.prepare("SELECT grant_revision FROM pro_mandates WHERE user_id = 'u-stranger'").all().map((r) => r.grant_revision)).size === 2, null);
+check("two grants made at once get different revisions", twin.every((r) => r.status === 201) && ((rows) => rows.length >= 2 && new Set(rows).size === rows.length)(db.db.prepare("SELECT grant_revision FROM pro_mandates WHERE user_id = 'u-stranger'").all().map((r) => r.grant_revision)), null);
 
 // ── recurring drafts ────────────────────────────────────────────────────────
 const plan = { cadence: "monthly", tz: "Europe/Zurich", template_id: "personal_risk_review" };
@@ -192,9 +242,10 @@ check("a Pro member schedules a personal and a client draft", s1.status === 201 
   for (const s of [blank, back.body.schedule.schedule_id]) run("DELETE FROM pro_schedules WHERE schedule_id = ?", s);
 }
 const act = (action, extra = {}, uid = "u-analyst") => call(uid, "POST", `/schedules/${SID}/state`, { action, ...extra });
+const jobs = one("SELECT COUNT(*) AS n FROM pro_issue_jobs").n;
 const ticks = [await runSchedules(env, iso(T)), await runSchedules(env, iso(T)), await runSchedules(env, iso(T + 60e3))];
 check("three runs in one period make one draft each", ticks[0].created === 2 && ticks[1].created === 0 && ticks[2].created === 0 && one("SELECT COUNT(*) AS n FROM pro_schedule_periods").n === 2, ticks);
-check("a draft is an id only: no figure is stored and nothing is issued", /^dr_[a-f0-9]{24}$/.test(one("SELECT draft_id FROM pro_schedule_periods WHERE schedule_id = ?", SID).draft_id) && one("SELECT COUNT(*) AS n FROM pro_issue_jobs").n === 2, null);
+check("a draft is an id only: no figure is stored and nothing is issued", /^dr_[a-f0-9]{24}$/.test(one("SELECT draft_id FROM pro_schedule_periods WHERE schedule_id = ?", SID).draft_id) && one("SELECT COUNT(*) AS n FROM pro_issue_jobs").n === jobs, null);
 {
   // Opening a prepared draft (#782): the server names period, book and template, and asks for the permission each time.
   const draftOf = (sid) => one("SELECT draft_id FROM pro_schedule_periods WHERE schedule_id = ?", sid).draft_id, open = (uid, d) => call(uid, "GET", `/drafts/${d}`);

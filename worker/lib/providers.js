@@ -150,6 +150,17 @@ async function moralisGet(chain, env, path) {
   return r.json();
 }
 
+// The tokens of an address as Moralis lists them. Exported for the typed adapter
+// (lib/chain/adapters/managed.js). The list is an array; anything else (Moralis's
+// {message} error body on a 200) is a failed read, not "holds no tokens" (#119).
+export async function moralisTokens(chain, env, address) {
+  const j = await moralisGet(chain, env, `/${address}/erc20`);
+  if (!Array.isArray(j)) {
+    throw new Error('moralis: token list missing from response' + (j && j.message ? ` (${j.message})` : ''));
+  }
+  return j;
+}
+
 // ----- Etherscan v2 (single key, every chain via chainid param) -------------
 
 // Exported for the alerts cron: getLogs (approval scanning) and proxy calls
@@ -180,6 +191,8 @@ export async function etherscanCall(chain, env, params, signal) {
     if (data && data.error) {
       throw new Error('etherscan-rpc: ' + (data.error.message || JSON.stringify(data.error)));
     }
+    // A rate limit or a bad key comes in the other envelope, with its text in `result`. That is not an answer from the chain.
+    if (data?.status === '0') throw new Error('etherscan-rpc: ' + (data.result || data.message || 'refused'));
     if (typeof data?.result === 'undefined') {
       throw new Error('etherscan-rpc: empty result');
     }
@@ -433,13 +446,7 @@ export async function getErc20Balances(chain, env, address) {
   // Tier 2 — Moralis
   if (chain.moralis && env.MORALIS_KEY) {
     try {
-      const j = await moralisGet(chain, env, `/${address}/erc20`);
-      // The token list is an array; anything else (Moralis's {message} error
-      // body on a 200) is a failed read, not "holds no tokens" (#119).
-      if (!Array.isArray(j)) {
-        throw new Error('moralis: token list missing from response' + (j && j.message ? ` (${j.message})` : ''));
-      }
-      const mapped = j.map((t) => ({
+      const mapped = (await moralisTokens(chain, env, address)).map((t) => ({
         contract: (t.token_address || '').toLowerCase(),
         symbol: t.symbol || 'UNKNOWN',
         name: t.name || 'Unknown',

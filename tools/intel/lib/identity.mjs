@@ -10,10 +10,12 @@ const ACTOR = /^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,199}$/;
 export const isName = (x) => typeof x === "string" && NAME.test(x);
 /** The stricter form, one word, for tools that ask for an identifier. */
 export const isActor = (x) => typeof x === "string" && ACTOR.test(x);
-// What a name says beside who it is: a kind or service in front, a version or
-// mail domain behind, and the mark of an app account.
-const KIND = /^(?:(?:model|specialist|agent|bot|app|user|human|person|github|gh|email|mailto):)+/;
-const bare = (x) => x.toLowerCase().replace(KIND, "").replace(/(?:\+[^@]*)?@.*$/, "").replace(/\[bot\]$/, "");
+// What a name says beside who it is: a kind, role or service in front, a version or
+// mail domain behind, the account number of a GitHub noreply address, and the
+// mark of an app account.
+const KIND = /^(?:(?:model|specialist|agent|bot|app|service|svc|user|human|person|github|gh|gitlab|email|mailto|reviewer|approver|submitter|author|owner|operator|evaluator|verifier|processor|collector|release|sync|steward):)+/;
+const NOREPLY = /^\d+\+([^@]+)@users\.noreply\.github\.com$/;
+const bare = (x) => x.toLowerCase().replace(KIND, "").replace(NOREPLY, "$1").replace(/(?:\+[^@]*)?@.*$/, "").replace(/\[bot\]$/, "");
 /**
  * True when both may be the same party, and also when either is not a name at
  * all. `agent@v1` and `agent@v2`, `jane` and `github:jane`, or `jane` and a mail

@@ -161,7 +161,10 @@ The answer itself also has `status`, `reason`, `as_of`, `source` and `coverage`
 (chains read / chains asked, `worker/lib/exposure-status.js`). One failed chain
 is `partial` (`chain_scan_incomplete`). When every chain fails it is
 `unavailable` (`chain_scan_failed`): the empty list then means "not read", not
-"no interactions". Only a complete scan is cached. The scanner page says a
+"no interactions". A scan reads the newest 100 transactions and 100 token
+transfers on each chain. A chain that fills either list may have older ones, so it
+is in `summary.limited_chains` and the scan is `partial` (`history_limit_reached`).
+A scan with a failed chain is not cached. The scanner page says a
 wallet's protocols are all at 60 or above only when every chain was read and
 every row has a score.
 
@@ -205,7 +208,7 @@ What the two score routes do today when their inputs cannot be read:
 |---|---|---|---|
 | `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | numeric-free abstention, 300 s |
 | `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | numeric-free abstention, 300 s |
-| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); the last-good copy is unchanged |
+| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); a complete last-good copy that may still be used is unchanged |
 | `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
 | `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s); a `partial` result is cached for the same 120 s, not 1800 s (#551, owner 2026-12-16) |
 

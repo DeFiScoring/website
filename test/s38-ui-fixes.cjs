@@ -682,7 +682,7 @@ function contrastOf(sel) {
     await page.clock.install();
     const press = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
     const link = async (signs) => {
-      await page.evaluate(([wallet, ok]) => Object.assign(window.DefiWallet, { connect: async () => wallet, signMessage: async () => { if (ok) return "0x1234"; throw { code: 4001, message: "User rejected the request." }; } }), [W3, signs]);
+      await page.evaluate(([wallet, ok]) => Object.assign(window.DefiWallet, { connect: async () => wallet, signingContext: async () => ({ chainId: 1, signMessage: async () => { if (ok) return "0x1234"; throw { code: 4001, message: "User rejected the request." }; } }) }), [W3, signs]);
       await press("#defi-wallet-picker-add");
     };
     const box = () => page.evaluate(() => document.querySelector(".defi-toast [role=status]").textContent + document.querySelector(".defi-toast [role=alert]").textContent);
