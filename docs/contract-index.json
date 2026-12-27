@@ -4318,6 +4318,13 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "revoked-reads",
+   "test": "test/revoked-reads.mjs",
+   "pr": 1760,
+   "status": "main"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "revocation-ledger",
    "test": "test/revocation-ledger.mjs",
    "pr": 941,

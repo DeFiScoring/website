@@ -216,7 +216,9 @@ check("…and earlier snapshots are untouched", (await getSnapshot(db, a.snapsho
 
 // ── read handler (routed via the v1 dispatcher; called directly here) ──
 const env = { HEALTH_DB: db };
-const get = (p) => handleSnapshots(new Request("https://defiscoring.com" + p), env, { evaluators: EVAL, now: () => T(3, 13) });
+// The fixture's sources, cleared: test/revoked-reads.mjs covers a source that is not.
+const register = { register_version: "synthetic", sources: Object.fromEntries(["feed_a", "feed_b", "indexer_a"].map((s) => [s, { redistribution: "allowed", licence: "synthetic" }])) };
+const get = (p) => handleSnapshots(new Request("https://defiscoring.com" + p), env, { evaluators: EVAL, register, now: () => T(3, 13) });
 let r = await get(`/api/v1/snapshots/latest?cohort=${COHORT}`);
 let body = await r.json();
 check("handler: latest returns the current snapshot with a short cache", r.status === 200 && body.snapshot.snapshot_id && /max-age=60/.test(r.headers.get("cache-control")));
