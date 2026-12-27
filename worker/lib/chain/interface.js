@@ -26,8 +26,8 @@ export const FINALITY = Object.freeze(["latest", "finalized", "at_block"]);
 const isBlockNo = (n) => Number.isSafeInteger(n) && n >= 0;
 const isStr = (s) => typeof s === "string" && s.length > 0;
 const isDec = (s) => typeof s === "string" && /^(0|[1-9][0-9]*)$/.test(s);
-// A log filter by topic: up to four positions, each one hash, or null for any.
-const isTopics = (t) => t == null || (Array.isArray(t) && t.length > 0 && t.length <= 4 && t.every((x) => x === null || (typeof x === "string" && /^0x[0-9a-f]{64}$/i.test(x))));
+// A log filter by topic: a list of values by position, null for any. Their form is the adapter's to check.
+const isTopics = (t) => t == null || (Array.isArray(t) && t.length > 0 && t.every((x) => x === null || isStr(x)));
 const blockRef = (r) => r && (isBlockNo(r.block) || isStr(r.blockHash));
 
 /**

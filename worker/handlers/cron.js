@@ -24,6 +24,7 @@ import { priceTokensWithFallback } from "../lib/prices.js";
 import { approvalTopics, readApprovalLogs, scanApprovalLogs } from "../lib/approvals.js";
 import { backTo, finalApprovals, finalHead, finalPolicy, headIsFresh, mergeLogs, neededFrom, readFinalRow, sameBlock, writeFinalRow } from "../lib/approval-final.js";
 import { chainReader } from "../lib/chain/reader.js";
+import { meteredFetch } from "../lib/scoring-fetch.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../lib/email.js";
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../lib/telegram.js";
 import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
@@ -140,12 +141,11 @@ async function addReader(env, shared, meter, options = {}) {
     const v = t[k];
     return typeof v === "function" ? v.bind(t) : v;
   } });
-  const send = (...a) => {
+  const metered = meteredFetch(() => {
     if (budget.left < 1 + PRESENT_SCAN) throw new Error("live_budget");
     budget.left -= 1;
-    return fetch(...a);
-  };
-  const reader = await chainReader({ ...env, HEALTH_DB: guarded }, { family: "alerts", fetch: send, ...options });
+  });
+  const reader = await chainReader({ ...env, HEALTH_DB: guarded }, { family: "alerts", fetch: metered, ...options });
   if (reader.mode !== "off") shared.reader = reader;
 }
 const PRESENT_SCAN = 2; // the newest block and one log request of the present path
