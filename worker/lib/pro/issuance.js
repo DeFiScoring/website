@@ -56,6 +56,13 @@ export async function createIssueJob(db, { org_id, idempotency_key, book_id, rev
      VALUES (?,?,?,?,?,?,?,?,?, 'queued', ?, ?)`).bind(job_id, org_id, idempotency_key, payload_digest, book_id, review_id, revision_digest, JSON.stringify(fm), archive ? 1 : 0, now, now).run();
   const job = await db.prepare(`SELECT * FROM pro_issue_jobs WHERE org_id = ? AND idempotency_key = ?`).bind(org_id, idempotency_key).first();
   if (job.payload_digest !== payload_digest) return { ok: false, status: 409, reason: "idempotency_key_reused_with_different_payload" };
+  // A request that was refused or failed may be asked for again: the caller has just checked plan, consent, role and
+  // approval anew. It keeps its id, its one charge and its count of attempts, so an old worker cannot take it for its own.
+  if (job.state === "denied" || job.state === "failed") {
+    const again = await db.prepare(`UPDATE pro_issue_jobs SET state = 'queued', last_error = NULL, lease_until = NULL, updated_at = ? WHERE job_id = ? AND state = ? AND attempts = ? RETURNING *`)
+      .bind(now, job.job_id, job.state, job.attempts).first();
+    if (again) return { ok: true, status: 202, job: publicJob(again), created: false };
+  }
   return { ok: true, status: ins.meta.changes === 1 ? 202 : 200, job: publicJob(job), created: ins.meta.changes === 1 };
 }
 

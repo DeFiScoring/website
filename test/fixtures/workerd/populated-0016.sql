@@ -4,7 +4,8 @@
 -- No real person, wallet, email or key. Edge rows are deliberate:
 -- an email-only user with no wallet, a suspended user, a delivery whose
 -- channel is gone (channel_id NULL), a revoked key, a lease still held,
--- a parked work item and a non-ASCII label.
+-- a parked work item and a non-ASCII label. The score is from 2025, so that it
+-- is past the retention window on every run date.
 INSERT INTO users (id, primary_wallet, email, display_name, is_admin, created_at, last_login_at, suspended_at) VALUES
   (1, '0x1111111111111111111111111111111111111111', NULL, 'Fixture One', 0, 1767225600000, 1767312000000, NULL),
   (2, NULL, 'analyst@example.test', 'Email only', 0, 1767225600000, 1767312000000, NULL),
@@ -30,7 +31,7 @@ INSERT INTO api_keys (id, user_id, name, prefix, key_hash, created_at, revoked_a
   ('key-live', 1, 'ci', 'dsk_live', 'hash-live', 1767225600000, NULL),
   ('key-revoked', 1, 'old', 'dsk_old', 'hash-old', 1767225600000, 1767312000000);
 INSERT INTO api_key_usage (key_id, day, requests) VALUES ('key-live', '2026-01-01', 12);
-INSERT INTO health_scores (wallet, score, computed_at) VALUES ('0x1111111111111111111111111111111111111111', 640, 1767225600000);
+INSERT INTO health_scores (wallet, score, computed_at) VALUES ('0x1111111111111111111111111111111111111111', 640, 1735689600000);
 INSERT INTO watchlists (wallet, item, kind, label, added_at) VALUES ('0x1111111111111111111111111111111111111111', 'aave-v3', 'protocol', NULL, 1767225600000);
 INSERT INTO stripe_events (event_id, state, claim_token, claimed_at, completed_at) VALUES ('evt_fixture', 'done', 'tok', 1767225600000, 1767225601000);
 INSERT INTO job_runs (job, trigger, started_at, lease_expires_at, finished_at, outcome) VALUES

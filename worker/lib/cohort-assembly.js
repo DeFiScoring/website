@@ -86,9 +86,9 @@ export async function readUniverse(db, { at, knownAt }) {
     all(`SELECT * FROM registry_assets WHERE asset_kind = 'fungible' AND valid_from <= ? AND recorded_at <= ? ORDER BY id`, at, knownAt),
     all(`SELECT row_ref, after_json, evidence_locator FROM registry_events WHERE table_name = 'registry_assets' AND recorded_at <= ? ORDER BY id`, knownAt),
     all(`SELECT * FROM registry_labels WHERE ${R.AS_OF_SQL} ORDER BY subject_id, id`, ...b),
-    all(`SELECT * FROM registry_deployments WHERE provisional = 0 AND ${R.AS_OF_SQL} ORDER BY id`, ...b),
+    all(`SELECT * FROM registry_deployments WHERE ${R.PUBLISHED_SQL} AND ${R.AS_OF_SQL} ORDER BY id`, knownAt, ...b),
     all(`SELECT * FROM registry_relationships WHERE valid_from <= ? AND recorded_at <= ? ORDER BY id`, at, knownAt),
-    decisionsAt(db, at),
+    decisionsAt(db, at, knownAt),
     all(latestRows('price_observations', 'o.subject_id, o.source_id, o.quote_currency'), at, knownAt, knownAt),
     all(latestRows('supply_observations', "o.subject_id, o.source_id, o.definition, COALESCE(o.chain_ref, '')"), at, knownAt, knownAt),
     all(`SELECT DISTINCT q.subject_id FROM correction_requests q
@@ -97,16 +97,15 @@ export async function readUniverse(db, { at, knownAt }) {
     readEscrows(db, { at, knownAt }),
   ]);
   // A closure recorded after knownAt had not happened yet as far as this view knows.
-  const asKnown = (r) => (r.closed_at != null && r.closed_at > knownAt
-    ? { ...r, valid_to: null, closed_at: null, ...(r.state === 'closed' ? { state: 'current' } : {}) } : r);
+  const asKnown = (r) => R.asKnown(r, knownAt);
   const byAsset = group(events, (e) => e.row_ref);
   return {
     status: 'ok', at, knownAt,
     assets: assets.map(asKnown).map((a) => ({ ...a, lifecycle: assetStatusFrom(byAsset.get(a.id) || [], a, at).status })),
     labels,
     // Withdrawn means the deployment never held (a reorganised block): it is
-    // dropped once that is known, and kept in an earlier view.
-    deployments: deployments.filter((d) => !(d.status === 'withdrawn' && d.closed_at != null && d.closed_at <= knownAt)),
+    // dropped once that is known (PUBLISHED_SQL), and kept in an earlier view.
+    deployments: deployments.map((d) => R.deploymentAsKnown(d, knownAt)),
     relationships: edges.map(asKnown),
     decisions: [...decisions.values()].filter((d) => d.subject_type === SUBJECT_TYPE),
     prices, supplies, escrows,

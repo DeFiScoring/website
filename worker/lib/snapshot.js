@@ -114,6 +114,8 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
     dimensions: dimensionInputs(dims),
     // Only when a band is held against (#250), so inputs without one stay byte-identical.
     ...(prev_band ? { prev_band } : {}),
+    // Only when a cap is in force (#525). A snapshot published before this key keeps its arithmetic.
+    ...(applied.floor !== null ? { override_floor: applied.floor } : {}),
   };
   // The evaluation is a function of the version and its features alone, so it keeps the band
   // the table gives. Only the published decision is held to the previous band and to contradicting evidence.

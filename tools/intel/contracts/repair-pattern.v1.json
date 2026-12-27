@@ -27,7 +27,7 @@
   "admitted": "always false here; admission is INT-025's",
   "qualification_rules": [
     "the ledger replays (each entry under the rules it was written by)",
-    "every link is confirmed now and its stored evidence still passes the current rules (rc/2)",
+    "every link is confirmed now and its stored evidence still passes the current rules (rc/3)",
     "the repair passes the review gate (independent approval on head, no changes requested)",
     "trusted reproduction before the fix and trusted pass after it (no passing-only claim)",
     "the change is not test-only",

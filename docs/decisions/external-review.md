@@ -15,7 +15,7 @@ Several issues wait for a person who did not write the work. They need different
 | E2 | Security read of the trust page text | #541, before publication | [`confirmation-record.md`](../trust/confirmation-record.md) | None, if the owner names someone already trusted |
 | E3 | Second implementation or audit of one report consumer | #803: both consumers were written by one session | `validation/reconstruction/contract.md` and its fixtures | Optional |
 | E4 | Check of the news answer key | #854 asks for a human answer key. The 15 cases were written by the session that built the replay | [`answer-key.json`](../../test/fixtures/news-replay/answer-key.json) and the [replay notes](../handoffs/2026-12-22/news-claim-replay-854.md) | None |
-| E5 | Mapping and ownership of the 138 study rows | #821: 67 rows list several issues, 40 have none, and no row names a person | `validation/evidence-register/register.json` | None |
+| E5 | Mapping and ownership of the 193 study rows | #821: every row lists its issues; 52 need a person to choose the lead issue, and no person has confirmed a row | `validation/evidence-register/register.json` | None |
 | E6 | Qualified review of permitted uses by country | #823 and #544 | [`regulatory-perimeter.md`](regulatory-perimeter.md) | Yes, if commissioned |
 
 ## Decision on E1

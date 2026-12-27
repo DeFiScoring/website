@@ -98,7 +98,7 @@ before a crash.
 
 ## Retention
 
-At most every ten minutes, upkeep reads up to 3,000 keys of the quarantine
+Unless the processor is `stopped`, at most every ten minutes, upkeep reads up to 3,000 keys of the quarantine
 bucket, continuing where it stopped:
 
 | Prefix | Rule |
@@ -176,10 +176,14 @@ artifact again under a new batch id.
 |---|---|
 | `INTEL_INGEST_ENABLED` not `1` | `/ingest` answers 503 and touches no store. |
 | `INTEL_INGEST_STATE` = `drain` | `/ingest` answers 503. Queued work is finished. |
-| `INTEL_INGEST_STATE` = `stopped`, missing or misspelt | `/ingest` answers 503. Queued messages are put back for an hour, unread. |
+| `INTEL_INGEST_STATE` = `stopped`, missing or misspelt | `/ingest` answers 503. Queued messages are put back for an hour, unread. No upkeep runs, so nothing expires. |
+
+Each Worker has its own `INTEL_INGEST_STATE`: set it on `intel-ingest` **and** on
+`intel-engine` ([limits-and-shutdown.md](limits-and-shutdown.md)).
 
 After about four hours of `stopped`, waiting messages reach the platform's
-dead-letter queue. To resume: set the switch, then send one smoke message.
+dead-letter queue. To resume: set `intel-engine` to `drain`, send
+one smoke message, and set `intel-ingest` last.
 
 Smoke messages work in every state. They only write an empty `smoke/<id>`
 marker to the quarantine bucket.
