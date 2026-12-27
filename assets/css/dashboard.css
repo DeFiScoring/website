@@ -930,28 +930,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-switch input:checked + span::after { content: "On"; }
 @media (prefers-reduced-motion: reduce) { .defi-switch input::before { transition: none; } }
 
-
-/* ---------- Generic tab strip ---------- */
-.defi-tabs {
-  display: flex; gap: 2px;
-  background: rgba(15,23,42,.4);
-  padding: 4px; border-radius: 10px;
-  border: 1px solid var(--defi-border);
-  margin-bottom: 14px;
-  overflow-x: auto;
-}
-.defi-tab {
-  flex: 0 0 auto;
-  padding: 8px 14px;
-  font: 600 13px/1 inherit;
-  background: transparent; color: var(--defi-text-dim);
-  border: 0; border-radius: 7px; cursor: pointer; white-space: nowrap;
-  transition: background .15s ease, color .15s ease;
-}
-.defi-tab:hover { color: var(--defi-text); background: rgba(255,255,255,.04); }
-.defi-tab.is-active { background: linear-gradient(135deg, var(--defi-accent), var(--defi-accent-2)); color: #05060a; font-weight: 700; }
-[data-defi-tab-panel][hidden] { display: none; }
-
 /* ---- RWA provenance banner ------------------------------------------------
    Rendered by assets/js/rwa-provenance.js on every curated-research module.
    Deliberately quiet but not dismissible: it must stay legible next to the

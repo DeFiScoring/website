@@ -6,5 +6,7 @@
   dialog say so and what to do next. The wallet menu had called some of these a problem on our side.
 - Tests: `test/s38-ui-fixes.cjs` signs through a synthetic wallet instead of replacing the signing function, with seven
   more checks. `test/flow.mjs` signs in on every supported network and refuses another wallet's signature.
+- The dashboard no longer loads a tab strip script and its styles, which no page used. The home page stays within its
+  approved size.
 
 No migration. Signature, network, nonce and account checks on the server are unchanged.
