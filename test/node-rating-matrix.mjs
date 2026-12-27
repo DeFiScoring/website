@@ -27,8 +27,9 @@ one("a read without an operation and without a kind fails", wrong((d) => { delet
 one("an operation the chain interface does not have fails", wrong((d) => { d.families.lending.reads[1].op = "sendTransaction"; d.simulator_evidence.pop(); }), /^lending, Morpho.*needs an operation/);
 one("an index read cannot be relabelled as a node read", wrong((d) => { d.families.wallet_score.reads[2].kind = "node"; }), /the kind follows from the operation/);
 one("a caller that does not make the read fails", wrong((d) => { d.families.alerts.reads[3].caller = "worker/lib/approvals.js#noSuchRead"; }), /does not mention noSuchRead/);
-one("a family that claims the reader without code fails", wrong((d) => { d.families.alerts.reads[0].path = "reader"; }), /^alerts: no code makes a chain reader/);
-one("a family that got a reader and does not say so fails", checkMatrix(data, { ...context, scan: { ...context.scan, families: [...context.scan.families, "alerts"] } }), /^alerts: the code makes a chain reader/);
+check("an approval scan counts only where a finality rule is approved", readiness(data, context.record, "alerts", "ethereum").implemented === "yes" && readiness(data, context.record, "alerts", "base").implemented === "2 of 4 reads");
+one("a family that claims the reader without code fails", wrong((d) => { d.families.control_events.reads[0].path = "reader"; }), /^control_events: no code makes a chain reader/);
+one("a family that got a reader and does not say so fails", checkMatrix(data, { ...context, scan: { ...context.scan, families: [...context.scan.families, "control_events"] } }), /^control_events: the code makes a chain reader/);
 one("a new file that reads a chain must be listed", checkMatrix(data, { ...context, scan: { ...context.scan, readers: [...context.scan.readers, "worker/handlers/new-read.js"] } }), /^worker\/handlers\/new-read\.js: reads a chain/);
 one("simulator evidence for a read nobody routes fails", wrong((d) => { d.simulator_evidence[0].op = "getStorageAt"; }), /names a read that no production code sends/);
 one("simulator evidence from a suite that does not run fails", wrong((d) => { d.simulator_evidence[0].suite = "no-such-suite"; }), /no-such-suite does not run/);
