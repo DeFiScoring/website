@@ -1,4 +1,4 @@
-## Unreleased — The evidence of an asset includes its market capitalization (#222)
+## Unreleased — The evidence of an asset includes its market capitalization (#1791, #222)
 
 - The evidence read and its JSON and CSV files now hold the capitalization and rank known when that rating was published, with price, circulating supply, units, times, sources and the calculation.
 - An older rating keeps the figure of its own time. A ranking published later does not change it.
