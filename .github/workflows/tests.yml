@@ -643,6 +643,9 @@ jobs:
       - name: "Research export of tokenized assets (browser, #814)"
         run: node test/rwa-export-browser.cjs
 
+      - name: "Third-party scripts come from this site (browser, #1731)"
+        run: node test/vendor-scripts-browser.cjs
+
       - name: "Design tokens on built pages (browser)"
         run: SITE_DIR=_site node test/design-tokens-browser.cjs
 

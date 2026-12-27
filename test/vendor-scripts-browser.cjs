@@ -41,6 +41,8 @@ const REPORT = { pdfTitle: "Synthetic profile", riskProfile: "Balanced", summary
     await r.page.goto(base + url, { waitUntil: "load" });
     return { ...r, scripts, refused, outside: () => scripts.filter((s) => new URL(s).origin !== base) };
   }
+  // A file may still be on its way when the checks are done: let its handler finish.
+  const close = async (o) => { await o.ctx.unrouteAll({ behavior: "wait" }); await o.ctx.close(); };
   const scan = (page) => page.evaluate(() => { window.DefiWallet.connectWith(window.ethereum); });
   const box = (page, re) => page.waitForFunction((src) => new RegExp(src).test(document.getElementById("approvals-checker-container").innerText), re, { timeout: 15000 }).then(() => true, () => false);
   const report = async (page) => {
@@ -55,20 +57,20 @@ const REPORT = { pdfTitle: "Synthetic profile", riskProfile: "Balanced", summary
     const o = await open(url);
     const has = await o.page.evaluate((n) => !!window[n] && !!window.lucide, lib);
     ok(`${url}: the libraries load, every script is from this site, and nothing is refused`, has && o.outside().length === 0 && o.scripts.length > 5 && o.refused.length === 0 && o.errors.length === 0, { has, outside: o.outside(), refused: o.refused, errors: o.errors });
-    await o.ctx.close();
+    await close(o);
   }
   {
     const o = await open("/dashboard/approvals/");
     ok("the wallet library is not loaded before a scan needs it", !o.scripts.some((s) => s.includes("/ethers/")));
     await scan(o.page);
     ok("a scan loads it from this site and gets an answer from the wallet", await box(o.page, "chain \\(id 1337\\)") && o.scripts.some((s) => s.startsWith(base + "/assets/vendor/ethers/")) && o.outside().length === 0, o.scripts);
-    await o.ctx.close();
+    await close(o);
   }
   {
     const o = await open("/dashboard/approvals/", { change: "/vendor/ethers/" });
     await scan(o.page);
     ok("a wallet library with one changed byte is refused, and the page says so", await box(o.page, "Could not load the wallet library") && await o.page.evaluate(() => !window.ethers) && o.refused.length > 0, o.refused);
-    await o.ctx.close();
+    await close(o);
   }
   {
     const o = await open("/dashboard/risk-chatbot/");
@@ -76,7 +78,7 @@ const REPORT = { pdfTitle: "Synthetic profile", riskProfile: "Balanced", summary
     ok("the PDF library is not loaded before the download", !o.scripts.some((s) => s.includes("/jspdf/")));
     const [d] = await Promise.all([o.page.waitForEvent("download"), o.page.click("#chat-report-download")]);
     ok("Download PDF loads it from this site and saves the file", /\.pdf$/.test(d.suggestedFilename()) && o.scripts.some((s) => s.startsWith(base + "/assets/vendor/jspdf/")) && o.outside().length === 0 && o.refused.length === 0, { outside: o.outside(), refused: o.refused });
-    await o.ctx.close();
+    await close(o);
   }
   {
     const o = await open("/dashboard/risk-chatbot/", { change: "/vendor/jspdf/" });
@@ -84,7 +86,7 @@ const REPORT = { pdfTitle: "Synthetic profile", riskProfile: "Balanced", summary
     await o.page.click("#chat-report-download");
     const said = await o.page.waitForFunction(() => /PDF generation failed/.test(document.getElementById("chat-status").innerText), null, { timeout: 15000 }).then(() => true, () => false);
     ok("a PDF library with one changed byte is refused, and the page says so", said && await o.page.evaluate(() => !window.jspdf) && o.refused.length > 0, o.refused);
-    await o.ctx.close();
+    await close(o);
   }
 
   await browser.close();
