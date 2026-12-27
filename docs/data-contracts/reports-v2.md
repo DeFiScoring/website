@@ -33,9 +33,9 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | Route | Flag | Auth | Notes |
 |---|---|---|---|
 | `GET /api/v2/reports/capabilities[?book=]` | — | session | A book outside the caller's mandates returns `404 not_found`, the same as a missing one. |
-| `POST /api/v2/reports` | `report_issuance` | session + book `issue` | Body `{idempotency_key, book_id, review_id, formats[], archive}`. The review must be `approved` and its reviewer still authorized. The same key with the same payload returns the same job; the same key with a different payload returns `409`. |
+| `POST /api/v2/reports` | `report_issuance` | session + book `issue` | Body `{idempotency_key, book_id, review_id, formats[], archive}`. The review must be `approved` and its reviewer still authorized. The same key with the same payload returns the same job; a refused (`denied`) or `failed` job is queued again under the same id, after every condition is checked anew; the same key with a different payload returns `409`. |
 | `GET /api/v2/reports/{job_id}` | `report_issuance` | session + book member | Returns the job state. |
-| `POST /api/v2/reports/{review_id}/approve` | `client_books` | session, reviewer | Body `{expected_version}`. Compare-and-set; self-approval returns `403`. |
+| `POST /api/v2/reports/{review_id}/approve` | `client_books` | session, reviewer | Body `{expected_version, revision_digest}`, both required. Compare-and-set; whoever wrote or submitted the report gets `403 self_approval`. |
 | `GET /api/v2/reports/consents` | `consent_center` | session | The current wording and digest per scope, and the member's own receipts, withdrawn ones included. |
 | `POST /api/v2/reports/consents` | `consent_center` | session, and book owner when a book is named | Body `{scope, book_id?, text_digest}`. `client_share` and `ai` need a book. An outdated digest returns `409 consent_wording_changed`. Giving the same consent twice returns the open receipt. |
 | `DELETE /api/v2/reports/consents/{scope}[?book=]` | `consent_center` | session | Withdraws that scope for that book, or the account-wide one without `book`. Book membership is not needed. Withdrawing `client_share` also ends the book's live links. |
@@ -56,7 +56,7 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 | `POST /books` | `client_books` | accounts in `PRO_CLIENT_BOOK_ACCOUNTS` | Body `{client_alias}`. The list is a JSON array of account ids. Unset means nobody; a plan alone never grants it. |
 | `GET`, `POST /books/{id}/members` | `client_books` | owner | Body `{user_id, role, expires_at}`; role is `analyst`, `reviewer` or `client_viewer`. A new role replaces the old one. |
 | `DELETE /books/{id}/members/{user_id}` | `client_books` | owner | Ends every role that person holds on the book. The owner's own role is fixed. |
-| `POST /books/{id}/reviews` | `client_books` | owner, analyst | Body `{revision_digest, manifest_digest, replaces?}`. `replaces` ends the approval of the edited revision. |
+| `POST /books/{id}/reviews` | `client_books` | owner, analyst | Body `{revision_digest, manifest_digest, replaces?}`. `replaces` ends the approval of the edited revision, also one given at the same moment. A revision this book does not have returns `404 replaced_report_not_found` and starts nothing. |
 | `GET /books/{id}/reviews` | `client_books` | owner, analyst, reviewer | Every review of one book, newest first, at most 200. |
 | `GET /reviews`, `GET /reviews/{id}` | `client_books` | members | The inbox; one review with its history. |
 | `POST /reviews/{id}/state` | `client_books` | by role | Body `{to, expected_version, revision_digest, reason?}`. The version and the revision must be the ones on screen. |
