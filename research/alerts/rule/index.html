@@ -10,14 +10,16 @@ sitemap: false
   Threshold-rule setup (#227). ?subject_type=asset|asset_watchlist|portfolio
   &subject_id=. Personal; the rule lives only on the server (contract in
   #227). Evaluation is the #221 state machine (PR #298); delivery #228. Wallet
-  alerts stay on /dashboard/alerts.html. Route under /research/ until
+  alerts stay on /dashboard/alerts/. Route under /research/ until
   #216/#157 decide it.
 {%- endcomment -%}
 <link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/research-account.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="threshold-rule">
   {% include research-crumbs.html current="Threshold alert" parent="Asset watchlists" parent_href="/research/watchlists/" %}
+  {% include research-nav.html %}
   <h1>Threshold alert</h1>
   <p class="rs-lede">Get told when a published value crosses a level you choose, and again only after it has come back. Alerts report published values; they are not advice or forecasts.</p>
   <div id="tr-banners"></div>

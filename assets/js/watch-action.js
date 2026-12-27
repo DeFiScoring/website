@@ -61,6 +61,12 @@
     msg.innerHTML = "";
     var r = await W.api(want ? "PUT" : "DELETE", "/" + encodeURIComponent(list) + "/items/" + encodeURIComponent(id), want ? {} : null);
     cb.removeAttribute("aria-busy");
+    var unsure = false;
+    if (r.status === 0 || r.status >= 500) {
+      var now = await W.api("GET", ""), l = now.ok && now.body && Array.isArray(now.body.lists) && now.body.lists.filter(function (x) { return x.list_id === list; })[0];
+      unsure = !(now.ok && now.body && Array.isArray(now.body.lists));
+      if (l && l.items.some(function (x) { return x.asset_id === id; }) === want) r = { ok: true, status: 200 };
+    }
     if (r.ok || (want && r.status === 409)) {
       msg.innerHTML = '<p class="rs-sub" role="status">' + esc(name) + (want ? " added to " : " removed from ") + esc(label) + ".</p>";
       return;
@@ -68,6 +74,7 @@
     cb.checked = !want; // the server did not change: show what is true
     msg.innerHTML = r.status === 401 || r.status === 402 || r.status === 429 ? A.html(r, { feature: "Watching an asset" })
       : '<p class="aw-err" role="alert">' + esc(name) + " was not " + (want ? "added to " : "removed from ") + esc(label) + (r.status === 404 ? ": the list or asset no longer exists." : ". Try again.") + "</p>";
+    if (unsure) msg.innerHTML = '<p class="aw-err" role="alert">No answer arrived, so we cannot tell whether ' + esc(name) + " was " + (want ? "added to " : "removed from ") + esc(label) + ". Open this menu again to see.</p>";
     cb.focus();
   }
 

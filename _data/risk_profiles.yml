@@ -80,7 +80,8 @@ profiles:
       long_tail: 0.45
     chains: [Ethereum, Arbitrum, Polygon]
 
-# Protocol -> risk class mapping used by the heatmap and profiler.
+# Protocol -> risk class mapping used by the profiler. A holding that matches
+# nothing here is "unclassified"; it is never counted as long tail.
 protocol_classes:
   Aave: lending_bluechip
   Compound: lending_bluechip
@@ -93,3 +94,40 @@ protocol_classes:
   GMX: perps
   Gains: perps
   Radiant: long_tail
+
+# Class names as the page prints them.
+class_labels:
+  lending_bluechip: Blue-chip lending
+  stables_lp: Stablecoin pools
+  eth_btc_lp: ETH and BTC pools
+  perps: Perps
+  long_tail: Long tail
+  unclassified: Not classified
+
+# Holdings the target profiles have no weight for, named so the page can say
+# what a wallet holds. These are not classes and carry no target.
+holding_groups:
+  native: Native coins
+  liquid_staking: Liquid staking tokens
+  stablecoin_savings: Stablecoin savings tokens
+  other: Other tokens
+
+# Tokens the page recognises, by chain and contract. Anyone can deploy a token
+# called "stETH", so a name or symbol never decides what a holding is. The
+# addresses are the ones in worker/lib/defi-protocols.js, which records where
+# they were verified; test/browser-scorers.mjs fails when the lists differ.
+# `protocol` marks a token that is itself a position in a protocol above.
+known_tokens:
+  - { chain: ethereum, contract: "0xae7ab96520de3a18e5e111b5eaab095312d7fe84", symbol: stETH, group: liquid_staking } # identity-hygiene: public-contract
+  - { chain: ethereum, contract: "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0", symbol: wstETH, group: liquid_staking } # identity-hygiene: public-contract
+  - { chain: ethereum, contract: "0xae78736cd615f374d3085123a210448e74fc6393", symbol: rETH, group: liquid_staking } # identity-hygiene: public-contract
+  - { chain: ethereum, contract: "0xac3e018457b222d93114458476f3e3416abbe38f", symbol: sfrxETH, group: liquid_staking } # identity-hygiene: public-contract
+  - { chain: ethereum, contract: "0xbe9895146f7af43049ca1c1ae358b0541ea49704", symbol: cbETH, group: liquid_staking } # identity-hygiene: public-contract
+  - { chain: ethereum, contract: "0xf951e335afb289353dc249e82926178eac7ded78", symbol: swETH, group: liquid_staking } # identity-hygiene: public-contract
+  - { chain: ethereum, contract: "0xd5f7838f5c461feff7fe49ea5ebaf7728bb0adfa", symbol: mETH, group: liquid_staking } # identity-hygiene: public-contract
+  - { chain: ethereum, contract: "0x83f20f44975d03b1b09e64809b757c47f942beea", symbol: sDAI, group: stablecoin_savings } # identity-hygiene: public-contract
+  - { chain: ethereum, contract: "0xc3d688b66703497daa19211eedff47f25384cdc3", symbol: cUSDCv3, protocol: Compound } # identity-hygiene: public-contract
+  - { chain: optimism, contract: "0x2e44e174f7d53f0212823acc11c01a11d58c5bcb", symbol: cUSDCv3, protocol: Compound } # identity-hygiene: public-contract
+  - { chain: arbitrum, contract: "0xa5edbdd9646f8dff606d7448e414884c7d905dca", symbol: cUSDCv3, protocol: Compound } # identity-hygiene: public-contract
+  - { chain: base, contract: "0xb125e6687d4313864e53df431d5425969c15eb2f", symbol: cUSDCv3, protocol: Compound } # identity-hygiene: public-contract
+  - { chain: polygon, contract: "0xf25212e676d1f7f89cd72ffee66158f541246445", symbol: cUSDCv3, protocol: Compound } # identity-hygiene: public-contract
