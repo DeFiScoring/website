@@ -38,18 +38,16 @@ None has a migration, a workflow change or a runner line. They do not depend on 
 | DeFiScoring/website#1793 | #124 | A wallet scan that hits its limit says so |
 | DeFiScoring/website#1796 | #814, #815 | Dossier tables can be read on a phone |
 | DeFiScoring/website#1798 | #725 | Renewal terms in the plan prototype |
-| DeFiScoring/website#1800 | #783, #230 | A missing rate or holder is never read as a number |
+| DeFiScoring/website#1800 | #783, #230 | A vault holder who was not read is not counted as holding nothing. The missing rate is in #1786 |
 | DeFiScoring/website#1802 | #871, #843 | A report over several wallets starts from a snapshot |
 | DeFiScoring/website#1804 | #845 | With two wallet extensions, only the picked one changes the active wallet |
 | DeFiScoring/website#1753 | #1714 | Alchemy is removed |
 
 ## DeFiScoring/website#1689 and the three behind it
 
-It conflicts with `main` since #1691 merged. A tested merge is on `claude/optimistic-einstein-7kiclu-ux-main` at `8c1177e44`: all 644 Node suites pass, and so do the browser suites for the score, sign-in, alert channels and page states. It is not pushed to the branch of #1689. Three results of the merge need a reader:
+Its holder merged #1691 on 26 December. It still conflicts with `main` because of #1749. The branch `claude/optimistic-einstein-7kiclu-ux-main` at `167f8a42a` is their head plus `main`, so they can take it as a fast-forward. All 644 Node suites pass, and so do the browser suites for the score, sign-in, alert channels, page states and account pages. It is not pushed to the branch of #1689.
 
-- Each score pillar now carries two facts: whether its read failed, and whether an account age is a lower bound. `improveFor()` takes both.
-- `scoringFetch()`: callers on `main` pass `signal: undefined`, which switched off the time limit of scheduled reads. The limit now holds.
-- A stored health factor that is used after a partial read keeps the time it was read.
+In `retention-prune.js` both sides are kept: rows are deleted in blocks, and scores are never deleted sooner than a plan shows them.
 
 After it: #1699, then #1746, then #1747, each on top of the one before.
 
