@@ -76,6 +76,37 @@ function controller(chain, store, credentials = new Map()) {
   check("a chain with no commit loads as an empty store at version 0", JSON.stringify(st.dump()) === "{}" && s.version === 0, st.dump());
 }
 
+// ---- the evidence of a replica that comes back (owner decision, #259) ----
+{
+  const db = freshDb(), durable = createD1HaStore(db, "ha-back"), store = await durable.load();
+  const { chain } = steady("ha-store-back"), co = controller(chain, store);
+  for (const id of ["a1", "b1"]) await co.connect(id);
+  await co.startDrain("a1", { reason: "disk" }); await durable.commit(store);
+  co.completeDrain("a1"); await durable.commit(store);
+  store.put("drains", { ...store.get("drains"), a1: { ...store.get("drains").a1, refused: "not_caught_up" } }); await durable.commit(store);
+  const said = (await createD1HaStore(db, "ha-back").load()).dump().drains.a1;
+  check("a refusal alone is a change, and is stored", said.refused === "not_caught_up" && said.state === "complete", said);
+  await co.tick(); await durable.commit(store);
+  const cp = chain.finalizedNumber, hash = chain.blockByNumber(cp).hash, hist = await durable.drainHistory();
+  check("the evidence is stored with the state and in the history", hist.map((e) => e.state).join() === "draining,complete,complete,returned" && hist[2].refused === "not_caught_up" && hist[3].checkpoint_number === cp && hist[3].checkpoint_hash === hash && hist[0].checkpoint_hash === null, hist);
+  const back = (await createD1HaStore(db, "ha-back").load()).dump();
+  check("…and is read back unchanged", JSON.stringify(back) === JSON.stringify(store.dump()), { back, mem: store.dump() });
+  const sql = async (q) => { try { await db.prepare(q).run(); return null; } catch (e) { return String(e.message); } };
+  const wrong = [await sql("UPDATE ha_drains SET checkpoint_hash = NULL"), await sql("UPDATE ha_drains SET state = 'complete', checkpoint_number = NULL, checkpoint_hash = NULL"), await sql("UPDATE ha_drains SET refused = ''"),
+    await sql("UPDATE ha_drains SET state = 'draining'"), await sql("INSERT INTO ha_drain_events (chain_id, seq, instance_id, state, reason, forced, at) VALUES ('ha-back', 9, 'a1', 'returned', 'x', 0, 1)")];
+  check("the database refuses a return without evidence, evidence without a return, and undoing a return", wrong.every(Boolean), wrong);
+  const codes = [];
+  for (const d of [{ state: "returned" }, { state: "returned", checkpoint: 1, hash: "" }, { state: "complete", checkpoint: 1, hash: "0x1" }, { state: "draining", refused: "x" }, { state: "complete", refused: "" }]) {
+    const s2 = createD1HaStore(db, "ha-back"), st = await s2.load();
+    st.put("drains", { a1: { reason: "disk", requested: 1, forced: false, ...d } });
+    codes.push((await rejects(() => s2.commit(st)))?.code);
+  }
+  check("…and the store refuses the same before writing", codes.every((c) => c === "invalid_drain"), codes);
+  await co.startDrain("a1", { reason: "again" }); await durable.commit(store);
+  const re = (await createD1HaStore(db, "ha-back").load()).dump().drains.a1;
+  check("a new drain clears the old evidence", re.state === "draining" && !("hash" in re) && !("checkpoint" in re), re);
+}
+
 // ---- round trip, restart, drains --------------------------------------------------------------
 {
   const { chain } = steady("ha-store-restart");

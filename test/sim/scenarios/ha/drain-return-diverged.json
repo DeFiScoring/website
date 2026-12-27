@@ -1,0 +1,17 @@
+{
+  "name": "drain-return-diverged",
+  "title": "After a drain, a replica with another block at the checkpoint stays out, for the controller and for an operator",
+  "steps": [
+    {"do": "connect", "instance": "a1", "expect": {"ok": true}},
+    {"do": "connect", "instance": "b1", "expect": {"ok": true}},
+    {"expect_route": {"serving": "a1"}},
+    {"do": "drain", "instance": "a1", "reason": "os-update", "expect": {"ok": true}},
+    {"expect_route": {"serving": "b1"}},
+    {"do": "node", "node": "node-a", "diverge_from": 3},
+    {"do": "complete_drain", "instance": "a1", "expect": {"ok": true}},
+    {"do": "tick", "seconds": 10, "expect_event": {"type": "return_refused", "instance": "a1", "reason": "parity_mismatch"}},
+    {"do": "failback", "instance": "a1", "expect": {"ok": false, "reason": "parity_mismatch"}},
+    {"do": "disconnect", "instance": "b1"},
+    {"expect_route": {"serving": null}}
+  ]
+}

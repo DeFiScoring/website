@@ -23,16 +23,23 @@ CREATE TABLE IF NOT EXISTS ha_routes (
   updated_at   INTEGER NOT NULL
 );
 
--- Current drain (maintenance) state per connector instance.
+-- Current drain (maintenance) state per connector instance. 'complete' and
+-- 'cancelled' keep the instance off the route until the controller has checked
+-- it like a failback; 'returned' says it did, and carries the evidence (owner
+-- decision of 2026-12-26, docs/decisions/replica-failback-259.md).
 CREATE TABLE IF NOT EXISTS ha_drains (
   chain_id     TEXT NOT NULL REFERENCES ha_routes(chain_id),
   instance_id  TEXT NOT NULL,
-  state        TEXT NOT NULL CHECK (state IN ('draining', 'cancelled', 'complete')),
+  state        TEXT NOT NULL CHECK (state IN ('draining', 'cancelled', 'complete', 'returned')),
   reason       TEXT NOT NULL CHECK (length(reason) > 0),
   requested_at INTEGER NOT NULL,
   forced       INTEGER NOT NULL DEFAULT 0 CHECK (forced IN (0, 1)),
+  checkpoint_number INTEGER,                           -- with 'returned': the finalized checkpoint it was checked at
+  checkpoint_hash   TEXT,                              -- and the canonical block hash it gave there
+  refused      TEXT CHECK (refused IS NULL OR (refused <> '' AND state <> 'draining')), -- why the last check kept it out, or NULL
   updated_at   INTEGER NOT NULL,
-  PRIMARY KEY (chain_id, instance_id)
+  PRIMARY KEY (chain_id, instance_id),
+  CHECK ((state = 'returned') = (checkpoint_number IS NOT NULL) AND (state = 'returned') = (checkpoint_hash IS NOT NULL))
 );
 
 -- Every drain state the controller recorded, in order: requested and observed
@@ -41,11 +48,15 @@ CREATE TABLE IF NOT EXISTS ha_drain_events (
   chain_id     TEXT NOT NULL REFERENCES ha_routes(chain_id),
   seq          INTEGER NOT NULL CHECK (seq >= 0),
   instance_id  TEXT NOT NULL,
-  state        TEXT NOT NULL CHECK (state IN ('draining', 'cancelled', 'complete')),
+  state        TEXT NOT NULL CHECK (state IN ('draining', 'cancelled', 'complete', 'returned')),
   reason       TEXT NOT NULL,
   forced       INTEGER NOT NULL CHECK (forced IN (0, 1)),
+  checkpoint_number INTEGER,
+  checkpoint_hash   TEXT,
+  refused      TEXT,
   at           INTEGER NOT NULL,
-  PRIMARY KEY (chain_id, seq)
+  PRIMARY KEY (chain_id, seq),
+  CHECK ((state = 'returned') = (checkpoint_number IS NOT NULL) AND (state = 'returned') = (checkpoint_hash IS NOT NULL))
 );
 
 -- A fencing epoch is never reused: it can only grow.
@@ -67,10 +78,10 @@ CREATE TRIGGER IF NOT EXISTS trg_ha_routes_no_replace BEFORE INSERT ON ha_routes
 WHEN EXISTS (SELECT 1 FROM ha_routes WHERE chain_id = NEW.chain_id)
 BEGIN SELECT RAISE(IGNORE); END;
 
--- A finished drain (cancelled or complete) ends there; only a new request
--- (draining) reopens it.
+-- A finished drain (cancelled or complete) can only become 'returned', and only
+-- a new request (draining) reopens it.
 CREATE TRIGGER IF NOT EXISTS trg_ha_drains_transition BEFORE UPDATE OF state ON ha_drains
-WHEN OLD.state <> 'draining' AND NEW.state <> 'draining' AND NEW.state <> OLD.state
+WHEN OLD.state <> 'draining' AND NEW.state NOT IN ('draining', 'returned') AND NEW.state <> OLD.state
 BEGIN SELECT RAISE(ABORT, 'ha_drains: a finished drain only reopens as draining'); END;
 
 CREATE TRIGGER IF NOT EXISTS trg_ha_drain_events_no_update BEFORE UPDATE ON ha_drain_events

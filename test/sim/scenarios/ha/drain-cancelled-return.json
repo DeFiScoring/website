@@ -1,0 +1,19 @@
+{
+  "name": "drain-cancelled-return",
+  "title": "A cancelled drain follows the same rule: maintenance may have started, so the replica is checked before it serves",
+  "steps": [
+    {"do": "connect", "instance": "a1", "expect": {"ok": true}},
+    {"do": "connect", "instance": "b1", "expect": {"ok": true}},
+    {"expect_route": {"serving": "a1"}},
+    {"do": "drain", "instance": "a1", "reason": "os-update", "expect": {"ok": true}},
+    {"expect_route": {"serving": "b1"}},
+    {"do": "node", "node": "node-a", "diverge_from": 3},
+    {"do": "cancel_drain", "instance": "a1", "expect": {"ok": true}},
+    {"do": "disconnect", "instance": "b1"},
+    {"expect_event": {"type": "return_refused", "instance": "a1", "reason": "parity_mismatch"}},
+    {"expect_route": {"serving": null}},
+    {"do": "node", "node": "node-a", "diverge_from": null},
+    {"do": "tick", "seconds": 10},
+    {"expect_route": {"serving": "a1"}}
+  ]
+}

@@ -1,11 +1,10 @@
 # Decision card: does a drained replica need failback evidence to serve again? (#259)
 
-**State:** proposed, not decided. The code keeps today's behaviour until it is.
+**State:** decided on 2026-12-26 by the designated owner: **option 3**, automatic checks by the controller
+([record on #1676](https://github.com/DeFiScoring/website/pull/1676)). It is built; see "What was built" below.
 **Deciding role:** the designated owner.
 **Prepared:** 2026-12-25, Session 03.
 **Related:** #214 (drain and failback are Super Admin actions behind step-up), #423 (independence of spares).
-
-This card decides nothing.
 
 ## The question
 
@@ -14,7 +13,7 @@ May a replica whose drain completed serve again without fresh failback evidence?
 *Failback evidence* is what `failback()` checks: the node proves its network identity again, has caught up to the
 finalized checkpoint, and gives the same block hash there as the canonical one and as the serving node.
 
-## What the code does today
+## What the code did before the decision
 
 From [`worker/lib/chain/ha-controller.js`](../../worker/lib/chain/ha-controller.js):
 
@@ -28,8 +27,8 @@ From [`worker/lib/chain/ha-controller.js`](../../worker/lib/chain/ha-controller.
   node costs availability, not a wrong stored value.
 - An instance that stayed connected through its maintenance does not even prove its identity again.
 
-`test/workerd-node-controller.mjs` records this: after a completed drain and a restart, `a1` serves again on reconnect
-and no `failback` event exists.
+`test/workerd-node-controller.mjs` recorded this: after a completed drain and a restart, `a1` served again on reconnect
+and no `failback` event existed. It now requires the evidence.
 
 The design map on #214 says "Nothing fails back automatically". It does not say whether this covers a failover to a
 drained instance. That is the gap.
@@ -57,6 +56,16 @@ read, one head read and one block read for each drained instance.
 - That changes the CHECK constraints and the transition trigger in migration 0083 (still unmerged), `DRAIN_STATES`
   in `ha-store-d1.js`, and the executable specification `test/sim/ha-oracle.mjs`.
 - If 0083 merges first, the change needs a migration that rebuilds two tables. So deciding before the merge is cheaper.
+
+## What was built
+
+- The state `returned`, with the checkpoint number and hash, and the reason of the last refusal, in 0083 (unmerged), the store,
+  the controller and the specification. Six timelines in `test/sim/scenarios/ha/drain-return-*.json` and `drain-cancelled-return.json`.
+
+**Two points the owner has not decided.** Until then the stricter rule holds in both:
+
+- **A cancelled drain** needs the same evidence as a completed one, as recommended above.
+- **The age of the evidence:** it is read again at the moment of each promotion, so no age limit is set.
 
 ## To record with the decision
 

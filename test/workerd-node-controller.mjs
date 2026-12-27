@@ -425,15 +425,22 @@ await run("restart-steps", async (rt) => {
   check("a drain is still in force after a restart: the preferred instance is not served", s.route.serving === "a2" && (await drains(rt)).a1 === "draining", s);
   await rt.ha("X", "cancel", { id: "a1" });
   await rt.restart();
-  check("a cancelled drain stays cancelled", (await drains(rt)).a1 === "cancelled" && (await connectAll(rt, "X")).route.serving === "a1");
+  check("a cancelled drain stays cancelled, and the instance serves again only with evidence", (await drains(rt)).a1 === "cancelled" && (await connectAll(rt, "X")).route.serving === "a1" && (await drains(rt)).a1 === "returned");
   await rt.ha("X", "drain", { id: "a1", reason: "disk" });
   await rt.ha("X", "complete", { id: "a1" });
   await rt.restart();
-  // Open owner decision: docs/decisions/replica-failback-259.md. This records what happens today.
-  s = await connectAll(rt, "X");
-  check("today: an instance whose drain is complete serves again on reconnect, with no failback evidence",
-    s.route.serving === "a1" && !s.events.includes("failback") && (await drains(rt)).a1 === "complete", s);
-  check("the maintenance history survived every restart", (await history(rt)).map((e) => e.state).join() === "draining,cancelled,draining,complete", await history(rt));
+  // Owner decision of 2026-12-26: docs/decisions/replica-failback-259.md, option 3.
+  broken.block = (q) => json({ ok: true, value: { number: q.block, hash: "another", parentHash: "x", timestamp: 5 } });
+  s = await rt.ha("X", "connect", { id: "a1" });
+  const out = await rt.db.prepare("SELECT state, refused FROM ha_drains WHERE instance_id = 'a1'").first();
+  check("an instance whose drain is complete and whose block is another one does not serve, and the refusal is stored",
+    s.route.serving === null && s.events.includes("return_refused") && out.state === "complete" && out.refused === "parity_mismatch", { s, out });
+  delete broken.block;
+  s = await rt.ha("X", "tick");
+  const now = await rt.db.prepare("SELECT d.state, d.refused, d.checkpoint_number n, d.checkpoint_hash h, c.number cn, c.hash ch FROM ha_drains d, chain_checkpoints c WHERE d.instance_id = 'a1'").first();
+  check("…once its block is the canonical one, the next tick lets it serve and stores the evidence",
+    s.route.serving === "a1" && now.state === "returned" && now.refused === null && now.n === now.cn && now.h === now.ch, { s, now });
+  check("the maintenance history survived every restart", (await history(rt)).map((e) => e.state).join() === "draining,cancelled,returned,draining,complete,complete,returned", await history(rt));
 });
 
 // ---- the host: what it reads from the registry, and what it refuses ----

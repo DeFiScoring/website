@@ -1,0 +1,20 @@
+{
+  "name": "drain-return-later-divergence",
+  "title": "A replica that was verified after its drain and diverges later is checked again when it would take over, stays out, and comes back once it agrees again",
+  "steps": [
+    {"do": "connect", "instance": "a1", "expect": {"ok": true}},
+    {"do": "connect", "instance": "b1", "expect": {"ok": true}},
+    {"expect_route": {"serving": "a1"}},
+    {"do": "drain", "instance": "a1", "reason": "os-update", "expect": {"ok": true}},
+    {"expect_route": {"serving": "b1"}},
+    {"do": "complete_drain", "instance": "a1", "expect": {"ok": true}},
+    {"do": "tick", "seconds": 10, "expect_event": {"type": "returned", "instance": "a1"}},
+    {"do": "node", "node": "node-a", "diverge_from": 3},
+    {"do": "disconnect", "instance": "b1"},
+    {"expect_route": {"serving": null}},
+    {"expect_event": {"type": "return_refused", "instance": "a1", "reason": "parity_mismatch"}},
+    {"do": "node", "node": "node-a", "diverge_from": null},
+    {"do": "tick", "seconds": 5},
+    {"expect_route": {"serving": "a1"}}
+  ]
+}

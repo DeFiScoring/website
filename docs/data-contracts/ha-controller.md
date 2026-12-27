@@ -55,6 +55,13 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
   and a spare counts only at or above `drainRequires`.
   It cannot complete while a node is still answering a read (`in_flight`) or while
   its instance still has the route (`still_serving`). So `readValue` needs a time limit.
+- **After a drain** the instance stays off the route until the controller itself has read the failback evidence from its
+  node. This holds for a completed and for a cancelled drain, because maintenance may have started in both. `tick` reads
+  the evidence, and so does every promotion or drain preview that considers the instance: evidence is never older than the decision
+  that uses it. A replica that passes is `returned`, with the checkpoint and hash, and is a spare again. One that fails
+  stays out with the reason in `refused` (`return_refused`, once per reason) and is tried again at the next `tick`.
+  Moving the route back while another instance serves stays an operator's `failback`, except when the serving
+  replica itself fails such a check: the next `tick` then moves the route off it.
 - **Host loss:** losing a machine takes its node and every connector on it at once;
   the route never stays on a lost machine or site. Every promotion records the
   independence of the new instance from the one it replaces.
@@ -133,7 +140,7 @@ await durable.commit(store);            // one atomic batch per action
   `version_conflict` has lost the route and must stop.
 - **Database guards:** the epoch and the session sequence never decrease, and
   the row cannot be deleted or replaced to reset them; a cancelled or complete
-  drain only reopens as `draining`; history cannot be updated, deleted or replaced.
+  drain only becomes `returned` or reopens as `draining`, and `returned` needs a checkpoint and hash; history cannot be updated, deleted or replaced.
   Migration 0086 adds that a route keeps its chain id, and that a drain cannot be
   removed or renamed.
 - **A drain needs a reason** (`drain_reason_required`), and its spares are checked
@@ -179,13 +186,11 @@ no fallback inside it.
   routes with step-up and audit (#214) must check first.
 
 To activate it, all of these are still needed: the accepted connector design (`node-connector.md` §10), the binding and
-its Durable Object migration in `wrangler.jsonc`, an export in the Worker entry, a results table, and the owner's
-decision below.
+its Durable Object migration in `wrangler.jsonc`, an export in the Worker entry and a results table.
 
-## Open owner decision
+## Owner decision: a drained replica needs evidence
 
-May a replica whose drain is complete serve again without fresh failback evidence?
-Today it may. See [`docs/decisions/replica-failback-259.md`](../decisions/replica-failback-259.md).
+Decided on 2026-12-26, option 3 of [`docs/decisions/replica-failback-259.md`](../decisions/replica-failback-259.md).
 
 ## Not in this slice
 

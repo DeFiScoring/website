@@ -628,7 +628,7 @@
    "status": "main",
    "owner_issue": 259,
    "note": "claimed by DFS-20261223-S08N on #200 (issuecomment-8067262920); ha_routes, ha_drains, ha_drain_events: durable state of the replica controller; additive, nothing in the Worker writes it yet",
-   "sha256": "9a818b6118ebb928b0962ca98449c836d108da75950d799e716fb8f097950a3f"
+   "sha256": "211f842440bf0eb7f9bc07f3a52b0de4ebda5504ab4b1c769087edf42ccdca5f"
    },
    {
    "slot": "0084",
@@ -644,7 +644,7 @@
    "status": "main",
    "owner_issue": 259,
    "note": "claimed by DFS-20261225-S03 on #200; triggers only, needs 0083: a route keeps its chain id, and a drain cannot be removed, renamed or given another ending",
-   "sha256": "12f83fecdf07d227a6830ec33c4f59fbd85ad2ed1e7a83666552474104ad6698"
+   "sha256": "804bece147fd903deabd636959602ccbb57ecaba1e6bb8e4874b75995b4503be"
   },
   {
    "slot": "0089",

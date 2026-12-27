@@ -33,6 +33,9 @@
 //     spare must reach (`drainRequires`, default "site") is topology data;
 //   * failback to a preferred instance needs fresh evidence: reverified identity,
 //     a node caught up to the checkpoint and the same block hash there;
+//   * an instance whose drain ended, completed or cancelled, stays off the route
+//     until that same evidence has been read from its node since. A tick reads it,
+//     and so does a promotion that considers the instance, every time;
 //   * revocation is per credential reference and sticky across restore.
 import { createEndpoint } from "./endpoints.mjs";
 import { createSimulatorAdapter } from "./adapter.mjs";
@@ -73,11 +76,32 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
   function eligible(id, { forServing = false } = {}) {
     const i = I.get(id);
     if (!i || i.state !== "online" || revoked.has(i.cred)) return false;
-    if (i.drain && i.drain.state === "draining") return false;
+    if (i.drain && i.drain.state !== "returned") return false;
     if (forServing && N.get(i.node).ep.state() === "disconnected") return false;
     return true;
   }
+  // Drained and connected: it may be looked at, but not used.
+  const waiting = (id) => {
+    const i = I.get(id);
+    return i.state === "online" && !revoked.has(i.cred) && !!i.drain && ["complete", "cancelled"].includes(i.drain.state);
+  };
+  async function parity(nodeId) {
+    const idr = await N.get(nodeId).ad.identifyNetwork();
+    if (!idr.ok) return "identity_" + idr.error;
+    const h = await nodeHead(nodeId);
+    if (!h || !h.finalized || h.finalized.number < checkpoint()) return "not_caught_up";
+    return (await hashAt(nodeId, checkpoint())) === chain.blockByNumber(checkpoint()).hash ? null : "parity_mismatch";
+  }
+  async function comeBack(id) {
+    const i = I.get(id), why = await parity(i.node);
+    if (why && i.drain.refused !== why) log("return_refused", { instance: id, reason: why });
+    if (!why && i.drain.state !== "returned") log("returned", { instance: id });
+    // A replica that fails later than its first return is out again.
+    i.drain = why ? { ...i.drain, state: i.drain.state === "returned" ? "complete" : i.drain.state, refused: why } : { ...i.drain, state: "returned", refused: null };
+    return !why;
+  }
   async function standbyFresh(id) {
+    if (I.get(id).drain) return comeBack(id);
     const h = await nodeHead(I.get(id).node);
     return !!h && h.finalized && h.finalized.number >= checkpoint() - maxStandbyLag;
   }
@@ -87,11 +111,11 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
   async function promote(reason, { exclude = new Set() } = {}) {
     const prev = route.serving;
     const prevSite = prev ? siteOf(prev) : null;
-    const cands = [...I.keys()].filter((id) => !exclude.has(id) && eligible(id, { forServing: true }));
+    const cands = [...I.keys()].filter((id) => !exclude.has(id) && (waiting(id) || eligible(id, { forServing: true })));
     const order = (id) => [id === route.preferred ? 0 : 1, I.get(id).node === (prev && I.get(prev).node) ? 0 : 1];
     cands.sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || (a < b ? -1 : 1); });
     for (const id of cands) {
-      if (!(await standbyFresh(id))) { log("standby_stale", { instance: id }); continue; }
+      if (!(await standbyFresh(id))) { if (!I.get(id).drain) log("standby_stale", { instance: id }); continue; }
       route.serving = id; route.epoch++;
       I.get(id).session.epoch = route.epoch;
       log("promoted", { instance: id, from: prev, epoch: route.epoch, reason, same_failure_domain: prev != null && siteOf(id) === prevSite, independence: prev != null ? independence(id, prev) : null });
@@ -133,6 +157,10 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
           if (route.serving === id) await promote("lease_expired");
         }
       }
+      let back = 0;
+      for (const id of I.keys()) if (waiting(id) && (await comeBack(id))) back++;
+      if (route.serving && waiting(route.serving)) await promote("return_refused");
+      else if (back && !route.serving) await promote("returned");
     },
     async disconnect(id) {
       const i = I.get(id); if (i.state !== "online") return;
@@ -229,7 +257,7 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
     /** Failback to `id`: needs fresh identity, catch-up and same-checkpoint parity. */
     async failback(id) {
       const i = I.get(id);
-      if (!eligible(id, { forServing: true })) return { ok: false, reason: revoked.has(i.cred) ? "credential_revoked" : "not_eligible" };
+      if (!waiting(id) && !eligible(id, { forServing: true })) return { ok: false, reason: revoked.has(i.cred) ? "credential_revoked" : "not_eligible" };
       const idr = await N.get(i.node).ad.identifyNetwork();
       if (!idr.ok) return { ok: false, reason: "identity_" + idr.error };
       const cp = checkpoint();
@@ -238,6 +266,7 @@ export function createOracle({ chain, sites, nodes, instances, minVersion = 2, l
       const ref = route.serving ? await hashAt(I.get(route.serving).node, cp) : chain.blockByNumber(cp).hash;
       const mine = await hashAt(i.node, cp);
       if (!mine || mine !== ref) { log("failback_refused", { instance: id, reason: "parity_mismatch" }); return { ok: false, reason: "parity_mismatch" }; }
+      if (i.drain) i.drain = { ...i.drain, state: "returned", refused: null };
       const prev = route.serving; route.serving = id; route.epoch++; i.session.epoch = route.epoch;
       log("failback", { instance: id, from: prev, epoch: route.epoch, evidence: { checkpoint: cp, hash: mine } });
       return { ok: true, evidence: { checkpoint: cp, hash: mine } };

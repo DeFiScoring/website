@@ -93,6 +93,9 @@ export function createHaController({
   const independence = (a, b) => (siteOf(a) !== siteOf(b) ? "site" : I.get(a).node !== I.get(b).node ? "machine" : "process");
   const atLeast = (level, need) => INDEPENDENCE.indexOf(level) >= INDEPENDENCE.indexOf(need);
   const draining = (id) => drains[id] && drains[id].state === "draining";
+  // Drained (or its drain cancelled) and not verified since: it may not serve.
+  // Owner decision of 2026-12-26, docs/decisions/replica-failback-259.md.
+  const held = (id) => { const d = drains[id]; return !!d && d.state !== "draining" && (d.state !== "returned" || !!d.refused); };
 
   async function identityOk(nodeId) {
     const r = await N.get(nodeId).adapter.identifyNetwork({});
@@ -110,11 +113,49 @@ export function createHaController({
   }
   // A lease that has run out is over, whether or not tick() has seen it yet.
   const leased = (i) => i.leaseUntil >= clock();
-  function eligible(id) {
+  // Connected, permitted and healthy. A held instance can be this without being eligible.
+  function able(id) {
     const i = I.get(id);
     return !!i && i.state === "online" && leased(i) && !isRevoked(i.cred) && !draining(id) && (!isHealthy || isHealthy(id));
   }
+  const eligible = (id) => able(id) && !held(id);
+
+  /** Failback evidence of one node, read now: { checkpoint, hash }, or { reason }. */
+  async function evidenceOf(nodeId) {
+    const idr = await identityOk(nodeId);
+    if (!idr.ok) return { reason: "identity_" + idr.reason };
+    const cp = checkpoint();
+    const f = await finalizedOf(nodeId);
+    if (!f || f.number < cp.number) return { reason: "not_caught_up" };
+    const hash = await hashAt(nodeId, cp.number), now = checkpoint();
+    if (!hash || hash !== cp.hash || (now.number === cp.number && now.hash !== hash)) return { reason: "parity_mismatch" };
+    return { checkpoint: cp.number, hash };
+  }
+  const returned = (id, ev) => { const { reason, requested, forced } = drains[id]; drains[id] = { state: "returned", reason, requested, forced, checkpoint: ev.checkpoint, hash: ev.hash }; };
+  /**
+   * Check a drained instance as a failback would. Only then may it serve or
+   * count as a spare. A refusal is recorded once per reason, and the check can
+   * be repeated at any time.
+   */
+  async function verifyReturn(id) {
+    const d = drains[id], session = I.get(id).session?.id, was = held(id);
+    const ev = await evidenceOf(I.get(id).node);
+    if (!able(id) || I.get(id).session?.id !== session) return false;   // gone, or another session, meanwhile
+    if (drains[id] !== d) return !held(id);                              // another check, or a new drain, was faster
+    if (ev.reason) {
+      if (d.refused !== ev.reason) {
+        drains[id] = { ...d, refused: ev.reason }; persist();
+        log("return_refused", { instance: id, reason: ev.reason });
+      }
+      return false;
+    }
+    returned(id, ev); persist();
+    if (was) log("returned", { instance: id, evidence: ev });
+    return true;
+  }
   async function standbyFresh(id) {
+    // A drained instance needs its evidence again each time, so there is no age for it to have.
+    if (drains[id]) return verifyReturn(id);
     const f = await finalizedOf(I.get(id).node);
     return !!f && f.number >= checkpoint().number - maxStandbyLag;
   }
@@ -131,14 +172,14 @@ export function createHaController({
     };
     const prevSite = prev ? siteOf(prev) : null;
     const prevNode = prev ? I.get(prev).node : null;
-    const cands = [...I.keys()].filter((id) => !exclude.has(id) && eligible(id));
+    const cands = [...I.keys()].filter((id) => !exclude.has(id) && able(id));   // a held one is checked first
     // preferred first, then the same node as before (warm), then id order
     const rank = (id) => [id === route.preferred ? 0 : 1, I.get(id).node === prevNode ? 0 : 1];
     cands.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1] || (a < b ? -1 : 1); });
     for (const id of cands) {
       const fresh = await standbyFresh(id);
       if (settled()) return route.serving;
-      if (!fresh) { log("standby_stale", { instance: id }); continue; }
+      if (!fresh) { if (!drains[id]) log("standby_stale", { instance: id }); continue; }
       // The read took time: the instance or the routing may have changed.
       if (route.routing !== "enabled") break;
       if (!eligible(id)) { log("standby_lost", { instance: id }); continue; }
@@ -230,6 +271,13 @@ export function createHaController({
           offline(id, "credential_revoked");
           if (route.serving === id) await promote("credential_revoked");
         }
+      }
+      // Drained instances that are back: check them, and use one if nothing serves.
+      let back = false;
+      for (const id of I.keys()) if (held(id) && able(id) && (await verifyReturn(id))) back = true;
+      if (route.routing === "enabled") {
+        if (route.serving && held(route.serving)) await promote("return_refused");
+        else if (back && !route.serving) await promote("returned");
       }
       if (!isHealthy || route.routing !== "enabled") return;
       if (route.serving && !isHealthy(route.serving)) await promote("unhealthy");
@@ -324,22 +372,17 @@ export function createHaController({
       const i = I.get(id);
       if (!i) return { ok: false, reason: "unknown_instance" };
       if (route.routing !== "enabled") { log("failback_refused", { instance: id, reason: "routing_disabled" }); return { ok: false, reason: "routing_disabled" }; }
-      if (!eligible(id)) return { ok: false, reason: isRevoked(i.cred) ? "credential_revoked" : "not_eligible" };
-      const idr = await identityOk(i.node);
-      if (!idr.ok) return { ok: false, reason: "identity_" + idr.reason };
-      const cp = checkpoint();
-      const f = await finalizedOf(i.node);
-      if (!f || f.number < cp.number) { log("failback_refused", { instance: id, reason: "not_caught_up" }); return { ok: false, reason: "not_caught_up" }; }
-      const mine = await hashAt(i.node, cp.number);
-      const servingHash = route.serving ? await hashAt(I.get(route.serving).node, cp.number) : null;
-      if (!mine || mine !== cp.hash || (servingHash != null && servingHash !== mine)) {
-        log("failback_refused", { instance: id, reason: "parity_mismatch" }); return { ok: false, reason: "parity_mismatch" };
-      }
-      if (route.routing !== "enabled" || !eligible(id)) { log("failback_refused", { instance: id, reason: "changed_during_check" }); return { ok: false, reason: "changed_during_check" }; }
+      if (!able(id)) return { ok: false, reason: isRevoked(i.cred) ? "credential_revoked" : "not_eligible" };
+      const ev = await evidenceOf(i.node);
+      const servingHash = !ev.reason && route.serving ? await hashAt(I.get(route.serving).node, ev.checkpoint) : null;
+      const reason = ev.reason ?? (servingHash != null && servingHash !== ev.hash ? "parity_mismatch" : null);
+      if (reason) { log("failback_refused", { instance: id, reason }); return { ok: false, reason }; }
+      if (route.routing !== "enabled" || !able(id)) { log("failback_refused", { instance: id, reason: "changed_during_check" }); return { ok: false, reason: "changed_during_check" }; }
+      if (drains[id]) returned(id, ev);
       const prev = route.serving; route.serving = id; route.epoch++; i.session.epoch = route.epoch;
       persist();
-      log("failback", { instance: id, from: prev, epoch: route.epoch, evidence: { checkpoint: cp.number, hash: mine } });
-      return { ok: true, evidence: { checkpoint: cp.number, hash: mine } };
+      log("failback", { instance: id, from: prev, epoch: route.epoch, evidence: ev });
+      return { ok: true, evidence: ev };
     },
     /** Revocation recorded in the credential store; enforce it here now. */
     async revoke(ref) {

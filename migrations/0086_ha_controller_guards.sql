@@ -16,7 +16,7 @@ CREATE TRIGGER IF NOT EXISTS trg_ha_drains_identity BEFORE UPDATE ON ha_drains
 WHEN NEW.chain_id <> OLD.chain_id OR NEW.instance_id <> OLD.instance_id
 BEGIN SELECT RAISE(ABORT, 'ha_drains: a drain keeps its instance'); END;
 CREATE TRIGGER IF NOT EXISTS trg_ha_drains_no_replace BEFORE INSERT ON ha_drains
-WHEN NEW.state <> 'draining' AND EXISTS (
+WHEN NEW.state NOT IN ('draining', 'returned') AND EXISTS (
   SELECT 1 FROM ha_drains WHERE chain_id = NEW.chain_id AND instance_id = NEW.instance_id
     AND state <> 'draining' AND state <> NEW.state)
 BEGIN SELECT RAISE(ABORT, 'ha_drains: a finished drain only reopens as draining'); END;

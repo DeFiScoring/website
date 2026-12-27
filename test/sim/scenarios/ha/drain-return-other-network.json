@@ -1,0 +1,16 @@
+{
+  "name": "drain-return-other-network",
+  "title": "After a drain, a replica that came back on another network stays out although its session never closed",
+  "steps": [
+    {"do": "connect", "instance": "a1", "expect": {"ok": true}},
+    {"do": "connect", "instance": "b1", "expect": {"ok": true}},
+    {"expect_route": {"serving": "a1"}},
+    {"do": "drain", "instance": "a1", "reason": "os-update", "expect": {"ok": true}},
+    {"expect_route": {"serving": "b1"}},
+    {"do": "node", "node": "node-a", "wrong_network": true},
+    {"do": "complete_drain", "instance": "a1", "expect": {"ok": true}},
+    {"do": "tick", "seconds": 10, "expect_event": {"type": "return_refused", "instance": "a1", "reason": "identity_wrong_network"}},
+    {"do": "disconnect", "instance": "b1"},
+    {"expect_route": {"serving": null}}
+  ]
+}
