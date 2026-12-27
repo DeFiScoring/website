@@ -91,11 +91,13 @@ for (const k of definite) {
   const t = mkpw() + pick(AN, 8);
   r = classifyText(`curl -H "Authorization: Bearer ${t}"`);
   check("authorization_header: bearer value redacted, header name kept", r.findings.some((f) => f.detector === "authorization_header") && !r.value.includes(t) && /Authorization: Bearer \[REDACTED/.test(r.value), r.value);
-  for (const form of ["DB_PASSWORD=%", "client_secret: %", "api-key = '%'", "SERVICE_TOKEN=\"%\"", "access_key:%"]) {
+  for (const form of ["DB_PASSWORD=%", "client_secret: %", "api-key = '%'", "SERVICE_TOKEN=\"%\"", "access_key:%", "{\"client_secret\":\"%\"}", "{ 'db_password' : '%' }", "{\\\"api_key\\\":\\\"%\\\"}"]) {
     const v = mkpw();
     r = classifyText("env " + form.split("%").join(v) + " end");
     check(`secret_assignment: ${form.split("%").join("…")}`, r.findings.some((f) => f.detector === "secret_assignment") && !r.value.includes(v), r.value);
   }
+  r = classifyText('{"token": null, "has_password": true, "tokens": 12, "secret": ""}');
+  check("secret_assignment: JSON keys without a value of their own are not credentials", r.findings.length === 0, r);
   r = classifyText("password=[REDACTED:secret_field]");
   check("secret_assignment: an existing marker is not redacted again, and keeps the text restricted", r.value === "password=[REDACTED:secret_field]" && r.class === "restricted" && r.findings.length === 1 && r.findings[0].action === "none", r);
   r = classifyText("deployer [REDACTED:wallet_address] asked [REDACTED:something_else]");

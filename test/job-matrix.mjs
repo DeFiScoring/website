@@ -37,6 +37,9 @@ import { planBackfill, controlBackfill, runBackfillTick, backfillReport } from "
 import { fixtureAdapter } from "../worker/lib/ingest-adapters.js";
 import { jobLag } from "../worker/lib/job-lag.js";
 import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
+import { EXPLORER_RETRY } from "../worker/lib/providers.js";
+
+EXPLORER_RETRY.wait = async () => {};   // the injected faults do not pass, so nothing to wait for
 
 const results = [];
 const report = { pass: 0, xfail: 0, fail: 0, xpass: 0 };
@@ -99,6 +102,7 @@ async function freshEnv(extra = {}) {
   const now = Date.now();
   for (const [i, w] of [[1, W1], [2, W2]]) {
     await env.HEALTH_DB.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?,?,?,?)").bind("u" + i, w, now, now).run();
+    await env.HEALTH_DB.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'pro', 'active', ?, ?)").bind("u" + i, now, now).run();
   }
   return env;
 }

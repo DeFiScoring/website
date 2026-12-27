@@ -22,7 +22,7 @@ const errorsFor = (codes) => Object.fromEntries([...new Set(codes.map((c) => V.E
   return [String(h), { ...err(cs[0]), description: cs.join(" | ") }];
 }));
 const dec = { type: ["string", "null"], pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$" };
-const common = ["unauthenticated", "missing_scope", "wrong_environment", "not_found", "invalid_subject", "quota_exhausted", "stale", "quota_unavailable", "rights_unavailable"];
+const common = ["unauthenticated", "missing_scope", "wrong_environment", "not_found", "invalid_subject", "quota_exhausted", "stale", "quota_unavailable", "rights_unavailable", "purpose_denied", "purpose_unavailable"];
 
 const spec = {
   openapi: "3.1.0",
@@ -77,7 +77,8 @@ const spec = {
         as_of: V.INPUT_SCHEMA.asOf,
       } },
       Error: { type: "object", required: ["api_version", "error"], properties: { api_version: { type: "string" }, error: { type: "object", properties: {
-        code: { enum: Object.keys(V.ERRORS) }, message: { type: "string" } } } } },
+        code: { enum: Object.keys(V.ERRORS) }, message: { type: "string" },
+        reason: { type: "string", description: "Only with purpose_denied: the policy's own code (docs/data-contracts/purpose-policy.md)." } } } } },
     },
   },
 };

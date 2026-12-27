@@ -240,7 +240,7 @@
             }
           },
           "403": {
-            "description": "missing_scope | wrong_environment | denied_book | cross_book_evidence",
+            "description": "missing_scope | wrong_environment | purpose_denied | denied_book | cross_book_evidence",
             "content": {
               "application/json": {
                 "schema": {
@@ -325,7 +325,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable | rights_unavailable",
+            "description": "stale | quota_unavailable | rights_unavailable | purpose_unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -428,7 +428,7 @@
             }
           },
           "403": {
-            "description": "missing_scope | wrong_environment | denied_book | cross_book_evidence",
+            "description": "missing_scope | wrong_environment | purpose_denied | denied_book | cross_book_evidence",
             "content": {
               "application/json": {
                 "schema": {
@@ -513,7 +513,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable | rights_unavailable",
+            "description": "stale | quota_unavailable | rights_unavailable | purpose_unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -635,7 +635,7 @@
             }
           },
           "403": {
-            "description": "missing_scope | wrong_environment | denied_book | cross_book_evidence",
+            "description": "missing_scope | wrong_environment | purpose_denied | denied_book | cross_book_evidence",
             "content": {
               "application/json": {
                 "schema": {
@@ -720,7 +720,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable | rights_unavailable | parity_failed",
+            "description": "stale | quota_unavailable | rights_unavailable | purpose_unavailable | parity_failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -899,6 +899,7 @@
                   "denied_book",
                   "cross_book_evidence",
                   "wrong_environment",
+                  "purpose_denied",
                   "not_found",
                   "no_revision_at_as_of",
                   "not_final",
@@ -912,11 +913,16 @@
                   "stale",
                   "quota_unavailable",
                   "rights_unavailable",
+                  "purpose_unavailable",
                   "parity_failed"
                 ]
               },
               "message": {
                 "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "description": "Only with purpose_denied: the policy's own code (docs/data-contracts/purpose-policy.md)."
               }
             }
           }

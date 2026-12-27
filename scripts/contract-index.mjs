@@ -48,6 +48,9 @@ const SLOT = /^(\d{4})_[a-z0-9_]+\.sql$/;
 
 // ---- facts from the tree ----
 
+/** The committed index. */
+export const readIndex = (root) => JSON.parse(fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8"));
+
 export function migrationFiles(root) {
   const dir = path.join(root, "migrations");
   return fs.readdirSync(dir).filter((f) => SLOT.test(f)).sort();
@@ -430,7 +433,7 @@ export function checkIndex(index, facts) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const index = JSON.parse(fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8"));
+  const index = readIndex(root);
   const facts = await readFacts(root);
   const ci = process.argv.indexOf("--carriers");
   if (ci > -1) Object.assign(facts, carrierFacts(root, JSON.parse(fs.readFileSync(process.argv[ci + 1], "utf8"))));

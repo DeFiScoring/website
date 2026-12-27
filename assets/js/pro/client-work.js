@@ -150,6 +150,7 @@ export function comparisonCSV(cmp, { made_at }) {
     ["meta", "made_at", null, null, null, made_at],
     ["period", "cutoff", cmp.pinned.from.cutoff, cmp.pinned.to.cutoff, null, null],
     ["period", "revision_digest", cmp.pinned.from.digest, cmp.pinned.to.digest, null, null],
+    ["period", "currency", cmp.totals.from.currency, cmp.totals.to.currency, null, null],
     ["total", "assessed_value", cmp.totals.from.assessed_value, cmp.totals.to.assessed_value, null, `${cmp.totals.from.coverage}; ${cmp.totals.to.coverage}`]];
   if (cmp.totals.from.debt_value != null) rows.push(["total", "debt_value", cmp.totals.from.debt_value, cmp.totals.to.debt_value, null, null]);
   rows.push(["trend", cmp.trend.shown ? "percent" : "not_shown", null, null, cmp.trend.shown ? cmp.trend.pct : null, cmp.trend.shown ? null : cmp.trend.reasons.join("; ")]);
@@ -183,8 +184,10 @@ const ERRORS = Object.freeze({
   grant_missing: "This needs a permission that has not been given.",
   quota_unknown: "No allowance is set for this yet, so it cannot start.",
   quota_exhausted: "The allowance for this period is used up.",
+  plan_required: "This needs a Pro plan.",
   plan_expired: "Your plan has ended, so new work cannot start.", plan_unknown: "Your plan could not be confirmed, so new work is paused.",
   permission_unknown: "Your permission could not be checked, so this is paused. Try again later.",
+  already_scheduled: "You already have this schedule. It is in the list, and nothing was added.",
   limit_reached: "You have reached the limit. Remove one first.",
   invalid_alias: "Enter a label of 1 to 80 characters.",
   member_not_found: "No account has this member ID. Ask the person to copy it from this page.",
@@ -203,7 +206,8 @@ const ERRORS = Object.freeze({
   already_withdrawn: "This copy is already withdrawn.", already_replaced: "This copy already has a replacement.",
   consent_wording_changed: "The wording has changed. Read it again before you agree.",
   sync_consent_required: "Schedules on our servers need the saved-drafts permission first. A reminder on this device does not.",
-  unknown_template: "Choose a template.", invalid_tz: "This time zone is not recognised.", cancelled: "This schedule was cancelled.",
+  unknown_template: "Choose a template.", invalid_layout: "This layout cannot be used in a schedule. Choose another one.",
+  already_prepared: "The draft for this period is already there, so it cannot be skipped.", invalid_tz: "This time zone is not recognised.", cancelled: "This schedule was cancelled.",
   sample_report: "This report uses sample data, so it cannot be sent for review.",
   not_previewed: "Open this report and preview it first.", not_rebuilt: "This saved report no longer gives the figures you previewed. Open it, preview it again and save it.",
   file_unreadable: "This file cannot be read. Ask the author for it again.",
