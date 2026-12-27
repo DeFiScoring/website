@@ -24,10 +24,12 @@ Status: draft for the owner. The policy is [`validation-policy.json`](validation
 | Record a materiality tier and review date (#526) | a role name | no change | no change | person check, if the owner wants one |
 | Start a canary | a role name | no change | no change | person check, if the owner wants one |
 | Roll back | a role name | no change | no change | none proposed: a rollback must never wait for a second person |
+| Create a rating override (#184) | a role name, reviewed evidence, an approval reference and an end date of at most 90 days. It can only withhold a rating or raise a severity | no change | no change | the approval reference is free text; nothing checks that it exists |
+| Revoke a rating override | a role name and a reason | no change | no change | this makes a published rating less strict, and one role can do it alone |
 
 The two pull requests cover different columns of the same records. #1585 keeps people out of role fields. #1665 adds the comparison of people beside the roles. Neither replaces the other, and neither weakens the policy.
 
-**Checked together on 26 December 2026**, by merging both onto `main` at `b3789ab9` in a throwaway copy: `model-people` 33/33, `role-name-guards` 34/34, `model-validation` 90/90, `model-change` 131/131, `model-monitoring` 65/65, `model-history` 111/111, `class-gate` 71/71, `append-only-guards` 46/46, `migrations-order` 160/160 and `contract-index` 112/112. Two list files conflict, `_changelog/185-role-name-guards.md` and `docs/contract-index.json`; in both, keep the lines of both sides. #1585 also contains #1571 and goes after it. Both PRs add a migration and wait for the hold on #200.
+**Checked together on 27 December 2026**, by merging both onto `main` at `79c4a56f` in a throwaway copy: `model-people` 33/33, `role-name-guards` 34/34, `model-validation` 94/94, `model-change` 131/131, `model-monitoring` 65/65, `model-history` 111/111, `class-gate` 71/71, `append-only-guards` 46/46, `snapshot` 148/148, `overrides` 121/121, `pit-archive-store` 46/46, `validation-archive` 78/78, `migrations-order` 160/160 and `contract-index` 120/120. `docs/contract-index.json` conflicts with both, because the slots 0079, 0082 and 0088 change from `planned` to `main`: take that change and keep every other line of `main`. `_changelog/185-role-name-guards.md` conflicts between the two: keep the lines of both. #1585 also contains #1571 and goes after it, or replaces it. Both PRs add a migration and wait for the hold on #200.
 
 **What neither can show.** Two accounts of one person give two references. Telling them apart needs the verified identity link (#238). Until then the owner confirms, outside the public record, that the validator and the author are two people.
 
@@ -42,6 +44,7 @@ Decided and not reopened here: a separate person for every tier, both scopes (co
 | 3 | Legal advice on supervisory model-risk guidance | **Decided on 27 December 2026:** going without it is an accepted risk for now. The [decision record](validation-decision-527.md#evidence-that-was-not-obtained) says what no page may claim meanwhile. | Nothing further is needed for #527. |
 | 4 | Gate artifact sign-offs by person | Extend the check of #1665 to them, so that all five sign-offs of #186 are as strong as the validation. | One person with two roles can sign off their own artifact. The validation still needs another person. |
 | 5 | A version whose validation later fails or expires | Decide whether it may stay active, and whether a rollback may restore it. Recommended: an expiry warns 60 days ahead and does not switch a model off; a failure halts new publications. | An expired or failed validation blocks only the next promotion. |
+| 6 | Who may revoke a rating override | Require another person than the one who created it, as #1665 does for promotion. Nothing outside the tests creates or revokes overrides yet, so this can be settled before the first one. | One role can lift a withheld rating alone. The record of it cannot be changed or deleted. |
 
 ### What the validator records
 
