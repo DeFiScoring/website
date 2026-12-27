@@ -4,7 +4,7 @@
 
 Issue #1721. Read by the ingestion work (#144). Data: [chain-state-inputs.json](chain-state-inputs.json). Suite: `test/chain-state-inputs.mjs`.
 
-The facts each rating engine needs, and the read that gives each one. A list, not a collector: no row says that a read runs today. It has 111 rows: 75 chain reads, 33 facts that a node cannot give, and 3 facts that no operation reads yet.
+The facts each rating engine needs, and the read that gives each one. A list, not a collector: no row says that a read runs today. It has 112 rows: 75 chain reads, 34 facts that a node cannot give, and 3 facts that no operation reads yet.
 
 ## How to read a row
 
@@ -77,17 +77,18 @@ The egress list allows the two calls below, but `interface.js` has no operation 
 
 | Fact | Unit | Read | Dataset | Freshness | Finality | When missing | Owner |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Underlying units per derivative unit. A token that is not an ERC-4626 vault has its own rate function, named in its registry record. | exact ratio of base units | `callAt` `convertToAssets(uint256)`, `decimals()` | `missing` | not decided (#146) | `published` | The rating is withheld. A missing ratio is never 1 (`exchange_rate_unsourced`) | #191 |
+| Underlying units per derivative unit. A token that is not an ERC-4626 vault has its own rate function, named in its registry record. | exact ratio of base units | `callAt` `convertToAssets(uint256)`, `decimals()` | `drv.relationship` | not decided (#146) | `published` | The rating is withheld. A missing ratio is never 1 (`exchange_rate_unsourced`) | #191 |
 | Supply of the derivative and of its underlying | token base units, with the token's decimals | `callAt` `totalSupply()`, `decimals()` | `missing` | not decided (#146) | `published` | The claim on that underlying stays unresolved (`underlying_supply_missing`) | #191 |
-| Pool price and active liquidity | sqrt price (Q64.96), and liquidity units | `callAt` `slot0()`, `liquidity()` | `missing` | not decided (#146) | `published` | The underlying is unresolved and the position is not rated (`pool_state_unusable`) | #191 |
-| Range and liquidity of one pool position | ticks, and liquidity units | `callAt` `positions(uint256)` | `missing` | not decided (#146) | `published` | The underlying is unresolved and the position is not rated (`pool_state_unusable`) | #191 |
-| Length of the redemption queue. The contract gives an amount. Days need a documented rule for each token. | days | `callAt` `unfinalizedStETH()` (example; the name differs per contract) | `missing` | not decided (#146) | `published` | Counterparty is insufficient (`queue_length_unknown`) | #191 |
-| Whether one key can upgrade the wrapper | holder address and holder type | `callAt` `owner()`, `hasRole(bytes32,address)` (example; the name differs per contract) | `missing` | not decided (#146) | `published` | Confidence drops one step and a note names the gap (`upgrade_control_unstated`) | #191 |
-| Stake per node operator | units of the staked asset per operator | `callAt` `getNodeOperatorsCount()` (example; the name differs per contract) | `missing` | not decided (#146) | `published` | Slashing is insufficient. An operator with unreadable stake may be the largest (`validator_set_unknown`) | #191 |
-| Signers needed to move bridged funds | signatures, out of a number of signers | `callAt` `getThreshold()`, `getOwners()` | `missing` | not decided (#146) | `published` | The bridge factor is insufficient. Unknown is never enough signers (`multisig_threshold_unknown`) | #191 |
-| Leverage of the position's strategy | ratio | Not a chain read: `issuer_disclosure` | `missing` | not decided (#146) | — | Leverage is insufficient (`leverage_unknown`) | #191 |
-| Market discount to the redemption value | fraction per time | Not a chain read: `market_feed` | `missing` | not decided (#146) | — | Depeg is insufficient (`discount_series_missing`) | #191 |
-| Security incidents of the bridge | dated events with a source | Not a chain read: `curated_research` | `missing` | not decided (#146) | — | The bridge factor is insufficient (`incident_record_incomplete`) | #191 |
+| Pool price and active liquidity | sqrt price (Q64.96), and liquidity units | `callAt` `slot0()`, `liquidity()` | `drv.pool_state` | not decided (#146) | `published` | The underlying is unresolved and the position is not rated (`pool_state_unusable`) | #191 |
+| Range and liquidity of one pool position | ticks, and liquidity units | `callAt` `positions(uint256)` | `drv.pool_state` | not decided (#146) | `published` | The underlying is unresolved and the position is not rated (`pool_state_unusable`) | #191 |
+| Length of the redemption queue. The contract gives an amount. Days need a documented rule for each token. | days | `callAt` `unfinalizedStETH()` (example; the name differs per contract) | `drv.counterparty` | not decided (#146) | `published` | Counterparty is insufficient (`queue_length_unknown`) | #191 |
+| Whether one key can upgrade the wrapper | holder address and holder type | `callAt` `owner()`, `hasRole(bytes32,address)` (example; the name differs per contract) | `drv.counterparty` | not decided (#146) | `published` | Confidence drops one step and a note names the gap (`upgrade_control_unstated`) | #191 |
+| Stake per node operator | units of the staked asset per operator | `callAt` `getNodeOperatorsCount()` (example; the name differs per contract) | `drv.validator_set` | not decided (#146) | `published` | Slashing is insufficient. An operator with unreadable stake may be the largest (`validator_set_unknown`) | #191 |
+| Signers needed to move bridged funds | signatures, out of a number of signers | `callAt` `getThreshold()`, `getOwners()` | `drv.bridge_security` | not decided (#146) | `published` | The bridge factor is insufficient. Unknown is never enough signers (`multisig_threshold_unknown`) | #191 |
+| Leverage of the position's strategy | ratio | Not a chain read: `issuer_disclosure` | `drv.leverage` | not decided (#146) | — | Leverage is insufficient (`leverage_unknown`) | #191 |
+| Market discount to the redemption value | fraction per time | Not a chain read: `market_feed` | `drv.discount_series` | not decided (#146) | — | Depeg is insufficient (`discount_series_missing`) | #191 |
+| Security incidents of the bridge | dated events with a source | Not a chain read: `curated_research` | `drv.bridge_security` | not decided (#146) | — | The bridge factor is insufficient (`incident_record_incomplete`) | #191 |
+| Rating of every underlying, from one snapshot. Our own published rating of the underlying, not an outside source. | severity 0-100 per dimension | Not a chain read: `curated_research` | `drv.underlying_ratings` | not decided (#146) | — | The position is unresolved. An underlying without a rating is never read as low risk (`underlying_not_in_snapshot`) | #191 |
 
 ## NFT collection class model
 
@@ -95,12 +96,12 @@ The egress list allows the two calls below, but `interface.js` has no operation 
 
 | Fact | Unit | Read | Dataset | Freshness | Finality | When missing | Owner |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Token standard of the contract | erc721 or erc1155 | `callAt` `supportsInterface(bytes4)` | `missing` | not decided (#146) | `published` | The collection is excluded (`not_a_collection`) | #192 |
-| Number of items. Many collections have no totalSupply(). Then the count comes from the transfer events. | items | `callAt` `totalSupply()` | `missing` | not decided (#146) | `published` | Sales activity is insufficient (`executed_sales_unavailable`) | #192 |
-| Items per holder, built from every transfer. Needs the full range from the deployment block. An ERC-1155 collection has other events. | items per address | `getLogs` `Transfer(address,address,uint256)` | `missing` | not decided (#146) | `published` | Ownership concentration is insufficient (`holder_distribution_unavailable`) | #192 |
-| Where metadata is stored and who can change it | storage class, and holder address | `callAt` `tokenURI(uint256)`, `owner()` (example; the name differs per contract) | `missing` | not decided (#146) | `published` | Metadata mutability is insufficient (`metadata_control_unknown`) | #192 |
-| Executed sales in the window | currency units, with buyer, seller and venue | Not a chain read: `marketplace` | `missing` | not decided (#146) | — | Sales activity is insufficient (`executed_sales_unavailable`) | #192 |
-| Executable bids | currency units per item, and quantity | Not a chain read: `marketplace` | `missing` | not decided (#146) | — | Bid depth is insufficient. The ask floor never replaces a bid (`bids_unavailable`) | #192 |
+| Token standard of the contract | erc721 or erc1155 | `callAt` `supportsInterface(bytes4)` | `nft.identity` | not decided (#146) | `published` | The collection is excluded (`not_a_collection`) | #192 |
+| Number of items. Many collections have no totalSupply(). Then the count comes from the transfer events. | items | `callAt` `totalSupply()` | `nft.supply` | not decided (#146) | `published` | Sales activity is insufficient (`executed_sales_unavailable`) | #192 |
+| Items per holder, built from every transfer. Needs the full range from the deployment block. An ERC-1155 collection has other events. | items per address | `getLogs` `Transfer(address,address,uint256)` | `nft.holders` | not decided (#146) | `published` | Ownership concentration is insufficient (`holder_distribution_unavailable`) | #192 |
+| Where metadata is stored and who can change it | storage class, and holder address | `callAt` `tokenURI(uint256)`, `owner()` (example; the name differs per contract) | `nft.metadata` | not decided (#146) | `published` | Metadata mutability is insufficient (`metadata_control_unknown`) | #192 |
+| Executed sales in the window | currency units, with buyer, seller and venue | Not a chain read: `marketplace` | `nft.sales` | not decided (#146) | — | Sales activity is insufficient (`executed_sales_unavailable`) | #192 |
+| Executable bids | currency units per item, and quantity | Not a chain read: `marketplace` | `nft.bids` | not decided (#146) | — | Bid depth is insufficient. The ask floor never replaces a bid (`bids_unavailable`) | #192 |
 
 ## Protocol token class model
 

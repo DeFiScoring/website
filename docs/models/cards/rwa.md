@@ -70,7 +70,7 @@ Synthetic dossiers in `test/fixtures/class-rwa/dossiers.mjs`; none describes a r
 ## Validation status
 Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results, including the redemption-suspension outcome.
 
-Implementation check, not validation: NAV valuation age (the current NAV document, its age, the disclosed-frequency bound, the confidence and abstention limits, and when `nav_total` is withheld) is recomputed by an independent oracle written from its definition in `docs/models/oracles.md` (`scripts/oracle/class_oracle.py`, `test/class-oracle.mjs`). The #190 divergence, age rounded to 2 dp before the limit check, is fixed in this change: the exact age is compared and `nav_age_days` stays rounded for display. The other factors are documentary-evidence rules, not arithmetic, and are covered by `test/class-rwa.mjs`.
+Implementation check, not validation: NAV valuation age (the current NAV document, its age, the disclosed-frequency bound, the confidence and abstention limits, and when `nav_total` is withheld) is recomputed by an independent oracle written from its definition in `docs/models/oracles.md` (`scripts/oracle/class_oracle.py`, `test/class-oracle.mjs`). The #190 divergence, age rounded to 2 dp before the limit check, is fixed in this change: the exact age is compared and `nav_age_days` stays rounded for display. The attestation, settlement, gate, role, review and confidence figures are recomputed the same way (`rwa_figures`). The documentary rules are covered by `test/class-rwa.mjs`.
 
 ## Change history
 - 0.1.0-draft (2026-12-10): first draft for #190. Limits null, gate not passed, no reviewer sign-off.
@@ -80,3 +80,4 @@ Implementation check, not validation: NAV valuation age (the current NAV documen
 - 2026-12-23 (0.1.0-draft, behaviour fix, #190): the legal dimension names position, instrument and structure; an unstated instrument or custodian is `insufficient`; an instrument that differs from the structure is `conflicting`; a finding with no reviewer is not read; the attestation type is shown and an unstated period is noted. Limits stay null; no output was published.
 - 2026-12-23 (0.1.0-draft, owner decision, #190): a NAV valued after the evaluation time is `insufficient`, and a conflicting NAV withholds `nav_total`. A valuation time that is not a date is also `insufficient`. Limits stay null; no output was published.
 - 2026-12-24 (0.1.0-draft, defect fix, #190): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.
+- 2026-12-27 (documentation only, version unchanged, #190): the calculation oracle covers the figures other than NAV age. No divergence was found.

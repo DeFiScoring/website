@@ -43,7 +43,7 @@ Four dimensions, mapped to #177 common keys. Fungible-token dimensions (`peg_sta
 | Filter | What it flags |
 |---|---|
 | `self_trade` | Buyer is the seller. |
-| `circular_flow` | A token goes A → B and later B → A; both legs are flagged. |
+| `circular_flow` | A token goes A → B and later B → A, or returns to its first seller through a chain of at most `wash.circle_max_sales` sales. Every leg is flagged. |
 | `reward_venue` | The trade is on a listed reward-farming venue. |
 | `zero_fee` | A zero fee at or above a price floor. |
 
@@ -112,7 +112,7 @@ Confidence and abstention reasons are shown alongside.
 Each exclusion carries its review state. With no dated review by the evaluation time it is `unreviewed`, never confirmed.
 
 ## Known limitations and failure modes
-- The wash filters are heuristics. Circular flows through three or more addresses, and wash trading spread across many wallets, are not caught by this version. The gap is a lower bound on artificial volume.
+- The wash filters are heuristics. A circle longer than the limit, one that includes a free transfer between two of its addresses, and wash trading spread across many wallets are not caught. A genuine seller who later buys the same token back is flagged. The gap is a lower bound on artificial volume.
 - Trait bids are not included in depth. A collection whose liquidity sits in trait bids reads as shallower than it is.
 - Concentration uses the largest holder's share only. Clusters of wallets under one owner are not merged.
 - Executed-sales and bid data may need a licensed source (#114). No source is assumed, and none is wired in this slice.
@@ -145,3 +145,4 @@ Implementation check, not validation: `bidDepth`, `holderConcentration` and `was
 - 2026-12-23 (0.1.0-draft, behaviour fix, #192): an excluded collection carries its review state. Thresholds stay null; no output was published.
 - 2026-12-23 (0.1.0-draft, owner decision, #192): one holder with two counts is `conflicting` and gives no share. Thresholds stay null; no output was published.
 - 2026-12-24 (0.1.0-draft, defect fix, #192): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.
+- 2026-12-27 (0.1.0-draft, #192): the circular-flow filter follows a token through more than two addresses, up to the new unset threshold `wash.circle_max_sales`. Thresholds stay null; no output was published.
