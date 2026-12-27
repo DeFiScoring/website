@@ -56,8 +56,6 @@ Claim kinds and states:
 | `scenario` | `verified` plus `scenario` claims with the requested name | explicit residual unless the scenario covers it |
 | `unresolved` | the verified view restricted to what is unresolved | listed |
 
-**A claim that moves value states its rate.** One for one is written `rate: "1"`. A followed claim without a rate is not followed further: its value stays in `unresolved` with reason `<claim>:conversion_rate_missing`.
-
 **Conservation is exact in every view.** The test is `held = legs + unresolved`, with no value created. A conversion pays `in × rate − fee`, rounded toward zero to the claim's `decimals`. The fee and the rounding residual are legs of their own.
 
 If the share is marked above what the conversion pays, the gap becomes an unresolved residual (`unexplained_at_common_state`). If a mapping pays out more than went in, it has created value, which means principal was duplicated. The view is then `usable: false` with `blocked_reason: conservation_failed`. `compareViews` reports it blocked and unscored, with the duplicated value.
