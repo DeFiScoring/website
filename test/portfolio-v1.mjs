@@ -37,7 +37,7 @@ const KEY = "test-session-key", DAY = 86_400_000, MIN = 60_000;
 const ON = { PORTFOLIO_API_ENABLED: "true" };
 const W = (h) => "0x" + h.repeat(40).slice(0, 40);
 const acct = (h, chain = 1) => `eip155:${chain}:${W(h)}`;
-let clock = Date.now() - (Date.now() % MIN);
+let clock = Math.floor(Date.now() / MIN) * MIN;
 const START = clock;
 
 function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {

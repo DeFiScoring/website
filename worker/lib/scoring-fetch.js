@@ -22,7 +22,7 @@ export async function scoringFetch(url, init) {
       throw new Error("subrequest_budget_exhausted");
     }
     budget.used++;
-    if (budget.timeoutMs) return fetch(url, { signal: AbortSignal.timeout(budget.timeoutMs), ...init });
+    if (budget.timeoutMs) return fetch(url, { ...init, signal: init?.signal || AbortSignal.timeout(budget.timeoutMs) });
   }
   return fetch(url, init);
 }
