@@ -9,3 +9,6 @@
 - The ledger remembers a failure that comes back after its cause was confirmed, also when the report leaves the earlier entry out (`recurrence_omitted`). A review recorded after the confirmation is refused.
 - A recurrence that a refused confirmation already showed cannot be left out of the next request. A trusted failure on a commit outside the given history is refused (`occurrence_outside_history`).
 - Older ledgers still load. Each entry is judged by the rules it was written under, and new entries follow the current ones (`rc/2`).
+- A failure that says nothing but `exit code 1`, or whose text was withheld, can no longer be given a confirmed cause (`failure_not_identified`, rules `rc/4`). Different failures share that fingerprint.
+- New text that INT-015's detectors would redact is refused, not only the fixed credential shapes.
+- The failure dossier reads admissions from the replayed INT-025 log, not from its caller. It keeps repairs that were proposed or attempted and did not hold, and says for each solution whether it is proposed, attempted, rejected, verified or qualified. A reviewer who took part in the repair is recognised under other forms of the same name.
