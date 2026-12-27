@@ -177,6 +177,14 @@ check("the two runs give the same reconciliation digest", runs[0].reconciliation
   check("lost authority: publication is closed and nothing is admitted", !(await publicationOpen(lost)) && !(await admits(lost, { generation: 1 })));
   check("lost authority: no new lease", (await acquireLease(lost, "w2", { now: AT })).ok === false);
 
+  check("lost authority: quiesce refuses", (await quiesce(lost, { by: "x", at: AT })).error === "authority_unavailable");
+  lost.setAvailable(true);
+  check("…and the record is unchanged", (await lost.get()).state === FENCE_STATE.OPEN);
+  for (const [what, answer] of [["an open record", { ok: true, record: { state: FENCE_STATE.OPEN } }], ["no record", { ok: true }], ["nothing", undefined]]) {
+    const q = await quiesce({ ...lost, quiesce: async () => answer }, { by: "x", at: AT });
+    check(`quiesce never reports success when the answer holds ${what}`, q.ok === false && q.error === "authority_unavailable", q);
+  }
+
   const busy = createControlRecord();
   await acquireLease(busy, "w", { now: AT });
   await quiesce(busy, { by: "x", at: AT });
