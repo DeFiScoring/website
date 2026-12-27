@@ -115,7 +115,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
   }] : [];
 
   const allTokens = [...nativeRow, ...tokenRows];
-  // Pick the most informative source label for the chain: alchemy/moralis
+  // Pick the most informative source label for the chain: moralis
   // beats etherscan beats native-only. Useful for the diag UI so the user
   // can see "Polygon scanned via etherscan" when their plan limits us.
   const sources = new Set(allTokens.map((t) => t.source).filter(Boolean));
@@ -245,7 +245,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
     unpricedCount,
     pricingStatus,
     chains: perChain,
-    providerHealth, // { alchemy: 5, etherscan: 6, native: 1, ... }
+    providerHealth, // { moralis: 5, etherscan: 6, native: 1, ... }
 
     // Legacy fields (kept until T7 SPA rewrite lands):
     wallet: address,

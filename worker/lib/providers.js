@@ -1,20 +1,18 @@
 // worker/lib/providers.js
 // ----------------------------------------------------------------------------
-// Unified read interface across Alchemy / Moralis / Etherscan v2 (+ public
-// RPC). Each function takes (chain, env, ...) and returns normalized data, so
-// handlers never branch on which provider answered.
+// Unified read interface across the operator's own nodes, Moralis and
+// Etherscan v2. Each function takes (chain, env, ...) and returns normalized
+// data, so handlers never branch on which source answered.
 //
 // Tiering:
-//   1. Alchemy   — preferred when ALCHEMY_KEY is set AND the chain has an
-//                  Alchemy network (chain.alchemy). Best ERC-20 + NFT shape.
-//   2. Moralis   — fallback when MORALIS_KEY is set. Useful for chains
-//                  Alchemy doesn't cover (gnosis) and as a redundant backstop.
+//   1. The operator's node — RPC_URL_<chainId>, or ETH_RPC_URL for Ethereum.
+//                  Contract reads, native balances and transaction counts, one
+//                  by one or as a batch.
+//   2. Moralis   — when MORALIS_KEY is set. A node has no index of the tokens
+//                  an address holds, so token lists start here.
 //   3. Etherscan v2 — last resort, available on every chain in the registry
 //                  via a single ETHERSCAN_API_KEY. Slower (sequential
-//                  balanceOf eth_call per token) but always works.
-//
-// This guarantees /api/portfolio works on day one with only the ETHERSCAN_API_KEY
-// the project already has, and silently upgrades when richer keys are added.
+//                  balanceOf per token).
 // ----------------------------------------------------------------------------
 
 import { scoringFetch, scoringBudgetExhausted } from "./scoring-fetch.js";
@@ -62,64 +60,71 @@ function bigIntToAmount(raw, decimals) {
   return whole + frac;
 }
 
-// ----- Alchemy ---------------------------------------------------------------
+// ----- The operator's node ---------------------------------------------------
 
-async function alchemyRpc(chain, env, method, params) {
-  if (!chain.alchemy || !env.ALCHEMY_KEY) throw new Error('alchemy unavailable');
-  const url = `https://${chain.alchemy}.g.alchemy.com/v2/${env.ALCHEMY_KEY}`;
+// JSON-RPC URL of the operator's node for a chain, or null. `ETH_RPC_URL` is
+// the older name for Ethereum's; the others follow RPC_URL_<chainId>, so
+// adding one needs no code change.
+function nodeUrl(chain, env) {
+  const perChain = env[`RPC_URL_${chain.chainId}`];
+  if (perChain) return perChain;
+  if (chain.chainId === 1 && env.ETH_RPC_URL) return env.ETH_RPC_URL;
+  return null;
+}
+const hasNode = (chain, env) => !!nodeUrl(chain, env);
+
+// Whether a batch of contract reads has somewhere to go: a node set up here, or
+// the chain reader (lib/chain/reader.js) where it answers for this chain.
+export const canBatch = (chain, env, { reader } = {}) => hasNode(chain, env) || reader?.modeOf(chain.id) === 'on';
+
+async function nodePost(chain, env, body) {
+  const url = nodeUrl(chain, env);
+  if (!url) throw new Error('node unavailable');
   const r = await scoringFetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(`alchemy http ${r.status}`);
-  const j = await r.json();
-  if (j.error) throw new Error(`alchemy:${method}:${j.error.message}`);
+  if (!r.ok) throw new Error(`node http ${r.status}`);
+  return r.json();
+}
+
+async function nodeRpc(chain, env, method, params) {
+  const j = await nodePost(chain, env, { jsonrpc: '2.0', id: 1, method, params });
+  if (j.error) throw new Error(`node: ${j.error.message}`);
   return j.result;
 }
 
-// JSON-RPC batch: one HTTP request carrying N calls. Alchemy supports this and
-// it is the difference between a token-metadata sweep costing 1 subrequest and
-// costing N. A Cloudflare Worker invocation is capped at 50 subrequests on the
-// free plan, and a 5-chain portfolio scan that issued one metadata call per
-// token (up to 100 per chain) blew that budget on the first chain, leaving the
-// rest of the wallet's chains silently unscanned.
+// JSON-RPC batch: one HTTP request carrying N calls. It is the difference
+// between a sweep over a wallet's positions costing 1 subrequest and costing N.
+// A Cloudflare Worker invocation is capped at 50 subrequests on the free plan,
+// and a 5-chain scan that issued one call per item blew that budget on the
+// first chain, leaving the rest of the wallet's chains silently unscanned.
 // Exported so protocol readers can amortise per-item reads (e.g. one
 // eth_call per Uniswap V3 position) into a single HTTP subrequest.
 // With a `reader`, a batch of eth_calls may be answered by it (see ethCall).
-export async function alchemyRpcBatch(chain, env, calls, { reader, signal } = {}) {
-  if (!chain.alchemy || !env.ALCHEMY_KEY) throw new Error('alchemy unavailable');
+export async function nodeRpcBatch(chain, env, calls, { reader } = {}) {
   if (!calls.length) return [];
   if (reader && calls.every((c) => c.method === 'eth_call')) {
     return reader.callMany(chain.id, calls.map((c) => c.params[0]), async (served) => {
-      const out = await alchemyRpcBatch(chain, env, calls, { signal });
-      served('legacy_alchemy');
+      const out = await nodeRpcBatch(chain, env, calls);
+      served('legacy_public');
       return out;
     });
   }
-  const entries = await alchemyBatch(chain, env, calls, signal);
+  const entries = await nodeBatch(chain, env, calls);
   const errors = entries.filter((e) => e.error);
   if (errors.length && errors.length === calls.length) {
-    throw Object.assign(new Error(`alchemy batch: all ${calls.length} calls errored`), { code: errors.at(-1).error.code });
+    throw Object.assign(new Error(`node batch: all ${calls.length} calls errored`), { code: errors.at(-1).error.code });
   }
   return entries.map((e) => (e.error ? undefined : e.result));
 }
 
 // The same, with each call's `result` or `error`, for a reader to which a
 // contract that refuses is an answer.
-async function alchemyBatch(chain, env, calls, signal) {
-  if (!chain.alchemy || !env.ALCHEMY_KEY) throw new Error('alchemy unavailable');
+async function nodeBatch(chain, env, calls) {
   if (!calls.length) return [];
-  const url = `https://${chain.alchemy}.g.alchemy.com/v2/${env.ALCHEMY_KEY}`;
-  const body = calls.map((c, i) => ({ jsonrpc: '2.0', id: i, method: c.method, params: c.params }));
-  const r = await scoringFetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  });
-  if (!r.ok) throw new Error(`alchemy http ${r.status}`);
-  const j = await r.json();
+  const j = await nodePost(chain, env, calls.map((c, i) => ({ jsonrpc: '2.0', id: i, method: c.method, params: c.params })));
   // Responses may come back out of order — reassemble by id. A per-call error
   // yields undefined for that slot rather than failing the whole batch.
   //
@@ -135,7 +140,7 @@ async function alchemyBatch(chain, env, calls, signal) {
     out[entry.id] = entry.error ? { error: entry.error } : { result: entry.result };
   }
   if (answered.size < calls.length) {
-    throw new Error(`alchemy batch: ${calls.length - answered.size} of ${calls.length} calls unanswered`);
+    throw new Error(`node batch: ${calls.length - answered.size} of ${calls.length} calls unanswered`);
   }
   return out;
 }
@@ -258,8 +263,7 @@ export async function onceMoreWhenBusy(ask, again = ask) {
 // getUserAccountData, Compound V3 supply/borrow balances, and Uniswap V3
 // LP NFT counts, without having to know which provider answered.
 //
-// Tier order: Alchemy → the operator's node, if one is configured → Etherscan
-// v2. The explorer comes last because it counts calls per second: a scan makes
+// Tier order: the operator's node, if one is configured → Etherscan v2. The explorer comes last because it counts calls per second: a scan makes
 // dozens of contract reads at once, and each one that asks the explorer first
 // takes a place from the reads only the explorer can answer. It also means a
 // Safe user can sign in (EIP-1271, lib/auth.js) while the explorer is busy.
@@ -284,7 +288,6 @@ const isRevert = (e) => !!e && /revert|invalid opcode|out of gas/i.test(String(e
 
 async function readContract(chain, env, to, data, served = () => {}) {
   const tiers = [
-    ['legacy_alchemy', () => alchemyRpc(chain, env, 'eth_call', [{ to, data }, 'latest'])],
     ['legacy_public', () => nodeRpc(chain, env, 'eth_call', [{ to, data }, 'latest'])],
     ['legacy_etherscan', () => etherscanCall(chain, env, { module: 'proxy', action: 'eth_call', to, data, tag: 'latest' })],
   ];
@@ -298,30 +301,6 @@ async function readContract(chain, env, to, data, served = () => {}) {
     }
   }
   return { hex: null, reverted };
-}
-
-async function nodeRpc(chain, env, method, params) {
-  const rpc = publicRpcFor(chain, env);
-  if (!rpc) throw new Error('node unavailable');
-  const r = await scoringFetch(rpc, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-  });
-  if (!r.ok) throw new Error(`node http ${r.status}`);
-  const j = await r.json();
-  if (j.error) throw new Error(`node: ${j.error.message}`);
-  return j.result;
-}
-
-// Public JSON-RPC endpoint for a chain, when the operator configured one.
-// `ETH_RPC_URL` already exists in wrangler.jsonc vars; per-chain overrides
-// follow the RPC_URL_<chainId> convention so adding one needs no code change.
-function publicRpcFor(chain, env) {
-  const perChain = env[`RPC_URL_${chain.chainId}`];
-  if (perChain) return perChain;
-  if (chain.chainId === 1 && env.ETH_RPC_URL) return env.ETH_RPC_URL;
-  return null;
 }
 
 // ABI helpers — pulled out of lib/defi.js so any handler can decode return
@@ -359,12 +338,12 @@ export async function getNativeBalance(chain, env, address) {
   // showing a 0 balance that's actually "we couldn't read this chain".
   const failures = [];
 
-  // Tier 1 — Alchemy
-  if (chain.alchemy && env.ALCHEMY_KEY) {
+  // Tier 1 — the operator's node
+  if (hasNode(chain, env)) {
     try {
-      const hex = await alchemyRpc(chain, env, 'eth_getBalance', [address, 'latest']);
+      const hex = await nodeRpc(chain, env, 'eth_getBalance', [address, 'latest']);
       return Number(quantity(hex, 'balance')) / 1e18;
-    } catch (e) { failures.push(`alchemy: ${e.message || e}`); }
+    } catch (e) { failures.push(`node: ${String(e.message || e).replace(/^node: /, '')}`); }
   }
   // Tier 2 — Moralis
   if (chain.moralis && env.MORALIS_KEY) {
@@ -398,52 +377,7 @@ export async function getErc20Balances(chain, env, address) {
   // to waste price-API budget on tokens whose name says "visit t.me/...".
   const failures = [];
 
-  // Tier 1 — Alchemy: returns balances + metadata in 1+N calls
-  if (chain.alchemy && env.ALCHEMY_KEY) {
-    try {
-      const res = await alchemyRpc(chain, env, 'alchemy_getTokenBalances', [address, 'erc20']);
-      // A pageKey means more balances exist: the first page is not the
-      // wallet's list (#119, owner ruling 2026-12-18), so this tier fails and
-      // the next one is asked. Never returned as complete.
-      if (res && res.pageKey != null && res.pageKey !== '') throw new Error('truncated (pageKey)');
-      if (!Array.isArray(res?.tokenBalances)) throw new Error('no token list in the answer');
-      // A row without a balance (Alchemy gives such a row an `error`) was not read. The contract is asked.
-      const unread = res.tokenBalances.filter((t) => !isHex(t?.tokenBalance));
-      const read = await askContracts(chain, env, unread.map((t) => t?.contractAddress),
-        ERC20_BALANCE_OF_SELECTOR + pad32Hex(address), 'the balance');
-      const balanceOf = new Map(unread.map((t, i) => [t, read[i] || '0x']));
-      const filtered = res.tokenBalances.map((t) => ({ ...t, tokenBalance: balanceOf.get(t) ?? t.tokenBalance }))
-        .filter((t) => hexToBigIntSafe(t.tokenBalance) > 0n);
-      // Cap at 100 tokens per chain so we don't blow past CPU/time on dust farms.
-      const capped = filtered.slice(0, 100);
-      // Metadata for every token, batched 25 calls per HTTP request — see
-      // alchemyRpcBatch. Worst case: 100 tokens = 4 subrequests, not 100.
-      const metas = [];
-      for (let i = 0; i < capped.length; i += 25) {
-        const slice = capped.slice(i, i + 25);
-        const batch = await alchemyRpcBatch(
-          chain, env,
-          slice.map((t) => ({ method: 'alchemy_getTokenMetadata', params: [t.contractAddress] })),
-        );
-        metas.push(...batch);
-      }
-      // Without its details nothing is known about a token. The next source is asked instead.
-      if (metas.includes(undefined)) throw new Error('token details missing');
-      return await withAmounts(chain, env, capped.map((t, i) => {
-        const meta = metas[i] || {};
-        return {
-          contract: t.contractAddress.toLowerCase(),
-          symbol: meta.symbol || 'UNKNOWN',
-          name: meta.name || 'Unknown',
-          logo: meta.logo || null,
-          decimals: givenDecimals(meta.decimals),
-          raw: hexToBigIntSafe(t.tokenBalance),
-          source: 'alchemy',
-        };
-      }));
-    } catch (e) { failures.push(`alchemy: ${e.message || e}`); }
-  }
-  // Tier 2 — Moralis
+  // Tier 1 — Moralis
   if (chain.moralis && env.MORALIS_KEY) {
     try {
       const mapped = (await moralisTokens(chain, env, address)).map((t) => ({
@@ -461,7 +395,7 @@ export async function getErc20Balances(chain, env, address) {
       return cleaned;
     } catch (e) { failures.push(`moralis: ${e.message || e}`); }
   }
-  // Tier 3 — Etherscan v2: derive token list from tokentx history, then
+  // Tier 2 — Etherscan v2: derive token list from tokentx history, then
   // one balanceOf per token (ethCall). Sequential (free-tier 5 rps cap) — slow
   // but works on every chain with just the existing ETHERSCAN_API_KEY.
   try {
@@ -532,7 +466,7 @@ async function withAmounts(chain, env, tokens) {
     .filter((t) => Number.isFinite(t.amount) && t.amount > 0);
 }
 
-// How many contracts are asked one by one where no batch endpoint is set up.
+// How many contracts are asked one by one where no node is set up.
 const MAX_SINGLE_READS = 8;
 
 // The same question to each contract: what it answered, or null when it refused. Throws when a contract
@@ -541,9 +475,9 @@ const MAX_SINGLE_READS = 8;
 async function askContracts(chain, env, contracts, data, what) {
   if (!contracts.length) return [];
   const answers = [];
-  if (chain.alchemy && env.ALCHEMY_KEY) {
+  if (hasNode(chain, env)) {
     for (let i = 0; i < contracts.length; i += 25) {
-      const batch = await alchemyBatch(chain, env, contracts.slice(i, i + 25)
+      const batch = await nodeBatch(chain, env, contracts.slice(i, i + 25)
         .map((to) => ({ method: 'eth_call', params: [{ to, data }, 'latest'] })));
       answers.push(...batch.map(({ result, error }) => ({ hex: result, reverted: isRevert(error) })));
     }
@@ -598,45 +532,21 @@ export async function getFirstTxTimestamp(chain, env, address, signal) {
   }
 }
 
-// The same date from a node: the oldest external transfer the address sent or received. Both
-// directions have to answer. With one of them unread, the other's date may not be the first.
-async function firstTxFromNode(chain, env, address, signal) {
-  const oldest = { fromBlock: '0x0', toBlock: 'latest', category: ['external'], order: 'asc',
-                   maxCount: '0x1', excludeZeroValue: false, withMetadata: true };
-  const sides = await alchemyRpcBatch(chain, env, [{ fromAddress: address }, { toAddress: address }]
-    .map((side) => ({ method: 'alchemy_getAssetTransfers', params: [{ ...oldest, ...side }] })), { signal });
-  const dates = [];
-  for (const side of sides) {
-    if (!Array.isArray(side?.transfers)) throw new Error('alchemy: no transfer list');
-    if (!side.transfers.length) continue;
-    const at = Date.parse(side.transfers[0]?.metadata?.blockTimestamp);
-    if (!isTxTime(at)) throw new Error('alchemy: no transfer time');
-    dates.push(at);
-  }
-  return dates.length ? Math.min(...dates) : null;
-}
-
-// The node says that this key, or this chain, does not have the call at all. That stays so.
-const leftOutByNode = (e) => e?.message === 'alchemy http 403' || e?.code === -32601;
-
-const hasNode = (chain, env) => !!(chain.alchemy && env.ALCHEMY_KEY);
-
 /**
  * First-tx timestamps for an address on several chains, in the order of
  * `chains`: [{ chain, ok, firstTxAt, error, refusal }].
  *
  * Five chains at once can be more than the explorer allows in a second. Where
- * it gave no answer, a node is asked for that chain, if one is set up. Where
- * that failed as well and the explorer was only busy, the explorer is asked
- * again. Any other failure would be the same a second later.
+ * it was only busy, it is asked again. Any other failure would be the same a
+ * second later. A node cannot answer in its place: it keeps no index of the
+ * transactions of an address.
  *
- * A request that hangs holds up nobody: after a third of the limit the node is
- * asked and the busy chains get their next try, while the open request may
- * still answer until the limit.
+ * A request that hangs holds up nobody: after a third of the limit the busy
+ * chains get their next try, while the open request may still answer until the
+ * limit.
  *
- * `refusal: 'plan'` stays only on a chain that nothing here can read, for any
- * wallet: one without a node, or one that the node leaves out as well. Where a
- * node failed in another way, it is a failed read.
+ * `refusal: 'plan'` is a chain that the explorer's plan leaves out, for any
+ * wallet.
  */
 export async function getFirstTxTimestamps(chains, env, address) {
   const { rounds, pauseMs, gapMs, limitMs, wait } = EXPLORER_RETRY;
@@ -659,23 +569,15 @@ export async function getFirstTxTimestamps(chains, env, address) {
   };
   const ask = (i) => {
     const asked = getFirstTxTimestamp(chains[i], env, address, limit).then((r) => {
-      note(i, r.refusal === 'plan' && hasNode(chains[i], env) ? { ...r, refusal: null } : r);
+      note(i, r);
       return r;
     });
     open.push(asked);
     return asked;
   };
 
-  const first = chains.map(async (chain, i) => {
-    const asked = ask(i);
-    if (!hasNode(chain, env)) return;
-    const r = await orSlow(asked);
-    if (r?.ok || over()) return;
-    await firstTxFromNode(chain, env, address, limit).then(
-      (firstTxAt) => note(i, { ok: true, firstTxAt }),
-      (e) => { if (r?.refusal === 'plan' && leftOutByNode(e)) note(i, r); });
-  });
-  await orSlow(Promise.all([...first, ...open]));
+  chains.forEach((_, i) => ask(i));
+  await orSlow(Promise.all(open));
 
   for (let round = 0; round < rounds; round++) {
     const busy = [...chains.keys()].filter((i) => found[i].refusal === 'busy');
@@ -689,7 +591,7 @@ export async function getFirstTxTimestamps(chains, env, address) {
     }
     await orSlow(Promise.all(asked));
   }
-  await Promise.race([complete, Promise.all([...first, ...open])]);
+  await Promise.race([complete, Promise.all(open)]);
   const answers = chains.map((chain, i) => ({ chain, ...found[i] }));
   done.abort();
   return answers;
@@ -710,9 +612,9 @@ export async function getLatestBlockNumber(chain, env) {
 
 // Tx count (for activity-factor scoring). Cheap — single eth_getTransactionCount.
 export async function getTransactionCount(chain, env, address) {
-  if (chain.alchemy && env.ALCHEMY_KEY) {
+  if (hasNode(chain, env)) {
     try {
-      const hex = await alchemyRpc(chain, env, 'eth_getTransactionCount', [address, 'latest']);
+      const hex = await nodeRpc(chain, env, 'eth_getTransactionCount', [address, 'latest']);
       return Number(hexToBigIntSafe(hex));
     } catch { /* fall through */ }
   }

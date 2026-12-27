@@ -176,6 +176,7 @@ Each rise is also recorded in the `changes` list of `test/fixtures/perf-budgets.
 | 2026-12-20 | asset-detail: script bytes, every profile and state; unavailable requests and total; 390px-slow4g-cpu4x complete LCP and ready | script 195 → 205 KiB; unavailable requests 23 → 27, total 297 → 315 KiB; LCP 4.9 → 4.1 s and ready 6.4 → 5.0 s (lowered) | The preload script (1.5 KB) and the reordered scripts above (finding 1). With unavailable data the three hints fail with the rest: 25 requests, 306,825 bytes. Same rules: requests max + 2, bytes × 1.05, throttled timings max × 1.25. |
 | 2026-12-22 | dashboard-home, 390px-slow4g-cpu4x, both states | LCP 5.7 → 3.9 s (lowered) | The onboarding dialog no longer waits for every script (finding 2 under the throttled profile). Same rule: max × 1.25. |
 | 2026-12-25 | dashboard-home: style bytes, every profile and state | style 83 → 89 KiB | The styles of the shared message box, of tables that become cards, of the alert rules' switch and of the phone order of Home (6.1 KB). Measured 88,533 style bytes. The total stays at 392 KiB (395,978 bytes measured), because the scripts of the protocol score pill and of the AI contract review (20.4 KB) now load only on pages with an element for them. The public home page stays at 104 KiB (102,794 measured, 108,040 before): the styles of the reading pages and of the account pages (8.1 KB) moved out of `landing.css`. |
+| 2026-12-26 | dashboard-home: requests, script and total bytes, every profile and state | requests 37 → 39, script 269 → 848 KiB, total 392 → 971 KiB | #1731 serves Chart.js and the icon library from this site. Visitors downloaded both before, from jsDelivr and unpkg, but the harness blocks other hosts and never counted them. The rise is their size (564,507 bytes) × 1.05. |
 
 ## Updating a budget
 
@@ -204,6 +205,6 @@ SITE_DIR=dist node test/perf-baseline.cjs --runs 5 --json report.json --md table
 - [x] Asset detail's script download before the asset request: the request now starts at about 1.3 s, LCP 3.25 s (2026-12-20).
 - [x] Dashboard home's mobile LCP for a new visitor: 4.7 → 3.1 s (2026-12-22).
 - [ ] Dashboard home's "ready" time on mobile (4.7 s): its cards wait for all of the page's scripts.
-- [ ] Third-party bytes. Every measured route loads `fonts.googleapis.com`, and dashboard home also loads jsDelivr, unpkg, CoinGecko and DefiLlama.
+- [ ] Third-party bytes. Every measured route loads `fonts.googleapis.com`, and dashboard home also loads CoinGecko and DefiLlama.
 - [ ] An inventory of scripts loaded on routes that do not use them, beyond the chart library.
 - [ ] Field (real visitor) measurement. This stays the owner's decision, and nothing here collects it.
