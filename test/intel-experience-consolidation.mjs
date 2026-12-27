@@ -245,7 +245,7 @@ const g1 = base().generation;
   function world({ contract = withLessons, gated = true } = {}) {
     const s = { xw: crosswalk.createStore(), ledger: rightsLedger.createLedger(), adm: admission.createAdmission() };
     let t = Date.parse("2026-12-19T10:00:00Z");
-    const deps = { resolveIdentity: (x) => crosswalk.resolve(s.xw, x.id), rightsPermit: (x, uses, at) => rightsLedger.permits(s.ledger, s.xw, x.id, uses, at), ...(gated ? { authorizeDecision: gate(contract) } : {}) };
+    const deps = { evidenceCollected: (list) => ({ collected: list.every((e) => e.kind === CITE[0].kind && e.digest === CITE[0].digest) }), resolveIdentity: (x) => crosswalk.resolve(s.xw, x.id), rightsPermit: (x, uses, at) => rightsLedger.permits(s.ledger, s.xw, x.id, uses, at), ...(gated ? { authorizeDecision: gate(contract) } : {}) };
     const run = (cmd) => admission.apply(s.adm, { at: new Date(t += 1000).toISOString(), ...cmd }, deps);
     const right = (id, use) => rightsLedger.recordRight(s.ledger, s.xw, { subject: id, use, state: "granted", source: "internal_authored", licence_ref: "INTERNAL-SYN-1", grantor: "synthetic-owner", valid_from: "2026-12-01T00:00:00Z", recorded_by: "steward-s", recorded_at: "2026-12-19T09:00:00Z" }, steward);
     function add(obs, kind, digest, uses = ["storage", "indexing", "rag"]) {
