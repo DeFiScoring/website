@@ -60,7 +60,7 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/; // it is one segment of every output key
 // A manifest never holds a credential, wallet address or account identifier.
 const FORBIDDEN_KEY = /(secret|token|password|passphrase|api[_-]?key|private[_-]?key|credential|account[_-]?id|wallet|mnemonic|seed[_-]?phrase|authorization|cookie)/i;
-const FORBIDDEN_VALUE = [/\b0x[0-9a-fA-F]{40}\b/, /\b(bc1|[13])[a-km-zA-HJ-NP-Z1-9]{25,62}\b/, /\b(sk|pk|rk)_(live|test)_[0-9A-Za-z]{8,}/, /\bBearer\s+\S+/i, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
+const FORBIDDEN_VALUE = [/\b0x[0-9a-fA-F]{40}\b/, /\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/, /\bbc1[02-9ac-hj-np-z]{11,87}\b/i, /\b(sk|pk|rk)_(live|test)_[0-9A-Za-z]{8,}/, /\bBearer\s+\S+/i, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
 
 function scanForbidden(v, path, out) {
   if (v && typeof v === 'object') {
@@ -189,6 +189,8 @@ export function envelopeProblems(e) {
       if (!f || !DIGEST.test(f.sha256 || '')) p.push(`outputs.files[${i}]:sha256`);
     }
   }
+  // A failed run may have died before it could measure itself; a result may not.
+  if (e.status === 'succeeded' && e.measured == null) p.push('missing_measured');
   if (e.measured && !(Number.isFinite(e.measured.run_ms) && Number.isFinite(e.measured.peak_memory_mb))) p.push('measured_shape');
   return p;
 }
