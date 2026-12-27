@@ -15,3 +15,4 @@
 - A stricter response policy (`STRICT_CSP`) is written down and every main page is tested
   under it. It is not sent.
 - The response policy itself is unchanged.
+- `test/page-width.cjs` measures a page that is too wide again for up to a second: the chart library now loads in the test, and a chart needs a moment to follow a smaller screen. A page that stays too wide still fails.
