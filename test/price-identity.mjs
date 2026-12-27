@@ -14,7 +14,7 @@ import worker from "../worker/index.js";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/ticker-collision.json", import.meta.url)));
 const ORIGIN = "https://defiscoring.com";
-const CHAIN = { id: "ethereum", name: "Ethereum", chainId: 1, alchemy: "eth-mainnet",
+const CHAIN = { id: "ethereum", name: "Ethereum", chainId: 1,
   coingecko: "ethereum", defillama: "ethereum", nativeSymbol: "ETH", nativeCoingeckoId: "ethereum" };
 
 const results = [];
@@ -59,24 +59,10 @@ globalThis.fetch = async (input, init) => {
     }
     return J({ coins });
   }
-  if (host.endsWith(".g.alchemy.com")) {
-    const body = JSON.parse(init.body);
-    const answer = (req) => {
-      if (req.method === "eth_getBalance") return { jsonrpc: "2.0", id: req.id, result: "0x0" };
-      if (req.method === "alchemy_getTokenBalances") {
-        return { jsonrpc: "2.0", id: req.id, result: { tokenBalances: allTokens.map((t) => ({
-          contractAddress: t.contract,
-          tokenBalance: "0x" + (BigInt(t.amount) * 10n ** 18n).toString(16) })) } };
-      }
-      if (req.method === "alchemy_getTokenMetadata") {
-        const t = allTokens.find((x) => x.contract === String(req.params[0]).toLowerCase());
-        // An empty symbol comes back as no metadata symbol, which the
-        // provider layer defaults to 'UNKNOWN'.
-        return { jsonrpc: "2.0", id: req.id, result: { symbol: t.symbol || null, name: t.name, decimals: 18 } };
-      }
-      return { jsonrpc: "2.0", id: req.id, result: "0x" };
-    };
-    return J(Array.isArray(body) ? body.map(answer) : answer(body));
+  if (host === "deep-index.moralis.io") {
+    if (u.includes("/balance")) return J({ balance: "0" });
+    // An empty symbol comes back as none, which the provider layer defaults to 'UNKNOWN'.
+    return J(allTokens.map((t) => ({ token_address: t.contract, symbol: t.symbol || null, name: t.name, decimals: 18, balance: String(BigInt(t.amount) * 10n ** 18n) })));
   }
   return J({});
 };
@@ -132,7 +118,7 @@ const searchCalls = () => log.filter((u) => u.includes("/search")).length;
 
   // ---- 7. end to end through GET /api/portfolio --------------------------
   log = [];
-  const wenv = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), ALCHEMY_KEY: "stub",
+  const wenv = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), MORALIS_KEY: "stub",
     ETHERSCAN_API_KEY: "stub", ALLOWED_ORIGINS: ORIGIN, SESSION_HMAC_KEY: "k" };
   const res = await worker.fetch(new Request(`${ORIGIN}/api/portfolio?address=${fx.wallet}&chains=ethereum`,
     { headers: { origin: ORIGIN } }), wenv, { waitUntil() {} });

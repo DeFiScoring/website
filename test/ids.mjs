@@ -137,7 +137,9 @@ const evm = (ref, addr, ns = "erc20") => normalizeDeployment({
 // distinct deployments and normalization is idempotent.
 {
   const N = 5000;
-  const seen = new Map(); // key -> canonical tuple
+  // key → the deployment it was made from, stated by the generator. Comparing with the library's own
+  // output instead would not see two deployments given one key and one normalized tuple.
+  const seen = new Map();
   let injective = true, idempotent = true, spellingStable = true, firstBad = null;
   for (let i = 0; i < N; i++) {
     const fam = i % 3;
@@ -165,7 +167,8 @@ const evm = (ref, addr, ns = "erc20") => normalizeDeployment({
     for (const v of variants) {
       if (normalizeDeployment(v).key !== n.key) { spellingStable = false; firstBad = firstBad || { v, n }; }
     }
-    const tuple = JSON.stringify(n.parts);
+    const tuple = JSON.stringify([input.chainNamespace, input.chainReference, input.assetNamespace, input.assetReference]);
+    if (JSON.stringify(Object.values(n.parts)) !== tuple) { injective = false; firstBad = firstBad || { input, n }; }
     if (seen.has(n.key) && seen.get(n.key) !== tuple) { injective = false; firstBad = firstBad || { key: n.key }; }
     seen.set(n.key, tuple);
   }
@@ -174,10 +177,36 @@ const evm = (ref, addr, ns = "erc20") => normalizeDeployment({
   check(`property (N=${N}): normalization is idempotent`, idempotent, withSeed(firstBad));
   check(`property (N=${N}): every accepted spelling of a deployment gives its one key`, spellingStable, withSeed(firstBad));
 
+  // Deployments that differ in one part only: the same address on several chains and under several
+  // standards, and each native coin type on several chains. One key each.
+  const near = [];
+  const addr = "0x" + hex(20), genesis = hex(16), sol = b58(32), mint = b58(44);
+  for (const ref of ["1", "10", "11", "990003", "990004"]) {
+    for (const ns of ["erc20", "erc721", "erc1155"]) near.push(["eip155", ref, ns, addr], ["eip155", ref, ns, "0x" + hex(20)]);
+    for (const coin of ["0", "60", "614", "966"]) near.push(["eip155", ref, "slip44", coin]);
+  }
+  for (const coin of ["0", "2", "145"]) near.push(["bip122", genesis, "slip44", coin]);
+  near.push(["solana", sol, "token", mint], ["solana", sol, "token", mint.slice(0, 43)], ["solana", sol, "slip44", "501"], ["solana", b58(32), "token", mint]);
+  const keyOf = ([chainNamespace, chainReference, assetNamespace, assetReference]) => normalizeDeployment({ chainNamespace, chainReference, assetNamespace, assetReference }).key;
+  const wrong = near.filter((d) => keyOf(d) !== `${d[0]}:${d[1]}/${d[2]}:${d[3]}`);
+  check(`property: ${near.length} deployments that differ in one part only → one key each`, new Set(near.map(keyOf)).size === near.length && !wrong.length, withSeed(wrong.slice(0, 3)));
+
   const ids = new Set();
   for (let i = 0; i < N; i++) ids.add(mintId("deployment", { random: () => bytes(16) }));
   check(`property (N=${N}): minted ids are distinct`, ids.size === N, withSeed({ distinct: ids.size }));
   console.log(`property seed: ${SEED}`);
+}
+
+// ---- names every object carries -----------------------------------------------
+{
+  const inherited = ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"];
+  const quiet = (f) => { try { return f(); } catch (e) { return { threw: e.message }; } };
+  const asset = inherited.map((x) => quiet(() => parseDeploymentKey(`eip155:1/${x}:foo`)));
+  check("an asset namespace named after an object's own machinery is malformed, and nothing throws", asset.every((r) => r.status === "malformed" && !r.key), asset);
+  const chain = inherited.map((chainNamespace) => quiet(() => normalizeDeployment({ chainNamespace, chainReference: "1", assetNamespace: "erc20", assetReference: "0x" + "11".repeat(20) })));
+  check("the same names as a chain namespace are refused", chain.every((r) => r.status === "malformed" || r.status === "unsupported-chain-namespace"), chain);
+  const minted = inherited.flatMap((x) => [quiet(() => mintId(x)), quiet(() => formatId(x, "0".repeat(26)))]);
+  check("…and as an id kind: no id is minted or formatted", minted.every((r) => /unknown id kind/.test(r.threw || "")), minted);
 }
 
 // ---- the contract document -------------------------------------------------

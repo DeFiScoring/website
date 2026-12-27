@@ -9,8 +9,7 @@
 //   - "init fails": Chart.js is there but constructing the chart throws
 //     (bad context, plugin error). Same outcome as blocked: canvas hidden,
 //     table open, and the error never reaches the page.
-//   - "library blocked": no Chart at all (the CDN is aborted, as everywhere in
-//     these suites). The canvas is hidden and the table is open.
+//   - "library blocked": no Chart at all (the vendored file is refused). The canvas is hidden and the table is open.
 //
 // Not part of `npm test` (needs a built site and a browser). CI runs it in the
 // tests.yml site build job. Locally: npm run build && node test/chart-tables-a11y.cjs
@@ -18,6 +17,14 @@
 
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+
+// The page's own Chart.js file is always refused: a stand-in takes its place, or
+// there is none. test/vendor-scripts-browser.cjs loads the real one.
+async function newPage(...args) {
+  const r = await H.newPage(...args);
+  await r.ctx.route("**/assets/vendor/chart.js/**", (route) => route.abort());
+  return r;
+}
 
 const T = H.counter();
 const ok = T.check;
@@ -68,7 +75,7 @@ const HISTORY_GAP = [
 ];
 
 async function open(browser, base, urlPath, { fakeChart, vp, history }) {
-  const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: history ? apiFor(history) : api });
+  const { ctx, page, errors } = await newPage(browser, base, { ...vp, api: history ? apiFor(history) : api });
   await ctx.addInitScript(({ wallet, fake }) => {
     localStorage.setItem("defi.wallet", wallet);
     localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
@@ -256,7 +263,7 @@ async function risk(browser, base, vp) {
 async function portfolio(browser, base, vp) {
   const ids = ["portfolio-diversification-chart", "portfolio-correlation-chart"];
   for (const mode of ["drawn", "blocked", "throw"]) {
-    const { ctx, page, errors } = await H.newPage(browser, base, vp);
+    const { ctx, page, errors } = await newPage(browser, base, vp);
     try {
       await ctx.addInitScript((mode) => {
         localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
@@ -364,7 +371,7 @@ const shown = (c, i) => c.datasets.map((d) => d.data[i]).find((v) => v != null) 
 const labelLine = (page, id) => page.locator(`[data-chart-table-for="${id}"] .defi-chart-data__labels`).textContent();
 
 async function research(browser, base, vp, [slug, api, ids], mode) {
-  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  const { ctx, page, errors } = await newPage(browser, base, vp);
   const at = `${vp.name} ${slug} ${mode}`;
   try {
     await ctx.addInitScript(RECORDER, mode);
@@ -418,7 +425,7 @@ async function research(browser, base, vp, [slug, api, ids], mode) {
 
 // Each form drawn by DefiCharts.series, with a gap and a stale tail.
 async function gallery(browser, base, vp) {
-  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  const { ctx, page, errors } = await newPage(browser, base, vp);
   try {
     await ctx.addInitScript(RECORDER, "drawn");
     await page.goto(base + "/dashboard/custody-por/");

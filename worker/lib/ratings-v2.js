@@ -442,7 +442,6 @@ export function postStress(ctx, store, body) {
 
 // ---------------------------------------------------------------- HTTP adapter
 
-export const DEPRECATION_POLICY = '/docs/api/v2/#deprecation';
 const ERROR_MESSAGES = Object.freeze({
   unauthenticated: 'A valid API key is required.',
   missing_scope: 'The key does not carry the scope this read needs.',
@@ -473,7 +472,6 @@ export function toResponse(r) {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-api-version': API_VERSION,
-    link: `<${DEPRECATION_POLICY}>; rel="deprecation"`,
   };
   if (r.retry_after_s) headers['retry-after'] = String(r.retry_after_s);
   if (Number.isInteger(r.quota_remaining)) headers['x-quota-remaining'] = String(r.quota_remaining);

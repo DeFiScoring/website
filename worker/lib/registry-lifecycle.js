@@ -117,6 +117,13 @@ function endAsset(db, row, status, successorId, at, prov, op) {
   };
 }
 
+// A chain has one native asset (identifiers.md), and still has at the write.
+async function oneNative(db, still, d, closing) {
+  const other = await R.otherNative(db, normalizeDeployment(d), closing);
+  if (other?.key) conflict(`this chain's native asset is already recorded as ${other.key}`);
+  if (other) still(`NOT EXISTS (${other.sql})`, ...other.binds);
+}
+
 function insertDeployment(db, d, assetId, validFrom, prov) {
   const n = normalizeDeployment(d);
   if (n.status !== PARSE_STATUS.valid) throw new RegistryError('BAD_NATURAL_KEY', `natural key ${n.status}`);
@@ -226,6 +233,7 @@ export function correctName(db, { subjectId, nameKind = 'ticker', value }, prov,
 export function addDeploymentOp(db, { deployment, effectiveAt }, prov, ev) {
   return runOp(db, ev, prov, async (still) => {
     const asset = await openAsset(db, deployment.assetId, still);
+    await oneNative(db, still, deployment);
     return [insertDeployment(db, deployment, asset.id, needTime(effectiveAt), prov)];
   });
 }
@@ -239,6 +247,7 @@ export function migrateContract(db, { fromDeploymentId, to, effectiveAt }, prov,
     if (old.valid_to != null) conflict(`deployment ${fromDeploymentId} already ended (${old.status})`);
     if (old.valid_from > at) conflict('migration predates the deployment');
     sameDeployment(still, old);
+    await oneNative(db, still, to, old.id);
     const ins = insertDeployment(db, { ...to, finalized: to.finalized ?? true }, to.assetId || old.asset_id, at, prov);
     const newId = R.requireId(to.id, 'deployment');
     return [
