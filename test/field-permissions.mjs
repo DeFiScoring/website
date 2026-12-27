@@ -234,6 +234,10 @@ check(`decision table covers 2 specimens × ${CH.length} channels (${cells} fiel
   const store = new Map(), done = await F.renderDistribution(job, spec, ctx, { recipient_id: req.recipient_id, at: AT, store });
   const pdf = [...store.values()][0]?.bytes ?? "";
   check("a withheld amount typed into a note or a label is taken out in every format; other numbers stay", done.disposition === "rendered" && F.findForbidden(pdf, [hidden]).length === 0 && texts.every((t) => !shapes.some((s) => t.includes(s))) && /\[withheld\]/.test(pdf) && /Reviewed in 2026 by 2 people/.test(pdf), { shapes, pdf });
+  const big = structuredClone(S2), at = big.fields.findIndex((f) => f.value === hidden);
+  big.fields[at].value = 1e21;
+  big.notes = [{ text: "Our quote was 1e+21 today.", refs: [] }];
+  check("so is one that is long enough to be written with an exponent", at >= 0 && F.renderArtifact(big, ctx, req).surfaces.notes[0] === "Our quote was [withheld] today.", F.renderArtifact(big, ctx, req).surfaces.notes);
 }
 
 // ── 6. Source exit: per-artifact reconciliation and no regeneration from newer values ──

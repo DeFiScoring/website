@@ -271,7 +271,7 @@ export function renderArtifact(spec, ctx, request) {
   }
   // Labels and notes are free text. A withheld amount typed there as digits is taken out too.
   const digits = [...new Set(forbidden.flatMap((v) => representations(v, 2)))].sort((a, b) => b.length - a.length)
-    .map((r) => new RegExp(`(?<![\\d.,])${r.replace(/[.]/g, '\\.')}(?!\\d|[.,]\\d)`, 'g'));
+    .map((r) => new RegExp(`(?<![\\d.,])${r.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')}(?!\\d|[.,]\\d)`, 'g'));
   const scrub = (text) => digits.reduce((t, re) => t.replace(re, '[withheld]'), String(text));
   spec = { ...spec, fields: spec.fields.map((f) => ({ ...f, label: scrub(f.label) })),
     subtotals: (spec.subtotals || []).map((s) => ({ ...s, label: scrub(s.label) })),
