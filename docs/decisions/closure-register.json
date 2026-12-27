@@ -2259,7 +2259,7 @@
    ],
    "scope_open": [
     {
-     "missing": "No Worker serves /v2, and ratings live only in a fixture store.",
+     "missing": "No Worker serves /v2, and ratings live only in a fixture store. Storage for keys and quota is written and tested, not migrated.",
      "owner": "Session 08, with the integrator for the migration slot",
      "next": "Add the route behind an off-by-default flag and the D1 store after the migration hold is lifted."
     }
@@ -2370,6 +2370,10 @@
       {
        "class": "fixture_test",
        "ref": "test/channel-policy.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-store-d1.mjs"
       }
      ],
      "blockers": []
@@ -2384,6 +2388,10 @@
       {
        "class": "fixture_test",
        "ref": "test/distribution-batch-events.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-store-d1.mjs"
       }
      ],
      "blockers": []
@@ -2463,6 +2471,10 @@
       {
        "class": "fixture_test",
        "ref": "test/workerd-distribution.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-store-d1.mjs"
       }
      ],
      "blockers": []
@@ -4517,6 +4529,10 @@
       {
        "class": "fixture_test",
        "ref": "test/channel-policy.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-store-d1.mjs"
       }
      ],
      "blockers": []
@@ -4542,7 +4558,7 @@
    ],
    "scope_open": [
     {
-     "missing": "The portfolio tools have no Worker, and grants, revisions and the data counter are not stored durably.",
+     "missing": "The portfolio tools have no Worker. Storage for grants and counts is written and tested, not migrated; portfolio revisions are not stored durably.",
      "owner": "Session 08, with the integrator for the migration slot",
      "next": "Build on the endpoint of #800 once the migration hold is lifted."
     }

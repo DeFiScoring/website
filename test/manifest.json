@@ -288,6 +288,7 @@
   {"id": "mcp-desktop-client", "file": "test/mcp-desktop-client.mjs", "lane": "runner", "prerequisites": [], "owner": "#869", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
   {"id": "mcp-hosts", "file": "test/mcp-hosts.mjs", "lane": "runner", "prerequisites": [], "owner": "#868", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
   {"id": "mcp-portfolio", "file": "test/mcp-portfolio.mjs", "lane": "runner", "prerequisites": [], "owner": "#867", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "distribution-store-d1", "file": "test/distribution-store-d1.mjs", "lane": "deferred", "prerequisites": ["node-sqlite", "workerd"], "owner": "#800", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 180, "deferred": {"reason": "passes standalone offline; runner line requested on #200", "issue": "#200"}},
   {"id": "mcp-server", "file": "test/mcp-server.mjs", "lane": "runner", "prerequisites": [], "owner": "#800", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
   {"id": "membership-store-d1", "file": "test/membership-store-d1.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#844", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "methodology-hub", "file": "test/methodology-hub.mjs", "lane": "runner", "prerequisites": [], "owner": "#220", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 120},
