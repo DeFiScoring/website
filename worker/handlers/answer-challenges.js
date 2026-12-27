@@ -6,8 +6,11 @@
  *   POST /api/v1/answer-challenges                 { run_id, statement_id?, note?, share: true }
  *   POST /api/v1/answer-challenges/{id}/withdraw   take it back before a decision
  *
- * Dispatched by handleV1 only when ANSWER_REVIEW_ENABLED is "true"; until then
- * these paths are the typed 404. Signed in only, and only the member's own.
+ * New requests need ANSWER_REVIEW_ENABLED "true"; until then these paths are the
+ * typed 404. One exception: what a member sent before the switch was turned off
+ * stays readable (`accepting: false`) and can be taken back. Otherwise the page
+ * would show an answer again that a reviewer had withdrawn.
+ * Signed in only, and only the member's own.
  * Contract: docs/data-contracts/answer-review.md.
  */
 import { requireSession } from "../lib/auth.js";
@@ -36,9 +39,27 @@ export async function readObject(request, keys, max = MAX_BODY) {
   return extra.length ? { refused: json({ ok: false, error: "invalid_request", field: extra[0] }, 400) } : { body };
 }
 
+/** Switched off: the member's earlier requests, or null (the typed 404) when there are none. A failed read is an error, never "none". */
+async function sentBefore(request, env, url, id, opts) {
+  if (!env?.HEALTH_DB || request.method !== (id ? "POST" : "GET")) return null;
+  const auth = await requireSession(request, env);
+  if (auth instanceof Response) return auth.status === 401 ? null : auth;
+  const db = env.HEALTH_DB, user = auth.user.id, run = url.searchParams.get("run");
+  try {
+    if (id) { const r = await withdrawChallenge(db, user, id, (opts.now || Date.now)()); return r.status === 404 ? null : reply(r); }
+    if (run !== null && !RUN.test(run)) return null;
+    const challenges = await listForAsker(db, user, run);
+    return challenges.length ? json({ ok: true, accepting: false, challenges }) : null;
+  } catch (e) {
+    if (/no such table: (?:main\.)?answer_challenge/.test(String(e?.message))) return null; // before migration 0087
+    throw e;
+  }
+}
+
 export async function handleAnswerChallenges(request, env, opts = {}) {
   const url = new URL(request.url), m = /^\/api\/v1\/answer-challenges(?:\/(ach_[0-9A-Za-z]{26})\/withdraw)?\/?$/.exec(url.pathname);
   if (!m) return null;
+  if (env?.ANSWER_REVIEW_ENABLED !== "true") return sentBefore(request, env, url, m[1], opts);
   const allow = m[1] ? ["POST"] : ["GET", "POST"];
   if (!allow.includes(request.method)) return json({ error: "method_not_allowed" }, 405, { allow: allow.join(", ") });
   if (!env?.HEALTH_DB) return json({ error: "store_unavailable" }, 503);
@@ -49,7 +70,7 @@ export async function handleAnswerChallenges(request, env, opts = {}) {
   if (request.method === "GET") {
     const run = url.searchParams.get("run");
     if (run !== null && !RUN.test(run)) return json({ ok: false, error: "invalid_request", field: "run" }, 400);
-    return json({ ok: true, challenges: await listForAsker(db, user, run) });
+    return json({ ok: true, accepting: true, challenges: await listForAsker(db, user, run) });
   }
   const { refused, body } = await readObject(request, KEYS);
   if (refused) return refused;

@@ -135,7 +135,8 @@ const ORDER = [
   ['handlePortfolioRiskV1', (request, env, opts) => (env?.PORTFOLIO_RISK_API_ENABLED === 'true' ? handlePortfolioRiskV1(request, env, opts) : null)],
   ['handlePortfolioV1', (request, env, opts) => (env?.PORTFOLIO_API_ENABLED === 'true' ? handlePortfolioV1(request, env, opts) : null)],
   ['handleReportRecords', (request, env, opts) => (env?.REPORT_RECORDS_ENABLED === 'true' ? handleReportRecords(request, env, opts) : null)],
-  ['handleAnswerChallenges', (request, env, opts) => (env?.ANSWER_REVIEW_ENABLED === 'true' ? handleAnswerChallenges(request, env, opts) : null)],
+  // New requests need ANSWER_REVIEW_ENABLED. What a member already sent stays readable without it (the handler decides).
+  ['handleAnswerChallenges', handleAnswerChallenges],
 ];
 
 // The typed v1 refusal for a read over its limit. Never cached: the next

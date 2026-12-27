@@ -146,7 +146,7 @@ async function answer(event) {
   running(false);
   if ([401, 403].includes(seen.status)) { clear(); const no = failed(seen); return show(stateHtml(no), no.title); }
   if (seen.status !== 200 && seen.status !== 404) return show(stateHtml({ state: "error", title: "No answer could be made", detail: "The page could not check whether a reviewer has withdrawn this answer, so no figure is shown.", retry: "Try again" }), "No answer could be made.");
-  const opts = { reviews: seen.list, detail: asked.detail, input_run: r.body.input_run, already_stored: r.body.already_stored }, html = answerHtml(r.body.run, held, asked, opts);
+  const opts = { reviews: seen.list, accepting: seen.accepting, detail: asked.detail, input_run: r.body.input_run, already_stored: r.body.already_stored }, html = answerHtml(r.body.run, held, asked, opts);
   const ready = html.includes("data-answer=");
   show(html, ready ? "Answer ready." : "No answer could be made.");
   if (ready) shown = [r.body.run, held, asked, opts];
@@ -154,17 +154,17 @@ async function answer(event) {
 
 /* ---------- a check by a person ---------- */
 
-/** The member's requests for one run. list is null when reviews are not offered. */
+/** The member's requests for one run. list is null when there is nothing to show; accepting: a new one can be sent. */
 async function reviews(run, signal) {
   const r = await api("GET", `/answer-challenges?run=${encodeURIComponent(run)}`, null, signal);
-  return { ...r, list: r.status === 200 ? r.body.challenges : null };
+  return { ...r, list: r.status === 200 ? r.body.challenges : null, accepting: r.status === 200 && r.body.accepting !== false };
 }
 
 const SEND = { 409: "This request changed meanwhile, or the answer no longer passes its check. Ask the question again.", 429: "You have reached the limit of open requests. Take one back, or try again tomorrow." };
 
 /** Sends or takes back one request, then shows the list again. Nothing is sent without the box ticked. */
 async function review(act, id) {
-  const now = shown, box = $("#ra-send-status"), signal = request?.signal;
+  const now = shown, box = $("#ra-send-status") || $("#ra-copy-status"), signal = request?.signal;
   if (!now) return;
   if (act === "send" && !$("#ra-share").checked) { box.textContent = "Tick the box to agree first. Nothing was sent."; return $("#ra-share").focus(); }
   const [run, holdings, , opts] = now;

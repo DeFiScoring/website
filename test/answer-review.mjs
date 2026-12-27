@@ -11,7 +11,7 @@ import { PERMISSIONS, MATRIX, ROLES } from "../worker/lib/permissions.js";
 import { verifyAuditChain } from "../worker/lib/audit.js";
 import { eraseAccountRiskData } from "../worker/lib/account-delete.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
-import { runRetentionPrune } from "../worker/lib/retention-prune.js";
+import { runRetentionPrune, ANSWER_REVIEW_UNDECIDED_DAYS } from "../worker/lib/retention-prune.js";
 
 const results = [];
 const check = (name, cond, detail) => { results.push(!!cond); console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 600))); };
@@ -206,6 +206,56 @@ check("a stored answer that no longer matches its hash is not shown or decided",
   x.sql("DROP TABLE answer_challenge_events"); x.sql("DROP TABLE answer_challenges");
   const before = await prune();
   check("before migration 0087 the job is not a failure and claims no count", before.ok && !("answer_review_copies" in before.deleted), before);
+}
+
+/* ---------- nobody decides ---------- */
+{
+  const x = await reviewWorld(), DAY_MS = 86_400_000, prune = (days) => runRetentionPrune({ HEALTH_DB: x.db }, undefined, { undecidedDays: days });
+  const sent = async (fall) => (await x.member("POST", C, { run_id: await x.ask(fall), share: true, note: "private note" })).body.challenge;
+  const waiting = await sent("0.15"), held = await sent("0.20"), fresh = await sent("0.25"), decided = await sent("0.30");
+  await x.staff("reviewer", "POST", `${S}/${held.id}/take`, { version: 1 });
+  await x.staff("reviewer", "POST", `${S}/${decided.id}/take`, { version: 1 });
+  await x.staff("reviewer", "POST", `${S}/${decided.id}/decide`, { version: 2, outcome: "stands", explanation: "The evidence supports it." });
+  const trigger = x.get("SELECT sql FROM sqlite_master WHERE name = 'answer_challenges_fixed'").sql;
+  x.sql("DROP TRIGGER answer_challenges_fixed");
+  for (const [c, days] of [[waiting, 31], [held, 31], [fresh, 29], [decided, 31]]) x.sql("UPDATE answer_challenges SET created_at = ? WHERE id = ?", Date.now() - days * DAY_MS, c.id);
+  x.db.db.exec(trigger);
+  const kept = () => [waiting, held, fresh, decided].map((c) => x.get("SELECT content_json AS j FROM answer_challenges WHERE id = ?", c.id).j !== null).join();
+  const unset = await prune(undefined);
+  check("no period is set, so no undecided request ends", ANSWER_REVIEW_UNDECIDED_DAYS === null && !("answer_reviews_undecided" in unset.deleted) && kept() === "true,true,true,true", unset);
+  const ran = await prune(30);
+  check("with 30 days: waiting and held requests end at day 31; day 29 and a decided one stay", ran.ok && ran.deleted.answer_reviews_undecided === 2 && kept() === "false,false,true,true", [ran, kept()]);
+  const gone = await x.staff("reviewer", "POST", `${S}/${held.id}/decide`, { version: 2, outcome: "stands", explanation: "Late." });
+  check("the reviewer who held it can no longer read or decide it", (await x.staff("reviewer", "GET", `${S}/${held.id}`)).body.content === null && gone.status === 409, gone);
+  const seen = (await x.member("GET", `${C}?run=${waiting.run_id}`)).body.challenges[0];
+  check("the member sees that nobody checked it", seen.state === "expired" && seen.decision === null && /Nobody checked this in time/.test(V.reviewsHtml([seen])) && !/take-back/.test(V.reviewsHtml([seen])), seen);
+  check("…and can send it again", (await x.member("POST", C, { run_id: waiting.run_id, share: true })).status === 201);
+  check("a second run ends nothing more", (await prune(30)).deleted.answer_reviews_undecided === 0);
+  check("only the job can record this end", fails(() => x.sql("INSERT INTO answer_challenge_events (challenge_id, seq, state, actor_kind, actor_id, at) VALUES (?, 2, 'expired', 'reviewer', 'x', 1)", fresh.id), /CHECK/) && fails(() => x.sql("INSERT INTO answer_challenge_events (challenge_id, seq, state, actor_kind, actor_id, at) VALUES (?, 2, 'in_review', 'system', 'x', 1)", fresh.id), /CHECK/));
+}
+
+/* ---------- switched off again ---------- */
+{
+  const x = await reviewWorld(), OFF = { PORTFOLIO_RISK_API_ENABLED: "true" }, at = { env: OFF };
+  const send = async (fall) => (await x.member("POST", C, { run_id: await x.ask(fall), share: true })).body.challenge;
+  const no = await send("0.15"), open = await send("0.20"), other = await x.ask("0.25");
+  await x.staff("reviewer", "POST", `${S}/${no.id}/take`, { version: 1 });
+  await x.staff("reviewer", "POST", `${S}/${no.id}/decide`, { version: 2, outcome: "not_supported", explanation: "The holdings on record are incomplete." });
+  const seen = await x.member("GET", `${C}?run=${no.run_id}`, null, at), a = await x.answer(no.run_id);
+  const html = V.answerHtml(a.run, a.held, { ...V.DEFAULTS }, { reviews: seen.body.challenges, accepting: seen.body.accepting });
+  check("an answer a reviewer withdrew stays withheld", seen.status === 200 && seen.body.accepting === false && /Withheld after a check/.test(html) && !/[$€]/.test(html), [seen, html]);
+  const wait = await x.member("GET", `${C}?run=${open.run_id}`, null, at), b = await x.answer(open.run_id);
+  const page = V.answerHtml(b.run, b.held, { ...V.DEFAULTS, fall: "0.20" }, { reviews: wait.body.challenges, accepting: wait.body.accepting });
+  check("a waiting request is shown and can be taken back, and a new one is not offered", /take-back/.test(page) && !/data-act="send"/.test(page) && /data-act="copy"/.test(page), page);
+  check("nothing new can be sent, and a run without a request is the typed 404", (await x.member("POST", C, { run_id: other, share: true }, at)).status === 404 && (await x.member("GET", `${C}?run=${other}`, null, at)).status === 404);
+  check("another member sees nothing and can take nothing back", (await x.member("GET", `${C}?run=${no.run_id}`, null, { ...at, sid: "ses_b" })).status === 404 && (await x.member("POST", `${C}/${open.id}/withdraw`, null, { ...at, sid: "ses_b" })).status === 404);
+  const back = await x.member("POST", `${C}/${open.id}/withdraw`, null, at);
+  check("taking it back works and erases the copy", back.status === 200 && x.get("SELECT content_json AS j FROM answer_challenges WHERE id = ?", open.id).j === null, back);
+  x.sql("ALTER TABLE answer_challenges RENAME COLUMN statement_id TO broken");
+  const failed = await x.member("GET", `${C}?run=${no.run_id}`, null, at).then((r) => r.status, () => "threw");
+  check("a read that fails is not reported as no decision", failed === "threw" || failed >= 500, failed);
+  x.sql("DROP TABLE answer_challenge_events"); x.sql("DROP TABLE answer_challenges");
+  check("before migration 0087: the typed 404", (await x.member("GET", `${C}?run=${no.run_id}`, null, at)).status === 404);
 }
 
 /* ---------- limits ---------- */

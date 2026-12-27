@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS answer_challenges (
   model_revision      TEXT,                   -- NULL: fixed wording, no model wrote the answer
   statement_id        TEXT,                   -- NULL: the member was not sure which
   consent_version     TEXT NOT NULL,          -- which wording the member agreed to
-  content_json        TEXT CHECK (content_json IS NULL OR json_valid(content_json)),  -- NULL once taken back, or 180 days after the decision
+  content_json        TEXT CHECK (content_json IS NULL OR json_valid(content_json)),  -- NULL once taken back, expired, or 180 days after the decision
   content_hash        TEXT NOT NULL CHECK (content_hash GLOB 'sha256:*'),
   created_at          INTEGER NOT NULL
 );
@@ -34,8 +34,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_answer_challenges_one ON answer_challenges
 CREATE TABLE IF NOT EXISTS answer_challenge_events (
   challenge_id   TEXT NOT NULL REFERENCES answer_challenges(id) ON DELETE CASCADE,
   seq            INTEGER NOT NULL CHECK (seq >= 1),
-  state          TEXT NOT NULL CHECK (state IN ('received','in_review','decided','withdrawn')),
-  actor_kind     TEXT NOT NULL CHECK (actor_kind IN ('asker','reviewer')),
+  state          TEXT NOT NULL CHECK (state IN ('received','in_review','decided','withdrawn','expired')),
+  actor_kind     TEXT NOT NULL CHECK (actor_kind IN ('asker','reviewer','system')),
   actor_id       TEXT NOT NULL,
   outcome        TEXT CHECK (outcome IN ('stands','reworded','not_supported','insufficient_evidence')),
   statement_id   TEXT,                        -- the statement the decision is about
@@ -48,10 +48,12 @@ CREATE TABLE IF NOT EXISTS answer_challenge_events (
   CHECK (COALESCE(outcome = 'reworded', 0) = (corrected_text IS NOT NULL)),
   CHECK (corrected_text IS NULL OR statement_id IS NOT NULL),
   CHECK (state NOT IN ('in_review','decided') OR actor_kind = 'reviewer'),
-  CHECK (state <> 'withdrawn' OR actor_kind = 'asker')
+  CHECK (state <> 'withdrawn' OR actor_kind = 'asker'),
+  CHECK ((state = 'expired') = (actor_kind = 'system'))   -- nobody decided in time: only the daily job records it
 );
 
 -- For the daily job that erases old copies (retention-prune.js).
+CREATE INDEX IF NOT EXISTS idx_answer_challenges_kept ON answer_challenges (created_at) WHERE content_json IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_answer_challenge_events_decided ON answer_challenge_events (at) WHERE state = 'decided';
 
 -- The only change a challenge allows is that its content is erased.
@@ -74,7 +76,7 @@ BEGIN SELECT RAISE(ABORT, 'answer_challenge_events is append-only'); END;
 -- One more than the newest, never after an end state, and never the member as their own reviewer.
 CREATE TRIGGER IF NOT EXISTS answer_challenge_events_order BEFORE INSERT ON answer_challenge_events
 WHEN NEW.seq IS NOT (SELECT COALESCE(MAX(seq), 0) + 1 FROM answer_challenge_events WHERE challenge_id = NEW.challenge_id)
-  OR EXISTS (SELECT 1 FROM answer_challenge_events WHERE challenge_id = NEW.challenge_id AND state IN ('decided','withdrawn'))
+  OR EXISTS (SELECT 1 FROM answer_challenge_events WHERE challenge_id = NEW.challenge_id AND state IN ('decided','withdrawn','expired'))
 BEGIN SELECT RAISE(ABORT, 'answer_review_conflict'); END;
 CREATE TRIGGER IF NOT EXISTS answer_challenge_events_independent BEFORE INSERT ON answer_challenge_events
 WHEN NEW.actor_kind = 'reviewer' AND NEW.actor_id = (SELECT user_id FROM answer_challenges WHERE id = NEW.challenge_id)

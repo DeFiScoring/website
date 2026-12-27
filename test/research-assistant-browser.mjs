@@ -311,6 +311,19 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]].filter(([w])
     await page.locator('input[name="fall"][value="0.20"]').check(); await ask(page);
     c.check(at("another question is not affected"), /−\$308\.00/.test(await out(page)), await out(page));
     await ctx.close();
+
+    // The owner turns reviews off again. What was decided still counts, and what waits can be taken back.
+    const pending = (await v.member("POST", "/api/v1/answer-challenges", { run_id: v.get("SELECT id FROM scenario_runs ORDER BY created_at DESC, rowid DESC LIMIT 1").id, share: true }));
+    const later = await open(P, v, { auth: { sid: "ses_a", env: { ...ON, ANSWER_REVIEW_ENABLED: undefined } } });
+    await allow(later.page); await ask(later.page);
+    c.check(at("reviews switched off: the withdrawn answer stays withheld"), /Withheld after a check by a person/.test(await out(later.page)) && !/\$/.test(await out(later.page)), await out(later.page));
+    await later.page.locator('input[name="fall"][value="0.20"]').check(); await ask(later.page);
+    c.check(at("reviews switched off: the waiting request is listed, and nothing new can be sent"), pending.status === 201 && await later.page.locator("[data-act=take-back]").count() === 1 && await later.page.locator("[data-act=send]").count() === 0, pending);
+    await later.page.locator("[data-challenge] summary").click();
+    await later.page.locator("[data-act=take-back]").press("Enter");
+    await later.page.waitForSelector(`${reviewsBox} [data-review=withdrawn]`);
+    c.check(at("reviews switched off: it can still be taken back, and the page says so"), /erased/.test(await later.page.locator("#ra-copy-status").innerText()) && await focus(later.page) === "ra-dispute" && !later.errors.length, later.errors);
+    await audit(later.page, "switched off again"); await later.ctx.close();
   }
   { // the review service fails: an answer that may have been withdrawn is not shown
     const v = await reviewWorld();

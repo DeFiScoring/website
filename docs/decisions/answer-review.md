@@ -32,9 +32,9 @@ This is new. Today no analyst sees a member's holdings. While holding a request,
 
 > - Have a member of our staff check a research-assistant answer when you ask for it. They see that answer, the holdings and values in it, and your note, and only after you agree. We do not use it to train models.
 
-**In section 6**, proposed new line, with the period from decision 4:
+**In section 6**, proposed new line:
 
-> - **Answer checks.** We keep the copy you sent, your note and the decision for [period] after the decision. If you take a request back, we erase the copy and the note at once. Deleting the portfolio or your account removes all of it.
+> - **Answer checks.** We keep the copy you sent and your note for 180 days after the decision, or for [period from decision 6] if nobody decides. We keep the decision and the reviewer's explanation, which can name figures from the answer, as long as you keep the portfolio. If you take a request back, we erase the copy and the note at once. Deleting the portfolio or your account removes all of it.
 
 `privacy.md` is unchanged until you approve this. Changing the agreement text later needs a new `CONSENT_VERSION`.
 
@@ -50,9 +50,19 @@ While a decision says an answer is not supported, the page needs that decision t
 
 The page promises no time. **Recommended:** keep it that way until reviewers have handled real requests.
 
+## 6. How long a request that nobody decides is kept
+
+Today it would stay until the member takes it back or deletes the portfolio.
+
+- **A. 30 days after it was sent, then the copy and the note are erased (recommended).** The member sees that nobody checked it and can send it again. Reviewers have 72 hours each, so 30 days leaves room for several.
+- **B. 180 days**, as for decided requests.
+- **C. Another period.**
+
+The erasure is built and waits for this number (`ANSWER_REVIEW_UNDECIDED_DAYS` in `worker/lib/retention-prune.js`).
+
 ## Outcome
 
-Answers to 1, 2 and 4 were [recorded on #200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8105421554) by the session the designated owner answered in. Rows 3 and 5 are open.
+Answers to 1, 2 and 4 were [recorded on #200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8105421554) by the session the designated owner answered in. Rows 3, 5 and 6 are open.
 
 | # | Decision | Answer | Role | Date |
 |---|---|---|---|---|
@@ -61,5 +71,6 @@ Answers to 1, 2 and 4 were [recorded on #200](https://github.com/DeFiScoring/web
 | 3 | Page and privacy wording | | | |
 | 4 | Retention period | A: 180 days, then the copy and the note are deleted and the decision stays | Designated owner | 2026-12-26 |
 | 5 | Answer time | | | |
+| 6 | Period for undecided requests | | | |
 
 Then, in this order: lift the migration hold for `0087`, publish the privacy text, assign the role, and turn the flag on.

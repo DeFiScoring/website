@@ -739,7 +739,7 @@
    "status": "main",
    "owner_issue": 806,
    "note": "claimed by DFS-20261225-S08B on #200 (issuecomment-8076010255); answer_challenges and answer_challenge_events: challenged assistant answers and their human review; triggers keep the history and refuse a self-review; additive, written only when ANSWER_REVIEW_ENABLED is \"true\", unset",
-   "sha256": "47b1585d13c19e88207e55d348b010b387bc3f06da33d1f3e851ce8d4cd024b4"
+   "sha256": "87ad8bdcf6e45496e8128db3c29cb32c0b8a8e4abca98b076e1c04afea6dc265"
   },
   {
    "slot": "0088",

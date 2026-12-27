@@ -5,6 +5,7 @@
 //   received → in_review → decided      a member sends an answer, one reviewer
 //        ↘         ↘                     takes it, and records a decision
 //         withdrawn (by the member, any time before the decision)
+//         expired   (by the daily job, when nobody decided in time)
 //
 // - The server rebuilds the answer from the member's stored runs and checks it
 //   again. A request names a run; it cannot carry a figure.
@@ -138,7 +139,7 @@ export async function submitChallenge(db, store, user, { run_id, statement_id = 
       db.prepare(`INSERT INTO answer_challenges (id, user_id, portfolio_id, scenario_run_id, lookthrough_run_id, wording_version, model_revision, statement_id, consent_version, content_json, content_hash, created_at)
         SELECT ?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?9, ?10, ?11
          WHERE (SELECT COUNT(*) FROM answer_challenges WHERE user_id = ?2 AND created_at > ?11 - ${DAY}) < ${DAY_MAX}
-           AND (SELECT COUNT(*) FROM answer_challenges c WHERE c.user_id = ?2 AND NOT EXISTS (SELECT 1 FROM answer_challenge_events e WHERE e.challenge_id = c.id AND e.state IN ('decided','withdrawn'))) < ${OPEN_MAX}`)
+           AND (SELECT COUNT(*) FROM answer_challenges c WHERE c.user_id = ?2 AND NOT EXISTS (SELECT 1 FROM answer_challenge_events e WHERE e.challenge_id = c.id AND e.state IN ('decided','withdrawn','expired'))) < ${OPEN_MAX}`)
         .bind(id, user, built.portfolio_id, run_id, built.lookthrough_run_id, WORDING_VERSION, statement_id, CONSENT_VERSION, content, "sha256:" + sha256Hex(content), now),
       db.prepare("INSERT INTO answer_challenge_events (challenge_id, seq, state, actor_kind, actor_id, at) SELECT id, 1, 'received', 'asker', user_id, created_at FROM answer_challenges WHERE id = ?").bind(id),
     ]);

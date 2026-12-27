@@ -268,7 +268,7 @@ export const OUTCOME_TEXT = Object.freeze({
   not_supported: "Withdrawn by a person: the evidence does not support this answer.",
   insufficient_evidence: "Checked by a person: the evidence is not enough to decide.",
 });
-const STATE_TEXT = { received: "Waiting for a reviewer.", in_review: "A reviewer is checking it.", withdrawn: "You took this back. The copy sent for review was erased." };
+const STATE_TEXT = { received: "Waiting for a reviewer.", in_review: "A reviewer is checking it.", withdrawn: "You took this back. The copy sent for review was erased.", expired: "Nobody checked this in time. The copy sent for review was erased." };
 const day = (ms) => when(new Date(ms).toISOString());
 
 /** The member's own requests for this answer, with each decision. */
@@ -288,7 +288,7 @@ const sendHtml = () => `<div data-send><p>DeFi Scoring can have a person check i
       <p class="pr-muted" id="ra-send-status" role="status"></p></div>`;
 
 /** The form under an answer. Without a review service nothing receives a challenge, and it says so. */
-const challengeHtml = (claims, reviews) => `<div id="ra-reviews">${reviewsHtml(reviews, claims)}</div><details data-challenge><summary class="ra-summary">Something looks wrong?</summary>
+const challengeHtml = (claims, sent, reviews) => `<div id="ra-reviews">${reviewsHtml(sent, claims)}</div><details data-challenge><summary class="ra-summary">Something looks wrong?</summary>
       ${reviews ? "" : `<p>Save a copy of this answer and give it to someone qualified whom you trust. It holds the question, each statement and its evidence.</p>
       <p class="pr-muted">Nothing is sent, and DeFi Scoring does not review it. The file shows figures from your portfolio.</p>`}
       <label class="pr-label" for="ra-dispute">Which statement?</label>
@@ -299,7 +299,7 @@ const challengeHtml = (claims, reviews) => `<div id="ra-reviews">${reviewsHtml(r
       <button type="button" class="pr-btn" data-act="copy">Save a copy to check</button>
       <p class="pr-muted" id="ra-copy-status" role="status"></p></details>`;
 
-/** opts: { detail, sample, input_run, already_stored, reviews } */
+/** opts: { detail, sample, input_run, already_stored, reviews, accepting }. accepting false: earlier reviews count, a new one cannot be sent. */
 export function answerHtml(run, held, q, opts = {}) {
   const x = explain(run, held);
   if (!x) return stateHtml({ state: "error", title: "No answer could be made", detail: "The stored run is missing a figure, so none is shown." });
@@ -326,7 +326,7 @@ export function answerHtml(run, held, q, opts = {}) {
     <ul class="ra-limits" data-limits>${limits.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     <p class="pr-warn" data-disclaimer>${esc(run.disclaimer)}</p>
     ${opts.already_stored ? `<p class="pr-muted" data-stored>This was already stored, so it did not use your daily limit.</p>` : ""}
-    ${opts.sample ? "" : challengeHtml(x.claims, opts.reviews ?? null)}
+    ${opts.sample ? "" : challengeHtml(x.claims, opts.reviews ?? null, opts.accepting !== false && !!opts.reviews)}
   </div>`;
 }
 

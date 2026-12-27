@@ -2,7 +2,9 @@
 
 A member who doubts an answer on `/dashboard/research-assistant/` can ask for a person to check it. A reviewer reads the answer with its evidence and records a decision. The member sees the decision with the answer.
 
-**Off by default.** Until `ANSWER_REVIEW_ENABLED` is `"true"`, every path below is unknown, no table is read, and the page offers only the local copy.
+**Off by default.** Until `ANSWER_REVIEW_ENABLED` is `"true"`, every path below is unknown and the page offers only the local copy.
+
+**Turned off again:** nothing new can be sent, and the staff paths are unknown. What a member already sent stays readable to them (`accepting: false`) and can be taken back, so an answer that a reviewer withdrew stays hidden.
 
 **No one is assigned to review.** The code gives nobody access. See "Before it is turned on".
 
@@ -14,6 +16,7 @@ A member who doubts an answer on `/dashboard/research-assistant/` can ask for a 
 | `in_review` | One reviewer holds it | `decided`, `withdrawn`, or `in_review` by someone else after 72 hours |
 | `decided` | Final | none |
 | `withdrawn` | Taken back by the member. The copy and the note are erased | none |
+| `expired` | Nobody decided in time. The daily job erased the copy and the note. Not in use until the owner sets the period | none. The member can send it again |
 
 | Outcome | What the member sees |
 |---|---|
@@ -48,7 +51,7 @@ The staff page is `/admin/answer-reviews/`.
 - **If the page cannot read the reviews,** it shows no figure, because the answer may have been withdrawn.
 - **No model** reads, drafts or decides anything. Nothing here is used for training.
 - **Limits:** one live request per statement of a run, 20 open and 20 a day per member.
-- **Retention:** 180 days after the decision, the daily retention job erases the copy and the note. The decision and its explanation stay, so an answer that was withdrawn stays hidden. The same statement cannot be sent again. The job runs even when reviews are switched off.
+- **Retention:** 180 days after the decision, the daily retention job erases the copy and the note. The decision and its explanation stay, so an answer that was withdrawn stays hidden. The explanation can hold figures from the answer. They go with the portfolio or the account. The same statement cannot be sent again. The job runs even when reviews are switched off. **A request that nobody decides is kept until the owner sets a period** (`ANSWER_REVIEW_UNDECIDED_DAYS`, now unset).
 - **Erasure:** deleting the account or the portfolio removes the requests, copies and history. The account export includes them without a reviewer's id.
 
 ## Before it is turned on
@@ -58,7 +61,7 @@ These are the owner's. The options, exact wording and a table to fill in are in 
 1. Apply migration `0087`.
 2. Name who reviews, and assign the role. The routes need `disposition.record`, which today only `analyst` has, and `AUTHZ_MODE` `dual` or `roles`. Reading a member's figures is new for that role, so please confirm it or name another permission.
 3. Approve the agreement wording on the page and add this use to the privacy policy.
-4. Name the retention period in the privacy policy: 180 days after the decision, built as above.
+4. Name the retention period in the privacy policy: 180 days after the decision, built as above. Set the period for requests that nobody decides.
 5. Say how quickly a member can expect an answer. The page promises no time.
 
 ## Tests
