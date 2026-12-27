@@ -12,6 +12,13 @@ import * as M from "../tools/intel/finance/methodology.js";
 import * as L from "../tools/intel/finance/leakage.js";
 import * as D from "../tools/intel/finance/drift.js";
 import * as V from "../tools/intel/finance/validation-report.js";
+import * as INV from "../tools/intel/finance/invariants.js";
+import * as STRESS from "../tools/intel/finance/stress-scenarios.js";
+import * as VEC from "../tools/intel/finance/finmath-vectors.mjs";
+import * as FIN from "../tools/intel/lib/finmath.js";
+import { positionMeasures } from "../worker/lib/position-math.js";
+import { scopeHealth } from "../worker/lib/loan-health.js";
+import * as decimal from "../worker/lib/decimal.js";
 import { importViolations } from "../tools/intel/isolation.mjs";
 import * as REG from "../worker/lib/model-registry.js";
 import * as MV from "../worker/lib/model-validation.js";
@@ -62,6 +69,34 @@ function pipeline(c) {
 const A = pipeline(fixture.candidates.A);
 const B = pipeline(fixture.candidates.B);
 
+/* ================= evidence made from real runs of the finance modules ================= */
+{
+  const bench = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/finance/stress-benchmarks.v1.json"), "utf8")), cases = [...bench.hand_cases, ...bench.generated_cases];
+  const ids = INV.INVARIANTS.map((x) => x.id), sut = { positionMeasures, scopeHealth, decimal };
+  const runs = {
+    invariant_suite: { run: INV.runInvariants({ sut, seed: 1116, runs: 40 }), expected_ids: ids },
+    stress_benchmark: { run: { schema: bench.schema, results: cases.map((c) => ({ id: c.id, ...STRESS.checkScenario(c) })) }, expected_ids: cases.map((c) => c.id) },
+    reference_comparison: { run: VEC.compareFinmath(FIN), expected_ids: VEC.buildVectors().cases.map((c) => c.id) },
+  };
+  const make = (kind, over = {}) => V.evidenceFromRun({ kind, ref: `run-${kind}`, statement: `Run of ${V.EVIDENCE_SOURCES[kind]}.`, subject: A.methodology.id, executed_at: NOW, executor_role: "test_runner", ...runs[kind], ...over });
+  const evidence = V.FINANCE_EVIDENCE_KINDS.map((k) => make(k));
+  check("evidence from runs: the real modules give complete, well-formed records", evidence.every((e) => V.evidenceProblems(e).length === 0 && e.measured.total === runs[e.kind].expected_ids.length && e.measured.passed === e.measured.total && e.measured.skipped === 0) && evidence[1].measured.total === 36, evidence.map((e) => e.measured));
+  check("evidence from runs: the hash covers the whole output", evidence.every((e) => e.artifact_hash === M.digest(runs[e.kind].run)) && make("reference_comparison", { run: { ...runs.reference_comparison.run, reference: "other" } }).artifact_hash !== evidence[2].artifact_hash);
+  const c = fixture.candidates.A, keep = c.evidence.filter((e) => !V.FINANCE_EVIDENCE_KINDS.includes(e.kind));
+  const gateOf = (ev) => V.qualificationGate(signReport(V.buildValidationReport({ methodology: A.methodology, evidence: [...keep, ...ev], leakage: A.leakage, drift: A.drift, admission: c.admission, claims: [], now: NOW, synthetic: true })), { policy: V.PROVISIONAL_GATE_POLICY, trusted_keys: TRUSTED, revocations: {} });
+  const need = V.PROVISIONAL_GATE_POLICY.required_kinds.filter((k) => V.FINANCE_EVIDENCE_KINDS.includes(k));
+  const plainRuns = gateOf(evidence);
+  check("evidence from runs: the gate refuses all of it until somebody has reviewed it", need.length === 3 && !plainRuns.qualified && eq([...plainRuns.blockers].sort(), need.map((k) => `evidence_unreviewed:${k}`).sort()), plainRuns.blockers);
+  const part = make("invariant_suite", { run: INV.runInvariants({ sut, seed: 1116, runs: 40, only: ids.slice(0, 3) }) });
+  const broken = make("reference_comparison", { run: VEC.compareFinmath({ ...FIN, normCdf: (x) => 1 - FIN.normCdf(x) }) });
+  const blockers = gateOf([part, evidence[1], broken]).blockers;
+  check("evidence from runs: a partial run counts as skipped and a wrong library as failed", part.measured.skipped === ids.length - 3 && broken.measured.failed > 0 && blockers.includes("evidence_incomplete:invariant_suite") && blockers.includes("evidence_failed:reference_comparison"), blockers);
+  const refuses = (over, kind = "stress_benchmark") => { try { make(kind, over); return false; } catch (e) { return e instanceof TypeError; } };
+  const one = runs.stress_benchmark.run.results[0];
+  check("evidence from runs: output that cannot be counted is refused", refuses({ run: null }) && refuses({ run: { results: [] } }) === false && refuses({ expected_ids: [] }) && refuses({ run: { results: [one, one] } }) && refuses({ run: { results: [{ ...one, ok: "true" }] } })
+    && refuses({ run: { results: [{ ...one, id: "unknown" }] } }) && refuses({ kind: "review_notes" }) && refuses({ subject: "x" }) && refuses({ executor_role: "" }));
+}
+
 /* ================= mirrored vocabularies (drift fails here) ================= */
 {
   check("LIFECYCLE mirrors worker/lib/model-registry.js", eq(V.LIFECYCLE, REG.LIFECYCLE), [V.LIFECYCLE, REG.LIFECYCLE]);
@@ -85,7 +120,7 @@ const B = pipeline(fixture.candidates.B);
     return eq(mine, MON.refusedWordHits(t).sort());
   }));
   check("all exported enums are frozen", [M.DATASET_ROLES, M.SOURCE_ROLES, M.EVAL_ROLES, M.RIGHTS_STATUS, M.CALIBRATION_STATUS, M.LIMITS, M.FORBIDDEN_KEYS, M.STORE_REASONS, L.SEVERITIES, L.LEAKAGE_CODES, D.PENDING, D.INDICATOR_STATUS, D.DEFAULT_THRESHOLDS, V.LIFECYCLE, V.ALLOWED_EDGES, V.INDEPENDENCE_LEVELS, V.EVIDENCE_KINDS, V.FINANCE_EVIDENCE_KINDS, V.EVIDENCE_STATUS, V.PROVISIONAL_UNTIL, V.BLOCKERS, V.PROMOTION_BLOCKERS, V.PROVISIONAL_GATE_POLICY, V.REPORT_LIMITATIONS, V.INTEL_REFUSED_WORDS].every(Object.isFrozen));
-  check("finance evidence kinds are provisional until #1114, #1115, #1111; signature until #1086", V.PROVISIONAL_UNTIL.invariant_suite.endsWith("#1114") && V.PROVISIONAL_UNTIL.stress_benchmark.endsWith("#1115") && V.PROVISIONAL_UNTIL.reference_comparison.endsWith("#1111") && V.PROVISIONAL_UNTIL.release_signature.endsWith("#1086"));
+  check("every finance evidence kind names the module and function that measures it", eq(Object.keys(V.EVIDENCE_SOURCES), [...V.FINANCE_EVIDENCE_KINDS]) && eq(Object.values(V.EVIDENCE_SOURCES), ["tools/intel/finance/invariants.js runInvariants", "tools/intel/finance/stress-scenarios.js checkScenario", "tools/intel/finance/finmath-vectors.mjs compareFinmath"]) && typeof INV.runInvariants === "function" && typeof STRESS.checkScenario === "function" && typeof VEC.compareFinmath === "function");
 }
 
 /* ================= methodology ================= */
@@ -336,7 +371,7 @@ const DAY = 86400;
   check("report: now is required (no clock read)", (() => { try { V.buildValidationReport({ methodology: A.methodology }); return false; } catch (e) { return e instanceof TypeError; } })());
   check("report: verifyReport passes intact, fails a mutated report", eq(V.verifyReport(A.report), []) && eq(V.verifyReport({ ...A.report, synthetic: false }), ["report_hash_mismatch"]) && eq(V.verifyReport({ x: 1 }), ["report_invalid"]));
   check("report: the release signature is outside report_hash", A.signed.report_hash === A.report.report_hash && eq(V.verifyReport(A.signed), []));
-  check("report: finance evidence carries provisional_until; synthetic flagged in limitations", A.report.evidence.every((e) => e.provisional_until) && A.report.synthetic === true && A.report.limitations.some((l) => l.startsWith("Synthetic fixture")));
+  check("report: finance evidence names its source; synthetic flagged in limitations", A.report.evidence.every((e) => e.source === V.EVIDENCE_SOURCES[e.kind]) && A.report.synthetic === true && A.report.limitations.some((l) => l.startsWith("Synthetic fixture")));
   check("report: proposed evidence is recorded as proposed, with no measured results", B.report.evidence.some((e) => e.status === "proposed" && e.measured === undefined));
   check("report: deep-frozen", Object.isFrozen(A.report) && Object.isFrozen(A.report.evidence) && Object.isFrozen(A.report.evidence[0]));
 }
@@ -711,7 +746,7 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   const e = contract.enums;
   check("contract: version and schema names match the modules", contract.contract_version === M.MODEL_VALIDATION_CONTRACT_VERSION && contract.schemas.report === V.REPORT_SCHEMA && contract.schemas.methodology === M.METHODOLOGY_SCHEMA && contract.schemas.leakage === L.LEAKAGE_SCHEMA && contract.schemas.drift === D.DRIFT_SCHEMA && contract.schemas.gate === V.GATE_SCHEMA && contract.schemas.recommendation === V.RECOMMENDATION_SCHEMA && contract.schemas.signing_context === V.SIGNING_CONTEXT);
   check("contract: enums equal the module constants", eq(e.dataset_roles, M.DATASET_ROLES) && eq(e.rights_status, M.RIGHTS_STATUS) && eq(e.calibration_status, M.CALIBRATION_STATUS) && eq(e.evidence_kinds, V.EVIDENCE_KINDS) && eq(e.evidence_status, V.EVIDENCE_STATUS) && eq(e.independence_levels, V.INDEPENDENCE_LEVELS) && eq(e.review_outcomes, V.REVIEW_OUTCOMES) && eq(e.admission_decisions, V.ADMISSION_DECISIONS) && eq(e.lifecycle, V.LIFECYCLE) && eq(e.allowed_edges, V.ALLOWED_EDGES) && eq(e.leakage_codes, L.LEAKAGE_CODES) && eq(e.indicator_status, D.INDICATOR_STATUS) && eq(e.gate_blockers, V.BLOCKERS) && eq(e.promotion_blockers, V.PROMOTION_BLOCKERS) && eq(e.store_reasons, M.STORE_REASONS));
-  check("contract: provisional_until and the provisional policy match", eq(contract.provisional_until, V.PROVISIONAL_UNTIL) && eq(contract.provisional_gate_policy, V.PROVISIONAL_GATE_POLICY));
+  check("contract: evidence_sources and the provisional policy match", eq(contract.evidence_sources, V.EVIDENCE_SOURCES) && eq(contract.provisional_gate_policy, V.PROVISIONAL_GATE_POLICY));
   check("contract: report required fields are exactly the built report's keys", eq([...contract.records.report.required].sort(), Object.keys(A.report).sort()));
   check("contract: gate and recommendation required fields match outputs", eq([...contract.records.gate_result.required].sort(), Object.keys(A.gate).sort()) && eq([...contract.records.recommendation.required].sort(), Object.keys(A.rec).sort()));
   check("contract: methodology required fields match a created record", eq([...contract.records.methodology_version.required].sort(), Object.keys(A.methodology).sort()));
@@ -733,7 +768,7 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   check("docs: no github.com links and no 'real-time' wording", !/github\.com/i.test(doc) && !/real[- ]time/i.test(doc));
   check("docs name every gate blocker and promotion blocker", [...V.BLOCKERS, ...V.PROMOTION_BLOCKERS].every((b) => doc.includes("`" + b + "`")), [...V.BLOCKERS, ...V.PROMOTION_BLOCKERS].filter((b) => !doc.includes("`" + b + "`")));
   check("docs name every leakage code and dataset role", [...Object.keys(L.LEAKAGE_CODES), ...M.DATASET_ROLES].every((c) => doc.includes("`" + c + "`")), Object.keys(L.LEAKAGE_CODES).filter((c) => !doc.includes("`" + c + "`")));
-  check("docs mark the interfaces provisional until #1111, #1114, #1115 and #1086", ["#1111", "#1114", "#1115", "#1086"].every((n) => doc.includes(n)) && /provisional/i.test(doc));
+  check("docs name the module behind each finance evidence kind and say that no payload type exists for the signature", Object.values(V.EVIDENCE_SOURCES).every((x) => doc.includes(x.split("/").pop().split(" ")[1])) && /no payload type/.test(doc) && !/provisional until/i.test(doc));
   check("docs map to the registry and change control (#185) and say nothing is promoted", doc.includes("#185") && doc.includes("model-registry") && doc.includes("model-validation") && /no side effects/i.test(doc));
   check("docs describe the gate trust model (caller-supplied, hash-pinned policy; rebuild from inputs)", /## Trust model/.test(doc) && doc.includes("policy_hash") && doc.includes("PINNED_POLICY_HASHES") && /rebuilds the report/.test(doc));
   check("drift docs and code agree on bin fields (ref_count, cur_count)", doc.includes("`ref_count`") && !/ref_share|cur_share/.test(fs.readFileSync(path.join(root, "tools/intel/finance/drift.js"), "utf8")) && eq(Object.keys(D.psi([1, 2], [1, 2]).bins[0]).sort(), ["cur_count", "ref_count", "term", "upper"]));
