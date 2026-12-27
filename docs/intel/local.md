@@ -31,6 +31,8 @@ Miniflare's R2, so the local one isn't kinder.
 | Command | What it does | Page |
 |---|---|---|
 | `tools/intel/local/register.mjs` | Imports a Master Register export and links its rows | [master-register.md](master-register.md) |
+| `tools/intel/local/collect.mjs` | Collects one workflow run: to files, into the workspace, or (in the hosted collector job only) to the ingest Worker | [collector.md](collector.md#the-collector-command) |
+| `tools/intel/local/backfill.mjs` | Backfills a range of runs, and can deliver their artifacts to staged evidence | [backfill.md](backfill.md#the-backfill-command) |
 | `tools/intel/local/backup.mjs` | Backs up a workspace and restores it into a new one | [backup-restore.md](backup-restore.md#a-restore-exercise-on-a-workspace) |
 | `tools/intel/local/passages.mjs` | Proposes lines of a git commit as knowledge, and checks them again | [context.md](context.md#where-a-passage-comes-from) |
 | `tools/intel/local/release.mjs` | Signs releases and revocation notices into the releases bucket | [releases.md](releases.md#releasing-from-a-local-workspace) |
