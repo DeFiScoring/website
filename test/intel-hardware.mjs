@@ -147,6 +147,11 @@ check("contract: GPU report command matches", contract.gpu_report.command_run_by
     }
     const blind = H.discover(collectProbe(files({ "/proc/self/cgroup": "0::/", "/sys/fs/cgroup/memory.max": String(8 * G) })));
     check("collector: a limit whose use cannot be read gives no budget", blind.budget.status === "refused", blind);
+    const garbled = cgroupMemory((p) => ({ "/proc/self/cgroup": "0::/", "/sys/fs/cgroup/memory.max": "1000", "/sys/fs/cgroup/memory.current": "n/a" })[p] ?? null);
+    check("collector: a use that is no number leaves no headroom", garbled.limit === 1000 && garbled.available === 0, garbled);
+    const otherGroup = cgroupMemory((p) => ({ "/proc/self/cgroup": "1:cpu:/a\n4:memory:/b", "/sys/fs/cgroup/memory/a/memory.limit_in_bytes": "10", "/sys/fs/cgroup/memory/b/memory.limit_in_bytes": "1000", "/sys/fs/cgroup/memory/b/memory.usage_in_bytes": "1" })[p] ?? null);
+    check("collector: on cgroup v1 only the memory controller's group counts", otherGroup.limit === 1000 && otherGroup.available === 999, otherGroup);
+    check("collector: a GPU report is passed on only when it is text", collectProbe({ gpuReportText: "a, 1" }).gpu_report?.text === "a, 1" && !("gpu_report" in collectProbe()));
     check("collector: no control group file, no limit", JSON.stringify(cgroupMemory(() => null)) === '{"limit":null,"available":null}');
     mock.method(os, "cpus", () => Array.from({ length: 64 }, () => ({ model: "Intel Xeon" })));
     mock.method(os, "availableParallelism", () => 4);

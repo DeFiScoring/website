@@ -149,7 +149,8 @@ export function createLocalRunner({
     if (!release.ok) return no("knowledge_unavailable", release.reason);
     let ranked = hits;
     if (ranked === undefined) {
-      const found = await knowledge.search(query);
+      let found;
+      try { found = await knowledge.search(query); } catch { found = { ok: false }; }
       if (!found.ok) return no("knowledge_unavailable", found.reason);
       ranked = found.hits.map((h, i) => ({ record_id: h.record_id, score: -i }));
     }

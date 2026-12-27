@@ -46,6 +46,15 @@ check('contract refusals', JSON.stringify(contract.route_refusals) === JSON.stri
 check('contract outcomes', JSON.stringify(contract.run_outcomes) === JSON.stringify(RUN_OUTCOMES));
 check('contract names no real model', !/llama|mistral|qwen|gemma|phi-|gpt|claude/i.test(JSON.stringify(contract)));
 
+// ── Exact limits ─────────────────────────────────────────────────────────────
+{
+  const m = [{ ...REGISTRY[0], max_context_tokens: 1200, memory_mb: 2000 }];
+  const one = (task, mb) => route(T(task), { registry: m, hardware: { memory_mb_available: mb } });
+  const usable = Array.from({ length: 6000 }, (_, i) => i).find((mb) => one({}, mb).ok);
+  check('route: prompt plus answer may fill the window exactly, not one token more', one({}, 9000).ok && one({ context_tokens: 1001 }, 9000).code === 'context_too_large');
+  check('route: a model that fits the memory exactly is routed, one MB less is refused', usable >= 2000 && one({}, usable - 1).code === 'insufficient_memory', String(usable));
+}
+
 // ── Task validation ──────────────────────────────────────────────────────────
 for (const [name, t, field] of [
   ['missing task', null, 'task'], ['bad id', T({ task_id: 'Bad Id' }), 'task_id'], ['bad kind', T({ kind: '' }), 'kind'],
@@ -429,7 +438,8 @@ for (const outcome of ['cancelled', 'halted']) {
   check('joined: evidence is the digest of the whole result record, and a mock run is synthetic', evidence.digest === bench.record.result_id.split(':')[1] && evidence.synthetic === true && evidence.measured_at === bench.record.provenance.generated_at);
   const edited = structuredClone(bench.record); edited.metrics.overall.accuracy = 1;
   check('joined: an edited record, or one of other weights, is no evidence', evaluationEvidence(edited, model).code === 'record_altered'
-    && evaluationEvidence(bench.record, { ...model, digest: `sha256:${'0'.repeat(64)}` }).code === 'wrong_model' && evaluationEvidence(null, model).code === 'record_altered');
+    && evaluationEvidence(bench.record, { ...model, digest: `sha256:${'0'.repeat(64)}` }).code === 'wrong_model' && evaluationEvidence(null, model).code === 'record_altered'
+    && [undefined, null, ''].every((digest) => evaluationEvidence(bench.record, { ...model, digest }).code === 'wrong_model') && evaluationEvidence(bench.record, { ...model, model_id: 'mock/other' }).code === 'wrong_model');
   // The harness stamps the real time; the release above lives on its own clock.
   tick = Math.max(tick, Date.parse(evidence.measured_at));
   check('joined: the reviewer qualifies with it', event(registry, 'qualify', { evidence }).ok && status(registry, entry.model_id, 1) === 'qualified');
@@ -475,13 +485,24 @@ for (const outcome of ['cancelled', 'halted']) {
     'records that are not in the release': [await ask(runner(), { hits: [{ record_id: 'rec_run_9', score: 1 }] }), 'no_admitted_evidence'],
     'a context budget too small': [await ask(runner(), { budget_tokens: 5 }), 'budget_too_small'],
     'no verified generation': [await ask(runner({ knowledge: { ...world.client, contextGeneration: async () => ({ ok: false, reason: 'stale' }) } })), 'knowledge_unavailable'],
+    'a search that is refused': [await ask(runner({ knowledge: { ...world.client, search: async () => ({ ok: false, reason: 'stale', hits: [] }) } })), 'knowledge_unavailable'],
+    'a search that throws': [await ask(runner({ knowledge: { ...world.client, search: async () => { throw new Error('disk'); } } })), 'knowledge_unavailable'],
     'no request': [await runner().run(), 'invalid_request'],
+    'a task that is no object': [await runner().run({ task: 'x', query: 'q', budget_tokens: 1000 }), 'invalid_request'],
+    'a question that is no text': [await ask(runner(), { query: 7 }), 'invalid_request'],
+    'an empty question': [await ask(runner(), { query: '' }), 'invalid_request'],
   };
   for (const [name, [r, code]] of Object.entries(refusals)) check(`joined: refused, ${name} (${code})`, r.ok === false && r.outcome === 'refused' && r.code === code && r.text === undefined && r.provenance === undefined, JSON.stringify(r));
   check('joined: no refused run reached the provider', provider.stats.calls === calls, `${provider.stats.calls - calls}`);
   const throws = (over) => { try { runner(over); return false; } catch (e) { return e instanceof TypeError; } };
   check('joined: a remote provider, a bare generation object and an unnamed kind are refused at once', throws({ provider: createMockProvider({ id: 'far', locality: 'remote', endpoint: 'https://models.example.com' }) })
     && throws({ knowledge: { generation_id: 'g1', verified: true, records: [] } }) && throws({ kind: undefined }));
+  const names = (over, text) => { try { runner(over); return false; } catch (e) { return e instanceof TypeError && e.message.includes(text); } };
+  check('joined: a bad option is named', names({ kind: '' }, 'kind') && names({ kind: 7 }, 'kind') && names({ context_tokens: 0 }, 'context_tokens') && names({ context_tokens: 1.5 }, 'context_tokens') && names({ knowledge: null }, 'sync client') && names({ knowledge: { contextGeneration() {} } }, 'sync client')
+    && names({ provider: createMockProvider({ id: 'far', locality: 'remote', endpoint: 'https://models.example.com' }) }, 'provider refused'));
+  const [first] = entry.files, digests = [entry, { ...entry, source: { ...entry.source, revision: 'b'.repeat(40) } }, { ...entry, files: [{ ...first, sha256: 'b'.repeat(64) }, ...entry.files.slice(1)] }, { ...entry, files: [...entry.files, { ...first, path: 'zz.bin' }] }].map(modelDigest);
+  const twoFiles = [first, { ...first, path: 'zz.bin' }];
+  check('joined: the model digest covers the source revision and every file, in any order', new Set(digests).size === 4 && modelDigest({ ...entry, files: twoFiles }) === modelDigest({ ...entry, files: [...twoFiles].reverse() }));
   check('joined: a runner keeps to one device, so its one memory account cannot be spent twice', (await ask(runner({ profile: profileOf('linux-x64-rtx4090'), device: { backend: 'cuda', device: 0 } }))).provenance?.hardware.backend === 'cuda'
     && (await ask(runner({ device: { backend: 'cuda', device: 0 } }))).code === 'hardware_unknown');
 

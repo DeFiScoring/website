@@ -242,6 +242,8 @@ for (const [name, call] of [
       === JSON.stringify(mini.records.map((r) => [r.record_id, r.text, r.repository_fact]).sort()));
     check('a question about another commit abstains', abstained(await comprehendRepository({ question: { ...pin, commit: '8'.repeat(40), kind: 'symbol', subject: 'fee' },
       generation: (await releasedFacts(world.client, hits(mini.records))).generation, hits: hits(mini.records), budget_tokens: 4096, rights })));
+    const some = (await releasedFacts(world.client, [...hits(mini.records.slice(0, 1)), { record_id: 'not_released', score: 1 }])).generation.records;
+    check('only the records asked for get their facts', some.length === mini.records.length && some.filter((r) => r.repository_fact).map((r) => r.record_id).join() === mini.records[0].record_id);
     const swapped = { ...world.client, get: async (id) => { const r = await world.client.get(id); return { ...r, hit: { ...r.hit, provenance: { ...r.hit.provenance, object_digest: `sha256:${'0'.repeat(64)}` } } }; } };
     check('a fact read from another version of the record is not attached', (await releasedFacts(swapped, hits(mini.records))).generation.records.every((r) => r.repository_fact === undefined));
     await world.revoke(idOf('symbol').record_id);
