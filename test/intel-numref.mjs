@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as N from "../tools/intel/lib/numref.js";
 import * as F from "../tools/intel/lib/finmath.js";
+import * as V from "../tools/intel/finance/finmath-vectors.mjs";
 import * as prodDecimal from "../worker/lib/decimal.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -298,6 +299,33 @@ check("tolerances file: contract version matches numref", TOL.contract === N.CON
   const bad = [];
   for (const c of pinned.cases) { const e = cmp(c.fn, F[c.fn](...c.args), c.value, c.args); if (e) bad.push(e); }
   check("known answers: finmath within the documented tolerance of every pinned answer", bad.length === 0, bad);
+}
+
+/* ============ 3b. Language-neutral vectors and rational inputs ============ */
+{
+  const text = fs.readFileSync(V.VECTORS_FILE, "utf8"), file = JSON.parse(text);
+  check("vectors: the generator writes vectors.v1.json byte for byte", V.vectorsText() === text);
+  check("vectors: the digest covers the cases as stored, and one changed character changes it", V.casesDigest(file.cases) === file.cases_sha256 && V.casesDigest([{ ...file.cases[0], expected: "9" }, ...file.cases.slice(1)]) !== file.cases_sha256);
+  const texts = (x) => (Array.isArray(x) ? x.flatMap(texts) : typeof x === "object" ? Object.values(x).flatMap(texts) : [x]);
+  check("vectors: ASCII, no JSON number anywhere, unique ids, and every method has cases, units, a formula and tolerances", /^[\x20-\x7e\n]*$/.test(text) && texts(file).every((x) => typeof x === "string")
+    && new Set(file.cases.map((c) => c.id)).size === file.cases.length && Object.entries(file.methods).every(([k, m]) => file.cases.some((c) => c.method === k) && m.units.expected && m.formula && m.tolerance.exact_arithmetic && m.tolerance.binary64)
+    && file.cases.every((c) => file.methods[c.method] && Object.keys(c.inputs).every((k) => file.methods[c.method].units[k])));
+  check("vectors: the versions are the ones of the two modules", file.methodology === F.CONTRACT_VERSION && file.reference === N.CONTRACT_VERSION);
+  const run = V.compareFinmath(F, file), wrong = run.results.filter((r) => !r.ok);
+  check(`vectors: finmath is within tolerance on all ${file.cases.length} cases`, run.results.length === file.cases.length && wrong.length === 0, wrong);
+  const off = { ...F, ecl12m: (i) => F.ecl12m({ ...i, timing: 0 }), normInv: (p) => F.normInv(p) + 1e-12, historicalVar: (x, a) => F.quantile(x.map((v) => -v), a, "type7"), rescale: (d, k) => F.rescale(d, k, "half_up") };
+  const seen = new Set(V.compareFinmath(off, file).results.filter((r) => !r.ok).map((r) => r.id.replace(/-\d+$/, "")));
+  check("vectors: a wrong discount, a normInv off by 1e-12, another quantile and an ignored rounding mode are each found", JSON.stringify([...seen].sort()) === JSON.stringify(["decimal_rounding", "ecl_12m", "historical_var", "norm_inv"]), [...seen]);
+  // Hand values, so that the file is not only its own witness.
+  const of = (id) => file.cases.find((c) => c.id === id).expected;
+  check("vectors: hand values (9000/1.05 = 60000/7, no discount 9000, ES 29/3, VaR of ten losses at 0.9 = 9, 2.5 half even = 2)", of("ecl_12m-1") === "60000/7" && of("ecl_12m-2") === "9000" && of("historical_es-4") === "29/3" && of("historical_var-3") === "9"
+    && file.cases.find((c) => c.inputs.value === "2.5" && c.inputs.mode === "half_even").expected === "2");
+  const d = N.ratOfDecimalText, same = (a, b) => N.rcmp(a, b) === 0;
+  check("rational inputs: 1/2 gives what the double 0.5 gives, for every reference", [
+    [N.pdHorizonRef, 0.5, 2], [N.hazardFromPdRef, 0.5, 2], [N.pdFromHazardRef, 0.5, 2], [N.vasicekRef, 0.5, 0.25, 0.75], [N.vasicekRef, 0, 0.25, 0.75], [N.vasicekRef, 1, 0.25, 0.75], [N.pdHorizonRef, 1, 0], [N.normCdfRef, 0.5], [N.normPdfRef, 0.5], [N.normInvRef, 0.25],
+  ].every(([f, ...a]) => same(f(...a), f(...a.map((x) => d(String(x)))))) && same(N.historicalEsRef([-1, 2, -3], 0.5), N.historicalEsRef(["-1", "2", "-3"].map(d), d("0.5"))) && same(N.quantileType7Ref([1, 2, 4], 0.25), N.quantileType7Ref(["1", "2", "4"].map(d), d("0.25"))));
+  const refused = (f) => { try { f(); return false; } catch (e) { return e instanceof N.NumRefError; } };
+  check("rational inputs: text, null, a plain object and a rational below the smallest double are refused", ["0.5", null, {}, { n: 1, d: 2 }].every((x) => refused(() => N.pdHorizonRef(x, 1)) && refused(() => N.normCdfRef(x)) && refused(() => N.normInvRef(x))) && refused(() => N.pdHorizonRef(N.rat(1n, 10n ** 400n), 1)));
 }
 
 /* ============ 4. Independence and contract ============ */
