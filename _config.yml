@@ -112,6 +112,12 @@ stress_lab: false
 # used. Off until the owner releases both. Rollback: set false.
 research_assistant: false
 
+# Developer sandbox (#798). Builds /developers/sandbox/: the proposed /v2 API on
+# invented data, run in the visitor's browser. It calls no service, issues no
+# real key and nothing links to it. Off until the owner approves a hosted
+# portal. Rollback: set false.
+developer_sandbox: false
+
 # Build settings. /feed.xml (formerly the jekyll-feed plugin) is written by
 # scripts/build-site.mjs.
 
