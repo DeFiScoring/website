@@ -27,6 +27,7 @@ import IDENTITIES from "../contracts/identities.v1.json" with { type: "json" };
 import * as crosswalk from "./crosswalk.js";
 import * as rights from "./rights.js";
 import * as admission from "./admission.mjs";
+import { linkRegister } from "./register-crosswalk.mjs";
 import { CONFLICTING_DUTIES, reviewerGate, validateRegistry, verifyAuthzAudit } from "./reviewer-authz.mjs";
 import { authorize as authorizeService, containsSecretMaterial } from "./identities.mjs";
 import { loadLog, saveLogs, STREAMS } from "./event-log.mjs";
@@ -44,7 +45,7 @@ const REQUESTS = Object.freeze({
   approve: ["item_id", "digest", "evidence", "rationale"],
   reject: ["item_id", "rationale"],
   revoke: ["item_id", "rationale"],
-  crosswalk: ["candidate_id", "decision", "reason", "survivor", "alias"],
+  crosswalk: ["candidate_id", "decision", "reason", "survivor", "alias", "evidence"],
   record_right: ["subject", "use", "state", "source", "licence_ref", "grantor", "valid_from", "valid_until", "note"],
   revoke_right: ["subject", "uses", "reason"],
 });
@@ -129,6 +130,8 @@ export function createKnowledge({ db, registry = null, environment, revocations,
   return {
     /** The processor records where an item comes from (INT-022). It can only ask a question, never merge. */
     observe: (o) => change((s) => { const r = crosswalk.ingest(s.xw, o); return r.ok ? r : no(r.rejection.code, r.rejection.field); }),
+    /** Gives the rows of a verified register export their identities (INT-021). input: { plan, manifest, contract }. Copies become questions for a reviewer. */
+    linkRegister: (input) => change((s) => linkRegister(s.xw, input)),
     /** The processor's admission commands: submit, promote, revise, and reject out of quarantine. */
     submit: (actorId, cmd) => change((s, at) => {
       const r = admission.apply(s.adm, { ...cmd, actor: { role: "processor", id: actorId }, at }, gates(s));
@@ -153,7 +156,7 @@ export function createKnowledge({ db, registry = null, environment, revocations,
       const items = [...adm.items.values()].filter((i) => i.state === "candidate" || i.state === "review").map((i) => ({
         item_id: i.item_id, state: i.state, subject: i.subject, digest: i.digest, submitter: i.submitter.id, reviewer: i.reviewer, evidence: i.evidence,
       }));
-      return { ok: true, crosswalk: { total: questions.length, rows: questions.slice(0, OPEN_LIMIT) }, admission: { total: items.length, rows: items.slice(0, OPEN_LIMIT) } };
+      return { ok: true, crosswalk: { total: questions.length, rows: questions.slice(0, OPEN_LIMIT), unsupported_merges: crosswalk.unsupportedMerges(xw) }, admission: { total: items.length, rows: items.slice(0, OPEN_LIMIT) } };
     },
     load,
   };
