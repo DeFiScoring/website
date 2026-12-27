@@ -105,6 +105,20 @@ const secret = "ghp_" + "A1b2C3d4".repeat(5);
   const wrong = await run(github([{ id: 7001, artifacts: [{ name: "ci-intel-1", text: records({ run_id: 7002 }) }] }]), ["--workspace", workspace()]);
   check("records about another run are refused", wrong.report.artifacts[0].reason === "records-mismatch", wrong.report);
 
+  // Names that whoever made the run or the artifact chose: a branch, an entry, a field.
+  const chosen = "someones-choice", ours = records({ run_id: 7001 }), at = (text, name = "ci-intel.jsonl") => ({ artifacts: [{ name: "ci-intel-1", bytes: zip([[name, text]]) }] });
+  for (const [label, reason, over] of [
+    ["the branch", "untrusted", { head_branch: chosen }],
+    ["an entry with an unsafe name", "traversal", at(ours, `../${chosen}.jsonl`)],
+    ["an entry whose records are refused", "records-mismatch", at(records({ run_id: 7002 }), `${chosen}.jsonl`)],
+    ["an unknown field", "invalid-records", at(ours.replace("{", `{"${chosen}":1,`))],
+  ]) for (const mode of ["--workspace", "--out"]) {
+    const r = await run(github([{ id: 7001, ...over }]), [mode, mode === "--out" ? dir("o") : workspace()]);
+    check(`the report gives the reason and not the name: ${label}, ${mode}`, r.code === 1 && r.report.artifacts[0].reason === reason && !r.text.includes(chosen), r.report);
+  }
+  const odd = await run(github([{ id: 7001 }]), ["--out", dir("o")], { clock: () => { throw new SyntaxError(`${chosen} is not valid JSON`); } });
+  check("an unexpected error is named, its message is not printed", odd.code === 1 && odd.report.reason === "internal" && odd.report.detail === "SyntaxError", odd.report);
+
   const leak = () => github([{ id: 7001, artifacts: [{ name: "ci-intel-1", text: records({ run_id: 7001, plant: `token ${secret}` }) }] }]);
   const w = workspace(), r = await run(leak(), ["--workspace", w]);
   check("a credential in a record: held, never evidence, and in no file, report or log", r.code === 1 && r.report.artifacts[0].state === "held" && r.report.artifacts[0].reason === "restricted" && evidence(w).length === 0 && ![everything(fs, path, w), r.text, logs.join()].some((x) => x.includes(secret)), r.report);

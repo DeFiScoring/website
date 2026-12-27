@@ -43,13 +43,15 @@ export function records({ run_id, attempt = 1, tests = 1, plant = "boom", commit
 }
 
 /**
- * runs: [{ id, attempts?, created?, artifacts?: [{ name, attempt, text?, bytes?, expired? }], ...fields of the run }]
+ * jobs and conclusions are { [attempt]: value }; without them one job passed, and
+ * each attempt ended as the run did.
+ * runs: [{ id, attempts?, created?, jobs?, conclusions?, artifacts?: [{ name, attempt, text?, bytes?, expired? }], ...fields of the run }]
  * faults: [{ match, times, status, headers, throws, hook }], each use takes one.
  */
 export function github(runs, { faults = [] } = {}) {
   const calls = [], byId = new Map(), blobs = new Map();
   let nextId = 5000;
-  for (const { id, attempts = 1, created = NOW - 5 * 3600e3, artifacts, ...over } of runs) {
+  for (const { id, attempts = 1, created = NOW - 5 * 3600e3, artifacts, jobs = {}, conclusions = {}, ...over } of runs) {
     const run = { id, run_attempt: attempts, path: WF, event: "push", status: "completed", conclusion: "success", head_sha: HEAD, head_branch: "main",
       head_repository: { full_name: REPO }, repository: { full_name: REPO }, pull_requests: [], created_at: T(created), run_started_at: T(created + (attempts - 1) * 600e3), ...over };
     const list = (artifacts ?? Array.from({ length: attempts }, (_, i) => ({ name: `ci-intel-${i + 1}`, attempt: i + 1 }))).map((a) => {
@@ -58,7 +60,7 @@ export function github(runs, { faults = [] } = {}) {
       return { id: aid, name: a.name, size_in_bytes: bytes.length, expired: a.expired === true, digest: `sha256:${sha256(bytes)}`,
         created_at: T(created + ((a.attempt ?? 1) - 1) * 600e3 + 300e3), workflow_run: { id, head_sha: run.head_sha } };
     });
-    byId.set(id, { run, list, attempt: (n) => (n >= 1 && n <= attempts ? { ...run, run_attempt: n, run_started_at: T(created + (n - 1) * 600e3), status: n < attempts ? "completed" : run.status } : null) });
+    byId.set(id, { run, list, jobs, attempt: (n) => (n >= 1 && n <= attempts ? { ...run, run_attempt: n, run_started_at: T(created + (n - 1) * 600e3), status: n < attempts ? "completed" : run.status, conclusion: conclusions[n] ?? run.conclusion } : null) });
   }
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const fetchImpl = async (url, init = {}) => {
@@ -77,7 +79,7 @@ export function github(runs, { faults = [] } = {}) {
     let m;
     if ((m = /^runs\/(\d+)$/.exec(p))) return byId.has(+m[1]) ? json(byId.get(+m[1]).run) : json({}, 404);
     if ((m = /^runs\/(\d+)\/attempts\/(\d+)$/.exec(p))) { const a = byId.get(+m[1])?.attempt(+m[2]); return a ? json(a) : json({}, 404); }
-    if ((m = /^runs\/(\d+)\/attempts\/(\d+)\/jobs$/.exec(p))) return part("jobs", [{ id: +m[1] * 10 + +m[2], name: "worker", status: "completed", conclusion: "success" }]);
+    if ((m = /^runs\/(\d+)\/attempts\/(\d+)\/jobs$/.exec(p))) return part("jobs", byId.get(+m[1])?.jobs[+m[2]] ?? [{ id: +m[1] * 10 + +m[2], name: "worker", status: "completed", conclusion: "success" }]);
     if ((m = /^runs\/(\d+)\/artifacts$/.exec(p))) return part("artifacts", byId.get(+m[1])?.list ?? []);
     if ((m = /^artifacts\/(\d+)\/zip$/.exec(p))) return new Response(null, { status: 302, headers: { location: `https://store.blob.core.windows.net/zips/${m[1]}` } });
     if (/^workflows\/tests\.yml\/runs$/.test(p)) {

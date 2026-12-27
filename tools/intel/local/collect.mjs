@@ -41,10 +41,12 @@ const SEND_TIMEOUT_MS = CONTRACT.limits.timeout_ms;
 const ARRIVED = new Set(["written", "staged", "delivered"]);
 
 /** Ends the command. code 2 is wrong usage. The detail is printed, so it never holds a token, a key or an answer's text. */
-class Stop extends Error {
+export class Stop extends Error {
   constructor(reason, detail, { code = 1, ...more } = {}) { super(`${reason}: ${detail}`); this.reason = reason; this.detail = detail; this.code = code; this.more = more; }
 }
-const usage = (detail) => { throw new Stop("usage", detail, { code: 2 }); };
+/** What an unexpected error is called. Its message can quote what was being read. */
+export const errorCode = (e) => String(e?.code ?? e?.name ?? "unknown");
+export const usage = (detail) => { throw new Stop("usage", detail, { code: 2 }); };
 
 /** ["a", "tests.yml=b,c"] → [{ workflow: null, name: "a" }, { workflow: "tests.yml", name: "b" }, { workflow: null, name: "c" }]. */
 export function expectedNames(values) {
@@ -55,7 +57,7 @@ export function expectedNames(values) {
   });
 }
 
-function options(argv) {
+export function options(argv) {
   let v;
   try {
     v = parseArgs({ args: argv, strict: true, allowPositionals: false, options: {
@@ -84,9 +86,15 @@ function options(argv) {
 // ── destinations ────────────────────────────────────────────────────────────
 // Each is { receipt?(id, receipt), deliver(batches) → { state, ... }, close?() }.
 
-function toFiles(dir) {
+/** The real path of --out: outside a git checkout, and new or empty. */
+export function newDirectory(dir) {
   const real = outsideGit(dir, "--out");
   if (fs.existsSync(real) && (!fs.statSync(real).isDirectory() || fs.readdirSync(real).length)) throw new Stop("not-empty", "--out names something other than a new or empty directory");
+  return real;
+}
+
+function toFiles(dir) {
+  const real = newDirectory(dir);
   fs.mkdirSync(real, { recursive: true, mode: 0o700 });
   const write = (name, data) => fs.writeFileSync(path.join(real, name), data, { flag: "wx", mode: 0o600 });
   return {
@@ -188,38 +196,53 @@ function toEndpoint(o, privateKey, { fetchImpl, clock, sleep }) {
 // ── the run ─────────────────────────────────────────────────────────────────
 const same = (a, b) => ["id", "path", "event", "head_sha", "head_branch"].every((k) => a[k] === b[k]) && a.head_repository?.full_name === b.head_repository?.full_name;
 
-/** The run, its attempts and its artifacts, or a Stop: a list that is not whole is never worked on. */
-async function readRun(o, get) {
+const unread = (what, r) => new Stop(r.kind, `${what} could not be read`, { status: r.status, ...(r.resume_after ? { resume_after: r.resume_after } : {}) });
+/** GitHub no longer has it: that is an answer, not a failed read. */
+export const isGone = (r) => !r.ok && ["not-found", "expired"].includes(r.kind);
+
+/** Every entry of a paged list, null when it is gone, or a Stop: a list that is not whole is never worked on. */
+export async function readList(get, url, key, maxPages) {
+  const all = [], { per_page } = BACKFILL.limits;
+  for (let p = 1; ; p++) {
+    const l = await get(`${url}?per_page=${per_page}&page=${p}`);
+    if (isGone(l)) return null;
+    if (!l.ok) throw unread(`the list of ${key}`, l);
+    const page = l.json[key] ?? [], total = l.json.total_count;
+    all.push(...page);
+    if (!all.every((a) => Number.isSafeInteger(a?.id) && a.id > 0)) throw new Stop("mismatched", `the list of ${key} holds an entry without an id`);
+    if (all.length >= total || page.length < per_page) {
+      if (all.length < total) throw new Stop(`${key}-incomplete`, `the list of ${key} ended early`);
+      return all;
+    }
+    if (p >= maxPages) throw new Stop(`${key}-incomplete`, `more ${key} than are read`);
+  }
+}
+
+/** The run, its attempts, the numbers of those that are gone, and its artifacts, or a Stop. */
+export async function readRun(o, get) {
   const base = `/repos/${o.repo}/actions/runs/${o.run_id}`;
-  const failed = (what, r) => new Stop(r.kind, `${what} could not be read`, { status: r.status, ...(r.resume_after ? { resume_after: r.resume_after } : {}) });
   const r = await get(base);
-  if (!r.ok) throw failed("the run", r);
+  if (!r.ok) throw unread("the run", r);
   const run = r.json, latest = run.run_attempt ?? 1;
   if (run.id !== o.run_id || !Number.isInteger(latest) || latest < 1 || latest > MAX_ATTEMPTS) throw new Stop("mismatched", "the API answered with another run");
   if (o.attempt !== null && o.attempt > latest) throw new Stop("not-found", `the run has ${latest} attempts`);
-  const attempts = [];
+  const attempts = [], gone = [];
   for (let n = 1; n <= latest; n++) {
     const a = await get(`${base}/attempts/${n}`);
     // An attempt that is gone has no start time, so no artifact can be bound to it.
-    if (!a.ok && !["not-found", "expired"].includes(a.kind)) throw failed(`attempt ${n}`, a);
+    if (isGone(a)) gone.push(n);
+    else if (!a.ok) throw unread(`attempt ${n}`, a);
     if (a.ok && (!same(a.json, run) || a.json.run_attempt !== n)) throw new Stop("mismatched", `attempt ${n} is not one of this run`);
     // A pull request named on either makes the attempt untrusted.
     attempts.push(a.ok ? { ...run, ...a.json, pull_requests: [...(run.pull_requests ?? []), ...(a.json.pull_requests ?? [])] } : { ...run, run_attempt: n, run_started_at: null });
   }
-  const artifacts = [], { per_page, max_artifact_pages } = BACKFILL.limits;
-  for (let p = 1; ; p++) {
-    const l = await get(`${base}/artifacts?per_page=${per_page}&page=${p}`);
-    if (!l.ok) throw failed("the artifact list", l);
-    const page = l.json.artifacts ?? [], total = l.json.total_count;
-    artifacts.push(...page);
-    if (!artifacts.every((a) => Number.isSafeInteger(a?.id) && a.id > 0)) throw new Stop("mismatched", "the artifact list holds an entry without an id");
-    if (artifacts.length >= total || page.length < per_page) {
-      if (artifacts.length < total) throw new Stop("artifacts-incomplete", "the artifact list ended early");
-      return { run, attempts, artifacts };
-    }
-    if (p >= max_artifact_pages) throw new Stop("artifacts-incomplete", "more artifacts than are read");
-  }
+  const artifacts = await readList(get, `${base}/artifacts`, "artifacts", BACKFILL.limits.max_artifact_pages);
+  if (!artifacts) throw new Stop("not-found", "the list of artifacts could not be read");
+  return { run, attempts, gone, artifacts };
 }
+
+/** The artifact names expected from this run's workflow, each once. */
+export const namesFor = (o, run) => [...new Set(o.expected.filter((e) => e.workflow === null || `${CONTRACT.collector_context.workflow_dir}/${e.workflow}` === run.path).map((e) => e.name))];
 
 /** collectArtifact, tried again when the download broke off. */
 async function download(input, sleep) {
@@ -231,12 +254,19 @@ async function download(input, sleep) {
   }
 }
 
+/** What every read of GitHub needs: a token and, in GitHub Actions, the collector's own workflow. */
+export function mayRead(env, repo) {
+  const problems = env.GITHUB_ACTIONS === "true" ? collectorContextProblems(env, { repo }) : [];
+  if (problems.length) throw new Stop("wrong-context", redact(problems.join("; ")).text);
+  if (!env.GH_TOKEN) throw new Stop("no-token", "GH_TOKEN is not set");
+}
+
 async function collect(o, report, { fetchImpl, clock, sleep, env }, destination) {
   const token = env.GH_TOKEN;
   const { run, attempts, artifacts } = await readRun(o, (p) => githubRead({ fetchImpl, token, clock, sleep }, p));
-  const names = o.expected.filter((e) => e.workflow === null || `${CONTRACT.collector_context.workflow_dir}/${e.workflow}` === run.path).map((e) => e.name);
+  const names = namesFor(o, run);
   if (!names.length) throw new Stop("nothing-expected", "no --artifact is expected from this run's workflow");
-  const wanted = bindArtifacts({ expected: [...new Set(names)], starts: attempts.map((a) => a.run_started_at ?? null), artifacts })
+  const wanted = bindArtifacts({ expected: names, starts: attempts.map((a) => a.run_started_at ?? null), artifacts })
     .filter((w) => o.attempt === null || w.attempt === null || w.attempt === o.attempt)
     .map((w) => ({ ...w, matches: w.matches.filter((m) => o.attempt === null || m.attempt === o.attempt) }));
   for (const { name, attempt: named, matches } of wanted) {
@@ -249,15 +279,16 @@ async function collect(o, report, { fetchImpl, clock, sleep, env }, destination)
         expect: { name, attempt, head_sha: run.head_sha, next_attempt_started_at: next },
       }), sleep);
       destination.receipt?.(artifact.id, r);
+      // Only the code: a detail names branches, entries and fields that whoever made the artifact chose.
       if (r.state !== "accepted") {
-        Object.assign(line, { state: "refused", reason: r.reason, detail: r.detail });
+        Object.assign(line, { state: "refused", reason: r.reason });
         // GitHub did not hand it over: the other artifacts would fare no better.
         if (["rate-limited", "fetch-failed", "permission-denied"].includes(r.reason)) throw new Stop(r.reason, "an artifact could not be downloaded", r.rate_limit ? { rate_limit: r.rate_limit } : {});
         continue;
       }
       line.trust = r.envelope.trust;
       const b = buildIngestBatches(r, { batch_id: `collect-${o.run_id}-${attempt}-${artifact.id}`, created_at: r.envelope.artifact.created_at });
-      if (!b.ok) { Object.assign(line, { state: "refused", reason: b.reason, detail: redact(b.detail).text }); continue; }
+      if (!b.ok) { Object.assign(line, { state: "refused", reason: b.reason }); continue; }
       Object.assign(line, { records: b.records, batches: b.batches.length });
       Object.assign(line, await destination.deliver(b.batches));
     }
@@ -272,19 +303,15 @@ export async function main(argv, deps = {}) {
   try {
     const o = options(argv);
     Object.assign(report, { repo: o.repo, run_id: o.run_id, mode: o.mode });
-    const inActions = d.env.GITHUB_ACTIONS === "true", hosted = o.mode === "ingest-url";
-    if (hosted && !inActions) throw new Stop("wrong-context", "--ingest-url is only for the collector workflow");
-    if (inActions) {
-      const problems = collectorContextProblems(d.env, { repo: o.repo });
-      if (problems.length) throw new Stop("wrong-context", redact(problems.join("; ")).text);
-    }
-    if (!d.env.GH_TOKEN) throw new Stop("no-token", "GH_TOKEN is not set");
+    const hosted = o.mode === "ingest-url";
+    if (hosted && d.env.GITHUB_ACTIONS !== "true") throw new Stop("wrong-context", "--ingest-url is only for the collector workflow");
+    mayRead(d.env, o.repo);
     destination = hosted ? toEndpoint(o, await signingKey(d.env), d) : o.mode === "out" ? toFiles(o.target) : toWorkspace(o, d);
     await collect(o, report, d, destination);
     const done = report.artifacts.length > 0 && report.artifacts.every((a) => ARRIVED.has(a.state));
     return { code: done ? 0 : 1, report: { ...report, state: done ? "done" : "incomplete" } };
   } catch (e) {
-    const known = e instanceof Stop ? e : e instanceof WorkspaceError ? new Stop(e.code, e.message) : new Stop("internal", redact(e?.message).text ?? "unknown error");
+    const known = e instanceof Stop ? e : e instanceof WorkspaceError ? new Stop(e.code, e.message) : new Stop("internal", errorCode(e));
     return { code: known.code, report: { ...report, state: "failed", reason: known.reason, detail: known.detail, ...known.more } };
   } finally { destination?.close?.(); }
 }

@@ -121,7 +121,9 @@ destination named:
 
 Exit codes: **0** every expected artifact arrived; **1** something was refused,
 held, absent or failed; **2** wrong usage. The report on stdout is JSON and names
-each artifact's `state` and `reason`. It holds no token, key or record text. The
+each artifact's `state` and `reason`. It holds no token, key or
+record text, and no branch, entry or field name: whoever made the artifact chose
+those. For a refused download the receipt of a dry run has the details. The
 local Workers' log lines go to stderr.
 
 ### Delivering to a workspace
