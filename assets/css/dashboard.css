@@ -65,6 +65,8 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   pointer-events: none;
 }
 .defi-shell, .defi-mobile-header { position: relative; z-index: 1; }
+/* Never holds the page wide before it is redrawn. */
+.defi-shell canvas { max-width: 100%; }
 
 .defi-shell {
   display: flex;
