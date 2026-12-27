@@ -77,11 +77,12 @@ sitemap: false
       liquidity provision (15%), account age (15%) and governance (10%).
       Loan reliability reads Aave V3, Spark, Compound V3 and Morpho Blue; liquidity provision
       values live Uniswap V3 positions in USD; account age takes the oldest first transaction
-      across every scored chain.
+      found on the scored chains.
       Scored on {{ site.defi.scored_chains | join: ", " }}.
       A pillar with no activity in this wallet is held at a neutral 50 and says so.
       A pillar whose source could not be read is held at the same 50 and marked estimated —
-      it is never presented as an observed result.
+      it is never presented as an observed result. An account age that was read on some of its
+      chains only is a lower bound: it says “at least” and names the chains that are missing.
     </p>
   </div>
 </div>

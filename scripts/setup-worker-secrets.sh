@@ -73,10 +73,21 @@ TURNSTILE_SECRETS=(
   TURNSTILE_SITE_KEY          # public, but rotated via Worker endpoint
 )
 
+# ---- Required for a stored wallet score: the first list or the whole second one.
+#      See SECRETS.md, "What a complete wallet scan needs". ----
+SCAN_SECRETS=(
+  ALCHEMY_KEY                 # token balances + RPC + account age
+)
+SCAN_SECRETS_WITHOUT_ALCHEMY=(
+  MORALIS_KEY                 # token balances
+  RPC_URL_10                  # JSON-RPC address, Optimism
+  RPC_URL_42161               # JSON-RPC address, Arbitrum One
+  RPC_URL_8453                # JSON-RPC address, Base
+  RPC_URL_137                 # JSON-RPC address, Polygon
+)
+
 # ---- Optional — improves quality but Worker degrades gracefully ----
 OPTIONAL_SECRETS=(
-  ALCHEMY_KEY                 # Tier 1 token discovery + RPC
-  MORALIS_KEY                 # Tier 2 token-balance fallback
   RESERVOIR_KEY               # NFT metadata
   COINGECKO_KEY               # CG Pro tier
   WC_PROJECT_ID               # WalletConnect Cloud
@@ -109,6 +120,12 @@ read -rp "Continue? [y/N] " ans
 [ "$ans" = "y" ] || [ "$ans" = "Y" ] || { echo "Aborted."; exit 1; }
 
 put_group "REQUIRED (Worker won't boot without these)" "${REQUIRED_SECRETS[@]}"
+read -rp "Wallet scans: do you have an Alchemy key? [Y/n] " ans
+if [ "$ans" = "n" ] || [ "$ans" = "N" ]; then
+  put_group "WALLET SCANS (without ALL of these no wallet score is stored)" "${SCAN_SECRETS_WITHOUT_ALCHEMY[@]}"
+else
+  put_group "WALLET SCANS (without this no wallet score is stored)" "${SCAN_SECRETS[@]}"
+fi
 put_group "BILLING (Stripe)"                          "${BILLING_SECRETS[@]}"
 put_group "REPORTING (GitHub issues)"                 "${REPORTING_SECRETS[@]}"
 put_group "ALERTS (Gmail + Telegram)"                 "${ALERT_SECRETS[@]}"

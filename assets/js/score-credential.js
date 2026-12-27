@@ -233,6 +233,7 @@
         ' data-factor-failed="' + (f.failed === false ? "false" : "true") + '"' +
         ' data-factor-as-of="'  + esc(data.updated_at || "") + '"' +
         ' data-factor-model="'  + esc(data.model || "") + '"' +
+        ' data-factor-bound="'  + esc(f.bound || "") + '"' +
         ' role="button" tabindex="0" title="Click for breakdown">' +
         '<div class="defi-contrib__row">' +
           '<span class="defi-contrib__name">' +

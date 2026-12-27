@@ -394,12 +394,18 @@
     runFirstScan();
   }
 
+  // The place for an answer without a number: the same box as before, but the scan is over, so
+  // nothing turns in it any more.
+  function messageArea() {
+    var area = document.getElementById("ob-score-area");
+    area.classList.replace("defi-ob__loading", "defi-ob__message");
+    return area;
+  }
+
   // Signed in by email or Google, with no wallet linked: there is no address to score.
   function noWallet(body) {
     body.querySelector(".defi-ob__desc").remove();
-    var area = document.getElementById("ob-score-area");
-    area.classList.remove("defi-ob__loading");
-    area.innerHTML = '<p class="defi-ob__desc">Your score is worked out from a wallet, and your account has none yet. ' +
+    messageArea().innerHTML = '<p class="defi-ob__desc">Your score is worked out from a wallet, and your account has none yet. ' +
       'Use “Link a wallet” at the top of the dashboard to add one. You can still continue.</p>';
     document.getElementById("ob-next2").disabled = false;
   }
@@ -408,7 +414,7 @@
     var snap = window.DefiAuth.snapshot();
     var wallet = snap.primaryWallet;
     if (!wallet) {
-      document.getElementById("ob-score-area").textContent = "Sign in first.";
+      messageArea().textContent = "Sign in first.";
       return;
     }
     try {
@@ -436,18 +442,20 @@
       if (r && r.scored === false) {
         // #173: the score was withheld (no on-chain history, or no source
         // answered) — say that, not "backend unreachable", and show no number.
-        document.getElementById("ob-score-area").innerHTML =
-          '<div style="text-align:center">' +
-          (r.reason === "data_unavailable"
-            ? "None of our data sources answered for this wallet just now, so no score was computed."
-            : "This wallet has no on-chain history yet, so there is nothing to score.") +
-          ' You can still continue.</div>';
+        // The answer's own explanation also names chains that were not read.
+        var withheld = document.createElement("div");
+        withheld.style.textAlign = "center";
+        withheld.textContent = (r.explanation || (r.reason === "data_unavailable"
+          ? "None of our data sources answered for this wallet just now, so no score was computed."
+          : "This wallet has no on-chain history yet, so there is nothing to score.")) +
+          " You can still continue.";
+        messageArea().replaceChildren(withheld);
         document.getElementById("ob-next2").disabled = false;
         bumpScanCount();
         return;
       }
       if (typeof score !== "number") {
-        document.getElementById("ob-score-area").innerHTML =
+        messageArea().innerHTML =
           '<div style="color:var(--defi-warn);text-align:center">' +
           'We couldn\'t reach the scoring backend right now. You can still continue.' +
           '</div>';
@@ -475,7 +483,7 @@
       var key = bands ? bands.keyFor(score) : null;
       if (key === "excellent" || key === "good") confetti();
     } catch (e) {
-      document.getElementById("ob-score-area").innerHTML =
+      messageArea().innerHTML =
         '<div style="color:var(--defi-warn);text-align:center">' +
         'Scoring failed: ' + (e.message || "unknown") + '</div>';
       document.getElementById("ob-next2").disabled = false;

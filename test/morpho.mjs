@@ -8,6 +8,7 @@ import { failedInputs } from "../worker/lib/score-inputs.js";
 import { healthFactorFor, discoverMarkets, getMorphoPosition, BORROW_TOPIC } from "../worker/lib/morpho.js";
 import { MORPHO_BLUE } from "../worker/lib/defi-protocols.js";
 import { pillarLoanReliability } from "../worker/lib/score.js";
+import { EXPLORER_RETRY } from "../worker/lib/providers.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -229,20 +230,34 @@ check("the riskiest position sets the band even when it is the Morpho one",
   check("a debt with no readable price is a position, never 'no position' or 'no outstanding debt'",
     blind.r.hasPosition === true && blind.r.healthFactor === null && blind.failed === "morpho-blue:read" && blind.pillar.value === 50 && /borrower/.test(blind.pillar.rationale) && !/Compound|no outstanding/.test(blind.pillar.rationale), blind);
   {
-    let asked = 0;
-    const refuse = (times, status = 200) => { asked = 0; globalThis.fetch = async (u) => {
+    let asked = 0, pauses = [];
+    const pause = EXPLORER_RETRY.wait;
+    EXPLORER_RETRY.wait = async (ms) => { pauses.push(ms); };
+    const BUSY = "Max calls per sec rate limit reached (3/sec)";
+    const refuse = (times, status = 200, says = BUSY) => { asked = 0; pauses = []; globalThis.fetch = async (u) => {
       if (!String(u?.url || u).includes("etherscan")) return { ok: false, status: 429, json: async () => ({}), text: async () => "" };   // the node cannot answer either
       asked++; const down = asked <= times;
-      return { ok: status === 200, status, json: async () => (down ? { status: "0", message: "NOTOK", result: "Max calls per sec rate limit reached (3/sec)" } : { status: "0", message: "No records found", result: [] }), text: async () => "" }; }; };
+      return { ok: status === 200, status, json: async () => (down ? { status: "0", message: "NOTOK", result: says } : { status: "0", message: "No records found", result: [] }), text: async () => "" }; }; };
     refuse(1);
     const again = await getMorphoPosition(CHAIN, ENV, WALLET);
     check("a refused market discovery is asked once more", asked === 2 && again.hasPosition === false && !again.unknown && !again.readFailed, { asked, again });
+    // Every other explorer call of a scan has started and ended in the second before.
+    check("...after 1.4 seconds", pauses.join() === "1400", pauses);
     refuse(9);
     const never = await getMorphoPosition(CHAIN, ENV, WALLET);
     check("...and only once: a second refusal is a failed read", asked === 2 && never.readFailed === true, { asked, never });
     refuse(9, 503);
     const out = await getMorphoPosition(CHAIN, ENV, WALLET);
     check("an outage is not asked again", asked === 1 && out.readFailed === true, { asked, out });
+    for (const [name, says] of [["a spent day", "Max daily rate limit reached. 100000 (100%) of 100000 day/limit"], ["a chain outside the plan", "Free API access is not supported for this chain. Please upgrade your api plan for full chain coverage."]]) {
+      refuse(9, 200, says);
+      const r = await getMorphoPosition(CHAIN, ENV, WALLET);
+      check(`${name} does not pass in a second: asked once, with no pause`, asked === 1 && !pauses.length && r.readFailed === true, { asked, pauses, r });
+    }
+    refuse(9, 429);
+    const limited = await getMorphoPosition(CHAIN, ENV, WALLET);
+    check("busy as HTTP 429 is asked once more", asked === 2 && pauses.length === 1 && limited.readFailed === true, { asked, limited });
+    EXPLORER_RETRY.wait = pause;
     globalThis.fetch = realFetch;
   }
   {
