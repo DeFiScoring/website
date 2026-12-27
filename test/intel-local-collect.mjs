@@ -111,7 +111,7 @@ const secret = "ghp_" + "A1b2C3d4".repeat(5);
     ["the branch", "untrusted", { head_branch: chosen }],
     ["an entry with an unsafe name", "traversal", at(ours, `../${chosen}.jsonl`)],
     ["an entry whose records are refused", "records-mismatch", at(records({ run_id: 7002 }), `${chosen}.jsonl`)],
-    ["an unknown field", "invalid-records", at(ours.replace("{", `{"${chosen}":1,`))],
+    ["an unknown field", "invalid-records", at(`{"${chosen}":1,${ours.slice(1)}`)],
   ]) for (const mode of ["--workspace", "--out"]) {
     const r = await run(github([{ id: 7001, ...over }]), [mode, mode === "--out" ? dir("o") : workspace()]);
     check(`the report gives the reason and not the name: ${label}, ${mode}`, r.code === 1 && r.report.artifacts[0].reason === reason && !r.text.includes(chosen), r.report);
