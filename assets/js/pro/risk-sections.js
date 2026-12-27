@@ -305,5 +305,5 @@ function printBlock(html, title) {
   if (start < 0) return null;
   const end = html.indexOf("</tbody>", start);
   const body = html.slice(html.indexOf("<tbody>", start) + 7, end);
-  return [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => unesc(c[1].replace(/<[^>]*>/g, ""))));
+  return [...body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => unesc(c[1])));
 }
