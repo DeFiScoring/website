@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { D1 } from "../../d1.mjs";
-import { apply, createAdmission } from "../../../tools/intel/lib/admission.mjs";
 import { createKnowledge } from "../../../tools/intel/lib/knowledge.mjs";
 import { observationOf } from "../../../tools/intel/memory/admissions.mjs";
 
@@ -12,30 +11,6 @@ const migrations = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 const day = (n) => new Date(Date.now() + n * 86400_000).toISOString();
 const PEOPLE = { "reviewer-a": { roles: ["engineering-reviewer"] }, "reviewer-b": { roles: ["revocation-reviewer"] }, "steward-s": { roles: [], duties: ["rights-steward"] } };
 const who = (id) => ({ id, key_id: `key-${id}`, issued_at: day(-1) });
-
-/**
- * The log that the real INT-025 state machine writes for some submissions, with
- * the identity and rights gates open. items: [{ submission, reviewer?, until? }],
- * until: "quarantine" | "candidate" | "review" | "approved" | "rejected" | "revoked".
- * A step the state machine refuses is in the log as refused, and the item stays where it was.
- */
-export function admissionLog(items) {
-  const adm = createAdmission();
-  const open = { resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }) };
-  const ev = [{ kind: "ci-artifact", digest: "sha256:" + "e".repeat(64) }], why = "Synthetic decision.";
-  let n = 0;
-  const run = (cmd) => apply(adm, { at: new Date(Date.UTC(2026, 11, 20) + ++n * 1000).toISOString(), ...cmd }, open);
-  for (const { submission, reviewer = "knowledge-reviewer", until = "approved" } of items) {
-    const item_id = run({ command: "submit", actor: { role: "processor", id: "intel-processor" }, submission }).entry.item_id;
-    const by = { item_id, actor: { role: "reviewer", id: reviewer } };
-    const steps = [["candidate", { ...by, command: "promote", actor: { role: "processor", id: "intel-processor" }, evidence: ev }], ["review", { ...by, command: "open_review" }],
-      until === "rejected" ? ["rejected", { ...by, command: "reject", rationale: why }] : ["approved", { ...by, command: "approve", digest: submission.subject.digest, evidence: ev, rationale: why }],
-      ["revoked", { ...by, command: "revoke", actor: { role: "reviewer", id: "second-reviewer" }, rationale: why }]];
-    if (until !== "quarantine") for (const [state, cmd] of steps) { run(cmd); if (state === until) break; }
-  }
-  const log = adm.log.map((e) => ({ ...e }));
-  return { log, head: log.length ? { length: log.length, head: log.at(-1).hash } : null };
-}
 
 /** reviewers: more people with a grant to review, such as somebody who must be refused. */
 export function admissionSystem(reviewers = []) {

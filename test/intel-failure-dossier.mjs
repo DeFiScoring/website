@@ -19,7 +19,7 @@ import { rejectedId, validateRejected } from "../tools/intel/memory/negative-kno
 import { rejectionSubmission } from "../tools/intel/memory/admissions.mjs";
 import { noticeView } from "../tools/intel/lib/revocation.mjs";
 import { classMatch, offerRepairs, REFUSALS, WITHHELD } from "../tools/intel/replay/offer.mjs";
-import { admissionLog } from "./fixtures/intel-admission/admit.mjs";
+import { admissionLog } from "./fixtures/intel-admission/log.mjs";
 import { artifact, jsonl, beta, alphaPass, REPO, C1, C2, C3 } from "./fixtures/intel-failure-fingerprint/build.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
