@@ -16,12 +16,13 @@ on synthetic data. For all 29, the criterion "independent review" is still open.
 
 The separate session is the same model family on the same GitHub account as the
 authors. It is a check of the tooling, **not a review by a person**. It judged
-`main` before the fixes, and did not review the fixes or the local commands.
+`main` first, then these branches in a second round: no high or medium defect.
+The small ones it found then are fixed; it did not check those last fixes.
 
 ## Matrix
 
-**Engineering is done** for each row on synthetic data, once the pull requests
-above are merged. **Review by a person is missing** for each row. The last two
+**The functional criterion holds** for each row on synthetic data, once the pull
+requests above are merged. Engineering that is still open is in the second table. **Review by a person is missing** for each row. The last two
 columns say what else is missing; "—" means nothing.
 
 | Issue | Subject | Suites | Hosted qualification | Owner |
@@ -55,6 +56,16 @@ columns say what else is missing; "—" means nothing.
 | #1097 | Revocation | `intel-revocation`, `intel-local-chain` | A notice renewed at least every 48 h | Who issues notices |
 | #1098 | Adversarial suite | `intel-adversarial`, `intel-negative-suite`, `intel-release-e2e` | — | — |
 | #1166 | Reversible merges | `intel-crosswalk`, `intel-random-histories` | — | — |
+
+**Engineering still open.** None of it is part of a functional criterion.
+
+| Issue | What |
+|---|---|
+| #1074 | Budget alerts are computed by a function that nothing calls |
+| #1081, #1095, #1096 | The ingest and release Workers have no deploy path, by design until the owner decides on routes |
+| #1089 | A very large register is imported in one piece |
+| #1090, #1166 | A name can be pending with no question to decide (below) |
+| #1092 | No job backs up hosted data |
 
 D1 to D8 are the decisions in [owner-readiness.md](owner-readiness.md).
 `intel-random-histories` comes with the qualification record.
