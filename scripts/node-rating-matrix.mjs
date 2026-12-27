@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
 import { OPERATIONS, capabilityFor } from "../worker/lib/chain/interface.js";
+import { APPROVED_RULES } from "../worker/lib/chain/finality-policies.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const DATA = "docs/architecture/node-rating-matrix.json";
@@ -31,7 +32,7 @@ export function scanWorker(root = ROOT) {
   const readers = [], families = new Set();
   for (const f of fs.readdirSync(path.join(root, "worker"), { recursive: true }).map((x) => "worker/" + String(x).split(path.sep).join("/")).filter((x) => x.endsWith(".js")).sort()) {
     const text = fs.readFileSync(path.join(root, f), "utf8");
-    if (!/^worker\/lib\/chain\//.test(f)) for (const m of text.matchAll(/chainReader\(\s*env\s*,\s*\{[^}]*\bfamily:\s*["'](\w+)["']/g)) families.add(m[1]);
+    if (!/^worker\/lib\/chain\//.test(f)) for (const m of text.matchAll(/chainReader\(\s*(?:env|\{[^}]*\})\s*,\s*\{[^}]*\bfamily:\s*["'](\w+)["']/g)) families.add(m[1]);
     if (/^worker\/lib\/(chain\/|(providers|etherscan-legacy|nft)\.js$)/.test(f)) continue;
     if (SOURCES.test(text) || RAW_RPC.test(text)) readers.push(f);
   }
@@ -71,7 +72,7 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites }) {
     const where = `simulator evidence ${e.family}`;
     if (!families[e.family]?.reads.some((r) => r.op === e.op && r.path === "reader")) bad(where, "names a read that no production code sends through the reader");
     if (!e.chains.every((c) => chains.includes(c))) bad(where, "names an unknown chain");
-    if (!suites.includes(e.suite)) bad(where, `the suite ${e.suite} does not run`);
+    if (!suites.includes(e.suite)) bad(where, `the suite ${e.suite} is not in test/manifest.json`);
   }
   for (const [list, by] of [["independent_reviews", "reviewer_role"], ["live_verifications", "operator_role"]]) for (const e of data[list]) {
     if (!families[e.family] || !chains.includes(e.chain)) bad(list, "names an unknown family or chain");
@@ -89,7 +90,8 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites }) {
 export function readiness(data, record, family, chain) {
   const reads = data.families[family].reads, row = record.rows.find((r) => r.family === family && r.chain === chain);
   const permitted = Object.values(row.uses).some((u) => u !== "none");
-  const routed = permitted ? reads.filter((r) => r.path === "reader") : [];
+  // An alert scan reads up to a final block, so it uses a node only where a finality rule is approved.
+  const routed = permitted ? reads.filter((r) => r.path === "reader" && (!r.needs_final_rule || APPROVED_RULES.has(chain))) : [];
   const tested = routed.filter((r) => data.simulator_evidence.some((e) => e.family === family && e.op === r.op && e.chains.includes(chain)));
   const share = (part) => (!reads.length ? "no" : part.length === reads.length ? "yes" : part.length ? `${part.length} of ${reads.length} reads` : "no");
   const has = (list) => data[list].some((e) => e.family === family && e.chain === chain);
@@ -155,6 +157,10 @@ export function renderMatrix(data, context) {
     for (const c of ALL_CHAIN_IDS) { const key = Object.values(readiness(data, record, name, c)).join(" | "); groups.set(key, [...(groups.get(key) || []), c]); }
     for (const [key, chains] of groups) L.push(`| \`${name}\` | ${chains.length === ALL_CHAIN_IDS.length ? "all 11" : chains.join(", ")} | ${key} |`);
   }
+  const unused = families.filter(([n, f]) => f.reads.some((r) => r.path === "reader") && ALL_CHAIN_IDS.every((c) => readiness(data, record, n, c).implemented === "no")).map(([n]) => `\`${n}\``);
+  L.push("", "A family counts as implemented on a chain only where the source record proposes a source for it." + (unused.length ? ` The code for ${unused.join(", ")} can use the reader, and the record gives it no source on any chain.` : ""), "",
+    "Suites with the simulator results. Whether a suite runs in CI yet is in `test/manifest.json`: one with the lane `deferred` was run by hand only.", "",
+    ...[...new Set(data.simulator_evidence.map((e) => e.suite))].map((s) => `- \`${s}\`: ${data.simulator_evidence.filter((e) => e.suite === s).map((e) => `${e.family} \`${e.op}\` (${e.chains.join(", ")})`).join("; ")}`));
   L.push("", "## What the owner and the operator have to do", "", "Each action says what it needs first. Nothing here is done by merging code.", "");
   data.owner_actions.forEach((a, i) => L.push(`### ${i + 1}. ${a.title}`, "", `**Who:** ${a.who}. **Why:** ${a.why}`, "", ...a.steps.map((s) => `- ${s}`), "", `**Needs first:** ${a.after} ${a.issues.map(link).join(", ")}`, ""));
   L.push("## Chain reads outside the ratings", "", ...Object.entries(data.outside_ratings).map(([f, why]) => `- \`${f}\`: ${why}.`), "",
@@ -180,7 +186,7 @@ export async function loadContext(root = ROOT) {
   return {
     record: json(root, "docs/decisions/rating-source-modes.json"), qualification: json(root, "docs/decisions/network-qualification.json"),
     registry: await seededRegistry(root), scan: scanWorker(root), root,
-    suites: json(root, "test/manifest.json").entries.filter((s) => s.lane !== "deferred").map((s) => s.id),
+    suites: json(root, "test/manifest.json").entries.map((s) => s.id),
   };
 }
 

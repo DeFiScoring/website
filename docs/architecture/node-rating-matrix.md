@@ -11,18 +11,18 @@ A plain node answers questions about blocks, contracts, balances and events. It 
 
 | Family | Read | Needs | Operation | Capability | Today |
 |---|---|---|---|---|---|
-| `wallet_score` | native balance | a node | `getBalanceAt` | `state_at_block` | production reads it without the chain reader |
-| `wallet_score` | token list with amounts | an index | `indexTokenHoldings` | `index_token_discovery` | production reads it without the chain reader |
-| `wallet_score` | wallet age (first transaction) | an index | `indexFirstTransaction` | `index_first_tx` | production reads it without the chain reader |
-| `wallet_score` | lending positions | a node | `callAt` | `state_at_block` | production reads it without the chain reader |
+| `wallet_score` | native balance | a node | `getBalanceAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `wallet_score` | token list with amounts | an index | `indexTokenHoldings` | `index_token_discovery` | production can read it through the chain reader, which is off by default |
+| `wallet_score` | wallet age (first transaction) | an index | `indexFirstTransaction` | `index_first_tx` | production can read it through the chain reader, which is off by default |
+| `wallet_score` | lending positions | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
 | `lending` | positions, health factors and pool settings | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
 | `lending` | Morpho markets of a wallet (borrow events) | a node | `getLogs` | `logs` | production reads it without the chain reader |
-| `alerts` | health factor before liquidation | a node | `callAt` | `state_at_block` | production reads it without the chain reader |
-| `alerts` | Compound position | a node | `callAt` | `state_at_block` | production reads it without the chain reader |
-| `alerts` | newest block | a node | `getHead` | `latest_block` | production reads it without the chain reader |
-| `alerts` | new token approvals | a node | `getLogs` | `logs` | production reads it without the chain reader |
-| `portfolio` | native balance | a node | `getBalanceAt` | `state_at_block` | production reads it without the chain reader |
-| `portfolio` | token list with amounts | an index | `indexTokenHoldings` | `index_token_discovery` | production reads it without the chain reader |
+| `alerts` | health factor before liquidation | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `alerts` | Compound position | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `alerts` | block to scan approvals up to | a node | `getHead` | `latest_block` | production can read it through the chain reader, which is off by default |
+| `alerts` | new token approvals | a node | `getLogs` | `logs` | production can read it through the chain reader, which is off by default |
+| `portfolio` | native balance | a node | `getBalanceAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `portfolio` | token list with amounts | an index | `indexTokenHoldings` | `index_token_discovery` | production can read it through the chain reader, which is off by default |
 | `portfolio` | NFT collections | an index | **none yet** |  | production reads it without the chain reader |
 | `control_events` | newest block | a node | `getHead` | `latest_block` | the code reads through an adapter, and no job calls it |
 | `control_events` | block by number, to notice a replaced block | a node | `getBlock` | `latest_block` | the code reads through an adapter, and no job calls it |
@@ -32,7 +32,7 @@ A plain node answers questions about blocks, contracts, balances and events. It 
 | `treasury` | not specified yet ([#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
 | `protocol_score` | age of a contract (first transaction) | an index | `indexFirstTransaction` | `index_first_tx` | production reads it without the chain reader |
 | `protocol_score` | whether the source code is verified | an explorer | **none yet** |  | production reads it without the chain reader |
-| `gas` | gas price | a node | **none yet** |  | production reads it without the chain reader |
+| `gas` | gas price | a node | `getFeeData` | `latest_block` | production can read it through the chain reader, which is off by default |
 | `lending_pilot` | contiguous blocks | a node | `getBlock` | `latest_block` | only tests and the pilot tools use it |
 | `lending_pilot` | position and liquidation events | a node | `getLogs` | `logs` | only tests and the pilot tools use it |
 
@@ -82,11 +82,15 @@ The five answers are separate. None follows from another.
 
 | Family | Chain | Implemented | Tested against the simulator | Independently reviewed | Verified on a real node | Approved for publication |
 |---|---|---|---|---|---|---|
-| `wallet_score` | all 11 | no | no | no | no | no |
+| `wallet_score` | ethereum, optimism, arbitrum, base, polygon | yes | yes | no | no | no |
+| `wallet_score` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `lending` | ethereum, optimism, arbitrum, base, polygon | 1 of 2 reads | 1 of 2 reads | no | no | no |
 | `lending` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
-| `alerts` | all 11 | no | no | no | no | no |
-| `portfolio` | all 11 | no | no | no | no | no |
+| `alerts` | ethereum | yes | yes | no | no | no |
+| `alerts` | optimism, arbitrum, base, polygon | 2 of 4 reads | 2 of 4 reads | no | no | no |
+| `alerts` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
+| `portfolio` | ethereum, optimism, arbitrum, base, polygon | 2 of 3 reads | 2 of 3 reads | no | no | no |
+| `portfolio` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `control_events` | all 11 | no | no | no | no | no |
 | `ingest` | all 11 | no | no | no | no | no |
 | `look_through` | all 11 | no | no | no | no | no |
@@ -94,6 +98,15 @@ The five answers are separate. None follows from another.
 | `protocol_score` | all 11 | no | no | no | no | no |
 | `gas` | all 11 | no | no | no | no | no |
 | `lending_pilot` | all 11 | no | no | no | no | no |
+
+A family counts as implemented on a chain only where the source record proposes a source for it. The code for `gas` can use the reader, and the record gives it no source on any chain.
+
+Suites with the simulator results. Whether a suite runs in CI yet is in `test/manifest.json`: one with the lane `deferred` was run by hand only.
+
+- `chain-reader`: lending `callAt` (ethereum, optimism, arbitrum, base, polygon)
+- `chain-reader-wallet-score`: wallet_score `getBalanceAt` (ethereum, optimism, arbitrum, base, polygon); wallet_score `indexTokenHoldings` (ethereum, optimism, arbitrum, base, polygon); wallet_score `indexFirstTransaction` (ethereum, optimism, arbitrum, base, polygon); wallet_score `callAt` (ethereum, optimism, arbitrum, base, polygon)
+- `chain-reader-alerts`: alerts `callAt` (ethereum, optimism, arbitrum, base, polygon); alerts `getHead` (ethereum); alerts `getLogs` (ethereum)
+- `chain-reader-routes`: portfolio `getBalanceAt` (ethereum, optimism, arbitrum, base, polygon); portfolio `indexTokenHoldings` (ethereum, optimism, arbitrum, base, polygon); gas `getFeeData` (ethereum, arbitrum, polygon)
 
 ## What the owner and the operator have to do
 
@@ -125,7 +138,8 @@ Each action says what it needs first. Nothing here is done by merging code.
 
 - Answer the five questions in docs/decisions/rating-source-modes.md.
 - Question 1 asks about managed providers. Alchemy is being removed (#1753), so the answer now covers Moralis and Etherscan only.
-- Approve rows one family at a time. Lending on the tier-1 chains is the only family with a reader today.
+- Approve rows one family at a time. On the tier-1 chains, wallet score, lending, alerts and portfolio have a reader.
+- Gas also has a reader, but the record gives it no source on any chain. Say whether it may have one.
 
 **Needs first:** Nothing. It can be decided now. [#1715](https://github.com/DeFiScoring/website/issues/1715), [#1753](https://github.com/DeFiScoring/website/issues/1753)
 
@@ -137,7 +151,16 @@ Each action says what it needs first. Nothing here is done by merging code.
 
 **Needs first:** Nothing. It can be decided now. [#208](https://github.com/DeFiScoring/website/issues/208)
 
-### 5. Qualify one real endpoint in comparison mode
+### 5. Decide what stands behind the two index reads
+
+**Who:** owner. **Why:** A plain node cannot list the tokens of a wallet or find its first transaction. The reader has one source for each: Moralis for token lists, Etherscan for first transactions.
+
+- Say whether a published value needs a second, independent source. If it does, name one for each of the two reads, or allow an exception.
+- With one source, the input is missing while that provider is down, unless the present path has another. It is never taken for zero.
+
+**Needs first:** Nothing. It can be decided now. [#1715](https://github.com/DeFiScoring/website/issues/1715), [#1753](https://github.com/DeFiScoring/website/issues/1753)
+
+### 6. Qualify one real endpoint in comparison mode
 
 **Who:** infrastructure operator. **Why:** Every result so far comes from a simulator. That shows the code, not a node.
 
@@ -146,14 +169,14 @@ Each action says what it needs first. Nothing here is done by merging code.
 - Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.
 - Hand the result to somebody who did not build the reader, and record the review in this file.
 
-**Needs first:** The first four actions. [#1718](https://github.com/DeFiScoring/website/issues/1718), [#215](https://github.com/DeFiScoring/website/issues/215)
+**Needs first:** The first two actions. Comparing serves nothing, so it does not wait for the decisions. [#1718](https://github.com/DeFiScoring/website/issues/1718), [#215](https://github.com/DeFiScoring/website/issues/215)
 
 ## Chain reads outside the ratings
 
 - `worker/handlers/contract-review.js`: contract source code from an explorer; not a rating input.
 - `worker/handlers/exposure.js`: transfer history of an address, for the approvals page (#1722).
-- `worker/handlers/onchain.js`: older wallet page: native balance, token contracts and transfer history (#1722).
-- `worker/handlers/onchain-snapshot.js`: older wallet page: native balance, transaction count and newest block (#1722).
+- `worker/handlers/onchain.js`: older wallet page: transfer history from an explorer; its token balances can use the reader, as family portfolio (#1722).
+- `worker/handlers/onchain-snapshot.js`: older wallet page: native balance, transaction count and newest block; all can use the reader, as family portfolio (#1722).
 - `worker/lib/auth.js`: sign-in with a contract wallet.
 
 Networks without a registry row are not in this page: Solana, Sui, Aptos, Bitcoin, Cosmos Hub, TON, TRON, Hyperliquid, Plasma, Monad, X Layer, Mantle, Unichain, Stellar, XRP Ledger.
