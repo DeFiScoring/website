@@ -40,11 +40,12 @@ None has a migration, a workflow change or a runner line. They do not depend on 
 | DeFiScoring/website#1798 | #725 | Renewal terms in the plan prototype |
 | DeFiScoring/website#1800 | #783, #230 | A missing rate or holder is never read as a number |
 | DeFiScoring/website#1802 | #871, #843 | A report over several wallets starts from a snapshot |
+| DeFiScoring/website#1804 | #845 | With two wallet extensions, only the picked one changes the active wallet |
 | DeFiScoring/website#1753 | #1714 | Alchemy is removed |
 
 ## DeFiScoring/website#1689 and the three behind it
 
-It conflicts with `main` since #1691 merged. A tested merge is on `claude/optimistic-einstein-7kiclu-ux-main`. It is not pushed to the branch of #1689. Three results of the merge need a reader:
+It conflicts with `main` since #1691 merged. A tested merge is on `claude/optimistic-einstein-7kiclu-ux-main` at `8c1177e44`: all 644 Node suites pass, and so do the browser suites for the score, sign-in, alert channels and page states. It is not pushed to the branch of #1689. Three results of the merge need a reader:
 
 - Each score pillar now carries two facts: whether its read failed, and whether an account age is a lower bound. `improveFor()` takes both.
 - `scoringFetch()`: callers on `main` pass `signal: undefined`, which switched off the time limit of scheduled reads. The limit now holds.
@@ -77,7 +78,7 @@ After it: #1699, then #1746, then #1747, each on top of the one before.
 |---|---|
 | #757 | Frames and a browser check for deferred, unknown and reconciled deliveries |
 | #116, #224, #225, #226, #227, #228, #232, #721 | Migration hold, owner settings or a study with people |
-| #845 | A physical phone with a wallet app |
+| #845 | After #1804: a physical phone with a wallet app |
 
 **Public research**
 
@@ -108,4 +109,7 @@ Merge order for this lane: #1780, #1772, #1800, #1770, #1771, then the rest in a
 
 ## Checks
 
-Results are in each pull request.
+Results are in each pull request. Two things cost time and are worth knowing:
+
+- CI runs 14 suites that `test/run.mjs` does not, among them `intel-financial-invariants`. A change to the loan code can pass the full local run and fail there.
+- The generated prototype pages hold library paths. With `node_modules` as a link to another folder, `risk-pro-prototype` fails although nothing is wrong.
