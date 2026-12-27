@@ -9,3 +9,4 @@
 - `test/intel-admission.mjs` has 76 checks, offline, with synthetic identities. It is in the manifest's deferred lane.
 - Internal tooling only: no production file changes, and nothing is provisioned or deployed.
 - A submission whose `evidence` is not a list is refused as `invalid-submission` and logged, instead of throwing.
+- **Evidence has to exist.** Promoting, revising or approving an item now requires that every cited artifact is on record as collected evidence of that kind. An unknown or rejected one is refused, and so is a system where this check is not connected.

@@ -57,6 +57,7 @@ quarantine ──promote──▶ candidate ──open_review──▶ review �
 
   | Gate | Before | Checks | Refusal |
   |---|---|---|---|
+  | `evidenceCollected(evidence)` | `promote`, `revise`, `approve` | `{ collected: true }`: each cited digest is a staged or admitted `ei_evidence` row of the cited kind | `evidence-not-collected`; `evidence-check-unavailable` if not wired |
   | `resolveIdentity(subject)` | `promote` | `{ status: "resolved" }` from the INT-022 crosswalk | `identity-unresolved`; `identity-check-unavailable` if not wired |
   | `rightsPermit(subject, uses, at)` | `approve` | `{ permitted: true }` from INT-023 for `storage`, `indexing` and `rag` | `rights-not-permitted`; `rights-check-unavailable` if not wired |
   | `authorizeDecision(ctx)` (optional) | every reviewer command | INT-026's scoped reviewer authorization | `reviewer-not-authorized` |
@@ -102,7 +103,7 @@ The shape was coordinated with INT-039 (#1183):
 
 ## Reason codes
 
-`applied`, `malformed-command`, `unknown-command`, `invalid-time`, `time-went-backwards`, `invalid-actor`, `unknown-item`, `duplicate-subject`, `invalid-submission`, `data-class-not-admissible`, `illegal-transition`, `terminal-state`, `role-not-allowed`, `evidence-required`, `invalid-evidence`, `rationale-required`, `rationale-contains-secret`, `self-approval`, `reviewer-not-independent`, `digest-mismatch`, `digest-unchanged`, `identity-unresolved`, `identity-check-unavailable`, `rights-not-permitted`, `rights-check-unavailable`, `reviewer-not-authorized`.
+`applied`, `malformed-command`, `unknown-command`, `invalid-time`, `time-went-backwards`, `invalid-actor`, `unknown-item`, `duplicate-subject`, `invalid-submission`, `data-class-not-admissible`, `illegal-transition`, `terminal-state`, `role-not-allowed`, `evidence-required`, `invalid-evidence`, `evidence-not-collected`, `evidence-check-unavailable`, `rationale-required`, `rationale-contains-secret`, `self-approval`, `reviewer-not-independent`, `digest-mismatch`, `digest-unchanged`, `identity-unresolved`, `identity-check-unavailable`, `rights-not-permitted`, `rights-check-unavailable`, `reviewer-not-authorized`.
 
 ## Limitations
 

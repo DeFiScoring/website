@@ -18,3 +18,4 @@
   - **Names.** One person under a role name (`reviewer:jane`), a GitHub noreply address or an app account (`jane[bot]`) counts as one person in independence checks. Root-cause confirmations follow this as `rc/3`; older ledgers still load under their own rules.
   - **Release bytes.** A release file that starts with a byte order mark, or spells its signature in a second way, is refused.
   - **Context.** A record that builds on a revoked or missing one is left out of model context. The sync client's `contextGeneration()` is now the one source of verified records for it.
+- A client that lost its state keeps the newest withdrawal it had stored, even when the key that signed it has ended. An older notice can no longer bring back a withdrawn release.

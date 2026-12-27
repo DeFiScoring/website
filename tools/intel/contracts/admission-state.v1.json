@@ -119,8 +119,8 @@
  ],
  "independence": "On open_review, approve, reject (by a reviewer) and revoke, the reviewer id is not the submitter (self-approval), not any processor that acted on the item, and not in reviewer_must_not_be (reviewer-not-independent). Ids compare case-insensitively.",
  "digest_binding": "approve names the digest it approves; a revise changes the digest and clears the review, so an approval of the old digest is digest-mismatch.",
- "evidence_rule": "promote, revise and approve cite at least one evidence digest; approve, reject and revoke carry a rationale with no secret material.",
- "gates": "A missing resolveIdentity or rightsPermit function refuses (identity-check-unavailable, rights-check-unavailable); a throwing gate denies.",
+ "evidence_rule": "promote, revise and approve cite at least one evidence digest, and each cited artifact is a staged or admitted row of ei_evidence with the cited kind; approve, reject and revoke carry a rationale with no secret material.",
+ "gates": "A missing evidenceCollected, resolveIdentity or rightsPermit function refuses (evidence-check-unavailable, identity-check-unavailable, rights-check-unavailable); a throwing gate denies.",
  "audit_entry": {
   "fields": [
    "seq",
@@ -189,6 +189,8 @@
   "role-not-allowed",
   "evidence-required",
   "invalid-evidence",
+  "evidence-not-collected",
+  "evidence-check-unavailable",
   "rationale-required",
   "rationale-contains-secret",
   "self-approval",
