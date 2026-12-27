@@ -4314,7 +4314,7 @@
    "test": "test/pro-revocation-restore.mjs",
    "pr": 1030,
    "status": "main",
-   "note": "45 checks; registered under #240 for #751"
+   "note": "69 checks; registered under #240 for #751"
   },
   {
    "file": "test/run.mjs",
