@@ -27,6 +27,7 @@ import { ChainError, defineAdapter } from "../interface.js";
 export const READ_METHODS = Object.freeze([
   "eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
   "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
+  "eth_getCode", "eth_getStorageAt",
   "eth_getTransactionReceipt",   // owner decision D08 (#787): receipts yes, eth_getProof no
 ]);
 
@@ -295,6 +296,21 @@ export function createHttpsRpcAdapter({
       const { v, block } = await stateAt(req, "eth_call", [{ to: lower(req.to), data: req.data }]);
       if (typeof v !== "string" || !/^0x[0-9a-f]*$/i.test(v)) throw new ChainError("malformed", "call_result");
       return { value: v, block, finality: "at_block" };
+    },
+    async getCodeAt(req) {
+      await gate();
+      if (!isAddr(req.address)) throw new ChainError("malformed", "address");
+      const { v, block } = await stateAt(req, "eth_getCode", [lower(req.address)]);
+      if (typeof v !== "string" || !/^0x([0-9a-f]{2})*$/i.test(v)) throw new ChainError("malformed", "code");
+      return { value: v === "0x" ? { none: true } : { code: lower(v) }, block, finality: "at_block" };
+    },
+    async getStorageAt(req) {
+      await gate();
+      if (!isAddr(req.address) || !isHash(req.slot)) throw new ChainError("malformed", "slot");
+      const { v, block } = await stateAt(req, "eth_getStorageAt", [lower(req.address), lower(req.slot)]);
+      // The full word or nothing: "0x" is not an empty slot.
+      if (!isHash(v)) throw new ChainError("malformed", "storage_word");
+      return { value: lower(v), block, finality: "at_block" };
     },
     async getLogs(req) {
       await gate();

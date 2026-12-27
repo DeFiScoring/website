@@ -43,6 +43,9 @@ one("the owner issue of another engine fails", (d) => { at(d, "nft.supply").owne
 one("an index answer marked as published fails", (d) => { at(d, "treasury.history").finality = "published"; }, /^treasury\.history: an index answer cannot be published/);
 one("a freshness budget that nobody approved fails", (d) => { at(d, "nft.supply").freshness.budget = "1 hour"; }, /freshness budget that no issue approved/);
 one("a call without its function fails", (d) => { delete at(d, "control.paused_now").read.functions; }, /callAt and its functions do not agree/);
+one("a storage read without its slots fails", (d) => { delete at(d, "control.proxy_slot").read.slots; }, /getStorageAt and its slots do not agree/);
+one("a slot name that is no EIP-1967 slot fails", (d) => { at(d, "control.proxy_slot").read.slots = ["owner"]; }, /getStorageAt and its slots do not agree/);
+one("a fact without an operation still says what it needs", (d) => { Object.assign(at(d, "control.code_hash"), { read: { kind: "no_operation" }, finality: "not_applicable" }); }, /does not say which operation is missing/);
 one("a market price marked as chain state fails", (d) => { at(d, "treasury.fx_rate").read.source_type = "chain_state"; }, /not one for a fact outside the chain/);
 one("a second name for the same call fails", (d) => { at(d, "rwa.supply").read.shared_read = "rwa.total_supply"; }, /^rwa\.supply: shared read rwa\.total_supply/);
 one("an engine without a row fails", (d) => { d.engines.push({ ...d.engines[0], id: "new_engine" }); }, /^new_engine: has no row$/);

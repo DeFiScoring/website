@@ -65,7 +65,7 @@ export function createClock(start = 1_700_000_000) {
 
 function cloneState(s) {
   return {
-    native: new Map(s.native), nonce: new Map(s.nonce),
+    native: new Map(s.native), nonce: new Map(s.nonce), code: new Map(s.code), storage: new Map(s.storage),
     token: s.token ? { balances: new Map(s.token.balances), supply: s.token.supply } : null,
     utxos: s.utxos ? new Map(s.utxos) : null,
   };
@@ -90,7 +90,7 @@ export function createChain({
   const hashOf = (obj) => P.hashPrefix + sha(canonical({ seed, networkId, ...obj }));
 
   const genesisState = {
-    native: new Map(), nonce: new Map(),
+    native: new Map(), nonce: new Map(), code: new Map(), storage: new Map(),
     token: P.contracts ? { balances: new Map(), supply: 0n } : null,
     utxos: P.contracts ? null : new Map(),
   };
@@ -154,6 +154,11 @@ export function createChain({
         logs.push({ address: token.address, event: "Transfer", from, to, amount: amt.toString(), logIndex: logs.length });
         return;
       }
+      case "deploy": case "store": { // code at an address, or one storage word
+        if (!P.contracts) throw new SimRefused("unsupported_on_profile", ev.type);
+        if (ev.type === "deploy") state.code.set(ev.at, ev.code); else state.storage.set(ev.at + ":" + ev.slot, ev.word);
+        return;
+      }
       default: throw new SimRefused("unknown_event", ev.type);
     }
   }
@@ -200,6 +205,8 @@ export function createChain({
     mint(to, amount) { return chain.queue({ type: "mint", to, amount }); },
     burn(from, amount) { return chain.queue({ type: "burn", from, amount }); },
     transfer(from, to, amount) { return chain.queue({ type: "transfer", from, to, amount }); },
+    deploy(at, code) { return chain.queue({ type: "deploy", at, code }); },
+    store(at, slot, word) { return chain.queue({ type: "store", at, slot, word }); },
     /** Seal n blocks; queued events go in the first. A stalled head seals none but time still passes. */
     advance(n = 1) {
       const out = [];
@@ -264,6 +271,9 @@ export function createChain({
       const s = chain.stateAt(n); if (!s) return null;
       return String(s.nonce.get(address) || 0);
     },
+    /** Code or one storage word at block n, as a node gives them: "0x" for no code, zeros for an unset slot. */
+    code(address, n) { const s = P.contracts ? chain.stateAt(n) : null; return s ? s.code.get(address) ?? "0x" : null; },
+    storage(address, slot, n) { const s = P.contracts ? chain.stateAt(n) : null; return s ? s.storage.get(address + ":" + slot) ?? "0x" + "0".repeat(64) : null; },
     tokenCall(fn, args, n) {
       if (!P.contracts) return null;
       const s = chain.stateAt(n); if (!s) return null;

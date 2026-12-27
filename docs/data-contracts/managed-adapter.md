@@ -17,7 +17,7 @@ There is no adapter for Alchemy. The owner chose own nodes in its place
 | `getBlock` | by number only | `unsupported` |
 | `indexFirstTransaction` | yes | `unsupported` |
 | `indexTokenHoldings` | `unsupported` | yes |
-| `callAt`, `getBalanceAt`, `getNonceAt`, `getLogs`, `indexTransfers` | `unsupported` | `unsupported` |
+| `callAt`, `getBalanceAt`, `getNonceAt`, `getCodeAt`, `getStorageAt`, `getLogs`, `indexTransfers` | `unsupported` | `unsupported` |
 
 `callAt` stays out for Etherscan because no recorded answer shows that the
 explorer reads the block it is asked for and not the head. A real answer that
