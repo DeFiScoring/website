@@ -32,7 +32,7 @@ export const STATE_LABELS = Object.freeze({
   draft: "Draft", submitted: "Waiting for review", changes_requested: "Changes requested", rejected: "Rejected",
   approved: "Approved", withdrawn: "Withdrawn", invalidated: "Approval no longer applies",
 });
-export const COPY_LABELS = Object.freeze({ issued: "Current", superseded: "Replaced by a newer copy", withdrawn: "Withdrawn" });
+export const COPY_LABELS = Object.freeze({ issued: "Current", superseded: "Replaced by another copy", withdrawn: "Withdrawn" });
 export const EVENT_REASONS = Object.freeze({ revision_changed: "The report was edited", report_corrected: "The issued copy was corrected" });
 
 // from > to: [label, needs a reason, needs the checked file, roles]. Kept equal to TRANSITIONS in worker/lib/pro/books.js by test/client-work.mjs.
@@ -150,6 +150,7 @@ export function comparisonCSV(cmp, { made_at }) {
     ["meta", "made_at", null, null, null, made_at],
     ["period", "cutoff", cmp.pinned.from.cutoff, cmp.pinned.to.cutoff, null, null],
     ["period", "revision_digest", cmp.pinned.from.digest, cmp.pinned.to.digest, null, null],
+    ["period", "currency", cmp.totals.from.currency, cmp.totals.to.currency, null, null],
     ["total", "assessed_value", cmp.totals.from.assessed_value, cmp.totals.to.assessed_value, null, `${cmp.totals.from.coverage}; ${cmp.totals.to.coverage}`]];
   if (cmp.totals.from.debt_value != null) rows.push(["total", "debt_value", cmp.totals.from.debt_value, cmp.totals.to.debt_value, null, null]);
   rows.push(["trend", cmp.trend.shown ? "percent" : "not_shown", null, null, cmp.trend.shown ? cmp.trend.pct : null, cmp.trend.shown ? null : cmp.trend.reasons.join("; ")]);

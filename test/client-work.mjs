@@ -70,6 +70,7 @@ const csv = W.comparisonCSV(cmp, at), rows = parseCSV(csv);
 check("the JSON holds the comparison as shown, both exclusion lists included", JSON.stringify(j.exclusions) === JSON.stringify(cmp.exclusions) && j.trend.shown === false && j.made_at === at.made_at && /^sha256:/.test(j.integrity.content_digest), j);
 const count = (t) => rows.filter((r) => (Array.isArray(r) ? r[0] : r.record_type) === t).length;
 check("the CSV has a row for every cause, unresolved item and exclusion", count("change") === cmp.attribution.length && count("unresolved") === cmp.unresolved.length && count("exclusion") === cmp.exclusions.from.length + cmp.exclusions.to.length && count("trend") === 1, { csv });
+check("both files name the currency of each period's totals", j.totals.from.currency === "USD" && j.totals.to.currency === "USD" && /\r\nperiod,currency,USD,USD,/.test(csv), csv.slice(0, 400));
 const [bodyText, seal] = [csv.slice(1, csv.lastIndexOf("integrity,")), /sha256=([a-f0-9]{64})/.exec(csv)?.[1]];
 check("the CSV's own digest covers every row before it", sha256Hex(bodyText) === seal, seal);
 check("every trend reason and cause has words", [...cmp.trend.reasons, "same_cutoff", "stale_at_cutoff", "membership_changed", "zero_base"].every((r) => W.trendReason(r) !== r) && cmp.attribution.every((a) => W.causeText(a.cause) !== a.cause), cmp.attribution);
