@@ -30,7 +30,8 @@ and nobody but the authors' account has reviewed this code.
   or provisioning. `gh api` was used to read issues and pull requests.
 - Not reachable, so not checked: the programme document (Google Docs) and the
   Master Register (Google Sheets), the GitHub environments, Cloudflare.
-- Pull request #1819 is open and was not reviewed. This record is about `main`.
+- The verdicts, defects F1 to F9 and results are about `main`. The fixes in
+  #1819, #1830, #1839 and #1843 are in "Second round", at the end.
 
 ## Verdicts
 
@@ -274,3 +275,81 @@ scripts and are not in the repository.
 3. **(a)** F9 and F1, before anything real can be collected.
 4. **(d)** Then the owner list, sections 1 to 3, and **(c)** a first hosted run
    with ingestion off.
+
+## Second round: the fixes, 27 December
+
+Tested: `dc87c777ab750b2903a868dcbf17a3915d5c97fd`, the head of
+[#1843](https://github.com/DeFiScoring/website/pull/1843), which contains #1819,
+#1830 and #1839. During the round it moved to
+`b413c3c722288461c68d04c58eefeb0483c3c9b3`. That commit changes only
+`revocation.mjs`, its page and its suite, so that part was run again on it.
+
+Same reviewer, same limits: offline, synthetic, a separate session of the same
+model family on the same account. **Not a review by a person.** Nothing was
+approved and no issue was closed.
+
+**Result.** The fixes for F2, F4 and F9 hold. F1 is fixed except for failure
+capture, F8 only in `admission.md`. F7 now has written steps, which were not tried. F3, F5 and F6 stay open
+as their pages say. No defect of high or medium weight was found. The nine below
+are low. Security findings are again reported privately.
+
+### What was tried
+
+| Subject | Result |
+|---|---|
+| Evidence behind an approval | Refused: unknown, mixed, rejected, wrong kind, malformed, and evidence rejected between reading and saving. Passages also refuse a run of another commit or repository |
+| Approval and `ei_evidence` | One transaction. With the write failing, the evidence update failing, or the answer lost, both changed or neither did |
+| Retention after approval | Both batches of a split artifact stay after 15 days; without an approval both go. See S1 |
+| Damage after approval | A missing object of admitted evidence is `critical` |
+| Revocation floor | On `b413c3c7`, with the state deleted or rebuilt: an older notice is refused when the newest one's key is live, revoked, ended or gone from the keyring |
+| Size of CI records | The real artifact of the first round, 16,519,176 bytes, becomes 16,220,894 by leaving out one suite's 730 passed checks. Down to a 2 MB budget everything that failed is kept. The `collect` command takes the result to staged evidence, 21 batches in 18 s |
+| A new full run | `test/run.mjs` on `dc87c777` with records on: 644 of 646 suites, 47,467 of 47,473 checks; the same two suites fail as on `main`. It writes 40,643 records, 16,241,383 bytes, and says that 730 checks were left out. `collect` stages that artifact |
+| Reused objects in the sync client | A held object that was changed, emptied, removed, swapped, or replaced by a link or a directory never reached the new generation. A revoked record is not in the next one |
+| Tokens in reports | None, with malformed tokens, a URL holding a credential and an artifact entry named like a token |
+| Stopped and run again | `collect` stopped after each of its 47 storage operations: the next run ends in one evidence row every time. 35 kills of `propose` and `register`: see S2 |
+| Two runs at once | Three `collect` runs on one workspace, six times: one evidence row; the others end with exit 1 and pass when repeated |
+| Log heads | Refused: a place in, above or linked into the workspace, a missing, changed or extra entry, and another workspace's heads. Removing the newest entries is not seen, as `log-heads.md` says |
+
+### Defects
+
+| # | Defect | How to see it |
+|---|---|---|
+| S1 | **A slow review loses the source.** Evidence that waits for approval over 14 days has already lost its quarantined source. The approval still succeeds. `admission.md` says the source then stays | Collect a run, `sweepBucket` 15 days later, then approve: 4 objects become 0, state `admitted` |
+| S2 | **A first `propose` that is killed can block the workspace.** If it stops after its first event and before the heads are kept, every later one ends with `heads-missing`. Only `register.mjs link` takes `--first-heads`, and it needs an imported export | 3 of 21 kills; or save one observation without `keep()`, then run `propose` |
+| S3 | **The matrix is more positive than the evidence** in four places, see below | |
+| S4 | **"Left out" cannot be told from "never recorded".** `ci-instrumentation.md` says that counts without assertion records mean that they were left out. 64 of 646 suites print only totals and look the same. `compare.mjs` lists all of them as `not_compared`, also for two equal runs, and a suite that stops printing its checks is no removal | `compareRecords(run, run)` on a full run |
+| S5 | **`release.mjs status` says `ok` and exits 0 when clients get nothing.** So it does with an expired notice, an expired release, or an object missing from the bucket. The first two are in the report's fields, the third is not | `status` three days after `publish`; or delete one `objects/` key |
+| S6 | **A lost or older `--state` has no way back.** `publish` and `notice` are refused, also with `--repair`. That is safe, but the last notice ends after 48 hours at most and then clients serve nothing. No page says what to do | Publish twice, then use an empty state directory |
+| S7 | **Reports can hold text from the artifact.** `collect` prints branch names, zip entry names and unknown field names. Credentials in them are removed. `local.md` says that reports have no record text | An artifact whose entry is named with a sentence |
+| S8 | **`backup.mjs create` does not notice waiting receipts.** `collector.md` says to finish a run first, because the keys are not in the bundle. The command says nothing, and after a restore that artifact is dead for good | 9 of the 47 stop points above, then backup, restore, `collect` |
+| S9 | **Any other file blocks the heads directory.** `log-heads.md` suggests a synchronised folder, and such folders get files of their own | Put a `.DS_Store` into it: `heads-broken` |
+
+### The evidence matrix
+
+`docs/intel/qualification-matrix.md` was compared with the table above. Its
+split between review, hosted work and owner work agrees, except here:
+
+| Row | It says | The evidence |
+|---|---|---|
+| #1078 | Engineering is done; a real failed run is missing | `captureRun` is still called by nothing but its test, so no failed run would be captured |
+| #1081, #1095, #1096 | Only a route, bucket, keys or tokens are missing | There is also no deploy path for the ingest and release Workers |
+| #1089 | A real export is missing | `master-register.md` also says that a very large register needs chunking, which is not implemented |
+| #1090, #1166 | Nothing is missing except review | F5 is open. The page names it under "Known limits", not in the rows |
+
+Its result "97 of 97 suites" was not repeated. Its sentence that the separate
+session did not review the fixes is out of date with this section.
+
+### Commands
+
+The `intel-local-*` suites (backfill 30/30, backup 31/31, chain 12/12, collect
+105/105, passages 79/79, register 66/66, release 52/52, sync 51/51) and these
+passed on `dc87c777`: `ci-intel-emit` 102, `intel-admission` 112,
+`intel-adversarial` 119, `intel-backfill` 129, `intel-backup` 122,
+`intel-channel-store` 153, `intel-collector` 206, `intel-context` 169,
+`intel-crosswalk` 151, `intel-d1-schema` 159, `intel-knowledge` 86,
+`intel-pipeline` 201, `intel-quarantine` 237, `intel-r2-cas` 115,
+`intel-redaction` 184, `intel-release-e2e` 50, `intel-release-manifest` 67,
+`intel-release-worker` 54, `intel-reviewer-authz` 77, `intel-revocation` 98,
+`intel-sync` 146, `process-docs` 15. On `b413c3c7`: `intel-revocation` 110,
+`intel-sync` 146, `intel-release-e2e` 50, `intel-adversarial` 119,
+`intel-local-sync` 51 and `intel-local-chain` 12. The probes were one-off scripts.
