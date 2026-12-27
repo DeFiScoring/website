@@ -7,15 +7,15 @@
  *
  * WHY A NARROW ENDPOINT RATHER THAN AN RPC PROXY: forwarding arbitrary
  * JSON-RPC on behalf of anonymous callers would make this an open relay
- * against our own provider keys — anyone could point a bot at it and burn the
- * Alchemy quota, or use us to reach hosts we would rather not be seen calling.
+ * against our own provider keys — anyone could point a bot at it and burn
+ * their quota, or use us to reach hosts we would rather not be seen calling.
  * So the browser gets exactly the three reads it actually needs, per chain,
  * and nothing else is reachable.
  *
  * It also fixes what the old client path got wrong: those public RPCs are rate
  * limited per client IP and CORS-fragile, so a wallet on a busy network simply
- * saw zeros. Here the reads go through the same tiered provider stack (Alchemy
- * → Moralis → Etherscan) the rest of the worker uses, and a chain that could
+ * saw zeros. Here the reads go through the same tiered provider stack (our
+ * node → Moralis → Etherscan) the rest of the worker uses, and a chain that could
  * not be read reports an error instead of a zero balance — "we could not look"
  * and "there is nothing here" are different answers.
  *

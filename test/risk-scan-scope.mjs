@@ -20,16 +20,14 @@ let mode = "empty";
 const HEALTHY_USD = 3000;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-// Alchemy for the LP cases: a healthy wallet holding lp.held position NFTs on
+// The node for the LP cases: a healthy wallet holding lp.held position NFTs on
 // Ethereum, of which the first is active. lp.fail makes slots unreadable.
 const FAIL = Symbol("fail");
 const NPM = "0xc36442b4a4522e871399cd717abdd847ab11fe88";
 const word = (n) => BigInt(n).toString(16).padStart(64, "0");
 let lp = { held: 0, fail: () => false, countFails: false };
-function alchemy(r, eth) {
+function nodeSays(r, eth) {
   if (r.method === "eth_getBalance") return "0x" + (eth ? BigInt(HEALTHY_USD) * WEI_PER_USD : 0n).toString(16);
-  if (r.method === "alchemy_getTokenBalances") return { tokenBalances: [] };
-  if (r.method === "alchemy_getAssetTransfers") return { transfers: [] };
   const { to = "", data = "" } = r.params?.[0] ?? {};
   if (eth && to.toLowerCase() === NPM) {
     if (data.startsWith("0x70a08231")) return lp.countFails ? FAIL : "0x" + word(lp.held);
@@ -81,9 +79,9 @@ globalThis.fetch = async (input, init) => {
   }
   if (init && typeof init.body === "string" && init.body.includes("jsonrpc")) {
     const body = JSON.parse(init.body);
-    if (on("g.alchemy.com")) {
-      const eth = host.startsWith("eth-mainnet");
-      const ans = (r) => { const v = alchemy(r, eth); return { jsonrpc: "2.0", id: r.id, ...(v === FAIL ? { error: { code: -32000, message: "unavailable" } } : { result: v }) }; };
+    if (/^node-\d+\.invalid$/.test(host)) {
+      const eth = host === "node-1.invalid";
+      const ans = (r) => { const v = nodeSays(r, eth); return { jsonrpc: "2.0", id: r.id, ...(v === FAIL ? { error: { code: -32000, message: "unavailable" } } : { result: v }) }; };
       return J(Array.isArray(body) ? body.map(ans) : ans(body));
     }
     const one = (r) => ({ jsonrpc: "2.0", id: r.id, result: "0x" + "0".repeat(64 * 6) });
@@ -145,7 +143,7 @@ check("interrupted scan: unread position counts are named, not shown as a comple
 // Unread LP positions, end to end (#760): a failed read is not saved, the
 // reader's own 20-position limit is.
 mode = "healthy";
-env.ALCHEMY_KEY = "stub";
+Object.assign(env, { ...Object.fromEntries([1, 10, 42161, 8453, 137].map((id) => [`RPC_URL_${id}`, `https://node-${id}.invalid/`])) });
 async function lpScan(next) {
   lp = { held: 0, fail: () => false, countFails: false, ...next };
   const a = addr(), r = await scan(a);

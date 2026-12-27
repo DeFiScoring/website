@@ -10,24 +10,24 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 
 | Module | Function | Tier order | Operator RPC override | Result when every tier fails |
 |---|---|---|---|---|
-| `providers.js` | `ethCall` | alchemy → override → etherscan | before-explorer | `null` — unavailable |
-| `providers.js` | `alchemyRpcBatch` | alchemy | no | `throws` — unavailable |
+| `providers.js` | `ethCall` | override → etherscan | first | `null` — unavailable |
+| `providers.js` | `nodeRpcBatch` | override | first | `throws` — unavailable |
 | `providers.js` | `etherscanCall` | etherscan | no | `throws` — unavailable |
-| `providers.js` | `getNativeBalance` | alchemy → moralis → etherscan | no | `throws` — unavailable |
-| `providers.js` | `getErc20Balances` (discovery needs indexer features; an explorer that refused the token list because of too many calls in one second is asked once more; it then reads at most 8 tokens, each balance through ethCall, and throws when one is unread) | alchemy → moralis → etherscan | no | `throws` — unavailable |
+| `providers.js` | `getNativeBalance` | override → moralis → etherscan | first | `throws` — unavailable |
+| `providers.js` | `getErc20Balances` (discovery needs indexer features; an explorer that refused the token list because of too many calls in one second is asked once more; it then reads at most 8 tokens, each balance through ethCall, and throws when one is unread) | moralis → etherscan | no | `throws` — unavailable |
 | `providers.js` | `getFirstTxTimestamp` | etherscan | no | `ok-false` — unavailable |
-| `providers.js` | `getFirstTxTimestamps` (several chains in one call; an explorer that refused because of too many calls in one second is asked up to twice more) | etherscan → alchemy | no | `ok-false` — unavailable |
+| `providers.js` | `getFirstTxTimestamps` (several chains in one call; an explorer that refused because of too many calls in one second is asked up to twice more) | etherscan | no | `ok-false` — unavailable |
 | `providers.js` | `getLatestBlockNumber` | etherscan | no | `null` — unavailable |
-| `providers.js` | `getTransactionCount` | alchemy → etherscan | no | `zero` — observed-zero (silent; defect recorded for #119, not fixed here) |
+| `providers.js` | `getTransactionCount` | override → etherscan | first | `zero` — observed-zero (silent; defect recorded for #119, not fixed here) |
 | `prices.js` | `priceTokens` | coingecko | no | `empty-object` — observed-empty (silent) |
 | `prices.js` | `priceNative` | coingecko | no | `zero` — observed-zero (silent; defect recorded for #119, not fixed here) |
 | `providers.js` | `moralisGet` (one request; the managed adapter (#1717) uses it for the token list) | moralis | no | `throws` — unavailable |
 | `prices.js` | `priceTokensWithFallback` (CoinGecko contract lookup, then CoinGecko symbol search, then DefiLlama) | coingecko → defillama | no | `empty-object` — observed-empty (silent) |
 | `prices.js` | `priceMultipleNatives` | coingecko → defillama | no | `empty-object` — observed-empty (silent) |
-| `nft.js` | `getNftCollections` (an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s) | alchemy → moralis → reservoir | no | `status-unavailable` — unavailable |
-| `nft.js` | `getAllNftCollections` (per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)) | alchemy → moralis → reservoir | no | `null` — unavailable |
+| `nft.js` | `getNftCollections` (an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s) | moralis → reservoir | no | `status-unavailable` — unavailable |
+| `nft.js` | `getAllNftCollections` (per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)) | moralis → reservoir | no | `null` — unavailable |
 
-Pure helpers with no outbound read: `explorerRefusal`, `onceMoreWhenBusy`, `isTxTime`, `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
+Pure helpers with no outbound read: `canBatch`, `explorerRefusal`, `onceMoreWhenBusy`, `isTxTime`, `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
 
 ### Legacy RPC reads
 
@@ -40,10 +40,9 @@ Pure helpers with no outbound read: `explorerRefusal`, `onceMoreWhenBusy`, `isTx
 
 | Provider | Kind | Host | Needs |
 |---|---|---|---|
-| alchemy | hosted RPC + token/NFT API | <network>.g.alchemy.com | `ALCHEMY_KEY`; chain has a `alchemy` id |
 | moralis | hosted indexer | deep-index.moralis.io | `MORALIS_KEY`; chain has a `moralis` id |
 | etherscan | hosted explorer (v2, multichain) | api.etherscan.io | `ETHERSCAN_API_KEY` |
-| override | operator JSON-RPC override | value of RPC_URL_<chainId>, or ETH_RPC_URL for chain 1 | `RPC_URL_<chainId>` or `ETH_RPC_URL (chain 1 only)` |
+| override | the operator's own node (JSON-RPC) | value of RPC_URL_<chainId>, or ETH_RPC_URL for chain 1 | `RPC_URL_<chainId>` or `ETH_RPC_URL (chain 1 only)` |
 | coingecko | hosted market feed | api.coingecko.com (pro-api.coingecko.com with COINGECKO_KEY) | nothing |
 | defillama | hosted market feed | coins.llama.fi | nothing |
 | reservoir | hosted NFT marketplace API | api*.reservoir.tools | chain in: ethereum, polygon, optimism, arbitrum, base, bnb, linea, scroll, zksync |
@@ -52,11 +51,11 @@ Pure helpers with no outbound read: `explorerRefusal`, `onceMoreWhenBusy`, `isTx
 
 - **Canonical:** RPC_URL_<chainId> (e.g. RPC_URL_42161) — read by worker/lib/providers.js publicRpcFor().
 - **Legacy:** `ETH_RPC_URL`, `ARB_RPC_URL`, `POLY_RPC_URL`. ETH_RPC_URL is also accepted by providers.js for chain 1 when RPC_URL_1 is unset, and is a plain var in wrangler.jsonc (publicnode). ARB_RPC_URL and POLY_RPC_URL are read only by the /api/gas ticker.
-- Only `ethCall` honours the override, after Alchemy and before the explorer, whose calls are limited per second. On a chain without Alchemy it is the first choice.
+- The override is the operator's own node. It is the first choice for contract reads, batches, native balances and transaction counts. The explorer comes last, because its calls are limited per second. A node has no index of tokens or of first transactions.
 
 ## Chains
 
-11 chains, 5 at tier 1 (ethereum, optimism, arbitrum, base, polygon). No hosted-RPC (Alchemy) network id: gnosis. No NFT marketplace tier: avalanche, gnosis.
+11 chains, 5 at tier 1 (ethereum, optimism, arbitrum, base, polygon). No NFT marketplace tier: avalanche, gnosis.
 
 ### Hosted services a default scan needs (no optional keys)
 
@@ -64,7 +63,7 @@ Default environment: secrets `ETHERSCAN_API_KEY`; vars `ETH_RPC_URL` from `wrang
 
 | Chain | Tier | `ethCall` | `getNativeBalance` | `getErc20Balances` | `getFirstTxTimestamps` | `getLatestBlockNumber` | `getTransactionCount` | `priceTokensWithFallback` | `getNftCollections` |
 |---|---|---|---|---|---|---|---|---|---|
-| ethereum (1) | 1 | override → etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |
+| ethereum (1) | 1 | override → etherscan | override → etherscan | etherscan | etherscan | etherscan | override → etherscan | coingecko → defillama | reservoir |
 | optimism (10) | 1 | etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |
 | arbitrum (42161) | 1 | etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |
 | base (8453) | 1 | etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |

@@ -18,6 +18,7 @@ import { defineAdapter, ChainError } from "../worker/lib/chain/interface.js";
 import { createRouter } from "../worker/lib/chain/router.js";
 import { healthGate } from "../worker/lib/chain/health.js";
 import { runConformance } from "./chain-conformance.mjs";
+import { ownNodeChecks } from "./lib/own-node-checks.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -148,7 +149,7 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   // in the legacy providers.js until the compatibility layer lands).
   // Today's builders (see #109 read-path inventory / #263): providers.js
   // becomes the compatibility layer; chains.js holds explorer API constants;
-  // etherscan-legacy.js (moved out of index.js, #532) and nft.js call Etherscan/Alchemy
+  // etherscan-legacy.js (moved out of index.js, #532) and nft.js call Etherscan/Moralis
   // directly. The list may only shrink.
   const KNOWN = new Set(["worker/lib/providers.js", "worker/lib/chains.js", "worker/lib/etherscan-legacy.js", "worker/lib/nft.js"]);
   const offenders = [];
@@ -160,6 +161,8 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   const unexpected = offenders.filter((p) => !KNOWN.has(p));
   check("ratchet: no new module outside worker/lib/chain/ builds a provider URL", unexpected.length === 0, offenders);
   console.log(`  (known legacy URL builders pending the compatibility layer: ${offenders.filter((p) => KNOWN.has(p)).join(", ") || "none"})`);
+
+  await ownNodeChecks(check);
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);

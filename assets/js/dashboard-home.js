@@ -103,11 +103,11 @@
     if (errorChains.length) {
       hintEl.innerHTML = '<strong style="color:#ff5d6c">' + errorChains.length + ' chain(s) failed to scan.</strong> ' +
         'Provider mix: ' + escapeHtml(providersUsed) + '. ' +
-        (ph.alchemy ? '' : 'Configure ALCHEMY_KEY for full ERC-20 coverage.');
+        (ph.moralis ? '' : 'Configure MORALIS_KEY for full ERC-20 coverage.');
     } else if (total === 0) {
       hintEl.innerHTML = 'Scanned ' + chains.length + ' chains via <em>' + escapeHtml(providersUsed) + '</em>. ' +
         'No balances found. If your wallet does hold tokens on a listed chain, ' +
-        (ph.alchemy ? 'try Refresh.' : 'an Alchemy/Moralis key is needed for ERC-20 discovery beyond the Etherscan-only fallback.');
+        (ph.moralis ? 'try Refresh.' : 'a Moralis key is needed for ERC-20 discovery beyond the Etherscan-only fallback.');
     } else { hintEl.textContent = ""; }
   }
 
