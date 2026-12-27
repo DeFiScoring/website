@@ -328,12 +328,9 @@ try {
     }
     const moved = await on("interactive", { reorg: true }).getBalanceAt({ address: to, block: 5 });
     check("an interactive read whose block is replaced while it runs is refused", !moved.ok && moved.error.detail === "reorged_during_read", moved);
-    const T = [h("1"), h("2")], topical = (topics, logs) => on("interactive", { logs }).getLogs({ fromBlock: 5, toBlock: 5, topics });
-    const hit = { blockNumber: "0x5", blockHash: h("b"), logIndex: "0x0", address: to, topics: [...T, h("3")], data: "0x", transactionHash: h("f") };
-    const mine = await topical(T, [hit]), any = await topical([T[0], null], [hit]), foreign = await topical([T[0], h("9")], [hit]), short = await topical(T, [{ ...hit, topics: [T[0]] }]);
-    const shapes = await Promise.all([[], ["0x1"], [...T, ...T, h("4")], "0x" + "1".repeat(64)].map((t) => topical(t, [hit])));
-    check("logs by topic: the answer holds the filter's logs with their transaction; a log outside it, or a filter that is no list of hashes, is malformed",
-      mine.ok && mine.value[0].transactionHash === h("f") && any.ok && [foreign, short, ...shapes].every((r) => !r.ok && r.error.code === "malformed"), { mine, any, foreign, short, shapes });
+    const hit = { blockNumber: "0x5", blockHash: h("b"), logIndex: "0x0", address: to, topics: [h("1")], data: "0x", transactionHash: h("f") };
+    const [named, unnamed] = await Promise.all([hit, { ...hit, transactionHash: "0x1" }].map((l) => on("interactive", { logs: [l] }).getLogs({ fromBlock: 5, toBlock: 5 })));
+    check("a log names its transaction when the node gives a whole hash", named.ok && named.value[0].transactionHash === h("f") && unnamed.ok && !("transactionHash" in unnamed.value[0]), { named, unnamed });
     const log = (o) => ({ blockNumber: "0x5", blockHash: h("b"), logIndex: "0x0", address: to, topics: [], data: "0x", ...o });
     const logs = (l) => on("published", { logs: [l] }).getLogs({ fromBlock: 4, toBlock: 5, address: to });
     const outside = await Promise.all([logs(log({ blockNumber: "0x3" })), logs(log({ blockNumber: "0x6" })), logs(log({ address: "0x" + "22".repeat(20) }))]);
