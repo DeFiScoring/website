@@ -84,7 +84,7 @@ export function fixtureChains() {
  * createWorld({ chains }) → { fetch, state, hits }
  *   state.alchemy / etherscan / publicRpc   "ok" | "down" | "short" (an answer too short to decode)
  *   state.node[<host label>]                a simulated endpoint, plus { delayMs, callAnswer }
- *   hits                                    [{ host, method }] in order
+ *   hits                                    [{ host, method, block }] in order; block only for a contract read
  */
 export function createWorld({ chains = fixtureChains() } = {}) {
   const hits = [], node = {}, state = { alchemy: "ok", etherscan: "ok", publicRpc: "ok", node };
@@ -97,7 +97,7 @@ export function createWorld({ chains = fixtureChains() } = {}) {
   };
   async function fetchStub(input, init) {
     const u = new URL(String(input?.url ?? input)), body = init?.body ? JSON.parse(init.body) : null;
-    hits.push({ host: u.hostname, method: Array.isArray(body) ? "batch" : body?.method ?? u.searchParams.get("action") });
+    hits.push({ host: u.hostname, method: Array.isArray(body) ? "batch" : body?.method ?? u.searchParams.get("action"), ...(body?.method === "eth_call" ? { block: body.params[1] } : {}) });
     if (BY_HOST.has(u.hostname)) {
       if (state.alchemy === "down") return json({ message: "down" }, 503);
       const c = BY_HOST.get(u.hostname);

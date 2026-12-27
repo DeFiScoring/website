@@ -164,28 +164,29 @@ export async function lendingChecks(check) {
 
   /* ---------- two requests at once ---------- */
   {
-    // Both run in one isolate against the same nodes. The nodes of one request do not answer, and it asks for another wallet.
-    const OTHER = "0x" + "cd".repeat(20), w = createWorld({ chains }), up = {}, down = {};
-    for (const id of IDS) for (const p of ["fx-a", "fx-b"]) {
-      up[bindingOf(`${p}:${id}`)] = w.addNode(`${p}-${id}`, id); w.state.node[`${p}-${id}`].delayMs = 2;
-      down[bindingOf(`${p}:${id}`)] = w.addNode(`down-${p}-${id}`, id); w.state.node[`down-${p}-${id}`].down = true;
+    // Three requests in one isolate: one whose nodes stand at the newest block, one whose nodes are three blocks
+    // behind, and one, for another wallet, whose nodes are on another network, which switches its chains off.
+    const OTHER = "0x" + "cd".repeat(20), w = createWorld({ chains }), KINDS = { up: {}, behind: { lag: 3 }, wrong: { wrongNetwork: true } }, bound = {}, seen = [];
+    for (const [k, endpoint] of Object.entries(KINDS)) for (const id of IDS) for (const p of ["fx-a", "fx-b"]) {
+      (bound[k] ||= {})[bindingOf(`${p}:${id}`)] = w.addNode(`${k}-${p}-${id}`, id, endpoint); w.state.node[`${k}-${p}-${id}`].delayMs = 2;
     }
-    const seen = [], one = async (name, bindings, wallet) => {
-      const res = await handleDeFi(new Request(`https://x.test/api/defi?tier=1&wallet=${wallet}`), { ...LEGACY_ENV, ...FLAGS, CHAIN_READER_MODE: "on", HEALTH_DB: db, ...bindings }, {}, { record, log: (l) => seen.push([name, l.reason]) });
+    const one = async (k) => {
+      const res = await handleDeFi(new Request(`https://x.test/api/defi?tier=1&wallet=${k === "wrong" ? OTHER : WALLET}`), { ...LEGACY_ENV, ...FLAGS, CHAIN_READER_MODE: "on", HEALTH_DB: db, ...bound[k] }, {}, { record, log: (l) => seen.push([k, l.reason]) });
       return stableBody(await res.text());
     };
+    const blocks = (k) => [...new Set(w.hits.filter((h) => h.host.startsWith(k + "-") && h.block).map((h) => Number(h.block)))].join();
     globalThis.fetch = w.fetch;
     try {
-      const alone = [await one("up", up, WALLET), await one("down", down, OTHER)];
-      seen.length = 0;
-      const heads = () => w.hits.filter((h) => h.host === "fx-a-base.node.test.invalid" && h.method === "eth_getBlockByNumber").length;
-      const before = heads(), pair = await Promise.all([one("up", up, WALLET), one("down", down, OTHER), one("up", up, WALLET)]), both = heads() - before;
-      await one("up", up, WALLET);
-      const single = heads() - before - both;
+      const names = Object.keys(KINDS), alone = [];
+      for (const k of names) alone.push(await one(k));
+      const at = names.map(blocks), logged = seen.splice(0).length;
+      w.hits.length = 0;
+      const together = await Promise.all(names.map(one));
       const src = (t) => JSON.parse(t).chains.map((c) => c.source.effective.split(":")[0]);
-      check("two requests at once never share a reader or a trace: each gives the bytes it gives alone, names its own source, logs its own reasons and reads its own blocks",
-        pair[0] === alone[0] && pair[1] === alone[1] && pair[2] === alone[0] && src(pair[0]).every((s) => s === "fx-a") && src(pair[1]).every((s) => s.startsWith("legacy_")) && seen.length > 0 && seen.every(([n, why]) => n === "down" && why === "unavailable") && both === 2 * single && single > 0,
-        [src(pair[0]), src(pair[1]), seen.slice(0, 4), both, single]);
+      check("requests at once never share a reader or a trace: each gives the bytes it gives alone, names its own source, logs its own reasons and reads at its own block",
+        together.every((t, i) => t === alone[i]) && src(together[0]).every((s) => s === "fx-a") && src(together[1]).every((s) => s === "fx-a") && src(together[2]).every((s) => s.startsWith("legacy_"))
+          && names.map(blocks).join("|") === at.join("|") && Number(at[0]) === Number(at[1]) + 3 && at[2] === "" && seen.length === logged && seen.length > 0 && seen.every(([k]) => k === "wrong") && seen.some(([, why]) => why === "wrong_network"),
+        [together.map(src), names.map(blocks), at, seen.slice(0, 6)]);
     } finally { globalThis.fetch = realFetch; }
   }
 
