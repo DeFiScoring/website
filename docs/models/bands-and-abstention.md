@@ -26,7 +26,7 @@ Band keys and labels are fixed. Boundaries are a parameter of each model version
 
 ## 3. Hysteresis
 
-`hysteresis` (points, ≥ 0) is a model parameter. A subject with a previous band moves to an adjacent band only once its severity is at least `hysteresis` points inside the new band, past the boundary it crossed; otherwise it keeps its previous band. `hysteresis = 0` is plain lookup.
+`hysteresis` (points, ≥ 0) is a model parameter. A subject with a previous band moves to an adjacent band only once its severity is at least `hysteresis` points inside the new band, past the boundary it crossed; otherwise it keeps its previous band. `hysteresis = 0` is plain lookup. Hysteresis never holds the band below the band of a reviewer's floor ([overrides.md](overrides.md)).
 
 The publication job (#179) takes the previous band from the cohort's latest published snapshot before the run's as-of, and only when the same model version rated the subject there. After a withheld day, a first publication, a promotion or a rollback, the band comes from the table alone. The item records the band it was held against (`decision_inputs.prev_band`, shown to readers as `previous_band`), so reconstruction needs no other snapshot. The severity is always published as computed. The stored evaluation keeps the band the table gives, because it depends only on the version and its features. Alerts consume this (#116).
 
