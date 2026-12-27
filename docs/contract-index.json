@@ -6005,7 +6005,7 @@
    "file": "test/run.mjs",
    "entry": "ratings-v2-route",
    "test": "test/ratings-v2-route.mjs",
-   "issue": 797,
+   "pr": 1808,
    "status": "main",
    "note": "reserved by DFS-20261226-INT on #200 (2026-12-26)"
   },
