@@ -105,6 +105,7 @@
     duplicates_removed: function (n) { return held(n, "was", "were") + " reported by two sources and counted once"; },
     scenario_range_not_available: function () { return "A scenario result has no range"; },
     relationship_after_as_of: function (n) { return plural(n, "relationship was", "relationships were") + " recorded only after the as-of time and " + (n === 1 ? "is" : "are") + " not followed"; },
+    positions_changed_since_run: function () { return "The positions changed after this analysis was run; its figures are from before that change"; },
     base_currency_not_converted: function (n, x) {
       return x.reason === "nothing_was_read" ? "Nothing was read, so there is nothing to show in " + x.requested
         : "Amounts stay in " + x.amounts_in + ": there is no usable exchange rate to " + x.requested;
