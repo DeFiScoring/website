@@ -34,12 +34,12 @@ The unversioned score endpoints are **frozen**. Their paths, field names, JSON t
 
 ## Moving off `POST /api/health-score`
 
-Both routes run the same wallet model, so for the same readings the score, band, coverage and pillars are the same. Only the request and a few fields differ.
+Both routes run the same wallet model, so for the same readings the score, band, coverage and pillars are the same. Only the request and a few fields differ. The first two rows of the table are what the old route takes in its body; the others are fields of its answer.
 
 | `POST /api/health-score` | Use instead |
 |---|---|
-| Body `{ "wallet": "0x…" }` | `GET /api/wallet-score?wallet=0x…` |
-| Body `history_limit` | `GET /api/health-score/{wallet}/history?days=` |
+| `{ "wallet": "0x1234…" }` | `GET /api/wallet-score?wallet=0x1234…` |
+| `history_limit` | `GET /api/health-score/{wallet}/history?days=` |
 | `history`, `history_unavailable` | The same history route. It answers `503 history_unavailable` when the history cannot be read. Its rows also carry `model`, which marks a model change. |
 | `score`, `score_band`, `scored`, `reason`, `explanation`, `model`, `coverage`, `pillars`, `adjustments`, `raw_h_s`, `methodology`, `scoring_currency`, `subject`, `timestamp`, `wallet`, `success` | The same field names, types and meanings |
 | `cached`, `persisted`, `route`, `disclaimer` | No replacement. They describe how the old route answered, not the wallet. |
