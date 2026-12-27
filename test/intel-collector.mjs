@@ -197,8 +197,8 @@ const CI = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/ci-
   // INT-018 signature, verified the way the ingest Worker verifies it.
   const kp = await generateSigningKeyPair();
   const other = await generateSigningKeyPair();
-  const keyring = loadKeyring({ "collector-1": { identity: "collector", public_key: kp.public_key, not_before: "2026-01-01T00:00:00Z", not_after: "2027-12-31T00:00:00Z", status: "active" } });
   const ts = Math.floor(Date.parse(NOW) / 1000);
+  const keyring = loadKeyring({ "collector-1": { identity: "collector", public_key: kp.public_key, not_before: ts - 86400, not_after: ts + 86400, status: "active" } });
   const req = await signIngestRequest({ body: b.body, privateKey: kp.privateKey, key_id: "collector-1", timestamp: ts, nonce: "nonce-0000000000000000000001" });
   check("signature: POST /ingest, NDJSON, length and every INT-018 header",
     req.method === "POST" && req.path === "/ingest" && req.headers["content-type"] === "application/x-ndjson" && req.headers["content-length"] === String(b.body.byteLength) &&

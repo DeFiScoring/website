@@ -241,7 +241,8 @@ The verifier is configured with a keyring of public keys only:
 with optional `alg` (`EdDSA` or `Ed25519`), `use` (`sig`), `kid` and
 `key_ops` (`["verify"]` only); any other member or value is rejected.
 `validateKeyring` rejects unknown identities and fields, inverted or missing
-windows, a public key reused under two key ids (raw or JWK), non-canonical
+windows, a window longer than the identity's rotation plus overlap in
+`identities.v1.json`, a public key reused under two key ids (raw or JWK), non-canonical
 key encodings, small-order points (all-zero, the identity `01 00…00` and the
 other points of order 2, 4 and 8), and any private material (a JWK `d` member
 or any field named `private*`, `secret*` or `seed*`).
@@ -274,7 +275,8 @@ window). An invalid entry is never classified as `signing`.
    (for example a GitHub Actions secret for the collector). It is never
    committed, pasted into an issue or placed in the keyring.
 2. **Publish the public key** in the verifier keyring as `active` with a
-   `not_before` no earlier than now and a `not_after` (90 days suggested).
+   `not_before` no earlier than now and a `not_after` at most the identity's
+   rotation plus overlap later (97 days for a collector).
    Run `loadKeyring` (or `validateKeyring`) and review `rotationPlan` in the
    change.
 3. **Mark the old key `retiring`** in the same change, keeping its
