@@ -188,7 +188,7 @@ export function adjudicate(j, case_id, approver, ruling, at) {
   const c = j.cases.get(case_id);
   if (!c || approver !== j.staff.approver) return { ok: false, reason: 'not_authorised' };
   if (j.notices.has(case_id)) return { ok: false, reason: 'already_published' };
-  if (!c.panel || c.panel.sealed.size < 2) return { ok: false, reason: 'judgments_not_sealed' };
+  if (!c.panel || !c.panel.complete()) return { ok: false, reason: 'judgments_not_sealed' };
   const r = c.panel.adjudicate({ by: approver, ...ruling });
   if (r.ok) c.file.append('adjudicated', { by: approver, judgment: ruling.judgment }, at);
   return r;
@@ -200,10 +200,8 @@ export function settle(j, case_id) {
   if (j.notices.has(case_id) || !c.panel) return c.state;
   const cmp = c.panel.compare();
   if (cmp.state === 'pending') c.state = c.panel.reviewers.length >= 2 ? 'in_review' : 'awaiting_assignment';
-  else if (cmp.state === 'withheld') c.state = 'disputed';
+  else if (cmp.state === 'withheld') c.state = ['insufficient_evidence', 'no_judgment'].includes(cmp.reason) ? cmp.reason : 'disputed';
   else if (cmp.state === 'invalidated') c.state = 'in_review';
-  else if (cmp.judgment === 'insufficient_evidence') c.state = 'insufficient_evidence';
-  else if (cmp.judgment === 'no_judgment') c.state = 'no_judgment';
   else if (cmp.decision === 'uphold') c.state = 'upheld';
   else if (cmp.judgment === 'new_observation') c.state = 'new_event';
   else c.state = 'publication_pending';
