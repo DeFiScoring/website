@@ -331,7 +331,7 @@
     return "/research/" + (String(p) && "?" + p);
   }
   w.DefiTrail = { indexHref: indexHref };
-  var nav = w.document && document.querySelector("[data-rs-crumbs]");
+  var nav = w.document && document.querySelector && document.querySelector("[data-rs-crumbs]");
   if (!nav || !nav.querySelector("[data-crumb]")) return; // /research/ has no link back
   w.DefiTrail.here = function () {
     var s = "";
@@ -347,7 +347,7 @@
 // reader's filters, date and selection on its links, by the rule above.
 (function (w) {
   "use strict";
-  var nav = w.document && document.querySelector("[data-rs-nav]");
+  var nav = w.document && document.querySelector && document.querySelector("[data-rs-nav]");
   if (!nav) return;
   function part(name) { return nav.querySelector('[data-nav="' + name + '"]'); }
   function update() {
