@@ -191,6 +191,7 @@
   "invalid-evidence",
   "evidence-not-collected",
   "evidence-check-unavailable",
+  "evidence-incomplete",
   "rationale-required",
   "rationale-contains-secret",
   "self-approval",

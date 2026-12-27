@@ -20,3 +20,4 @@
   - **Context.** A record that builds on a revoked or missing one is left out of model context. The sync client's `contextGeneration()` is now the one source of verified records for it.
 - A client that lost its state keeps the newest withdrawal it had stored, even when the key that signed it has ended. An older notice can no longer bring back a withdrawn release.
 - A client that can no longer check a stored withdrawal, because its key was deleted from the keyring, applies no other notice until the key is back, marked as revoked.
+- The same holds for a stored withdrawal whose file is damaged.

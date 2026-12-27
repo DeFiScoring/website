@@ -89,6 +89,7 @@ export const REASONS = Object.freeze([
   "invalid-evidence",
   "evidence-not-collected",
   "evidence-check-unavailable",
+  "evidence-incomplete",
   "rationale-required",
   "rationale-contains-secret",
   "self-approval",
@@ -306,6 +307,7 @@ export function apply(adm, cmd, deps = {}) {
   }
   if (cmd.command === "approve") {
     if (cmd.digest !== item.digest) return refuse("digest-mismatch", { from });
+    if (dropsEvidence(cmd.evidence, item)) return refuse("evidence-incomplete", { from });
     fields.digest = item.digest;
     if (retiredElsewhere(adm, item, deps)) return refuse("duplicate-subject", { from });
     if (typeof deps.rightsPermit !== "function") return refuse("rights-check-unavailable", { from });
@@ -324,6 +326,9 @@ export function apply(adm, cmd, deps = {}) {
   effect(adm, entry);
   return { ok: true, reason: "applied", entry, item: snapshotItem(item) };
 }
+
+/** An approval may add evidence, but not pass over what the item was proposed with. */
+const dropsEvidence = (cited, item) => item.evidence.some((e) => !cited.some((c) => c.kind === e.kind && c.digest === e.digest));
 
 /** Is another item for this subject, under another kind or a merged identity, rejected or revoked? */
 function retiredElsewhere(adm, item, deps) {
@@ -389,6 +394,7 @@ function entryGap(e, item) {
   }
   if (e.command === "approve") {
     if (e.digest !== item.digest) return "digest-mismatch";
+    if (dropsEvidence(e.evidence, item)) return "evidence-incomplete";
     if (e.gates?.rights !== "permitted" || !Array.isArray(e.gates.uses) || !e.gates.uses.length) return "rights-not-permitted";
   }
   return null;

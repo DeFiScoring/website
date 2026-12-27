@@ -201,6 +201,7 @@ check("the record budget counts failure records too, stops at the first check th
   check("size: what is left is a valid artifact", validateArtifact(toJsonl(one.records)).ok && validateArtifact(toJsonl(min.records)).ok);
   const diff = compareRecords(recs, one.records).assertions;
   check("size: a comparison says so, and calls nothing removed", diff.removed === 0 && diff.not_compared.join() === "big", diff);
+  check("size: a suite without check records in both runs is not reported", compareRecords(one.records, one.records).assertions.not_compared.length === 0);
   const said = [], file = path.join(os.tmpdir(), `ci-intel-size-${process.pid}.jsonl`);
   emitFromRunner({ file, results: [suite("big", 60)], startedAt: 0, finishedAt: 1, exitCode: 0, byteBudget: 5000, log: (l) => said.push(l) });
   check("size: the runner's line says how much was left out", /60 passed check\(s\) of the 1 largest suite\(s\) left out/.test(said[0]) && fs.statSync(file).size <= 5000, said); fs.rmSync(file, { force: true });
