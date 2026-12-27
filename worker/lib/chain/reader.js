@@ -24,6 +24,7 @@
 // never a wallet, call data, an answer, a URL or a credential.
 // ----------------------------------------------------------------------------
 
+import { MANAGED_PROVIDERS, createManagedAdapter, managedKey } from "./adapters/managed.js";
 import RECORD from "../../../docs/decisions/rating-source-modes.json" with { type: "json" };
 import { candidates, loadRegistry } from "../provider-registry.js";
 import { ALL_CHAIN_IDS } from "../chains.js";
@@ -164,7 +165,10 @@ export async function chainReader(env, {
   const deferred = [];
   let reads = 0;
 
-  const build = buildAdapter || ((endpoint, provider, chain) => (provider.kind !== "https_rpc" || !endpoint.locator_ref || chain.family !== "evm" ? null
+  // A managed provider names no final block, so it has no adapter for a published read.
+  const managed = (endpoint, provider, chain) => (readClass !== "interactive" || !MANAGED_PROVIDERS.includes(provider.id) ? null
+    : createManagedAdapter(env, { provider: provider.id, chain, endpointId: endpoint.id, head: () => read(chain.id, "getHead", { tag: "latest" }) }));
+  const build = buildAdapter || ((endpoint, provider, chain) => (provider.kind === "managed" ? managed(endpoint, provider, chain) : provider.kind !== "https_rpc" || !endpoint.locator_ref || chain.family !== "evm" ? null
     : createCompatAdapter(env, { endpoint_id: endpoint.id, read_class: readClass }, {
       rpcCall, fetch, budget: EGRESS_BUDGET, expected: { networkId: chain.expected_network_id, genesisHash: chain.expected_genesis_hash },
     }).adapter));
@@ -172,7 +176,11 @@ export async function chainReader(env, {
   /** Egress takes an endpoint without credential rows for a keyless one. Here it is not, when its provider declares a credential. */
   async function hasItsCredential(endpoint, provider) {
     if (!provider.credential_ref) return true;
-    try { return (await resolveCredential(env, endpoint.id, { now: now() })) !== null; } catch { return false; }
+    try {
+      const c = await resolveCredential(env, endpoint.id, { now: now() });
+      // A managed request goes out with the provider's own key, so that must be the enrolled one.
+      return c !== null && (provider.kind !== "managed" || c.value === managedKey(env, provider.id));
+    } catch { return false; }
   }
 
   /**
@@ -189,6 +197,7 @@ export async function chainReader(env, {
       if (!chain || e.chain_id !== chainId) continue;
       const provider = registry.providers.find((p) => p.id === e.provider_id);
       if (!provider || !allowed.includes(sourceClass(provider, e))) continue;
+      if (provider.kind === "managed" && !["canary", "serving"].includes(e.enrollment_state)) continue; // every chain has such rows; most take no traffic
       try { const a = build(e, provider, chain); if (a && await hasItsCredential(e, provider)) out[e.id] = a; } catch { /* a row that cannot be read stays out */ }
     }
     return out;

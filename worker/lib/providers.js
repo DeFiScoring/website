@@ -142,7 +142,8 @@ async function alchemyBatch(chain, env, calls, signal) {
 
 // ----- Moralis ---------------------------------------------------------------
 
-async function moralisGet(chain, env, path) {
+// Exported for the typed adapter (lib/chain/adapters/managed.js).
+export async function moralisGet(chain, env, path) {
   if (!chain.moralis || !env.MORALIS_KEY) throw new Error('moralis unavailable');
   const url = `https://deep-index.moralis.io/api/v2.2${path}${path.includes('?') ? '&' : '?'}chain=${chain.moralis}`;
   const r = await scoringFetch(url, { headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' } });

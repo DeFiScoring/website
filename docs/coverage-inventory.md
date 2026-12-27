@@ -21,6 +21,7 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 | `providers.js` | `getTransactionCount` | alchemy → etherscan | no | `zero` — observed-zero (silent; defect recorded for #119, not fixed here) |
 | `prices.js` | `priceTokens` | coingecko | no | `empty-object` — observed-empty (silent) |
 | `prices.js` | `priceNative` | coingecko | no | `zero` — observed-zero (silent; defect recorded for #119, not fixed here) |
+| `providers.js` | `moralisGet` (one request; the managed adapter (#1717) uses it for the token list) | moralis | no | `throws` — unavailable |
 | `prices.js` | `priceTokensWithFallback` (CoinGecko contract lookup, then CoinGecko symbol search, then DefiLlama) | coingecko → defillama | no | `empty-object` — observed-empty (silent) |
 | `prices.js` | `priceMultipleNatives` | coingecko → defillama | no | `empty-object` — observed-empty (silent) |
 | `nft.js` | `getNftCollections` (an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s) | alchemy → moralis → reservoir | no | `status-unavailable` — unavailable |

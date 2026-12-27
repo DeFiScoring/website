@@ -173,4 +173,5 @@ mode fits. Listing fewer chains lowers both numbers.
 ## Not in this slice
 
 A pinned block in the response, endpoint health in routing (`isHealthy` answers
-true), managed and connector adapters, and any change to a stored rating.
+true), the connector adapter, and any change to a stored rating. The
+[managed adapter](managed-adapter.md) is built, but no rating calls it.
