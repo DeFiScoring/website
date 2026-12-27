@@ -98,7 +98,9 @@
     if (data.status === "unavailable" || ids.every((id) => failed.includes(id))) {
       return ["info", "We couldn't read this wallet's transactions, so nothing was checked. Try again in a few minutes."];
     }
-    const gap = failed.length ? " " + missing + " could not be read, so this result is incomplete." : "";
+    const limited = list(((data.summary && data.summary.limited_chains) || []).map((id) => CHAIN_NAMES[id] || "chain " + id));
+    const gap = (failed.length ? " " + missing + " could not be read, so this result is incomplete." : "") +
+      (limited ? " On " + limited + " we checked only the latest " + data.summary.history_limit + " transactions and token transfers. Older ones were not checked." : "");
     const high = rows.filter((e) => e.high_risk === true).length;
     const unscored = rows.filter((e) => typeof e.score !== "number").length;
     const noScore = unscored ? " " + unscored + " of " + rows.length + " could not be scored." : "";

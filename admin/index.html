@@ -152,9 +152,10 @@ sitemap: false
       </header>
       <div class="ds-admin__card">
         <p>
-          Manually run the retention prune. Deletes <code>intel_events</code> and
-          <code>health_scores</code> older than the configured
-          <code>DATA_RETENTION_DAYS</code> window (default 180 days).
+          Manually run the retention prune. Deletes <code>intel_events</code> older
+          than the configured <code>DATA_RETENTION_DAYS</code> window (default 180
+          days), and <code>health_scores</code> older than that window or 365 days,
+          the longest score history a plan sells, whichever is longer.
           Aggregates and other tables are not affected.
         </p>
         <button class="ds-admin__btn ds-admin__btn--danger" id="retention-run">Run prune now</button>

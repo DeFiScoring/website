@@ -331,6 +331,23 @@ check('injection: ordinary accented text and code are not flagged', !['Zürich n
   check('revision: the result says when nothing was checked', run({ hits }).revision_checked === false);
 }
 
+// ---- dependencies: a record stands only on usable records of the same generation ----
+{
+  const base = rec('dependency base text'), mid = rec('dependency middle text', { depends_on: [base.record_id] }), top = rec('dependency top text', { depends_on: [mid.record_id] });
+  const free = rec('dependency-free text', { depends_on: [] });
+  const go = (records, revocations = []) => {
+    const out = run({ hits: [mid, top, free].map((r) => ({ record_id: r.record_id, score: 1 })), generation: { ...GEN, records, revocations } });
+    return [mid, top, free].map((r) => (out.citations.some((c) => c.record_id === r.record_id) ? 'in' : out.excluded.find((e) => e.record_id === r.record_id)?.reason)).join();
+  };
+  const GONE = 'dependency_unavailable,dependency_unavailable,in';
+  check('dependencies: a chain of usable records is included', go([base, mid, top, free]) === 'in,in,in');
+  check('dependencies: a revoked base takes everything built on it, by id or by digest', go([base, mid, top, free], [base.record_id]) === GONE && go([base, mid, top, free], [base.digest]) === GONE);
+  check('dependencies: so does a base the generation does not hold', go([mid, top, free]) === GONE);
+  check('dependencies: or one that is not admitted, revoked by its state, or changed', [{ state: 'candidate' }, { state: 'revoked' }, { text: 'changed' }].every((o) => go([{ ...base, ...o }, mid, top, free]) === GONE));
+  check('dependencies: a list of another type is refused, not ignored', ['rec-001', 5, {}, [null]].every((d) => go([base, { ...mid, depends_on: d }, top, free]) === GONE));
+  check('dependencies: two records that name each other end, and are included', go([base, { ...mid, depends_on: [top.record_id] }, top, free]) === 'in,in,in');
+}
+
 // ---- withholding unsupported conclusions ----
 {
   const out = run({ hits: hitsFor(['a', 'b', 'inject', 'fence']), budget_tokens: 4000 });

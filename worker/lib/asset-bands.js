@@ -290,7 +290,8 @@ function standaloneView(shown, params, onb, now) {
  *   history_days, sources (independent source count), coverage (0..1),
  *   dimensions: [{ key, state, severity?, as_of?, conflict? }],
  *   pending_review?: boolean,
- *   prev_band?: band key (for hysteresis)
+ *   prev_band?: band key (for hysteresis),
+ *   override_floor?: lowest overall severity the caps in force allow (#184, #525)
  * }
  *
  * Returns { state, reasons: [primary, ...secondary], overall: null | {severity, band, label},
@@ -320,6 +321,9 @@ export function decide(input, params) {
   const ov = input.override;
   // Only an expiry that has passed ends it: one that cannot be read has not.
   if (ov && ov.withhold && !(Date.parse(ov.expires_at) <= now)) reasons.add('override_withholding');
+  // A floor that cannot be applied withholds: it says a reviewer raised the severity.
+  const floor = input.override_floor ?? null;
+  if (floor !== null && !Number.isInteger(floor)) reasons.add('override_withholding');
 
   const paramProblems = [...bandTableProblems(table), ...onboardingProblems(onb)];
   if (!model.gate_passed || model.state !== 'active' || unsetThresholds(onb).length || paramProblems.length ||
@@ -384,11 +388,16 @@ export function decide(input, params) {
              dimensions: anyAssessed ? visible : [], label: ABSENT_LABEL };
   }
 
-  const sev = aggregate(shown.filter((d) => d.state === 'assessed'), params, required);
-  if (sev == null) {
+  const combined = aggregate(shown.filter((d) => d.state === 'assessed'), params, required);
+  if (combined == null) {
     return { state: 'withheld', reasons: ['class_model_not_ready'], overall: null, dimensions: standaloneView(shown, params, onb, now), label: ABSENT_LABEL };
   }
-  const band = bandWithHysteresis(sev, input.prev_band, params.hysteresis || 0, table);
+  // A reviewer's floor binds the overall rating whatever the aggregation does with its dimension,
+  // and hysteresis never holds the band below the floor's own band (#525).
+  const least = floor === null ? table.scale.min : Math.min(Math.max(floor, table.scale.min), table.scale.max);
+  const sev = Math.max(combined, least);
+  const held = bandWithHysteresis(sev, input.prev_band, params.hysteresis || 0, table);
+  const band = BAND_KEYS[Math.max(BAND_KEYS.indexOf(held), BAND_KEYS.indexOf(bandFor(least, table)))];
   const overall = { severity: sev, band, label: BAND_LABELS[band], direction: 'higher_is_more_risk', horizon: params.horizon };
   if (input.pending_review) {
     return { state: 'pending_review', reasons: [], overall: null, dimensions: shown, label: ABSENT_LABEL, pending: overall };

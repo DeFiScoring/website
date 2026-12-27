@@ -128,6 +128,9 @@ export async function putObject({ bucket, manifest }, input, { now }) {
   const key = objectKey(cls, hex);
   const ref = "sha256:" + hex;
 
+  const open = (c) => COMMITTABLE_LICENCE_CLASSES.includes(c);
+  const licenceConflict = (row) => !!envelope && open(row?.licence_class) && !open(envelope.licence_class);
+
   const existing = await manifest.get(ref);
   if (existing && existing.state !== OBJECT_STATE.EXPIRED) {
     // #755: a manifest row is a claim about the bucket, not proof. After a
@@ -135,6 +138,9 @@ export async function putObject({ bucket, manifest }, input, { now }) {
     // Reuse only bytes that are there and hash to the ref; otherwise
     // withhold with a distinct reason and write nothing: diagnosis must not
     // overwrite conflicting bytes, and reconciliation is a separate step.
+    // The row keeps the first writer's licence. Bytes first stored as open and now
+    // delivered under a licence that is not would go on being shown as open.
+    if (licenceConflict(existing)) return { state: OBJECT_STATE.REJECTED, ref, reason: "licence_conflict" };
     const v = await verifyBucketObject(bucket, existing.key || key, hex);
     if (v === "match") return { state: OBJECT_STATE.DUPLICATE, ref, key };
     return { state: OBJECT_STATE.WRITE_FAILED, ref, key, reason: v };
@@ -167,7 +173,11 @@ export async function putObject({ bucket, manifest }, input, { now }) {
   };
   try {
     const inserted = await manifest.insertIfAbsent(row);
-    if (!inserted) return { state: OBJECT_STATE.DUPLICATE, ref, key };
+    if (!inserted) {
+      // Another writer recorded the same bytes since the first look.
+      if (licenceConflict(await manifest.get(ref))) return { state: OBJECT_STATE.REJECTED, ref, reason: "licence_conflict" };
+      return { state: OBJECT_STATE.DUPLICATE, ref, key };
+    }
   } catch (e) {
     // Object without manifest row: unreferenced bytes are harmless and the
     // next write of the same bytes completes the row (head() finds the object).

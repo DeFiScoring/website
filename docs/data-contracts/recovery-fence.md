@@ -15,7 +15,7 @@ A D1 restore rewinds every table, so a "who may write" row kept in D1 would be r
 
 ## Sequence
 
-1. **quiesce**: refuse new leases.
+1. **quiesce**: refuse new leases. The control record changes state in one step of its own, not by read and compare-and-set, so lease traffic cannot starve it.
 2. **drain**: let outstanding writers finish, or cancel them. A cancelled writer is recorded as an unresolved effect.
 3. **Restore D1** to the restore point, and note its manifest refs (`restoredRefs`). The bucket is not touched, and no unreferenced object is destroyed.
 4. **rotate**: move to the next generation and enter `reconciling`. Every old lease is fenced from now on.

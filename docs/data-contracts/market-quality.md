@@ -39,7 +39,7 @@ The ordering of sources and the disagreement rule for published values stay with
 - **Series states:** `sufficient` when usable points reach `min_points`. Otherwise `insufficient`, with `insufficient_reason` (`min_points_unset` while the limit is `null`, or `usable_<n>_of_<min>`).
 - **Flag states**, per series:
   - `evaluated`, with `points_checked`;
-  - `partial`, with `points_checked` and `points_unchecked`. The limit is set and the series holds the input, but some prints lack it: for example, a print with no volume in a series that has volume. Each such point lists the flag in `unchecked[]`. It is never counted as having passed. (Added 2026-12-16.)
+  - `partial`, with `points_checked` and `points_unchecked`. The limit is set and the series holds the input, but some prints lack it: for example, a print with no volume in a series that has volume. Each such point lists the flag in `unchecked[]`. It is never counted as having passed. The cross-source check is `partial` too when some prints had too few other sources, or other sources that disagree with each other.
   - `not_evaluated`, with `limit_unset`, `input_unavailable:<input>` or `no_point_checkable`.
 - **Volume findings.** `inflated_volume` flags the volume, not the price. Points keep their price state, and the series and lineage count volume findings separately (`volume_flag_counts`, `lineage.volume_flags`), apart from price exclusions.
   - Edges not supplied (`lifecycle_edges` undefined) means the registry was not read, so the lifecycle flag is `not_evaluated`. An empty list means it was read and holds no edge.

@@ -177,20 +177,37 @@ export async function correct(db, { correction_id, artifact_id, replacement_id =
     db.prepare(`UPDATE pro_issued SET status = ?, replaced_by = COALESCE(?, replaced_by) WHERE artifact_id = ?`).bind(kind === "withdrawal" ? "withdrawn" : "superseded", replacement_id, artifact_id),
     ...grants.map((g) => db.prepare(`INSERT OR IGNORE INTO pro_notices (notice_id, correction_id, grant_id, state) VALUES (?,?,?, 'pending')`).bind(`nt_${correction_id}_${g.grant_id}`, correction_id, g.grant_id)),
   ];
-  if (kind === "withdrawal") stmts.push(db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at) VALUES ('artifact', ?, ?)`).bind(artifact_id, now));
-  // A correction is logged too, so restoring an older backup cannot serve the corrected copy as current.
-  else stmts.push(db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at, detail) VALUES ('correction', ?, ?, ?)`).bind(artifact_id, now, JSON.stringify({ correction_id, replacement_id, reason })));
+  // Both are logged with their record, so restoring an older backup cannot serve the copy as current
+  // or lose the reason and the people still to tell.
+  stmts.push(db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at, detail) VALUES (?,?,?,?)`).bind(kind === "withdrawal" ? "artifact" : "correction", artifact_id, now, JSON.stringify({ correction_id, replacement_id, reason })));
   await db.batch(stmts);
   return { ok: true, notices: grants.length, limitation: DOWNLOADED_COPY_LIMITATION };
 }
 
+/**
+ * The copy named as the replacement, or null: only one of the same book whose record is intact.
+ * The reader learns which file it is, when it was issued and its state. Never the file, its report
+ * revision, a reason, a later replacement or who may read it: that needs a link of its own.
+ * A current copy that no link could open now is "unavailable", or "unconfirmed" when that could not
+ * be worked out: the reader is never sent to ask for a link that cannot be made.
+ */
+async function replacementOf(db, g, now, keyring) {
+  if (!g.replaced_by) return null;
+  const r = await db.prepare(`SELECT i.*, j.review_id FROM pro_issued i LEFT JOIN pro_issue_jobs j ON j.job_id = i.job_id WHERE i.artifact_id = ? AND i.book_id = ?`).bind(g.replaced_by, g.book_id).first();
+  if (!r || recordRefusal(r, keyring)) return null;
+  const why = r.status === "issued" ? await readRefusal(db, { ...r, book_owner: g.book_owner }, now) : null;
+  const status = !why ? r.status : UNKNOWN_REASONS.includes(why) ? "unconfirmed" : "unavailable";
+  return { artifact_id: r.artifact_id, format: r.format, sha256: r.sha256, issued_at: r.issued_at, status };
+}
+
 /** The authorized reader's view: original timestamp, superseded status and the replacement. */
 export async function history(db, { token, now, keyring = {} }) {
-  const c = await checkGrant(db, token, timeOf(now), keyring);
+  const at = timeOf(now), c = await checkGrant(db, token, at, keyring);
   if (c.unknown) return unavailable(c.unknown);
   if (!c.row) return DENIED;
   const g = c.row;
   const corr = (await db.prepare(`SELECT kind, reason, replacement_id, at FROM pro_corrections WHERE artifact_id = ? ORDER BY at`).bind(g.artifact_id).all()).results;
+  const replacement = await replacementOf(db, g, at, keyring), known = (id) => (id && id === replacement?.artifact_id ? id : null);
   const notices = (await db.prepare(`SELECT n.notice_id, n.state FROM pro_notices n WHERE n.grant_id = ?`).bind(g.grant_id).all()).results;
   // A corrected copy names every version it superseded (the other direction of replaced_by).
   const supersedes = (await db.prepare(
@@ -204,7 +221,7 @@ export async function history(db, { token, now, keyring = {} }) {
       // What the reader's own device needs to check the file. A key this server no longer knows stays unknown.
       manifest, signature: g.signature, public_key: Object.hasOwn(keyring, manifest.key_id) ? keyring[manifest.key_id] : null,
       issued_at: g.issued_at, status: g.artifact_status, revision_digest: g.revision_digest, sha256: g.sha256,
-      replaced_by: g.replaced_by, supersedes, corrections: corr, pending_notices: notices.filter((n) => n.state === "pending").length,
+      replaced_by: known(g.replaced_by), replacement, supersedes, corrections: corr.map((x) => ({ ...x, replacement_id: known(x.replacement_id) })), pending_notices: notices.filter((n) => n.state === "pending").length,
       limitation: corr.length ? DOWNLOADED_COPY_LIMITATION : null, expires_at: g.expires_at,
     },
   };
@@ -241,6 +258,30 @@ function verifyLog(entries, attested) {
   return reasons;
 }
 
+/** What correct() logged with an entry, or null when it cannot be read. */
+function detailOf(r) {
+  let d; try { d = JSON.parse(r.detail || "null"); } catch { d = null; }
+  return typeof d?.correction_id === "string" && d.correction_id ? d : null;
+}
+
+/** The links a copy had at that time. A link made later was made for a copy already marked. */
+async function linksAt(db, artifact_id, at) {
+  const rows = (await db.prepare(`SELECT grant_id, revoked_at, created_at FROM pro_access_grants WHERE artifact_id = ?`).bind(artifact_id).all()).results;
+  return rows.filter((g) => !(Date.parse(g.created_at) > Date.parse(at)));
+}
+
+/**
+ * Writes back a correction or withdrawal the backup did not hold; a record that is there stays as it is.
+ * Returns the replacement, or null when it is not in this database (issued after the backup) or not of this book.
+ */
+async function replayRecord(db, r, d, kind) {
+  const rep = d.replacement_id && await db.prepare(`SELECT 1 FROM pro_issued r JOIN pro_issued i ON i.book_id = r.book_id WHERE r.artifact_id = ? AND i.artifact_id = ?`).bind(d.replacement_id, r.ref_id).first();
+  const replacement_id = rep ? d.replacement_id : null;
+  await db.prepare(`INSERT OR IGNORE INTO pro_corrections (correction_id, artifact_id, replacement_id, kind, reason, at) SELECT ?, artifact_id, ?, ?, ?, ? FROM pro_issued WHERE artifact_id = ?`)
+    .bind(d.correction_id, replacement_id, kind, String(d.reason ?? ""), r.at, r.ref_id).run();
+  return replacement_id;
+}
+
 /**
  * After a D1 restore from a backup, re-apply every revocation recorded after
  * the backup point (the log is replicated out of band). A restore must never
@@ -250,13 +291,19 @@ function verifyLog(entries, attested) {
  * access. `ok` is true only when the log matches the separately retained
  * attestation and no entry was refused; otherwise the restore fence stays
  * closed (#751: missing, older or inconsistent records keep access closed).
+ *
+ * The records and pending notices of corrections and withdrawals come back too.
+ * Notices are written last, when every revocation in the log is in force, so a
+ * link the log has closed gets none, and a notice already in the database keeps
+ * its state.
  */
 export async function reconcileAfterRestore(db, revocations, { attested } = {}) {
   const entries = Array.isArray(revocations) ? revocations : [];
   const reasons = Array.isArray(revocations) ? verifyLog(entries, attested) : ["log_unreadable"];
   const rejected = [];
   const by_kind = {};
-  let applied = 0;
+  const told = [];
+  let applied = 0, notices_restored = 0;
   for (let idx = 0; idx < entries.length; idx++) {
     const r = entries[idx] || {};
     const at = instant(r.at);
@@ -265,30 +312,67 @@ export async function reconcileAfterRestore(db, revocations, { attested } = {}) 
     if (!at) { rejected.push({ index: idx, reason: "invalid_time" }); continue; }
     let res;
     if (r.kind === "grant") res = await db.prepare(`UPDATE pro_access_grants SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL`).bind(r.at, r.ref_id).run();
-    else if (r.kind === "artifact") res = await db.prepare(`UPDATE pro_issued SET status = 'withdrawn' WHERE artifact_id = ? AND status <> 'withdrawn'`).bind(r.ref_id).run();
+    else if (r.kind === "artifact") {
+      // Entries written before withdrawals carried a detail still close the copy. restoreReport counts them.
+      const d = detailOf(r), replacement_id = d && await replayRecord(db, r, d, "withdrawal");
+      res = await db.prepare(`UPDATE pro_issued SET status = 'withdrawn', replaced_by = COALESCE(?, replaced_by) WHERE artifact_id = ? AND status <> 'withdrawn'`).bind(replacement_id, r.ref_id).run();
+      if (d) told.push([d.correction_id, r]);
+      else if (r.detail != null && r.detail !== "") rejected.push({ index: idx, reason: "withdrawal_detail_invalid" });
+    }
     else if (r.kind === "mandate") res = await db.prepare(`UPDATE pro_mandates SET revoked_at = ? WHERE mandate_id = ? AND revoked_at IS NULL`).bind(r.at, r.ref_id).run();
     else if (r.kind === "consent") res = await db.prepare(`UPDATE pro_consent_receipts SET revoked_at = ? WHERE receipt_id = ? AND revoked_at IS NULL`).bind(r.at, r.ref_id).run();
     else if (r.kind === "correction") {
-      let d; try { d = JSON.parse(r.detail || "null"); } catch { d = null; }
-      if (!d?.replacement_id || !d.correction_id) { rejected.push({ index: idx, reason: "correction_detail_invalid" }); continue; }
-      const rep = await db.prepare(`SELECT 1 FROM pro_issued WHERE artifact_id = ?`).bind(d.replacement_id).first();
+      const d = detailOf(r);
+      if (!d?.replacement_id) { rejected.push({ index: idx, reason: "correction_detail_invalid" }); continue; }
+      const replacement_id = await replayRecord(db, r, d, "correction");
       // Status only moves forward: a withdrawn copy is never brought back as superseded.
-      res = await db.prepare(`UPDATE pro_issued SET status = 'superseded', replaced_by = ? WHERE artifact_id = ? AND status = 'issued'`).bind(rep ? d.replacement_id : null, r.ref_id).run();
-      if (rep) await db.prepare(`INSERT OR IGNORE INTO pro_corrections (correction_id, artifact_id, replacement_id, kind, reason, at) VALUES (?,?,?, 'correction', ?, ?)`).bind(d.correction_id, r.ref_id, d.replacement_id, String(d.reason ?? ""), r.at).run();
+      res = await db.prepare(`UPDATE pro_issued SET status = 'superseded', replaced_by = ? WHERE artifact_id = ? AND status = 'issued'`).bind(replacement_id, r.ref_id).run();
+      told.push([d.correction_id, r]);
     }
     const n = res?.meta.changes || 0;
     applied += n;
     by_kind[r.kind] = (by_kind[r.kind] || 0) + n;
   }
+  for (const [correction_id, r] of told) for (const g of await linksAt(db, r.ref_id, r.at)) {
+    if (g.revoked_at) continue;
+    const res = await db.prepare(`INSERT OR IGNORE INTO pro_notices (notice_id, correction_id, grant_id, state) SELECT ?, correction_id, ?, 'pending' FROM pro_corrections WHERE correction_id = ?`)
+      .bind(`nt_${correction_id}_${g.grant_id}`, g.grant_id, correction_id).run();
+    notices_restored += res.meta.changes || 0;
+  }
   if (rejected.length) reasons.push("entries_rejected");
-  return { ok: reasons.length === 0, applied, by_kind, rejected, reasons };
+  return { ok: reasons.length === 0, applied, by_kind, notices_restored, rejected, reasons };
+}
+
+/**
+ * What the logged corrections or withdrawals affect, as counts. `links` were open when the copy was
+ * marked; one revoked at that same time counts, so none is missed. `downloaded_links` also has links
+ * revoked earlier, because their files are still with the reader.
+ */
+async function affectedBy(db, entries, logged, kind) {
+  const out = { copies: 0, links: 0, pending_notices: 0, downloaded_links: 0, without_record: 0, not_in_database: 0 };
+  const at = new Map(entries.filter((r) => r?.kind === logged && typeof r.ref_id === "string").map((r) => [r.ref_id, r.at]));
+  for (const [id, when] of at) {
+    out.copies++;
+    // Erased with its account, or issued after the backup: its links and notices are unknown, not none.
+    if (!await db.prepare(`SELECT 1 FROM pro_issued WHERE artifact_id = ?`).bind(id).first()) { out.not_in_database++; continue; }
+    if (!await db.prepare(`SELECT 1 FROM pro_corrections WHERE artifact_id = ? AND kind = ?`).bind(id, kind).first()) out.without_record++;
+    for (const g of await linksAt(db, id, when)) {
+      if (!(Date.parse(g.revoked_at) < Date.parse(when))) out.links++;
+      if (await db.prepare(`SELECT 1 FROM pro_access_receipts WHERE grant_id = ? AND outcome = 'served'`).bind(g.grant_id).first()) out.downloaded_links++;
+    }
+    out.pending_notices += Number((await db.prepare(
+      `SELECT COUNT(*) AS n FROM pro_notices n JOIN pro_corrections c ON c.correction_id = n.correction_id JOIN pro_access_grants g ON g.grant_id = n.grant_id
+        WHERE c.artifact_id = ? AND c.kind = ? AND n.state = 'pending' AND g.revoked_at IS NULL`).bind(id, kind).first()).n);
+  }
+  return out;
 }
 
 /**
  * Offline reconciliation record for a restore rehearsal (#751 criterion 5):
  * affected objects per class, reads that are still denied, reads that would
  * still succeed although a closing revocation covers them, copies already
- * served before revocation (beyond service control) and elapsed time.
+ * served before revocation (beyond service control), the links of
+ * corrected and withdrawn copies with the notices still pending, and elapsed time.
  * `resume_allowed` requires a verified log and zero unauthorized open reads.
  * Counts and opaque ids only: no token, recipient, client or wallet value.
  */
@@ -330,6 +414,9 @@ export async function restoreReport(db, revocations, { attested, now, clock = ()
     reads: { checked: grantIds.size + ref("mandate").length, denied, unauthorized_open, open_refs },
     // Lower bound: receipts written after the backup point are not in the restored D1.
     unresolved_copies: { served_before_revocation: unresolved_copies, note: DOWNLOADED_COPY_LIMITATION, lower_bound: true },
+    corrected: await affectedBy(db, entries, "correction", "correction"),
+    withdrawn: await affectedBy(db, entries, "artifact", "withdrawal"),
+    notices_restored: rec.notices_restored,
     elapsed_ms: Math.max(0, clock() - t0),
     resume_allowed: rec.ok && unauthorized_open === 0,
     closing_kinds: [...CLOSING_KINDS],

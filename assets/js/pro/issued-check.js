@@ -26,5 +26,5 @@ export async function checkIssuedFile(bytes, copy, subtle = globalThis.crypto?.s
   if (!same) return out("bytes_mismatch", "Different file", "This file is not the one that was issued. It was changed, or it is another report.");
   if (signature === "unknown_key") return out("unknown_key", "Signature not checked", "The file matches the issue record, but the signing key is not available, so the signature could not be checked.");
   if (signature === "not_supported") return out("not_supported", "Signature not checked", "The file matches the issue record. This browser cannot check the signature; a newer one can.");
-  return out("verified", "File and signature match", copy.status === "superseded" ? "This is the file that was issued, but a newer copy has replaced it." : "This is the file that was issued, unchanged.");
+  return out("verified", "File and signature match", copy.status === "superseded" ? "This is the file that was issued, but it was replaced later." : "This is the file that was issued, unchanged.");
 }

@@ -13,6 +13,8 @@
 // no network access. The contract lives in tools/intel/contracts/signed-request.v1.json
 // and test/intel-signature.mjs asserts the constants below agree with it.
 
+import CONTRACT from "../contracts/identities.v1.json" with { type: "json" };
+
 export const SIGNATURE_CONTRACT_VERSION = "1";
 export const SIGNATURE_SCHEME = "intel-ed25519-v1";
 
@@ -38,6 +40,11 @@ export const CANONICAL_FIELDS = Object.freeze([
   "scheme", "version", "method", "path", "query", "audience", "identity", "key_id", "timestamp", "nonce", "content_type", "body_sha256",
 ]);
 
+/** The longest window a key of an identity may have: its INT-004 rotation plus overlap; without a credential there, the contract's maximum. */
+const maxLifetimeDays = (identity) => {
+  const c = CONTRACT.identities[identity]?.credentials?.[0];
+  return c ? c.rotation_max_days + c.overlap_days : CONTRACT.max_rotation_days;
+};
 export const IDENTITIES = Object.freeze(["collector", "processor", "reviewer", "release", "sync"]);
 export const KEY_STATES = Object.freeze(["active", "retiring", "revoked"]);
 export const METHODS = Object.freeze(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
@@ -424,6 +431,7 @@ export function validateKeyring(keyring, { identities = IDENTITIES } = {}) {
     if (nb == null || Number.isNaN(nb)) errors.push(`${kid}: not_before is required (unix seconds or ISO-8601)`);
     if (na == null || Number.isNaN(na)) errors.push(`${kid}: not_after is required (unix seconds or ISO-8601)`);
     if (Number.isFinite(nb) && Number.isFinite(na) && !(na > nb)) errors.push(`${kid}: not_after must be after not_before`);
+    if (Number.isFinite(nb) && Number.isFinite(na) && !(na - nb <= maxLifetimeDays(k.identity) * 86400)) errors.push(`${kid}: the window is longer than ${maxLifetimeDays(k.identity)} days (rotation plus overlap)`);
   }
   return { ok: errors.length === 0, errors };
 }

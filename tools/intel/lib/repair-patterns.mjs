@@ -9,7 +9,7 @@
 //
 // Inputs:
 //   entries   an INT-038 root-cause ledger (JSON array). It is replayed here,
-//             so every rc/2 rule is re-run; a ledger that does not replay
+//             so every rc/3 rule is re-run; a ledger that does not replay
 //             qualifies nothing.
 //   links     ids of hypotheses that are confirmed now (a reopened one is not)
 //   changes   per link, the repair's changed files, as read from the pull
@@ -19,7 +19,7 @@
 //
 // What cannot qualify a pattern (rules rp/1):
 //   - a link that is not confirmed, or whose stored evidence no longer passes
-//     rc/2 (re-checked here, not trusted from the ledger state alone);
+//     rc/3 (re-checked here, not trusted from the ledger state alone);
 //   - an unreviewed, self-approved, stale-approved or changes-requested
 //     repair (the INT-038 review gate, applied again);
 //   - a passing-only claim: no trusted reproduction before the fix, or no
@@ -144,7 +144,7 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
     if (h.state !== "confirmed") { codes.add("link_not_confirmed"); continue; }
     const entry = ledger.confirmationEntry(id);
     const ev = entry.body.evidence;
-    // Re-run rc/2 on the stored bundle: qualification does not rest on the state field.
+    // Re-run rc/3 on the stored bundle: qualification does not rest on the state field.
     const rc = checkConfirmation(h, ev, entry.actor);
     if (rc.codes.length || h.confirmation.rules !== ROOT_CAUSE_RULES) codes.add("link_unverified");
     const rv = reviewStatus(ev.repair);
@@ -276,7 +276,7 @@ export function describe() {
     admitted: "always false here; admission is INT-025's",
     qualification_rules: [
       "the ledger replays (each entry under the rules it was written by)",
-      "every link is confirmed now and its stored evidence still passes the current rules (rc/2)",
+      "every link is confirmed now and its stored evidence still passes the current rules (rc/3)",
       "the repair passes the review gate (independent approval on head, no changes requested)",
       "trusted reproduction before the fix and trusted pass after it (no passing-only claim)",
       "the change is not test-only",

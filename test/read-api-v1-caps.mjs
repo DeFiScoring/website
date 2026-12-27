@@ -20,6 +20,7 @@ import { appendPrice, appendSupply, computeFdv as computeFdvAt } from "../worker
 const computeFdv = (d, o, c) => computeFdvAt(d, o, c ?? { now: o?.recorded_at ?? Date.now() });
 import { mintId } from "../worker/lib/ids.js";
 import { createAsset, addDeployment } from "../worker/lib/registry.js";
+import { applyEvent, mintRegistryId, withdrawDeployment } from "../worker/lib/registry-lifecycle.js";
 import { NETTING_RULES_VERSION } from "../worker/lib/supply-netting.js";
 import { assertLabel } from "../worker/lib/classification.js";
 import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
@@ -200,7 +201,7 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   const after = await get(db, `/api/v1/rankings/fungible?snapshot=${encodeURIComponent(T1ID)}&include=all`, { now: NOW + DAY });
   check("snapshot id: byte-identical body after a newer publication", before.text === after.text, [before.text.length, after.text.length]);
   check("snapshot id: identical strong ETag", before.headers.get("etag") === after.headers.get("etag") && !before.headers.get("etag").startsWith("W/"));
-  check("snapshot id: long cache", before.headers.get("cache-control") === "public, max-age=86400");
+  check("snapshot id: cached for five minutes, no longer: its licence can end (#754)", before.headers.get("cache-control") === "public, max-age=300, must-revalidate");
   check("snapshot id: generated_at is the publication time", before.body.meta.generated_at === iso(T1 + H), before.body.meta);
   const nm = await get(db, `/api/v1/rankings/fungible?snapshot=${encodeURIComponent(T1ID)}&include=all`, { headers: { "if-none-match": before.headers.get("etag") } });
   check("snapshot id: If-None-Match gives 304", nm.status === 304);
@@ -303,7 +304,7 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   const byPair = `?as_of=${S1}&known_at=${P1}`;
   const rank = `/api/v1/rankings/fungible${bySnap(s1.snapshot_id)}&include=all`;
   const fdvOf = (r) => r.body.data.fully_diluted_valuation;
-  const LONG = "public, max-age=86400", SHORT = "public, max-age=60, must-revalidate";
+  const LONG = "public, max-age=300, must-revalidate", SHORT = "public, max-age=60, must-revalidate";
   // Body, ETag and cache header of one response, compared together.
   const same = (a, b) => a.status === 200 && b.status === 200 && a.text === b.text && a.headers.get("etag") === b.headers.get("etag") &&
     !a.headers.get("etag").startsWith("W/") && a.headers.get("cache-control") === LONG && b.headers.get("cache-control") === LONG;
@@ -484,7 +485,7 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   const edb = new D1(MIG);
   const [U, V, W] = [id(), id(), id()].sort();
   const MIN = 60000, S0 = Date.parse("2026-11-12T08:00:00Z"), P = S0 + 2 * MIN;
-  const LONG = "public, max-age=86400", SHORT = "public, max-age=60, must-revalidate";
+  const LONG = "public, max-age=300, must-revalidate", SHORT = "public, max-age=60, must-revalidate";
   const refs = {}, max = {}, fdv0 = {};
   for (const x of [U, V, W]) {
     refs[x] = await obs(edb, x, S0, "3", [["circulating", "100" + E18], ["max", "1000" + E18]]);
@@ -709,6 +710,16 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("display fields: a later name does not change an addressed snapshot", (await api(pinned)) === bytes);
   check("display fields: control, the directory shows the later name", JSON.parse(await api(`/api/v1/assets/${w.ranked}`)).data.ticker === "RENAMED");
 
+  // Its only deployment is withdrawn after publication: the addressed snapshot, and its chain filter, keep what was known.
+  const dep = await mintRegistryId(w.db, "deployment"), P = (t, k) => ({ sourceRef: "src:fixture", observedAt: t, recordedAt: t, recordedBy: "job:fixture", evidenceLocator: `fixture:chains#${k}` });
+  const added = await applyEvent(w.db, { eventKey: "chains:add", op: "add-deployment", reason: "fixture", prov: P(published - 1000, "a"),
+    args: { effectiveAt: Date.parse(before.meta.as_of) - DAY, deployment: { id: dep, assetId: w.ranked, chainNamespace: "eip155", chainReference: "424242", assetNamespace: "erc20", assetReference: "0x" + "3c".repeat(20), decimals: 18, finalized: true, firstSeenRef: "b1" } } });
+  const chainRead = `${pinned}&chain=eip155:424242`, chainsOf = async () => row(JSON.parse(await api(pinned)), w.ranked).chains, was = [await api(pinned), await api(chainRead)];
+  check("chains: (fixture) the deployment recorded before publication is listed", added.status === "applied" && (await chainsOf()).includes("eip155:424242") && JSON.parse(was[1]).data.length === 1, [added, await chainsOf()]);
+  const gone = await withdrawDeployment(w.db, { deploymentId: dep, effectiveAt: published + 1000 }, P(published + 1000, "w"), { reason: "reorg", eventKey: "chains:w" });
+  check("chains: a withdrawal recorded after publication changes neither the addressed snapshot nor its chain filter", gone.status === "applied" && (await api(pinned)) === was[0] && (await api(chainRead)) === was[1], [gone, await chainsOf()]);
+  check("chains: control, the directory no longer lists it", !JSON.parse(await api(`/api/v1/assets/${w.ranked}`)).data.chains.includes("eip155:424242"));
+
   const lic = JSON.parse(await api(list, { withheldFields: ["ticker"] }));
   check("display fields: a licence-withheld ticker is null with reason licence", lic.data.every((r) => r.ticker === null && r.null_reasons.ticker === "licence"), lic.data[0]);
   const absent = { prepare(sql) { if (/registry_(names|labels)/.test(sql)) throw new Error("no such table: registry_names"); return w.db.prepare(sql); }, batch: (x) => w.db.batch(x) };
@@ -731,15 +742,15 @@ for (const anon of [false, true]) { // The second time with a row (D) whose valu
   const m = (x, p, base, inputs) => ({ ...member(x, T1, p, base === "0" ? base : base + E18), inputs });
   const built = await buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(T1), max_observation_age_s: 86400, policies: POL, crawl: { complete: true }, members: [
     m(A, "2", "1000", { price_obs_id: pa, supply_obs_id: sa }), m(B, "1", "0", { price_obs_id: pb, supply_obs_id: sb }),
-    ...(anon ? [m(D, "5", "11", null)] : []), m(C, "1", "70", { price_obs_id: pc, supply_obs_id: sc, netted: [{ deployment_id: "fixture", reason: "bridge-representation", supply_obs_id: leg }] })] });
+    ...(anon ? [m(D, "5", "11", null)] : []), m(C, "1", "70", { price_obs_id: pc, supply_obs_id: sc, netted: [{ deployment_id: "fixture", reason: "bridge-representation", supply_obs_id: leg, amount_base: "30" + E18, decimals: 18 }] })] });
   const snap = await persistSnapshot(w, built, { now: iso(T1 + H), reconcile: false });
   await persistCoverage(w, { ...built.header, snapshot_id: snap.snapshot_id }, computeCoverage({ header: built.header, rows: built.rows, references: { "*": { total: "10000", source: "src:reference", as_of: iso(T1), licence: null, scope: "full" } } }), { now: iso(T1 + H) });
   const [list, detail, hist] = ["/api/v1/rankings/fungible?include=all", `/api/v1/assets/${A}/capitalization`, `/api/v1/assets/${A}/capitalization/history`];
   const all = async () => {
-    const [l, d, h, z, zh] = await Promise.all([list, detail, hist, `/api/v1/assets/${B}/capitalization`, `/api/v1/assets/${B}/capitalization/history`].map((u) => get(w, u, { now: NOW })));
+    const [l, d, h, z, zh, n] = await Promise.all([list, detail, hist, `/api/v1/assets/${B}/capitalization`, `/api/v1/assets/${B}/capitalization/history`, `/api/v1/assets/${C}/capitalization`].map((u) => get(w, u, { now: NOW })));
     const of = (x) => l.body.data.find((r) => r.subject.subject_id === x)[MEASURE_KEY];
     return { l, d: d.body.data, h: h.body.data[0][MEASURE_KEY], z: z.body.data, zh: zh.body.data[0][MEASURE_KEY], a: of(A), b: of(B), c: of(C), e: anon && of(D),
-      sum: l.body.meta.coverage.snapshot.coverage_metrics.find((x) => x.metric === "cap_weighted"), cov: (await (await handleV1Coverage(new Request("https://x.test/api/v1/coverage?cohort=fungible&metric=cap_weighted"), { HEALTH_DB: w }, { now: () => NOW })).json()).data[0], text: [l, d, h, z, zh].map((r) => r.text).join("\n") };
+      sum: l.body.meta.coverage.snapshot.coverage_metrics.find((x) => x.metric === "cap_weighted"), cov: (await (await handleV1Coverage(new Request("https://x.test/api/v1/coverage?cohort=fungible&metric=cap_weighted"), { HEALTH_DB: w }, { now: () => NOW })).json()).data[0], text: [l, d, h, z, zh, n].map((r) => r.text).join("\n"), legs: n.body.data.representations_netted };
   };
   if (anon) {
     const undo = ALL.map((x) => licenceForTest(x)), x = await all(); undo.forEach((f) => f());
@@ -753,7 +764,7 @@ for (const anon of [false, true]) { // The second time with a row (D) whose valu
   check("licence, no grant: price, supply, alternatives, spread, FDV and the coverage sum are withheld too", none.d.price.value === null && none.d.supply.value === null && none.d.divergent_definitions.spread_bps === null && none.d.divergent_definitions.entries.length === 2
     && none.d.divergent_definitions.entries.every((x) => x.amount_base === null && x.null_reasons.amount_base === "licence") && none.d.fully_diluted_valuation.value === null && none.sum.numerator === null && none.sum.ratio === null && none.sum.reason === "licence", [none.d, none.sum]);
   check("licence, no grant: the coverage route withholds the same sum", none.cov.numerator === null && none.cov.ratio === null && none.cov.reason === "licence" && none.cov.denominator === none.sum.denominator, none.cov);
-  check("licence, no grant: no raw amount appears anywhere in the answers", ![`1000${E18}`, `7777${E18}`, "2000.000000", "2070.000000"].some((v) => none.text.includes(v)));
+  check("licence, no grant: no raw amount appears anywhere in the answers", ![`1000${E18}`, `7777${E18}`, `30${E18}`, "2000.000000", "2070.000000"].some((v) => none.text.includes(v)));
   check("licence, no grant: rows, ranks and observation ids stay", none.l.body.data.length === 3 && none.l.body.data[0].rank === 1 && none.d.price.obs_id === pa && none.d.rank === 1);
   // Every source licensed.
   const drop = ALL.map((x) => licenceForTest(x)), full = await all();
@@ -761,7 +772,9 @@ for (const anon of [false, true]) { // The second time with a row (D) whose valu
     && full.d.price.value === "2" && full.d.fully_diluted_valuation.value === "15554.000000", [full.a, full.b, full.c, full.d.fully_diluted_valuation]);
   check("licence, all granted: both routes serve the coverage sum, 2,070 of 10,000", [full.sum, full.cov].every((c) => c.numerator === "2070.000000" && c.ratio != null && c.reason === null), [full.sum, full.cov]);
   // One source at a time.
+  check("licence, all granted: a netted leg shows its amount, as it was stored", full.legs.length === 1 && full.legs[0].amount_base === `30${E18}` && !("amount_reason" in full.legs[0]), full.legs);
   drop[2](); const noLeg = await all();
+  check("licence, one source ends: its netted leg stays listed without the amount", noLeg.legs.length === 1 && noLeg.legs[0].amount_base === null && noLeg.legs[0].amount_reason === "licence" && noLeg.legs[0].source_id === LEG && noLeg.legs[0].supply_obs_id === leg, noLeg.legs);
   check("licence, one source ends: the sum is withheld on both routes, for a netted leg alone", [noLeg.sum, noLeg.cov].every((c) => c.numerator === null && c.reason === "licence"), [noLeg.sum, noLeg.cov]);
   check("licence, one source ends: only the figures made from it go, a netted leg included", noLeg.a.value === "2000.000000" && noLeg.c.value === null && noLeg.d.fully_diluted_valuation.value === null && noLeg.d.supply.value === `1000${E18}`
     && noLeg.d.divergent_definitions.spread_bps === null && noLeg.d.divergent_definitions.entries.filter((x) => x.amount_base === null).every((x) => x.source_id === LEG), noLeg.d);

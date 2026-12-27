@@ -66,7 +66,9 @@ export function marketAdapter(src, opts = {}) {
       // have not made, not a provider outage, so it gets no retry schedule
       // and is never counted as a failure (S07-N36; source monitor #430
       // reports the same case as licence_unknown, never an outage).
-      if (!gate.enabled) return { ...fail(`source_disabled:${gate.reason}`), status: "disabled" };
+      // Asked again at the time of the request: a licence can end after the adapter was made.
+      const g = gate.enabled ? sourceGate(src, { allowRecorded: !!opts.allowRecorded, now: clock() }) : gate;
+      if (!g.enabled) return { ...fail(`source_disabled:${g.reason}`), status: "disabled" };
       if (!src.datasets.includes(dataset) || !DATASETS.includes(dataset)) return fail(`unknown_dataset:${dataset}`);
 
       let i = cursor == null ? 0 : subjects.findIndex((s) => s.subject_id > cursor);

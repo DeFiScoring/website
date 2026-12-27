@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { sha256Hex } from "../tools/intel/lib/quarantine.js";
 import {
   QUEUE_CONTRACT_VERSION, MESSAGE_VERSION, KINDS, MESSAGE_FIELDS, MESSAGE_REQUIRED, FORBIDDEN_KEYS, MAX_BODY_BYTES, MAX_RESULT_BYTES,
   MAX_ERROR_CHARS, MAX_RAW_CHARS, MAX_REASON_CHARS, MAX_REPLAYS, QUEUE_PATTERNS, POLICY_DEFAULTS, POLICY_BOUNDS, LEDGER_STATES,
@@ -920,6 +921,49 @@ const authorizedHaveResults = (env) => env.audit.entries().filter((a) => a.actio
   const rec = await env.dlq.get(b.message_id);
   check("F5: DLQ free text is redacted but the structured digest fields stay readable", !rec.error_message.includes("abcDEF123") && !rec.error_message.includes("abcd1234efgh") && rec.body.digest === DIG(230) && rec.effect_key === effectKeyOf(b), rec);
 }
+/* Stored text passes INT-015's detectors: a body with a credential or customer data is not kept at all. */
+{
+  const AK = "AK" + "IA" + "ABCDEFGHIJKLMNOP", MAIL = "real.person" + "@" + "corp-mail.io";
+  const stranger = [
+    [{ v: 1, contact: MAIL }, ["real.person", "corp-mail"], "email"], [{ v: 1, peer: "8.8.4.4" }, ["8.8.4.4"], "ipv4_public"],
+    [`{"v":1,"note":"KEY_${AK}"}`, [AK], "aws_access_key_id"], ['{"v":1,"password":"my dog rex 1984"}', ["dog", "rex", "1984"], "secret_assignment"],
+    ['{"v":1,"pass\\u0077ord":"my cat tom 1985"}', ["cat", "tom", "1985"], "secret_assignment"],
+  ];
+  for (const [b, parts, id] of stranger) {
+    const env = mk();
+    await env.consumer.processBatch({ messages: [cfMsg(b)] });
+    const [rec] = env.dlq.list(), text = JSON.stringify(rec), raw = typeof b === "string" ? b : JSON.stringify(b);
+    check(`poison body with ${id}: withheld; reason, kind, size and digest are kept`, parts.every((p) => !text.includes(p)) && rec.raw === `(body withheld: ${id}; ${typeof b}, ${raw.length} characters)` && !!rec.reason
+      && rec.dlq_id === "poison_" + (await sha256Hex(new TextEncoder().encode(raw))).slice(0, 32), rec);
+  }
+  const plain = mk();
+  await plain.consumer.processBatch({ messages: [cfMsg('{"v":9,"note":"wrong version"}')] });
+  check("poison body without a finding: still readable", plain.dlq.list()[0].raw === '{"v":9,"note":"wrong version"}', plain.dlq.list()[0]);
+  const err = mk({ handler: async () => { throw new PermanentError("owner " + MAIL + " at 8.8.4.4 used KEY_" + AK + ' password="my dog rex 1984"'); } });
+  await err.consumer.processBatch({ messages: [cfMsg(msgBody({ digest: DIG(231) }))] });
+  const msg = err.dlq.list()[0].error_message;
+  check("stored error text: customer data and quoted values are replaced, the rest stays", ["person", "8.8.4.4", AK, "dog", "rex", "1984"].every((p) => !msg.includes(p)) && msg.startsWith("owner [REDACTED:email] at [REDACTED:ipv4_public] used KEY_"), msg);
+  // Repeated pieces of a rule at the size redact() reads: linear, so far below the bound.
+  const slow = [];
+  for (const [pre, p] of [["", "token-"], ["", "secret."], ["", "ey" + "Jaaaaaa-"], ["", "a"], ["seed", " "], ["mnemonic", " "], ["password", " "], ["", "seed "]]) {
+    const t0 = performance.now(); redact(pre + p.repeat(Math.ceil(8192 / p.length)) + "!"); const ms = performance.now() - t0;
+    if (ms > 1000) slow.push([pre, p, Math.round(ms)]);
+  }
+  check("redact takes linear time on repeated pieces of its own rules", slow.length === 0, slow);
+}
+/* A holder that lost its lease cannot finish or release the effect while the next holder works on it. */
+{
+  const ledger = memoryLedger(), body = msgBody({ digest: DIG(232) }), effect_key = effectKeyOf(body);
+  const at = (s) => new Date(T0 + s * 1000).toISOString();
+  const claim = (owner, s) => ledger.claim({ effect_key, message_id: body.message_id, owner, now: at(s), lease_until: at(s + 10), body });
+  const a = await claim("holder-a", 0), b = await claim("holder-b", 20);
+  const held = async () => { const e = await ledger.getEffect(effect_key); return e.state === "processing" && e.owner === "holder-b"; };
+  check("setup: the second holder has the expired lease", a.ok && b.ok && await held(), [a, b]);
+  check("a stale holder cannot complete the effect while the next one holds it", await ledger.complete({ effect_key, owner: "holder-a", result: { from: "a" }, at: at(21) }) === false && await held());
+  check("a stale holder cannot release the effect while the next one holds it", await ledger.release({ effect_key, owner: "holder-a", error_class: "Error", error_message: "e", at: at(22) }) === false && await held());
+  check("a stale holder cannot dead-letter the effect while the next one holds it", await ledger.markDead({ effect_key, owner: "holder-a", reason: "permanent_error", at: at(23) }) === false && await held());
+  check("the current holder still completes it", await ledger.complete({ effect_key, owner: "holder-b", result: { from: "b" }, at: at(24) }) === true && (await ledger.getEffect(effect_key)).state === "done");
+}
 /* F6: lineage fields are only accepted from the replay path. */
 {
   const env = mk({ handler: async () => { throw new PermanentError("x"); } });
@@ -1087,7 +1131,7 @@ const authorizedHaveResults = (env) => env.audit.entries().filter((a) => a.actio
   const src = fs.readFileSync(path.join(root, "tools/intel/lib/queue.js"), "utf8");
   check("module has no node: imports and no require()", !/from\s+["']node:/.test(src) && !/import\(\s*["']node:/.test(src) && !/\brequire\s*\(/.test(src));
   check("module makes no network calls (no fetch, no connect, no WebSocket)", !/\bfetch\s*\(/.test(src) && !/\bconnect\s*\(/.test(src) && !/WebSocket/.test(src));
-  check("module imports only the quarantine module", eq([...src.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]), ["./quarantine.js"]));
+  check("module imports only the quarantine and redaction modules", eq([...src.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]), ["./quarantine.js", "./redaction.js"]));
   check("module never deletes from the object store (no delete on objects, bucket or quarantine)", !/\b(?:objects|bucket|quarantine|env\.[A-Z_]+|BUCKET|R2)\.delete\s*\(/.test(src) && [...src.matchAll(/\.delete\s*\(/g)].length === 1 && /effects\.delete\(effect_key\)/.test(src));
   const doc = fs.readFileSync(path.join(root, "docs/intel/queue.md"), "utf8");
   check("docs/intel/queue.md has no github.com links and no 'real-time' wording", !/github\.com/i.test(doc) && !/real[- ]time/i.test(doc));

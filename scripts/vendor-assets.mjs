@@ -42,6 +42,7 @@ export function checkVendor(root = ROOT) {
 
 // Loaders whose address is computed. Each was read: it can only be a path of this site.
 export const REVIEWED_LOADERS = {
+  "assets/js/onboarding.js": "loads one file of this site next to itself",
   "assets/js/research-source.js": "loads the script paths its own page passes in",
   "assets/js/subject-search.js": "loads one file of this site next to itself",
 };

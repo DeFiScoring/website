@@ -98,6 +98,13 @@ for (const r of rules.filter((x) => x.enabled)) {
   const rec = b.ingest({ rule_id: r.id, subject: "s", kind: "recovered", at: LATER(), observed_at: LATER(), evidence_id: "ev2" });
   check(`#811 rule ${r.id}: producer → firing → recovery fixture`, f.ok && rec.ok && b.get(f.case_id).state === "recovering");
 }
+for (const [first, note] of [["recovered", /fired again after recovery/], ["retracted", /earlier firing was retracted/]]) {
+  const b = createCaseBook(), at = (h) => `2026-12-10T${h}:00:00Z`, ev = (kind, t) => b.ingest({ rule_id: "r", subject: "s", kind, at: t, observed_at: t, evidence_id: t });
+  const id = ev("fired", at("10")).case_id; b.ack(id, "analyst1", at("10")); ev(first, at("11"));
+  const again = ev("fired", at("14")), c = b.get(id);
+  check(`#811 a new firing hours after "${first}" opens the case again and needs a new acknowledgement`,
+    again.state === "open" && c.state === "open" && c.ack === null && c.earlier_acks[0].by === "analyst1" && note.test(c.events.at(-1).note), c);
+}
 function LATER() { return "2026-12-10T13:00:00Z"; }
 
 /* ============ #812 coverage ledger ============ */

@@ -2,6 +2,7 @@
 // snapshot tables (node:sqlite), and the in-memory control record that shares
 // its operations with the Durable Object. Synthetic data, offline.
 //   node test/reliability-restore.mjs
+import { TERMS } from "./lib/test-licences.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,7 +22,7 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
 }
 const iso = (t) => new Date(t).toISOString(), NOW = iso(PUB), AT = NOW;
-const LIC = (source) => ({ licence_id: `lic-${source}`, source, state: "active", redistribution: "api", attribution: null, upstreams: [source], effective: "2026-12-01", expires: null, decision_ref: "test-decision" });
+const LIC = (source) => ({ licence_id: `lic-${source}`, source, state: "active", redistribution: "api", attribution: null, upstreams: [source], effective: "2026-12-01", expires: null, decision_ref: "test-decision", terms: TERMS() });
 const REG = { schema: "source-licences/1", reviewed_at: "2026-12-01", licences: ["src:venue", "src:agg", "src:chain"].map(LIC) };
 // Thresholds that exist only to drive the function. Not proposals.
 const GATES = Object.fromEntries(Object.entries({ entity_coverage: "0.1", withheld_rate: "0.9", unexplained_rank_changes: "0" }).map(([k, threshold]) => [k, { threshold, decision_ref: "test-decision" }]));
