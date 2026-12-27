@@ -171,6 +171,8 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           CONTRACT_INDEX_BASE: ${{ github.event.pull_request.base.sha }}
+          # A new migration needs its slot on main first (#1726); empty on a push.
+          CONTRACT_INDEX_PR: ${{ github.event.pull_request.number }}
           RUN_SUMMARY_JSON: ${{ runner.temp }}/run-summary.json
           # CI intelligence records (INT-008, #1076): written after the verdict,
           # never able to change the exit code (tools/intel/ci/emit.mjs).
