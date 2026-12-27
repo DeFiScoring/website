@@ -48,12 +48,11 @@ function compare() {
   if (a.revision.digest === b.revision.digest) { out.innerHTML = warn("Choose two different reports."); return; }
   if (a.revision.book_id !== b.revision.book_id) { out.innerHTML = warn("These reports are about different books, so they cannot be compared."); return; }
   const c = shown = comparePeriods(a.revision, b.revision);
-  const cur = [a.revision, b.revision].find((r) => r.digest === c.pinned.from.digest).currency, cur2 = [a.revision, b.revision].find((r) => r.digest === c.pinned.to.digest).currency;
   const cell = (label, v) => `<td data-label="${label}">${v == null ? "" : esc(v)}</td>`;
   const excluded = (side, title) => `<h4 class="pr-h3">${title}</h4>${c.exclusions[side].length ? `<ul class="pr-list">${c.exclusions[side].map((x) => `<li>${esc(x.position_id)}: ${esc(x.status)}, ${esc(words(x.reason))}</li>`).join("")}</ul>` : `<p class="pr-muted">Nothing was left out.</p>`}`;
   out.innerHTML = `<h3 class="pr-h3" id="rp-res-h" tabindex="-1">What changed</h3>
     <table class="pr-table pr-stack"><thead><tr><th scope="col">Report</th><th scope="col">Cutoff</th><th scope="col">Assessed holdings</th><th scope="col">Debt</th><th scope="col">Coverage</th></tr></thead><tbody>
-    ${[["Earlier", c.pinned.from, c.totals.from, cur], ["Later", c.pinned.to, c.totals.to, cur2]].map(([n, p, t, u]) => `<tr><th scope="row">${n}</th><td data-label="Cutoff">${when(p.cutoff)}</td>${cell("Assessed holdings", `${t.assessed_value} ${u}`)}${cell("Debt", `${t.debt_value} ${u}`)}${cell("Coverage", t.coverage)}</tr>`).join("")}</tbody></table>
+    ${[["Earlier", c.pinned.from, c.totals.from], ["Later", c.pinned.to, c.totals.to]].map(([n, p, t]) => `<tr><th scope="row">${n}</th><td data-label="Cutoff">${when(p.cutoff)}</td>${cell("Assessed holdings", `${t.assessed_value} ${t.currency}`)}${cell("Debt", `${t.debt_value} ${t.currency}`)}${cell("Coverage", t.coverage)}</tr>`).join("")}</tbody></table>
     ${c.trend.shown ? `<p id="rp-trend"><strong>${esc(c.trend.pct)}%</strong> change in assessed holdings. This includes deposits and withdrawals; it is not a return.</p>`
       : `<p class="pr-warn" id="rp-trend"><strong>No percentage is shown</strong> because ${esc(c.trend.reasons.map(trendReason).join("; "))}.</p>`}
     <h4 class="pr-h3">Causes</h4>${c.attribution.length ? `<table class="pr-table pr-stack"><thead><tr><th scope="col">Item</th><th scope="col">Cause</th><th scope="col">Earlier</th><th scope="col">Later</th><th scope="col">Difference</th></tr></thead><tbody>

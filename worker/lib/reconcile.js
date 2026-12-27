@@ -60,12 +60,14 @@ function finding(type, provider, subjectKey, sides, extra = {}) {
  *                     items: [{ providerId, providerIdKind, ticker?, name?, deployments: [{ chainNamespace,
  *                     chainReference, assetNamespace, assetReference, decimals? }] }] }]
  * @param registry  { deployments: [{ id, natural_key, asset_id, decimals }],
+ *                    retired: [{ natural_key, asset_id, status }] (ended deployments; optional),
  *                    mappings: [{ provider, provider_id_kind, provider_id, subject_id, state }] }
  * @param prior     { missing: { "<provider>|<kind>|<id>": consecutiveCompleteRunsMissing },
  *                    openFindingKeys: [dedupe keys already recorded] }
  */
 export function reconcile(listings, registry, prior = {}) {
   const byKey = new Map((registry.deployments || []).map((d) => [d.natural_key, d]));
+  const retiredKey = new Map((registry.retired || []).map((d) => [d.natural_key, d]));
   const current = (registry.mappings || []).filter((m) => m.state === 'current');
   const mapOf = new Map(current.map((m) => [`${m.provider}|${m.provider_id_kind}|${m.provider_id}`, m]));
   const seenKeys = new Set(prior.openFindingKeys || []);
@@ -105,16 +107,26 @@ export function reconcile(listings, registry, prior = {}) {
       // Resolve every listed deployment by exact natural key.
       const resolved = [];
       const unknown = [];
+      const retired = [];
       for (const d of item.deployments || []) {
         const n = normalizeDeployment(d);
         if (n.status !== PARSE_STATUS.valid) continue;
         const reg = byKey.get(n.key);
         if (reg) resolved.push({ key: n.key, reg, decimals: d.decimals });
+        else if (retiredKey.has(n.key)) retired.push({ key: n.key, reg: retiredKey.get(n.key) });
         else unknown.push(n.key);
       }
       const chain = (item.deployments?.[0] && `${item.deployments[0].chainNamespace}:${item.deployments[0].chainReference}`) || 'unknown';
       const subjects = [...new Set(resolved.map((r) => r.reg.asset_id))];
 
+      // The provider still lists a contract the registry has retired (migrated or
+      // withdrawn). It is known, so it is not a candidate for a new asset.
+      for (const r of retired) {
+        findings.push(finding('attribute-divergence', provider, r.key, [
+          { source: 'registry', value: r.reg.status, attribute: 'status', subject_id: r.reg.asset_id },
+          { source: provider, value: 'listed', attribute: 'status', provider_id: item.providerId },
+        ], { observed_at: listing.observedAt }));
+      }
       // Attribute divergence: decimals vs the registry.
       for (const r of resolved) {
         if (r.decimals != null && r.reg.decimals != null && Number(r.decimals) !== Number(r.reg.decimals)) {
@@ -153,19 +165,27 @@ export function reconcile(listings, registry, prior = {}) {
         if (subjects.length === 1) {
           proposals.push({ provider, provider_id_kind: kind, provider_id: item.providerId, subject_id: subjects[0],
             method: 'contract-exact', evidence: resolved.map((r) => r.key) });
-        } else if (unknown.length) {
-          findings.push(finding('new-candidate', provider, unknown.slice().sort().join(','), [
-            { source: provider, value: unknown.slice().sort().join(','), provider_id: item.providerId,
-              ticker: item.ticker ?? null, name: item.name ?? null },
-          ], { observed_at: listing.observedAt }));
         }
+      }
+      // Contracts the registry does not have: a new asset, or a further chain of
+      // one it knows (then that asset is named; nothing is added to it here).
+      if (unknown.length) {
+        const keys = unknown.slice().sort().join(',');
+        findings.push(finding('new-candidate', provider, keys, [
+          { source: provider, value: keys, provider_id: item.providerId, ticker: item.ticker ?? null, name: item.name ?? null },
+          ...(subjects.length === 1 ? [{ source: 'registry', value: subjects[0] }] : []),
+        ], { ...(subjects.length === 1 ? { reason: 'the provider lists further contracts for a registered asset' } : {}), observed_at: listing.observedAt }));
       }
     }
 
-    // Delisting: current mappings of this provider not in a complete listing.
+    // Delisting: current mappings of this provider not in a complete listing. A
+    // counter for an id that is listed, or no longer mapped, starts again at zero:
+    // a mapping made later must not inherit the absences of the one before it.
+    const mapped = new Set(current.map((m) => `${m.provider}|${m.provider_id_kind}|${m.provider_id}`));
+    for (const k of Object.keys(missing)) if (k.startsWith(`${provider}|`) && (listed.has(k) || !mapped.has(k))) delete missing[k];
     for (const m of current.filter((x) => x.provider === provider)) {
       const mkey = `${m.provider}|${m.provider_id_kind}|${m.provider_id}`;
-      if (listed.has(mkey)) { delete missing[mkey]; continue; }
+      if (listed.has(mkey)) continue;
       missing[mkey] = (missing[mkey] || 0) + 1;
       if (missing[mkey] >= DELIST_AFTER_COMPLETE_RUNS) {
         findings.push(finding('delisted-at-provider', provider, mkey, [

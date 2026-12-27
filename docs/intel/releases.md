@@ -24,6 +24,8 @@ node tools/intel/release-verify.mjs --release <envelope.json> --keys <trusted-ke
 4. INT-023 usage rights still permit the release uses (default `storage`, `indexing`, `rag`) at `created_at`, so a licence withdrawn after approval excludes it;
 5. its object bytes, read through the INT-020 CAS, hash to the approved digest.
 
+After the first release, `previous` also carries the previous manifest itself. Its digest must be the one named (`previous-mismatch`), and the log must still begin with the entries that manifest recorded in `admission_log` (`admission-log-invalid`). A log whose end was cut off verifies on its own, and could hide a revocation. `publishChannel()` makes the same check against the release it publishes.
+
 Everything else is listed in `excluded` with a reason, and nothing is dropped silently:
 
 | Reason | Meaning |
@@ -37,7 +39,7 @@ Everything else is listed in `excluded` with a reason, and nothing is dropped si
 | `object-digest-mismatch` | The stored bytes do not hash to the approved digest. |
 | `duplicate-item` | The item was listed more than once. |
 
-The build itself fails with `malformed-input`, `admission-log-invalid`, `rights-check-unavailable`, `object-store-unavailable`, `invalid-generation`, `invalid-window`, `too-many-entries` or `empty-release`.
+The build itself fails with `malformed-input`, `admission-log-invalid`, `rights-check-unavailable`, `object-store-unavailable`, `invalid-generation`, `previous-mismatch`, `invalid-window`, `too-many-entries` or `empty-release`.
 
 ## The manifest
 
@@ -65,7 +67,7 @@ The entries are sorted by item id. `release_id` is `rel_` plus 32 hex characters
 | Step | Refusal |
 |---|---|
 | structure | `malformed-envelope`, `unsupported-schema` |
-| canonical bytes, when the stored bytes are given | `non-canonical` |
+| canonical bytes, when the stored bytes are given; a byte order mark counts as a difference | `non-canonical` |
 | every signature is by a trusted key, not revoked at the time of verification, and valid | `untrusted-key`, `key-revoked`, `signature-invalid` |
 | release id | `release-id-mismatch` |
 | time window, with 5 minutes of clock skew allowed | `not-yet-valid`, `expired` |

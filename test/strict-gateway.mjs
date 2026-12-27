@@ -219,6 +219,8 @@ const matrix = JSON.parse(fs.readFileSync(matrixPath, "utf8"));
     eth_getBalance: async () => (await reader.read("getBalanceAt", { address: ADDR, block: gw.head })).ok,
     eth_getTransactionCount: async () => (await reader.read("getNonceAt", { address: ADDR, block: gw.head })).ok,
     eth_call: async () => (await reader.read("callAt", { to: ADDR, data: "0x", block: gw.head })).ok,
+    eth_getCode: async () => (await reader.read("getCodeAt", { address: ADDR, block: gw.head })).ok,
+    eth_getStorageAt: async () => (await reader.read("getStorageAt", { address: ADDR, slot: "0x" + "0".repeat(64), block: gw.head })).ok,
     eth_getLogs: async () => (await reader.read("getLogs", { fromBlock: 0, toBlock: 10 })).ok,
   };
   const observed = {};

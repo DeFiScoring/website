@@ -39,10 +39,10 @@ const pendingKp = await generateSigningKeyPair();
 const keyring = {
   "collector-2026-12": { identity: "collector", public_key: collectorNext.public_key, not_before: NOW - DAY, not_after: NOW + 90 * DAY, status: "active" },
   "collector-2026-09": { identity: "collector", public_key: collector.public_key, not_before: NOW - 90 * DAY, not_after: NOW + 7 * DAY, status: "retiring" },
-  "processor-2026-12": { identity: "processor", public_key: processor.public_key, not_before: "2026-01-01T00:00:00Z", not_after: NOW + 90 * DAY, status: "active" },
+  "processor-2026-12": { identity: "processor", public_key: processor.public_key, not_before: "2026-12-01T00:00:00Z", not_after: NOW + 90 * DAY, status: "active" },
   "collector-revoked": { identity: "collector", public_key: revokedKp.public_key, not_before: NOW - DAY, not_after: NOW + DAY, status: "revoked" },
-  "collector-expired": { identity: "collector", public_key: expiredKp.public_key, not_before: NOW - 100 * DAY, not_after: NOW - DAY, status: "retiring" },
-  "collector-pending": { identity: "collector", public_key: pendingKp.public_key, not_before: NOW + DAY, not_after: NOW + 100 * DAY, status: "active" },
+  "collector-expired": { identity: "collector", public_key: expiredKp.public_key, not_before: NOW - 90 * DAY, not_after: NOW - DAY, status: "retiring" },
+  "collector-pending": { identity: "collector", public_key: pendingKp.public_key, not_before: NOW + DAY, not_after: NOW + 90 * DAY, status: "active" },
 };
 
 const REQ = { method: "POST", path: "/intel/v1/ingest", query: { batch: "42" }, body: '{"events":[{"kind":"ci_run","ok":true}]}' };
@@ -304,6 +304,19 @@ check("validateKeyring: same public key under two key ids rejected", !validateKe
 check("validateKeyring: unknown identity rejected", !validateKeyring({ a: { ...keyring["collector-2026-12"], identity: "admin" } }).ok);
 check("validateKeyring: unknown status rejected", !validateKeyring({ a: { ...keyring["collector-2026-12"], status: "enabled" } }).ok);
 check("validateKeyring: inverted window rejected", !validateKeyring({ a: { ...keyring["collector-2026-12"], not_before: NOW, not_after: NOW - 1 } }).ok);
+{
+  // INT-004: a key lives at most its rotation plus its overlap; an identity without a credential, the contract's maximum.
+  const C = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/identities.v1.json"), "utf8"));
+  const ring = (identity, days, extra = 0) => ({ a: { ...keyring["collector-2026-12"], identity, not_before: NOW, not_after: NOW + days * DAY + extra } });
+  for (const [identity, spec] of Object.entries(C.identities)) {
+    const c = spec.credentials[0], days = c ? c.rotation_max_days + c.overlap_days : C.max_rotation_days;
+    check(`validateKeyring: a ${identity} key may live ${days} days and not a second longer`, validateKeyring(ring(identity, days)).ok && !validateKeyring(ring(identity, days, 1)).ok, validateKeyring(ring(identity, days)));
+  }
+  let threw = false; try { loadKeyring(ring("collector", 3650)); } catch { threw = true; }
+  check("loadKeyring: a ten-year collector key is refused", threw);
+  check("validateKeyring: a revoked key over the limit is refused too", !validateKeyring({ a: { ...ring("collector", 3650).a, status: "revoked" } }).ok);
+  check("validateKeyring: an identity named like an object method is an error, not a crash", !validateKeyring(ring("toString", 1)).ok);
+}
 check("validateKeyring: missing window rejected", !validateKeyring({ a: { ...keyring["collector-2026-12"], not_after: undefined } }).ok);
 check("validateKeyring: 31-byte public key rejected", !validateKeyring({ a: { ...keyring["collector-2026-12"], public_key: toBase64Url(new Uint8Array(31)) } }).ok);
 check("validateKeyring: uppercase key id rejected", !validateKeyring({ A: { ...keyring["collector-2026-12"] } }).ok);

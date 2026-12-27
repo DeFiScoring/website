@@ -6,3 +6,4 @@
   issue. 134 have no owner yet, and the test does not let that number rise.
 - A module that nothing imports, an entry that is no longer true and an import whose
   path is computed at run time each fail `test/wiring-report.mjs`.
+- `npm test` now runs the wiring check. Two modules left the list because the Worker uses them now.

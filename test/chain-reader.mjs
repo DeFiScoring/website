@@ -216,7 +216,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_etherscan") => { const f = asyn
   const next = await forked("one-block-batch"), calls = next.data;
   await next.reader.callMany("ethereum", calls, async () => ["L", "L"]);
   next.c.reorg(1);
-  check("on: a batch after a reorg comes whole from the present path", (await next.reader.callMany("ethereum", calls, async (served) => { served("legacy_alchemy"); return ["L", "L"]; })).join() === "L,L");
+  check("on: a batch after a reorg comes whole from the present path", (await next.reader.callMany("ethereum", calls, async (served) => { served("legacy_node"); return ["L", "L"]; })).join() === "L,L");
 
   // Two endpoints that are both up and disagree about the newest block.
   const other = createChain({ seed: "one-block-other", networkId: "eip155:1" });
@@ -233,7 +233,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_etherscan") => { const f = asyn
   await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf());
   await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf(null));
   const holes = await mk({ limits: { maxReads: 0 } });
-  const hv = await holes.reader.callMany("ethereum", [{ to: TOKEN, data: BALANCE }, { to: TOKEN, data: "0x313ce567" }], async (served) => { served("legacy_alchemy"); return [LEGACY, null]; });
+  const hv = await holes.reader.callMany("ethereum", [{ to: TOKEN, data: BALANCE }, { to: TOKEN, data: "0x313ce567" }], async (served) => { served("legacy_node"); return [LEGACY, null]; });
   check("trace: a batch of the present path in which one call failed is partial, not mixed", hv[1] === null && holes.reader.trace().ethereum.read_status === "partial", holes.reader.trace());
   const none = await mk({ database: new D1("./migrations") });
   let threw = null;

@@ -42,8 +42,14 @@ export function scanWorker(root = ROOT) {
 /** node: a plain JSON-RPC node can answer. index: needs an index over addresses. explorer: neither. */
 export const kindOf = (read) => (read.op ? (capabilityFor(read.op, { tag: "latest" }).startsWith("index_") ? "index" : "node") : read.kind);
 
+/** Calls that the engines of a family need and no code of the Worker makes yet, from the input list (#1721). One line per shared call. */
+export function specifiedReads(family, inputs) {
+  const rows = inputs.rows.filter((r) => family.specified_for?.includes(r.engine) && r.read.kind !== "not_a_chain_read" && !family.reads.some((x) => (x.shared_reads ? x.shared_reads.includes(r.read.shared_read) : x.op && x.op === r.read.operation)));
+  return [...Map.groupBy(rows, (r) => r.read.shared_read ?? r.id)].map(([name, rs]) => ({ name, op: rs[0].read.operation ?? null, kind: rs[0].read.operation ? undefined : "node", facts: rs.map((r) => r.id) }));
+}
+
 /** Problems as text. Empty when every claim holds. */
-export function checkMatrix(data, { record, scan, root = ROOT, suites }) {
+export function checkMatrix(data, { record, scan, root = ROOT, suites, inputs }) {
   const out = [], bad = (where, what) => out.push(`${where}: ${what}`);
   const families = data.families || {}, chains = ALL_CHAIN_IDS;
   const exists = (f) => fs.existsSync(path.join(root, f));
@@ -54,6 +60,7 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites }) {
     if (!READ_CLASSES.includes(f.read_class)) bad(name, "unknown read class");
     if (!Array.isArray(f.issues) || !f.issues.length) bad(name, "names no issue");
     if (f.reads.length && !f.fallback) bad(name, "does not say what happens when a read fails");
+    for (const e of f.specified_for || []) if (!inputs.engines.some((x) => x.id === e)) bad(name, `engine ${e} is not in the input list`);
     for (const r of f.reads) {
       const where = `${name}, ${r.what}`;
       if (r.op ? !Object.hasOwn(OPERATIONS, r.op) : !KINDS.includes(r.kind)) bad(where, "needs an operation of the chain interface, or a kind when there is none");
@@ -73,7 +80,7 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites }) {
     const where = `simulator evidence ${e.family}`;
     if (!families[e.family]?.reads.some((r) => r.op === e.op && r.path === "reader")) bad(where, "names a read that no production code sends through the reader");
     if (!e.chains.every((c) => chains.includes(c))) bad(where, "names an unknown chain");
-    if (!suites.includes(e.suite)) bad(where, `the suite ${e.suite} is not in test/manifest.json`);
+    if (!suites.includes(e.suite)) bad(where, `the suite ${e.suite} does not run`);
   }
   for (const [list, by] of [["independent_reviews", "reviewer_role"], ["live_verifications", "operator_role"]]) for (const e of data[list]) {
     if (!families[e.family] || !chains.includes(e.chain)) bad(list, "names an unknown family or chain");
@@ -132,12 +139,16 @@ export function renderMatrix(data, context) {
     "",
     "A plain node answers questions about blocks, contracts, balances and events. It has **no index of addresses**: it cannot list the tokens, the NFTs or the first transaction of a wallet. Those reads need an indexed source, also when every node works.",
     "",
+    "A read that is only specified has a name like `erc20.balance_of`. [The input list](../data-contracts/chain-state-inputs.md) says which facts it gives, in which unit, and what happens when it is missing.",
+    "",
     "| Family | Read | Needs | Operation | Capability | Today |",
     "|---|---|---|---|---|---|",
   ];
   for (const [name, f] of families) {
-    if (!f.reads.length) L.push(`| \`${name}\` | not specified yet (${f.issues.map(link).join(", ")}) | | | | |`);
+    const later = specifiedReads(f, context.inputs);
+    if (!f.reads.length && !later.length) L.push(`| \`${name}\` | not specified yet (${f.issues.map(link).join(", ")}) | | | | |`);
     for (const r of f.reads) L.push(`| \`${name}\` | ${r.what} | ${NAME[kindOf(r)]} | ${r.op ? `\`${r.op}\`` : "**none yet**"} | ${r.op ? `\`${capabilityFor(r.op, { tag: "latest" })}\`` : ""} | ${data.paths[r.path]} |`);
+    for (const r of later) L.push(`| \`${name}\` | \`${r.name}\` (${r.facts.length === 1 ? "1 fact" : r.facts.length + " facts"}) | ${NAME[kindOf(r)]} | ${r.op ? `\`${r.op}\`` : "**none yet**"} | ${r.op ? `\`${capabilityFor(r.op, { tag: "finalized" })}\`` : ""} | specified, and no rating reads it |`);
   }
   L.push("", "## Finality and fallback per family", "",
     "- **interactive:** reads the newest block, and says so.",
@@ -160,7 +171,7 @@ export function renderMatrix(data, context) {
   }
   const unused = families.filter(([n, f]) => f.reads.some((r) => r.path === "reader") && ALL_CHAIN_IDS.every((c) => readiness(data, record, n, c).implemented === "no")).map(([n]) => `\`${n}\``);
   L.push("", "A family counts as implemented on a chain only where the source record proposes a source for it." + (unused.length ? ` The code for ${unused.join(", ")} can use the reader, and the record gives it no source on any chain.` : ""), "",
-    "Suites with the simulator results. Whether a suite runs in CI yet is in `test/manifest.json`: one with the lane `deferred` was run by hand only.", "",
+    "Suites with the simulator results. A suite that `npm test` does not run yet (lane `deferred` in `test/manifest.json`) gives no result here.", "",
     ...[...new Set(data.simulator_evidence.map((e) => e.suite))].map((s) => `- \`${s}\`: ${data.simulator_evidence.filter((e) => e.suite === s).map((e) => `${e.family} \`${e.op}\` (${e.chains.join(", ")})`).join("; ")}`));
   L.push("", "## What the owner and the operator have to do", "", "Each action says what it needs first. Nothing here is done by merging code.", "");
   data.owner_actions.forEach((a, i) => L.push(`### ${i + 1}. ${a.title}`, "", `**Who:** ${a.who}. **Why:** ${a.why}`, "", ...a.steps.map((s) => `- ${s}`), "", `**Needs first:** ${a.after} ${a.issues.map(link).join(", ")}`, ""));
@@ -187,7 +198,8 @@ export async function loadContext(root = ROOT) {
   return {
     record: json(root, "docs/decisions/rating-source-modes.json"), qualification: json(root, "docs/decisions/network-qualification.json"),
     registry: await seededRegistry(root), scan: scanWorker(root), root,
-    suites: json(root, "test/manifest.json").entries.map((s) => s.id),
+    inputs: json(root, "docs/data-contracts/chain-state-inputs.json"),
+    suites: json(root, "test/manifest.json").entries.filter((s) => s.lane !== "deferred").map((s) => s.id),
   };
 }
 

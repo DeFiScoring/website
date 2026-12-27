@@ -11,3 +11,7 @@
 - `test/intel-failures.mjs` checks 97 cases on 16 synthetic scenarios. Internal only: no workflow, required check or production file changes.
 - Contract 1.1.0 aligns with INT-007 (#1075): run, attempt, job and failure records carry `ci_run` or `ci_attempt`, the ids of the matching INT-007 records, so API-side and runner-side records join. Jobs are not joined (different names on each side). `test/intel-failures.mjs` now runs 102 checks.
 - CI24-05: the Wave 14 fixture token (`ghp_` with underscores) passed through redaction; it is now caught, as are Stripe, Google and npm keys. `test/intel-failures.mjs` now runs 106 checks.
+- Contract 1.2.0. The log reader reads every failed and incomplete suite the runner prints: without a count, stopped by a signal or timed out, too.
+- A failure that gives no reason (no message, only an exit code, or only counts) has no fingerprint, so unrelated failures are no longer grouped.
+- Jobs that were not supplied are reported and never counted as none.
+- Suite, job, step and branch names are redacted as well as messages. Redaction now also covers quoted passwords with spaces, `sk-` keys, keys in URL paths and public IP addresses.

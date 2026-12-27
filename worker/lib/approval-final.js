@@ -4,16 +4,14 @@
 // The wallet's cursor stays a block number under the job "approval-scan", so a
 // rollback still understands it. This file keeps a second row beside it:
 //
-//   { block, hash, final, logs: [{ id, block, since }] }
+//   { block, hash, final, logs: [{ id, block }] }
 //
 //   block, hash  the cursor and the hash of its block; null when the present
 //                path set it, which names no hash and reads up to the newest block
 //   final        up to where a scan has read final blocks, or null. When the hash does not match,
 //                the scan goes back to it: no block up to there can have been replaced
-//   logs         the approvals of the last scans. A rule has dealt with one when
-//                its own cursor is at or past `since`: usually the block of the
-//                log, and for one that a replaced block brought in, the end of
-//                the scan that found it.
+//   logs         the approvals of the last scans that the rules have dealt with.
+//                One that is read a second time is not new, wherever it is found
 import { approvalTopics, readApprovalLogs } from "./approvals.js";
 import { publishable, targetPointer } from "./chain/finality.js";
 import { APPROVED_RULES } from "./chain/finality-policies.js";
@@ -26,7 +24,7 @@ export const APPROVAL_FINAL_JOB = "approval-scan-final";
 const FINAL_MAX_AGE_MS = 3600_000;
 const HEAD_MAX_AGE_MS = 300_000;       // every tier-1 network makes a block within seconds
 const MAX_RANGES = 10;                 // requests for logs in one scan
-const KEEP_BLOCKS = 50_400, KEEP = 100; // about a week, longer than a rule waits after an alert
+const KEEP_BLOCKS = 7200, KEEP = 100;  // about a day of Ethereum: far more than a scan goes back
 
 /** The approved rule of a chain that this reader may serve, or null. */
 export function finalPolicy(reader, chainId, policies = APPROVED_RULES) {
@@ -72,7 +70,7 @@ export async function backTo(reader, chainId, row, base, final) {
   return h.ok ? { block: Math.max(0, base - 2 * Math.max(0, h.value.number - final)) } : { reason: h.reason };
 }
 
-/** The approvals in [from, to] from a node: { approvals, ids } or { reason }. */
+/** The approvals in [from, to] from a node, as readApprovalLogs() gives them, or { reason }. */
 export async function finalApprovals(reader, chain, wallet, from, to) {
   const width = await reader.logRange(chain.id);
   if (!width) return { reason: "no_recorded_log_range" };
@@ -84,6 +82,7 @@ export async function finalApprovals(reader, chain, wallet, from, to) {
     if (!r.ok) return { reason: r.reason };
     logs.push(...r.value);
   }
+  logs.sort((a, b) => a.blockNumber - b.blockNumber || a.logIndex - b.logIndex);
   return readApprovalLogs(chain, logs);
 }
 
@@ -105,24 +104,9 @@ export async function writeFinalRow(env, chainId, wallet, had, row) {
   return r?.ok ? { version: r.version, row } : null;
 }
 
-/** The first block a rule still needs, less one, when its own cursor is `done`: a log that came in later can lie below it. */
-export const neededFrom = (done, logs) => logs.reduce((n, l) => (done < l.since && l.block <= done ? Math.min(n, l.block - 1) : n), done);
-
-/**
- * `since` for each approval of a scan that ended at `to`, and the logs to keep.
- * `back` is the range (from, to] that was read again because its blocks may have been replaced.
- */
-export function mergeLogs(kept, { approvals, ids }, { to, back = null }) {
-  const known = new Map(kept.map((l) => [l.id, l]));
-  const since = ids.map((id, i) => {
-    const block = approvals[i].blockNumber;
-    return known.get(id)?.since ?? (back && block > back.from && block <= back.to ? to : block);
-  });
+/** The ids to keep after a scan up to `to`. One that is gone stays too: its transaction can come back in a later block. */
+export function keepIds(kept, { approvals, ids }, to) {
   const found = new Set(ids);
-  // One that is gone stays too: its transaction can come back in a later block.
-  const logs = [
-    ...kept.filter((l) => !found.has(l.id)),
-    ...ids.map((id, i) => ({ id, block: approvals[i].blockNumber, since: since[i] })),
-  ].filter((l) => l.block > to - KEEP_BLOCKS).sort((a, b) => a.block - b.block).slice(-KEEP);
-  return { since, logs };
+  return [...kept.filter((l) => !found.has(l.id)), ...ids.map((id, i) => ({ id, block: approvals[i].blockNumber }))]
+    .filter((l) => l.block > to - KEEP_BLOCKS).sort((a, b) => a.block - b.block).slice(-KEEP);
 }

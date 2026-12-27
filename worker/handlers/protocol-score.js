@@ -122,7 +122,7 @@ export async function handleProtocolScore(slug, env) {
   }
   const cacheKey = PROTOCOL_SCORE_KEY + slug.toLowerCase();
   if (env.DEFI_CACHE) {
-    const hit = await env.DEFI_CACHE.get(cacheKey, "json");
+    const hit = await env.DEFI_CACHE.get(cacheKey, "json").catch(() => null);
     // An entry without status / as_of / source / coverage is not read as a
     // value (#124): it is ignored and the score is recomputed.
     if (hit && isLabelledEntry(hit)) return served({ ...hit, cached: true });
@@ -227,11 +227,14 @@ export async function handleProtocolScore(slug, env) {
     // An older observation never replaces a newer stored one: two refreshes
     // that overlap finish in any order (S02-028).
     if (!(await newerStored(env, cacheKey, observedAt))) {
-      await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl });
+      await env.DEFI_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: ttl }).catch(() => {});
     }
     const lgKey = PROTOCOL_LASTGOOD_KEY + slug.toLowerCase();
-    if (!(await newerStored(env, lgKey, observedAt))) {
-      await env.DEFI_CACHE.put(lgKey, JSON.stringify(payload), { expirationTtl: withholdSeconds("protocol_catalog") });
+    // A partial score does not take the place of a complete last-good one that may still be used (docs/data-status.md).
+    const kept = result.status === "partial" ? await env.DEFI_CACHE.get(lgKey, "json").catch(() => null) : null;
+    const keep = isLabelledEntry(kept) && kept.status !== "partial" && freshness("protocol_catalog", kept.as_of, observedAt).usable;
+    if (!keep && !(await newerStored(env, lgKey, observedAt))) {
+      await env.DEFI_CACHE.put(lgKey, JSON.stringify(payload), { expirationTtl: withholdSeconds("protocol_catalog") }).catch(() => {});
     }
   }
   return served(payload);

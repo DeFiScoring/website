@@ -66,6 +66,7 @@ export function createAlertWorld() {
 export async function alertDatabase(db = new D1("./migrations"), rules = [["r-app", "approval_change", {}], ["r-hf", "health_factor", { threshold: 3, direction: "below" }]]) {
   const now = Date.now(), run = (sql, ...b) => db.prepare(sql).bind(...b).run();
   await run("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', ?, ?, ?)", WALLET, now, now);
+  await run("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'plus', 'active', ?, ?)", now, now);
   await run("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('ch', 'u1', 'webhook', ?, 1, ?)", HOOK, now);
   await run("UPDATE alert_channels SET secret = 'synthetic-signing-secret' WHERE id = 'ch'");
   for (const [id, kind, params, cooldown = 0] of rules) await addRule(db, id, kind, params, cooldown);
@@ -93,12 +94,13 @@ export const references = async (db) => Object.fromEntries((await rows(db, "SELE
 export async function presentStory(scan, { env = {}, db = null, options, nodes = () => {} } = {}) {
   const world = createAlertWorld(), d = await alertDatabase(db ?? undefined), e = alertEnv(d, env), out = [];
   nodes(world, e);
+  const plain = (text) => text && text.replace(/\b1[789]\d{11}\b|\d{4}-\d\d-\d\dT[\d:.]+Z|(?:alc|dlv|evt)_[\w-]+/g, "<v>");
   const step = async (name, before = () => {}) => {
     await before(); world.hits.length = world.ranges.length = world.sent.length = 0;
     const r = await tick(scan, world, e, options);
     out.push({ name, fired: r.fired, processed: r.processed, outcome: r.outcome, live_read_refused: r.live_read_refused,
       requests: world.hits.filter((h) => !h.host.endsWith(".node.test.invalid")).map((h) => `${h.host} ${h.method}`), ranges: world.ranges.filter((x) => x[0] === "etherscan"),
-      sent: world.sent.map((m) => JSON.stringify(m).replace(/\b1[789]\d{11}\b|\d{4}-\d\d-\d\dT[\d:.]+Z|(?:alc|dlv|evt)_[\w-]+/g, "<v>")), cursors: await cursors(d), references: await references(d) });
+      sent: world.sent.map((m) => plain(JSON.stringify(m))), cursors: await cursors(d), references: Object.fromEntries(Object.entries(await references(d)).map(([k, v]) => [k, plain(v)])) });
   };
   const eth = world.chains.get("ethereum"), base = world.chains.get("base");
   await step("first look");

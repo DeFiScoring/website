@@ -122,6 +122,8 @@ export function reconcile({ members, movements, branch, include_account_attribut
     }
     if (m.on_behalf_of && inBook(m.on_behalf_of) && !f) {
       // A third party repaid a member's debt, or supplied for a member: an external contribution of what arrived.
+      // Which of the two it was changes debt or collateral, so it is stated, not guessed.
+      if (m.purpose !== 'deposit' && m.purpose !== 'repayment') { out.unresolved.push({ ref: k, direction: 'in', asset_id: m.asset_id, amount: m.amount, reason: 'economic purpose not established' }); continue; }
       const sent = dec(m.amount), got = dec(m.received_amount ?? m.amount);
       if (got === null || got < 0n || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
       out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.received_amount ?? m.amount, kind: m.purpose === 'deposit' ? 'external_deposit' : 'delegated_repayment' });
@@ -142,7 +144,12 @@ export function reconcile({ members, movements, branch, include_account_attribut
       out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.received_amount ?? m.amount, kind: 'external_deposit', ...(a.lost > 0n ? { sent: m.amount } : {}) });
       continue;
     }
-    if (f && !t && m.purpose === 'withdrawal') { out.withdrawals.push({ ref: k, asset_id: m.asset_id, amount: m.amount }); continue; }
+    if (f && !t && m.purpose === 'withdrawal') {
+      // The book lost what was sent, whatever fee was taken on the way.
+      if (!arrival(m)) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
+      out.withdrawals.push({ ref: k, asset_id: m.asset_id, amount: m.amount });
+      continue;
+    }
     out.unresolved.push({ ref: k, direction: f ? 'out' : t ? 'in' : 'none', asset_id: m.asset_id, amount: m.amount, reason: 'economic purpose not established' });
   }
   // Economic transaction per route: the member's own input and output only.

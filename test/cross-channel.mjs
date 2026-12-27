@@ -3,6 +3,7 @@
 import { rehearse, CHANNELS, FACTS } from "./fixtures/portfolio/rehearsal.mjs";
 import { writeFileSync } from "node:fs";
 import { sharedChannelCases } from "./fixtures/portfolio/shared-channel-cases.mjs";
+import { outageExportCases } from "./fixtures/portfolio/outage-export-cases.mjs";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d, (_, v) => (typeof v === "bigint" ? String(v) : v))}`); };
@@ -49,6 +50,9 @@ check("one reviewer sign-off slot per channel, all pending; mock host coverage l
 
 console.log("\nshared #871 portfolio specimen");
 const shared = await sharedChannelCases(check);
+
+console.log("\nthe price source stops during an export (#742)");
+await outageExportCases(check);
 
 if (process.argv.includes("--write-shared") && !fail) {
   const target = new URL("../docs/rehearsals/2026-12-22-shared-cross-channel.json", import.meta.url);

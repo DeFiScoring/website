@@ -20,7 +20,7 @@
       "issues": [1718],
       "reads": [
         {"what": "positions, health factors and pool settings", "op": "callAt", "caller": "worker/lib/defi.js#getAllDeFiPositions", "path": "reader"},
-        {"what": "Morpho markets of a wallet (borrow events)", "op": "getLogs", "caller": "worker/lib/morpho.js#getMorphoPosition", "path": "present"}
+        {"what": "Morpho markets of a wallet (borrow events)", "op": "getLogs", "caller": "worker/lib/morpho.js#getMorphoPosition", "path": "reader"}
       ]
     },
     "alerts": {
@@ -48,7 +48,7 @@
       "read_class": "interactive",
       "fallback": "None. A source failure leaves the cursor unchanged and is never read as no events.",
       "issues": [508],
-      "reads": [
+      "specified_for": ["control"], "reads": [
         {"what": "newest block", "op": "getHead", "caller": "worker/lib/control-events.js#getHead", "path": "unscheduled"},
         {"what": "block by number, to notice a replaced block", "op": "getBlock", "caller": "worker/lib/control-events.js#getBlock", "path": "unscheduled"},
         {"what": "role, upgrade, pause and oracle events", "op": "getLogs", "caller": "worker/lib/control-events.js#getLogs", "path": "unscheduled"}
@@ -58,23 +58,25 @@
       "read_class": "published",
       "fallback": "None. A failed read is unavailable, and nothing is stored.",
       "issues": [144, 1721],
+      "specified_for": ["stablecoin", "rwa", "native", "derivative", "nft", "protocol_token", "protocol"],
       "reads": [
-        {"what": "state of registered contracts at a final block", "op": "callAt", "caller": "worker/lib/ingest-chain-state.js#callAt", "path": "reader", "needs_final_rule": true},
-        {"what": "native balance of a named address at a final block", "op": "getBalanceAt", "caller": "worker/lib/ingest-chain-state.js#getBalanceAt", "path": "reader", "needs_final_rule": true},
-        {"what": "events of registered contracts", "op": "getLogs", "caller": null, "path": "not_built"}
+        {"what": "state of registered contracts at a final block", "op": "callAt", "caller": "worker/lib/ingest-chain-state.js#callAt", "path": "reader", "needs_final_rule": true,
+         "shared_reads": ["erc20.total_supply", "erc20.balance_of", "nft.total_supply", "vault.share_rate", "feed.latest_answer", "pool.v3_state", "morpho.oracle_price", "multisig.threshold", "timelock.delay", "proxy.beacon_implementation", "control.paused"]},
+        {"what": "native balance of a named address at a final block", "op": "getBalanceAt", "caller": "worker/lib/ingest-chain-state.js#getBalanceAt", "path": "reader", "needs_final_rule": true, "shared_reads": ["native.balance"]},
+        {"what": "the reads that are only specified, listed below", "op": null, "kind": "node", "caller": null, "path": "not_built"}
       ]
     },
     "look_through": {
       "read_class": null,
       "fallback": null,
       "issues": [1721],
-      "reads": []
+      "specified_for": ["lookthrough_graph", "morpho_lookthrough"], "reads": []
     },
     "treasury": {
       "read_class": null,
       "fallback": null,
       "issues": [1721],
-      "reads": []
+      "specified_for": ["treasury"], "reads": []
     },
     "protocol_score": {
       "read_class": null,
@@ -119,18 +121,7 @@
   },
   "simulator_evidence": [
     {"family": "lending", "op": "callAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader"},
-    {"family": "wallet_score", "op": "getBalanceAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-wallet-score"},
-    {"family": "wallet_score", "op": "indexTokenHoldings", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-wallet-score"},
-    {"family": "wallet_score", "op": "indexFirstTransaction", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-wallet-score"},
-    {"family": "wallet_score", "op": "callAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-wallet-score"},
-    {"family": "alerts", "op": "callAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-alerts"},
-    {"family": "alerts", "op": "getHead", "chains": ["ethereum"], "suite": "chain-reader-alerts"},
-    {"family": "alerts", "op": "getLogs", "chains": ["ethereum"], "suite": "chain-reader-alerts"},
-    {"family": "portfolio", "op": "getBalanceAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-routes"},
-    {"family": "portfolio", "op": "indexTokenHoldings", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader-routes"},
-    {"family": "gas", "op": "getFeeData", "chains": ["ethereum", "arbitrum", "polygon"], "suite": "chain-reader-routes"},
-    {"family": "ingest", "op": "callAt", "chains": ["ethereum"], "suite": "ingest-chain-state"},
-    {"family": "ingest", "op": "getBalanceAt", "chains": ["ethereum"], "suite": "ingest-chain-state"}
+    {"family": "lending", "op": "getLogs", "chains": ["ethereum"], "suite": "chain-reader"}
   ],
   "independent_reviews": [],
   "live_verifications": [],
@@ -165,12 +156,25 @@
       "why": "While the record is only proposed, the reader compares and never serves, whatever the switch says.",
       "steps": [
         "Answer the five questions in docs/decisions/rating-source-modes.md.",
-        "Question 1 asks about managed providers. Alchemy is being removed (#1753), so the answer now covers Moralis and Etherscan only.",
+        "Question 1 asks about managed providers. Alchemy was removed (#1753), so the answer now covers Moralis and Etherscan only.",
         "Approve rows one family at a time. On the tier-1 chains, wallet score, lending, alerts and portfolio have a reader.",
         "Gas also has a reader, but the record gives it no source on any chain. Say whether it may have one."
       ],
       "after": "Nothing. It can be decided now.",
       "issues": [1715, 1753]
+    },
+    {
+      "title": "Decide who answers when an index read fails",
+      "who": "owner",
+      "why": "A node cannot list the tokens of a wallet or its first transaction. Without Alchemy each of these reads has one source in the chain reader, so it cannot route them.",
+      "steps": [
+        "Answer A, B or C in docs/decisions/index-read-fallback.md. Recommended: A, one source, and unknown when it fails."
+      ],
+      "after": "Nothing. It can be decided now.",
+      "issues": [
+        1717,
+        1753
+      ]
     },
     {
       "title": "Decide the final block for the chains other than Ethereum",
@@ -181,17 +185,6 @@
       ],
       "after": "Nothing. It can be decided now.",
       "issues": [208]
-    },
-    {
-      "title": "Decide what stands behind the two index reads",
-      "who": "owner",
-      "why": "A plain node cannot list the tokens of a wallet or find its first transaction. The reader has one source for each: Moralis for token lists, Etherscan for first transactions.",
-      "steps": [
-        "Say whether a published value needs a second, independent source. If it does, name one for each of the two reads, or allow an exception.",
-        "With one source, the input is missing while that provider is down, unless the present path has another. It is never taken for zero."
-      ],
-      "after": "Nothing. It can be decided now.",
-      "issues": [1715, 1753]
     },
     {
       "title": "Qualify one real endpoint in comparison mode",

@@ -69,6 +69,8 @@ check("one common shock across three positions counts once: 4 events, 2 independ
   check("…while a different receipt is a different episode", C.independentEvents(again("ep_zz3", [{ kind: "receipt", ref: "rcpt-other" }])) === I0 + 1);
   const twice = C.buildLedger(plan, [...fx.episodes, clone(ev)]);
   check("the same episode delivered twice is counted once", twice.balance.event === b.event && twice.by_reason.duplicate_id === 1 && twice.balance.balanced, twice.balance);
+  const noDebt = [undefined, null, "", " ", "unknown"].map((debt_usd) => C.buildLedger(plan, [...own, { ...clone(base), id: "ep_zz4", shock_id: null, evidence: [{ kind: "receipt", ref: "rcpt-debt" }], debt_usd }]));
+  check("an episode whose debt is missing or unreadable is excluded with its own reason, never counted as an outcome", noDebt.every((l) => l.by_reason.debt_missing === 1 && l.balance.balanced && C.independentEvents(l) === I0), noDebt.map((l) => l.by_reason));
   let err = ""; try { C.buildLedger(plan, [...fx.episodes, { ...clone(ev), debt_usd: Number(ev.debt_usd) + 1 }]); } catch (e) { err = e.message; }
   check("one id with two different contents is refused", /appears twice with different content/.test(err), err);
   const at = (event_time) => C.outcomeOf(plan, { ...ev, event_time });

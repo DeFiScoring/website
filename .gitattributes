@@ -25,3 +25,5 @@ test/fixtures/intel/validate/crlf.jsonl -whitespace
 # CRLF (RFC 4180, as Google Sheets exports them) and manifest.json pins each file's
 # sha256. Never normalized; only CR at end of line is allowed.
 test/fixtures/intel-register/**/*.csv -text whitespace=cr-at-eol
+# Third-party scripts (#1731) are the exact bytes of the published packages; assets/vendor/manifest.json pins them.
+assets/vendor/*/** -text -whitespace

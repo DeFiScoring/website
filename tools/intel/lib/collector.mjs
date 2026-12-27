@@ -23,7 +23,8 @@
 //   6. The zip is inspected before anything is inflated: entry count, names
 //      (traversal, absolute, drive, backslash, control characters, length,
 //      depth, duplicates), symlinks, encryption, methods, declared sizes and
-//      ratios, overlapping or out-of-range data, local/central agreement.
+//      ratios, overlapping, out-of-range or unaccounted data, local/central
+//      agreement.
 //      Each entry is then inflated with an output cap and its size and CRC
 //      are checked.
 //   7. An embedded intel-provenance.json is compared with the API's
@@ -50,6 +51,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, isoTimeMs } from "./http.mjs";
 import { signRequest } from "./signature.js";
+import { redact } from "./failures.mjs";
 import { LIMITS as BATCH_LIMITS } from "./validate.js";
 import { validateArtifact, parseStrict } from "../ci/schema.mjs";
 import { toEnvelope } from "./ci-envelope.js";
@@ -60,9 +62,9 @@ export const SCHEMA_VERSION = `${CONTRACT.schema}/${CONTRACT.version}`;
 const DAY = 86400000;
 
 class Refusal extends Error {
-  constructor(reason, detail) { super(`${reason}: ${detail}`); this.reason = reason; this.detail = detail; }
+  constructor(reason, detail, extra = {}) { super(`${reason}: ${detail}`); this.reason = reason; this.detail = detail; this.extra = extra; }
 }
-const refuse = (reason, detail) => { throw new Refusal(reason, detail); };
+const refuse = (reason, detail, extra) => { throw new Refusal(reason, detail, extra); };
 
 // ── the collector's own context ─────────────────────────────────────────────
 /**
@@ -86,31 +88,7 @@ export function collectorContextProblems(env, { repo, policy = CONTRACT.collecto
   return out;
 }
 
-// ── workflow lint (NT-T04-a) ────────────────────────────────────────────────
-// A line-based lint of the collector workflow file. It is deliberately
-// strict: anything it cannot read as safe is a problem.
-export function lintCollectorWorkflow(text, { policy = CONTRACT.collector_context } = {}) {
-  const src = String(text).split("\n").map((l) => l.replace(/(^|\s)#.*$/, "")).join("\n");
-  const out = [];
-  const onBlock = src.match(/^on:\s*(.*)$/m);
-  if (!onBlock) out.push("no top-level on:");
-  if (/^\s*pull_request_target\s*:|\bpull_request_target\b/m.test(src)) out.push("uses pull_request_target");
-  if (/^\s*pull_request\s*:|on:\s*\[?[^\n]*\bpull_request\b(?!_)/m.test(src)) out.push("runs on pull_request");
-  if (!/^\s*workflow_run\s*:/m.test(src) && !/on:\s*\[?[^\n]*\bworkflow_run\b/m.test(src)) out.push("not triggered by workflow_run");
-  if (!/^permissions:/m.test(src)) out.push("no top-level permissions block");
-  if (/\bwrite-all\b/.test(src)) out.push("grants write-all");
-  for (const m of src.matchAll(/^\s*([a-z-]+)\s*:\s*write\b/gm)) out.push(`grants ${m[1]}: write`);
-  if (/ref:\s*\$\{\{\s*github\.(event\.workflow_run\.head_(sha|branch)|event\.pull_request\.head\.(sha|ref)|head_ref)\b/.test(src)) out.push("checks out the head of the run or pull request");
-  if (/repository:\s*\$\{\{\s*github\.event\.(workflow_run\.head_repository|pull_request\.head\.repo)/.test(src)) out.push("checks out the head repository");
-  for (const m of src.matchAll(/uses:\s*actions\/checkout@[^\n]*\n((?:[ \t]+[^\n]*\n?)*)/g)) {
-    if (!/persist-credentials:\s*false/.test(m[1] ?? "")) out.push("checkout without persist-credentials: false");
-  }
-  if (/secrets:\s*inherit/.test(src)) out.push("passes secrets: inherit");
-  if (src.includes(policy.signing_secret) && !new RegExp(`^\\s*environment:\\s*(name:\\s*)?${policy.environment}\\s*$`, "m").test(src)) {
-    out.push(`uses ${policy.signing_secret} outside the ${policy.environment} environment`);
-  }
-  return [...new Set(out)];
-}
+// The lint of the collector's workflow file (NT-T04-a) is collector-lint.mjs.
 
 // ── provenance and trust, from the API ──────────────────────────────────────
 export function apiProvenance(run, repo) {
@@ -159,7 +137,9 @@ async function readBounded(res, max) {
   const chunks = [];
   let total = 0;
   for (;;) {
-    const { done, value } = await reader.read();
+    let part;
+    try { part = await reader.read(); } catch (e) { refuse("fetch-failed", `the body stopped after ${total} bytes: ${e.message}`); }
+    const { done, value } = part;
     if (done) break;
     total += value.byteLength;
     if (total > max) { await reader.cancel().catch(() => {}); refuse("oversized", `body passed ${max} bytes`); }
@@ -169,8 +149,10 @@ async function readBounded(res, max) {
 }
 
 function httpRefusal(res, where) {
-  const kind = classifyHttp({ status: res.status, headers: headersOf(res) });
-  refuse(kind === "ok" ? "fetch-failed" : kind, `${where} answered ${res.status}`);
+  const headers = headersOf(res), kind = classifyHttp({ status: res.status, headers });
+  // The caller decides how long to wait, from the server's own numbers.
+  const rate_limit = Object.fromEntries(["retry-after", "x-ratelimit-reset"].filter((k) => k in headers).map((k) => [k, headers[k]]));
+  refuse(kind === "ok" ? "fetch-failed" : kind, `${where} answered ${res.status}`, kind === "rate-limited" ? { rate_limit } : {});
 }
 
 /**
@@ -240,6 +222,7 @@ export function inspectZip(buf, limits = CONTRACT.limits) {
   if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) refuse("unsupported-zip", "zip64");
   if (count > limits.max_entries) refuse("too-many-entries", `${count} > ${limits.max_entries}`);
   if (cdOffset + cdSize > eocd) refuse("overlap", "central directory outside the archive");
+  if (buf.readUInt16LE(eocd + 20) !== 0 || eocd + 22 !== buf.length) refuse("unaccounted-data", "bytes after the end of the archive");
 
   const entries = [];
   const seen = new Set();
@@ -247,7 +230,7 @@ export function inspectZip(buf, limits = CONTRACT.limits) {
   let p = cdOffset;
   for (let n = 0; n < count; n++) {
     if (p + 46 > eocd || buf.readUInt32LE(p) !== 0x02014b50) refuse("not-zip", "corrupt central directory");
-    const madeBy = buf.readUInt16LE(p + 4), flags = buf.readUInt16LE(p + 8), method = buf.readUInt16LE(p + 10);
+    const flags = buf.readUInt16LE(p + 8), method = buf.readUInt16LE(p + 10);
     const crc = buf.readUInt32LE(p + 16), csize = buf.readUInt32LE(p + 20), size = buf.readUInt32LE(p + 24);
     const nlen = buf.readUInt16LE(p + 28), elen = buf.readUInt16LE(p + 30), clen = buf.readUInt16LE(p + 32);
     const attrs = buf.readUInt32LE(p + 38), local = buf.readUInt32LE(p + 42);
@@ -259,7 +242,8 @@ export function inspectZip(buf, limits = CONTRACT.limits) {
     const key = name.toLowerCase();
     if (seen.has(key)) refuse("duplicate-entry", JSON.stringify(name));
     seen.add(key);
-    if ((madeBy >> 8) === 3 && ((attrs >>> 16) & S_IFMT) === S_IFLNK) refuse("symlink", JSON.stringify(name));
+    // The Unix mode is there whatever system the archive says it was made on.
+    if (((attrs >>> 16) & S_IFMT) === S_IFLNK) refuse("symlink", JSON.stringify(name));
     if (flags & 0x1) refuse("encrypted", JSON.stringify(name));
     if (method !== 0 && method !== 8) refuse("unsupported-method", `${JSON.stringify(name)} uses method ${method}`);
     if (csize === 0xffffffff || size === 0xffffffff || local === 0xffffffff) refuse("unsupported-zip", "zip64 entry");
@@ -274,13 +258,29 @@ export function inspectZip(buf, limits = CONTRACT.limits) {
     const lname = buf.subarray(local + 30, local + 30 + lnlen).toString("utf8");
     if (lname !== name) refuse("header-mismatch", `local name ${JSON.stringify(lname)} differs from ${JSON.stringify(name)}`);
     if (buf.readUInt16LE(local + 8) !== method) refuse("header-mismatch", `${JSON.stringify(name)} method differs`);
+    const lflags = buf.readUInt16LE(local + 6), described = (flags & 0x8) !== 0;
+    if ((lflags ^ flags) & 0x9) refuse("header-mismatch", `${JSON.stringify(name)} flags differ`);
+    // With a data descriptor the local header may leave these three at zero.
+    for (const [at, want] of [[14, crc], [18, csize], [22, size]]) {
+      const v = buf.readUInt32LE(local + at);
+      if (v !== want && !(described && v === 0)) refuse("header-mismatch", `${JSON.stringify(name)} size or CRC differs`);
+    }
     const dataStart = local + 30 + lnlen + lelen;
     if (dataStart + csize > cdOffset) refuse("overlap", `${JSON.stringify(name)} data lies outside the archive`);
-    entries.push({ name, method, csize, size, crc, start: local, dataStart, end: dataStart + csize });
+    entries.push({ name, method, csize, size, crc, start: local, dataStart, end: dataStart + csize, described });
   }
+  if (p !== cdOffset + cdSize || p !== eocd) refuse("unaccounted-data", "the central directory holds more than the entries it counts");
   const sorted = [...entries].sort((a, b) => a.start - b.start);
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i].start < sorted[i - 1].end) refuse("overlap", `${JSON.stringify(sorted[i - 1].name)} and ${JSON.stringify(sorted[i].name)} overlap`);
+  }
+  // Every byte before the central directory belongs to an entry.
+  if ((sorted[0]?.start ?? cdOffset) !== 0) refuse("unaccounted-data", "bytes before the first entry");
+  for (const [i, e] of sorted.entries()) {
+    const gap = buf.subarray(e.end, sorted[i + 1]?.start ?? cdOffset);
+    if (!gap.length && !e.described) continue;
+    const d = gap.length === 16 && gap.readUInt32LE(0) === 0x08074b50 ? gap.subarray(4) : gap;
+    if (!e.described || d.length !== 12 || d.readUInt32LE(0) !== e.crc || d.readUInt32LE(4) !== e.csize || d.readUInt32LE(8) !== e.size) refuse("unaccounted-data", `bytes after ${JSON.stringify(e.name)}`);
   }
   return entries;
 }
@@ -289,16 +289,17 @@ export function inspectZip(buf, limits = CONTRACT.limits) {
 export function extractEntries(buf, entries) {
   return entries.map((e) => {
     const raw = buf.subarray(e.dataStart, e.end);
-    let data;
+    let data, used = raw.length;
     if (e.method === 0) data = Buffer.from(raw);
     else {
-      try { data = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, e.size) }); }
+      try { const r = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, e.size), info: true }); data = r.buffer; used = r.engine.bytesWritten; }
       catch (err) {
         if (err.code === "ERR_BUFFER_TOO_LARGE" || /maxOutputLength|larger than/i.test(err.message)) refuse("size-mismatch", `${JSON.stringify(e.name)} inflates past its declared ${e.size} bytes`);
         refuse("not-zip", `${JSON.stringify(e.name)} does not inflate: ${err.message}`);
       }
     }
     if (data.length !== e.size) refuse("size-mismatch", `${JSON.stringify(e.name)} inflates to ${data.length}, declares ${e.size}`);
+    if (used !== raw.length) refuse("unaccounted-data", `bytes after the compressed data of ${JSON.stringify(e.name)}`);
     if ((zlib.crc32(data) >>> 0) !== (e.crc >>> 0)) refuse("crc-mismatch", JSON.stringify(e.name));
     return { name: e.name, size: data.length, sha256: crypto.createHash("sha256").update(data).digest("hex"), data };
   });
@@ -318,6 +319,8 @@ function bindingProblems({ run, artifact, repo, expect }) {
     const created = isoTimeMs(artifact.created_at), started = isoTimeMs(run.run_started_at);
     if (created == null || started == null) out.push("cannot place the artifact in an attempt (created_at or run_started_at missing)");
     else if (created < started) out.push(`artifact was created before attempt ${run.run_attempt} started`);
+    const next = expect.next_attempt_started_at;
+    if (next != null && !(created < isoTimeMs(next))) out.push(`artifact was created after attempt ${Number(expect.attempt) + 1} started`);
   }
   if (run.repository?.full_name && run.repository.full_name !== repo) out.push(`run belongs to ${run.repository.full_name}`);
   return out;
@@ -326,16 +329,20 @@ function bindingProblems({ run, artifact, repo, expect }) {
 /**
  * input = {
  *   repo, run (GET …/runs/{id}), artifact (from …/runs/{id}/artifacts),
- *   expect: { name, attempt?, head_sha? },
+ *   expect: { name, attempt?, head_sha?, next_attempt_started_at? },
+ *     (an earlier attempt: run is GET …/runs/{id}/attempts/{n}, and
+ *     next_attempt_started_at is when the attempt after it started)
  *   fetchImpl, apiBase?, token?, now (ISO), limits?, trusted?
  * }
  * Returns a receipt: { state: "accepted", envelope, entries } or
- * { state: "refused", reason, detail, provenance }.
+ * { state: "refused", reason, detail, provenance, rate_limit? }.
+ * Branch and entry names are free text that anyone who opens a pull request
+ * can choose, so a receipt carries them redacted.
  */
 export async function collectArtifact(input) {
   const { repo, run, artifact, expect = {}, fetchImpl, apiBase, token, now, limits = CONTRACT.limits, trusted = CONTRACT.trusted_source } = input;
-  const provenance = apiProvenance(run, repo);
-  const base = { schema_version: SCHEMA_VERSION, collected_at: now, provenance };
+  const provenance = apiProvenance(run, repo), clean = (s) => redact(s).text;
+  const base = { schema_version: SCHEMA_VERSION, collected_at: now, provenance: { ...provenance, head_branch: clean(provenance.head_branch) } };
   try {
     if (!trusted.workflow_paths.includes(run.path)) refuse("untrusted-workflow", `${run.path} is not on the trusted list`);
     if (run.repository?.full_name && run.repository.full_name !== repo) refuse("repo-mismatch", `run belongs to ${run.repository.full_name}`);
@@ -372,15 +379,15 @@ export async function collectArtifact(input) {
     const envelope = {
       ...base,
       trust,
-      trust_reasons: reasons,
+      trust_reasons: reasons.map(clean),
       artifact: { id: artifact.id, name: artifact.name, digest: artifact.digest, size_in_bytes: bytes.length, created_at: artifact.created_at },
-      entries: entries.map(({ name, size, sha256 }) => ({ name, size, sha256 })),
+      entries: entries.map(({ name, size, sha256 }) => ({ name: clean(name), size, sha256 })),
       embedded_provenance: embedded,
     };
     return { state: "accepted", envelope, entries };
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
-    return { state: "refused", reason: e.reason, detail: e.detail, ...base };
+    return { state: "refused", reason: e.reason, detail: clean(e.detail), ...e.extra, ...base };
   }
 }
 

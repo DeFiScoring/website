@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { APPROVED_RULES } from "../worker/lib/chain/finality-policies.js";
 import { publishable } from "../worker/lib/chain/finality.js";
 import { CHAINS } from "../worker/lib/chains.js";
-import { APPROVAL_FINAL_JOB, mergeLogs, neededFrom } from "../worker/lib/approval-final.js";
+import { APPROVAL_FINAL_JOB, keepIds } from "../worker/lib/approval-final.js";
 import { READER_MIN_ALERT_BUDGET, scanAlertRules } from "../worker/handlers/cron.js";
 import { alertChains, alertDatabase, alertEnv, createAlertWorld, cursors, presentStory, references, spender, tick, TIER1, WALLET } from "./lib/chain-reader-alert-world.mjs";
 import { approvedRecord, bindingOf, seedRegistry } from "./lib/chain-reader-registry.mjs";
@@ -182,7 +182,7 @@ const isNode = (h) => h.host.endsWith(".node.test.invalid");
   w.d.prepare = (sql) => { const st = prepare(sql); if (!/job_checkpoints/.test(sql) || !/INSERT|UPDATE/.test(sql)) return st; return { bind: (...a) => (a.includes(APPROVAL_FINAL_JOB) ? { run: async () => { throw new Error("synthetic D1 failure"); } } : st.bind(...a)) }; };
   const failed = await w.tick(), at = await w.cursor();
   w.d.prepare = prepare;
-  check("the second row cannot be stored: nothing is sent and the cursor stays, so the alert comes once and later", failed === 0 && at === 150 && await w.tick() === 1 && await w.tick() === 0, [failed, at]);
+  check("the second row cannot be stored: the cursor stays, and the approval that was sent is read again and not sent again", failed === 1 && at === 150 && await w.tick() === 0 && await w.cursor() === 165 && await w.tick() === 0, [failed, at]);
 
   const split = await scene({ range: 10 });
   await split.tick(); split.world.grant("ethereum", 160); split.world.grant("ethereum", 171, { to: 2, tx: "7b" }); split.eth.finalize(175);
@@ -251,15 +251,12 @@ const isNode = (h) => h.host.endsWith(".node.test.invalid");
   check("the schedule passes no reader option", /track\("alert-scan", \(\) => scanAlertRules\(env, ctx\)\)/.test(source("worker/index.js")));
 }
 
-/* ---------- which rule still needs a log ---------- */
+/* ---------- the approvals that were dealt with ---------- */
 {
   const one = (id, blockNumber) => ({ approvals: [{ blockNumber }], ids: [id] });
-  const first = mergeLogs([], one("a", 100), { to: 120 }), again = mergeLogs(first.logs, one("a", 90), { to: 130, back: { from: 80, to: 120 } });
-  check("a log is dealt with by a rule whose cursor is at its block, wherever the log is found later", first.since[0] === 100 && again.since[0] === 100);
-  const late = mergeLogs([], one("b", 90), { to: 130, back: { from: 80, to: 120 } });
-  check("a log that a replaced block brought in is new for every rule until its scan is dealt with", late.since[0] === 130 && neededFrom(120, late.logs) === 89 && neededFrom(130, late.logs) === 130);
-  const many = mergeLogs(Array.from({ length: 300 }, (_, i) => ({ id: "x" + i, block: 1000 + i, since: 1000 + i })), one("y", 2000), { to: 2000 });
-  check("the second row keeps at most 100 logs, the newest", many.logs.length === 100 && many.logs.at(-1).id === "y" && mergeLogs(many.logs, { approvals: [], ids: [] }, { to: 60_000 }).logs.length === 0);
+  const many = keepIds(Array.from({ length: 300 }, (_, i) => ({ id: "x" + i, block: 1000 + i })), one("y", 2000), 2000);
+  check("the second row keeps at most 100 approvals, the newest, for about a day; one found again takes its new block", many.length === 100 && many.at(-1).id === "y" && keepIds(many, one("z", 60_000), 60_000).length === 1
+    && JSON.stringify(keepIds([{ id: "a", block: 100 }], one("a", 90), 130)) === JSON.stringify([{ id: "a", block: 90 }]));
 }
 
 console.log(`\n${pass}/${total} passed`);

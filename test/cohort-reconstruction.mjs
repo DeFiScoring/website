@@ -6,6 +6,7 @@
  * The oracle uses the fixture's declared truth and its own BigInt arithmetic.
  * It imports no kernel: not cap-math, netting, source policy or selection.
  */
+import { TERMS } from "./lib/test-licences.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -136,7 +137,7 @@ check("each larger asset that is not ranked is in the queue with its row's reaso
 }
 
 /* ------------------------------------------------------------------- gate */
-const LIC = (source, o = {}) => ({ licence_id: `lic-${source}`, source, state: "active", redistribution: "api", attribution: null, upstreams: [source], effective: "2026-12-01", expires: null, decision_ref: "test-decision", ...o });
+const LIC = (source, o = {}) => ({ licence_id: `lic-${source}`, source, state: "active", redistribution: "api", attribution: null, upstreams: [source], effective: "2026-12-01", expires: null, decision_ref: "test-decision", terms: TERMS(), ...o });
 const REG = { schema: "source-licences/1", reviewed_at: "2026-12-01", licences: ["src:venue", "src:agg", "src:chain"].map((s) => LIC(s)) };
 // Thresholds that exist only to drive the function. Not proposals.
 const GATES = Object.fromEntries(Object.entries({ entity_coverage: "0.1", withheld_rate: "0.9", unexplained_rank_changes: "0" }).map(([k, threshold]) => [k, { threshold, decision_ref: "test-decision" }]));
@@ -164,6 +165,8 @@ const one = [
   ["source under review", { register: { ...REG, licences: [LIC("src:venue", { state: "under_review" }), LIC("src:agg"), LIC("src:chain")] } }, "source-rights:licence_under_review"],
   ["licence expired by the time of publication", { register: { ...REG, licences: [LIC("src:venue", { expires: "2026-12-20" }), LIC("src:agg"), LIC("src:chain")] } }, "source-rights:licence_expired"],
   ["licence for pages but not the API", { register: { ...REG, licences: [LIC("src:venue", { redistribution: "display_only" }), LIC("src:agg"), LIC("src:chain")] } }, "source-rights:licence_display_only_excludes_api"],
+  ["terms refuse a derived figure", { register: { ...REG, licences: [LIC("src:venue", { terms: TERMS({ derive: "refused" }) }), LIC("src:agg"), LIC("src:chain")] } }, "source-rights:right_derive_refused"],
+  ["terms nobody read", { register: { ...REG, licences: [LIC("src:venue", { terms: undefined }), LIC("src:agg"), LIC("src:chain")] } }, "source-rights:right_derive_not_read"],
   ["cited source missing from the register", { register: { ...REG, licences: [LIC("src:venue"), LIC("src:agg")] } }, "source-rights:licence_unknown"],
   ["active licence with no owner decision", { register: { ...REG, licences: [LIC("src:venue", { decision_ref: null }), LIC("src:agg"), LIC("src:chain")] } }, "source-rights:register-invalid"],
   ["one threshold unset", { gates: { ...GATES, withheld_rate: null } }, "numeric:threshold-not-set:withheld_rate"],
