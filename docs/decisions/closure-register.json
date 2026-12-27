@@ -2262,9 +2262,9 @@
    ],
    "scope_open": [
     {
-     "missing": "No Worker serves /v2, and ratings live only in a fixture store.",
+     "missing": "The Worker serves /v2 with invented data only, and only when RATINGS_V2_ENABLED is on. Published ratings, scoped keys and their recorded rights have no store.",
      "owner": "Session 08, with the integrator for the migration slot",
-     "next": "Add the route behind an off-by-default flag and the D1 store after the migration hold is lifted."
+     "next": "Add the D1 store for published ratings and scoped keys after the migration hold is lifted."
     }
    ]
   },

@@ -584,6 +584,7 @@ const SUITES = [
   ["payer-ledger-do", "true concurrent reservations against one SQLite-backed Durable Object in a local workerd (Miniflare) (#858)"],
   ["pro-usage", "/dashboard/usage/: the frozen sample equals the usage contracts' output, and the view model keeps the rules the screen relies on (#860)"],
   ["intel-sandbox", "isolated local execution environments (#1129)"],
+  ["ratings-v2-route", "/v2 through worker/index.js: off by default, sandbox data, existing keys, one count per customer (#797, #798)"],
   ["ratings-v2", "proposed /v2 ratings, evidence and stress (#797)"],
   ["refusal-metrics", "Refusal counts by reason for operations (#223)"],
   ["release-evidence-components", "release evidence per component, Worker and Pages (#584)"],
