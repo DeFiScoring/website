@@ -50,6 +50,8 @@ export const READ_METHODS = Object.freeze(["getPortfolio", "listPositions", "get
 export const DEFAULT_DIMENSIONS = Object.freeze(["underlying", "issuer", "bridge", "chain"]);
 export const DEFAULT_MAX_PRICE_AGE_MS = 24 * 3600_000;
 
+const NOTHING_READ = "every source read failed: nothing was read, so there is no total";
+
 export class ReadOnlyViolation extends Error {
   constructor(prop) { super(`read_only_violation: ${String(prop)}`); this.code = "read_only_violation"; }
 }
@@ -146,25 +148,7 @@ export async function analyzePortfolio(reader, opts) {
     throw new Error(`conservation failed: legs ${lt.totals.valued} vs positions ${lt.totals.positions_valued}`);
   }
 
-  const byStatus = (s) => lt.legs.filter((l) => l.status === s && l.direct !== false).map((l) => l.position_id);
-  const unpriced = uniq(lt.legs.filter((l) => l.status === "unpriced").map((l) => l.position_id)).sort();
-  const unknown = uniq(byStatus("unknown_asset")).sort();
-  const unavailable = uniq(byStatus("unavailable")).sort();
-  if (unpriced.length) note("unpriced_positions", { count: unpriced.length, position_ids: unpriced, effect: "excluded from valued totals" });
-  if (notUsed.length) note("price_after_as_of", { count: notUsed.length, positions: notUsed, effect: "treated as unpriced; no look-ahead" });
-  if (stale.length) note("stale_prices", { count: stale.length, positions: stale, max_age_ms: maxAge });
-  if (unknown.length) note("unknown_assets", { count: unknown.length, position_ids: unknown, effect: "excluded from valued totals" });
-  if (unavailable.length) note("unavailable_reads", { count: unavailable.length, position_ids: unavailable, effect: "no value and no zero" });
-  if (!D.isZero(lt.totals.opaque)) {
-    note("opaque_value", { value: lt.totals.opaque, share_of_valued: D.div(lt.totals.opaque, lt.totals.valued, 12),
-      effect: "counted in the denominator, matched by no concentration key or scenario shock" });
-  }
-  if (lt.guards.max_depth_hit) note("max_depth_hit", { max_depth: opts.max_depth ?? DEFAULT_MAX_DEPTH });
-  if (lt.guards.cycles.length) note("cycles", { cycles: lt.guards.cycles });
-  if (lt.duplicates.length) note("duplicates_removed", { count: lt.duplicates.length, duplicates: lt.duplicates });
-
-  const conc = {};
-  for (const by of dims) conc[by] = concentration(lt, by, known.graph);
+  const conc = describe(lt, known.graph, { dims, maxDepth: opts.max_depth ?? DEFAULT_MAX_DEPTH, maxAge, stale, notUsed, note });
 
   const nothingRead = stored.length > 0 && stored.every((x) => x.read === "failed");
   const converted = wantedCurrency === priceCurrency ? null
@@ -203,7 +187,7 @@ export async function analyzePortfolio(reader, opts) {
     inputs,
     totals: {
       valued: nothingRead ? null : lt.totals.valued, opaque: lt.totals.opaque,
-      ...(nothingRead ? { valued_status: "unavailable", valued_reason: "every source read failed: nothing was read, so there is no total" } : {}),
+      ...(nothingRead ? { valued_status: "unavailable", valued_reason: NOTHING_READ } : {}),
       unpriced_count: lt.totals.unpriced_count, unknown_count: lt.totals.unknown_count,
       unavailable_count: lt.totals.unavailable_count, duplicate_count: lt.totals.duplicate_count,
     },
@@ -218,6 +202,76 @@ export async function analyzePortfolio(reader, opts) {
     inputs, ...(converted ? { converted } : {}), lookthrough_id: lt.lookthrough_id, scenario_run_id: scenario?.run_id ?? null,
   })))).slice(0, 32);
   return { ok: true, analysis: deepFreeze(analysis) };
+}
+
+/** Lists why the figures of a look-through are partial, and returns its concentration by each dimension. */
+function describe(lt, graph, { dims, maxDepth, maxAge, stale, notUsed, note }) {
+  const byStatus = (s) => lt.legs.filter((l) => l.status === s && l.direct !== false).map((l) => l.position_id);
+  const unpriced = uniq(lt.legs.filter((l) => l.status === "unpriced").map((l) => l.position_id)).sort();
+  const unknown = uniq(byStatus("unknown_asset")).sort();
+  const unavailable = uniq(byStatus("unavailable")).sort();
+  if (unpriced.length) note("unpriced_positions", { count: unpriced.length, position_ids: unpriced, effect: "excluded from valued totals" });
+  if (notUsed.length) note("price_after_as_of", { count: notUsed.length, positions: notUsed, effect: "treated as unpriced; no look-ahead" });
+  if (stale.length) note("stale_prices", { count: stale.length, positions: stale, max_age_ms: maxAge });
+  if (unknown.length) note("unknown_assets", { count: unknown.length, position_ids: unknown, effect: "excluded from valued totals" });
+  if (unavailable.length) note("unavailable_reads", { count: unavailable.length, position_ids: unavailable, effect: "no value and no zero" });
+  if (!D.isZero(lt.totals.opaque)) {
+    note("opaque_value", { value: lt.totals.opaque, share_of_valued: D.div(lt.totals.opaque, lt.totals.valued, 12),
+      effect: "counted in the denominator, matched by no concentration key or scenario shock" });
+  }
+  if (lt.guards.max_depth_hit) note("max_depth_hit", { max_depth: maxDepth });
+  if (lt.guards.cycles.length) note("cycles", { cycles: lt.guards.cycles });
+  if (lt.duplicates.length) note("duplicates_removed", { count: lt.duplicates.length, duplicates: lt.duplicates });
+
+  const conc = {};
+  for (const by of dims) conc[by] = concentration(lt, by, graph);
+  return conc;
+}
+
+/**
+ * The same analysis from one stored look-through run (#230). The run holds its
+ * valued rows and its relationships, so no price is read and nothing is priced
+ * again. found: { run, result, graph, input_positions } of the portfolio store,
+ * or run null for a portfolio with no holding. scenario: a stored scenario run
+ * of this look-through, or null.
+ */
+export function analysisFromRun({ portfolio_id, requested_currency = null, found, depth = null, scenario = null, changed = null, as_of = null }) {
+  const { run, graph = {}, input_positions: rows = [] } = found;
+  const maxDepth = depth ?? run?.max_depth ?? DEFAULT_MAX_DEPTH;
+  const lt = !run ? lookThrough([], {}) : maxDepth === run.max_depth ? found.result : lookThrough(rows, graph, { maxDepth, inputs: found.result.inputs });
+  const uncertainty = [];
+  const note = (code, detail) => uncertainty.push({ code, ...detail });
+  const stale = rows.filter((p) => p.stale).map((p) => ({ position_id: p.position_id, asset_id: p.asset_id, price_as_of: p.price_as_of ?? null }));
+  const concentration = describe(lt, graph, { dims: DEFAULT_DIMENSIONS, maxDepth, maxAge: DEFAULT_MAX_PRICE_AGE_MS, stale, notUsed: [], note });
+  if (changed) note("positions_changed_since_run", { effect: "the figures are those of the stored run" });
+  const nothingRead = rows.length > 0 && rows.every((p) => p.read === "failed");
+  const currency = run?.currency ?? requested_currency ?? "USD";
+  const converted = requested_currency && requested_currency !== currency ? convertTotals(lt.totals, currency, requested_currency, null, {}) : null;
+  if (converted) note("base_currency_not_converted", { requested: requested_currency, amounts_in: currency, reason: converted.reason });
+  const inputs = {
+    portfolio_id, as_of: run?.as_of ?? as_of, base_currency: currency, ...(converted ? { requested_currency } : {}),
+    // The run keeps the time of each price, not of the whole snapshot: the newest one used is stated.
+    price_snapshot: run ? { id: lt.inputs.price_snapshot_id, as_of: rows.map((p) => p.price_as_of).filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null } : null,
+    registry_version: lt.inputs.registry_version, max_depth: maxDepth, max_price_age_ms: DEFAULT_MAX_PRICE_AGE_MS,
+    positions_sha256: hex(sha256(new TextEncoder().encode(canonicalJson([...rows].sort((a, b) => (a.position_id < b.position_id ? -1 : 1)))))),
+    position_count: rows.length,
+  };
+  const analysis = {
+    contract_version: ANALYSIS_CONTRACT_VERSION, analysis_id: null, kind: "portfolio_analysis", inputs,
+    totals: {
+      valued: nothingRead ? null : lt.totals.valued, opaque: lt.totals.opaque,
+      ...(nothingRead ? { valued_status: "unavailable", valued_reason: NOTHING_READ } : {}),
+      unpriced_count: lt.totals.unpriced_count, unknown_count: lt.totals.unknown_count,
+      unavailable_count: lt.totals.unavailable_count, duplicate_count: lt.totals.duplicate_count,
+    },
+    ...(converted ? { converted } : {}),
+    lookthrough: { lookthrough_id: lt.lookthrough_id, legs: lt.legs, edges: lt.edges, guards: lt.guards, duplicates: lt.duplicates },
+    concentration, scenario,
+    provenance: Object.fromEntries(rows.map((p) => [p.position_id, { source_id: p.source_id }])),
+    uncertainty,
+  };
+  analysis.analysis_id = "pfa_" + hex(sha256(new TextEncoder().encode(canonicalJson({ inputs, lookthrough_id: lt.lookthrough_id, scenario_run_id: scenario?.run_id ?? null })))).slice(0, 32);
+  return deepFreeze(analysis);
 }
 
 /** Totals in the portfolio's own currency, or null with the reason. Exact: no rounding. */

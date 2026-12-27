@@ -24,7 +24,7 @@
   "merge_queue": {
     "enabled": false,
     "decision": "owner",
-    "prerequisite": "ci.yml runs on merge_group and CI verdict checks Dependency review evidence for every pull request in a group. Turn the queue on only after the verdict has run on a real queue commit (#572)."
+    "prerequisite": "ci.yml runs on merge_group and CI verdict checks the \"Dependency review and source quality\" evidence for every pull request in a group. Turn the queue on only after the verdict has run on a real queue commit (#572)."
   },
   "enforce_admins": true,
   "block_force_pushes": true,

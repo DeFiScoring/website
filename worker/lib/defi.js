@@ -21,6 +21,7 @@ import {
   COMPOUND_V3_MARKETS,
   UNI_V3_POSITION_MANAGER,
   UNI_V3_NPM_CHAINS,
+  UNI_V3_UNREAD_CHAINS,
   YIELD_TOKENS,
   YIELD_CONTRACT_INDEX,
 } from './defi-protocols.js';
@@ -55,7 +56,7 @@ const UNI_V3_MAX_ENUMERATE = 20;
 
 // Valuing a position needs the pool it belongs to, that pool's current price,
 // and both tokens' decimals. The factory is at the same address on every chain
-// the canonical V3 deployment reached.
+// in UNI_V3_NPM_CHAINS.
 const UNI_V3_FACTORY   = '0x1F98431c8aD98523631AE4a59f267346ea31F984';
 const SEL_GET_POOL     = '0x1698ee82'; // getPool(address,address,uint24)
 const SEL_SLOT0        = '0x3850c7bd'; // slot0()
@@ -548,6 +549,11 @@ async function valueUniV3Positions(chain, env, positions, ctx, fiat = 'USD') {
 }
 
 export async function getUniV3LpCount(chain, env, wallet, ctx = {}) {
+  // Uniswap is there, but its contracts are not read: say so, never "no positions".
+  if (UNI_V3_UNREAD_CHAINS.includes(chain.id)) {
+    return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true,
+             unknown: true, reason: 'chain_not_scanned' };
+  }
   if (!UNI_V3_NPM_CHAINS.includes(chain.id)) {
     return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: false };
   }
@@ -561,6 +567,10 @@ export async function getUniV3LpCount(chain, env, wallet, ctx = {}) {
     // lpCountUnread says so, and keeps the empty count from reading as zero.
     return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true,
              ...(r ? {} : canEnumerate ? { lpCountFailed: true } : { lpCountUnread: true }) };
+  }
+  // Not a count: the block explorer can pass its rate-limit message back as if it were the result.
+  if (!hasWords(r, 1) || !r.startsWith('0x')) {
+    return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true, lpCountUnread: true };
   }
   const count = Number(abiHexWord(r, 0));
 

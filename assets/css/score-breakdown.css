@@ -1,12 +1,15 @@
 /* Score breakdown modal — opens when a user clicks any subscore. */
 
 .defi-factor[data-factor-name] {
+  position: relative;
   cursor: pointer;
   transition: background-color 0.15s ease, transform 0.05s ease;
   border-radius: 8px;
   padding: 8px;
   margin: -8px;
 }
+/* Room for the chevron, so it never sits on the text. */
+.defi-factor[data-factor-name] .defi-factor__row { padding-right: 18px; }
 .defi-factor[data-factor-name]:hover {
   background-color: rgba(0, 245, 255, 0.05);
 }
@@ -15,9 +18,9 @@
 }
 .defi-factor[data-factor-name]::after {
   content: "›";
-  float: right;
-  margin-top: -22px;
-  margin-right: 4px;
+  position: absolute;
+  top: 9px;
+  right: 8px;
   color: var(--defi-text-dim, #7c8a9b);
   font-size: 18px;
   line-height: 1;

@@ -2,6 +2,7 @@
  *
  *   GET  /api/billing/config       → publishable key + price IDs (for client checkout)
  *   POST /api/billing/checkout     → create a Stripe Checkout session, return redirect URL
+ *                                    (409 already_subscribed while a subscription is live)
  *   POST /api/billing/portal       → open the Stripe Customer Portal
  *   POST /api/webhooks/stripe      → idempotent subscription sync from Stripe events
  *
@@ -35,6 +36,21 @@ export function handleBillingConfig(request, env) {
   });
 }
 
+/* Is Stripe still running the subscription recorded in this row? The webhook
+ * folds four Stripe states into "incomplete" and keeps Stripe's own word in
+ * metadata: an unpaid or paused subscription goes on until it is canceled, while
+ * one that was never paid for does not, so that person may try again. Without a
+ * subscription id the row is the Free plan from sign-up or a plan set by hand. */
+export function hasLiveSubscription(sub) {
+  if (!sub?.stripe_subscription_id) return false;
+  // Ended, even if Stripe's deleted event never arrived (as in lib/tiers.js).
+  if (sub.cancel_at_period_end && sub.current_period_end && sub.current_period_end < Date.now()) return false;
+  if (sub.status !== "incomplete") return ["active", "trialing", "past_due"].includes(sub.status);
+  let stripeStatus = null;
+  try { stripeStatus = JSON.parse(sub.metadata).stripe_status; } catch { /* no usable metadata */ }
+  return stripeStatus === "unpaid" || stripeStatus === "paused";
+}
+
 export async function handleBillingCheckout(request, env) {
   if (!isConfigured(env)) return json({ success: false, error: "stripe_not_configured" }, 503);
 
@@ -53,12 +69,25 @@ export async function handleBillingCheckout(request, env) {
   const successUrl = `${origin}/dashboard/?billing=success&tier=${tier}`;
   const cancelUrl  = `${origin}/pricing/?billing=cancelled`;
 
-  // Reuse stripe customer id if we already have one
   const sub = await env.HEALTH_DB.prepare(
-    "SELECT stripe_customer_id FROM subscriptions WHERE user_id = ?"
+    `SELECT stripe_customer_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
+       FROM subscriptions WHERE user_id = ?`
   ).bind(auth.user.id).first();
 
+  // Checkout always starts a new subscription, so a second one would bill the
+  // person twice. We keep one row per user: the webhook would replace the first
+  // subscription there, and nothing on the site could end it any more.
+  if (hasLiveSubscription(sub)) {
+    return json({
+      success: false,
+      error: "already_subscribed",
+      message: "This account already has a subscription, so no new checkout was started and nothing was charged. Change the plan in the billing portal.",
+      portal_endpoint: "/api/billing/portal",
+    }, 409);
+  }
+
   try {
+    // Reuse stripe customer id if we already have one
     const session = await createCheckoutSession(env, {
       priceId,
       customerId: sub?.stripe_customer_id || null,
@@ -227,8 +256,7 @@ async function syncFromCheckoutSession(env, session) {
   if (!subscriptionId) return; // one-time payment, ignore for now
 
   // Fetch the subscription to get the canonical state
-  const sub = await stripeGetSubscription(env, subscriptionId);
-  await upsertSubscriptionRow(env, { userId, customerId, stripeSub: sub });
+  await syncSubscriptionRow(env, { userId, customerId, read: () => stripeGetSubscription(env, subscriptionId) });
 }
 
 async function syncFromSubscription(env, sub) {
@@ -238,9 +266,7 @@ async function syncFromSubscription(env, sub) {
   // genuinely retried later, so the payload may be older than a change that
   // was already applied (an "updated: active" landing after "deleted" would
   // resurrect a cancelled plan). Write the subscription as Stripe has it now.
-  const current = isConfigured(env) ? await stripeGetSubscription(env, sub.id) : sub;
-  const customerId = current.customer || sub.customer;
-  await upsertSubscriptionRow(env, { userId, customerId, stripeSub: current });
+  await syncSubscriptionRow(env, { userId, customerId: sub.customer, read: async () => (isConfigured(env) ? stripeGetSubscription(env, sub.id) : sub) });
 }
 
 async function markPastDue(env, invoice) {
@@ -257,33 +283,80 @@ async function markPastDue(env, invoice) {
     ).bind(invoice.customer).first();
     if (!row) return;
     const subId = typeof invoice.subscription === "string" ? invoice.subscription : invoice.subscription.id;
-    const current = await stripeGetSubscription(env, subId);
-    await upsertSubscriptionRow(env, {
-      userId: row.user_id, customerId: current.customer || invoice.customer, stripeSub: current,
-    });
+    await syncSubscriptionRow(env, { userId: row.user_id, customerId: invoice.customer, read: () => stripeGetSubscription(env, subId) });
     return;
   }
-  // No API key: the invoice is all we have. Errors propagate so a failed write
-  // releases the claim and Stripe retries, instead of being acked as done.
+  // No API key: the invoice is all we have, and it says nothing about any other
+  // subscription than its own. Errors propagate so a failed write releases the
+  // claim and Stripe retries, instead of being acked as done.
   await env.HEALTH_DB.prepare(
-    "UPDATE subscriptions SET status = 'past_due', updated_at = ? WHERE stripe_customer_id = ?"
-  ).bind(Date.now(), invoice.customer).run();
+    "UPDATE subscriptions SET status = 'past_due', updated_at = ? WHERE stripe_customer_id = ? AND stripe_subscription_id IS COALESCE(?, stripe_subscription_id)"
+  ).bind(Date.now(), invoice.customer, invoice.subscription?.id ?? invoice.subscription ?? null).run();
   const row = await env.HEALTH_DB.prepare("SELECT user_id FROM subscriptions WHERE stripe_customer_id = ?").bind(invoice.customer).first();
   if (row) await syncPlanMembership(env, row.user_id);
 }
 
-async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
+/* May a report about another subscription take the row from the live one in it?
+ * Stripe reports on everything a person ever started: a first try that was never
+ * paid, a plan that ended, the one they pay for now, and it does so late or out
+ * of order. There is one row, so a paid subscription gives way only to another
+ * paid one, and one with an overdue payment also to another overdue one. */
+function mayReplace(held, status) {
+  const paid = ["active", "trialing"];
+  return paid.includes(status) || (status === "past_due" && !paid.includes(held.status));
+}
+
+/* Which plan a subscription is. After the owner sets a new price for a plan,
+ * older subscriptions keep theirs, so a price that is not configured does not
+ * mean Free. What the row says about that same price comes before the note from
+ * the checkout: a plan changed in the billing portal keeps its first note. */
+function planOf(env, stripeSub, priceId, held) {
+  const configured = tierForPriceId(env, priceId);
+  if (configured) return configured;
+  const before = held?.stripe_subscription_id === stripeSub.id && held.tier !== "free" ? held.tier : null;
+  let priceBefore = null;
+  try { priceBefore = JSON.parse(held.metadata).price_id; } catch { /* no usable metadata */ }
+  if (before && priceBefore === priceId) return before;
+  const noted = stripeSub.metadata?.tier;
+  return noted === "pro" || noted === "plus" ? noted : before || "free";
+}
+
+/* `read` answers with the subscription as Stripe has it now. Two reports can be
+ * handled at the same moment, and the answer that was asked for first can arrive
+ * last. So the row is read before Stripe is asked, and written only if nobody
+ * wrote it since; otherwise Stripe is asked again. */
+const SYNC_TRIES = 5;
+
+async function syncSubscriptionRow(env, { userId, customerId, read }) {
+  for (let i = 0; i < SYNC_TRIES; i++) {
+    if (await writeSubscriptionRow(env, { userId, customerId, read })) return;
+  }
+  // The claim is released and Stripe delivers the event again.
+  throw new Error("subscription_row_busy");
+}
+
+/** One attempt. False when another report wrote the row in the meantime. */
+async function writeSubscriptionRow(env, { userId, customerId, read }) {
+  const held = await env.HEALTH_DB.prepare(
+    `SELECT tier, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata, updated_at
+       FROM subscriptions WHERE user_id = ?`
+  ).bind(userId).first();
+  const heldId = held?.stripe_subscription_id ?? null;
+  const stripeSub = await read();
+  if (heldId !== stripeSub.id && hasLiveSubscription(held) && !mayReplace(held, stripeSub.status)) return true;
+
   const priceId = stripeSub.items?.data?.[0]?.price?.id;
-  const tier = tierForPriceId(env, priceId) || "free";
+  const tier = planOf(env, stripeSub, priceId, held);
   const status = stripeSub.status === "active" || stripeSub.status === "trialing"
     ? stripeSub.status
     : (stripeSub.status === "past_due" ? "past_due"
     : (stripeSub.status === "canceled" ? "canceled" : "incomplete"));
   const periodEnd = (stripeSub.current_period_end || 0) * 1000;
   const cancelAtEnd = stripeSub.cancel_at_period_end ? 1 : 0;
-  const now = Date.now();
+  // Always later than the time it replaces: the condition below tells writes apart by it.
+  const now = Math.max(Date.now(), (held?.updated_at ?? 0) + 1);
 
-  await env.HEALTH_DB.prepare(
+  const written = await env.HEALTH_DB.prepare(
     `INSERT INTO subscriptions
        (user_id, tier, stripe_customer_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -295,11 +368,14 @@ async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
        current_period_end = excluded.current_period_end,
        cancel_at_period_end = excluded.cancel_at_period_end,
        metadata = excluded.metadata,
-       updated_at = excluded.updated_at`
+       updated_at = excluded.updated_at
+     WHERE subscriptions.stripe_subscription_id IS ? AND subscriptions.updated_at IS ?`
   ).bind(
-    userId, tier, customerId, stripeSub.id, status, periodEnd, cancelAtEnd,
+    userId, tier, stripeSub.customer || customerId, stripeSub.id, status, periodEnd, cancelAtEnd,
     JSON.stringify({ price_id: priceId, stripe_status: stripeSub.status }),
-    now, now
+    now, now, heldId, held?.updated_at ?? null
   ).run();
+  if (written.meta.changes === 0) return false;
   await syncPlanMembership(env, userId);
+  return true;
 }

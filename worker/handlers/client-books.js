@@ -14,7 +14,7 @@ import * as B from "../lib/pro/books.js";
 import { correct, createGrant, readRefusal, revokeGrant } from "../lib/pro/distribution.js";
 import * as schedules from "../lib/pro/schedules.js";
 import { layoutId, PERSONAL, templateOf } from "../../assets/js/pro/scheduled-draft.js";
-import { stillValid } from "../lib/pro/instant.js";
+import { instant, stillValid } from "../lib/pro/instant.js";
 import { hashOf } from "../lib/pi-hash.js";
 
 export const LIMITS = Object.freeze({ books: 50, members: 20, schedules: 20, link_days: 90, text: 500, alias: 80 });
@@ -111,6 +111,8 @@ const ROUTES = {
     if (!a.ok) return denied(a);
     const { revision_digest, manifest_digest, replaces = null } = c.body;
     if (!DIGEST.test(revision_digest) || !DIGEST.test(manifest_digest) || (replaces !== null && !DIGEST.test(replaces)) || replaces === revision_digest) return refuse("invalid_digest", 400);
+    // Said to replace a report this client does not have: nothing would be ended, so nothing is started.
+    if (replaces && !(await c.db.prepare("SELECT 1 AS x FROM pro_reviews WHERE book_id = ? AND revision_digest = ?").bind(c.ref, replaces).first())) return refuse("replaced_report_not_found", 404);
     const r = await B.openReview(c.db, { book_id: c.ref, revision_digest, manifest_digest, author: c.user.id, now: c.now });
     const rv = await B.getReview(c.db, r.review_id);
     if (rv.manifest_digest !== manifest_digest) return refuse("manifest_differs", 409);
@@ -184,8 +186,11 @@ const ROUTES = {
     const no = await permitted(c, "share", own.artifact.book_id);
     if (no) return no;
     if (own.artifact.status !== "issued") return refuse("copy_not_current", 409);
-    if (Date.parse(c.body.expires_at) - Date.parse(c.now) > LIMITS.link_days * DAY) return refuse("expiry_too_far", 400, { max_days: LIMITS.link_days });
-    const r = await createGrant(c.db, { artifact_id: c.ref, book_id: own.artifact.book_id, recipient_ref: id("rcp"), expires_at: c.body.expires_at, now: c.now, random: token });
+    // The limit is measured on the same instant that is stored.
+    const expires_at = instant(c.body.expires_at);
+    if (!expires_at) return refuse("invalid_expiry", 400);
+    if (Date.parse(expires_at) - Date.parse(c.now) > LIMITS.link_days * DAY) return refuse("expiry_too_far", 400, { max_days: LIMITS.link_days });
+    const r = await createGrant(c.db, { artifact_id: c.ref, book_id: own.artifact.book_id, recipient_ref: id("rcp"), expires_at, now: c.now, random: token });
     return r.ok ? ok({ grant_id: r.grant_id, token: r.token, link_path: r.link_path, expires_at: r.expires_at }, 201) : refuse(r.reason, 400);
   },
 

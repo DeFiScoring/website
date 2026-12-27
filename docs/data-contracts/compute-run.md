@@ -41,7 +41,7 @@ Status: draft (#529, parent #114). Runs are rehearsed with the local runner on s
 | `started_at`, `finished_at` | Times the run started and finished |
 | `environment_digest`, `input_manifest_hash`, `model`, `params_hash` | Echoed back. Each must equal the manifest's value. |
 | `outputs` | `{ declared_count, files: [{ path, sha256, bytes }], partial? }`. Paths are relative, use plain characters and are unique. |
-| `measured` | `{ run_ms, peak_memory_mb }`, stored in the run's transition log, for a failed run too |
+| `measured` | `{ run_ms, peak_memory_mb }`, stored in the run's transition log. Required for `succeeded`; a failed run states it when it could still measure |
 | `quality_checks`, `warnings` | Lists |
 | `failure_reason` | Set for a failed run |
 | `attempt` | Attempt number |

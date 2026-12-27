@@ -23,6 +23,8 @@
 //     null.
 //   - Messages are redacted before they are stored or fingerprinted, and cut
 //     to 500 characters.
+//   - A failure that does not say why (no message, or only an exit code) has
+//     fingerprint null: two of them are not known to be the same failure.
 //   - The fingerprint hashes workflow, job, step, kind, suite and the
 //     normalised message. Normalisation removes run-specific noise only
 //     (times, durations, SHAs, UUIDs, temporary paths, local ports, run
@@ -35,6 +37,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ciRunId, ciAttemptId } from "./ci-join.mjs";
+import { classifyText } from "./redaction.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTRACT = JSON.parse(fs.readFileSync(path.join(here, "../contracts/failure-records.v1.json"), "utf8"));
@@ -71,11 +74,18 @@ export const REDACTIONS = [
   ["stripe-key", /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g],
   ["google-key", /\bAIza[0-9A-Za-z_-]{35}/g],
   ["npm-token", /\bnpm_[A-Za-z0-9]{36}\b/g],
+  ["ai-key", /\bsk-[A-Za-z0-9_-]{16,}/g],
   ["url-credentials", /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi],
   ["bearer", /\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{12,}/gi],
-  ["assignment", /\b([A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?key)[A-Za-z0-9_]*)(\s*[:=]\s*)(["']?)[^\s"',;]{4,}\3/gi],
+  ["assignment", /\b([A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?key)[A-Za-z0-9_]*)(\s*[:=]\s*)(?:"[^"]{4,}"|'[^']{4,}'|["']?[^\s"',;]{4,}["']?)/gi],
+  // A key as a path segment, as RPC providers use it. Commit ids and digests stay.
+  ["url-key", /(\bhttps?:\/\/[^\s?#]*?\/)(?![0-9a-f]{40}\b|[0-9a-f]{64}\b)(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])(?:[A-Za-z0-9_]{24,}|(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{24,})(?![A-Za-z0-9_.-])/g],
   ["email", /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g],
 ];
+
+// INT-015's detectors run after the list above, so nothing they know is kept.
+// Only the entropy guess is waived: it would take ordinary branch and file names.
+const NOT_ENTROPY = [{ detector: "high_entropy", path: "text" }];
 
 /** Returns { text, count, labels }. */
 export function redact(text) {
@@ -87,12 +97,16 @@ export function redact(text) {
     out = out.replace(re, (...m) => {
       count++;
       labels.add(label);
+      if (label === "url-key") return `${m[1]}[REDACTED:${label}]`;
       if (label === "url-credentials") return `${m[1]}[REDACTED:${label}]@`;
       if (label === "bearer") return `${m[1]} [REDACTED:${label}]`;
       if (label === "assignment") return `${m[1]}${m[2]}[REDACTED:${label}]`;
       return `[REDACTED:${label}]`;
     });
   }
+  const c = classifyText(out, { allow: NOT_ENTROPY });
+  for (const f of c.findings) if (f.action === "redact") { count++; labels.add(f.detector); }
+  out = c.value;
   return { text: out, count, labels: [...labels].sort() };
 }
 
@@ -133,6 +147,12 @@ export function fingerprint(basis) {
 const TS_PREFIX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s?/;
 const ANSI = /\x1b\[[0-9;]*m/g;
 const GENERIC_ERROR = /^Process completed with exit code \d+\.?$/;
+// A line of the run summary (test/lib/run-summary.mjs report()): the verdict,
+// the suite, its counts, then how it ended where that is known.
+const SUMMARY = /^\s*(?:FAILED|INCOMPLETE)\s+(\S+)\s+(\d+\/\d+|no count printed)((?:\s+net-guard refused \d+)?(?:\s+signal \w+)?(?:\s+timed out)?)\s*$/;
+const NO_REASON = [GENERIC_ERROR, /^exit code -?\d+$/, /^\S+ (?:\d+\/\d+|no count printed)(?: net-guard refused \d+)?(?: signal \w+)?(?: timed out)?$/];
+/** True when a message says why something failed, so that two equal ones are the same failure. */
+const saysWhy = (message) => message != null && !NO_REASON.some((re) => re.test(message));
 
 /** What a failed job's log says about why it failed. Never infers. */
 export function failuresFromLog(log) {
@@ -140,10 +160,10 @@ export function failuresFromLog(log) {
   const lines = String(log).split(/\r?\n/).map((l) => l.replace(TS_PREFIX, "").replace(ANSI, ""));
   const suites = [];
   for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^\s*FAILED\s+(\S+)\s+(\d+)\/(\d+)\s*$/);
+    const m = lines[i].match(SUMMARY);
     if (!m) continue;
-    const next = lines[i + 1] && lines[i + 1].match(/^\s*first failing check:\s*(.*)$/);
-    suites.push({ failure_kind: "test-suite", suite: m[1], message: next ? next[1] : `${m[1]} ${m[2]}/${m[3]}`, message_source: "suite-summary" });
+    const next = lines[i + 1] && lines[i + 1].match(/^\s*(?:first failing check|reason):\s*(.*)$/);
+    suites.push({ failure_kind: "test-suite", suite: m[1], message: next ? next[1] : `${m[1]} ${m[2]}${m[3].replace(/\s+/g, " ")}`, message_source: "suite-summary" });
   }
   if (suites.length) return suites;
   const errors = lines.map((l) => l.match(/^##\[error\](.*)$/)).filter(Boolean).map((m) => m[1].trim());
@@ -193,7 +213,8 @@ export function captureRun(input) {
     const conclusion = a ? normalizeConclusion(a.status, a.conclusion) : "unknown";
     if (a && conclusion === "unknown") note(`run ${run.id} attempt ${n}`, a.conclusion);
     attemptConclusions.push(conclusion);
-    const jobs = jobsByAttempt[n] ?? [];
+    const jobs = jobsByAttempt[n] ?? [], read = Array.isArray(jobsByAttempt[n]);
+    if (a && !read) problems.push(`run ${run.id}: jobs of attempt ${n} not supplied; its failures are unknown`);
     const byConclusion = {};
     for (const j of jobs) {
       const c = normalizeConclusion(j.status, j.conclusion);
@@ -203,16 +224,17 @@ export function captureRun(input) {
       kind: "ci.attempt", ...base, id: `ci.attempt:${repo}:${run.id}:${n}`, ci_attempt: ciAttemptId(repo, run.id, n), attempt: n, retry_of: n > 1 ? n - 1 : null,
       status: a?.status ?? null, conclusion, raw_conclusion: a?.conclusion ?? null,
       started_at: a?.run_started_at ?? null, ended_at: a && a.status === "completed" ? (a.updated_at ?? null) : null,
-      jobs_total: jobs.length, jobs_by_conclusion: byConclusion, provenance: prov,
+      jobs_total: read ? jobs.length : null, jobs_by_conclusion: byConclusion, provenance: prov,
     });
 
     for (const j of jobs) {
       const c = normalizeConclusion(j.status, j.conclusion);
       if (c === "unknown") note(`job ${j.id}`, j.conclusion);
-      const failedStep = (j.steps ?? []).find((s) => s.conclusion === "failure" || s.conclusion === "timed_out");
+      const failedStep = redact((j.steps ?? []).find((s) => s.conclusion === "failure" || s.conclusion === "timed_out")?.name).text;
+      const job_name = redact(j.name).text;
       records.push({
-        kind: "ci.job", ...base, id: `ci.job:${repo}:${run.id}:${n}:${j.id}`, ci_attempt: ciAttemptId(repo, run.id, n), attempt: n, job_id: j.id, job_name: j.name,
-        conclusion: c, raw_conclusion: j.conclusion ?? null, failed_step: failedStep?.name ?? null, provenance: prov,
+        kind: "ci.job", ...base, id: `ci.job:${repo}:${run.id}:${n}:${j.id}`, ci_attempt: ciAttemptId(repo, run.id, n), attempt: n, job_id: j.id, job_name,
+        conclusion: c, raw_conclusion: j.conclusion ?? null, failed_step: failedStep, provenance: prov,
       });
       if (!FAILING.has(c)) continue;
       const found = failuresFromLog(logsByJob[j.id]);
@@ -220,11 +242,12 @@ export function captureRun(input) {
       items.forEach((f, index) => {
         const r = redact(f.message);
         const message = r.text == null ? null : r.text.slice(0, MSG_MAX);
-        const fp = fingerprint({ workflow_path: run.path ?? null, job_name: j.name, step_name: failedStep?.name ?? null, kind: f.failure_kind, suite: f.suite, message });
+        const suite = redact(f.suite).text;
+        const fp = fingerprint({ workflow_path: run.path ?? null, job_name, step_name: failedStep, kind: f.failure_kind, suite, message });
         records.push({
-          kind: "ci.failure", ...base, id: `ci.failure:${repo}:${run.id}:${n}:${j.id}:${index}`, ci_attempt: ciAttemptId(repo, run.id, n), attempt: n, job_id: j.id, job_name: j.name,
-          step_name: failedStep?.name ?? null, conclusion: c, failure_kind: f.failure_kind, suite: f.suite, message,
-          message_source: f.message_source, redactions: r.count, fingerprint: fp.fingerprint,
+          kind: "ci.failure", ...base, id: `ci.failure:${repo}:${run.id}:${n}:${j.id}:${index}`, ci_attempt: ciAttemptId(repo, run.id, n), attempt: n, job_id: j.id, job_name,
+          step_name: failedStep, conclusion: c, failure_kind: f.failure_kind, suite, message,
+          message_source: f.message_source, redactions: r.count, fingerprint: saysWhy(message) ? fp.fingerprint : null,
           fingerprint_version: CONTRACT.fingerprint.version, fingerprint_basis: fp.basis, root_cause: null, provenance: prov,
         });
       });
@@ -245,7 +268,7 @@ export function captureRun(input) {
   records.unshift({
     kind: "ci.run-outcome", ...base, id: `ci.run-outcome:${repo}:${run.id}`, ci_run: ciRunId(repo, run.id),
     workflow_path: run.path ?? null, event: run.event ?? null, head_sha: run.head_sha,
-    head_branch: run.head_branch ?? null, head_repo: run.head_repository?.full_name ?? null,
+    head_branch: redact(run.head_branch).text, head_repo: run.head_repository?.full_name ?? null,
     attempts: numbers.length, retried: numbers.length > 1, outcome: runOutcome(attemptConclusions),
     attempt_conclusions: attemptConclusions, missing_artifacts: missing, provenance: prov,
   });
@@ -299,6 +322,7 @@ export function validateRecord(rec) {
   if (rec.kind === "ci.failure") {
     if (rec.root_cause !== null) out.push("root_cause must be null");
     if (typeof rec.fingerprint === "string" && !/^fp1:[0-9a-f]{64}$/.test(rec.fingerprint)) out.push("fingerprint is not fp1:<sha256>");
+    if ((rec.fingerprint !== null) !== saysWhy(rec.message)) out.push("fingerprint must be null exactly when the message does not say why");
     if (typeof rec.message === "string" && rec.message.length > MSG_MAX) out.push(`message longer than ${MSG_MAX}`);
     if (rec.message_source === "none" && rec.message !== null) out.push("message_source none with a message");
   }
