@@ -71,11 +71,9 @@ export async function restoreBundle({ from, pin, workspace, heads, now }) {
   try {
     const r = await restoreBackup(bundle, { db: ws.sqlite, r2: ws.buckets, target: TARGET, expectedManifestSha256: pin });
     if (!r.ok || r.summary.restored !== true) return { status: "refused", restore: short(r) };
+    // Before finish(): stopped here, nothing opens a workspace whose heads were not checked.
+    if (heads) await guardedKnowledge({ heads: openHeads(heads, { workspace: ws.dir, now }), db: ws.db, environment: "intel-dev", now });
     ws.finish();
-    const back = openWorkspace(workspace, { now });
-    try {
-      if (heads) await guardedKnowledge({ heads: openHeads(heads, { workspace: back.dir, now }), db: back.db, environment: "intel-dev", now });
-    } finally { back.close(); }
     done = true;
     return { status: "restored", manifest_sha256: bundle.manifest.manifest_sha256, heads: heads ? "held" : "not checked", restore: short(r) };
   } finally { if (!done) ws.discard(); }
