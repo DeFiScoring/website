@@ -5,6 +5,8 @@ Nothing is purchased, signed or switched on by this file. No row says what a pro
 
 Machine-readable register: [`source-licences.json`](source-licences.json). Check: `worker/lib/licence-register.js`. Tests: `test/licence-register.mjs`.
 
+What search excerpts say about each source, the decisions they ask for, and which blocked issues can go on without them: [source-decision-matrix.md](source-decision-matrix.md). Excerpts are not terms that were read, so no answer below changes.
+
 ## 1. Requirements sheet
 
 Rights needed for the M1 first-25 slice (#111), and later for the top 100.
