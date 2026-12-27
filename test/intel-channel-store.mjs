@@ -75,12 +75,12 @@ async function noticeAt(at, o = {}) {
 const REL = [];
 async function releaseAt(at, list) {
   const prev = REL.at(-1) ?? null, generation = REL.length + 1;
-  const b = await M.buildManifest({ admission: adm, items: list, generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest }, created_at: iso(at), expires_at: iso(at + 14 * DAY) }, { rightsPermit, getObject });
+  const b = await M.buildManifest({ admission: adm, items: list, generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest, manifest: prev.manifest }, created_at: iso(at), expires_at: iso(at + 14 * DAY) }, { rightsPermit, getObject });
   const signed = await M.signManifest(b.manifest, signer);
   const notice = await noticeAt(at);
   const p = await P.publishChannel({ release: signed, verify: { trustedKeys, current: prev && { generation: prev.generation, manifest_digest: prev.digest } }, log: adm.log, getObject, rightsPermit, channel: { name: CHANNEL, previous: prev && { generation: prev.generation, manifest_sha256: prev.manifest_sha256 } }, notice: notice.payload, signer, now: iso(at) });
   if (!p.ok) throw new Error(`publish ${generation}: ${p.reason} ${p.detail}`);
-  const r = { generation, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256, files: p.files, notice, at, records: p.records };
+  const r = { generation, manifest: b.manifest, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256, files: p.files, notice, at, records: p.records };
   REL.push(r);
   return r;
 }

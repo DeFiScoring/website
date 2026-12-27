@@ -51,6 +51,12 @@ screen to the number above it.
 A wallet at 850 shows the clamp row; most will not. Do not treat its absence
 as a failure unless the wallet is actually at a clamp.
 
+Then sign out and open `/dashboard/score/?wallet=<addr>` for any address with
+some history. It must show "Public score for 0x…" with the score, the coverage
+and the five pillars, without a sign-in and without a dialog in front of it.
+No balance, position or history may appear. The same page opens from the
+address field on the home page.
+
 ## 3. The unscored state
 
 Same page and `/dashboard/`, with a wallet that has never been scored. It must
@@ -75,6 +81,10 @@ the gauge. Then an **unscored** address: 200, grey card, and **no chip row at
 all** — three chips asserting ignorance make an unscanned wallet look like a
 data failure.
 
+`/share/<addr>` must send you on to `/dashboard/score/?wallet=<addr>`, the
+public score of that address. With `?stay=1`, which is how the Share button on
+the score page opens it, the page must stay and show the card.
+
 Then paste a card URL into Slack or Discord. The mark is `<path>` geometry
 precisely because their renderers have no font we control; `★` and `◆` are
 outside WGL4 and would tofu.
@@ -98,13 +108,62 @@ regressed.
 
 `/dashboard/alerts/`:
 
-- `webhook` appears in the channel `<select>`, `protocol_event` in the
-  rule-kind `<select>`.
-- On a below-Plus account the webhook row is **visible and locked**, not
-  hidden — the capability should be visible before it is bought.
-- Create a rule; the table renders `last_value`, `updated_at`, and the
-  cooling-down state. A rule that is armed, matching and still silent is the
-  state that confuses people most, so it must not read as "not firing".
+- **Webhook (Plus)** appears in the list of channel types on every plan. On Pro,
+  adding one says that webhooks are part of the Plus plan, and adds nothing.
+- The list of triggers has no protocol events: nothing feeds them yet, and the
+  API refuses such a rule.
+- Create a rule with the health factor `1,3`; the message and the row name
+  1.3. A price of `1,800` is refused at its field.
+- The table renders `last_value`, when that was read ("last reading"), and the
+  cooling-down state. While nothing can be read, both stay as they were. A rule
+  that is armed, matching and still silent is the state that confuses people
+  most, so it must not read as "not firing".
+- Turn a rule off and on again. Its switch reads **Off**, then **On**, and a
+  message at the bottom of the screen names the rule each time.
+- At 390px every channel and rule is a card, with the switch and Remove in
+  view. Nothing scrolls sideways.
+- A new channel reads **Not confirmed** and has a field for the 8-digit code
+  that was sent to it. Someone who signs in by email can add that address
+  without a code: it reads **Confirmed** at once. Google sign-in stores no
+  address, so there a code is sent.
+- Adding a destination again does not add it twice. The page says that it is
+  already in the list, and no second code goes out.
+- The rule form has one box for each kind of channel, with every destination of
+  that kind in it: a rule stores the kind and goes to all of them. On Pro a
+  webhook from an earlier Plus plan is named there and cannot be chosen.
+- `abc` as a threshold, or `1,800` as a price, is refused at its field, and
+  nothing is stored.
+- Remove asks first, in the row, for a channel and for a rule.
+- After a paid plan has ended, the page says that the alerts are paused. The
+  rules and channels are still listed and can be removed, but none can be added
+  or confirmed, and nothing is sent until there is a paid plan again.
+
+**With real receivers (owner).** The tests stand in for mail, Telegram and the
+endpoint, so only this shows that messages arrive. Use a Plus account, a
+mailbox you do not sign in with, a Telegram chat that has never opened the bot,
+and an endpoint that logs its requests and answers 200.
+
+1. Add all three as channels. The mail names the site, and its subject does not
+   show the code. The endpoint logs a `channel.confirmation` event whose
+   signature matches the secret that the page showed once (`api.md`, section 6).
+   **Done** at the secret leads to the field for the code of that channel.
+   The Telegram row says to press Start and links to the bot: do that, then
+   choose **Send a new code**.
+2. Enter one wrong code. The row says how many tries are left. Enter the right
+   codes. Each row changes to **Confirmed**.
+3. Add a token price rule for all three channels, with a limit far above the
+   price. It fires at its first reading, so after the next scheduled run (every
+   5 minutes) the alert is in the mailbox, in the chat and in the endpoint's
+   log, and **Recent triggers** lists it three times as **Sent**, each time with
+   the channel it went to.
+4. Remove the rule and the channels.
+
+`/dashboard/watchlist/`:
+
+- "N of LIMIT watched" stands under the form. One wallet more than the plan
+  includes is refused right there, with the plan's number and **See plans**.
+- Remove asks first, in the row: "Remove 0x1234…abcd?" with **Remove** and
+  **Keep**. The next wallet, or the form after the last one, then has focus.
 
 ## 8. Chrome
 
@@ -140,8 +199,13 @@ Sidebar shows `Curated dossiers · not live feeds` on the RWA group and
 `/pricing/` at 390px: **no horizontal scroll**, compare table restacks per
 tier, Enterprise in its own strip.
 
-Signed in: `#pr-current-plan` appears and the current tier's CTA reads
-"Current plan". Signed out: it stays hidden.
+Signed in: `#pr-current-plan` names the plan, and that plan's card shows the
+words "Current plan" in place of its button. On a paid plan the other cards
+read "Change plan" and open the Stripe billing portal; "Upgrade to …" appears
+only on Free. Signed out: the plan line stays hidden, and "Upgrade to Pro"
+leads to `/account/`, which says that you will return to checkout for Pro.
+After signing in there the checkout opens by itself. `/pricing/?checkout=pro`
+opened from any other link opens none: it shows "Continue to Pro checkout".
 
 ## 12. API keys — unblocked (migrations applied 2026-09-16, see §B)
 
@@ -241,12 +305,26 @@ Paste the value **at the interactive prompt**. Never as a command argument, an
 environment variable, or into any agent prompt — prompts are stored in history.
 
 `SECRETS.md` lists it as a required server-only secret, used by
-`worker/lib/providers.js` for token balances and RPC. It is last because it
-improves data quality on paths that already degrade gracefully, whereas A and
-B change what can be deployed and what the database can store.
+`worker/lib/providers.js` for token balances and RPC. No wallet score is stored
+without it, unless `MORALIS_KEY` and the four nodes named in `SECRETS.md` are all
+set in its place.
 
-Then publish once through `.github/workflows/deploy.yml` (Actions → "Deploy to Cloudflare" → Run workflow; `npm run deploy` is disabled, #548) so the worker picks up the secret, and
-run this checklist top to bottom.
+**Deploy first, then set the key.** Merge or start `.github/workflows/deploy.yml`
+(Actions → "Deploy to Cloudflare" → Run workflow; `npm run deploy` is disabled,
+#548), and run the command above as soon as its `upload` job has finished. The
+version before that one can store a too young account age once it has the key.
+`wrangler secret put` changes the version that is serving, at once: no further
+deploy is needed.
+
+Then check, in this order:
+
+1. `/api/portfolio/_diag?address=<any public address>` shows the key as `true`
+   under `keys_present`.
+2. `/health` names the same release as before.
+3. Actions → "Deploy to Cloudflare" → Run workflow with `verify_only` checked
+   passes for that release (`docs/publishers.json`, `owner-worker-secrets`).
+
+Then run this checklist top to bottom.
 
 ## D. Evidence manifest orphan check (#196)
 

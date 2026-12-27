@@ -154,6 +154,12 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
   const t4 = clone(signed); t4.signatures[0].sig = t4.signatures[0].sig.slice(0, -2) + (t4.signatures[0].sig.endsWith("AA") ? "BA" : "AA");
   check("tamper: a changed signature is refused", (await v(t4)).reason === "signature-invalid");
   const spaced = enc(JSON.stringify(signed, null, 1));
+  // The last character of a 64-byte signature has four unused bits, so 16 spellings decode to one signature.
+  const abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", s0 = signed.signatures[0];
+  const respelt = { ...signed, signatures: [{ ...s0, sig: s0.sig.slice(0, -1) + abc[abc.indexOf(s0.sig.at(-1)) + 1] }] };
+  check("tamper: the same signature spelt with other unused bits is refused (signature-invalid)", (await v(respelt)).reason === "signature-invalid");
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...M.envelopeBytes(signed)]);
+  check("tamper: a leading byte order mark is refused (non-canonical)", (await v(signed, { rawBytes: bom })).reason === "non-canonical");
   check("tamper: a re-encoded (non-canonical) file is refused even with a valid signature", (await v(signed, { rawBytes: spaced })).reason === "non-canonical");
   const extra = { ...clone(signed), note: "x" };
   check("tamper: an extra envelope field is malformed-envelope", (await v(extra)).reason === "malformed-envelope");
@@ -214,16 +220,22 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
   check("window: a build longer than 30 days is refused", (await build({ expires_at: "2027-01-21T00:00:00Z" })).reason === "invalid-window");
   check("window: an expiry before creation is refused", (await build({ expires_at: "2026-12-20T00:00:00Z" })).reason === "invalid-window");
 
-  const g1 = { generation: 1, manifest_digest: await M.manifestDigest(built.manifest) };
+  const g1 = { generation: 1, manifest_digest: await M.manifestDigest(built.manifest), manifest: built.manifest };
   const next = await build({ generation: 2, previous: g1, created_at: "2026-12-22T00:00:00Z", expires_at: "2027-01-05T00:00:00Z" });
   const s2 = await M.signManifest(next.manifest, { keyId: KEY_ID, privateKey });
   check("generation: release 2 links to release 1 and verifies against it", (await v(s2, { now: "2026-12-23T00:00:00Z", current: g1 })).ok);
-  const g2 = { generation: 2, manifest_digest: await M.manifestDigest(next.manifest) };
+  const g2 = { generation: 2, manifest_digest: await M.manifestDigest(next.manifest), manifest: next.manifest };
   check("generation: re-installing release 1 over release 2 is refused (rollback)", (await v(signed, { current: g2 })).reason === "rollback");
   check("generation: re-installing the same generation is refused (rollback)", (await v(s2, { now: "2026-12-23T00:00:00Z", current: g2 })).reason === "rollback");
-  const fork = await build({ generation: 3, previous: { generation: 2, manifest_digest: "sha256:" + "9".repeat(64) }, created_at: "2026-12-22T00:00:00Z", expires_at: "2027-01-05T00:00:00Z" });
+  const other2 = (await build({ generation: 2, previous: g1, created_at: "2026-12-22T00:00:01Z", expires_at: "2027-01-05T00:00:00Z" })).manifest;
+  const fork = await build({ generation: 3, previous: { generation: 2, manifest_digest: await M.manifestDigest(other2), manifest: other2 }, created_at: "2026-12-22T00:00:00Z", expires_at: "2027-01-05T00:00:00Z" });
   const sf = await M.signManifest(fork.manifest, { keyId: KEY_ID, privateKey });
   check("generation: a release that does not link to the active one is refused (previous-mismatch)", (await v(sf, { now: "2026-12-23T00:00:00Z", current: g2 })).reason === "previous-mismatch");
+  const third = (over) => build({ generation: 3, previous: g2, created_at: "2026-12-23T00:00:00Z", expires_at: "2027-01-05T00:00:00Z", ...over });
+  const short = A.replay(adm.log.slice(0, adm.log.length - 1));
+  check("log: an admission log with its end cut off verifies, and is refused beside the previous release (admission-log-invalid)", A.verifyAudit(short.log).ok && (await third({})).ok && (await third({ admission: short })).reason === "admission-log-invalid" && M.logExtends(adm.log, built.manifest.admission_log) && !M.logExtends(short.log, built.manifest.admission_log));
+  const relabelled = { ...next.manifest, admission_log: { length: 1, head: adm.log[0].hash } };
+  check("log: the previous manifest must be the one the link names (previous-mismatch), so its log cannot be restated", (await third({ previous: { ...g2, manifest: undefined } })).reason === "previous-mismatch" && (await third({ previous: { ...g2, manifest: relabelled } })).reason === "previous-mismatch" && (await third({ previous: { ...g2, generation: 1 }, generation: 2 })).reason === "previous-mismatch");
   check("generation: a build whose generation does not advance is refused", (await build({ generation: 2, previous: g2 })).reason === "invalid-generation" && (await build({ generation: 2, previous: null })).reason === "invalid-generation");
 }
 

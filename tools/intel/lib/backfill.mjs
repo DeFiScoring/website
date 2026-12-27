@@ -20,12 +20,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, isoTimeMs } from "./http.mjs";
 import { ciRunId, ciAttemptId } from "./ci-join.mjs";
-import { collectArtifact, canonicalJson, CONTRACT as COLLECTOR } from "./collector.mjs";
+import { collectArtifact, buildIngestBatches, canonicalJson, CONTRACT as COLLECTOR } from "./collector.mjs";
+import { redact } from "./failures.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const CONTRACT = JSON.parse(fs.readFileSync(path.join(here, "../contracts/backfill-checkpoint.v1.json"), "utf8"));
 export const SCHEMA_VERSION = `${CONTRACT.schema}/${CONTRACT.version}`;
 const HOUR = 3600e3;
+/** In an expected artifact name: the attempt number, for workflows that name artifacts per attempt. */
+export const PER_ATTEMPT = "{attempt}";
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
@@ -86,6 +89,8 @@ export function checkpointProblems(cp, expect = {}) {
   const f = isoTimeMs(cp.range?.from), t = isoTimeMs(cp.range?.to);
   if (f == null || t == null || f >= t) out.push("range is not a time range");
   const c = cp.cursor;
+  if (![cp.window_hours, cp.min_window_hours, c?.window_hours].every((h) => Number.isFinite(h) && h > 0)) out.push("window sizes are not positive numbers");
+  if (cp.state === "done" && c?.window_start !== cp.range?.to) out.push("state is done but the cursor is not at the end of the range");
   if (!c || typeof c !== "object") out.push("cursor missing");
   else {
     for (const k of CONTRACT.checkpoint.cursor_fields) if (!(k in c)) out.push(`cursor.${k} missing`);
@@ -118,7 +123,7 @@ export function contentHash(record) {
 
 /**
  * In-memory content-keyed store with the interface the backfill needs:
- * put(record) → "added" | "duplicate" | "conflict", has(id), records(),
+ * put(record) → "added" | "duplicate" | "conflict", has(id), get(id), records(),
  * conflicts, toJSON(). A conflict keeps the first record and is recorded.
  * INT-013/014 provide the real store; this one is for tests and dry runs.
  */
@@ -136,6 +141,7 @@ export function createMemoryStore(snapshot = null) {
       return "conflict";
     },
     has: (id) => map.has(id),
+    get: (id) => (map.has(id) ? clone(map.get(id).record) : null),
     records: () => [...map.values()].map((v) => v.record).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     hashes: () => Object.fromEntries([...map.entries()].map(([k, v]) => [k, v.hash]).sort()),
     conflicts,
@@ -151,10 +157,12 @@ function headersOf(res) {
 }
 
 function rateLimitWaitMs(headers, nowMs, limits) {
+  // No server can ask for a longer pause than max_pause_s.
+  const bounded = (ms) => Math.min(Math.max(0, ms), limits.max_pause_s * 1000);
   const ra = Number(headers["retry-after"]);
-  if (headers["retry-after"] != null && Number.isFinite(ra)) return Math.max(0, ra * 1000);
+  if (headers["retry-after"] != null && Number.isFinite(ra)) return bounded(ra * 1000);
   const reset = Number(headers["x-ratelimit-reset"]);
-  if (headers["x-ratelimit-reset"] != null && Number.isFinite(reset)) return Math.max(0, reset * 1000 - nowMs);
+  if (headers["x-ratelimit-reset"] != null && Number.isFinite(reset)) return bounded(reset * 1000 - nowMs);
   return limits.default_rate_limit_wait_s * 1000;
 }
 
@@ -168,12 +176,14 @@ async function ghGet(ctx, pathAndQuery) {
     let res = null;
     try {
       res = await ctx.fetchImpl(`${ctx.apiBase}${pathAndQuery}`, {
-        method: "GET", redirect: "error",
+        method: "GET", redirect: "error", signal: AbortSignal.timeout(limits.request_timeout_ms),
         headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", ...(ctx.token ? { authorization: `Bearer ${ctx.token}` } : {}) },
       });
     } catch { res = null; }
     if (res && res.status >= 200 && res.status < 300) {
-      try { return { ok: true, json: await res.json() }; } catch { return { ok: false, kind: "fetch-failed", status: res.status }; }
+      let json = null;
+      try { json = await res.json(); } catch { /* not JSON, or the body stopped */ }
+      return json && typeof json === "object" ? { ok: true, json } : { ok: false, kind: "fetch-failed", status: res.status };
     }
     const headers = headersOf(res);
     const kind = classifyHttp(res ? { status: res.status, headers } : { error: true });
@@ -206,18 +216,32 @@ function gap(ctx, scope, reason, cause = null, detail = "") {
   const r = put(ctx, {
     kind: "ci.evidence-gap", schema_version: SCHEMA_VERSION,
     id: `gap:${ctx.cp.repo}:${scope}:${reason}`,
-    repo: ctx.cp.repo, scope, reason, cause, detail, observed_at: iso(ctx.clock()),
+    repo: ctx.cp.repo, scope, reason, cause, detail: redact(detail).text, observed_at: iso(ctx.clock()),
   });
   if (r === "added") ctx.cp.stats.gaps++;
 }
 
 const provenance = (ctx) => ({ source: "github-actions-api", repo: ctx.cp.repo, fetched_at: iso(ctx.clock()) });
-const pickJob = (j) => ({ id: j.id, name: j.name ?? null, status: j.status ?? null, conclusion: j.conclusion ?? null, started_at: j.started_at ?? null, completed_at: j.completed_at ?? null });
+// Job and branch names are free text, so they are stored redacted.
+const pickJob = (j) => ({ id: j.id, name: redact(j.name).text, status: j.status ?? null, conclusion: j.conclusion ?? null, started_at: j.started_at ?? null, completed_at: j.completed_at ?? null });
+// A listing without a total ends at its first short page. One that ends before
+// its own total is not complete, and the caller records that.
+const hasTotal = (json) => Number.isInteger(json.total_count);
+const lastPage = (page, read, json, per_page) => page.length < per_page || (hasTotal(json) && read >= json.total_count);
+const isShort = (read, json) => hasTotal(json) && read < json.total_count;
 const ARTIFACT_GAPS = new Set(["expired", "not-found"]);
 const BLOCKING = new Set(CONTRACT.blocking_causes);
 // CI24-06: the cursor never passes an item whose retrieval may still succeed.
 function blockIfRetryable(kind, what) {
   if (BLOCKING.has(kind)) throw new Stop("item-failed", `${kind}: ${what}`);
+}
+
+/** Hand a trusted artifact's records to ctx.ingest, when there is one. */
+async function deliver(ctx, receipt, scope, batch_id) {
+  if (!ctx.ingest || receipt.envelope.trust !== "trusted") return;
+  const b = buildIngestBatches(receipt, { batch_id, created_at: receipt.envelope.artifact.created_at });
+  if (!b.ok) { gap(ctx, scope, `not-ingested:${b.reason}`, null, b.detail); return; }
+  try { await ctx.ingest(b.batches, receipt.envelope); } catch (e) { throw new Stop("item-failed", redact(`ingest: ${scope} (${e.message})`).text); }
 }
 
 async function processRun(ctx, run) {
@@ -230,7 +254,7 @@ async function processRun(ctx, run) {
     id: `run:${repo}:${run.id}:${run.run_attempt ?? 1}`, ci_run: ciRunId(repo, run.id),
     repo, run_id: run.id, run_attempt: run.run_attempt ?? 1, workflow_path: run.path,
     event: run.event ?? null, status: run.status ?? null, conclusion: run.conclusion ?? null,
-    head_sha: run.head_sha ?? null, head_branch: run.head_branch ?? null, head_repo: run.head_repository?.full_name ?? null,
+    head_sha: run.head_sha ?? null, head_branch: redact(run.head_branch).text, head_repo: run.head_repository?.full_name ?? null,
     created_at: run.created_at ?? null, run_started_at: run.run_started_at ?? null,
     provenance: provenance(ctx),
   });
@@ -250,7 +274,9 @@ async function processRun(ctx, run) {
       if (!j.ok) { gap(ctx, `run:${run.id}:attempt:${n}`, "jobs-unreadable", j.kind, `HTTP ${j.status}`); complete = false; break; }
       const page = j.json.jobs ?? [];
       jobs.push(...page);
-      if (page.length < ctx.limits.per_page || jobs.length >= (j.json.total_count ?? 0)) break;
+      if (!lastPage(page, jobs.length, j.json, ctx.limits.per_page)) continue;
+      if (isShort(jobs.length, j.json)) { gap(ctx, `run:${run.id}:attempt:${n}`, "jobs-incomplete", null, `${jobs.length} of ${j.json.total_count} jobs listed`); complete = false; }
+      break;
     }
     ctx.cp.stats.attempts++;
     put(ctx, {
@@ -272,13 +298,26 @@ async function processRun(ctx, run) {
     if (!l.ok) { gap(ctx, `run:${run.id}`, "artifacts-unreadable", l.kind, `HTTP ${l.status}`); return; }
     const page = l.json.artifacts ?? [];
     artifacts.push(...page);
-    if (page.length < ctx.limits.per_page || artifacts.length >= (l.json.total_count ?? 0)) break;
+    if (!lastPage(page, artifacts.length, l.json, ctx.limits.per_page)) continue;
+    if (isShort(artifacts.length, l.json)) gap(ctx, `run:${run.id}`, "artifacts-incomplete", null, `${artifacts.length} of ${l.json.total_count} artifacts listed`);
+    break;
   }
 
-  for (const name of cp.expected_artifacts) {
+  // When each attempt started. The API does not say which attempt uploaded an
+  // artifact: it is the last one that had started when the artifact was created.
+  const latest = run.run_attempt ?? 1;
+  const starts = Array.from({ length: latest }, (_, i) => i + 1 === latest ? run.run_started_at ?? null
+    : ctx.store.get(`attempt:${repo}:${run.id}:${i + 1}`)?.run_started_at ?? null);
+  const attemptAt = (created) => { let n = null; starts.forEach((s, i) => { if (isoTimeMs(s) != null && isoTimeMs(s) <= isoTimeMs(created)) n = i + 1; }); return n; };
+  const wanted = cp.expected_artifacts.flatMap((name) => name.includes(PER_ATTEMPT)
+    ? starts.map((_, i) => ({ name: name.replaceAll(PER_ATTEMPT, String(i + 1)), attempt: i + 1 })) : [{ name, attempt: null }]);
+
+  for (const { name, attempt: named } of wanted) {
     const matches = artifacts.filter((x) => x.name === name).sort((x, y) => x.id - y.id);
     if (!matches.length) { gap(ctx, `run:${run.id}:artifact:${name}`, "absent"); continue; }
     for (const art of matches) {
+      const attempt = named ?? attemptAt(art.created_at) ?? latest;
+      const next = starts.slice(attempt).find((s) => isoTimeMs(s) != null) ?? null;
       const id = `artifact:${repo}:${art.id}`;
       if (ctx.store.has(id)) { ctx.cp.stats.duplicates++; continue; }
       if (ctx.requestsThisCall + 2 > ctx.maxRequests) throw new Stop("budget", `request budget of ${ctx.maxRequests} used`);
@@ -288,8 +327,8 @@ async function processRun(ctx, run) {
       if (ctx.bytesThisCall > 0 && ctx.bytesThisCall + listed > ctx.limits.max_bytes_per_call) throw new Stop("budget", `artifact byte budget of ${ctx.limits.max_bytes_per_call} used`);
       const counting = async (u, init) => { ctx.requestsThisCall++; ctx.cp.stats.requests++; return ctx.fetchImpl(u, init); };
       const r = await ctx.collect({
-        repo, run, artifact: art,
-        expect: { name, attempt: run.run_attempt ?? 1, head_sha: run.head_sha },
+        repo, run: { ...run, run_attempt: attempt, run_started_at: starts[attempt - 1] }, artifact: art,
+        expect: { name, attempt, head_sha: run.head_sha, next_attempt_started_at: next },
         fetchImpl: counting, apiBase: ctx.apiBase, token: ctx.token, now: iso(ctx.clock()),
         limits: { ...COLLECTOR.limits, max_age_days: ctx.limits.max_artifact_age_days },
       });
@@ -297,14 +336,17 @@ async function processRun(ctx, run) {
       ctx.bytesThisCall += r.state === "accepted" ? r.envelope.artifact.size_in_bytes
         : ["tampered", "oversized"].includes(r.reason) ? COLLECTOR.limits.max_zip_bytes : listed;
       if (r.state === "accepted") {
+        // Before the receipt: a crash in between sends the same bytes under the
+        // same batch ids again, and never leaves a receipt for records not sent.
+        await deliver(ctx, r, `artifact:${art.id}`, `backfill-${run.id}-${attempt}-${art.id}`);
         ctx.cp.stats.receipts++;
         put(ctx, {
           kind: "ci.artifact-receipt", schema_version: SCHEMA_VERSION, id,
-          repo, run_id: run.id, attempt: run.run_attempt ?? 1, artifact_id: art.id, name,
+          repo, run_id: run.id, attempt, artifact_id: art.id, name,
           trust: r.envelope.trust, envelope: r.envelope,
         });
       } else if (r.reason === "rate-limited") {
-        throw new Stop("rate-limit", "rate limited on an artifact download", { resume_after: iso(ctx.clock() + ctx.limits.default_rate_limit_wait_s * 1000) });
+        throw new Stop("rate-limit", "rate limited on an artifact download", { resume_after: iso(ctx.clock() + rateLimitWaitMs(r.rate_limit ?? {}, ctx.clock(), ctx.limits)) });
       } else {
         blockIfRetryable(r.reason, `artifact ${art.id} of run ${run.id} (${r.detail ?? ""})`);
         gap(ctx, `artifact:${art.id}`, ARTIFACT_GAPS.has(r.reason) ? r.reason : `rejected:${r.reason}`, r.reason, r.detail ?? "");
@@ -328,8 +370,11 @@ async function processWindow(ctx) {
   for (let page = c.page; ; page++) {
     const r = await ghGet(ctx, `/repos/${cp.repo}/actions/workflows/${encodeURIComponent(wf)}/runs?created=${encodeURIComponent(created)}&per_page=${limits.per_page}&page=${page}`);
     if (!r.ok) throw new Stop("list-failed", `${r.kind} (HTTP ${r.status}) listing runs created ${created}, page ${page}`);
-    const total = Number(r.json.total_count ?? 0);
-    const runs = r.json.workflow_runs ?? [];
+    const runs = r.json.workflow_runs ?? [], before = (page - 1) * limits.per_page;
+    const total = hasTotal(r.json) ? r.json.total_count : before + runs.length + (runs.length < limits.per_page ? 0 : 1);
+    // A cursor past the end of the listing would skip runs, so the window is read
+    // again, which adds nothing twice. An empty page before that end is a gap (below).
+    if (c.index > runs.length || (page > 1 && hasTotal(r.json) && before >= Math.min(total, limits.list_cap))) { c.page = 1; c.index = 0; await persist(ctx); return; }
     if (page === 1 && c.index === 0 && total > limits.list_cap) {
       if (c.window_hours / 2 >= cp.min_window_hours) {
         c.window_hours /= 2;
@@ -344,7 +389,11 @@ async function processWindow(ctx) {
       c.index = i + 1;
       await persist(ctx);
     }
-    if (runs.length < limits.per_page || page * limits.per_page >= Math.min(total, limits.list_cap)) break;
+    const readable = Math.min(total, limits.list_cap);
+    if (runs.length < limits.per_page || page * limits.per_page >= readable) {
+      if (before + runs.length < readable) gap(ctx, `window:${iso(startMs)}..${iso(endMs)}`, "window-incomplete", null, `${before + runs.length} of ${readable} runs listed`);
+      break;
+    }
     c.page = page + 1;
     c.index = 0;
     await persist(ctx);
@@ -356,7 +405,11 @@ async function processWindow(ctx) {
 /**
  * Run (or resume) a backfill.
  * input = { checkpoint, store, fetchImpl, token?, apiBase?, clock (ms), sleep(ms),
- *           maxRequests?, onCheckpoint?(cp), limits?, collect?, expect? }
+ *           maxRequests?, onCheckpoint?(cp), limits?, collect?, expect?,
+ *           ingest?(batches, envelope) }
+ * ingest gets the INT-013 request bodies of each trusted artifact once it is
+ * collected. It must store by batch id: after a crash the same batch comes
+ * again. If it throws, the backfill stops as failed on that artifact.
  * Returns { state, checkpoint, problems?, detail? }. state is done, running
  * (budget used: call again), paused (resume_after), failed (a listing, read
  * or download failed; the cursor is unmoved: call again) or refused (bad checkpoint; nothing was requested).
@@ -366,7 +419,7 @@ export async function runBackfill(input) {
     checkpoint, store, fetchImpl, token = null, apiBase = "https://api.github.com",
     clock = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
     maxRequests = Infinity, onCheckpoint = async () => {}, limits = CONTRACT.limits,
-    collect = collectArtifact, expect = {},
+    collect = collectArtifact, expect = {}, ingest = null,
   } = input;
   const problems = checkpointProblems(checkpoint, expect);
   if (problems.length) return { state: "refused", problems, checkpoint };
@@ -374,7 +427,7 @@ export async function runBackfill(input) {
   if (cp.state === "done") return { state: "done", checkpoint: cp, detail: "already done" };
   if (cp.resume_after && clock() < isoTimeMs(cp.resume_after)) return { state: "paused", checkpoint: cp, detail: `resume_after ${cp.resume_after} not reached` };
   cp.state = "running"; cp.resume_after = null; cp.last_error = null;
-  const ctx = { cp, store, fetchImpl, token, apiBase, clock, sleep, maxRequests, onCheckpoint, limits, collect, requestsThisCall: 0, bytesThisCall: 0 };
+  const ctx = { cp, store, fetchImpl, token, apiBase, clock, sleep, maxRequests, onCheckpoint, limits, collect, ingest, requestsThisCall: 0, bytesThisCall: 0 };
   let detail = null;
   try {
     while (isoTimeMs(cp.cursor.window_start) < isoTimeMs(cp.range.to)) await processWindow(ctx);

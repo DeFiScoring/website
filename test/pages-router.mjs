@@ -182,7 +182,7 @@ async function answer(res, method) {
 
   // ---- isolation: a preview with no API binding never reaches production
   const isolated = { ASSETS: pagesAssets };
-  for (const [m, p] of [["GET", `/api/wallet-score?wallet=${W}`], ["POST", "/api/webhooks/stripe"], ["GET", "/health"], ["POST", "/"]]) {
+  for (const [m, p] of [["GET", `/api/wallet-score?wallet=${W}`], ["POST", "/api/webhooks/stripe"], ["POST", "/api/alerts/channels"], ["POST", "/api/alerts/channels/ch1/code"], ["GET", "/health"], ["POST", "/"]]) {
     const res = await router.fetch(new Request(ORIGIN + p, { method: m, body: m === "POST" ? "{}" : undefined }), isolated, ctx);
     const j = await res.json().catch(() => ({}));
     check(`unbound preview: ${m} ${p} → 503 api_not_bound`, res.status === 503 && j.error === "api_not_bound", [res.status, j]);

@@ -66,12 +66,12 @@ let notice = null, noticeSha = null, prev = null;
 const nextNotice = async (at, o = {}) => { notice = V.buildNotice({ channel: CHANNEL, issuedAt: at, ttlS: 2 * 86400, previous: notice, previousSha: noticeSha, ...o }); noticeSha = await V.noticeSha(notice); return V.signNotice(notice, signer); };
 async function release(at, items) {
   const s = await k.load(), rightsPermit = (subject, uses, t) => permits(s.ledger, s.xw, subject.id, uses, t), generation = (prev?.generation ?? 0) + 1;
-  const b = await M.buildManifest({ admission: s.adm, items: items.map(listed), generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest }, created_at: iso(at), expires_at: iso(at + 10 * DAY) }, { rightsPermit, getObject });
+  const b = await M.buildManifest({ admission: s.adm, items: items.map(listed), generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest, manifest: prev.manifest }, created_at: iso(at), expires_at: iso(at + 10 * DAY) }, { rightsPermit, getObject });
   if (!b.ok) return b;
   const bytes = await nextNotice(at);
   const p = await P.publishChannel({ release: await M.signManifest(b.manifest, signer), verify: { trustedKeys, current: prev && { generation: prev.generation, manifest_digest: prev.digest } }, log: s.adm.log, getObject, rightsPermit, channel: { name: CHANNEL, previous: prev && { generation: prev.generation, manifest_sha256: prev.manifest_sha256 } }, notice, signer, now: iso(at) });
   if (!p.ok) return p;
-  prev = { generation, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256 };
+  prev = { generation, manifest: b.manifest, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256 };
   return { ok: true, at, excluded: b.excluded, files: p.files, notice: bytes, records: p.records };
 }
 const r1 = await release(T0 - 600_000, [one]), r2 = await release(T0 - 300_000, [one, two]);

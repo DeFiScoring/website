@@ -25,9 +25,11 @@ const live = $("#pro-live");
 const say = (t) => { live.textContent = ""; setTimeout(() => (live.textContent = t), 30); };
 $("#pd-notice").textContent = `${SAMPLE_NOTICE} Evidence as of ${RESEARCH_AT}.`;
 const label = (s) => String(s).replace(/_/g, " ");
-const table = (caption, head, rows) => `<div class="pr-table-wrap"><table class="pr-table"><caption class="pr-muted" style="text-align:left">${esc(caption)}</caption>
-  <thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("") || `<tr><td colspan="${head.length}">None</td></tr>`}</tbody></table></div>`;
-const tr = (cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+// Table roles are written out because the phone layout (.pr-stack) changes `display`, which can drop them.
+const table = (caption, head, rows) => `<div class="pr-table-wrap"><table class="pr-table pr-stack" role="table"><caption class="pr-muted" style="text-align:left">${esc(caption)}</caption>
+  <thead role="rowgroup"><tr role="row">${head.map((h) => `<th scope="col" role="columnheader">${esc(h)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((cells) => `<tr role="row">${
+    cells.map((c, i) => `<td role="cell" data-label="${esc(head[i])}">${c}</td>`).join("")}</tr>`).join("") || `<tr role="row"><td role="cell" colspan="${head.length}">None</td></tr>`}</tbody></table></div>`;
+const tr = (cells) => cells; // one row of table(): cells are markup
 const tag = (kind, text) => `<span class="pr-state pr-state--${kind}">${esc(text)}</span>`;
 
 /* ---------------- tabs (WAI-ARIA tabs, arrow keys) ---------------- */
