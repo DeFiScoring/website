@@ -40,8 +40,8 @@ This is new. Today no analyst sees a member's holdings. While holding a request,
 
 ## 4. How long decided requests are kept
 
-- **A. 180 days after the decision, then delete the copy and the note and keep the decision (recommended).** It matches the default period for other stored data (`DATA_RETENTION_DAYS`) and leaves time to dispute a decision. It needs a scheduled deletion, which is not built: the period comes first.
-- **B. Until the account or portfolio is deleted.** This is what the code does today.
+- **A. 180 days after the decision, then delete the copy and the note and keep the decision (recommended).** It matches the default period for other stored data (`DATA_RETENTION_DAYS`) and leaves time to dispute a decision. The daily retention job does this.
+- **B. Until the account or portfolio is deleted.**
 - **C. Another period.**
 
 While a decision says an answer is not supported, the page needs that decision to go on hiding the figures. So the decision itself has to outlive the copy.
@@ -52,12 +52,14 @@ The page promises no time. **Recommended:** keep it that way until reviewers hav
 
 ## Outcome
 
+Answers to 1, 2 and 4 were [recorded on #200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8105421554) by the session the designated owner answered in. Rows 3 and 5 are open.
+
 | # | Decision | Answer | Role | Date |
 |---|---|---|---|---|
-| 1 | Who reviews (A or B) | | | |
-| 2 | Reading member figures (A or B) | | | |
+| 1 | Who reviews (A or B) | The `analyst` role | Designated owner | 2026-12-26 |
+| 2 | Reading member figures (A or B) | Yes, only while holding the request | Designated owner | 2026-12-26 |
 | 3 | Page and privacy wording | | | |
-| 4 | Retention period | | | |
+| 4 | Retention period | A: 180 days, then the copy and the note are deleted and the decision stays | Designated owner | 2026-12-26 |
 | 5 | Answer time | | | |
 
 Then, in this order: lift the migration hold for `0087`, publish the privacy text, assign the role, and turn the flag on.

@@ -5,6 +5,9 @@ import { TIERS } from "./tiers.js";
 /** Saved scenario runs are kept for one year (owner decision, 2026-12-23, #231). */
 export const SCENARIO_RUN_RETENTION_DAYS = 365;
 
+/** After a decision, the copy of a challenged answer and the member's note are kept this long (owner decision, 2026-12-26, #806). */
+export const ANSWER_REVIEW_COPY_DAYS = 180;
+
 /**
  * Days that scores are kept for: the longest history a plan sells as a number of
  * days. "Unlimited" is written as a hundred years in tiers.js and is not one.
@@ -63,6 +66,17 @@ export async function runRetentionPrune(env, limits) {
   // scenario_runs (#231, migration 0066). Off until the owner turns it on.
   if (env.SCENARIO_RUN_PRUNE_ENABLED === "true") {
     await prune("scenario_runs", "DELETE FROM scenario_runs WHERE rowid IN (SELECT rowid FROM scenario_runs WHERE created_at < ? LIMIT ?)", [Date.now() - SCENARIO_RUN_RETENTION_DAYS * 24 * 60 * 60 * 1000]);
+  }
+  // Challenged answers (#806, migration 0087): the copy and the note go, the decision stays, because
+  // the page needs it to keep a withdrawn answer hidden. No switch: turning reviews off must not
+  // keep the copies. Before 0087 is applied there is no table, and that is not a failure.
+  {
+    const r = await pruneInBlocks(env.HEALTH_DB, "UPDATE answer_challenges SET content_json = NULL WHERE id IN (SELECT c.id FROM answer_challenge_events e JOIN answer_challenges c ON c.id = e.challenge_id WHERE e.state = 'decided' AND e.at < ? AND c.content_json IS NOT NULL LIMIT ?)", [Date.now() - ANSWER_REVIEW_COPY_DAYS * 24 * 60 * 60 * 1000], limits);
+    if (!/no such table: (?:main\.)?answer_challenge/.test(String(r.error?.message ?? ""))) {
+      if (!r.error || r.deleted) summary.deleted.answer_review_copies = r.deleted;
+      if (r.error) { summary.ok = false; summary.answer_review_copies_error = "retention_query_failed"; }
+      else if (r.more) summary.remaining.push("answer_review_copies");
+    }
   }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row

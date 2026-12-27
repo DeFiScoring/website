@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS answer_challenges (
   model_revision      TEXT,                   -- NULL: fixed wording, no model wrote the answer
   statement_id        TEXT,                   -- NULL: the member was not sure which
   consent_version     TEXT NOT NULL,          -- which wording the member agreed to
-  content_json        TEXT CHECK (content_json IS NULL OR json_valid(content_json)),  -- NULL once taken back
+  content_json        TEXT CHECK (content_json IS NULL OR json_valid(content_json)),  -- NULL once taken back, or 180 days after the decision
   content_hash        TEXT NOT NULL CHECK (content_hash GLOB 'sha256:*'),
   created_at          INTEGER NOT NULL
 );
@@ -51,7 +51,10 @@ CREATE TABLE IF NOT EXISTS answer_challenge_events (
   CHECK (state <> 'withdrawn' OR actor_kind = 'asker')
 );
 
--- The only change a challenge allows is that its content is taken back.
+-- For the daily job that erases old copies (retention-prune.js).
+CREATE INDEX IF NOT EXISTS idx_answer_challenge_events_decided ON answer_challenge_events (at) WHERE state = 'decided';
+
+-- The only change a challenge allows is that its content is erased.
 CREATE TRIGGER IF NOT EXISTS answer_challenges_fixed BEFORE UPDATE ON answer_challenges
 WHEN OLD.content_json IS NULL OR NEW.content_json IS NOT NULL OR NEW.id IS NOT OLD.id OR NEW.user_id IS NOT OLD.user_id
   OR NEW.portfolio_id IS NOT OLD.portfolio_id OR NEW.scenario_run_id IS NOT OLD.scenario_run_id OR NEW.lookthrough_run_id IS NOT OLD.lookthrough_run_id

@@ -128,7 +128,8 @@ export async function submitChallenge(db, store, user, { run_id, statement_id = 
   if (!built.ok) return built;
   if (statement_id !== null && !built.content.statements.some((s) => s.id === statement_id)) return refuse("invalid_request", 400, { field: "statement_id" });
   const content = JSON.stringify({ ...built.content, note: cleanNote(note) || null });
-  const existing = () => db.prepare(`${HEAD} WHERE c.user_id = ? AND c.scenario_run_id = ? AND COALESCE(c.statement_id, '') = ? AND c.content_json IS NOT NULL`).bind(user, run_id, statement_id ?? "").first();
+  // A decision stays the answer after its copy is erased (retention-prune.js).
+  const existing = () => db.prepare(`${HEAD} WHERE c.user_id = ? AND c.scenario_run_id = ? AND COALESCE(c.statement_id, '') = ? AND (c.content_json IS NOT NULL OR e.state = 'decided')`).bind(user, run_id, statement_id ?? "").first();
   const again = await existing();
   if (again) return { ok: true, status: 200, already_sent: true, challenge: askerView(again) };
   const id = "ach_" + newId();

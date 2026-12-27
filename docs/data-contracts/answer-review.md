@@ -48,6 +48,7 @@ The staff page is `/admin/answer-reviews/`.
 - **If the page cannot read the reviews,** it shows no figure, because the answer may have been withdrawn.
 - **No model** reads, drafts or decides anything. Nothing here is used for training.
 - **Limits:** one live request per statement of a run, 20 open and 20 a day per member.
+- **Retention:** 180 days after the decision, the daily retention job erases the copy and the note. The decision and its explanation stay, so an answer that was withdrawn stays hidden. The same statement cannot be sent again. The job runs even when reviews are switched off.
 - **Erasure:** deleting the account or the portfolio removes the requests, copies and history. The account export includes them without a reviewer's id.
 
 ## Before it is turned on
@@ -57,7 +58,7 @@ These are the owner's. The options, exact wording and a table to fill in are in 
 1. Apply migration `0087`.
 2. Name who reviews, and assign the role. The routes need `disposition.record`, which today only `analyst` has, and `AUTHZ_MODE` `dual` or `roles`. Reading a member's figures is new for that role, so please confirm it or name another permission.
 3. Approve the agreement wording on the page and add this use to the privacy policy.
-4. Decide how long decided requests are kept. They stay until the account or portfolio is deleted.
+4. Name the retention period in the privacy policy: 180 days after the decision, built as above.
 5. Say how quickly a member can expect an answer. The page promises no time.
 
 ## Tests

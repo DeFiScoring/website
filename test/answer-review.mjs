@@ -11,6 +11,7 @@ import { PERMISSIONS, MATRIX, ROLES } from "../worker/lib/permissions.js";
 import { verifyAuditChain } from "../worker/lib/audit.js";
 import { eraseAccountRiskData } from "../worker/lib/account-delete.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
+import { runRetentionPrune } from "../worker/lib/retention-prune.js";
 
 const results = [];
 const check = (name, cond, detail) => { results.push(!!cond); console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 600))); };
@@ -177,6 +178,35 @@ sql("DROP TRIGGER answer_challenges_fixed");
 sql("UPDATE answer_challenges SET content_json = json_set(content_json, '$.question', 'other') WHERE id = ?", slow.id);
 const damaged = await staff("reviewer2", "GET", `${S}/${slow.id}`);
 check("a stored answer that no longer matches its hash is not shown or decided", damaged.status === 409 && !damaged.body.content && (await staff("reviewer2", "POST", `${S}/${slow.id}/decide`, { version: 3, outcome: "stands", explanation: "x" })).body.error === "content_damaged", damaged);
+
+/* ---------- 180 days after a decision ---------- */
+{
+  const x = await reviewWorld(), DAY_MS = 86_400_000, prune = (env = {}, limits) => runRetentionPrune({ HEALTH_DB: x.db, ...env }, limits);
+  const sent = async (fall) => (await x.member("POST", C, { run_id: await x.ask(fall), share: true, note: "private note" })).body.challenge;
+  const settle = async (c) => { await x.staff("reviewer", "POST", `${S}/${c.id}/take`, { version: 1 }); return x.staff("reviewer", "POST", `${S}/${c.id}/decide`, { version: 2, outcome: "not_supported", explanation: "The holdings on record are incomplete." }); };
+  const old = await sent("0.15"), young = await sent("0.20"), waiting = await sent("0.25");
+  const settled = [await settle(old), await settle(young)];
+  // History is append-only, so the test moves the dates with that trigger off and puts it back.
+  const trigger = x.get("SELECT sql FROM sqlite_master WHERE name = 'answer_challenge_events_no_update'").sql, at = Date.now();
+  x.sql("DROP TRIGGER answer_challenge_events_no_update");
+  x.sql("UPDATE answer_challenge_events SET at = ? WHERE challenge_id = ?", at - 181 * DAY_MS, old.id);
+  x.sql("UPDATE answer_challenge_events SET at = ? WHERE challenge_id = ?", at - 179 * DAY_MS, young.id);
+  x.sql("UPDATE answer_challenge_events SET at = ? WHERE challenge_id = ?", at - 400 * DAY_MS, waiting.id);
+  x.db.db.exec(trigger);
+  const copy = (c) => x.get("SELECT content_json FROM answer_challenges WHERE id = ?", c.id).content_json;
+  const ran = await prune();
+  check("181 days after its decision the copy and the note are erased, with reviews switched off too", settled.every((r) => r.status === 200) && ran.ok && ran.deleted.answer_review_copies === 1 && copy(old) === null, [settled.map((r) => r.status), ran]);
+  check("at 179 days, or with no decision yet, the copy stays", /private note/.test(copy(young)) && /private note/.test(copy(waiting)));
+  const seen = (await x.member("GET", `${C}?run=${old.run_id}`)).body.challenges[0];
+  check("the decision stays, so the answer stays hidden", seen.decision.outcome === "not_supported" && /incomplete/.test(seen.decision.explanation), seen);
+  const resent = await x.member("POST", C, { run_id: old.run_id, share: true });
+  check("the same statement cannot be sent again after that", resent.status === 200 && resent.body.already_sent === true && resent.body.challenge.id === old.id, resent);
+  check("a second run finds nothing to do", (await prune()).deleted.answer_review_copies === 0);
+  check("the export still has the decision, without the copy", (await collectAccountExport(x.db, "usr_a")).answer_reviews.some((r) => r.id === old.id && !r.content && r.history.at(-1).outcome === "not_supported"));
+  x.sql("DROP TABLE answer_challenge_events"); x.sql("DROP TABLE answer_challenges");
+  const before = await prune();
+  check("before migration 0087 the job is not a failure and claims no count", before.ok && !("answer_review_copies" in before.deleted), before);
+}
 
 /* ---------- limits ---------- */
 {
