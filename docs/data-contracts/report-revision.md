@@ -150,6 +150,8 @@ An attachment has `{id, kind, title, as_of, book_id, source_route, rows[], notes
 
 An attachment selects its section. `source_route` must be a same-site path, otherwise it is set to `null`. Attachments are sorted by id. The preview keeps only those whose section the layout shows. Every export carries them: the JSON as `attachments`, the CSV as `attachment`, `attachment_row` and `attachment_note` records, and the print HTML as a "frozen in this revision" table. `computedFacts` includes them, so a changed attachment breaks the seal.
 
+What a reader may see of an attachment is decided at preview (`attachmentFor`); the frozen attachment does not change. For anyone but the owner, an `incident` loses the notes on its events, the people who acknowledged or were assigned to it, and the names of delivery destinations. With `quantity` withheld, look-through units and flow amounts are withheld. With `value` withheld, every attached figure and note is withheld. Each item left out is listed in `redactions`.
+
 The screens hand an attachment to Reports through `sessionStorage["defiscoring.pro.handoff"]` (`attachmentHandoff`) and open `/dashboard/reports/?from=<inbox|dossiers|flows>&template=personal_risk_review`. Where storage is blocked, the screen says so and nothing is saved. Pinned by `test/pro-attachments.mjs` and the browser checks in `test/pro-shell.cjs`.
 
 ### Field-to-evidence map
