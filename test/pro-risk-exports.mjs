@@ -16,6 +16,9 @@ import { previewModel, defaultLayout, moveSection, computedFacts } from "../asse
 import { toCSV, toPrintHTML, parseCSV, verifyExport, filenameFor } from "../assets/js/pro/export.js";
 import { attachmentDraft } from "../assets/js/pro/attachments.js";
 import { treasuryAttachment, performanceAttachment, reconcileSectionExports, sectionValues, ratioText } from "../assets/js/pro/risk-sections.js";
+import { fxTreasuryAttachment } from "../assets/js/pro/risk-sections.js";
+import { fxTreasurySection, correctSection, freePreview, rowsCsv } from "../worker/lib/risk/pro-report-sections.js";
+import { obligationView } from "../worker/lib/risk/fx-treasury.js";
 import * as S from "./lib/pro-risk-samples.mjs";
 import { buildAll, OUT_DIR } from "../scripts/build-pro-risk-samples.mjs";
 
@@ -42,6 +45,42 @@ for (const [name, sections] of Object.entries(SPECIMENS)) {
   });
   check(`${name}: JSON and CSV seals verify offline`, verifyExport(R.json).ok && verifyExport(R.csv).ok);
   check(`${name}: filename carries no book, wallet or person identifier`, !/book|north|sample/i.test(filenameFor(R.model, "csv")), filenameFor(R.model, "csv"));
+}
+
+/* ---------------- multi-currency annex (#829) ---------------- */
+{
+  const at = "2026-12-01T00:00:00Z", as_of = "2026-12-01T00:00:00Z", CUT = Date.parse(S.renderReport([S.T(S.treasuryBaseline())]).r.revision.cutoff);
+  const bill = (id, ccy, amount) => ({ id, ccy, amount, due_local: { date: "2026-12-03", time: "17:00", tz: "America/New_York" } });
+  const route = { id: "wire", tz: "America/New_York", cutoff: "15:00", credit_time: "17:00", min_bd: 0, max_bd: 1, calendar: { holidays: [] }, guaranteed: false };
+  const rate = (as_of, bid, version) => ({ pair: "EUR/USD", bid, ask: "1.12", as_of, version, executable: true });
+  const rates = [rate("2026-11-28T00:00:00Z", "1.08", "FX-28NOV"), rate("2026-11-30T00:00:00Z", "1.10", "FX-30NOV")];
+  const paid = (id, ccy, amount) => ({ id, ccy, amount, credited_at: "2026-11-27T10:00:00Z" });
+  const payroll = bill("Payroll", "USD", "5000"), vendor = bill("Vendor", "EUR", "2000"), rent = bill("Rent", "EUR", "70");
+  const legs = [paid("USD balance", "USD", "2000"), paid("EUR balance", "EUR", "1000"), { id: "Wire", ccy: "USD", amount: "700", instruction_at: "2026-11-30T15:00:00Z", route }];
+  const views = [
+    obligationView(payroll, legs, rates, { at: "2026-11-29T00:00:00Z" }),
+    obligationView(payroll, legs, rates, { at: "2026-11-29T00:00:00Z", rate_view: "restated", restated_at: at }),
+    obligationView(vendor, [paid("EUR reserve", "EUR", "800"), paid("CHF receipt", "CHF", "300")], rates, { at }),
+    obligationView(rent, [paid("USD cash", "USD", "100")], rates, { at }),
+  ];
+  const ctx = { as_of, obligations: [payroll, vendor, rent], evidence_ids: ["ev_sample_bank_1"] };
+  const s = fxTreasurySection(views, ctx), a = fxTreasuryAttachment(s, { book_id: S.BOOK }).attachment, R = S.renderReport([a]);
+  const cell = (label) => rowByLabel(R.csv, a.id, label);
+  check("#829 the report builds, and every figure is the same in the frozen annex, JSON, CSV and print", CUT >= Date.parse(at) && R.r.ok && reconcileSectionExports(s, a, R).ok && reconcileSectionExports(s, a, R).checked > 40, R.r.ok ? reconcileSectionExports(s, a, R).mismatches : R.r);
+  check("#829 original and restated rates stand side by side: 2,000 + 1,000 EUR at 1.08 and at 1.10",
+    cell("Payroll · original rates · spendable").value === "3080" && cell("Payroll · original rates · shortfall").value === "1920" && cell("Payroll · restated rates · spendable").value === "3100" && /FX-28NOV/.test(cell("Payroll · original rates · from EUR balance").reason) && /FX-30NOV/.test(cell("Payroll · restated rates · from EUR balance").reason));
+  check("#829 a conditional receipt is shown and never spendable", cell("Payroll · restated rates · conditional").value === "700" && /not spendable/.test(cell("Payroll · restated rates · conditional").status));
+  check("#829 without a rate the shortfall is withheld with its reason, not zero", !cell("Vendor · original rates · shortfall").value && cell("Vendor · original rates · shortfall").status === "withheld" && /no fx route/.test(cell("Vendor · original rates · from CHF receipt").reason), cell("Vendor · original rates · shortfall"));
+  check("#829 an exact fraction stays exact with its rounded text", /: 625\/7$/.test(cell("Rent · original rates · settled").detail) && /about 89\.29 \(rounded\)/.test(cell("Rent · original rates · settled").reason), cell("Rent · original rates · settled"));
+  check("#829 no row is a total across currencies, and the notes say so", R.html.includes("Amounts in different currencies are not added up") && !/total/i.test(a.rows.map((r) => r.label).join()));
+  const tampered = { ...R, csv: R.csv.replace("3080", "3081") };
+  check("#829 one changed figure in the CSV is caught", R.csv !== tampered.csv && !reconcileSectionExports(s, a, tampered).ok);
+  const refuses = (v, c) => { try { fxTreasurySection(v, c); return null; } catch (e) { return e.message; } };
+  check("#829 refused: a repeated obligation, one without its bill, a rate dated after the annex, no date, nothing in it",
+    /does not reconcile/.test(refuses([views[0], views[0]], ctx)) && /no single obligation/.test(refuses(views, { ...ctx, obligations: [payroll] })) && /dated after/.test(refuses(views, { ...ctx, as_of: "2026-11-29T12:00:00Z" })) && /time it was frozen/.test(refuses(views, { ...ctx, as_of: null })) && /at least one/.test(refuses([], ctx)));
+  const fixed = correctSection(s, ({ revises }) => fxTreasurySection(views.slice(0, 2), { ...ctx, evidence_ids: ["ev_sample_bank_2"] }, { revises }));
+  check("#829 a correction names the annex it replaces", fixed.linked && fxTreasuryAttachment(fixed.current, {}).attachment.rows.at(-1).reason.includes(s.section_hash));
+  check("#829 another kind of section is refused, and the free preview has no amount", fxTreasuryAttachment(S.treasuryBaseline()).reason === "wrong_section_kind" && !/\d/.test(freePreview("fx_treasury_annex").value) && rowsCsv(s).split("\n").length === 6);
 }
 
 /* ---------------- R15 figures named by the issue ---------------- */
