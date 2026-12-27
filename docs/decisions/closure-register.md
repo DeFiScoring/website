@@ -367,7 +367,7 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Each study maps to an implementation, an overlap or a reasoned deferral; issue closure passes nothing | Repository record: `validation/evidence-register/register.json`<br>Fixture test: `test/risk-evidence-register.mjs` | **Independent human review:** 67 studies list several issues, 40 have none, and no person owns a row. *Owner: designated owner (names a reviewer).* Next: Name an owner to confirm the mapping. See E5 in external-review.md. |
+| 1 | Each study maps to an implementation, an overlap or a reasoned deferral; issue closure passes nothing | Repository record: `validation/evidence-register/register.json`<br>Fixture test: `test/risk-evidence-register.mjs` | **Independent human review:** No person has confirmed the mapping of the 193 study rows, and 52 of them need a person to choose the lead issue. *Owner: designated owner (names a reviewer).* Next: Name an owner to confirm the mapping. See E5 in external-review.md. |
 | 2 | A measured claim without fixture, version, population, uncertainty, reviewer and result is rejected | Fixture test: `test/risk-evidence-register.mjs`<br>Fixture test: `test/s18-assurance-probes.mjs` | Nothing. Met. |
 | 3 | A gap list by owner and gate; superseded measure, conflicted reviewer and reopening tested | Fixture test: `test/risk-evidence-register.mjs`<br>Fixture test: `test/s18-assurance-probes.mjs` | Nothing. Met. |
 

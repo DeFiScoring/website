@@ -17,7 +17,8 @@ function check(name, ok, detail) {
 
 // ── Static contract ─────────────────────────────────────────────────────────
 const jobNames = [...WF.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
-check("check names are stable: Dependency review, Source quality", JSON.stringify(jobNames) === JSON.stringify(["Dependency review", "Source quality"]), jobNames);
+check("one job, with the name CI verdict looks for on each pull request of a queue group (#1729)", JSON.stringify(jobNames) === JSON.stringify(["Dependency review and source quality"]) &&
+  JSON.parse(readFileSync(join(ROOT, ".github/ci-verdict.json"), "utf8")).constituent_evidence.check_name === jobNames[0], jobNames);
 // Since #572 the workflow is reached through ci.yml, which runs on every
 // pull_request and on merge_group and passes no secrets; its own only trigger
 // is workflow_call, so it never runs twice for one change.
@@ -30,12 +31,21 @@ check("triggers: workflow_call only (pull requests and merge_group come through 
   check("ci.yml calls this workflow and passes it no secrets", /^  security:\n    name: Security and quality\n    uses: \.\/\.github\/workflows\/security-quality\.yml\n/m.test(CI) && !/secrets/.test(CI.replace(/^\s*#.*$/gm, "")), null);
 }
 check("token is read-only: one permissions block, contents: read", (WF.match(/permissions:/g) || []).length === 1 && /^permissions:\n  contents: read\n\n/m.test(WF) && !/: write\b/.test(WF), null);
-check("checkout does not persist credentials", /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+fetch-depth: 2\n\s+persist-credentials: false/.test(WF), null);
-const uses = [...WF.matchAll(/^\s+- uses: (\S+)(.*)$/gm)].map((m) => [m[1], m[2].trim()]);
+check("checkout does not persist credentials", /actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+if: [^\n]*\n\s+with:\n\s+fetch-depth: 2\n\s+persist-credentials: false/.test(WF), null);
+const uses = [...WF.matchAll(/^\s+(?:- )?uses: (\S+)(.*)$/gm)].map((m) => [m[1], m[2].trim()]);
 check("every action in this workflow is pinned to a SHA with an exact version comment", uses.length === 3 && uses.every(([u, c]) => /@[0-9a-f]{40}$/.test(u) && /^# v\d+\.\d+\.\d+$/.test(c)), uses);
 check("no CodeQL action here (managed default setup owns CodeQL)", !/codeql/i.test(WF.replace(/^#.*$/gm, "")), null);
 check("no secrets referenced", !/secrets\./.test(WF), null);
-check("dependency review runs on pull_request only (skipped = satisfied in a queue)", /name: Dependency review\n\s+# [^\n]*\n\s+# [^\n]*\n\s+if: github\.event_name == 'pull_request'/.test(WF), null);
+{
+  // One failed step fails the job, so a step may not be made optional, and no
+  // step may be skipped because an earlier one failed.
+  const blocks = WF.split("\n    steps:\n")[1].split(/^      (?=- )/m).slice(1);
+  const at = (b) => /^ {8}if: (.+)$/m.exec(b)?.[1], isReview = (b) => /uses: actions\/dependency-review-action@/.test(b);
+  const ok = (bs) => bs.filter(isReview).length === 1 && bs.every((b) => at(b) === (isReview(b) ? "github.event_name == 'pull_request'" : "${{ !cancelled() }}") && !/continue-on-error/.test(b)) && bs.length >= 10;
+  check("dependency review runs on pull_request only; every other step always runs, also after a failed one, and none may fail quietly", ok(blocks), blocks.map((b) => [b.split("\n")[0], at(b)]));
+  check("the same, checked on changed copies: a quiet step, a conditional step or a review on no pull request is noticed",
+    [(b) => [b[0] + "        continue-on-error: true\n", ...b.slice(1)], (b) => [...b.slice(0, -1), b.at(-1).replace("!cancelled()", "success()")], (b) => [b[0].replace("== 'pull_request'", "== 'push'"), ...b.slice(1)], (b) => b.slice(1)].every((f) => !ok(f(blocks))));
+}
 check("actionlint is version-pinned and sha256-verified", /ACTIONLINT_VERSION: 1\.7\.12\n/.test(WF) && /ACTIONLINT_SHA256: [0-9a-f]{64}\n/.test(WF) && /sha256sum -c -/.test(WF), null);
 
 // Pull each step's run: script out of the workflow, by step name.
