@@ -97,7 +97,7 @@ check("licensed fields become null with reason licence", (() => {
   return r.body.source === null && r.body.source_reason === "licence" && r.body.components[0].value === null && r.body.components[0].reason === "licence";
 })(), null);
 const res = V.toResponse(asset);
-check("every response is no-store with a version and deprecation link", res.headers.get("cache-control") === "no-store" && res.headers.get("x-api-version") === V.API_VERSION && /deprecation/.test(res.headers.get("link")), [...res.headers]);
+check("every response is no-store with a version, and links to no page while the /v2 rules are not published", res.headers.get("cache-control") === "no-store" && res.headers.get("x-api-version") === V.API_VERSION && res.headers.get("link") === null, [...res.headers]);
 const r429 = V.toResponse(over);
 check("429 carries Retry-After", r429.status === 429 && r429.headers.get("retry-after") === "60", null);
 const errBody = await V.toResponse(denied).json();

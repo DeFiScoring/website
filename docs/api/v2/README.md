@@ -89,7 +89,7 @@ A report published from the same revision must show the same number. If it doesn
 
 ## Legacy routes
 
-`/api/*` (300–850 wallet scale, 0–100 protocol scale) and `/api/v1` are unchanged: the v2 module imports none of their score or band code. The v2 version number is independent, and every response carries a `Link: rel="deprecation"` to this section.
+`/api/*` (300–850 wallet scale, 0–100 protocol scale) and `/api/v1` are unchanged: the v2 module imports none of their score or band code. The v2 version number is independent, and every response carries it in `X-Api-Version`. The `Link: rel="deprecation"` header comes with the published page for these rules: this file is not published.
 
 ## Deprecation
 
