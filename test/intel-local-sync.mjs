@@ -67,7 +67,9 @@ const atOne = dir("at-one"); fs.cpSync(c.root, atOne, { recursive: true });
 
 // ── tampering ───────────────────────────────────────────────────────────────
 {
-  const good = { [NOTICE]: get(NOTICE), [MANIFEST]: get(MANIFEST) }, object = "objects/sha256/" + payload(good[MANIFEST]).objects[0].digest.slice(7), bytes = get(object);
+  const good = { [NOTICE]: get(NOTICE), [MANIFEST]: get(MANIFEST) }, gen1 = path.join(atOne, "generations"), held = fs.readdirSync(path.join(gen1, fs.readdirSync(gen1)[0], "objects"));
+  // One that generation 1 lacks: what a client holds already is not downloaded.
+  const object = "objects/sha256/" + payload(good[MANIFEST]).objects.map((o) => o.digest.slice(7)).find((h) => !held.includes(h)), bytes = get(object);
   const fresh = () => s.client().sync(), old = () => { const root = dir("c"); fs.cpSync(atOne, root, { recursive: true }); return s.client(root); };
   put(object, Buffer.from(bytes.toString().replace("intel.", "Intel.")));
   const o = old(), r = await o.sync();
