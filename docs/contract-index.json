@@ -6003,6 +6003,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "ratings-v2-route",
+   "test": "test/ratings-v2-route.mjs",
+   "issue": 797,
+   "status": "main",
+   "note": "reserved by DFS-20261226-INT on #200 (2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "refusal-metrics",
    "test": "test/refusal-metrics.mjs",
    "pr": 903,
