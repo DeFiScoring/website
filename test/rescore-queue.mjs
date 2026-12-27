@@ -7,6 +7,9 @@
 // verified production incident.
 import { D1, KV } from "./d1.mjs";
 import { runScheduledRescore } from "../worker/handlers/rescore.js";
+import { EXPLORER_RETRY } from "../worker/lib/providers.js";
+
+EXPLORER_RETRY.wait = async () => {};   // the explorer stays busy here; nothing to wait for
 
 const results = [];
 function check(name, cond, detail) {
