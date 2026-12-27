@@ -566,21 +566,6 @@
       "review_by": "2027-06-15"
     },
     {
-      "id": "CR-047",
-      "class": "credit_rating",
-      "file": "methodology.md",
-      "match": "Credit bureaus",
-      "count": 1,
-      "lines_at_registration": [
-        238
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
       "id": "CR-048",
       "class": "credit_rating",
       "file": "methodology.md",

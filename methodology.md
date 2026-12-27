@@ -256,7 +256,7 @@ These four thresholds are defined once in the scoring engine and mirrored everyw
 **A wallet we cannot score returns `scored: false` and `score: null` — never an invented number.**
 </div>
 
-Credit bureaus settled this decades ago: a thin file is *unscorable*, not *poor*. Emitting a low number for an address we know nothing about would be a fabrication, and it would be indistinguishable from a genuine low score.
+A wallet with almost no history is *unscorable*, not *poor*. Emitting a low number for an address we know nothing about would be a fabrication, and it would be indistinguishable from a genuine low score.
 
 Two conditions produce an unscored result:
 
