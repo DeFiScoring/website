@@ -134,6 +134,17 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   check("health: an unhealthy endpoint is skipped", (await healthy.read("fixture-evm", "getHead", { tag: "latest" })).endpointId === "B", null);
   const sick = [{ endpoint_id: "A", health: "unhealthy" }], head = async (o) => (await createRouter({ registry, adapters, isHealthy: healthGate(sick, o).isHealthy }).read("fixture-evm", "getHead", { tag: "latest" })).endpointId;
   check("health gate (#209): off by default the order is unchanged (A); switched on, unhealthy A is skipped (B)", await head() === "A" && await head({ enabled: true, unknown: "allow" }) === "B");
+  {
+    const t = (c) => "0x" + c.repeat(64), log = (topics) => ({ blockNumber: 1, blockHash: t("b"), logIndex: 0, topics });
+    let given = [], asked = 0;
+    const a = defineAdapter({ id: "fx-logs", operations: { getLogs: async () => { asked++; return { value: given, block: { number: 2, hash: t("d") } }; } } });
+    const ask = (topics, logs) => { given = logs; return a.getLogs({ fromBlock: 1, toBlock: 2, topics }); };
+    const good = await ask([t("1"), null, t("2")], [log([t("1"), t("9"), t("2").toUpperCase().replace("0X", "0x")])]), empty = await ask([t("1")], []);
+    const ignored = await Promise.all([[t("1"), t("9"), t("3")], [t("4"), t("9"), t("2")], [t("1")], undefined].map((x) => ask([t("1"), null, t("2")], [log(x)])));
+    check("getLogs with topics: matching events and none at all are answers; an event that does not match is refused from any adapter", good.ok && empty.ok && ignored.every((r) => !r.ok && r.error.code === "malformed" && r.error.detail === "log_outside_request"), [good, empty, ignored]);
+    const before = asked, bad = await Promise.all([[], "0x1", [""], [7], [t("1"), undefined], [1, 2, 3, 4, 5].map(() => null)].map((x) => ask(x, [])));
+    check("getLogs with a malformed topic filter is not sent", asked === before && bad.every((r) => !r.ok), bad);
+  }
   const none = await router.read("fixture-evm", "getLogs", { fromBlock: 1, toBlock: 2 });
   check("no endpoint verified for logs → no_eligible_endpoint (unavailable, not empty)",
     !none.ok && none.routing.outcome === "no_eligible_endpoint" && none.error.code === "unavailable", none.routing);

@@ -60,6 +60,13 @@ export function contractAnswer(chain, to, data) {
   return null;
 }
 
+/** The one borrow of the fixture wallet, as a node gives it. Another wallet has none. */
+export function borrowLogs({ chain, address, asked }) {
+  const owner = "0x" + w(WALLET);
+  if (asked.topics?.[0] !== BORROW_TOPIC || (asked.topics[2] && asked.topics[2] !== owner)) return [];
+  return [{ address, blockNumber: "0x5", blockHash: chain.blockByNumber(5).value.hash, logIndex: "0x0", topics: [BORROW_TOPIC, MARKET_ID, owner, owner], data: "0x" }];
+}
+
 const BY_HOST = new Map(TIER1.map((c) => [`${c.alchemy}.g.alchemy.com`, c]));
 const indexed = (c) => ({ ...c, tier1Index: TIER1.findIndex((x) => x.id === c.id) });
 const rpcError = { code: 3, message: "execution reverted" };
@@ -113,6 +120,8 @@ export function createWorld({ chains = fixtureChains() } = {}) {
       const n = node[own[1]], req = body;
       if (n.delayMs) await new Promise((r) => setTimeout(r, n.delayMs));
       if (n.down) return json({}, 503);
+      const asked = req.params?.[0], morpho = MORPHO_BLUE[n.chain.id]?.toLowerCase();
+      if (req.method === "eth_getLogs" && asked.address === morpho) return json({ jsonrpc: "2.0", id: req.id, result: (n.borrows ?? borrowLogs)({ chain: n.endpoint, address: morpho, asked }) });
       if (req.method !== "eth_call") return json(handleRpc(n.endpoint, req));
       const v = n.callAnswer ? n.callAnswer(req) : contractAnswer(indexed(n.chain), req.params[0].to, req.params[0].data);
       return json(v == null ? { jsonrpc: "2.0", id: req.id, error: rpcError } : { jsonrpc: "2.0", id: req.id, result: v });

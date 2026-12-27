@@ -149,6 +149,36 @@ itself passes unchanged (22/22). Moving `lib/auth.js` onto the profile is shared
 worker code and comes later. `ethCall` in `lib/providers.js` can use such an
 endpoint through the chain reader.
 
+### Moving from a setting to an enrolled endpoint
+
+The settings `RPC_URL_<chainId>`, `ETH_RPC_URL`, `ARB_RPC_URL` and `POLY_RPC_URL`
+are **deprecated as a way to name a node for ratings**. They keep working: no
+code stops reading them, and there is no removal date. Do not add a new use of
+them; enroll the node instead.
+
+| | A setting | An enrolled endpoint |
+|---|---|---|
+| Network checked before an answer counts | no | chain id and genesis hash |
+| Named in the answer | `legacy_public`, marked `unverified_source` | its endpoint id |
+| A second node when it fails | no | the standby of the routing revision |
+| Taken out of use | a new deployment | a change of its registry row |
+
+To move one, an operator:
+
+1. keeps the setting. The registry row refers to it by name (`bind:RPC_URL_10`),
+   so the address is not copied and no secret moves;
+2. records the genesis hash of the chain, then adds the provider and endpoint
+   rows of the profile above, with `hosting` when the node is our own;
+3. enrolls and verifies the endpoint ([enrollment](../ops/enrollment-rehearsal.md));
+4. publishes a routing revision that names it, and compares it in `shadow` mode
+   of the [chain reader](chain-reader.md) before `on`.
+
+To go back, switch the reader off: the setting answers again at once.
+
+A setting can be removed only when nothing reads it by name. Today `lib/providers.js`
+reads `RPC_URL_<chainId>` and `ETH_RPC_URL`, sign-in uses the same two, and the
+gas reader uses the three named ones. Steps 2 to 4 have not been done for any chain.
+
 ## History
 
 - 2026-12-15 (S09): `ETH_RPC_URL` compatibility profile (`compatProfile`,

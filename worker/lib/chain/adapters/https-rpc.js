@@ -315,9 +315,10 @@ export function createHttpsRpcAdapter({
     async getLogs(req) {
       await gate();
       if (req.address != null && !isAddr(req.address)) throw new ChainError("malformed", "address");
+      if (req.topics && !req.topics.every((t) => t === null || isHash(t))) throw new ChainError("malformed", "topics");
       if (caps.max_log_range != null && req.toBlock - req.fromBlock + 1 > caps.max_log_range) throw new ChainError("range_too_large", "max_log_range=" + caps.max_log_range);
       const to = await resolve({ block: req.toBlock });
-      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}) }]);
+      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}), ...(req.topics ? { topics: req.topics.map((t) => (t === null ? null : lower(t))) } : {}) }]);
       if (!Array.isArray(raw)) throw new ChainError("malformed", "logs");
       const value = raw.map((l) => {
         if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics)) throw new ChainError("malformed", "log");

@@ -24,19 +24,22 @@ export function approvedRecord({ family = "lending", uses = { external_rpc: "pub
  *   owner    owner_class of the second provider ("third_party" | "designated_owner")
  *   publish  false = endpoints serve but no revision is active
  *   capabilities  what both endpoints have verified, each with its own revision
+ *   logRow   { earliest_block, max_log_range } of the "logs" rows, or a function of the provider that gives it
  * Each chain gets fx-a:<chain> as the only primary and fx-b:<chain> as standby.
  */
-export async function seedRegistry({ chains, owner = "third_party", publish = true, family = "lending", capabilities = ["latest_block", "state_at_block"] }) {
+export async function seedRegistry({ chains, owner = "third_party", publish = true, family = "lending", capabilities = ["latest_block", "state_at_block"], logRow = {} }) {
   const db = new D1("./migrations");
   const run = (sql, ...b) => db.prepare(sql).bind(...b).run();
   for (const [p, o] of [["fx-a", "third_party"], ["fx-b", owner]]) await run("INSERT INTO providers (id, name, kind, owner_class, status, created_at, updated_at) VALUES (?, ?, 'https_rpc', ?, 'active', 0, 0)", p, "Fixture " + p, o);
   for (const [chainId, chain] of chains) {
     await run("UPDATE chains SET expected_genesis_hash = ? WHERE id = ?", chain.genesisHash, chainId);
     for (const [i, p] of ["fx-a", "fx-b"].entries()) {
+      const row = typeof logRow === "function" ? logRow(p) : logRow;
       const id = `${p}:${chainId}`;
       await run(`INSERT INTO provider_endpoints (id, provider_id, chain_id, locator_ref, priority, observed_network_id, observed_genesis_hash, last_verified_at, last_verification, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pass', 0, 0)`, id, p, chainId, "bind:" + bindingOf(id), 40 + i, chain.networkId, chain.genesisHash, NOW);
-      for (const c of capabilities) await run("INSERT INTO provider_endpoint_capabilities (endpoint_id, capability, state, verified_at) VALUES (?, ?, 'verified', ?)", id, c, NOW);
+      for (const c of capabilities) await run("INSERT INTO provider_endpoint_capabilities (endpoint_id, capability, state, verified_at, earliest_block, max_log_range) VALUES (?, ?, 'verified', ?, ?, ?)", id, c, NOW,
+        ...(c === "logs" ? [row.earliest_block ?? null, row.max_log_range ?? null] : [null, null]));
       for (const s of ["shadow", "canary"]) await run("UPDATE provider_endpoints SET enrollment_state = ? WHERE id = ?", s, id);
       await run("UPDATE provider_endpoints SET enrollment_state = 'serving', traffic_bps = 10000 WHERE id = ?", id);
     }

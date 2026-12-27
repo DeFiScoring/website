@@ -93,7 +93,7 @@ function pad32(hex) {
  * an empty list. Collapsing the two would report "no Morpho debt" for a wallet
  * we simply could not read.
  */
-export async function discoverMarkets(chain, env, wallet) {
+export async function discoverMarkets(chain, env, wallet, { reader } = {}) {
   const morpho = MORPHO_BLUE[chain.id];
   if (!morpho) return { ok: true, ids: [], deployed: false };
 
@@ -118,20 +118,29 @@ export async function discoverMarkets(chain, env, wallet) {
     if (!Array.isArray(logs)) throw new Error('alchemy: no log list');
     return logs;
   };
-  try {
-    // This call leaves with the rest of the scan, so it is the one that a per-second limit loses. The
-    // node is asked next. If it cannot answer, an explorer that was only busy is asked once more.
-    const r = await onceMoreWhenBusy(() => ask().catch((e) => askNode().catch(() => { throw e; })), ask);
+  // Newest first: if a wallet exceeds MAX_MARKETS we want its current activity, not its oldest.
+  const marketsIn = (logs) => {
     const seen = new Set();
-    // Newest first: if a wallet exceeds MAX_MARKETS we want its current
-    // activity, not its oldest.
-    for (const log of r.slice().reverse()) {
+    for (const log of logs.slice().reverse()) {
       const topics = log.topics || [];
       if (String(topics[0] || '').toLowerCase() !== BORROW_TOPIC) continue;
       const id = String(topics[1] || '').toLowerCase();
       if (/^0x[0-9a-f]{64}$/.test(id)) seen.add(id);
     }
-    const ids = [...seen];
+    return [...seen];
+  };
+  const present = async (served = () => {}) => {
+    // This call leaves with the rest of the scan, so it is the one that a per-second limit loses. The
+    // node is asked next. If it cannot answer, an explorer that was only busy is asked once more.
+    let by = 'legacy_etherscan';
+    const logs = await onceMoreWhenBusy(() => ask().catch((e) => askNode().then((r) => { by = 'legacy_alchemy'; return r; }, () => { throw e; })), ask);
+    served(by);
+    return marketsIn(logs);
+  };
+  try {
+    const ids = reader
+      ? await reader.logs(chain.id, { address: morpho, topics: [BORROW_TOPIC, null, topic2] }, marketsIn, present)
+      : await present();
     return {
       ok: true, deployed: true,
       ids: ids.slice(0, MAX_MARKETS),
@@ -203,7 +212,7 @@ export async function getMorphoPosition(chain, env, wallet, ctx = {}) {
              reason: 'chain_not_scanned' };
   }
 
-  const found = await discoverMarkets(chain, env, wallet);
+  const found = await discoverMarkets(chain, env, wallet, ctx);
   if (!found.ok) {
     // Could not scan. Say so — do not imply the wallet has no Morpho debt.
     return { ...base, deployed: true, hasPosition: false, unknown: true,

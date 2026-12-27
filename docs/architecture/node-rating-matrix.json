@@ -20,7 +20,7 @@
       "issues": [1718],
       "reads": [
         {"what": "positions, health factors and pool settings", "op": "callAt", "caller": "worker/lib/defi.js#getAllDeFiPositions", "path": "reader"},
-        {"what": "Morpho markets of a wallet (borrow events)", "op": "getLogs", "caller": "worker/lib/morpho.js#getMorphoPosition", "path": "present"}
+        {"what": "Morpho markets of a wallet (borrow events)", "op": "getLogs", "caller": "worker/lib/morpho.js#getMorphoPosition", "path": "reader"}
       ]
     },
     "alerts": {
@@ -113,7 +113,8 @@
     "worker/lib/auth.js": "sign-in with a contract wallet"
   },
   "simulator_evidence": [
-    {"family": "lending", "op": "callAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader"}
+    {"family": "lending", "op": "callAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader"},
+    {"family": "lending", "op": "getLogs", "chains": ["ethereum"], "suite": "chain-reader"}
   ],
   "independent_reviews": [],
   "live_verifications": [],

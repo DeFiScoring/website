@@ -24,13 +24,13 @@ const wrong = (change, ctx = context) => { const d = structuredClone(data); chan
 const one = (name, found, pattern) => check(name, found.length === 1 && pattern.test(found[0]), found);
 one("a family of the source record that is missing fails", wrong((d) => { delete d.families.treasury; }), /^treasury: is in the source record/);
 one("a read without an operation and without a kind fails", wrong((d) => { delete d.families.gas.reads[0].kind; }), /^gas, gas price: needs an operation/);
-one("an operation the chain interface does not have fails", wrong((d) => { d.families.lending.reads[1].op = "sendTransaction"; }), /^lending, Morpho.*needs an operation/);
+one("an operation the chain interface does not have fails", wrong((d) => { d.families.lending.reads[1].op = "sendTransaction"; d.simulator_evidence.pop(); }), /^lending, Morpho.*needs an operation/);
 one("an index read cannot be relabelled as a node read", wrong((d) => { d.families.wallet_score.reads[2].kind = "node"; }), /the kind follows from the operation/);
 one("a caller that does not make the read fails", wrong((d) => { d.families.alerts.reads[3].caller = "worker/lib/approvals.js#noSuchRead"; }), /does not mention noSuchRead/);
 one("a family that claims the reader without code fails", wrong((d) => { d.families.alerts.reads[0].path = "reader"; }), /^alerts: no code makes a chain reader/);
 one("a family that got a reader and does not say so fails", checkMatrix(data, { ...context, scan: { ...context.scan, families: ["alerts", "lending"] } }), /^alerts: the code makes a chain reader/);
 one("a new file that reads a chain must be listed", checkMatrix(data, { ...context, scan: { ...context.scan, readers: [...context.scan.readers, "worker/handlers/new-read.js"] } }), /^worker\/handlers\/new-read\.js: reads a chain/);
-one("simulator evidence for a read nobody routes fails", wrong((d) => { d.simulator_evidence[0].op = "getLogs"; }), /names a read that no production code sends/);
+one("simulator evidence for a read nobody routes fails", wrong((d) => { d.simulator_evidence[0].op = "getStorageAt"; }), /names a read that no production code sends/);
 one("simulator evidence from a suite that does not run fails", wrong((d) => { d.simulator_evidence[0].suite = "no-such-suite"; }), /no-such-suite does not run/);
 const review = { family: "lending", chain: "ethereum", reviewer_role: "independent reviewer", on: "2026-12-26", reference: "review record 1" };
 check("a complete review entry is accepted", wrong((d) => { d.independent_reviews.push(review); }).length === 0);
@@ -50,7 +50,7 @@ check("a family with nothing but specified reads is not implemented anywhere", [
 const now = ALL_CHAIN_IDS.flatMap((c) => Object.keys(data.families).map((f) => readiness(data, context.record, f, c)));
 check("nothing is approved, reviewed or verified on a node today", now.every((r) => r.approved === "no" && r.reviewed === "no" && r.live === "no"));
 const cell = readiness(data, context.record, "lending", "ethereum");
-check("lending on Ethereum counts as partly implemented, not as complete", cell.implemented === "1 of 2 reads" && cell.simulator === "1 of 2 reads", cell);
+check("both lending reads on Ethereum are implemented and ran against simulated nodes", cell.implemented === "yes" && cell.simulator === "yes", cell);
 check("a chain the source record leaves out is not implemented", readiness(data, context.record, "lending", "bnb").implemented === "no");
 const record = structuredClone(context.record), row = record.rows.find((r) => r.family === "lending" && r.chain === "ethereum");
 row.approved = true;

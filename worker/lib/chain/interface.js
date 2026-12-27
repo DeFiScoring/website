@@ -24,6 +24,9 @@ export const RETRYABLE = Object.freeze(["unavailable", "rate_limited", "timeout"
 export const FINALITY = Object.freeze(["latest", "finalized", "at_block"]);
 
 const isBlockNo = (n) => Number.isSafeInteger(n) && n >= 0;
+// Event topics by position; null leaves a position open.
+const isTopicFilter = (t) => Array.isArray(t) && t.length >= 1 && t.length <= 4 && t.every((x) => x === null || isStr(x));
+const hasTopics = (l, filter) => Array.isArray(l?.topics) && filter.every((t, i) => t === null || String(l.topics[i]).toLowerCase() === t.toLowerCase());
 const isStr = (s) => typeof s === "string" && s.length > 0;
 const isDec = (s) => typeof s === "string" && /^(0|[1-9][0-9]*)$/.test(s);
 const blockRef = (r) => r && (isBlockNo(r.block) || isStr(r.blockHash));
@@ -86,7 +89,7 @@ export const OPERATIONS = Object.freeze({
   },
   getLogs: {
     capability: "logs",
-    request: (r) => r && isBlockNo(r.fromBlock) && isBlockNo(r.toBlock) && r.fromBlock <= r.toBlock,
+    request: (r) => r && isBlockNo(r.fromBlock) && isBlockNo(r.toBlock) && r.fromBlock <= r.toBlock && (r.topics == null || isTopicFilter(r.topics)),
     value: (v) => Array.isArray(v) && v.every((l) => l && isBlockNo(l.blockNumber) && isStr(l.blockHash) && Number.isSafeInteger(l.logIndex)),
     pinned: true,
   },
@@ -157,6 +160,8 @@ export function defineAdapter({ id, operations, clock = () => Date.now(), attemp
       try { out = await impl(request, ctx); }
       catch (e) { return e instanceof ChainError ? fail(e.code, e.detail) : fail("unavailable", e && e.message); }
       if (!out || typeof out !== "object" || !OPERATIONS[op].value(out.value)) return fail("malformed", "result value");
+      // A source that ignores the filter would hand over the events of others.
+      if (op === "getLogs" && request.topics && !out.value.every((l) => hasTopics(l, request.topics))) return fail("malformed", "log_outside_request");
       const spec = OPERATIONS[op];
       if (spec.pinned && !(out.block && isBlockNo(out.block.number) && isStr(out.block.hash))) return fail("malformed", "result not pinned to a block");
       if (out.finality && !FINALITY.includes(out.finality)) return fail("malformed", "finality");

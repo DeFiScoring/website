@@ -18,7 +18,7 @@ A read that is only specified has a name like `erc20.balance_of`. [The input lis
 | `wallet_score` | wallet age (first transaction) | an index | `indexFirstTransaction` | `index_first_tx` | production reads it without the chain reader |
 | `wallet_score` | lending positions | a node | `callAt` | `state_at_block` | production reads it without the chain reader |
 | `lending` | positions, health factors and pool settings | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
-| `lending` | Morpho markets of a wallet (borrow events) | a node | `getLogs` | `logs` | production reads it without the chain reader |
+| `lending` | Morpho markets of a wallet (borrow events) | a node | `getLogs` | `logs` | production can read it through the chain reader, which is off by default |
 | `alerts` | health factor before liquidation | a node | `callAt` | `state_at_block` | production reads it without the chain reader |
 | `alerts` | Compound position | a node | `callAt` | `state_at_block` | production reads it without the chain reader |
 | `alerts` | newest block | a node | `getHead` | `latest_block` | production reads it without the chain reader |
@@ -134,7 +134,8 @@ The five answers are separate. None follows from another.
 | Family | Chain | Implemented | Tested against the simulator | Independently reviewed | Verified on a real node | Approved for publication |
 |---|---|---|---|---|---|---|
 | `wallet_score` | all 11 | no | no | no | no | no |
-| `lending` | ethereum, optimism, arbitrum, base, polygon | 1 of 2 reads | 1 of 2 reads | no | no | no |
+| `lending` | ethereum | yes | yes | no | no | no |
+| `lending` | optimism, arbitrum, base, polygon | yes | 1 of 2 reads | no | no | no |
 | `lending` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `alerts` | all 11 | no | no | no | no | no |
 | `portfolio` | all 11 | no | no | no | no | no |

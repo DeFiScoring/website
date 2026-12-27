@@ -117,6 +117,7 @@ const reader = await chainReader(env, { family: "lending" });
 |---|---|
 | `mode`, `reason`, `modeOf(chainId)` | the mode of the reader, and of one chain |
 | `call(chainId, to, data, legacy)`, `callMany(chainId, calls, legacy)` | a read with its legacy path; `legacy(served)` names its tier through `served` |
+| `logs(chainId, { address, topics }, pick, legacy)` | every matching event since the first block; `pick` turns the events into the kind of answer `legacy` gives |
 | `read(chainId, op, request)`, `callLatest(chainId, to, data)` | a routed read without a legacy path; `!ok` carries `reason` |
 | `adapterFor(chainId, capability)` | the adapter the revision asks first; null unless the chain is `on` |
 | `sourceOf(chainId)` | which source answered |
@@ -144,8 +145,8 @@ are shared between requests of an isolate.
 
 `worker/handlers/defi.js` makes one reader per request (family `lending`) and
 hands it down as `ctx.reader` to every contract read of `lib/defi.js` and
-`lib/morpho.js`. The record permits the five tier-1 chains. The Morpho log scan
-and the token prices stay on the present path. No other caller of these modules
+`lib/morpho.js`. The record permits the five tier-1 chains. The token
+prices stay on the present path. No other caller of these modules
 passes a reader, so wallet scores, alerts and sign-in are unchanged.
 
 `lib/defi.js` keeps two settings of a Compound market in the shared KV cache
@@ -169,6 +170,16 @@ gains:
 - `unverified_source: true`: at least one value came from the public RPC, which
   has no credential and no network identity check (#212).
 
+**Morpho borrow events.** The markets of a wallet come from its borrow events
+since the first block (`reader.logs`, capability `logs`). A node that no longer
+holds the old events answers with fewer or none, which looks like a wallet
+without debt. So an endpoint is asked only when its registry row for `logs`
+declares `earliest_block` 0 and no `max_log_range`, or one above the current
+block number. The declaration is the operator's: the probe of enrollment reads
+ten blocks and does not prove it, so compare in `shadow` first. The scan ends at
+the block of the contract reads. An endpoint that does not qualify, or fails,
+leaves only this read to the present path.
+
 A read that nobody answers stays `readFailed`, as before; it is never zero debt.
 
 **Cost.** The database costs more than the endpoints do. One request for the
@@ -178,7 +189,7 @@ fixture wallet over the five tier-1 chains (`test/chain-reader.mjs` measures it)
 |---|---|---|---|
 | `off` | 0 | 0 | 75 |
 | `shadow` | 241 at most | 72 at most | 75 |
-| `on` | 844 | 273 | 1 |
+| `on` | 852 | 275 | 0 |
 
 Loading the registry takes 5 statements. The first routed read of a chain then
 takes 22 statements and 6 node requests, each later one 9 and 3 (block, call,

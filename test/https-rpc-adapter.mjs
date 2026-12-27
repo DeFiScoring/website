@@ -305,6 +305,7 @@ try {
   {
     const h = (c) => "0x" + c.repeat(64), blk = (n, hash) => ({ number: "0x" + n.toString(16), hash, parentHash: h("0"), timestamp: "0x1" });
     const canon = blk(5, h("b")), orphan = blk(5, h("c")), to = "0x" + "11".repeat(20);
+    const filters = [];
     // A node that still knows the replaced block by hash, as nodes do. `reorg` swaps block 5 during the state read.
     const node = ({ reorg = false, logs = [] } = {}) => {
       let at5 = canon;
@@ -314,7 +315,7 @@ try {
         if (r.method === "eth_chainId") return ok("0x1");
         if (r.method === "eth_getBlockByNumber") return ok(p[0] === "0x0" ? blk(0, h("a")) : p[0] === "0x5" ? at5 : blk(9, h("d")));
         if (r.method === "eth_getBlockByHash") return ok([canon, orphan].find((b) => b.hash === p[0]) ?? null);
-        if (r.method === "eth_getLogs") return ok(logs);
+        if (r.method === "eth_getLogs") { filters.push(p[0]); return ok(logs); }
         if (reorg) at5 = orphan;
         return ok("0x64");
       } };
@@ -331,6 +332,11 @@ try {
     const logs = (l) => on("published", { logs: [l] }).getLogs({ fromBlock: 4, toBlock: 5, address: to });
     const outside = await Promise.all([logs(log({ blockNumber: "0x3" })), logs(log({ blockNumber: "0x6" })), logs(log({ address: "0x" + "22".repeat(20) }))]);
     check("a log outside the asked range or address is malformed", (await logs(log())).ok && outside.every((r) => !r.ok && r.error.detail === "log_outside_request"), outside);
+    const topics = [h("1"), null, h("2")], ask = (t) => on("published", { logs: [log({ topics: t })] }).getLogs({ fromBlock: 4, toBlock: 5, address: to, topics });
+    const match = await ask([h("1"), h("9"), h("2")]), stray = await ask([h("1"), h("9"), h("3")]);
+    check("the topic filter reaches the node as it was asked, and an event that does not match it is refused", match.ok && JSON.stringify(filters.at(-1).topics) === JSON.stringify(topics) && !("topics" in filters[0]) && !stray.ok && stray.error.detail === "log_outside_request", [filters.at(-1), stray]);
+    const sent = filters.length, short = await on("published").getLogs({ fromBlock: 4, toBlock: 5, address: to, topics: ["0x1"] });
+    check("a topic that is no 32-byte value is not sent to the node", !short.ok && short.error.detail === "topics" && filters.length === sent, short);
     const other = await logs(log({ blockHash: h("c") }));
     check("a log from another block than the one the answer names is refused", !other.ok && other.error.detail === "reorged_during_read", other);
   }
