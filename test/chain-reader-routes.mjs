@@ -100,6 +100,9 @@ const effective = (r, input) => from(r, input).map((s) => s.source.effective).jo
     && [...["native_balance"].flatMap((i) => from(down.portfolio, i)), ...from(down.snapshot, "transaction_count"), ...from(down.history, "token_balances"), ...down.gas.json.chains].every((x) => /^legacy_/.test(x.source.effective) && x.source.reason === "unavailable"), [down.gas.json.chains, from(down.snapshot, "transaction_count")]);
   check("on, nobody answers: today's failures. A fee is null with an error, a balance is no zero", Object.keys(PATHS).every((r) => sorted(dead[r].body) === sorted(GOLDEN[`${r}:outage`].body)) && dead.gas.json.chains.every((c) => c.gwei === null && c.error && c.source.effective === "none")
     && dead.snapshot.json.snapshots.every((s) => s.nativeAmount === null && s.error) && from(dead.portfolio, "native_balance").every((x) => x.read_status === "failed"), [dead.gas.json.chains  ]);
+  const noIndex = await ask("portfolio", { mode: "on", set: { ...ROUTE_CASES.all_up, moralis: "down" } }), offline = await ask("portfolio", { set: { ...ROUTE_CASES.all_up, moralis: "down" } });
+  check("on, the indexer is down: the explorer's list is named recent_only, as without the reader", noIndex.json.chains.every((c) => c.token_list === "recent_only") && offline.json.chains.every((c) => c.token_list === "recent_only")
+    && from(noIndex, "token_balances").every((x) => x.source.effective === "legacy_etherscan"), [noIndex.json.chains.map((c) => [c.token_list, c.errors]), from(noIndex, "token_balances")]);
   const bad = [];
   for (const [name, set] of Object.entries({ empty: { fee: { result: "0x" } }, missing: { fee: {} }, null: { fee: { result: null } }, number: { fee: { result: 5 } }, text: { fee: { result: "cheap" } }, refused: { fee: { error: { code: -32601 } } }, "broken tip": { tip: { result: "0x" } } })) {
     const r = await ask("gas", { mode: "on", set }), none = await ask("gas", { mode: "on", set: { ...set, publicRpc: "down" } });
