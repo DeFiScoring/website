@@ -19,9 +19,9 @@ check("it covers the 49 assigned issues once each", reg.issues.length === 49 && 
 check("the committed Markdown matches the data", fs.readFileSync(path.join(root, MATRIX_PATH), "utf8") === renderMatrix(reg, lanes));
 check("every unmet criterion has a next step", reg.issues.every((i) => i.criteria.every((c) => isMet(c) || (c.blockers.length && c.blockers.every((b) => b.next)))));
 check("no parent with an open child is ready to close", [105, 546, 713, 715, 843].every((n) => !isClosable(reg.issues.find((i) => i.issue === n))));
-check("only four owner decisions are recorded: #195, #528, #544 and #545", (() => {
+check("only five owner decisions are recorded: #195, #528, #544, #545 and #802", (() => {
   const refs = new Set(reg.issues.flatMap((i) => i.criteria.flatMap((c) => c.have.filter((h) => h.class === "owner_decision").map((h) => h.ref))));
-  return refs.size === 4 && ["docs/decisions/source-activation-packet.json", "docs/architecture/outside-compute.md", "docs/decisions/regulatory-perimeter.md", "docs/decisions/wallet-score-naming.md"].every((x) => refs.has(x));
+  return refs.size === 5 && ["docs/decisions/owner-packets.md", "docs/decisions/source-activation-packet.json", "docs/architecture/outside-compute.md", "docs/decisions/regulatory-perimeter.md", "docs/decisions/wallet-score-naming.md"].every((x) => refs.has(x));
 })());
 check("no device, participant, live, legal or human-review evidence is claimed", reg.issues.every((i) => i.criteria.every((c) => c.have.every((h) => h.class === "owner_decision" || !OUTSIDE_CLASSES[h.class]))));
 

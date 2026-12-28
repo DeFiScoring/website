@@ -9,6 +9,7 @@
 // that the file is the exact revision under review before anyone can decide.
 //
 //   reviewActions(role, state, { is_author })   next steps, mirroring the Worker's TRANSITIONS
+//   outcomeOf(disposition, revision)            what the reviewer states about a review, for the usage figures
 //   revisionFromDraft(draft)                    a saved report as its frozen revision
 //   reviewFile(revision) / openReviewFile(text, digest)
 //   revisionChanges(previous, next)
@@ -55,6 +56,16 @@ export function reviewActions(role, state, { is_author = false } = {}) {
     // The author never decides on their own report.
     .filter((s) => !(is_author && s.to === "approved"));
 }
+
+/**
+ * What a review led to, for the usage figures (#802). Asked only when the Worker says it
+ * records them. Kept equal to DISPOSITIONS in review-telemetry-writer.js by test/client-work.mjs.
+ */
+export const OUTCOMES = Object.freeze({ no_change: "No change is needed", action_taken: "The client's position was changed", escalated: "Passed on to someone else", deferred: "Decided later" });
+
+/** The stated outcome with two facts about the opened file: how many evidence records it lists, and that none is withheld. No figures. */
+export const outcomeOf = (disposition, revision) => (Object.hasOwn(OUTCOMES, disposition) && revision ? { disposition, evidence_items: revision.evidence.length,
+  evidence_permitted: revision.state !== "withheld" && revision.evidence.every((e) => e.status !== "retracted") } : null);
 
 /* ---------------- saved report → revision → review file ---------------- */
 

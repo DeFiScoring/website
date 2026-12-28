@@ -58,8 +58,9 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 | `DELETE /books/{id}/members/{user_id}` | `client_books` | owner | Ends every role that person holds on the book. The owner's own role is fixed. |
 | `POST /books/{id}/reviews` | `client_books` | owner, analyst | Body `{revision_digest, manifest_digest, replaces?}`. `replaces` ends the approval of the edited revision, also one given at the same moment. A revision this book does not have returns `404 replaced_report_not_found` and starts nothing. |
 | `GET /books/{id}/reviews` | `client_books` | owner, analyst, reviewer | Every review of one book, newest first, at most 200. |
-| `GET /reviews`, `GET /reviews/{id}` | `client_books` | members | The inbox; one review with its history. |
-| `POST /reviews/{id}/state` | `client_books` | by role | Body `{to, expected_version, revision_digest, reason?}`. The version and the revision must be the ones on screen. |
+| `GET /reviews`, `GET /reviews/{id}` | `client_books` | members | The inbox; one review with its history. `usage_figures` is `true` only while review usage is recorded (#802). |
+| `POST /reviews/{id}/opened` | `client_books` | members | Body `{revision_digest, manifest_digest}`. The file of an approved report was opened and matched. Counted once per approval; returns `{recorded}`. |
+| `POST /reviews/{id}/state` | `client_books` | by role | Body `{to, expected_version, revision_digest, reason?, outcome?}`. The version and the revision must be the ones on screen. |
 | `GET /books/{id}/issued` | `client_books` and `report_issuance` | members | A client viewer also needs the owner's `client_share` consent, and sees only the copies a recipient's link could open now. |
 | `POST /issued/{id}/corrections` | `report_issuance` | owner | Body `{kind, reason, replacement_id?}`. Readers of a replaced copy see the reason; a withdrawn copy has no readers. A copy is replaced once, by a current copy. The approval behind a wrong copy ends. |
 | `GET`, `POST /issued/{id}/links` | `report_issuance` and `report_sharing` | owner | Body `{expires_at}`, at most 90 days ahead. Needs the `client_share` consent and a copy that may be read now. The token is returned once and never stored. |

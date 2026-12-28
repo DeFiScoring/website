@@ -4,13 +4,13 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**153 of 235 criteria are met across 49 issues.** Ready to close: #870. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
+**154 of 235 criteria are met across 49 issues.** Ready to close: #870. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
 | Kind | Criteria waiting |
 |---|---|
-| Owner decision | 24 |
+| Owner decision | 23 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
@@ -46,7 +46,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#799](https://github.com/DeFiScoring/website/issues/799) Distribution I3: batch reads, events and rating cards | 3 of 4 | none listed | Open |
 | [#800](https://github.com/DeFiScoring/website/issues/800) Distribution I4: read-only assistant connections | 5 of 5 | none listed | Open: criteria met, scope left |
 | [#801](https://github.com/DeFiScoring/website/issues/801) Validation S1: will advisors and risk teams pay | 1 of 5 | none listed | Open |
-| [#802](https://github.com/DeFiScoring/website/issues/802) Validation S2: measure completed reviews without logging holdings | 4 of 6 | none listed | Open |
+| [#802](https://github.com/DeFiScoring/website/issues/802) Validation S2: measure completed reviews without logging holdings | 5 of 6 | none listed | Open |
 | [#804](https://github.com/DeFiScoring/website/issues/804) Validation S4: written explanations against templates and people | 3 of 5 | none listed | Open |
 | [#805](https://github.com/DeFiScoring/website/issues/805) Validation S5: mobile report comprehension and handoff | 1 of 6 | none listed | Open |
 | [#806](https://github.com/DeFiScoring/website/issues/806) Distribution I5: cited research assistant | 3 of 4 | none listed | Open |
@@ -320,8 +320,8 @@ Queue growth was missing from the usage board and is added with this register.
 | 1 | One synthetic review traced from scope to retrieval, with the kind of proof at each step | Repository record: `docs/validation/risk/S2-S3-802-803-usage-reconstruction.md`<br>Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 | 2 | A valid disposition with retrievable evidence counts once; retries and visits do not | Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 | 3 | Out-of-order events rebuild to identical counts; a withdrawn item stays historical | Fixture test: `test/risk-review-telemetry.mjs`<br>Fixture test: `test/risk-review-telemetry-d1.mjs` | Nothing. Met. |
-| 4 | Completed and retrievable reviews are measured by eligible workspace-week | Fixture test: `test/risk-review-telemetry.mjs` | **Live provider or production:** The store is not connected to any route or queue, so nothing real is measured. *Owner: designated owner, then the platform session.* Next: Set the retention period, then connect the store. |
-| 5 | Second tenant and retention expiry tested; no customer data in telemetry | Fixture test: `test/risk-review-telemetry-d1.mjs` | **Owner decision:** The retention period is not set, and the code has no default on purpose. *Owner: designated owner.* Next: Choose a number of days. |
+| 4 | Completed and retrievable reviews are measured by eligible workspace-week | Fixture test: `test/risk-review-telemetry.mjs` | **Live provider or production:** The recording is built and switched off, so nothing real is measured. *Owner: designated owner.* Next: Approve the privacy text that names this data, then set the key and switch it on. |
+| 5 | Second tenant and retention expiry tested; no customer data in telemetry | Fixture test: `test/risk-review-telemetry-d1.mjs`<br>Owner decision: `docs/decisions/owner-packets.md` (2026-12-26) | Nothing. Met. |
 | 6 | The experiment register starts with no assumed passes | Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 
 ### #804 Validation S4: written explanations against templates and people

@@ -10,10 +10,10 @@
 // free text); the table's CHECK constraints refuse the same at the database.
 // review_decisions is written only by rebuild(), from review_events.
 //
-// The writer is review-telemetry-writer.js, off by default. expireAll() has to run daily.
+// The writer is review-telemetry-writer.js, off by default. The daily retention job calls expireAll().
 // ----------------------------------------------------------------------------
 
-import { pruneInBlocks } from "../retention-prune.js";
+import { pruneInBlocks } from "../prune-blocks.js";
 import { validateEvent, project, startedReviews, weekOf, workspaceWeeks } from "./review-telemetry.js";
 
 /** Review telemetry is kept this many days (owner decision, 2026-12-26, #802). */
