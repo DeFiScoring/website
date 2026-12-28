@@ -366,6 +366,21 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
   .ds-admin__filters select { min-width: 140px; }
 }
 
+/* Alert deliveries on a phone: one card for each, with the status and what can
+   be done about it first (#757). */
+@media (max-width: 760px) {
+  #alerts-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #alerts-table, #alerts-table tbody { display: block; }
+  #alerts-table tr[data-id] { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-bottom: 1px solid var(--ds-border); }
+  #alerts-table tr[data-id] td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
+  #alerts-table tr[data-id] td:empty { display: none; }
+  #alerts-table td[data-label]::before { content: attr(data-label) ": "; color: var(--ds-muted); }
+  #alerts-table td[data-label="Status"] { order: -3; }
+  #alerts-table td[data-label="Fired"] { order: -2; }
+  #alerts-table td:not([data-label]) { order: -1; }
+  #alerts-table .ds-admin__btn { min-height: 44px; }
+}
+
 /* ---- Health panel --------------------------------------------------------- */
 
 .ds-admin__hint {

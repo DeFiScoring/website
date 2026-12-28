@@ -16,6 +16,7 @@ import * as schedules from "../lib/pro/schedules.js";
 import { layoutId, PERSONAL, templateOf } from "../../assets/js/pro/scheduled-draft.js";
 import { instant, stillValid } from "../lib/pro/instant.js";
 import { hashOf } from "../lib/pi-hash.js";
+import { recordReviewStep, telemetryOn } from "../lib/risk/review-telemetry-writer.js";
 
 export const LIMITS = Object.freeze({ books: 50, members: 20, schedules: 20, link_days: 90, text: 500, alias: 80 });
 export const CLIENT_ROUTES = Object.freeze({ books: "client_books", reviews: "client_books", issued: "report_issuance", links: "report_sharing", schedules: "report_sync", drafts: "report_sync" });
@@ -30,7 +31,16 @@ const token = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8
 /** A short label or reason: trimmed text without control characters, or null. */
 const line = (v, max) => (typeof v === "string" && v.trim() && v.trim().length <= max && !/[\u0000-\u001f\u007f]/.test(v) ? v.trim() : null);
 
-/** c: { db, user, account, flags, now, grantsFor(book_id), quota } */
+/** Usage figures (#802), off by default. A failed write never changes the answer. */
+async function measure(c, rv, step, extra) {
+  if (!telemetryOn(c.env)) return;
+  try {
+    const book = await c.db.prepare("SELECT owner_user_id FROM pro_books WHERE book_id = ?").bind(rv.book_id).first();
+    if (book) await recordReviewStep(c.env, { ...rv, owner_user_id: book.owner_user_id }, step, { now: c.now, ...extra });
+  } catch { /* counted as missing, never as zero */ }
+}
+
+/** c: { db, env, user, account, flags, now, grantsFor(book_id), quota } */
 export async function handleClientBooks(request, parts, c) {
   const [area, ref, sub, subRef] = parts;
   if (!c.flags[CLIENT_ROUTES[area]]) return refuse("feature_disabled", 404);
@@ -117,6 +127,10 @@ const ROUTES = {
     const rv = await B.getReview(c.db, r.review_id);
     if (rv.manifest_digest !== manifest_digest) return refuse("manifest_differs", 409);
     const old = replaces ? await B.invalidateOnChange(c.db, { book_id: c.ref, old_digest: replaces, actor: c.user.id, now: c.now }) : null;
+    if (old?.invalidated) {
+      const before = await c.db.prepare("SELECT review_id, book_id, manifest_digest, version FROM pro_reviews WHERE book_id = ? AND revision_digest = ?").bind(c.ref, replaces).first();
+      await measure(c, before, "replaced", { version: before.version, successor: rv.review_id });
+    }
     return ok({ review: rv, replaced_approval: old?.invalidated ?? false }, r.created ? 201 : 200);
   },
 
@@ -143,6 +157,7 @@ const ROUTES = {
     if (!a?.ok) return refuse("not_found", 404);
     if (revision_digest !== rv.revision_digest) return refuse("different_revision", 409);
     const r = await B.transition(c.db, { review_id: c.ref, to, actor: c.user.id, reason, expected_version, now: c.now });
+    if (r.ok) await measure(c, rv, r.state, { version: r.version, stated: c.body.outcome });
     return r.ok ? ok({ review_id: r.review_id, state: r.state, version: r.version }) : denied(r);
   },
 

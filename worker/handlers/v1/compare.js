@@ -21,6 +21,7 @@ import { envelope, respond, errorBody, parseAsOf, ERROR_CODES } from '../../lib/
 import { classify, CLASSES, VOCABULARY_VERSION, METHODOLOGY_URL as GROUPS_URL } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
 import { ratingsInForce, ratingOf } from '../../lib/ratings-in-force.js';
+import { RISK_QUANTITY } from '../../lib/snapshot.js';
 import { handleV1Directory } from './assets.js';
 import { handleV1Rankings } from './rankings.js';
 import { handleV1Evidence } from './evidence.js';
@@ -65,7 +66,8 @@ const NOT_PUBLISHED = { status: 'not_published', value: null, band: null, withhe
 const summary = (item, dated) => {
   if (!item || (item.model_withdrawn && !dated)) return NOT_PUBLISHED;
   const { confidence, coverage, horizon, ...x } = ratingOf(item);
-  return { ...x, ...(item.model_withdrawn ? { model_withdrawn: true } : {}) };
+  // A severity never travels without its quantity, direction and horizon (#174).
+  return { ...x, ...(x.value == null ? {} : { quantity: RISK_QUANTITY, direction: 'higher_is_more_risk', horizon }), ...(item.model_withdrawn ? { model_withdrawn: true } : {}) };
 };
 const brief = (g) => (g ? { id: g.id, name: g.name } : null);
 
@@ -136,8 +138,11 @@ async function peers(ctx, id) {
   try { ratings = await ratingsInForce(ctx.db, ctx.asOf.explicit ? ctx.asOf.ms : null); } catch (e) { console.error('[v1 peers] ratings not read:', e?.message || e); }
   const rows = (list?.data || []).filter((r) => r.subject.subject_id !== id && ['ranked', 'withheld'].includes(r.rank_status)).map((r) => {
     const g = peerGroupOf(labels.get(r.subject.subject_id)).group;
+    const item = ratings?.get(r.subject.subject_id), rating = ratings ? summary(item, ctx.asOf.explicit) : null;
     return { asset_id: r.subject.subject_id, name: r.display_name, symbol: r.ticker, rank: r.rank, peer_group_id: g?.id ?? null, peer_group_name: g?.name ?? null,
-      rating_summary: ratings ? summary(ratings.get(r.subject.subject_id), ctx.asOf.explicit) : null };
+      rating_summary: rating,
+      // The recorded critical condition, rated or withheld (#525). Null where no rating is published, which is not "none recorded".
+      critical_condition: rating && rating !== NOT_PUBLISHED ? item.critical_condition ?? null : null };
   });
   const inGroup = (r) => !!mine.group && r.peer_group_id === mine.group.id;
   const listed = rows.filter(inGroup);
@@ -184,7 +189,7 @@ async function subject(ctx, id, labels) {
       : { ...NOT_PUBLISHED, confidence: null, coverage: null },
     critical_condition: s?.critical_condition ?? null, model_version: s?.model_version ?? null, snapshot_as_of: s?.as_of ?? null,
     evidence_observed_at: seen, evidence_age_days: daysBetween(seen, s?.as_of),
-    dimensions: (s?.dimensions || []).map((x) => ({ key: x.key, label: x.label, value: x.severity, unit: 'severity 0–100', direction: 'higher_is_more_risk', status: x.status, reason: x.reason,
+    dimensions: (s?.dimensions || []).map((x) => ({ key: x.key, label: x.label, value: x.severity, unit: 'severity 0–100', quantity: RISK_QUANTITY, direction: 'higher_is_more_risk', horizon: s.rating.horizon, status: x.status, reason: x.reason,
       evidence_age_days: daysBetween(newest(x.features.map((f) => f.observed_at)), s.as_of) })),
   };
 }

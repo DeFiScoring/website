@@ -350,7 +350,6 @@ async function allNamed(browser, base, vp) {
 const RESEARCH = [
   ["custody-por", "DefiCustodyPoR", ["custody-metrics-chart", "custody-history-chart"]],
   ["issuer-due-diligence", "DefiIssuerDD", ["issuer-trend-chart"]],
-  ["legal-compliance", "DefiLegalCompliance", ["legal-heatmap", "legal-trend"]],
   ["liquidity-redemption", "DefiLiquidityRedemption", ["liquidity-onchain-chart", "liquidity-redemption-chart"]],
   ["oracle-integrity", "DefiOracleIntegrity", ["oracle-failures-chart", "oracle-freshness-chart"]],
   ["yield-risk-adjusted", "DefiYieldRiskAdjusted", ["yield-stress-chart", "yield-history-chart", "yield-correlation-chart"]],

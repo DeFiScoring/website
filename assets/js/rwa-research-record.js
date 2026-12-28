@@ -113,12 +113,17 @@
     record_undated: "The record for this issuer has no review date or source yet. It is under review, and nothing from it is shown until then.",
     record_incomplete: "The research record for this issuer is incomplete. The score is withheld; what is missing is listed below and is not filled from a default.",
   };
+  // The same states on a page that shows facts and no score (page.facts, #544).
+  const FACT_TEXT = {
+    no_research_record: "No research record for this issuer, so nothing is shown.",
+    record_incomplete: "The research record for this issuer is incomplete, so none of it is shown. What is missing is listed below.",
+  };
   // The required fields of the six tables, in words.
   const FIELD_TEXT = {
-    scoreBase: "base score", complianceScoreBase: "base score", liquidityScoreBase: "base score", riskScoreBase: "base score", yieldScoreBase: "base score",
+    scoreBase: "base score", liquidityScoreBase: "base score", riskScoreBase: "base score", yieldScoreBase: "base score",
     metrics: "reliability metrics", attestationHistory: "attestation history",
     redFlags: "red flags", defaults: "defaults", trend12m: "twelve-month trend",
-    riskMap: "risk by region", pillars: "regulatory pillars", trendData: "review trend",
+    registeredIn: "place of registration", identityChecks: "identity checks", transferRestrictions: "transfer restrictions",
     fireSaleRisk: "fire-sale risk", redemptionTimeline: "time to redeem", secondaryMarketVolume: "secondary-market volume",
     onChainLiquidity: "on-chain liquidity", redemptionHistory: "redemption history",
     latencyMs: "oracle latency", redemptionRisk: "redemption risk", failurePatterns: "oracle failures", freshnessHours: "NAV freshness",
@@ -141,7 +146,8 @@
     const names = Object.keys(page.table || {});
     const said = {
       title: "No issuer has a dated research record yet",
-      detail: "The records for this page are being reviewed. Until one has a review date and a source, no score, grade or figure from it is shown.",
+      detail: "The records for this page are being reviewed. Until one has a review date and a source, " +
+        (page.facts ? "nothing from it is shown." : "no score, grade or figure from it is shown."),
       action: { label: "See RWA market data", href: "/dashboard/rwa-asset-score/" },
     };
     const S = root.DefiStatus;
@@ -185,9 +191,9 @@
     return `
       <div class="defi-card" style="text-align:center;padding:30px 20px" data-status="${esc(g.status)}" data-reason="${esc(g.reason)}">
         <h2 class="defi-card__title" style="margin-top:0">${esc(page.title)}</h2>
-        <div style="font-size:32px;font-weight:800;margin-top:14px;color:var(--defi-text-dim)">${g.reason === "issuer_unassigned" ? "No issuer selected" : "Not scored"}</div>
+        <div style="font-size:32px;font-weight:800;margin-top:14px;color:var(--defi-text-dim)">${g.reason === "issuer_unassigned" ? "No issuer selected" : page.facts ? "No record to show" : "Not scored"}</div>
         ${g.issuer ? `<div style="margin-top:10px;font-size:13px">Issuer: <strong>${esc(g.issuer)}</strong></div>` : ""}
-        <div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">${esc(STATE_TEXT[g.reason] || g.reason)}</div>
+        <div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">${esc((page.facts && FACT_TEXT[g.reason]) || STATE_TEXT[g.reason] || g.reason)}</div>
         ${missing}
         <div style="display:flex;justify-content:center;margin-top:16px">${chooserHtml(page, g, usable)}</div>
       </div>`;
@@ -270,7 +276,7 @@
   /**
    * One research page: what it shows, the issuer it is about, and its result.
    * opts: { box: id of the container, key: module key of the report snapshot,
-   *         show(container, g): draws a usable record and returns its score }
+   *         show(container, g): draws a usable record and returns its score, or null when page.facts is set }
    */
   function mount(page, opts) {
     let issuer = null, byReader = false, last = null, wallet;
@@ -285,7 +291,9 @@
         if (g.ok) score = opts.show(container, g);
         else container.innerHTML = stateHtml(page, g);
         bindChooser(container, choose);
-        last = publish(opts.key, result(g, score));
+        last = result(g, score);
+        // Facts are not a score: the report lists such a page without a number.
+        publish(opts.key, page.facts && g.ok ? Object.assign({}, last, { status: "insufficient", reason: "facts_only" }) : last);
       } catch (err) {
         console.warn("[" + page.id + "] render failed:", err);
         container.innerHTML = failedHtml(page);

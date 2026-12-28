@@ -22,6 +22,7 @@ import * as M from "../tools/intel/lib/release-manifest.mjs";
 import * as P from "../tools/intel/lib/release-publish.mjs";
 import * as V from "../tools/intel/lib/revocation.mjs";
 import { PATHS, STEPS } from "../tools/intel/lib/sync-client.mjs";
+import { stageEvidence } from "./lib/intel-evidence.mjs";
 import { writeChannel } from "../tools/intel/lib/channel-store.mjs";
 import { generateSigningKeyPair } from "../tools/intel/lib/signature.js";
 
@@ -44,6 +45,7 @@ const who = (id) => ({ id, key_id: `key-${id}`, issued_at: iso(T0 - DAY) });
 const must = async (p) => { const r = await p; if (!r.ok) throw new Error(JSON.stringify(r)); return r; };
 const store = new Map(), put = async (b) => { const d = await M.sha256Digest(b); store.set(d, b); return d; }, getObject = async (d) => store.get(d) ?? null;
 const cite = [{ kind: "ci-test-result", digest: await put(enc("synthetic log")) }];
+stageEvidence(db.db, cite[0]);
 async function admit(n, uses = ["storage", "indexing", "rag", "redistribution"]) {
   const uri = `kb://synthetic/${n}`, first = await must(k.observe({ kind: "knowledge", agent_id: "intel-processor", agent_ref: n, source: { system: "synthetic", uri }, source_revision: "r1", content_digest: "sha256:" + sha(n), observed_at: iso(clock) }));
   const id = first.canonical_id;

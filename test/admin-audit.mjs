@@ -266,6 +266,7 @@ function wellFormed(r, action, outcome) {
     const x = external.length, post = (id, body, act = "reconcile") => call(path(id, act), { ...A, method: "POST", body });
     const list = (await call("/api/admin/alerts/deliveries?status=sending", A)).json.deliveries;
     check("uncertain send: the list offers reconciling only once the live send's lease is over", list.length === 3 && list.every((d) => d.can_reconcile === (d.id !== "d_live")), list);
+    check("uncertain send: the list calls its outcome unknown and offers no replay", list.every((d) => d.outcome_unknown === (d.id !== "d_live") && d.can_replay === false), list);
     const blind = await post("d_open", { reason: "fixture" }, "replay");
     check("uncertain send: replay is refused", blind.status === 409 && blind.json.error === "outcome_unknown", blind);
     const h = await head();

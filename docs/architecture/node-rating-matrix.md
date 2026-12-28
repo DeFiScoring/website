@@ -24,9 +24,9 @@ A plain node answers questions about blocks, contracts, balances and events. It 
 | `portfolio` | native balance | a node | `getBalanceAt` | `state_at_block` | production reads it without the chain reader |
 | `portfolio` | token list with amounts | an index | `indexTokenHoldings` | `index_token_discovery` | production reads it without the chain reader |
 | `portfolio` | NFT collections | an index | **none yet** |  | production reads it without the chain reader |
-| `control_events` | newest block | a node | `getHead` | `latest_block` | the code reads through an adapter, and no job calls it |
-| `control_events` | block by number, to notice a replaced block | a node | `getBlock` | `latest_block` | the code reads through an adapter, and no job calls it |
-| `control_events` | role, upgrade, pause and oracle events | a node | `getLogs` | `logs` | the code reads through an adapter, and no job calls it |
+| `control_events` | newest block | a node | `getHead` | `latest_block` | the code reads through the chain reader, and no job calls it yet |
+| `control_events` | block by number, to notice a replaced block | a node | `getBlock` | `latest_block` | the code reads through the chain reader, and no job calls it yet |
+| `control_events` | role, upgrade, pause and oracle events | a node | `getLogs` | `logs` | the code reads through the chain reader, and no job calls it yet |
 | `ingest` | not specified yet ([#144](https://github.com/DeFiScoring/website/issues/144), [#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
 | `look_through` | not specified yet ([#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
 | `treasury` | not specified yet ([#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |

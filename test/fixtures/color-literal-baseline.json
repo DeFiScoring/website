@@ -11,7 +11,7 @@
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 100,
+    "colour": 98,
     "font": 4,
     "numeric": 6
   },
@@ -99,7 +99,7 @@
     "colour": 17
   },
   "assets/js/legal-compliance.js": {
-    "colour": 18
+    "colour": 1
   },
   "assets/js/liquidity-redemption.js": {
     "colour": 17

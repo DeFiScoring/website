@@ -35,7 +35,7 @@
     quiet_period: "held for your quiet hours", rate_limited: "channel rate limit reached", no_verified_channel: "no confirmed channel",
     webhook_not_in_plan: "webhooks are not part of your plan",
     send_error: "send failed, will retry", max_attempts: "gave up after the last retry",
-    outcome_unknown: "delivery could not be confirmed; not resent automatically", already_delivered: "already delivered",
+    outcome_unknown: "it may have arrived; not resent automatically", already_delivered: "already delivered",
     confirmed_delivered: "confirmed by our support team", confirmed_not_delivered: "did not arrive",
     digest: "sent in a digest", digest_overflow: "counted in a digest summary (the digest was capped)", grouped: "sent with related alerts",
   };
@@ -62,6 +62,7 @@
   function deliveryView(d) {
     d = d || {};
     var v = DELIVERY_VIEW[d.status] || { tone: "warning", label: "Unknown status (" + words(d.status || "none") + ")" };
+    if (d.reason === "outcome_unknown") v = { tone: "warning", label: "Not confirmed" };
     var p = d.payload || {};
     var summary = String(d.summary || KIND_LABELS[p.kind] || "Alert");
     var reason = DELIVERY_REASON[d.reason] || DELIVERY_REASON[d.error_message] || (d.status === "failed" ? whyNotDelivered(d.error_message) : null);

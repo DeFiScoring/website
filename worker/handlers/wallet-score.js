@@ -6,7 +6,7 @@
 // compatibility and echoed back as `requested_fiat`, but it does not reach the
 // portfolio that is scored. See SCORING_CURRENCY below for why.
 //
-// Multi-chain composite credit score (300–850, FICO-style). Composes T3
+// Multi-chain composite credit score (300–850). Composes T3
 // portfolio + T4 DeFi positions + governance + account age into 5 named
 // pillars with `real:true/false` flags.
 //

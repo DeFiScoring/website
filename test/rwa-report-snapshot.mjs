@@ -279,6 +279,7 @@ const SAYS_WHY = {
   no_rwa_holdings: "No tracked token found", all_holdings_unpriced: "No token has a price",
   coverage_below_minimum: "Too few tokens can be rated", scan_incomplete: "Wallet partly read",
   render_failed: "Unavailable",
+  facts_only: "Facts, no score",
 };
 const moduleSays = (m) => (m.status !== "observed" && SAYS_WHY[m.reason]) ||
   (m.key === "portfolioAggregate" && m.status === "unavailable" ? "Wallet not read" : SAYS[m.status]);

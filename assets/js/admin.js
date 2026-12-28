@@ -442,6 +442,11 @@
   }
 
   // -- panel: alerts -------------------------------------------------------
+  // Why a delivery stands where it does, when no error was stored with it.
+  const DELIVERY_NOTE = {
+    confirmed_delivered: "Staff confirmed that it arrived", confirmed_not_delivered: "Staff confirmed that it did not arrive",
+    quiet_period: "Held for quiet hours", rate_limited: "Channel limit reached", no_verified_channel: "No confirmed channel",
+  };
   async function loadAlerts() {
     const status = $("#alerts-status").value;
     const tbody  = $("#alerts-table tbody");
@@ -454,16 +459,16 @@
     const rows = body.deliveries || [];
     if (!rows.length) { tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-muted)">No deliveries yet.</td></tr>`; return; }
     tbody.innerHTML = rows.map((d) => `
-      <tr data-id="${escapeHtml(d.id)}">
-        <td>${escapeHtml(fmtTs(d.fired_at))}</td>
-        <td class="mono">${escapeHtml(shortAddr(d.primary_wallet))}</td>
-        <td>${escapeHtml(d.channel_kind || "—")}</td>
-        <td>${escapeHtml(d.destination || "—")}</td>
-        <td>${pill(d.status, d.status)}</td>
-        <td style="color:var(--ds-muted);font-size:12px">${escapeHtml(d.error_message || "")}</td>
-        <td>${d.can_reconcile
+      <tr role="row" data-id="${escapeHtml(d.id)}">
+        <td role="cell" data-label="Fired">${escapeHtml(fmtTs(d.fired_at))}</td>
+        <td role="cell" data-label="Wallet" class="mono">${escapeHtml(shortAddr(d.primary_wallet))}</td>
+        <td role="cell" data-label="Channel">${escapeHtml(d.channel_kind || "—")}</td>
+        <td role="cell" data-label="Destination">${escapeHtml(d.destination || "—")}</td>
+        <td role="cell" data-label="Status">${pill(d.status, d.outcome_unknown ? "outcome unknown" : d.status)}</td>
+        <td role="cell" data-label="Why" style="color:var(--ds-muted);font-size:12px">${escapeHtml(d.error_message || DELIVERY_NOTE[d.reason] || "")}</td>
+        <td role="cell">${d.can_reconcile
           ? `<button class="ds-admin__btn" data-act="delivered">It arrived</button> <button class="ds-admin__btn" data-act="not_delivered">It did not arrive</button>`
-          : d.status === "sending" ? "" : `<button class="ds-admin__btn" data-act="replay">Replay</button>`}</td>
+          : d.can_replay ? `<button class="ds-admin__btn" data-act="replay">Replay</button>` : ""}</td>
       </tr>
     `).join("");
     tbody.addEventListener("click", onAlertRowClick, { once: true });

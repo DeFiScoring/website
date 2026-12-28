@@ -238,9 +238,9 @@
     button.disabled = true;
     try { await action(); }
     catch (e) {
-      fail(e.message === "session_unavailable"
+      fail(e && e.message === "session_unavailable"
         ? "Your session could not be confirmed. Allow cookies for this site and try again."
-        : fallback, at || { after: button, focus: button });
+        : typeof fallback === "function" ? fallback(e) : fallback, at || { after: button, focus: button });
     } finally {
       button.disabled = false;
       methods.removeAttribute("aria-busy");
@@ -329,10 +329,15 @@
     attempt(wallet, async function () {
       var address = await window.DefiWallet.connect(wallet);
       if (!address) { status.textContent = "Wallet connection cancelled. Choose a method to try again."; return; }
-      status.textContent = "Confirm the sign-in message in your wallet.";
+      status.textContent = "Preparing the message for your wallet.";
+      var signer = await window.DefiWallet.signingContext();
+      var sign = function (message, account) {
+        status.textContent = "Confirm the message in your wallet.";
+        return signer.signMessage(message, account);
+      };
       if (signedIn) {
         try {
-          await auth.linkWallet(address, window.DefiWallet.signMessage);
+          await auth.linkWallet(address, sign, null, signer);
         } catch (e) {
           var said = e.detail || {}, at = { after: wallet, focus: wallet };
           if (auth.isSessionExpired()) return showEnded(true);
@@ -350,11 +355,13 @@
           return;
         }
       } else {
-        await auth.signIn(address, window.DefiWallet.signMessage);
+        await auth.signIn(address, sign, signer);
       }
       await completeSignIn();
-    }, signedIn ? "The wallet was not linked. Try again or choose another method."
-      : "Wallet sign-in did not finish. Try again or choose another method.");
+    }, function (e) {
+      return window.DefiWallet.problem(e) || (signedIn ? "The wallet was not linked. Try again or choose another method."
+        : "Wallet sign-in did not finish. Try again or choose another method.");
+    });
   });
 
   function onSignOut(id, end, done, failed) {

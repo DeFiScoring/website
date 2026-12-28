@@ -749,9 +749,12 @@ function contrastOf(sel) {
   // what happened and what to do next, never a code.
   {
     const W3 = "0x" + "3".repeat(40), linked = [W1, W2].map((wallet_address, i) => ({ wallet_address, label: null, tags: [], is_primary: i === 0 }));
+    const sent = []; // the messages of the linking requests
     let answer; // [status, body], null for no answer at all, or "nonce" for a session that is already gone
     const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, wallets: linked, api: (u, r) => {
       if (u.pathname === "/api/auth/nonce" && answer === "nonce") return json(r, 401, { success: false, error: "unauthorized", reason: "session_not_found_or_expired" });
+      if (u.pathname === "/api/auth/nonce" && u.searchParams.get("chain_id") !== "8453") return json(r, 400, { success: false, error: "unsupported_chain" });
+      if (u.pathname === "/api/wallets/link") sent.push(JSON.parse(r.request().postData()).message);
       if (u.pathname === "/api/auth/nonce") return json(r, 200, { success: true, nonce: "n12345678", address_checksum: W3 });
       if (u.pathname !== "/api/auth/logout" && !u.pathname.startsWith("/api/wallets/")) return json(r, 404, { success: false, error: "stubbed" });
       return answer ? json(r, ...answer) : r.abort();
@@ -764,8 +767,19 @@ function contrastOf(sel) {
       await page.evaluate(() => { const c = document.querySelector("[data-edit-cancel]"); if (c) c.click(); document.querySelector("[data-rename]").click(); });
       await page.evaluate(() => { document.querySelector("#defi-wallet-edit-label").value = "Cold storage"; document.querySelector("[data-edit] [type=submit]").click(); });
     };
-    const link = async (signs) => {
-      await page.evaluate(([wallet, ok]) => Object.assign(window.DefiWallet, { connect: async () => wallet, signMessage: async () => { if (ok) return "0x1234"; throw { code: 4001, message: "User rejected the request." }; } }), [W3, signs]);
+    // The wallet is a synthetic provider behind the page's own signing code, so its
+    // refusals arrive the way a wallet sends them.
+    const link = async (signs, wallet = {}) => {
+      await page.evaluate(([address, ok, { chains = ["0x2105"], refuse = { code: 4001, message: "User rejected the request." } }]) => {
+        const provider = { request: async ({ method, params }) => {
+          if (method === "eth_requestAccounts") return [address];
+          if (method === "eth_chainId") { const c = chains.length > 1 ? chains.shift() : chains[0]; if (!c) throw { code: 4900, message: "Disconnected." }; return c; }
+          if (method !== "personal_sign" || params[1] !== address) throw new Error("unexpected request");
+          if (!ok) throw refuse;
+          return "0x1234";
+        } };
+        window.DefiWallet.connect = () => window.DefiWallet.connectWith(provider);
+      }, [W3, signs, wallet]);
       await press("#defi-wallet-picker-add");
     };
     const box = () => page.evaluate(() => document.querySelector(".defi-toast [role=status]").textContent + document.querySelector(".defi-toast [role=alert]").textContent);
@@ -782,6 +796,12 @@ function contrastOf(sel) {
       ["sign out, a server error", () => press("#defi-wallet-picker-signout"), no(500), "You were not signed out because of a problem on our side. Try again in a few minutes."],
       ["sign out, no answer", () => press("#defi-wallet-picker-signout"), null, "No answer from DeFi Scoring, so we can't tell whether you were signed out. Check your connection and try again."],
       ["link, declined in the wallet", () => link(false), null, "Your wallet did not sign the request, so nothing was linked. Try again and approve it there."],
+      ["link, declined with a text and no number", () => link(false, { refuse: { message: "User denied message signature" } }), null, "Your wallet did not sign the request, so nothing was linked. Try again and approve it there."],
+      ["link, a request is still open in the wallet", () => link(false, { refuse: { code: -32002, message: "Already processing." } }), null, "A request is already open in your wallet. Finish or dismiss it there, then try again. Nothing was linked."],
+      ["link, the wallet fails", () => link(false, { refuse: { code: -32603, message: "Internal error." } }), null, "Your wallet could not sign the message. Unlock it, then try again. Nothing was linked."],
+      ["link, a network we do not support", () => link(true, { chains: ["0x14a34"] }), null, "Switch to Ethereum or Base in your wallet, then try again. Nothing was linked."],
+      ["link, the network changes before signing", () => link(true, { chains: ["0x2105", "0x1"] }), null, "Your wallet changed networks. Try again on the network you want to use. Nothing was linked."],
+      ["link, the wallet is locked", () => link(true, { chains: [null] }), null, "Could not read the wallet network. Unlock your wallet and try again. Nothing was linked."],
       ["link, another account's wallet", () => link(true), no(409, "wallet_owned_by_another_user"), "That wallet is linked to another account, so it was not linked to yours."],
       ["link, one too many", () => link(true), no(402, "wallet_limit_reached", { current: 3, limit: 3, current_tier: "pro", upgrade_url: "/pricing/" }), "Your Pro plan includes 3 linked wallets and you have 3, so nothing was linked. Unlink one to make room, or choose a larger plan."],
       ["link, after the plan got smaller", () => link(true), no(402, "wallet_limit_reached", { current: 7, limit: 3, current_tier: "pro", upgrade_url: "/pricing/" }), "Your Pro plan includes 3 linked wallets and you have 7, so nothing was linked. Unlink 5 to make room, or choose a larger plan."],
@@ -793,6 +813,7 @@ function contrastOf(sel) {
     }
     ok("wallet menu: a label that was not saved stays in its field", await page.inputValue("#defi-wallet-edit-label") === "Cold storage");
     ok("wallet menu: only unlinking asks in a dialog of the browser", asked.length === 6 && asked.every((q) => q.startsWith("Unlink ")), asked);
+    ok("wallet menu: only a signed request is sent, for the network of the wallet", sent.length === 3 && sent.every((m) => m.includes("\nChain ID: 8453\n")), sent);
     ok("wallet menu: unlinking says first what happens to the alert rules", asked[0] === "Unlink 0x2222\u20262222? Alert rules for it are turned off. You can link it again later, but its rules stay off until you turn them on.", asked[0]);
     // How the buttons wrap depends on the width, and the menu hangs from one of them.
     if (!(await page.isVisible("#defi-wallet-picker-menu"))) await press("#defi-wallet-picker-toggle");

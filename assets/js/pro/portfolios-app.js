@@ -13,6 +13,7 @@
 import * as V from "./portfolios-view.js";
 import { esc } from "./export.js";
 import { saveBeforeHandoff, recoverOnReturn } from "./book-return.js";
+import { writeHandoff } from "./handoff.js";
 
 const $ = (s) => document.querySelector(s);
 const root = $("#pf-root"), main = $("#pf-main"), state = $("#pf-state"), msg = $("#pf-msg"), box = $("#pf-confirm"), live = $("#pro-live");
@@ -63,6 +64,8 @@ function draw() {
   $("#pf-snaps").innerHTML = V.snapshotsHtml(jobs);
   for (const el of [$("#pf-add-card"), $("#pf-snap-card"), $('[data-act="delete"]')]) el.hidden = !open;
   if (open) $("#pf-import").search = "?id=" + encodeURIComponent(id);
+  const analyze = $("#pf-analyze"); // on the page only while the Analysis page is (#865)
+  if (analyze) { analyze.hidden = !open; analyze.search = "?from=portfolio" + (open ? "&portfolio=" + encodeURIComponent(id) : ""); }
   // Only on a build with the stress lab.
   const lab = $("#pf-lab");
   if (lab) { lab.hidden = !open; if (open) lab.search = "?portfolio=" + encodeURIComponent(id); }
@@ -172,6 +175,28 @@ async function showSnapshot(job_id) {
   $("#pf-snap").innerHTML = r.ok ? V.snapshotHtml(r.body) : `<p class="pr-warn">${esc(V.refusalText(r))}</p>`;
   $("#pf-snap-h")?.focus();
 }
+/** The figures come from the server each time, so a report never starts from what an older page still shows. */
+async function readReport(exclude = []) {
+  const job = $("#pf-snap [data-snapshot]")?.dataset.snapshot, mine = turn;
+  const q = exclude.map((a) => "exclude=" + encodeURIComponent(a)).join("&");
+  const r = await v1("GET", at(`/snapshots/${encodeURIComponent(job)}/report${q ? "?" + q : ""}`));
+  if (mine !== turn || ended(r)) return null;
+  if (r.ok) return r.body;
+  say(V.refusalText(r), true); msg.scrollIntoView({ block: "nearest" });
+  return null;
+}
+async function askReport() {
+  const r = await readReport();
+  if (!r) return;
+  $("#pf-report-slot").innerHTML = V.reportFormHtml(r);
+  $("#pf-report-h").focus();
+}
+async function openReport() {
+  const r = await readReport([...root.querySelectorAll('#pf-report input[name="exclude"]:checked')].map((x) => x.value));
+  if (!r) return;
+  if (!store() || !writeHandoff(store(), r.handoff)) return say("This browser does not let the page keep data for the next page, so the report could not be opened. Allow site data and try again.", true);
+  location.assign("/dashboard/reports/?from=portfolios");
+}
 async function requestSnapshot() {
   const r = await v1("POST", at("/snapshots"), {});
   if (ended(r)) return;
@@ -225,7 +250,7 @@ root.addEventListener("click", (e) => {
   if (act === "no") return closeConfirm();
   if (act === "remove") return ask(V.impact("remove", { member: members.find((m) => m.account_id === account) }), { kind: "remove", account_id: account });
   if (act === "delete") return ask(V.impact("delete", { members, jobs, name: books.find((x) => x.portfolio_id === id)?.name }), { kind: "delete" });
-  const work = { yes: confirmed, add: addTicked, keep, snapshot: requestSnapshot, "open-snapshot": () => showSnapshot(job),
+  const work = { yes: confirmed, add: addTicked, keep, snapshot: requestSnapshot, report: askReport, "report-open": openReport, "open-snapshot": () => showSnapshot(job),
     undo: async () => settle(await change({ seq: version }, "/members/revert"), "The last change was undone.", { undoable: false }) }[act] || (() => flag(act, account));
   once(b, work);
 });

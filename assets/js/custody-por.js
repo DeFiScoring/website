@@ -62,8 +62,8 @@
       sources: ["Deloitte monthly attestations", "Circle weekly reserve disclosures", "BlackRock Circle Reserve Fund"],
     },
     "Paxos": {
-      custodian: "Paxos Trust (NYDFS-chartered)",
-      custodyType: "NYDFS limited-purpose trust",
+      custodian: "Paxos Trust",
+      custodyType: "Limited-purpose trust",
       porProvider: "Withum monthly attestations",
       porStatus: "Verified",
       porFrequency: "Monthly",
@@ -72,7 +72,7 @@
       scoreBase: 805,
       metrics: { "Insurance coverage": 90, "Audit frequency": 94, "Cold storage / segregation": 95, "Redemption reliability": 92, "Reserve transparency": 92 },
       attestationHistory: [770, 780, 788, 794, 798, 802, 805],
-      sources: ["Withum monthly attestations", "NYDFS examinations", "Paxos reserve reports"],
+      sources: ["Withum monthly attestations", "Paxos reserve reports"],
     },
     "Tether": {
       custodian: "Cantor Fitzgerald + multiple bank counterparties",
@@ -89,7 +89,7 @@
     },
     "Franklin": {
       custodian: "BNY Mellon (cash) · Franklin Templeton transfer agency",
-      custodyType: "Qualified custodian + '40 Act fund (BENJI)",
+      custodyType: "Qualified custodian, registered fund (BENJI)",
       porProvider: "Daily NAV publication",
       porStatus: "Verified",
       porFrequency: "Daily NAV · annual audit",

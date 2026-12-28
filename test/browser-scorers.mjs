@@ -115,7 +115,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
 
   // Every module that graded before #523 now calls the shared table and
   // keeps no cut-off of its own.
-  const RWA = ["custody-por", "issuer-due-diligence", "legal-compliance", "liquidity-redemption", "oracle-integrity",
+  const RWA = ["custody-por", "issuer-due-diligence", "liquidity-redemption", "oracle-integrity",
     "portfolio-rwa-exposure", "rwa-chatbot", "rwa-report-snapshot", "yield-risk-adjusted", "rwa-asset-score"];
   for (const f of RWA) {
     const file = `assets/js/${f}.js`;
@@ -130,7 +130,6 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
     "liquidity-redemption": ["#2bd4a4", "#22d3ee", "#f5b042", "#fc6464"],
     "oracle-integrity": ["#2bd4a4", "#8a5cff", "#f5b042", "#fc6464"],
     "issuer-due-diligence": ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"],
-    "legal-compliance": ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"],
     "portfolio-rwa-exposure": ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"],
     "yield-risk-adjusted": ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"],
     "rwa-asset-score": ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"],

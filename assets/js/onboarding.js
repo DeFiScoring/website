@@ -283,9 +283,11 @@
   // DefiAuth throws "nonce_failed:<code>" or "verify_failed:<code>".
   function signInFailed(e) {
     var msg = String((e && e.message) || "");
-    if ((e && typeof e.code === "number") || /user_rejected|user denied|cancel/i.test(msg)) {
+    if ((e && e.code === "wallet_declined") || msg === "user_rejected_signature") {
       return "Your wallet did not sign the request, so you are not signed in. Try again and approve it there.";
     }
+    var why = window.DefiWallet && window.DefiWallet.problem && window.DefiWallet.problem(e);
+    if (why) return why;
     if (e instanceof TypeError) return "No answer from DeFi Scoring, so you are not signed in. Check your connection and try again.";
     if (/^verify_failed:/.test(msg)) return "The signature was not accepted, so you are not signed in. Try again and approve the request within 5 minutes.";
     return "The sign-in did not finish, so you are not signed in. Try again, or use another way to sign in.";
@@ -356,11 +358,8 @@
           return;
         }
         btn.textContent = "Signing…";
-        // Use the picked provider's signer (falls back to window.ethereum
-        // if the modal wasn't used, e.g. in-app browser auto-connect).
-        var signFn = (window.DefiWallet && window.DefiWallet.signMessage) ||
-                     window.DefiAuth.metamaskSign;
-        await window.DefiAuth.signIn(addr, signFn);
+        var signer = await window.DefiWallet.signingContext();
+        await window.DefiAuth.signIn(addr, signer.signMessage, signer);
         renderStep(2);
       } catch (e) {
         btn.disabled = false; btn.textContent = SIGN_IN;

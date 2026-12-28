@@ -41,7 +41,7 @@
 
 import { handleV1Rankings } from './rankings.js';
 import { envelope, canonicalJson, parseAsOf, errorBody, ERROR_CODES, LICENSE_NOTICE } from '../../lib/read-envelope.js';
-import { getItem, currentPointer } from '../../lib/snapshot.js';
+import { getItem, currentPointer, RISK_QUANTITY } from '../../lib/snapshot.js';
 import { evidenceExport } from '../../lib/risk-cohort.js';
 import { FEATURE_CONTRACTS } from '../../lib/risk-features.js';
 import { assetEvidencePayload, evidenceItemsFor, redistributable, withheldStatus } from '../../lib/evidence.js';
@@ -353,7 +353,7 @@ export async function evidenceBody(db, got, { id, register, now }) {
       model_card_url: exp.model.card_ref ? '/' + exp.model.card_ref.replace(/\.md$/, '/') : null,
       aggregation: params.aggregation?.method ?? null,
       rating: { status: item.state, value: rated ? item.overall.severity : null, band: rated ? item.overall.band : null, label: item.label ?? null,
-        direction: item.overall?.direction ?? params.direction ?? null, horizon: item.overall?.horizon ?? params.horizon ?? null, as_of: asOf,
+        quantity: RISK_QUANTITY, direction: item.overall?.direction ?? params.direction ?? null, horizon: item.overall?.horizon ?? params.horizon ?? null, as_of: asOf,
         confidence: item.overall?.confidence ?? null, coverage: item.coverage?.value ?? null, withheld_reason: item.reasons?.[0] ?? null, reasons: item.reasons || [] },
       dimensions,
       unattributed_features: unattributed,

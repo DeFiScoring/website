@@ -88,6 +88,7 @@ export const SECRET_PATTERNS = [
   ["github-token", /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
   ["github-pat", /\bgithub_pat_[A-Za-z0-9_]{40,}\b/],
   ["aws-access-key", /\bA[KS]IA[0-9A-Z]{16}\b/],
+  ["gitlab-token", /\bgl(?:pat|dt|rt|cbt|ptt|ft|soat|oas|agent|imt)-[A-Za-z0-9_.-]{20,}/],
   ["slack-token", /\bxox[abprs]-[A-Za-z0-9-]{10,}/],
   ["google-api-key", /\bAIza[0-9A-Za-z_-]{35}\b/],
   ["google-oauth-token", /\bya29\.[0-9A-Za-z_-]{20,}/],

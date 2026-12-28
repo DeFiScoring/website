@@ -5,7 +5,7 @@
  * EIP-6963 announce/request handshake and falls back to legacy
  * window.ethereum when no wallet announces itself.
  *
- * Public API (unchanged for backwards compat):
+ * Public API:
  *   DefiWallet.connect()            -> Promise<address|null>
  *   DefiWallet.disconnect()         -> void
  *   DefiWallet.address              -> string|null (follows defi:wallet-changed)
@@ -13,6 +13,8 @@
  *   DefiWallet.on(evt, cb)          -> evt: "change"
  *   DefiWallet.providers            -> [{info, provider}]   (EIP-6963 list)
  *   DefiWallet.connectWith(provider)-> Promise<address|null>
+ *   DefiWallet.signingContext()     -> Promise<{chainId, signMessage}>
+ *   DefiWallet.problem(error)       -> what to do next, in words, or null when the wallet is not the cause
  *   DefiWallet.provider             -> the EIP-1193 provider to read with, or null
  *   DefiWallet.pageWallet()         -> { status, wallet, signedIn }, see below
  *   DefiWallet.onPageWallet(cb)     -> cb(pageWallet()) now and on every change
@@ -253,15 +255,68 @@
     bindProviderEvents(window.ethereum);
   }
 
-  // SIWE / personal_sign helper. Prefers the provider the user just picked
-  // via the modal so multi-wallet setups (MetaMask + Rabby + Coinbase all
-  // injected) sign with the right wallet. Falls back to window.ethereum
-  // when no provider has been selected yet (covers in-app browsers that
-  // don't go through the modal).
+  function signingProvider() {
+    const provider = state.selectedProvider || window.ethereum;
+    if (!provider) throw walletError("wallet_missing");
+    return provider;
+  }
+
+  // What went wrong in the wallet itself. The site did nothing wrong then, and the
+  // session has not ended, so a page must not say either.
+  const PROBLEMS = {
+    wallet_missing: "No wallet answers on this page. Open or unlock your wallet, then try again.",
+    wallet_declined: "The signature was declined. Try again and confirm it in your wallet.",
+    wallet_busy: "A request is already open in your wallet. Finish or dismiss it there, then try again.",
+    wallet_failed: "Your wallet could not sign the message. Unlock it, then try again.",
+    wallet_chain_changed: "Your wallet changed networks. Try again on the network you want to use.",
+    wallet_chain_unavailable: "Could not read the wallet network. Unlock your wallet and try again.",
+    unsupported_chain: "Switch to Ethereum or Base in your wallet, then try again.",
+    user_rejected_signature: "The signature was declined. Try again and confirm it in your wallet.",
+  };
+  function walletError(code) { return Object.assign(new Error(code), { code }); }
+  function problem(e) {
+    const code = String((e && (e.code || e.message)) || "").replace(/^nonce_failed:/, "");
+    return Object.hasOwn(PROBLEMS, code) ? PROBLEMS[code] : null;
+  }
+
+  // Wallets answer with their own numbers (EIP-1193, EIP-1474) or only with a text.
+  async function ask(provider, request, otherwise) {
+    try { return await provider.request(request); } catch (e) {
+      console.warn("[wallet-connect] " + request.method + " refused:", e);
+      const n = e && e.code;
+      throw walletError(n === 4001 || /reject|denied|declin|cancel/i.test((e && e.message) || "") ? "wallet_declined"
+        : n === -32002 ? "wallet_busy"
+        : n === 4900 || n === 4901 ? "wallet_chain_unavailable" : otherwise);
+    }
+  }
+
+  function requestSignature(provider, message, address) {
+    // personal_sign expects hex data. The API still verifies the original UTF-8 message.
+    const data = "0x" + Array.from(new TextEncoder().encode(message), byte => byte.toString(16).padStart(2, "0")).join("");
+    return ask(provider, { method: "personal_sign", params: [data, address] }, "wallet_failed");
+  }
+
+  async function readChainId(provider) {
+    const chain = await ask(provider, { method: "eth_chainId" }, "wallet_chain_unavailable");
+    const id = typeof chain === "string" && /^(?:0x[0-9a-f]+|[1-9][0-9]*)$/i.test(chain) ? Number(chain) : chain;
+    if (!Number.isSafeInteger(id) || id < 1) throw walletError("wallet_chain_unavailable");
+    return id;
+  }
+
+  async function signingContext() {
+    const provider = signingProvider();
+    const chainId = await readChainId(provider);
+    return {
+      chainId,
+      async signMessage(message, address) {
+        if (await readChainId(provider) !== chainId) throw walletError("wallet_chain_changed");
+        return requestSignature(provider, message, address);
+      },
+    };
+  }
+
   async function signMessage(message, address) {
-    var provider = state.selectedProvider || window.ethereum;
-    if (!provider) throw new Error("no_wallet_provider");
-    return provider.request({ method: "personal_sign", params: [message, address] });
+    return requestSignature(signingProvider(), message, address);
   }
 
   window.DefiWallet = {
@@ -269,7 +324,9 @@
     connectWith,
     disconnect,
     shorten,
+    signingContext,
     signMessage,
+    problem,
     get address() { return state.address; },
     get selectedProvider() { return state.selectedProvider; },
     get provider() { return state.selectedProvider || window.ethereum || null; },

@@ -59,6 +59,8 @@
   {"table":"registry_labels","statements":4,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses. To fix: no index covers a subject's other labels; read when an asset's class is corrected.","issue":"#1732"},
   {"table":"registry_names","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
   {"table":"registry_relationships","statements":1,"reason":"To fix: the table has no index for this condition.","issue":"#1732"},
+  {"table":"review_decisions","statements":1,"reason":"To fix: the daily expiry finds rows by date over every member, and no index starts with the date. It runs in blocks. #802 adds the index after the migration hold.","issue":"#802"},
+  {"table":"review_events","statements":1,"reason":"To fix: the daily expiry finds rows by date over every member, and no index starts with the date. It runs in blocks. #802 adds the index after the migration hold.","issue":"#802"},
   {"table":"review_queue_items","statements":1,"reason":"To fix: the statement reads or groups the whole table and has no limit.","issue":"#1732"},
   {"table":"risk_overrides","statements":2,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
   {"table":"risk_snapshot_items","statements":6,"reason":"To fix: the table has no index for this condition.","issue":"#1732"},

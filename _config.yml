@@ -15,7 +15,7 @@ url: "https://defiscoring.com"
 title: "DeFi Scoring"
 tagline: "Your on-chain credit score. Instant. Verifiable. Actionable."
 description: "DeFiScore gives any wallet an on-chain credit score (300–850), a comparison of your holdings with a target risk profile, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon. Instant. Verifiable. Actionable."
-keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk profile, on-chain FICO, Aave risk, Compound risk, DeFi underwriting, DeFiScore"
+keywords: "on-chain credit score, DeFi credit score, wallet credit score, wallet risk signals, portfolio risk profile, Aave risk, Compound risk, DeFiScore"
 lang: en_US
 
 # Canonical social image used by Open Graph + Twitter cards when a page does
@@ -117,11 +117,24 @@ stress_lab: false
 # set both together: test/facts.mjs fails when they differ. Rollback: set false.
 public_status: false
 
+# Analysis (#865). Builds /dashboard/analysis/ and puts an Analyze link on the
+# pages it can start from. The included calculation on an own portfolio also
+# needs the Worker's PORTFOLIO_RISK_API_ENABLED. Hosted specialists are not
+# offered and no page can start or charge one. Off until the owner releases it.
+# Rollback: set false.
+analysis_studio: false
+
 # Research assistant (#806). Builds /dashboard/research-assistant/, links it in
 # the sidebar and points to it from the Risk Profiler and the AI Risk Advisor.
 # Answers also need the Worker's PORTFOLIO_RISK_API_ENABLED. No AI service is
 # used. Off until the owner releases both. Rollback: set false.
 research_assistant: false
+
+# Developer sandbox (#798). Builds /developers/sandbox/: the proposed /v2 API on
+# invented data, run in the visitor's browser. It calls no service, issues no
+# real key and nothing links to it. Off until the owner approves a hosted
+# portal. Rollback: set false.
+developer_sandbox: false
 
 # Build settings. /feed.xml (formerly the jekyll-feed plugin) is written by
 # scripts/build-site.mjs.

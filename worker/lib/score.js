@@ -1,6 +1,6 @@
 // worker/lib/score.js
 // ----------------------------------------------------------------------------
-// Multi-chain wallet credit score (300–850, FICO-style).
+// Multi-chain wallet credit score (300–850).
 //
 // Composes the outputs of T3 (portfolio) + T4 (defi, nfts) into 5 named
 // pillars, each tagged `real: true/false` so the dashboard can be honest
@@ -947,7 +947,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain, 
     adjustments.push({ name: 'over_concentrated', delta: -50, reason: `${Math.round(Ph.topPositionShare*100)}% in single position` });
   }
 
-  // Clamp to FICO range.
+  // Clamp to 300–850.
   const score = Math.max(300, Math.min(850, baseScore));
   const score_band = bandForScore(score);
 

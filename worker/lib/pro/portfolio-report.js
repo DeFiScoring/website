@@ -37,10 +37,12 @@ const norm = (x) => (typeof x === "string" && /^\d+(\.\d+)?$/.test(x) ? x : null
  *   snapshot,                                       snapshotAt(book, cutoff) (#844)
  *   view,                                           sealView(...) (#847)
  *   aliases?: { [account_id]: "Main wallet" },      owner's labels
- *   holdings?: [{ claim_id, account_id, asset, quantity?, value: "dec"|null, observed_at, basis: { view_hash } }],
+ *   holdings?: [{ claim_id, account_id, asset, quantity?, value: "dec"|null, reason?, observed_at, basis: { view_hash } }],
  *   wrapped?: { basis, holdings: [{ id, account_id, wrapper|asset, units, observed_at }], wrappers, assets },
  *   loans?: { basis, positions: [loan-health positions + { observed_at }] },
  *   flows?: { basis, result: reconcile(...) },
+ *   loans_not_read?: true,                          no loan source was read: each wallet that was read gets one missing loan row
+ *   left_out_accounts?: [account ids the owner keeps out of the totals; named as excluded, never valued],
  *   excluded_assets?: [asset ids the owner excluded from this report],
  *   currency?, audience?, scenarios?, notes?, model?, methods?, policy_versions?
  * }
@@ -86,7 +88,9 @@ export function reportInputFromPortfolio(args) {
   if (late.length) return refuse("after_cutoff", late.length);
 
   // Accounts: opaque ref plus the owner's alias, in a stable order.
-  const sorted = [...members].sort();
+  // The numbering of the snapshot's own accounts does not depend on who is left out.
+  const outside = [...new Set(args.left_out_accounts || [])].filter((a) => !members.has(a)).sort();
+  const sorted = [...[...members].sort(), ...outside];
   const aliases = args.aliases || {};
   const acct = new Map(sorted.map((a, i) => [a, { ref: ref("acct", a), label: scopedLabel(aliases[a], `Account ${i + 1}`) }]));
 
@@ -142,8 +146,16 @@ export function reportInputFromPortfolio(args) {
       quantity: norm(h.quantity), account_id: a.ref, account_label: a.label, evidence_ids: [walletEv(h.account_id)].filter(Boolean), observed_at: iso(h.observed_at) };
     if (excluded.has(h.asset)) positions.push({ ...base, status: "excluded", reason: "excluded_by_owner" });
     else if (said.get(h.claim_id).size > 1) positions.push({ ...base, quantity: null, status: "missing", reason: "conflicting_claim" });
-    else if (value == null) positions.push({ ...base, status: "missing", reason: "no_price" });
+    else if (value == null) positions.push({ ...base, status: "missing", reason: h.reason || "no_price" });
     else positions.push({ ...base, status: "assessed", value });
+  }
+  // Without a loan source the report must not read as "no debt".
+  if (args.loans_not_read && !args.loans) {
+    for (const p of view.partitions.filter((x) => x.kind === "wallet" && x.state !== "unread" && members.has(x.key))) {
+      const a = acct.get(p.key);
+      positions.push({ id: ref("p", "loans|" + p.key), kind: "debt", section: "lending", chain: null, asset: null, market_id: "all lending markets",
+        account_id: a.ref, account_label: a.label, status: "missing", reason: "loans_not_read", evidence_ids: [], observed_at: iso(view.cutoff) });
+    }
   }
   // Wrapped holdings (#815): traced to leaf claims, each leaf once. A claim already counted as a loan or a
   // direct holding is not traced again.
@@ -197,6 +209,7 @@ export function reportInputFromPortfolio(args) {
   const scope = sorted.map((id) => {
     const read = walletReads.get(id);
     const account = acct.get(id);
+    if (!members.has(id)) return { ...account, state: "excluded" };
     const explicitlyExcluded = anyPositions.has(account.ref) && !nonExcluded.has(account.ref);
     const unsupported = read?.reason === "unsupported_chain" && !assessed.has(account.ref);
     return { ...account, state: (explicitlyExcluded || unsupported) ? "excluded" : !read || read.state === "unread" ? "unread" : "included" };

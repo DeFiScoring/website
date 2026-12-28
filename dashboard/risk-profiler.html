@@ -106,38 +106,8 @@ sitemap: false
 
 </div>
 
-<script>
-  // Inject the class map and the recognised tokens from _data/risk_profiles.yml
-  // so that profiler.js can classify positions client-side.
-  window.DEFI_PROTOCOL_CLASSES = {
-    {% for entry in site.data.risk_profiles.protocol_classes %}
-    "{{ entry[0] }}": "{{ entry[1] }}",
-    {% endfor %}
-  };
-  window.DEFI_CLASS_LABELS = {{ site.data.risk_profiles.class_labels | jsonify }};
-  window.DEFI_HOLDING_GROUPS = {{ site.data.risk_profiles.holding_groups | jsonify }};
-  window.DEFI_KNOWN_TOKENS = {{ site.data.risk_profiles.known_tokens | jsonify }};
-  window.DEFI_RISK_PROFILES = [
-    {% for p in site.data.risk_profiles.profiles %}
-    {
-      id: "{{ p.id }}",
-      name: "{{ p.name }}",
-      color: "{{ p.color }}",
-      summary: {{ p.summary | strip_newlines | jsonify }},
-      target: {
-        max_ltv: {{ p.target.max_ltv }},
-        min_health_factor: {{ p.target.min_health_factor }},
-        max_single_protocol_pct: {{ p.target.max_single_protocol_pct }},
-        max_long_tail_pct: {{ p.target.max_long_tail_pct }}
-      },
-      weights: {
-        {% for w in p.weights %}"{{ w[0] }}": {{ w[1] }}{% unless forloop.last %},{% endunless %}{% endfor %}
-      },
-      chains: {{ p.chains | jsonify }}
-    }{% unless forloop.last %},{% endunless %}
-    {% endfor %}
-  ];
-</script>
+{%- comment -%} _data/risk_profiles.yml for profiler.js and dashboard-risk.js: data, not a script. {%- endcomment %}
+<script type="application/json" id="defi-risk-profiles">{{ site.data.risk_profiles | jsonify | replace: "</", "<\/" }}</script>
 <link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <link rel="stylesheet" href="{{ '/assets/css/advisors.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <script src="{{ '/assets/js/state.js' | relative_url }}"></script>

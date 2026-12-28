@@ -14,13 +14,14 @@
  * records it with "reconcile" (#757), which sends nothing.
  */
 
-import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, checkActions, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../../lib/email.js";
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { send as sendWebhook } from "../../lib/webhook.js";
 import { DEFAULT_POLICY } from "../../lib/alert-delivery.js";
+import { allWithOptionalColumns } from "../../lib/schema-window.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -65,25 +66,30 @@ export async function handleAdminAlertDeliveries(request, env, url) {
 
   const where = []; const binds = [];
   if (status) { where.push("d.status = ?"); binds.push(status); }
-  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const condition = where.join(" AND ") || "1";
 
   binds.push(limit, offset);
-  const rows = await env.HEALTH_DB.prepare(
+  // `reason` arrives with migration 0040; before it, no delivery has one (#82).
+  const { result: rows } = await allWithOptionalColumns((col) => env.HEALTH_DB.prepare(
     `SELECT d.id, d.rule_id, d.channel_id, d.user_id, d.fired_at, d.status,
-            d.error_message, d.delivered_at,
+            d.error_message, ${col("reason")}, d.delivered_at,
             u.primary_wallet, c.kind AS channel_kind, c.destination
      FROM alert_deliveries d
      LEFT JOIN users u ON u.id = d.user_id
      LEFT JOIN alert_channels c ON c.id = d.channel_id
-     ${whereSql}
+     WHERE ${condition}
      ORDER BY d.fired_at DESC LIMIT ? OFFSET ?`
-  ).bind(...binds).all();
+  ).bind(...binds).all(), ["reason"]);
 
+  // Who may only read is offered no action: it would be refused.
+  const mayAct = checkActions(auth, "alerts.replay") === null;
   const deliveries = (rows.results || []).map((r) => ({
     ...r,
     destination: maskDestination(r.channel_kind, r.destination),
     error_message: scrubErrorText(r.error_message),
-    can_reconcile: uncertain(r),
+    outcome_unknown: uncertain(r),
+    can_reconcile: mayAct && uncertain(r),
+    can_replay: mayAct && r.status !== "sending",
   }));
   return json({ success: true, deliveries, limit, offset });
 }

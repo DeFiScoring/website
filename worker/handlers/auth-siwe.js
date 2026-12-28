@@ -14,6 +14,7 @@ import {
 } from "../lib/auth.js";
 import { RECENT_FACTOR_MS } from "../lib/identity-session.js";
 import { getSubscription } from "../lib/tiers.js";
+import { CHAINS_BY_CHAINID } from "../lib/chains.js";
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -47,6 +48,10 @@ export async function handleAuthNonce(request, env) {
         return json({ success: false, error: "recent_signin_required" }, 403);
       }
       linkSessionId = auth.session.id;
+    }
+    const chain = url.searchParams.get("chain_id");
+    if (chain !== null && (!/^[1-9][0-9]*$/.test(chain) || !Object.hasOwn(CHAINS_BY_CHAINID, chain))) {
+      return json({ success: false, error: "unsupported_chain" }, 400, { "cache-control": "no-store" });
     }
     const { nonce, expiresAt } = await mintNonce(env, linkSessionId);
     // Optional ?address= lets the client receive the EIP-55 checksum form

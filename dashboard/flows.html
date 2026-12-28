@@ -52,6 +52,7 @@ noindex: true
     <p id="pf-book"></p>
     <p class="pr-muted" id="pf-notice"></p>
     <p class="pr-warn" id="pf-range"></p>
+    {% if site.analysis_studio %}<p><a class="pr-btn pf-route-link" href="{{ '/dashboard/analysis/?from=flow' | relative_url }}">Analyze</a></p>{% endif %}
     <form class="pf-filters" id="pf-filters" aria-label="Filter flows">
       <div><label class="pr-label" for="pf-wallet">View</label><select class="pr-input" id="pf-wallet"></select></div>
       <div><label class="pr-label" for="pf-from">From</label><input class="pr-input" type="date" id="pf-from"></div>

@@ -461,3 +461,92 @@
 
   document.addEventListener("DOMContentLoaded", () => { bind(); renderWalletUI(); });
 })();
+
+// The menu drawer below 720px.
+(function () {
+  var sidebar = document.getElementById('defi-sidebar');
+  // The menu button of the phone header, or More in the bottom bar where
+  // that replaces it. Focus goes back to the one that was pressed.
+  var openBtns = document.querySelectorAll('[data-defi-sidebar-open]');
+  var opener = openBtns[0];
+  if (!opener || !sidebar) return;
+  var body = document.body;
+  var closeEls = document.querySelectorAll('[data-defi-sidebar-close]');
+  // The open drawer covers the page with a backdrop, so the keyboard has
+  // to follow it: focus moves in on open, Tab cycles inside it, and closing
+  // returns focus to the menu button. Otherwise focus stayed on the hidden
+  // hamburger and Tab walked through the page behind the backdrop.
+  var FOCUSABLE = 'a[href], button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+  // The drawer only exists below the 720px breakpoint (dashboard.css).
+  // Above it the sidebar is the static desktop nav, so neither the open
+  // state nor the Tab trap may outlive a resize or rotation across it.
+  var drawerMq = window.matchMedia('(max-width: 720px)');
+  function tabbables() {
+    return Array.prototype.filter.call(sidebar.querySelectorAll(FOCUSABLE), function (el) {
+      // Links in a closed group still have a box in Chromium, so a box alone
+      // does not say that Tab stops there.
+      return el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0;
+    });
+  }
+  function setExpanded(on) {
+    openBtns.forEach(function (b) { b.setAttribute('aria-expanded', String(on)); });
+  }
+  function open(e) {
+    opener = e.currentTarget;
+    body.classList.add('defi-sidebar-open');
+    setExpanded(true);
+    var first = sidebar.querySelector('.defi-sidebar__close') || tabbables()[0];
+    if (first) first.focus();
+  }
+  function close(restoreFocus) {
+    var wasOpen = body.classList.contains('defi-sidebar-open');
+    body.classList.remove('defi-sidebar-open');
+    setExpanded(false);
+    if (wasOpen && restoreFocus) opener.focus();
+  }
+  openBtns.forEach(function (b) { b.addEventListener('click', open); });
+  function onLayoutChange() {
+    // Focus stays where it is: the sidebar is visible in the wide layout.
+    if (!drawerMq.matches) close(false);
+  }
+  if (drawerMq.addEventListener) drawerMq.addEventListener('change', onLayoutChange);
+  else if (drawerMq.addListener) drawerMq.addListener(onLayoutChange);
+  closeEls.forEach(function (el) { el.addEventListener('click', function () { close(true); }); });
+  // A nav link is about to navigate away; there is nothing to return to.
+  sidebar.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { close(false); }); });
+  document.addEventListener('keydown', function (e) {
+    if (!body.classList.contains('defi-sidebar-open') || !drawerMq.matches) return;
+    if (e.key === 'Escape') { close(true); return; }
+    if (e.key !== 'Tab') return;
+    var items = tabbables();
+    if (!items.length) return;
+    var first = items[0], last = items[items.length - 1];
+    var active = document.activeElement;
+    if (items.indexOf(active) === -1) {
+      e.preventDefault(); (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && active === first) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault(); first.focus();
+    }
+  });
+})();
+
+// The sticky top bar takes one or two rows, depending on the page, the plan
+// and the width, and can grow when the session loads. Measured here so that
+// dashboard.css can keep focused controls clear of it.
+(function () {
+  var bar = window.ResizeObserver && document.querySelector('.defi-topbar');
+  if (!bar) return;
+  new ResizeObserver(function () {
+    document.documentElement.style.setProperty('--defi-topbar-h', bar.offsetHeight + 'px');
+  }).observe(bar, { box: 'border-box' });
+})();
+
+// Icons. This file is deferred, so the page is never "loading" here: paint once
+// the icon library, also deferred, has run, and again when everything has loaded.
+(function () {
+  function paint() { if (window.lucide && lucide.createIcons) lucide.createIcons(); }
+  document.addEventListener("DOMContentLoaded", paint);
+  window.addEventListener("load", paint);
+})();

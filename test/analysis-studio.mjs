@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { buildAnalysisStudio } from '../scripts/analysis-studio-preview.mjs';
-import { pinToDraft, insertNarrative, renderStudio } from '../worker/lib/analysis-studio-view.js';
+import { pinToDraft, insertNarrative, renderStudio } from '../assets/js/pro/analysis-studio-view.js';
 
 const { chromiumLaunchOptions } = createRequire(import.meta.url)('./browser-harness.cjs');
 const dir = await mkdtemp(join(tmpdir(), 'analysis-studio-'));
