@@ -44,13 +44,15 @@ One pillar is not multi-chain by construction: **governance** reads Snapshot, wh
 Every pillar is tagged `real: true` or `real: false` in the API response.
 
 - **`real: true`** — we found data and scored it.
-- **`real: false`** — the signal was absent or the source failed. The pillar falls back to a **neutral 50**, never an invented number, and the dashboard shows it as uncovered.
+- **`real: false`** — the signal was absent or the source failed. The pillar falls back to a **neutral 50**, never an invented number, and is not counted as live data.
+
+The dashboard keeps those two cases apart. A pillar that was read and has nothing in it, such as loan reliability for a wallet without loans, reads *"no activity found"*. A pillar whose source did not answer reads *"could not be read"* and is marked estimated.
 
 A neutral 50 is deliberately mid-range: it neither rewards nor punishes a wallet for a signal we could not observe.
 
 **Coverage** summarises this in one number: the summed weight of the pillars backed by real data, from 0 to 1. A wallet whose loan reliability could not be observed but whose other four pillars were all found scores `0.65` coverage — the missing pillar carries 35% of the composite.
 
-The dashboard shows this as *"Score based on N% live data"* beside the band, dimmed normally and amber below 60%, and names which pillars were estimated. A score resting largely on neutral defaults is not wrong, but it is a weaker claim than one backed by observation, and it should be legible as such rather than presented identically.
+The dashboard shows this as *"Score based on N% live data"* beside the band, dimmed normally and amber below 60%, and names the pillars that are not on live data: those with no activity, and those that could not be read. A score resting largely on neutral defaults is not wrong, but it is a weaker claim than one backed by observation, and it should be legible as such rather than presented identically.
 
 ### 1.3 The five pillars
 
@@ -279,9 +281,10 @@ The dates each version was in use, and the coverage and corrections of published
 ## 2. Wallet Score Limitations
 
 - **A fixed protocol list.** Two of the five pillars read specific protocols: loan reliability covers Aave V3, Spark, Compound V3 and Morpho Blue, and liquidity provision covers Uniswap V3. A wallet that borrows exclusively on a protocol outside that list scores `real: false` on loan reliability and receives a neutral 50 — not a penalty, but not credit for that activity either.
-- **Morpho positions are discovered from borrow history, on Ethereum only.** Morpho Blue publishes no on-chain index of a user's markets, so we find them by scanning `Borrow` logs for the wallet — one request per chain, which cannot be avoided. A Tier-1 scan already sits at 49 of the platform's 50-subrequest ceiling, so that request is spent on Ethereum, where the great majority of Morpho's TVL sits. Positions on other chains are reported as **not checked**, never as absent. A wallet that supplies collateral without ever borrowing is not detected, and a wallet in more than eight markets has only its most recent eight read — the reported health factor is then the riskiest of those, not necessarily of all. If the first log source does not answer, a second one is asked. If neither answers, the scan is a failed input, never "no debt".
+- **Morpho positions are discovered from borrow history, on Ethereum only.** Morpho Blue publishes no on-chain index of a user's markets, so we find them by scanning `Borrow` logs for the wallet — one request per chain, which cannot be avoided. A Tier-1 scan already sits just under the platform's ceiling of 50 subrequests, so that request is spent on Ethereum, where the great majority of Morpho's TVL sits. Positions on other chains are reported as **not checked**, never as absent. A wallet that supplies collateral without ever borrowing is not detected, and a wallet in more than eight markets has only its most recent eight read — the reported health factor is then the riskiest of those, not necessarily of all. If the first log source does not answer, a second one is asked. If neither answers, the scan is a failed input, never "no debt".
 - **Compound collateral without a borrow is invisible.** Comet's position check keys off the base-asset balance, which is zero for an account that has deposited collateral but not borrowed against it. Such a wallet reads as having no Compound position. It is also the case where nothing is at risk.
 - **Account age stops at Tier 1.** All five Tier 1 chains are queried, but a wallet whose entire history predates its Tier 1 activity — living only on Gnosis, Linea, zkSync Era or another Tier 2 chain — is still under-rated.
+- **Uniswap V3 positions are read on four chains.** Ethereum, Optimism, Arbitrum and Polygon. On Base and BNB Chain the Uniswap contracts have other addresses, which the scan does not read yet. A position there is reported as **not checked** and does not count towards the score, so a wallet that provides liquidity only on Base keeps the neutral 50.
 - **LP valuation needs a batch RPC endpoint.** Valuing positions costs six batched reads per chain; without an Alchemy key the worker cannot batch them affordably and the pillar falls back to counting positions. The rationale says which basis was used, so a count-based score is never mistaken for a statement about capital.
 - **Point-in-time.** The score reflects the moment of the scan. A health factor can deteriorate within a single block.
 - **Prices depend on third-party feeds.** When every price tier is unavailable, tokens are still detected but unpriced, and portfolio health degrades to `real: false`.

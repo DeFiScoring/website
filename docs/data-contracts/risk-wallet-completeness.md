@@ -33,8 +33,9 @@ Not a creditworthiness statement. These are completeness and identity rules for 
 |---|---|---|
 | A slot was tried and failed, or the count itself could not be read | No. `positions_unread` and `input_failed`, and the result is `partial` | `read_failed`, or the chain in `count_unread` |
 | The count could not be read on a chain with no batch provider | Yes, as before | the chain in `count_unread`, `positions.complete: false` |
+| The reader leaves the chain out (Base and BNB Chain, where the Uniswap V3 contracts have other addresses) | Yes, as before | the chain in `count_unread`, `positions.complete: false` |
 | More positions than the reader enumerates (20 per chain), or no batch provider for the chain | Yes, as before | `not_attempted`, `positions.complete: false` |
 
-The second and third cases are stored because no retry can read those slots: excluding it would stop the badge, history and scheduled rescore of such a wallet for good. So `scan_scope.complete` says the scan may enter history, and `scan_scope.positions.complete` says every position was read.
+The last three cases are stored because no retry can read those slots: excluding it would stop the badge, history and scheduled rescore of such a wallet for good. So `scan_scope.complete` says the scan may enter history, and `scan_scope.positions.complete` says every position was read.
 
 Not covered: with no batch provider the pillar still scores NFTs held, and a failed price lookup still falls back to position count. Changing either is a model change.

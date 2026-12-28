@@ -80,7 +80,8 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-function apiStub(signedIn) {
+const PARTIAL_SCORE = { success: true, scored: true, status: "partial", score: 640, score_band: "fair" };
+function apiStub(signedIn, score = PARTIAL_SCORE) {
   return (route) => {
     const u = new URL(route.request().url());
     const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -90,12 +91,12 @@ function apiStub(signedIn) {
         : json(401, { success: false, error: "unauthorized" });
     }
     if (u.pathname === "/api/wallets") return json(200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
-    if (u.pathname === "/api/wallet-score" && route.request().method() === "GET" && u.searchParams.get("wallet") === WALLET) return json(200, { success: true, scored: true, status: "partial", score: 640, score_band: "fair" });
+    if (u.pathname === "/api/wallet-score" && route.request().method() === "GET" && u.searchParams.get("wallet") === WALLET) return json(200, score);
     return json(200, { success: false, error: "stubbed" });
   };
 }
 
-async function newPage(browser, base, vp, { obState, signedIn = false }) {
+async function newPage(browser, base, vp, { obState, signedIn = false, score }) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
   await ctx.addInitScript((st) => {
     // Only on the first load of this context: a reload must see what the
@@ -109,7 +110,7 @@ async function newPage(browser, base, vp, { obState, signedIn = false }) {
   await ctx.route("**/*", (route) => {
     const u = new URL(route.request().url());
     if (u.origin !== base) return route.abort();
-    if (u.pathname.startsWith("/api/")) return apiStub(signedIn)(route);
+    if (u.pathname.startsWith("/api/")) return apiStub(signedIn, score)(route);
     return route.continue();
   });
   const page = await ctx.newPage();
@@ -356,6 +357,25 @@ async function caseSlowScripts(browser, base, vp) {
   await t.ctx.close();
 }
 
+// Step 2 without a number: "nothing to score" is only said when every source
+// answered, and while scores are paused no number is shown here either.
+async function caseNoNumber(browser, base, vp) {
+  for (const [name, score, want] of [
+    ["reads failed", { scored: false, score: null, reason: "no_onchain_history", inputs_failed: [{ input: "portfolio", chain: "ethereum", source: "native" }] },
+      "Some of our data sources did not answer, and the others found no activity, so no score was computed."],
+    ["scores are paused", { scored: true, status: "observed", score: 819, score_band: "excellent", current_score_hold: { reason: "price_feed_stopped" } },
+      "Current scores are paused because a price feed has stopped. This is not about your wallet."],
+  ]) {
+    const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 2 }, signedIn: true, score: { success: true, ...score } });
+    await page.goto(base + "/dashboard/");
+    await waitOpen(page);
+    await page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 });
+    const shown = await page.locator("#ob-score-area").innerText(), cheers = await page.locator(".defi-ob-confetti").count();
+    check(`${vp.name}: step 2, ${name}: says so, with no number and no confetti`, shown.trim() === want + " You can still continue." && cheers === 0, `${shown} (${cheers})`);
+    await ctx.close();
+  }
+}
+
 // The phone-width sidebar is an off-canvas drawer opened by the hamburger.
 async function caseDrawer(browser, base, vp) {
   const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "skipped", step: 1 } });
@@ -447,6 +467,7 @@ async function caseDrawer(browser, base, vp) {
       await caseSlowScripts(browser, base, vp);
     }
     await require("./account-login-ui.cjs")(browser, base);
+    await caseNoNumber(browser, base, VIEWPORTS[1]);
     for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {
       console.log(`\nmobile drawer @${vp.name}`);
       await caseDrawer(browser, base, vp);

@@ -33,7 +33,7 @@ async function send([role, method, path, body], { table = null, write = 0 } = {}
   run("INSERT INTO subscriptions (user_id, tier, status, stripe_customer_id, stripe_subscription_id, current_period_end, created_at, updated_at) VALUES ('customer', 'plus', 'active', 'cus_x', 'sub_x', ?, 1, 1)", T + 9 * DAY);
   run("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, is_active, created_at, updated_at) VALUES ('r1', 'customer', ?, 'health_factor', '{}', 1, 1, 1)", W("c1"));
   run("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c1', 'customer', 'telegram', '1', 1, 1)");
-  run("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d1', 'r1', 'c1', 'customer', ?, 'failed', '{}'), ('d2', 'r1', 'c1', 'customer', 1000, 'sending', '{}')", T);
+  run("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d1', 'r1', 'c1', 'customer', ?, 'failed', '{\"subject\":\"Alert\",\"text\":\"Synthetic alert\"}'), ('d2', 'r1', 'c1', 'customer', 1000, 'sending', '{}')", T);
   run("INSERT INTO chatbot_leads (email, consented_at, last_seen_at) VALUES ('lead@example.invalid', 1, 1)");
   await planBackfill({ HEALTH_DB: db }, { id: "bf", source_id: "fixture-prices", adapter: "fixture", partitions: ["a"], pages_hint: 1, pages_per_invocation: 1 });
   const names = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name).filter((n) => !UNTRACKED.has(n));

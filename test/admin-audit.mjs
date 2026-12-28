@@ -273,7 +273,7 @@ function wellFormed(r, action, outcome) {
       held.json.error === "not_finished" && [susp, unv, held].every((r) => r.status === 409) && external.length === x, [susp.json, unv.json, held.json]);
     check("…and the list does not offer it", !o1 && !o2 && !o3 && (await offered()), [o1, o2, o3]);
     // What the scan stores: figures, no words. And a refusal by Telegram is not a delivery.
-    await q("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fig', 'r_fx', 'c_fx', ?, 1, 'failed', '{\"kind\":\"health_factor\",\"reason\":\"x\",\"snapshot\":{\"hf\":1.23}}')", target.id).run();
+    await q("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fig', 'r_fx', 'c_fx', ?, 1, 'failed', '{\"kind\":\"health_factor\",\"reason\":\"x\",\"snapshot\":{\"hf\":1.23,\"threshold\":1.5,\"direction\":\"below\"}}')", target.id).run();
     const real = globalThis.fetch, texts = [];
     let answer = () => new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
     globalThis.fetch = async (u, i) => { if (!/telegram/.test(String(u))) return real(u, i); texts.push(String(i?.body)); return answer(); };

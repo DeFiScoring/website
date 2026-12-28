@@ -56,6 +56,8 @@ Only the value `true` turns it on. Missing, malformed or non-boolean values leav
 | Wallet limit drops | the member chooses which linked wallets stay active | | history kept; scheduled work for the others pauses |
 | Mandate or membership revoked | refused | refused, `membership_revoked` | kept for the record |
 
+Alert rules are checked while the account has a paid plan, and a webhook gets alerts while the plan is Plus or Enterprise. After that the rules and channels are kept, and go on when the plan includes them again. The scheduled run asks `onPlanSql()` in `worker/lib/tiers.js`, which gives the same answer as `getSubscription()`.
+
 ## Three kinds of consumption
 
 - **None.** Reports, exports, scenarios, alerts, cache hits and reads from an external assistant use no paid AI.

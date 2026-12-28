@@ -97,28 +97,35 @@
 
   /**
    * Coverage as a weighted meter: one segment per pillar, sized by its weight,
-   * hatched when estimated. "72% live data" never told anyone WHICH part of
-   * their score was a guess; this does, and names it underneath.
+   * filled only when the pillar rests on live data. "72% live data" never told
+   * anyone WHICH part of their score was not a reading, or why; this does.
    */
   // No pillars means no answer (a refusal or an outage), not "0 of 0 read" or
   // "0 / 100" (#1043, #138): both blocks stay empty and the headline says why.
   function coverageHtml(factors, coverage, scored) {
     if (!factors.length) return "";
+    var by = { observed: [], inactive: [], estimated: [], absent: [] };
     var segs = factors.map(function (f) {
-      var src = B.sourceFor(f.real, f.value != null);
-      return '<span class="defi-cov__seg' + (src.key === "observed" ? " is-live" : "") +
+      var src = B.sourceFor(f.real, f.value != null, f.failed);
+      by[src.key].push(f);
+      return '<span class="defi-cov__seg' + (src.key === "observed" ? " is-live" : src.key === "inactive" ? " is-inactive" : "") +
         '" style="flex:' + (f.weight || 1) + ' 0 0" title="' +
         esc((f.short || f.name) + " · " + src.label) + '"></span>';
     }).join("");
-    var live = factors.filter(function (f) { return f.real && f.value != null; });
-    var est = factors.filter(function (f) { return !f.real && f.value != null; });
     var pct = typeof coverage === "number" ? Math.round(coverage * 100) : null;
-    var legend = !scored
-      ? "0 of " + factors.length + " pillars read — nothing to measure yet"
-      : live.length + " of " + factors.length + " pillars on live data" +
-        (est.length
-          ? " · " + est.map(function (f) { return f.short || f.name; }).join(" and ") + " estimated"
-          : " · no estimates");
+    var read = by.observed.length + by.inactive.length, bits = [];
+    if (scored) {
+      bits.push(by.observed.length + " of " + factors.length + " pillars on live data");
+      if (by.inactive.length) bits.push("no activity found in " + B.nameList(by.inactive));
+      if (by.estimated.length) bits.push(B.nameList(by.estimated) + " could not be read and " + (by.estimated.length > 1 ? "are" : "is") + " estimated");
+      if (bits.length === 1) bits.push("no estimates");
+    } else {
+      bits.push(read + " of " + factors.length + " pillars read");
+      if (by.estimated.length) bits.push(B.nameList(by.estimated) + " could not be read");
+      // With a read missing, nobody knows whether there is anything to measure.
+      if (read === factors.length) bits.push("no activity to measure yet");
+    }
+    var legend = bits.join(" · ");
     return '<div class="defi-cov__head">' +
         '<span class="defi-cov__pct" style="color:' +
           (!scored ? B.UNKNOWN.color : pct >= 80 ? "#2bd4a4" : pct >= 60 ? "#00f5ff" : "#facc15") + '">' +
@@ -143,12 +150,28 @@
     return (f.weight || 0) * f.value / 100;
   }
 
+  // Why there is no number, in one line. "Nothing found" is about the wallet and
+  // "did not answer" about our sources; a reason this does not know claims neither.
+  function unscoredHeadline(data) {
+    if (data.reason === "data_unavailable") return "Score unavailable \u2014 our sources did not answer. This is not a zero.";
+    if (data.reason !== "no_onchain_history") return "No score yet for this wallet. This is not a zero.";
+    return "No score yet \u2014 no on-chain activity was found " +
+      ((data.factors || []).some(function (f) { return f.failed; }) ? "in the sources that answered." : "for this wallet.");
+  }
+
+  /** A pillar's state when it is not a reading, then the engine's own sentence. */
+  function foundHtml(cls, src, detail) {
+    if (!src.note && !detail) return "";
+    return '<div class="' + cls + '">' +
+      (src.note ? '<span class="defi-pillar-note">' + esc(src.note) + '</span> ' : "") + esc(detail || "") + '</div>';
+  }
+
   function contributionHtml(factors) {
     if (!factors.length) return "";
     var max = factors.reduce(function (m, f) { return Math.max(m, f.weight || 0); }, 1);
     var total = factors.reduce(function (s, f) { return s + contribution(f); }, 0);
     var rows = factors.map(function (f) {
-      var src = B.sourceFor(f.real, f.value != null);
+      var src = B.sourceFor(f.real, f.value != null, f.failed);
       var pts = contribution(f);
       // The track is as wide as the pillar's weight allows, so a full 10%
       // governance bar cannot look like a bigger contribution than a
@@ -159,10 +182,11 @@
         ' data-factor-weight="' + esc(f.weight) + '"' +
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
+        ' data-factor-failed="' + (f.failed === false ? "false" : "true") + '"' +
         ' role="button" tabindex="0" title="Click for breakdown">' +
         '<div class="defi-contrib__row">' +
           '<span class="defi-contrib__name">' +
-            '<span style="color:' + src.color + '" title="' + esc(src.label) + '">' + src.glyph + '</span> ' +
+            '<span class="defi-contrib__src" style="color:' + src.color + '" title="' + esc(src.label) + '">' + src.glyph + '</span> ' +
             esc((f.name || "").split(" (")[0]) +
             '<span class="defi-contrib__weight">' + esc(f.weight) + '%</span>' +
           '</span>' +
@@ -171,7 +195,7 @@
         '<div class="defi-contrib__track" style="width:' + ((f.weight || 0) / max * 100).toFixed(1) + '%">' +
           '<div class="defi-contrib__fill" style="width:' + (f.value == null ? 0 : f.value) + '%"></div>' +
         '</div>' +
-        (f.detail ? '<div class="defi-contrib__why">' + esc(f.detail) + '</div>' : "") +
+        foundHtml("defi-contrib__why", src, f.detail) +
       '</div>';
     }).join("");
     return rows +
@@ -185,6 +209,7 @@
   g.DefiCredential = {
     CX: CX, CY: CY, R: R, SW: SW, START: START, SWEEP: SWEEP,
     polar: polar, gaugeHtml: gaugeHtml, coverageHtml: coverageHtml,
-    contribution: contribution, contributionHtml: contributionHtml,
+    contribution: contribution, contributionHtml: contributionHtml, foundHtml: foundHtml,
+    unscoredHeadline: unscoredHeadline,
   };
 })();

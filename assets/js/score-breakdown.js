@@ -19,73 +19,72 @@
   var EXPLAIN_TEMPLATES = {
     "Loan reliability": {
       what: "How responsibly you've borrowed against collateral on Aave V3, Spark, Compound V3 and Morpho Blue. The riskiest position sets the band — Morpho is read on Ethereum only, and any chain we could not read is reported as not checked rather than as no position.",
-      good: "No liquidations, healthy buffer (HF > 2.0), and consistent repayments.",
-      bad:  "Recent liquidations, tight health factor (HF < 1.3), or unpaid bad debt.",
+      good: "A health factor above 2.0 on your riskiest loan, or lending without borrowing.",
+      bad:  "A low health factor on any one loan. Below 1.0 the loan can be liquidated and this pillar drops to 0.",
       inputs: [
-        "Number of active loan positions",
         "Lowest health factor across every protocol and chain read",
-        "Liquidation count (lifetime)",
-        "Average debt utilization vs. collateral",
+        "Collateral supplied and debt owed (USD)",
       ],
       // Forward-looking, unlike `good`/`bad` which describe what already
       // happened. Three variants because the same advice is not true in all
       // three states: telling someone to keep their health factor above 2.0
       // when we could not read their lending data at all is confidently wrong.
-      improve: "Keep every health factor above 2.0 and repay on schedule. This is the heaviest pillar at 35%, and the riskiest single position sets the band.",
-      improveEstimated: "Nothing on your side \u2014 the lending sources could not be read at scan time, so this is held at a neutral 50. It scores on real positions as soon as they answer.",
-      improveAbsent: "Borrow against collateral on a supported money market and repay on schedule. At 35% this is the heaviest pillar, and the fastest one to move.",
+      // Observed uses `improve`, "no activity found" uses `improveAbsent` and
+      // "could not be read" uses `improveEstimated`. The neutral 50 itself is
+      // stated by the note in score-bands.js, next to each of these.
+      improve: "Keep every health factor above 2.0 by adding collateral or repaying debt. This is the heaviest pillar at 35%, and the riskiest single position sets the band.",
+      improveEstimated: "Nothing on your side \u2014 at least one lending source did not answer at scan time. That is not the same as having no loans. Scan again later.",
+      improveAbsent: "Borrow against collateral on a supported money market and keep the health factor above 2.0, or lend there without borrowing. At 35% this is the heaviest pillar.",
     },
     "Portfolio health": {
-      what: "How balanced your positions are right now: concentration, liquidity, and exposure to volatile assets.",
-      good: "No single position > 50% of portfolio, ample stable-coin buffer.",
-      bad:  "One position dominates (> 80%), or 100% in a single illiquid token.",
+      what: "How large and how spread out your token balances are right now.",
+      good: "No position above 40% of the portfolio, $10,000 or more in total, and balances on more than one chain.",
+      bad:  "One position above 80% of the portfolio, or less than $50 in total.",
       inputs: [
         "Largest single-position share",
-        "Stablecoin allocation",
+        "Total value (USD)",
         "Number of distinct chains active",
-        "Number of distinct protocols active",
       ],
-      improve: "Bring your largest position under 50% of portfolio value. Concentration is what this pillar penalises, not size.",
-      improveEstimated: "Nothing on your side \u2014 balances could not be read at scan time, so this is held at a neutral 50 rather than counted as empty.",
+      improve: "Bring your largest position down to 40% of portfolio value or less. Total value and the number of chains count as well.",
+      improveEstimated: "Nothing on your side \u2014 the balances or their prices could not be read at scan time. That is not the same as an empty wallet. Scan again later.",
       improveAbsent: "Hold assets in this wallet, spread across more than one position and more than one chain.",
     },
     "Liquidity provision": {
       what: "Your contribution to DEX liquidity, scored on the USD value of your live Uniswap V3 positions rather than how many you hold — twenty dust positions no longer outrank one large one.",
-      good: "Meaningful capital in live, in-range positions.",
-      bad:  "No LP activity, or only dust positions left open.",
+      good: "More value in live positions, and positions on more than one chain.",
+      bad:  "Nothing takes it below the neutral 50. Dust and closed positions add nothing to it.",
       inputs: [
         "Live LP positions (count)",
         "Total LP value (USD)",
         "Number of chains with liquidity",
       ],
-      improve: "Hold LP positions longer and larger \u2014 this is valued in USD, so one meaningful position outranks twenty dust ones.",
-      improveEstimated: "Nothing on your side \u2014 Uniswap positions could not be read at scan time, so this is held at a neutral 50.",
-      improveAbsent: "Provide liquidity on a DEX and leave it in place. Value counts, not the number of positions.",
+      improve: "Add value to your live positions \u2014 this is valued in USD, so one meaningful position outranks twenty dust ones.",
+      improveEstimated: "Nothing on your side \u2014 the Uniswap V3 positions could not be read at scan time. That is not the same as holding none. Scan again later.",
+      improveAbsent: "Provide liquidity on Uniswap V3. Value counts, not the number of positions.",
     },
     "Governance": {
-      what: "On-chain governance participation (Snapshot, Tally) — a proxy for engagement and reputation.",
-      good: "Voted in 5+ governance proposals across DAOs.",
-      bad:  "No on-chain votes recorded.",
+      what: "Governance participation on Snapshot — a proxy for engagement and reputation.",
+      good: "Five or more Snapshot votes. The next steps are at 25 and 100.",
+      bad:  "No Snapshot votes recorded.",
       inputs: [
         "Snapshot votes (lifetime)",
-        "Number of distinct DAOs",
-        "Delegations made or received",
+        "Number of distinct DAOs, which is shown but not scored",
       ],
-      improve: "Vote in more proposals, and across more than one DAO \u2014 breadth counts as well as count.",
-      improveEstimated: "Nothing on your side \u2014 Snapshot was unreachable, so this is held at a neutral 50 and marked estimated rather than scored as zero votes.",
-      improveAbsent: "Vote in a DAO proposal. Five votes takes this pillar from empty to strong.",
+      improve: "Vote in more Snapshot proposals. The number of votes counts, in one DAO or in several.",
+      improveEstimated: "Nothing on your side \u2014 the Snapshot votes could not be read at scan time. That is not scored as zero votes. Scan again later.",
+      improveAbsent: "Vote in a DAO proposal on Snapshot. Five votes take this pillar from 30 to 75.",
     },
     "Account age": {
-      what: "How long this wallet has been active on-chain. The oldest first transaction across every scored chain wins, so a wallet that started on an L2 keeps that age instead of being reset to the date it bridged to Ethereum.",
-      good: "First transaction ≥ 2 years ago with continuous monthly activity.",
-      bad:  "Brand-new wallet (< 30 days) or large gaps in activity.",
+      what: "How long ago this wallet was first used on-chain. The oldest first transaction across every scored chain wins, so a wallet that started on an L2 keeps that age instead of being reset to the date it bridged to Ethereum.",
+      good: "A first transaction three or more years ago.",
+      bad:  "A first transaction less than 30 days ago, or none at all.",
       inputs: [
         "Date of the earliest first transaction found on any scored chain",
         "Which chain that transaction was on",
         "How many chains answered the lookup",
       ],
-      improve: "Nothing to do \u2014 this rises on its own while the wallet stays active. It reads the oldest first transaction across every scored chain, so an L2 origin keeps its age.",
-      improveEstimated: "Nothing on your side \u2014 the first-transaction lookup failed on every chain, so this is held at a neutral 50. A failed lookup is not an age of zero.",
+      improve: "Nothing to do \u2014 this rises on its own with time. It reads the oldest first transaction across every scored chain, so an L2 origin keeps its age.",
+      improveEstimated: "Nothing on your side \u2014 the first-transaction lookup failed on every chain. That is not an age of zero. Scan again later.",
       improveAbsent: "Make your first transaction. This pillar then grows on its own, and counts the oldest one found on any scored chain.",
     },
   };
@@ -119,12 +118,13 @@
   /*
    * The forward-looking line for a pillar, in the state it is actually in.
    * Exported below so dashboard-score.js's credential and this modal read the
-   * same sentence rather than authoring two.
+   * same sentence rather than authoring two. As in DefiBands.sourceFor, only an
+   * explicit `failed === false` counts as "read, and nothing was there".
    */
-  function improveFor(name, real, hasValue) {
+  function improveFor(name, real, hasValue, failed) {
     var tpl = templateFor(name);
-    if (hasValue === false) return tpl.improveAbsent || tpl.improve || "";
-    if (real === false)     return tpl.improveEstimated || tpl.improve || "";
+    if (real === false && failed !== false) return tpl.improveEstimated || tpl.improve || "";
+    if (real === false || hasValue === false) return tpl.improveAbsent || tpl.improve || "";
     return tpl.improve || "";
   }
 
@@ -172,11 +172,15 @@
   function open(factor) {
     var modal = buildModal();
     var tpl = templateFor(factor.name);
-    var badge = badgeFor(factor.value);
+    var src = window.DefiBands.sourceFor(factor.real, factor.value != null, factor.failed);
+    // A neutral 50 is not a verdict on the wallet, so only an observed value
+    // gets a word like "Thin"; the others say where they came from.
+    var badge = src.key === "observed" ? badgeFor(factor.value) : { text: src.label, color: src.color, glyph: src.glyph };
     var weight = factor.weight != null ? factor.weight + "%" : "—";
     var valueStr = factor.value == null ? "no data" : factor.value + " / 100";
-    var detail = factor.detail ? '<p class="defi-breakdown-modal__detail">' + escapeHtml(factor.detail) + '</p>' : "";
-    var improve = improveFor(factor.name, factor.real, factor.value != null);
+    var found = [src.note, factor.detail].filter(Boolean).join(" ");
+    var detail = found ? '<p class="defi-breakdown-modal__detail">' + escapeHtml(found) + '</p>' : "";
+    var improve = improveFor(factor.name, factor.real, factor.value != null, factor.failed);
 
     var inputsHtml = tpl.inputs.length
       ? '<ul class="defi-breakdown-modal__inputs">' +
@@ -248,6 +252,8 @@
       // that means estimated; an absent attribute reads as observed, which is
       // what every caller before this one implied.
       real:   row.dataset.factorReal !== "false",
+      // Only "false" means the pillar was read and nothing was there.
+      failed: row.dataset.factorFailed !== "false",
       asOf:   row.dataset.factorAsOf || "",
       model:  row.dataset.factorModel || "",
     });

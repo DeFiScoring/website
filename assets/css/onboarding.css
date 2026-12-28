@@ -112,12 +112,15 @@
 .defi-ob__actions {
   display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px;
 }
+.defi-ob__actions .defi-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; text-align: center; }
 .defi-ob__skip {
   margin-right: auto;
   background: none; border: none; color: var(--defi-text-muted);
   font-size: 12px; cursor: pointer; text-decoration: underline;
 }
 .defi-ob__skip:hover { color: var(--defi-text-dim); }
+/* A choice that names an address, on a line of its own: it can be long. */
+.defi-ob__offer { display: block; width: 100%; min-height: 44px; margin-bottom: 18px; line-height: 1.3; overflow-wrap: anywhere; }
 /* CLS: this spinner is swapped for .defi-ob__score-display when the async
    /api/health-score call resolves. A scan takes seconds, so that swap lands
    well outside the 500ms hadRecentInput window that excuses click-driven step

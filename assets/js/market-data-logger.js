@@ -7,8 +7,9 @@
  *     - eventType: 'score_render' | 'profiler_run' | 'approvals_scan'
  *     - payload (optional): { defiScore?, riskProfile?, chain?, metadata? }
  *
- *   window.DefiIntel.getConsent()  →  'on' | 'off' | null
+ *   window.DefiIntel.getConsent()  →  'on' | 'off' | null (not chosen yet)
  *   window.DefiIntel.setConsent(value)  → 'on' | 'off'
+ *     The browser can refuse to store it: read getConsent() to see what holds.
  *
  * Behaviour:
  *   - Never logs unless consent is 'on'.
@@ -30,9 +31,16 @@
     return (base || "") + path;
   }
 
+  // The privacy page used to store "granted" and "denied", which nothing here
+  // reads. "denied" was a refusal and stays one. "granted" never started any
+  // sharing, so it is dropped and the person is asked again.
   function getConsent() {
-    try { return localStorage.getItem(CONSENT_KEY); }
+    let v;
+    try { v = localStorage.getItem(CONSENT_KEY); }
     catch { return null; }
+    if (v === "denied") return setConsent("off");
+    if (v === "granted") { try { localStorage.removeItem(CONSENT_KEY); } catch (_) {} }
+    return v === "on" || v === "off" ? v : null;
   }
   function setConsent(value) {
     const v = value === "on" ? "on" : "off";

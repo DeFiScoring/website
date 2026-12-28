@@ -2,6 +2,7 @@
  *
  *   GET  /api/billing/config       → publishable key + price IDs (for client checkout)
  *   POST /api/billing/checkout     → create a Stripe Checkout session, return redirect URL
+ *                                    (409 already_subscribed while a subscription is live)
  *   POST /api/billing/portal       → open the Stripe Customer Portal
  *   POST /api/webhooks/stripe      → idempotent subscription sync from Stripe events
  *
@@ -35,6 +36,21 @@ export function handleBillingConfig(request, env) {
   });
 }
 
+/* Is Stripe still running the subscription recorded in this row? The webhook
+ * folds four Stripe states into "incomplete" and keeps Stripe's own word in
+ * metadata: an unpaid or paused subscription goes on until it is canceled, while
+ * one that was never paid for does not, so that person may try again. Without a
+ * subscription id the row is the Free plan from sign-up or a plan set by hand. */
+export function hasLiveSubscription(sub) {
+  if (!sub?.stripe_subscription_id) return false;
+  // Ended, even if Stripe's deleted event never arrived (as in lib/tiers.js).
+  if (sub.cancel_at_period_end && sub.current_period_end && sub.current_period_end < Date.now()) return false;
+  if (sub.status !== "incomplete") return ["active", "trialing", "past_due"].includes(sub.status);
+  let stripeStatus = null;
+  try { stripeStatus = JSON.parse(sub.metadata).stripe_status; } catch { /* no usable metadata */ }
+  return stripeStatus === "unpaid" || stripeStatus === "paused";
+}
+
 export async function handleBillingCheckout(request, env) {
   if (!isConfigured(env)) return json({ success: false, error: "stripe_not_configured" }, 503);
 
@@ -53,12 +69,25 @@ export async function handleBillingCheckout(request, env) {
   const successUrl = `${origin}/dashboard/?billing=success&tier=${tier}`;
   const cancelUrl  = `${origin}/pricing/?billing=cancelled`;
 
-  // Reuse stripe customer id if we already have one
   const sub = await env.HEALTH_DB.prepare(
-    "SELECT stripe_customer_id FROM subscriptions WHERE user_id = ?"
+    `SELECT stripe_customer_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
+       FROM subscriptions WHERE user_id = ?`
   ).bind(auth.user.id).first();
 
+  // Checkout always starts a new subscription, so a second one would bill the
+  // person twice. We keep one row per user: the webhook would replace the first
+  // subscription there, and nothing on the site could end it any more.
+  if (hasLiveSubscription(sub)) {
+    return json({
+      success: false,
+      error: "already_subscribed",
+      message: "This account already has a subscription, so no new checkout was started and nothing was charged. Change the plan in the billing portal.",
+      portal_endpoint: "/api/billing/portal",
+    }, 409);
+  }
+
   try {
+    // Reuse stripe customer id if we already have one
     const session = await createCheckoutSession(env, {
       priceId,
       customerId: sub?.stripe_customer_id || null,
@@ -263,18 +292,51 @@ async function markPastDue(env, invoice) {
     });
     return;
   }
-  // No API key: the invoice is all we have. Errors propagate so a failed write
-  // releases the claim and Stripe retries, instead of being acked as done.
+  // No API key: the invoice is all we have, and it says nothing about any other
+  // subscription than its own. Errors propagate so a failed write releases the
+  // claim and Stripe retries, instead of being acked as done.
   await env.HEALTH_DB.prepare(
-    "UPDATE subscriptions SET status = 'past_due', updated_at = ? WHERE stripe_customer_id = ?"
-  ).bind(Date.now(), invoice.customer).run();
+    "UPDATE subscriptions SET status = 'past_due', updated_at = ? WHERE stripe_customer_id = ? AND stripe_subscription_id IS COALESCE(?, stripe_subscription_id)"
+  ).bind(Date.now(), invoice.customer, invoice.subscription?.id ?? invoice.subscription ?? null).run();
   const row = await env.HEALTH_DB.prepare("SELECT user_id FROM subscriptions WHERE stripe_customer_id = ?").bind(invoice.customer).first();
   if (row) await syncPlanMembership(env, row.user_id);
 }
 
+/* May a report about another subscription take the row from the live one in it?
+ * Stripe reports on everything a person ever started: a first try that was never
+ * paid, a plan that ended, the one they pay for now, and it does so late or out
+ * of order. There is one row, so a paid subscription gives way only to another
+ * paid one, and one with an overdue payment also to another overdue one. */
+function mayReplace(held, status) {
+  const paid = ["active", "trialing"];
+  return paid.includes(status) || (status === "past_due" && !paid.includes(held.status));
+}
+
+/* Which plan a subscription is. After the owner sets a new price for a plan,
+ * older subscriptions keep theirs, so a price that is not configured does not
+ * mean Free. What the row says about that same price comes before the note from
+ * the checkout: a plan changed in the billing portal keeps its first note. */
+function planOf(env, stripeSub, priceId, held) {
+  const configured = tierForPriceId(env, priceId);
+  if (configured) return configured;
+  const before = held?.stripe_subscription_id === stripeSub.id && held.tier !== "free" ? held.tier : null;
+  let priceBefore = null;
+  try { priceBefore = JSON.parse(held.metadata).price_id; } catch { /* no usable metadata */ }
+  if (before && priceBefore === priceId) return before;
+  const noted = stripeSub.metadata?.tier;
+  return noted === "pro" || noted === "plus" ? noted : before || "free";
+}
+
 async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
+  const held = await env.HEALTH_DB.prepare(
+    `SELECT tier, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
+       FROM subscriptions WHERE user_id = ?`
+  ).bind(userId).first();
+  const heldId = held?.stripe_subscription_id ?? null;
+  if (heldId !== stripeSub.id && hasLiveSubscription(held) && !mayReplace(held, stripeSub.status)) return;
+
   const priceId = stripeSub.items?.data?.[0]?.price?.id;
-  const tier = tierForPriceId(env, priceId) || "free";
+  const tier = planOf(env, stripeSub, priceId, held);
   const status = stripeSub.status === "active" || stripeSub.status === "trialing"
     ? stripeSub.status
     : (stripeSub.status === "past_due" ? "past_due"
@@ -283,7 +345,7 @@ async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
   const cancelAtEnd = stripeSub.cancel_at_period_end ? 1 : 0;
   const now = Date.now();
 
-  await env.HEALTH_DB.prepare(
+  const written = await env.HEALTH_DB.prepare(
     `INSERT INTO subscriptions
        (user_id, tier, stripe_customer_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -295,11 +357,14 @@ async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
        current_period_end = excluded.current_period_end,
        cancel_at_period_end = excluded.cancel_at_period_end,
        metadata = excluded.metadata,
-       updated_at = excluded.updated_at`
+       updated_at = excluded.updated_at
+     WHERE subscriptions.stripe_subscription_id IS ?`
   ).bind(
     userId, tier, customerId, stripeSub.id, status, periodEnd, cancelAtEnd,
     JSON.stringify({ price_id: priceId, stripe_status: stripeSub.status }),
-    now, now
+    now, now, heldId
   ).run();
+  // Another report put a different subscription there in the meantime: decide again.
+  if (written.meta.changes === 0) return upsertSubscriptionRow(env, { userId, customerId, stripeSub });
   await syncPlanMembership(env, userId);
 }

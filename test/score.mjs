@@ -707,11 +707,12 @@ async function call(path) {
   // next protocol with nothing and would surface as a broken scan in
   // production rather than a failed test here.
   check("borrower stays inside the subrequest budget", calls.etherscan < 50, calls.etherscan);
-  // 47, not 49: userBasic gates each Comet market (one read when empty, one
+  // 46, not 49: userBasic gates each Comet market (one read when empty, one
   // per side when not), which saves a read per market and pays for the two
-  // base-price reads (#189).
+  // base-price reads (#189). Base is not asked for Uniswap positions either:
+  // its position manager has another address, which is not read yet.
   check("the scan's remaining subrequest headroom is known, not assumed",
-    calls.etherscan === 47, { got: calls.etherscan, budget: 50,
+    calls.etherscan === 46, { got: calls.etherscan, budget: 50,
       note: "Morpho discovery on ethereum only; widening it needs headroom first" });
   check("the borrowed base token is priced once, from the market's own feed (#189)",
     calls.cometBasePrice === 1, calls.cometBasePrice);
@@ -1042,6 +1043,16 @@ async function call(path) {
   // stands — but the pillar must say so rather than implying it is live.
   calls = { etherscan: 0, coingecko: 0, snapshot: 0, cometPrice: 0, alchemyHttp: 0, alchemyCalls: 0, other: [] };
   const lpNoKey = await getUniV3LpCount(ALCHEMY_CHAIN, { ETHERSCAN_API_KEY: "stub" }, LP_WALLET);
+  // On Base and BNB Chain, Uniswap V3 is at other addresses. Both used to be asked at
+  // the Ethereum address, where there is no contract, and "0x" was read as no positions.
+  {
+    const before = calls.alchemyHttp + calls.etherscan;
+    const rows = await Promise.all(["base", "bnb"].map((id) => getUniV3LpCount({ ...ALCHEMY_CHAIN, id }, { ALCHEMY_KEY: "stub", ETHERSCAN_API_KEY: "stub" }, LP_WALLET)));
+    check("Base and BNB Chain: nobody asks the wrong address, and the row says the chain was not checked",
+      calls.alchemyHttp + calls.etherscan === before && rows.every((r) => r.unknown === true && r.reason === "chain_not_scanned" && !("lpCount" in r)), rows);
+    const none = await getUniV3LpCount({ ...ALCHEMY_CHAIN, id: "gnosis" }, { ALCHEMY_KEY: "stub" }, LP_WALLET);
+    check("a chain without these contracts still reads as not deployed", none.deployed === false && !none.unknown, none);
+  }
   check("without Alchemy the raw NFT count still comes back",
     lpNoKey.lpCount === LP_NFT_COUNT, lpNoKey);
   check("without Alchemy the active count is null, not a guessed zero",
