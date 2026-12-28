@@ -74,8 +74,8 @@
       const why = res.status === 403 ? String(body?.reason || "") : "";
       const identity = /^identity_/.test(why) ? window.AdminIdentity?.say(body) : "";
       const oneAction = /^(not_permitted$|scope_mismatch$|separation_of_duties:)/.test(why);
-      if (identity) { err.message = identity; if (!opts.stay) toast(identity, true); }
-      else if (oneAction) err.message = "Your role does not include this.";
+      if (identity) { err.message = err.said = identity; if (!opts.stay) toast(identity, true); }
+      else if (oneAction) err.message = err.said = "Your role does not include this.";
       const aboutThis = identity || oneAction || opts.stay || window.AdminStepUp?.isStepUpError(body);
       if (!opts.probe && (res.status === 401 || (res.status === 403 && !aboutThis)) && String(path).startsWith("/api/admin/")) {
         authLost(res.status);
@@ -712,6 +712,7 @@
     const code = (err.body && err.body.error) || "";
     console.warn("[admin] change not saved:", err.status || "no answer", code);
     if (window.AdminStepUp?.isStepUpError(err.body)) return err.message;   // already in words
+    if (err.said) return /nothing was changed/i.test(err.said) ? err.said : err.said + " Nothing was changed.";   // names the way on (#238, #239)
     if (Object.hasOwn(REFUSED, code)) return REFUSED[code] + " Nothing was changed.";
     // Stripe's own status is passed on, so there a 4xx is not proof of "nothing changed".
     if (err.status >= 400 && err.status < 500 && !code.startsWith("stripe_")) return "The server refused this change. Nothing was changed.";

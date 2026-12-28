@@ -123,10 +123,10 @@ async function world(extra = {}) {
       // Enforced from here on. The console must lead to the passkey, not shut the person out.
       w.env.IDENTITY_LINK_MODE = "enforce";
       await a.page.click("#identity-refresh"); await a.page.waitForSelector("#identity-use");
-      await press(a.page, '[data-tab="users"]'); await press(a.page, 'tr[data-user-id="usr_verifier"] [data-act="user-detail"]'); await press(a.page, "#user-suspend");
+      await press(a.page, '[data-tab="users"]'); await press(a.page, 'tr[data-user-id="usr_verifier"] [data-act="user-detail"]'); await a.page.fill("#modal-reason", "test reason"); await press(a.page, "#user-suspend");
       ok(n("a change before the passkey is used: refused, with the way on; the console stays open"),
-        await a.page.waitForFunction(() => { const t = document.getElementById("admin-toast"); return !t.hidden && /Use your passkey first/.test(t.textContent); }, null, { timeout: 5000 }).then(() => true, () => false)
-        && await a.page.isHidden("#admin-gate") && w.get("SELECT COUNT(*) AS c FROM users WHERE id = 'usr_verifier' AND suspended_at IS NOT NULL").c === 0, await a.page.textContent("#admin-toast"));
+        await a.page.waitForFunction(() => { const t = document.getElementById("modal-msg"); return t.checkVisibility() && /Use your passkey first.*Nothing was changed/.test(t.textContent); }, null, { timeout: 5000 }).then(() => true, () => false)
+        && await a.page.isHidden("#admin-gate") && w.get("SELECT COUNT(*) AS c FROM users WHERE id = 'usr_verifier' AND suspended_at IS NOT NULL").c === 0, await a.page.textContent("#modal-msg"));
       await a.page.click("#admin-modal header [data-close]"); await press(a.page, '[data-tab="identity"]');
       await a.cdp.send("WebAuthn.setUserVerified", { authenticatorId: a.authenticatorId, isUserVerified: false });
       await press(a.page, "#identity-use");
