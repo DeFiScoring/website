@@ -53,8 +53,15 @@ planning a delivery.
 
 Run per user on the same schedule:
 - `sending` claims older than the lease become `failed: outcome_unknown` and are never resent.
-- Deferred rows whose quiet period has ended go out as one digest.
+- Deferred rows whose quiet period has ended go out as digests of at most `digest_max_items`.
 - Due retries are sent. Retries are bounded by `max_attempts`.
+
+`d1_budget` limits the storage calls of one run. Work is taken oldest first and
+only when its claim and its outcome still fit, so nothing is sent that cannot be
+recorded. The rest waits for the next run: the report has `waiting` and
+`oldest_waiting_at`. `waiting: null` means that not even the reads fitted, so
+nothing was read or written. Without `d1_budget` there is no limit. A digest of
+120 alerts takes about 250 calls.
 
 ## Replay (`verifyReplay`)
 
@@ -101,7 +108,8 @@ in-memory store.
 **Cross-runtime check.** `test/alert-store-d1-limits.mjs` runs claims of 47,
 48 and 150 ids (plus an unclaimable and an unknown id, which leave every row
 untouched), finish of 150, reads of 101 ids, an insert of 101 rows, and a
-120-event quiet-night digest through `runTick` and `sweep`, on the shim and,
+120-event quiet-night digest through `runTick` and `sweep`, also in runs of at
+most 60 calls, on the shim and,
 with `--workerd`, on local workerd D1, and requires identical results. Against
 the adapter before the fix below, both runtimes refused `claim(48 ids)` and
 every 101-item read, and the insert wrote 101 rows and then threw.

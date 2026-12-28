@@ -101,6 +101,8 @@ import {
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runSnapshotBuild } from "./handlers/build-snapshot.js";
+import { runRegistryReconciliation } from "./handlers/reconcile-registry.js";
+import { runInclusionEvaluation } from "./handlers/evaluate-inclusion.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { runRetentionPrune } from "./lib/retention-prune.js";
@@ -345,7 +347,7 @@ export default {
     }
   },
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
-  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235)
+  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235), registry jobs (#153, #154; off by default)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
@@ -386,6 +388,9 @@ export default {
       // Recurring report drafts (#782) and removal of saved reports past their date (#234). Each is skipped while its switch is off.
       track("report-drafts", () => runSchedules(env).then((r) => ({ ...r, ok: !r.failed })));
       track("report-retention", () => purgeReportRecords(env));
+      // Registry jobs (#154, #153): `skipped` while their switch is off or no source is registered. A conflict found today counts in tomorrow's decisions.
+      track("reconcile-registry", (run) => runRegistryReconciliation(env, { run }));
+      track("evaluate-inclusion", (run) => runInclusionEvaluation(env, { run }));
       return;
     }
     if (event.cron === "*/5 * * * *") {

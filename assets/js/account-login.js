@@ -31,6 +31,7 @@
   var PLANS = { free: "Free", pro: "Pro", plus: "Plus", enterprise: "Enterprise" };
   // The page prints the address once; the messages below use the same one.
   var mail = document.querySelector('#account-delete-out a[href^="mailto:"]');
+  mail.search = "?subject=Delete%20my%20data";
   var MAIL_LINK = [mail.textContent, mail.href];
 
   function visible(el) { return Boolean(el && el.isConnected && el.getClientRects().length); }
