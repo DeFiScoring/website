@@ -244,7 +244,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
     const u = await person("u-reviewer", at, { width: 320, height: 640, env: on });
     const open = async (page) => { await page.click(`#cr-book [data-rv="${o.review_id}"]`); await page.waitForSelector("#cr-file"); await pick(page, "#cr-file", "march.json", Buffer.from(reviewFile(U))); await seen(page, "This file is the report under review"); };
     await open(u.page);
-    ok("figures on: one optional question with four answers, none chosen, and what is kept", await u.page.locator("[name=cr-outcome]").count() === 4 && await u.page.locator("[name=cr-outcome]:checked").count() === 0 && /optional[\s\S]*No name or figure is stored[\s\S]*180 days/.test(await inner(u.page, "#cr-outcome")));
+    ok("figures on: one optional question with four answers, none chosen, and what is kept", await u.page.locator("[name=cr-outcome]").count() === 4 && await u.page.locator("[name=cr-outcome]:checked").count() === 0 && /optional[\s\S]*No client name, holding or amount is stored[\s\S]*180 days/.test(await inner(u.page, "#cr-outcome")));
     ok("320 px: the question fits the width", (await H.horizontalOverflow(u.page)) <= 0);
     await u.page.locator("[name=cr-outcome]").first().focus();
     await u.page.keyboard.press("ArrowDown");

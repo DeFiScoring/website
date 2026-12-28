@@ -283,7 +283,7 @@ function changesView() {
 
 const outcomeQuestion = () => `<fieldset id="cr-outcome" style="border:0;padding:0;margin:8px 0"><legend class="pr-label">If you approve: what did this review lead to? (optional)</legend>
   ${Object.entries(OUTCOMES).map(([k, t]) => `<label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="radio" name="cr-outcome" value="${k}">${esc(t)}</label>`).join("")}
-  <p class="pr-muted">Used only to count finished reviews. No name or figure is stored, and the count is deleted after 180 days.</p></fieldset>`;
+  <p class="pr-muted">Used only to count finished reviews. No client name, holding or amount is stored, and the record is deleted after 180 days.</p></fieldset>`;
 
 function renderReview(message = "", focus) {
   const rv = work.review, b = work.book, author = rv.author_user_id === me;
