@@ -13,6 +13,9 @@
 // ----------------------------------------------------------------------------
 
 import { safeLocator } from "../evidence.js";
+import { registerProblems } from "../licence-register.js";
+import { rightDecision } from "../source-rights.js";
+import REGISTER from "../../../docs/data-contracts/source-licences.json" with { type: "json" };
 
 /** Whole-batch failures. Each is distinct; none carries a value. */
 export const FAILURES = Object.freeze(["timeout", "http-error", "malformed", "rate-limited", "empty-success"]);
@@ -42,12 +45,14 @@ export class SourceFailure extends Error {
 
 /**
  * Whether a source may run. A live source needs a recorded licence and a
- * recorded redistribution class (#161, #114, #195); the vocabulary of those
- * belongs to the licensing work, so this checks presence, not values.
+ * recorded redistribution class (#161, #114, #195). Naming one is not having
+ * one: the licence must be in the register, for this source, in force, and its
+ * terms must allow the response to be stored, because no row is written
+ * without its stored response (#196).
  * Recorded (fixture) sources run only where the caller allows them (CI).
  * Returns { enabled: boolean, state, reason }.
  */
-export function sourceGate(source, { allowRecorded = false } = {}) {
+export function sourceGate(source, { allowRecorded = false, register = REGISTER, now = Date.now() } = {}) {
   if (!source || typeof source.source_id !== "string" || !source.source_id) {
     return { enabled: false, state: "disabled", reason: "invalid-source" };
   }
@@ -60,6 +65,14 @@ export function sourceGate(source, { allowRecorded = false } = {}) {
   const lic = source.licence_id;
   if (!lic || lic === "unregistered") return { enabled: false, state: "disabled", reason: "unlicensed" };
   if (!source.redistribution) return { enabled: false, state: "disabled", reason: "redistribution-unrecorded" };
+  const no = (reason) => ({ enabled: false, state: "disabled", reason });
+  if (registerProblems(register).length) return no("register-invalid");
+  const row = register.licences.find((l) => l.licence_id === lic);
+  if (!row) return no("licence-not-in-register");
+  if (row.source !== source.source_id) return no("licence-of-another-source");
+  if (row.redistribution !== source.redistribution) return no("redistribution-differs-from-register");
+  const store = rightDecision(register, lic, "store_raw", now);
+  if (!store.permitted) return no(store.reason);
   return { enabled: true, state: "healthy", reason: null };
 }
 

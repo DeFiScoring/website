@@ -79,7 +79,7 @@ const files = Object.fromEntries(sourceFiles(root, [".html", ".md", ".js"], ["te
 const cat = readCatalogue(read(CATALOGUE));
 
 check("catalogue: 12 entries, each with question, form and table equivalent", cat.entries.length === 12 && cat.entries.every((e) => e.cells.length === 4 && e.cells.every(Boolean)), cat.entries.length);
-check("catalogue: lists the charts drawn today", cat.charts.length === 20, cat.charts.length);
+check("catalogue: lists the charts drawn today", cat.charts.length === 18, cat.charts.length);
 const live = problems(files, cat);
 check("every chart is catalogued, names its entry and is constructed in charts.js", live.length === 0, live);
 for (const [rel, v] of Object.entries(NON_DATA)) {

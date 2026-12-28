@@ -1,7 +1,7 @@
 // Local packet verification and exact recomputation shared by browser and CLI.
 import { digestOf } from './canon.js';
 
-export const KNOWN_SCHEMAS = ['ds-offline-packet/1', 'ds-offline-packet/2'];
+export const KNOWN_SCHEMAS = ['ds-offline-packet/1', 'ds-offline-packet/2', 'ds-offline-packet/3'];
 export const MAX_PACKET_BYTES = 4 * 1024 * 1024;
 export const MAX_AGE_MS = 30 * 24 * 3600_000;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
@@ -13,10 +13,21 @@ function dec(x) {
   if (f.length > 18) return null;
   const v = BigInt(i) * S + BigInt((f + '0'.repeat(18)).slice(0, 18)); return neg ? -v : v;
 }
-function fmt(v, dp) {
+/** Half-up; `even` sends an exact tie to the even digit, as Pro reports do. */
+function fmt(v, dp, even = false) {
   const neg = v < 0n; let a = neg ? -v : v; const unit = 10n ** BigInt(18 - dp);
-  a = (a + unit / 2n) / unit; const s = a.toString().padStart(dp + 1, '0');
+  const tie = even && a % unit === unit / 2n && (a / unit) % 2n === 0n;
+  a = tie ? a / unit : (a + unit / 2n) / unit; const s = a.toString().padStart(dp + 1, '0');
   return (neg && a !== 0n ? '-' : '') + s.slice(0, -dp) + '.' + s.slice(-dp);
+}
+
+/** Health factor from the exact weighted collateral (scale 1e36): half-even, and a breached loan never shows 1 (#850). */
+function healthText(weighted, debt, dp) {
+  const unit = 10n ** BigInt(dp), n = weighted * unit, d = debt * S;
+  let q = n / d; const twice = 2n * (n % d);
+  if (twice > d || (twice === d && q % 2n)) q++;
+  if (weighted < d && q >= unit) q = unit - 1n;
+  return `${q / unit}.${String(q % unit).padStart(dp, '0')}`;
 }
 
 function linkedReturn(periods) {
@@ -61,14 +72,25 @@ export function readPacket(text, { now = Date.now(), issuerCheck = null, digest 
     : p.published.breached;
   const matches = recomputed.subtotal_usd === p.published.subtotal_usd && recomputed.pnl_usd === p.published.pnl_usd
     && sameList(recomputed.unsupported, p.published.unsupported) && sameList(recomputed.breached, expectedBreaches)
-    && (!p.return_periods || recomputed.linked_return_pct === p.published.linked_return_pct);
+    && (!p.return_periods || recomputed.linked_return_pct === p.published.linked_return_pct)
+    && (!isReport(p) || sameLoans(p, recomputed.loans));
   return {
     state: 'checksum_ok',
+    ...(typeof p.simulated === 'string' ? { simulated: p.simulated } : {}),
     issuer: issuerCheck ? issuerCheck(p) : 'unverified',
     freshness, as_of: p.cutoff, revision: p.revision, correction_at_export: p.correction_at_export.status,
     notice: `Snapshot as of ${p.cutoff}; it is not known offline whether this is still current.`,
     recomputed, matches_published: matches,
   };
+}
+
+// Version 3 comes from a Pro report: it has no balances over time, and it lists each loan's health factor.
+const isReport = (p) => p.schema === 'ds-offline-packet/3';
+const ratio = (x) => (dec(x) === null ? null : fmt(dec(x), 6));
+function sameLoans(p, loans) {
+  const listed = p.published.loans;
+  return Array.isArray(listed) && listed.length === loans.length && new Set(listed.map((l) => l?.scope)).size === loans.length
+    && loans.every((loan) => listed.some((l) => l?.scope === loan.scope && ratio(l.health_factor) === loan.health_factor_6dp));
 }
 
 function recompute(p) {
@@ -88,18 +110,20 @@ function recompute(p) {
     const threshold = dec(l.threshold);
     if (value === null || (l.side === 'collateral' && threshold === null)) s.missing = true;
     else if (l.side === 'debt') s.d += value;
-    else s.w += (value * threshold) / S;
+    else s.w += value * threshold;   // exact, scale 1e36
     scopes.set(l.scope, s);
   }
   const loans = [...scopes].map(([scope, s]) => {
-    const hf = s.missing || s.d === 0n ? null : (s.w * S) / s.d;
-    return { scope, health_factor: hf === null ? null : fmt(hf, 4), breached: hf !== null && hf < S, deficit_usd: hf !== null && hf < S ? fmt(s.d - s.w, 2) : null };
+    const known = !s.missing && s.d !== 0n, breached = known && s.w < s.d * S;
+    return { scope, health_factor: known ? healthText(s.w, s.d, 4) : null, ...(isReport(p) ? { health_factor_6dp: known ? healthText(s.w, s.d, 6) : null } : {}),
+      breached, deficit_usd: breached ? fmt((s.d * S - s.w) / S, 2) : null };
   });
   const v = p.valuation;
-  const pnl = dec(v.close) - dec(v.start) - v.contributions.reduce((t, x) => t + dec(x), 0n) + v.withdrawals.reduce((t, x) => t + dec(x), 0n);
+  const pnl = isReport(p) && v === null ? null : dec(v.close) - dec(v.start) - v.contributions.reduce((t, x) => t + dec(x), 0n) + v.withdrawals.reduce((t, x) => t + dec(x), 0n);
   return {
-    subtotal_usd: fmt(subtotal, 2), breached: loans.filter((l) => l.breached).map((l) => l.scope), loans, pnl_usd: fmt(pnl, 2),
+    subtotal_usd: fmt(subtotal, 2, isReport(p)), breached: loans.filter((l) => l.breached).map((l) => l.scope), loans, pnl_usd: pnl === null ? null : fmt(pnl, 2),
     unsupported: p.holdings.filter((h) => !h.supported).map((h) => h.id),
+    ...(isReport(p) ? { unsupported_assets: p.holdings.filter((h) => !h.supported).map((h) => (typeof h.asset === 'string' && h.asset ? h.asset : h.id)) } : {}),
     ...(p.return_periods ? { linked_return_pct: linkedReturn(p.return_periods) } : {}),
   };
 }

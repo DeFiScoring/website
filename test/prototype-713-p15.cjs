@@ -337,8 +337,10 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
       for (let f; (f = todo.shift());) {
         await x.page.goto(`${base}/prototype/713/${f}`, { waitUntil: "load" });
         await x.page.waitForSelector("#dc-root > *");
+        // Wait for the event itself, not a fixed time: this listener was added last, so the page's own has run when it does.
+        await x.page.evaluate(() => { window.__resized = new Promise((d) => window.addEventListener("resize", () => d(true), { once: true })); });
         await x.page.setViewportSize({ width: 390, height: 844 });
-        await x.page.waitForTimeout(60); // the page's resize handler
+        await x.page.evaluate(() => window.__resized);
         const areas = await x.page.evaluate(() => [...document.querySelectorAll("#dc-root *")].filter((el) => { const c = getComputedStyle(el); return !/^(textarea|select|input|main)$/.test(el.localName) && ((/auto|scroll/.test(c.overflowX) && el.scrollWidth > el.clientWidth + 1) || (/auto|scroll/.test(c.overflowY) && el.scrollHeight > el.clientHeight + 1)); })
           .map((el) => (el.getAttribute("aria-label") || el.hasAttribute("aria-labelledby")) && (el.getAttribute("role") || /^(article|nav|section)$/.test(el.localName)) && el.getAttribute("tabindex") === "0"));
         named += areas.filter(Boolean).length; if (areas.some((v) => !v)) unnamed.push(f);

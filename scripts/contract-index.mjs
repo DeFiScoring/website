@@ -15,6 +15,10 @@
 //        github.event.pull_request.base.sha is empty on a push. --base with
 //        an empty or missing value is still a problem. tests.yml fetches
 //        the pull request's base commit and passes it to `npm test`.
+//   CONTRACT_INDEX_PR=<number> node scripts/contract-index.mjs --base <ref>
+//        also requires a slot for each migration this pull request adds (#1726):
+//        the index on the base must hold a `planned` entry for that file with
+//        this pull request's number. An empty number is none, as on a push.
 //   node scripts/contract-index.mjs --carriers <prs.json>
 //        also check each planned migration's recorded carrier PR. prs.json is
 //        [{ number, state: "open"|"merged"|"closed", head }] (e.g. from the
@@ -47,6 +51,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const SLOT = /^(\d{4})_[a-z0-9_]+\.sql$/;
 
 // ---- facts from the tree ----
+
+/** The committed index. */
+export const readIndex = (root) => JSON.parse(fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8"));
 
 export function migrationFiles(root) {
   const dir = path.join(root, "migrations");
@@ -212,7 +219,26 @@ export function baseFacts(root, ref, { mergeBase = false } = {}) {
     const f = name.replace(/^migrations\//, "");
     if (type === "blob" && SLOT.test(f)) migrations[f] = sha256(git(["cat-file", "blob", oid], "buffer"));
   }
-  return { ref, commit, migrations };
+  let planned = null;
+  try { planned = JSON.parse(git(["show", `${commit}:docs/contract-index.json`])).migrations.filter((m) => m.status === "planned").map(({ slot, file, pr }) => ({ slot, file, pr })); } catch { /* checkSlots names it */ }
+  return { ref, commit, migrations, planned };
+}
+
+// A new migration needs its slot on the base first (#1726), so two pull
+// requests cannot take one number and nobody finds out after the merge. A
+// stacked pull request that carries a lower one's file fails until that one has
+// merged. `added` is checkAgainstBase's list; `planned` is baseFacts'.
+export function checkSlots(added, planned, pr) {
+  const problems = [], add = (code, detail) => problems.push({ code, detail });
+  if (!added.length) return problems;
+  if (!Array.isArray(planned)) { add("slots-unreadable", "docs/contract-index.json on the base cannot be read, so no slot can be confirmed"); return problems; }
+  if (!Number.isInteger(pr) || pr < 1) { add("slots-unreadable", "the pull request number is not a number"); return problems; }
+  for (const f of added) {
+    const m = planned.find((x) => x.file === f), slot = planned.find((x) => x.slot === f.slice(0, 4));
+    if (!m) add("migration-not-planned", `${f}: the base's index has no planned entry for it${slot ? `; slot ${slot.slot} is held for ${slot.file} (#${slot.pr})` : ""}. Ask for the slot on #200`);
+    else if (m.pr !== pr) add("migration-planned-for-another", `${f}: the slot belongs to #${m.pr ?? "nobody"}, not to #${pr}`);
+  }
+  return problems;
 }
 
 // Against the base only additions pass (#560). A file the base has keeps its
@@ -430,7 +456,7 @@ export function checkIndex(index, facts) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const index = JSON.parse(fs.readFileSync(path.join(root, "docs/contract-index.json"), "utf8"));
+  const index = readIndex(root);
   const facts = await readFacts(root);
   const ci = process.argv.indexOf("--carriers");
   if (ci > -1) Object.assign(facts, carrierFacts(root, JSON.parse(fs.readFileSync(process.argv[ci + 1], "utf8"))));
@@ -442,6 +468,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (baseRef !== undefined) {
     r.base = checkAgainstBase(facts, baseFacts(root, baseRef));
     r.problems.push(...r.base.problems);
+    if (process.env.CONTRACT_INDEX_PR) r.problems.push(...checkSlots(r.base.added, baseFacts(root, baseRef).planned, Number(process.env.CONTRACT_INDEX_PR)));
     r.ok = r.problems.length === 0;
   }
   if (process.argv.includes("--json")) console.log(JSON.stringify(r, null, 2));

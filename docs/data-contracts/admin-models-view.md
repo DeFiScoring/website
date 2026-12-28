@@ -1,6 +1,6 @@
 # Read-only model validation and promotion view (#244 section 2)
 
-Version 1.0.0. History: 1.0.0 (2026-12-15) first version, read-only.
+Version 1.1.0. History: 1.1.0 (2026-12-26) `truncated` and the blocker `evidence_not_fully_read`; 1.0.0 (2026-12-15) first version, read-only.
 
 Shows each model version's gate results, validation evidence, review and canary, and one promotion and rollback timeline. The console stays read-only (owner decision on #244): proposing, approving, promoting and rolling back remain library calls in `worker/lib/model-change.js`.
 
@@ -15,8 +15,10 @@ Tests: `test/admin-models-view.mjs`.
 
 ## Response (200)
 ```
-{ success: true, contract_version: "1.0.0", read_only: true, status: "populated" | "empty", versions: [...], timeline: [...] }
+{ success: true, contract_version: "1.1.0", read_only: true, status: "populated" | "empty", versions: [...], timeline: [...], truncated: [...] }
 ```
+
+The view reads the newest 5,000 rows of each evidence table. `truncated` names the tables that have more; it is empty otherwise.
 
 Each `versions[]` entry is `listModelsPublic()` (`worker/lib/model-registry.js`) plus:
 
@@ -29,7 +31,7 @@ Each `versions[]` entry is `listModelsPublic()` (`worker/lib/model-registry.js`)
 | `validation` | `model_shadow_runs`: count, `report_ref` (the replay reference; `null` when `pending` or absent), `completed_at`, `compared_with` |
 | `canary` | plan recorded; number of guardrail halts |
 | `promotion` | the `model_promotions` row with its changelog, or `null` |
-| `promotion_blockers` | for a version in canary: the refusals `promote()` would raise, in its order (`halted_by_guardrail`, `gate_not_passed` with the missing artifacts and, once the governance cutover is recorded, the missing #526 review and #527 validation items, `review_required`, `review_base_changed`, `card_changed_after_review`); `null` when promotion is not the next step. The test checks the first code equals `promote()`'s own refusal. |
+| `promotion_blockers` | for a version in canary: the refusals `promote()` would raise, in its order (first `evidence_not_fully_read` when the guardrail events or model cards were cut, because a refusal may be in the part not read; then `halted_by_guardrail`, `gate_not_passed` with the missing artifacts and, once the governance cutover is recorded, the missing #526 review and #527 validation items, `review_required`, `review_base_changed`, `card_changed_after_review`); `null` when promotion is not the next step. The test checks the first code equals `promote()`'s own refusal. |
 
 `timeline[]`: reviews, transitions, promotions, rollbacks and guardrail halts in time order, each with `at`, `kind`, `version_id`, `actor_role`, `reason` and kind-specific fields (`from`/`to`, `restored_version_id`, `previous_version_id`, `metric`/`observed`/`limit`).
 

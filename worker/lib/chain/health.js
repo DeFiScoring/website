@@ -32,7 +32,7 @@ export const HEALTH_STATES = Object.freeze(["healthy", "degraded", "unhealthy", 
 export const FALLBACK_STATES = Object.freeze(["serving", "standby", "failed_over_from", "failed_over_to", "quarantined"]);
 export const OP_CLASSES = Object.freeze({
   identifyNetwork: "head", getHead: "head", getBlock: "block",
-  callAt: "state", getBalanceAt: "state", getNonceAt: "state",
+  callAt: "state", getBalanceAt: "state", getNonceAt: "state", getCodeAt: "state", getStorageAt: "state",
   getLogs: "logs", indexTokenHoldings: "index", indexTransfers: "index", indexFirstTransaction: "index",
 });
 /** The closed set of latency classes ("other" is an operation with no class). */

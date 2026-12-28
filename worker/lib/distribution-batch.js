@@ -61,6 +61,7 @@ export function createBatch(bs, { tenant, key_id, idempotency_key, rows, now, en
   return { ok: true, job: summary(job), replayed: false };
 }
 
+export { summary as batchSummary };
 function summary(j) {
   const counts = Object.fromEntries(OUTCOMES.map((o) => [o, j.rows.filter((r) => r.outcome === o).length]));
   return { job_id: j.job_id, state: j.state, cursor: j.cursor, total: j.rows.length, as_of: new Date(j.as_of).toISOString(), expires_at: new Date(j.expires_at).toISOString(), counts };

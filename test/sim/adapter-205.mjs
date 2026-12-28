@@ -90,6 +90,14 @@ export function simOperations(endpoint, { expected, timeoutMs = 5000, ChainError
       const b = blockOf(req);
       return { value: Number(answer(endpoint.nonce(req.address, b.number))), block: pin(b), finality: "at_block" };
     });
+    ops.getCodeAt = async (req) => run(() => {
+      const b = blockOf(req), code = answer(endpoint.code(String(req.address).toLowerCase(), b.number));
+      return { value: code === "0x" ? { none: true } : { code }, block: pin(b), finality: "at_block" };
+    });
+    ops.getStorageAt = async (req) => run(() => {
+      const b = blockOf(req);
+      return { value: answer(endpoint.storage(String(req.address).toLowerCase(), String(req.slot).toLowerCase(), b.number)), block: pin(b), finality: "at_block" };
+    });
     // callAt carries opaque call data; the simulator understands the three
     // token selectors it models and returns an ABI word, as an RPC node would.
     ops.callAt = async (req) => run(() => {

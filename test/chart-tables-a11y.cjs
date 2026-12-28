@@ -9,8 +9,7 @@
 //   - "init fails": Chart.js is there but constructing the chart throws
 //     (bad context, plugin error). Same outcome as blocked: canvas hidden,
 //     table open, and the error never reaches the page.
-//   - "library blocked": no Chart at all (the CDN is aborted, as everywhere in
-//     these suites). The canvas is hidden and the table is open.
+//   - "library blocked": no Chart at all (the vendored file is refused). The canvas is hidden and the table is open.
 //
 // Not part of `npm test` (needs a built site and a browser). CI runs it in the
 // tests.yml site build job. Locally: npm run build && node test/chart-tables-a11y.cjs
@@ -18,6 +17,14 @@
 
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+
+// The page's own Chart.js file is always refused: a stand-in takes its place, or
+// there is none. test/vendor-scripts-browser.cjs loads the real one.
+async function newPage(...args) {
+  const r = await H.newPage(...args);
+  await r.ctx.route("**/assets/vendor/chart.js/**", (route) => route.abort());
+  return r;
+}
 
 const T = H.counter();
 const ok = T.check;
@@ -44,14 +51,17 @@ function apiFor(history) { return function api(u, route) {
   if (p === "/api/portfolio") {
     return json({
       wallet: WALLET, total_value_usd: 3000, pricingStatus: "complete", unpricedCount: 0,
+      // Two positions in protocols the target profiles know, and a fifth of the
+      // value in one they do not: little enough for the risk page to compare.
       positions: [
-        { name: "Aave V3", chain: "ethereum", value_usd: 1500, price_status: "priced", risk: 20 },
-        { name: "Uniswap V3", chain: "base", value_usd: 900, price_status: "priced", risk: 40 },
+        { name: "Aave", chain: "ethereum", value_usd: 1500, price_status: "priced", risk: 20 },
+        { name: "Uniswap", chain: "base", value_usd: 900, price_status: "priced", risk: 40 },
         { name: "Unknown Farm", chain: "base", value_usd: 600, price_status: "priced", risk: 80 },
       ],
       chains: [{ chainName: "Ethereum", tokens: [{}] }, { chainName: "Base", tokens: [{}] }],
     });
   }
+  if (p === "/api/quota" && history === "down") return json({ success: true, tier: "pro", status: "active", complete: false, quotas: { "ai.explain.day": { kind: "rolling", used: null, limit: 20, remaining: null, reset_at: null, status: "unknown", reason: "read_failed" } } });
   if (p === "/api/alerts") return json({ wallet: WALLET, items: [] });
   if (p === `/api/health-score/${WALLET}/history` && history === "down") return json({ success: false, error: "history_unavailable" }, 503);
   if (p === `/api/health-score/${WALLET}/history`) return json({ success: true, history, tier: "pro", days_applied: 365 });
@@ -68,7 +78,7 @@ const HISTORY_GAP = [
 ];
 
 async function open(browser, base, urlPath, { fakeChart, vp, history }) {
-  const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: history ? apiFor(history) : api });
+  const { ctx, page, errors } = await newPage(browser, base, { ...vp, api: history ? apiFor(history) : api });
   await ctx.addInitScript(({ wallet, fake }) => {
     localStorage.setItem("defi.wallet", wallet);
     localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
@@ -137,7 +147,7 @@ async function trend(browser, base, vp) {
     missing.state === "unavailable" && !/\b0\b/.test(missing.text), missing);
   ok(`${vp.name} trend: canvas is role=img with a name and the summary as description`,
     t.canvasRole === "img" && t.canvasLabel === "Score trend" && t.canvasDescribedBy === "score-trend-summary", t);
-  ok(`${vp.name} trend: summary states range and gaps`, /5 snapshots/.test(t.summary) && /lowest 640, highest 701/.test(t.summary) && /1 snapshot\(s\) have no value/.test(t.summary), t.summary);
+  ok(`${vp.name} trend: summary states range and gaps`, /5 snapshots/.test(t.summary) && /lowest 640, highest 701/.test(t.summary) && /1 snapshot has no value/.test(t.summary), t.summary);
   ok(`${vp.name} trend: disclosure starts closed when the chart is drawn`, t.expanded === "false" && t.panelHidden === true, t);
 
   // Keyboard: reach the toggle by Tab, operate it with Enter, focus is visible.
@@ -196,7 +206,7 @@ async function timeGap(browser, base, vp) {
   const cellValues = t.rows.map((r) => (r[1].value == null ? null : Number(r[1].value)));
   ok(`${vp.name} time gap: table values equal the plotted dataset`, JSON.stringify(cellValues) === JSON.stringify(plotted), { cellValues, plotted });
   ok(`${vp.name} time gap: the summary counts 5 snapshots and names the 10-day interval`,
-    /^5 snapshots/.test(t.summary) && /1 interval\(s\) with no snapshot, the longest 10 days/.test(t.summary), t.summary);
+    /^5 snapshots/.test(t.summary) && /1 stretch with no snapshot, the longest 10 days/.test(t.summary), t.summary);
   ok(`${vp.name} time gap: no page errors`, errors.length === 0, errors);
   await ctx.close();
 }
@@ -224,6 +234,8 @@ async function risk(browser, base, vp) {
   ok(`${vp.name} risk: both canvases named and described`,
     tt.canvasRole === "img" && bt.canvasRole === "img" && tt.canvasDescribedBy === "risk-target-chart-summary" && bt.canvasDescribedBy === "risk-bars-chart-summary");
   ok(`${vp.name} target vs actual: summary names the largest gap`, /Largest gap:/.test(bt.summary), bt.summary);
+  const row = (label) => (bt.rows.find((r) => r[0].text === label) || []).slice(1).map((c) => Number(c.value)).join();
+  ok(`${vp.name} target vs actual: value without a known class is a row of its own, not long tail`, row("Not classified") === "0,20,20" && row("Long tail") === "10,0,-10" && row("Blue-chip lending") === "40,50,10", bt.rows.map((r) => r.map((c) => c.value ?? c.text)));
   ok(`${vp.name} risk: no page errors`, errors.length === 0, errors);
   await ctx.close();
 
@@ -256,7 +268,7 @@ async function risk(browser, base, vp) {
 async function portfolio(browser, base, vp) {
   const ids = ["portfolio-diversification-chart", "portfolio-correlation-chart"];
   for (const mode of ["drawn", "blocked", "throw"]) {
-    const { ctx, page, errors } = await H.newPage(browser, base, vp);
+    const { ctx, page, errors } = await newPage(browser, base, vp);
     try {
       await ctx.addInitScript((mode) => {
         localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
@@ -338,7 +350,6 @@ async function allNamed(browser, base, vp) {
 const RESEARCH = [
   ["custody-por", "DefiCustodyPoR", ["custody-metrics-chart", "custody-history-chart"]],
   ["issuer-due-diligence", "DefiIssuerDD", ["issuer-trend-chart"]],
-  ["legal-compliance", "DefiLegalCompliance", ["legal-heatmap", "legal-trend"]],
   ["liquidity-redemption", "DefiLiquidityRedemption", ["liquidity-onchain-chart", "liquidity-redemption-chart"]],
   ["oracle-integrity", "DefiOracleIntegrity", ["oracle-failures-chart", "oracle-freshness-chart"]],
   ["yield-risk-adjusted", "DefiYieldRiskAdjusted", ["yield-stress-chart", "yield-history-chart", "yield-correlation-chart"]],
@@ -364,7 +375,7 @@ const shown = (c, i) => c.datasets.map((d) => d.data[i]).find((v) => v != null) 
 const labelLine = (page, id) => page.locator(`[data-chart-table-for="${id}"] .defi-chart-data__labels`).textContent();
 
 async function research(browser, base, vp, [slug, api, ids], mode) {
-  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  const { ctx, page, errors } = await newPage(browser, base, vp);
   const at = `${vp.name} ${slug} ${mode}`;
   try {
     await ctx.addInitScript(RECORDER, mode);
@@ -405,6 +416,17 @@ async function research(browser, base, vp, [slug, api, ids], mode) {
     if (mode === "drawn") {
       ok(`${at}: no horizontal scrolling`, (await H.horizontalOverflow(page)) <= 0);
       if (api) {
+        // Refresh draws the record anew, its button included.
+        const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+        await refresh.evaluate((b) => { b.dataset.old = "1"; b.focus(); });
+        for (const press of ["first", "second"]) {
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(() => !document.querySelector("[data-old]"), null, { timeout: 5000 }).catch(() => {});
+          await page.waitForTimeout(50);
+          const now = await page.evaluate(() => { const a = document.activeElement, old = !!document.querySelector("[data-old]"); if (a.id) a.dataset.old = "1"; return { old, id: a.id, text: a.textContent.trim() }; });
+          ok(`${at}: Refresh by keyboard, ${press} press: a new button, and it has the focus`, !now.old && /-refresh-btn$/.test(now.id) && now.text === "Refresh", now);
+        }
+        ok(`${at}: Refresh is announced`, await page.waitForFunction(() => / is shown\.$/.test([...document.querySelectorAll("[data-defi-live]")].map((e) => e.textContent).join("|")), null, { timeout: 3000 }).then(() => true, () => false));
         await load("2026-10-02");
         const t = await readTable(page, ids[0]);
         const c = await page.evaluate((id) => window.__charts[id], ids[0]);
@@ -418,7 +440,7 @@ async function research(browser, base, vp, [slug, api, ids], mode) {
 
 // Each form drawn by DefiCharts.series, with a gap and a stale tail.
 async function gallery(browser, base, vp) {
-  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  const { ctx, page, errors } = await newPage(browser, base, vp);
   try {
     await ctx.addInitScript(RECORDER, "drawn");
     await page.goto(base + "/dashboard/custody-por/");
@@ -459,12 +481,20 @@ async function scorePage(browser, base, vp) {
 
 // A history that could not be read is not "no snapshots yet".
 async function historyDown(browser, base, vp) {
-  for (const [history, want, not] of [["down", /could not be read/, /will appear here once/], [[], /will appear here once/, /could not be read/]]) {
+  for (const [history, want, not] of [["down", /could not be read/, /^No score history yet\. Each complete score of this wallet adds a point here\.$/], [[], /^No score history yet\. Each complete score of this wallet adds a point here\.$/, /could not be read/]]) {
     const { ctx, page, errors } = await open(browser, base, "/dashboard/", { fakeChart: true, vp, history });
     try {
       await page.waitForFunction(() => document.getElementById("score-trend-note")?.style.display === "" && document.getElementById("score-trend-note").textContent.trim().length > 20, null, { timeout: 10000 });
       const text = await page.$eval("#score-trend-note", (n) => n.textContent);
       ok(`${vp.name} home: a history that ${history === "down" ? "could not be read says so" : "is empty says it will appear"}`, want.test(text) && !not.test(text) && errors.length === 0, [text, errors]);
+      if (history === "down") {
+        ok(`${vp.name} home: it does not point at the empty table`, /Your score above does not depend on it\./.test(text) && !/the table has the same values/.test(text), text);
+        // The same visit has a usage count that the service could not read.
+        const asked = await page.waitForFunction(() => performance.getEntriesByName(location.origin + "/api/quota").length > 0, null, { timeout: 5000 }).then(() => true, () => false);
+        await page.waitForTimeout(200);
+        const bar = await page.evaluate(() => { const w = document.getElementById("defi-quota-widget"); return w.getClientRects().length ? w.innerText : ""; });
+        ok(`${vp.name} home: an unread usage count is not shown as none used`, asked && bar === "", [bar, asked]);
+      }
     } finally { await ctx.close(); }
   }
 }

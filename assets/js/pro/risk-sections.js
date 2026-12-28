@@ -19,6 +19,7 @@
 //
 //   treasuryAttachment(section, { book_id, report_currency })
 //   performanceAttachment(section, { book_id, report_currency, as_of })
+//   fxTreasuryAttachment(section, { book_id })
 //   sectionValues(section)                       → [{ key, value }] material values of the frozen section
 //   reconcileSectionExports(section, attachment, { json, csv, html }) → { ok, checked, rows, mismatches }
 //   ratioText("2/25")                            → "exactly +8%" | "approximately +33.33% (rounded)"
@@ -28,10 +29,10 @@
 
 import { sha256Hex, isDecimal } from "./canon.js";
 import { toIso } from "./attachments.js";
-import { parseCSV, esc } from "./export.js";
+import { attachedRowText, parseCSV, esc } from "./export.js";
 
 export const SECTION_SCHEMA = "pro-report-section/1";
-export const RISK_SECTION_KINDS = Object.freeze({ treasury_schedule: "treasury_schedule", performance_attribution: "performance_attribution" });
+export const RISK_SECTION_KINDS = Object.freeze({ treasury_schedule: "treasury_schedule", performance_attribution: "performance_attribution", fx_treasury_annex: "fx_treasury_annex" });
 
 const HASH = /^sha256:[0-9a-f]{64}$/;
 const str = (v) => (v == null ? null : String(v));
@@ -131,6 +132,58 @@ export function treasuryAttachment(section, { book_id, report_currency } = {}) {
   };
 }
 
+/* ---------------- multi-currency treasury annex (#829) ---------------- */
+
+const FX_BUCKETS = {
+  settled: "settled", guaranteed_by_deadline: "guaranteed by the deadline", conditional: "conditional, not spendable",
+  restricted: "restricted, not spendable", late: "late, not spendable", unknown: "unknown, not spendable",
+};
+const FX_VIEW = { original: "original rates", restated: "restated rates" };
+const words = (s) => String(s).replace(/_/g, " ");
+/** An exact fraction keeps its form; the text beside it gives two decimals. */
+function fractionText(v) {
+  const m = /^(-?)(\d+)\/(\d+)$/.exec(String(v ?? ""));
+  if (!m) return null;
+  const c = (BigInt(m[2]) * 200n + BigInt(m[3])) / (2n * BigInt(m[3]));
+  return `about ${m[1]}${c / 100n}.${String(c % 100n).padStart(2, "0")} (rounded)`;
+}
+const joined = (...parts) => parts.filter(Boolean).join("; ") || null;
+const fxHead = (r) => `${r.obligation} · ${FX_VIEW[r.rate_view]}`;
+
+/** Every obligation in its own currency: a report currency is never applied, and no total runs across currencies. */
+export function fxTreasuryAttachment(section, { book_id } = {}) {
+  const bad = checkSection(section, "fx_treasury_annex");
+  if (bad) return bad;
+  const as_of = toIso(section.as_of);
+  if (!as_of) return fail("section_undated");
+  const rows = [{ label: "Valuation basis", state: "frozen", at: as_of, reason: `${section.valuation_basis}; ${section.fx_treasury_version}` }];
+  for (const r of section.rows) {
+    const h = fxHead(r), row = (what, value, state, reason) => rows.push({ label: `${h} · ${what} (${r.ccy})`, value, state, reason: joined(reason, fractionText(value)) });
+    row("amount due", r.amount, "due", `due UTC ${r.due_utc}; rates and receipts ${r.known_by ? `dated by ${r.known_by}` : "as supplied"}`);
+    for (const [b, state] of Object.entries(FX_BUCKETS)) row(words(b), r[b], state);
+    row("spendable by the deadline", r.spendable, "spendable", "settled plus guaranteed by the deadline");
+    row("shortfall", r.shortfall, r.shortfall == null ? "withheld" : r.shortfall === "0" ? "covered" : "short", r.shortfall == null ? "an amount could not be valued, so no shortfall is stated" : null);
+    for (const l of section.legs.filter((x) => x.obligation === r.obligation && x.rate_view === r.rate_view)) {
+      const rate = l.rate_version ? `rate ${l.rate} (${words(l.side)}), version ${l.rate_version}, dated ${l.rate_as_of}, fee ${l.fee}` : null;
+      row(`from ${l.leg}`, l.amount, l.amount == null ? "not valued" : FX_BUCKETS[l.bucket], joined(l.reason ? words(l.reason) : null, rate));
+    }
+  }
+  for (const e of section.evidence_ids || []) rows.push({ label: "Evidence cited", state: "cited", evidence_id: e });
+  rows.push(hashRow(section));
+  return {
+    ok: true,
+    attachment: {
+      id: idFor("fx_treasury", [book_id ?? null, section.section_hash]), kind: "fx_treasury_annex", book_id: book_id ?? null, as_of,
+      title: "Cash by deadline in several currencies", source_route: "/prototype/risk-pro/treasury.html", rows: rows.map(clean),
+      notes: [
+        "Read-only schedule. No payment, exchange or transfer is initiated from this report.",
+        "Each bill is in its own currency. Amounts in different currencies are not added up.",
+        "Conditional, restricted, late and unknown amounts are never spendable cash.",
+      ],
+    },
+  };
+}
+
 /* ---------------- R16 performance attribution ---------------- */
 
 const LINE_LABEL = {
@@ -214,6 +267,16 @@ export function sectionValues(section) {
     for (const e of section.evidence_ids || []) out.push({ key: `evidence.${e}`, value: e, row: "Evidence cited" });
     for (const x of section.exclusions || []) out.push({ key: `exclusion.${x.id}`, value: x.reason, row: `Excluded: ${x.id}` });
     if (section.is_scenario) out.push({ key: "scenario_label", value: section.scenario_label, row: "Scenario: " });
+  } else if (section.kind === "fx_treasury_annex") {
+    for (const r of section.rows) {
+      const h = fxHead(r), k = `${r.obligation}.${r.rate_view}`;
+      const at = { amount: "amount due", due_utc: "amount due", known_by: "amount due", spendable: "spendable by the deadline", shortfall: "shortfall",
+        ...Object.fromEntries(Object.keys(FX_BUCKETS).map((b) => [b, words(b)])) };
+      for (const [f, what] of Object.entries(at)) out.push({ key: `${k}.${f}`, value: r[f], row: `${h} · ${what} (` });
+    }
+    for (const l of section.legs) for (const f of ["amount", "rate_version", "rate_as_of"])
+      out.push({ key: `${l.obligation}.${l.rate_view}.${l.leg}.${f}`, value: l[f], row: `${fxHead(l)} · from ${l.leg} (` });
+    for (const e of section.evidence_ids || []) out.push({ key: `evidence.${e}`, value: e, row: "Evidence cited" });
   } else {
     for (const r of section.rows) {
       if (r.line === "lp_outstanding") {
@@ -284,14 +347,14 @@ export function reconcileSectionExports(section, attachment, { json, csv, html }
     });
   }
 
-  // print
+  // print: the same rows, with dates and codes in words
   const block = printBlock(String(html || ""), attachment.title);
   if (!block) mismatches.push({ format: "print", reason: "missing" });
   else {
     if (block.length !== exp.length) mismatches.push({ format: "print", reason: "row_count", got: block.length, want: exp.length });
     exp.forEach((r, i) => {
-      const cells = block[i] || [];
-      ["label", "value", "state", "at", "evidence_id", "reason"].forEach((f, j) => cmp("print", i, f, cells[j], f === "value" ? (r.value ?? "—") : (r[f] ?? "")));
+      const cells = block[i] || [], want = attachedRowText(r);
+      ["label", "value", "state", "at", "evidence_id", "reason"].forEach((f, j) => cmp("print", i, f, cells[j], want[f]));
     });
   }
   return { ok: mismatches.length === 0, checked: values.length, rows: exp.length, mismatches };

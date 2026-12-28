@@ -65,7 +65,8 @@
     "#884 network-admission suite result",
     "the excluded source kinds: self-hosted node, external RPC, tunnel to a third-party node, public fallback"
    ],
-   "effect": "permits"
+   "effect": "permits",
+   "see": "docs/decisions/rating-source-modes.json"
   },
   {
    "id": "D03-network-decisions-signed",
@@ -941,23 +942,6 @@
   {
    "licence_id": "lic-defillama-api",
    "source": "defillama",
-   "reachability": {
-    "status": "unverified",
-    "note": "called by current code; not measured for this packet"
-   },
-   "permission": {
-    "licence_state": "under_review",
-    "redistribution": "none",
-    "channels_permitted_today": []
-   },
-   "activation": {
-    "allowed": false,
-    "why": "licence not active; no owner grant (#195 deferral)"
-   }
-  },
-  {
-   "licence_id": "lic-alchemy-nft",
-   "source": "alchemy",
    "reachability": {
     "status": "unverified",
     "note": "called by current code; not measured for this packet"

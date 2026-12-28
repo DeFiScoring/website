@@ -10,7 +10,7 @@ customer-facing.
 | Test double | `tools/intel/lib/r2-memory.mjs` (offline tests only) |
 | Contract | `tools/intel/contracts/r2-cas.v1.json` |
 | Metadata | `ei_artifacts` and friends in the intelligence D1 (`docs/intel/d1-schema.md`, #1087) |
-| Tests | `test/intel-r2-cas.mjs`, run against the double **and** Miniflare's local R2 |
+| Tests | `test/intel-r2-cas.mjs`, run against the double, the local workspace's bucket ([local.md](local.md)) **and** Miniflare's local R2 |
 
 ## Keys
 

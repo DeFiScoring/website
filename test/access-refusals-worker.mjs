@@ -112,6 +112,7 @@ console.log(`note  access-map rows not routed on this revision (planned, outside
 const PERSONAL = [
   ["GET", "/api/watched-wallets"], ["POST", "/api/watched-wallets", { wallet: ADDR(1) }],
   ["GET", "/api/alerts/rules"], ["POST", "/api/alerts/rules", {}], ["GET", "/api/alerts/channels"], ["POST", "/api/alerts/channels", {}],
+  ["POST", "/api/alerts/channels/none/code"], ["POST", "/api/alerts/channels/none/verify", { code: "00000000" }],
   ["GET", "/api/wallets"], ["GET", "/api/keys"], ["POST", "/api/keys", {}], ["GET", "/api/quota"],
 ];
 for (const [m, p, b] of PERSONAL) {

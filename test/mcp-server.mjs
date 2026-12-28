@@ -93,6 +93,14 @@ const nextStatus = await (await limited.fetch(statusRequest())).json();
 check("report status observes the read quota", firstStatus.result.structuredContent.status
   && nextStatus.result.structuredContent.error.code === "quota_exhausted"
   && !("report_id" in nextStatus.result.structuredContent), null);
+{
+  // One allowance per customer (#798): an API key and an assistant connection use the same count.
+  const quota = quotaCounter({ limit: 2 });
+  const both = createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], store, grants: gs, tenants, quota, now: () => clock, mayRead: () => true });
+  const code = async () => (await (await both.fetch(statusRequest())).json()).result.structuredContent.error?.code ?? "ok";
+  const rest = () => V.getRating({ ...restCtx(["book_north"]), quota }, store, { kind: "asset", subject: S.asset }).code ?? "ok";
+  check("an API key and an assistant connection of one customer share the daily limit", rest() === "ok" && await code() === "ok" && await code() === "quota_exhausted" && rest() === "quota_exhausted" && quota.spent.size === 1 && quota.used.size === 2, [...quota.spent]);
+}
 G.revokeGrant(gs, c1.grant_id, { user: "usr_a", now: clock });
 const retry = await call(tok, "get_rating", { kind: "asset", subject: S.asset });
 check("revoke: the next call is refused with 401 and no payload", retry.status === 401 && !JSON.stringify(retry.body).includes("68.25"), retry);

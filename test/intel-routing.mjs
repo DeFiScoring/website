@@ -11,6 +11,14 @@ import { spawnSync } from 'node:child_process';
 import {
   ROUTING_VERSION, RISKS, ROUTE_REFUSALS, RUN_OUTCOMES, route, validateTask, capabilityFor, createScheduler, createMockRuntime,
 } from '../tools/intel/lib/routing.js';
+import { digestOf } from '../tools/intel/lib/context.js';
+import { evaluationEvidence, loadDataset, runBenchmark } from '../tools/intel/lib/bench.js';
+import { RUN_RECORD, RUN_REFUSALS, createLocalRunner, modelDigest, runtimeAdapter } from '../tools/intel/runtime/local-run.mjs';
+import { MOCK_MODEL, createMockProvider } from '../tools/intel/runtime/mock-providers.mjs';
+import { applyEvent, createRegistry, runtimeAuthorizer, selectModel, status } from '../tools/intel/runtime/registry.mjs';
+import { buildProfile, computeBudget } from '../tools/intel/runtime/hardware.mjs';
+import { createRuntime } from '../tools/intel/runtime/runtime.mjs';
+import { realRelease } from './lib/intel-real-release.mjs';
 
 let pass = 0; let fail = 0;
 function check(name, cond, detail = '') {
@@ -37,6 +45,15 @@ check('contract risks', JSON.stringify(contract.risks) === JSON.stringify(RISKS)
 check('contract refusals', JSON.stringify(contract.route_refusals) === JSON.stringify(ROUTE_REFUSALS));
 check('contract outcomes', JSON.stringify(contract.run_outcomes) === JSON.stringify(RUN_OUTCOMES));
 check('contract names no real model', !/llama|mistral|qwen|gemma|phi-|gpt|claude/i.test(JSON.stringify(contract)));
+
+// ── Exact limits ─────────────────────────────────────────────────────────────
+{
+  const m = [{ ...REGISTRY[0], max_context_tokens: 1200, memory_mb: 2000 }];
+  const one = (task, mb) => route(T(task), { registry: m, hardware: { memory_mb_available: mb } });
+  const usable = Array.from({ length: 6000 }, (_, i) => i).find((mb) => one({}, mb).ok);
+  check('route: prompt plus answer may fill the window exactly, not one token more', one({}, 9000).ok && one({ context_tokens: 1001 }, 9000).code === 'context_too_large');
+  check('route: a model that fits the memory exactly is routed, one MB less is refused', usable >= 2000 && one({}, usable - 1).code === 'insufficient_memory', String(usable));
+}
 
 // ── Task validation ──────────────────────────────────────────────────────────
 for (const [name, t, field] of [
@@ -378,6 +395,138 @@ for (const outcome of ['cancelled', 'halted']) {
   let threw = false; let rs = [];
   try { rs = await Promise.all([s.submit(null), s.submit(undefined), s.submit(42)]); } catch { threw = true; }
   check('null/undefined/non-object task: resolves refused with task_id null, never rejects', !threw && rs.length === 3 && rs.every((r) => r.outcome === 'refused' && r.task_id === null), JSON.stringify(rs));
+}
+
+// ── The real modules joined: INT-049 to INT-054 on a real signed release ─────
+// Real: runtime, registry, hardware policy, context, scheduler, benchmark harness, release path.
+// Synthetic: the provider (a mock that holds no model), the registry entry, the hardware facts.
+{
+  const GiB = 1024 ** 3;
+  const json = (f) => JSON.parse(fs.readFileSync(new URL(f, import.meta.url), 'utf8'));
+  const profileOf = (name, over = {}) => buildProfile({ ...json(`./fixtures/intel-hardware/${name}.json`).probe, ...over });
+  const profile = profileOf('linux-x64-cpu-64g');
+  const body = (n, over = {}) => ({ record_id: `rec_run_${n}`, kind: 'repair-pattern', title: `Retry limit ${n}`, data: { path: `src/m${n}.js`, commit: 'c'.repeat(40), line_start: 3, line_end: 4, text: `const limit = ${n};\nretry(limit);` }, ...over });
+  const world = await realRelease([body(1), body(2), body(3, { depends_on: ['rec_run_1'] })]);
+  let tick = world.now();
+  const at = () => new Date((tick += 1000)).toISOString();
+  const entry = { ...json('./fixtures/intel-models/entries.json').entries['apache-coder-v1'], model_id: MOCK_MODEL };
+  const REVIEWER = { role: 'reviewer', id: 'reviewer-1' };
+  const event = (registry, action, over = {}) => applyEvent(registry, { action, model_id: entry.model_id, version: 1, at: at(), by: REVIEWER, ...over }, { authorize: () => true });
+  const modelRights = () => ({ permitted: true });
+  const resolveBinding = (_p, id) => (id === entry.model_id ? { version: 1, source_revision: entry.source.revision } : null);
+
+  // 1. A model whose rights are reviewed may be evaluated, and nothing else, before it is qualified.
+  const registry = createRegistry();
+  event(registry, 'register', { by: { role: 'processor', id: 'processor-1' }, entry });
+  const budget = computeBudget(profile);
+  const decisions = { evaluate_before_qualification: true }; // a test value: the owner has not decided this
+  const select = (use) => selectModel(registry, { use, model_id: entry.model_id, version: 1, context_tokens: 4096 }, { budget, rights: modelRights, at: at(), decisions });
+  const proposed = select('evaluation');
+  event(registry, 'qualify-rights');
+  check('joined: an unreviewed model is not evaluated; a rights-qualified one may be, and may do nothing else',
+    !proposed.ok && select('evaluation').ok && !select('local-inference').ok && !select('output-in-repository').ok);
+  const provider = createMockProvider({ behaviour: 'echo' });
+  const gate = (use) => createRuntime({ providers: [provider], authorizeModel: runtimeAuthorizer(registry, { use, context_tokens: 4096, budget, rights: modelRights, at, resolveBinding, decisions }) });
+  const dataset = loadDataset(json('../tools/intel/bench/tasks.synthetic.v1.json'), json('../tools/intel/bench/answers.synthetic.v1.json'));
+  const model = { model_id: entry.model_id, digest: modelDigest(entry) };
+  const measure = (use) => runBenchmark({ dataset, runtime: runtimeAdapter(gate(use), { provider: provider.id, kind: 'mock' }), model, protocol: { repetitions: 1, warmup_runs: 0 } });
+  const denied = await measure('local-inference'), bench = await measure('evaluation');
+  check('joined: the benchmark reaches the provider only through the registry gate', denied.record.metrics.outcomes.runtime_error === dataset.tasks.length
+    && bench.record.metrics.outcomes.completed === dataset.tasks.length && provider.stats.calls === dataset.tasks.length, JSON.stringify(bench));
+
+  // 2. The result record becomes the evidence of the qualification, and says what it is.
+  const { evidence } = evaluationEvidence(bench.record, model);
+  check('joined: evidence is the digest of the whole result record, and a mock run is synthetic', evidence.digest === bench.record.result_id.split(':')[1] && evidence.synthetic === true && evidence.measured_at === bench.record.provenance.generated_at);
+  const edited = structuredClone(bench.record); edited.metrics.overall.accuracy = 1;
+  check('joined: an edited record, or one of other weights, is no evidence', evaluationEvidence(edited, model).code === 'record_altered'
+    && evaluationEvidence(bench.record, { ...model, digest: `sha256:${'0'.repeat(64)}` }).code === 'wrong_model' && evaluationEvidence(null, model).code === 'record_altered'
+    && [undefined, null, ''].every((digest) => evaluationEvidence(bench.record, { ...model, digest }).code === 'wrong_model') && evaluationEvidence(bench.record, { ...model, model_id: 'mock/other' }).code === 'wrong_model');
+  // The harness stamps the real time; the release above lives on its own clock.
+  tick = Math.max(tick, Date.parse(evidence.measured_at));
+  check('joined: the reviewer qualifies with it', event(registry, 'qualify', { evidence }).ok && status(registry, entry.model_id, 1) === 'qualified');
+
+  // 3. A run.
+  const grant = { model_id: entry.model_id, version: 1, kind: 'locate-test', risk_ceiling: 'medium', evidence_digest: evidence.digest };
+  const runner = (over = {}) => createLocalRunner({
+    provider, kind: 'mock', registry, resolveBinding, capabilities: [grant], modelRights, profile, context_tokens: 4096,
+    knowledge: world.client, recordRights: () => true, mode: 'test', now: world.now, ...over,
+  });
+  const ask = (r, over = {}, options) => r.run({ query: 'Where is the retry limit?', budget_tokens: 1000, ...over, task: { task_id: 'run-1', kind: 'locate-test', risk: 'low', max_output_tokens: 64, ...over.task } }, options);
+  const before = provider.stats.calls;
+  const done = await ask(runner());
+  const pv = done.provenance;
+  check('joined: a run completes with the released records cited', done.ok && done.text.startsWith('echo:') && done.citations.length === 3 && done.human_review === false && provider.stats.calls === before + 1, JSON.stringify(done));
+  check('joined: provenance names the exact model, revision, licence and evidence', pv?.record === RUN_RECORD && pv.mode === 'test' && pv.model.version === 1 && pv.model.source.revision === entry.source.revision
+    && pv.model.digest === modelDigest(entry) && pv.model.licence.spdx === 'Apache-2.0' && pv.model.licence.text_sha256 === entry.licence.text_sha256 && pv.model.evidence.digest === evidence.digest && pv.model.evidence.synthetic === true);
+  check('joined: provenance names the hardware, the budget and what the provider is', pv?.hardware.profile.cpu.logical_cores === profile.cpu.logical_cores && pv.hardware.backend === 'cpu' && pv.hardware.max_model_bytes === budget.max_model_bytes && pv.runtime.kind === 'mock' && pv.runtime.locality === 'in-process' && pv.runtime.binding === 'stated-by-host');
+  check('joined: provenance binds the context, its release and the answer by digest, without their text', pv?.context.generation_id === 'g1' && /^sha256:[0-9a-f]{64}$/.test(pv.context.sha256) && pv.context.citations.length === 3 && pv.context.citations[0].commit === 'c'.repeat(40)
+    && pv.result.sha256 === digestOf(done.text) && pv.result.finish_reason === 'stop' && !JSON.stringify(pv).includes('retry(limit)') && !JSON.stringify(pv).includes(done.text));
+  check('joined: the same run gives the same context, prompt and answer digests', await ask(runner()).then((r) => r.provenance.context.sha256 === pv.context.sha256 && r.provenance.prompt_sha256 === pv.prompt_sha256 && r.provenance.result.sha256 === pv.result.sha256));
+  check('joined: retrieval may be the caller\'s own', (await ask(runner(), { hits: [{ record_id: 'rec_run_2', score: 1 }] })).citations?.map((c) => c.record_id).join() === 'rec_run_2');
+
+  // 4. Every gate is the real one: closing it stops the run before the provider is called.
+  const calls = provider.stats.calls;
+  const small = profileOf('linux-x64-cpu-64g', { total_memory_bytes: 16 * GiB, available_memory_bytes: 6 * GiB });
+  const refusals = {
+    'synthetic evidence in operational mode': [await ask(runner({ mode: 'operational' })), 'no_qualified_model'],
+    'no capability grant': [await ask(runner({ capabilities: [] })), 'unsupported_task'],
+    'a grant that names another evaluation run': [await ask(runner({ capabilities: [{ ...grant, evidence_digest: 'f'.repeat(64) }] })), 'unsupported_task'],
+    'a grant with no evidence': [await ask(runner({ capabilities: [{ ...grant, evidence_digest: undefined }] })), 'unsupported_task'],
+    'another kind of task': [await ask(runner(), { task: { kind: 'cite-line' } }), 'unsupported_task'],
+    'a risk above the grant': [await ask(runner(), { task: { risk: 'high' } }), 'risk_exceeds_ceiling'],
+    'a prompt and answer above the window': [await ask(runner({ context_tokens: 300 })), 'context_too_large'],
+    'a machine with too little memory': [await ask(runner({ profile: small })), 'insufficient_memory'],
+    'unknown hardware': [await ask(runner({ profile: profileOf('unknown-riscv') })), 'hardware_unknown'],
+    'another revision loaded': [await ask(runner({ resolveBinding: () => ({ version: 1, source_revision: 'a'.repeat(40) }) })), 'no_qualified_model'],
+    'nothing loaded': [await ask(runner({ resolveBinding: () => null })), 'no_qualified_model'],
+    'model rights refused': [await ask(runner({ modelRights: () => ({ permitted: false }) })), 'no_qualified_model'],
+    'a registry that cannot be read': [await ask(runner({ registry: { get log() { throw new Error('gone'); } } })), 'registry_unavailable'],
+    'record rights refused': [await ask(runner({ recordRights: () => false })), 'no_admitted_evidence'],
+    'held-out records': [await ask(runner({ heldout: new Set(['rec_run_1', 'rec_run_2', 'rec_run_3']) })), 'no_admitted_evidence'],
+    'records that are not in the release': [await ask(runner(), { hits: [{ record_id: 'rec_run_9', score: 1 }] }), 'no_admitted_evidence'],
+    'a context budget too small': [await ask(runner(), { budget_tokens: 5 }), 'budget_too_small'],
+    'no verified generation': [await ask(runner({ knowledge: { ...world.client, contextGeneration: async () => ({ ok: false, reason: 'stale' }) } })), 'knowledge_unavailable'],
+    'a search that is refused': [await ask(runner({ knowledge: { ...world.client, search: async () => ({ ok: false, reason: 'stale', hits: [] }) } })), 'knowledge_unavailable'],
+    'a search that throws': [await ask(runner({ knowledge: { ...world.client, search: async () => { throw new Error('disk'); } } })), 'knowledge_unavailable'],
+    'no request': [await runner().run(), 'invalid_request'],
+    'a task that is no object': [await runner().run({ task: 'x', query: 'q', budget_tokens: 1000 }), 'invalid_request'],
+    'a question that is no text': [await ask(runner(), { query: 7 }), 'invalid_request'],
+    'an empty question': [await ask(runner(), { query: '' }), 'invalid_request'],
+  };
+  for (const [name, [r, code]] of Object.entries(refusals)) check(`joined: refused, ${name} (${code})`, r.ok === false && r.outcome === 'refused' && r.code === code && r.text === undefined && r.provenance === undefined, JSON.stringify(r));
+  check('joined: no refused run reached the provider', provider.stats.calls === calls, `${provider.stats.calls - calls}`);
+  const throws = (over) => { try { runner(over); return false; } catch (e) { return e instanceof TypeError; } };
+  check('joined: a remote provider, a bare generation object and an unnamed kind are refused at once', throws({ provider: createMockProvider({ id: 'far', locality: 'remote', endpoint: 'https://models.example.com' }) })
+    && throws({ knowledge: { generation_id: 'g1', verified: true, records: [] } }) && throws({ kind: undefined }));
+  const names = (over, text) => { try { runner(over); return false; } catch (e) { return e instanceof TypeError && e.message.includes(text); } };
+  check('joined: a bad option is named', names({ kind: '' }, 'kind') && names({ kind: 7 }, 'kind') && names({ context_tokens: 0 }, 'context_tokens') && names({ context_tokens: 1.5 }, 'context_tokens') && names({ knowledge: null }, 'sync client') && names({ knowledge: { contextGeneration() {} } }, 'sync client')
+    && names({ provider: createMockProvider({ id: 'far', locality: 'remote', endpoint: 'https://models.example.com' }) }, 'provider refused'));
+  const [first] = entry.files, digests = [entry, { ...entry, source: { ...entry.source, revision: 'b'.repeat(40) } }, { ...entry, files: [{ ...first, sha256: 'b'.repeat(64) }, ...entry.files.slice(1)] }, { ...entry, files: [...entry.files, { ...first, path: 'zz.bin' }] }].map(modelDigest);
+  const twoFiles = [first, { ...first, path: 'zz.bin' }];
+  check('joined: the model digest covers the source revision and every file, in any order', new Set(digests).size === 4 && modelDigest({ ...entry, files: twoFiles }) === modelDigest({ ...entry, files: [...twoFiles].reverse() }));
+  check('joined: a runner keeps to one device, so its one memory account cannot be spent twice', (await ask(runner({ profile: profileOf('linux-x64-rtx4090'), device: { backend: 'cuda', device: 0 } }))).provenance?.hardware.backend === 'cuda'
+    && (await ask(runner({ device: { backend: 'cuda', device: 0 } }))).code === 'hardware_unknown');
+
+  // 5. Failure and cancellation pass through as outcomes, without the provider's text.
+  const broken = await ask(runner({ provider: createMockProvider({ behaviour: 'throw' }) }));
+  check('joined: a provider that fails gives a code, never its own text', broken.outcome === 'runtime_error' && broken.detail === 'provider-error' && !JSON.stringify(broken).includes('retry(limit)'), JSON.stringify(broken));
+  const slow = createMockProvider({ behaviour: 'hang' }), ctl = new AbortController(), slowRunner = runner({ provider: slow });
+  const pending = ask(slowRunner, {}, { signal: ctl.signal });
+  await sleep(20); ctl.abort();
+  check('joined: cancelling a run reaches the provider', (await pending).outcome === 'cancelled' && slow.stats.aborts === 1);
+  check('joined: a task deadline ends the run', (await ask(slowRunner, { task: { timeout_ms: 20 } })).outcome === 'timeout');
+
+  // 6. What is withdrawn while the model works takes the answer with it.
+  const during = (act) => { const p = createMockProvider(); const real = p.generate; p.generate = async (...a) => { const out = await real(...a); await act(); return out; }; return p; };
+  const lost = await ask(runner({ provider: during(() => world.revoke('rec_run_1')) }));
+  check('joined: a record revoked during the run withholds the answer', lost.code === 'context_withdrawn' && lost.text === undefined, JSON.stringify(lost));
+  const next = await ask(runner());
+  check('joined: the next run no longer sees the record, nor what builds on it', next.ok && next.citations.map((c) => c.record_id).join() === 'rec_run_2');
+  const suspended = await ask(runner({ provider: during(() => event(registry, 'suspend')) }));
+  check('joined: a model suspended during the run withholds the answer', suspended.code === 'model_withdrawn', JSON.stringify(suspended));
+  check('joined: the next run is refused', (await ask(runner())).code === 'no_qualified_model');
+  check('joined: every refusal of the runner itself was produced here', ['invalid_request', 'knowledge_unavailable', 'no_admitted_evidence', 'context_withdrawn', 'model_withdrawn'].join() === RUN_REFUSALS.join() && contract.local_run.record === RUN_RECORD && contract.local_run.refusals.join() === RUN_REFUSALS.join());
+  world.cleanup();
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

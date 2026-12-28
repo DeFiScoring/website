@@ -170,11 +170,47 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     await page.locator('[data-act="delete"]').click();
     c.check(at("deleting counts what goes"), /2 wallets and 1 snapshot/.test(await page.locator("#pf-confirm").innerText()));
     await act(page, '[data-act="yes"]');
-    c.check(at("deleted only after the yes"), sent.filter((s) => s[0] === "DELETE").length === 1 && /No portfolio yet/.test(await text(page)));
+    c.check(at("deleted only after the yes"), sent.filter((s) => s[0] === "DELETE").length === 1 && /No portfolio yet/.test(await text(page)) && await page.locator("#pf-lab").isHidden());
     await ctx.close();
+  }
+  { // a report over two wallets, from a snapshot (#871)
+    const w = world(), id = await w.make("Main", [["a1", "linked"], ["d1", "watched"]]), ONE = "ast_" + "1".repeat(26), TWO = "ast_" + "2".repeat(26);
+    w.sql("INSERT INTO portfolio_sources (id, portfolio_id, type, ref, created_at) VALUES ('src_1', ?, 'file', 'f', 1)", id);
+    w.sql("INSERT INTO portfolio_import_runs (id, portfolio_id, source_id, status, preview_json, created_at) VALUES ('run_1', ?, 'src_1', 'confirmed', '{}', 1)", id);
+    [ONE, TWO].forEach((a, i) => w.sql("INSERT INTO portfolio_positions (position_id, portfolio_id, source_id, run_id, chain, asset_id, raw_ref, quantity, read, provenance_json, created_at) VALUES (?, ?, 'src_1', 'run_1', 'base', ?, 'x', '1', 'ok', '{}', 1)", "pos_" + i, id, a));
+    let down = false;
+    const { page, ctx, sent, errors } = await open(w, "?portfolio=" + id, { fake: (u) => (down && u.pathname.endsWith("/report") ? { status: 503, body: {} } : null) });
+    await act(page, '[data-act="snapshot"]');
+    c.check(at("report: not offered on a snapshot nobody has read"), await page.locator('[data-act="report"]').count() === 0);
+    const job = await page.locator("#pf-snap [data-snapshot]").getAttribute("data-snapshot"), t = Date.parse((await w.views.loadView("usr_a", id, job)).job.cutoff);
+    const read = (kind, key, rows) => ({ kind, key, outcome: "ok", observed_at: t, input_hash: "sha256:" + kind + key.slice(-3), rows, ...(kind === "wallet" ? { chain: "eip155:1" } : {}) });
+    await w.views.sealJob(job, [read("wallet", acct("a1"), [{ asset_id: ONE, quantity: "10" }]), read("wallet", acct("d1"), [{ asset_id: ONE, quantity: "5" }, { asset_id: TWO, quantity: "1" }]),
+      ...[[ONE, "2"], [TWO, "900"]].flatMap(([a, p]) => [read("market", a, [{ price: p }]), read("token", a, [{ decimals: 18 }])])]);
+    await act(page, '[data-act="open-snapshot"]');
+    down = true; await act(page, '[data-act="report"]');
+    c.check(at("report: a failed read says so and opens nothing"), /could not do that/.test(await msg(page)) && await page.locator("#pf-report").count() === 0, await msg(page));
+    down = false; await act(page, '[data-act="report"]');
+    const card = await page.locator("#pf-report").innerText();
+    c.check(at("report: the choice says loans are not read and the file holdings stay out; focus on it"), /Loans are not read/.test(card) && /2 holdings recorded from a file are not in this report/.test(card) && await focus(page) === "pf-report-h" && await page.locator('#pf-report input:checked').count() === 0, card);
+    await audit(page, "report choice"); await shot(page, "report");
+    const n = sent.length;
+    await page.locator(`#pf-report input[value="${TWO}"]`).check();
+    await page.route("**/dashboard/reports/**", (r) => r.fulfill({ contentType: "text/html", body: "<title>reports</title>" }));
+    await Promise.all([page.waitForURL(/\/dashboard\/reports\/\?from=portfolios$/), page.locator('[data-act="report-open"]').click()]);
+    const h = JSON.parse(await page.evaluate(() => sessionStorage.getItem("defiscoring.pro.handoff")));
+    const value = (a) => h.input.positions.filter((p) => p.asset === a && p.status === "assessed").map((p) => p.value).sort();
+    c.check(at("report: both wallets are handed to the Reports page, the ticked asset only as excluded, nothing was written"), h.schema === "report-handoff/1" && value(ONE).join() === "10,20" && value(TWO).length === 0
+      && h.view.excluded.length === 1 && h.input.wallet_scope.length === 2 && sent.length === n && !/0x[0-9a-f]{40}/i.test(JSON.stringify(h)) && !errors.filter((e) => !/503/.test(e)).length, [h.view, errors]);
+    await ctx.close();
+    const again = await open(w, "?portfolio=" + id);
+    await w.json("POST", `/api/v1/portfolios/${id}/members`, JSON.stringify({ op: "remove", chain: 1, address: W("d1") }), { ifMatch: '"2"' });
+    await act(again.page, '[data-act="open-snapshot"]');
+    c.check(at("report: not offered once the wallets have changed"), /have changed since/.test(await again.page.locator("#pf-snap").innerText()) && await again.page.locator('[data-act="report"]').count() === 0);
+    await again.ctx.close();
   }
   { // a file, through the import page and the real import routes
     const w = world(), id = await w.make("Main", [["a1", "linked"]]), { page, ctx, sent } = await open(w, "?portfolio=" + id);
+    c.check(at("a scenario starts from here with this portfolio chosen"), await page.locator("#pf-lab").innerText() === "Run a scenario" && await page.locator("#pf-lab").evaluate((a) => a.pathname + a.search) === "/dashboard/stress-lab/?portfolio=" + id, await page.locator("#pf-lab").getAttribute("href"));
     await page.locator("#pf-import").click(); await page.waitForSelector("#pi-paste");
     const paste = async (t) => { await page.fill("#pi-paste", t); await page.locator("#pi-form button").click(); await page.waitForFunction(() => !document.getElementById("pi-out").hasAttribute("aria-busy") && document.getElementById("pi-out").innerHTML !== ""); };
     const count = () => w.one("SELECT (SELECT COUNT(*) FROM portfolio_positions) held, (SELECT COUNT(*) FROM portfolio_sources WHERE type = 'file') sources, (SELECT COUNT(*) FROM portfolio_import_runs WHERE status = 'preview') open");
@@ -190,11 +226,20 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     c.check(at("import: confirmed holdings are stored to the last digit"), count().held === 2 && /2 position/.test(await page.locator("#pi-out").innerText()) && w.all("SELECT quantity FROM portfolio_positions ORDER BY quantity").map((r) => r.quantity).join() === "0.000000000000000001,1.50", [count(), sent.slice(-2)]);
     await ctx.close();
   }
+  // The pages that show one portfolio send a reader who opened them without one to this list.
+  for (const p of ["/research/portfolio/", "/research/portfolio/import/"]) {
+    const { page, ctx } = await H.newPage(browser, base, { width, height }), link = page.locator('[data-defi-view] [data-state="empty"] a');
+    await page.goto(base + p);
+    const said = await page.locator('[data-state="empty"]').innerText(), name = await link.innerText();
+    await link.click(); await page.waitForSelector("#pf-root");
+    c.check(at(`${p} without a portfolio: "Your portfolios" opens this page`), /No portfolio chosen/.test(said) && name === "Your portfolios" && new URL(page.url()).pathname === "/dashboard/portfolios/", [said, page.url()]);
+    await ctx.close();
+  }
   { // who may see what
     const w = world(), theirs = await w.make("Theirs secret", [["b1", "linked"]], "ses_b");
     const say = async (name, query, opts, re) => {
       const { page, ctx } = await open(w, query, opts), t = await text(page);
-      c.check(at(name), re.test(t) && !/secret|b1b1/.test(t) && await page.locator("#pf-main").isHidden(), t);
+      c.check(at(name), re.test(t) && !/secret|0xb1b1/.test(t) && await page.locator("#pf-main").isHidden(), t);
       await audit(page, name); await ctx.close();
     };
     await say("signed out: a sign-in link, no data", "", { auth: { sid: null } }, /Sign in to see your portfolios/);
@@ -203,7 +248,7 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     await say("server error: says so", "", { fake: () => ({ status: 500, body: {} }) }, /could not be loaded/);
     const id = await w.make("Mine", [["a1", "linked"]]), auth = {}, { page, ctx } = await open(w, "?portfolio=" + id, { auth });
     auth.sid = null; await act(page, `[data-act="pause"][data-account="${acct("a1")}"]`);
-    c.check(at("signed out while open: the wallets are taken off the page"), /Sign in to see/.test(await text(page)) && !/a1a1/.test(await page.locator("#pf-root").innerHTML()), await text(page));
+    c.check(at("signed out while open: the wallets are taken off the page"), /Sign in to see/.test(await text(page)) && !/0xa1a1/.test(await page.locator("#pf-root").innerHTML()), await text(page));
     await ctx.close();
   }
 }

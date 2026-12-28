@@ -24,6 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc, checkMigrations, createdObjects, validateDeployContract, confirmPhrase, checkProvisioned, INTEL_DEPLOY_ARGV, INTEL_TABLE_PREFIX } from "../tools/intel/lib/infra.mjs";
 import { validate, deployArgsProblems, inventoryWorkers } from "../tools/intel/isolation.mjs";
+import { envFiles } from "../tools/intel/lib/env-files.mjs";
 
 const args = process.argv.slice(2);
 let root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -85,8 +86,7 @@ export function runCheck(rootDir, opts = {}) {
     return e.isDirectory() ? walk(r) : [];
   });
   for (const link of fs.existsSync(path.join(rootDir, "tools/intel")) ? walk("tools/intel") : []) extra.push({ rule: "symlink-in-intel", detail: link });
-  // wrangler reads .env and .dev.vars beside the config; none may exist there.
-  for (const f of [".env", ".dev.vars"]) if (fs.existsSync(path.join(rootDir, path.dirname(deploy.config), f))) extra.push({ rule: "env-file-beside-config", detail: f });
+  for (const f of envFiles(rootDir, workers.map((w) => w.config))) extra.push({ rule: f.includes("/") ? "env-file-beside-config" : "env-file-at-root", detail: f });
   const d1s = [cfg, ...Object.values(cfg.env || {})].flatMap((c) => c?.d1_databases || []);
   for (const d of d1s) if (path.posix.normalize(path.posix.join(configDir, String(d.migrations_dir))) !== deploy.migrations_dir) extra.push({ rule: "migrations-dir-differs-from-contract", detail: d.migrations_dir });
   if (d1schema.migrations_dir !== deploy.migrations_dir) extra.push({ rule: "migrations-dir-differs-from-schema-contract", detail: d1schema.migrations_dir });

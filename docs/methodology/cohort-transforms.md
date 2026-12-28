@@ -1,6 +1,6 @@
 # Cohort transforms: RWA and NFT valuation bases, coverage and evidence safety
 
-This note covers rules version `COHORT_TRANSFORMS_VERSION` 2.1.0, implemented in `worker/lib/cohort-transforms.js` (#171, #172). It describes only what the pure transforms do. The RWA definitions and their sources are in `docs/methodology/rwa-cohorts.md`. No budget or threshold value is set here: the tests use fixture budgets until a baseline is measured.
+This note covers rules version `COHORT_TRANSFORMS_VERSION` 2.2.0, implemented in `worker/lib/cohort-transforms.js` (#171, #172). It describes only what the pure transforms do. The RWA definitions and their sources are in `docs/methodology/rwa-cohorts.md`. No budget or threshold value is set here: the tests use fixture budgets until a baseline is measured.
 
 ## One cohort, one valuation basis
 
@@ -13,6 +13,12 @@ Each cohort ranks exactly one measure:
 | `nft-indicative` | `nft_indicative_value` | floor × eligible supply, always labelled *indicative* |
 
 A row with any other measure makes `rankCohort` throw. That includes `circulating_market_cap` and `fully_diluted_valuation`, which stay with the fungible snapshot (#165). Market cap and FDV are therefore never mixed into, or compared within, these cohorts. For RWAs, the market value (`rwa_market_value`, supply × market price) and a reported fund-level NAV (`rwa_fund_nav`) are comparison measures only. They appear in `comparisons` beside the ranked value, never ranked and never totalled.
+
+## Inputs that are refused (rules 2.2.0)
+
+- **A limit on age is required.** Without `navBudgetMs`, `floorBudgetMs` or the snapshot time, the row is withheld. Supply has a limit too: `supplyBudgetMs` and `eligibleBudgetMs`, which default to the NAV or floor limit. Before 2.2.0 a missing limit meant no limit.
+- **Observations of the same time must agree.** When they differ, none is chosen: the row is withheld with `conflicting-observations`, and sales or bids are left out as `conflicting`. Sources that agree count as one value. A source that failed beside one that answered is no contradiction.
+- **A NAV dated after the snapshot** is withheld as `nav:valuation-after-snapshot`.
 
 ## Coverage (aligned with #167)
 

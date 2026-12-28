@@ -21,6 +21,7 @@ import { envelope, respond, errorBody, parseAsOf, ERROR_CODES } from '../../lib/
 import { classify, CLASSES, VOCABULARY_VERSION, METHODOLOGY_URL as GROUPS_URL } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
 import { ratingsInForce, ratingOf } from '../../lib/ratings-in-force.js';
+import { RISK_QUANTITY } from '../../lib/snapshot.js';
 import { handleV1Directory } from './assets.js';
 import { handleV1Rankings } from './rankings.js';
 import { handleV1Evidence } from './evidence.js';
@@ -59,7 +60,15 @@ export function peerGroupOf(labels) {
     definition: cls.definition + (sub ? ` Sub-class: ${words(sub)}.` : ''), definition_url: GROUPS_URL, vocabulary_version: VOCABULARY_VERSION,
   } };
 }
-const summary = (item) => { const { confidence, coverage, horizon, ...x } = ratingOf(item); return x; };
+const NOT_PUBLISHED = { status: 'not_published', value: null, band: null, withheld_reason: null, as_of: null, model_version: null, snapshot_id: null };
+// A rolled-back model's rating is not a current one (#754), as on the evidence read: without a date it is not
+// published; at a past date it is shown as it was, marked, and no cache may keep it.
+const summary = (item, dated) => {
+  if (!item || (item.model_withdrawn && !dated)) return NOT_PUBLISHED;
+  const { confidence, coverage, horizon, ...x } = ratingOf(item);
+  // A severity never travels without its quantity, direction and horizon (#174).
+  return { ...x, ...(x.value == null ? {} : { quantity: RISK_QUANTITY, direction: 'higher_is_more_risk', horizon }), ...(item.model_withdrawn ? { model_withdrawn: true } : {}) };
+};
 const brief = (g) => (g ? { id: g.id, name: g.name } : null);
 
 export async function handleV1Compare(request, env, opts = {}) {
@@ -129,8 +138,11 @@ async function peers(ctx, id) {
   try { ratings = await ratingsInForce(ctx.db, ctx.asOf.explicit ? ctx.asOf.ms : null); } catch (e) { console.error('[v1 peers] ratings not read:', e?.message || e); }
   const rows = (list?.data || []).filter((r) => r.subject.subject_id !== id && ['ranked', 'withheld'].includes(r.rank_status)).map((r) => {
     const g = peerGroupOf(labels.get(r.subject.subject_id)).group;
+    const item = ratings?.get(r.subject.subject_id), rating = ratings ? summary(item, ctx.asOf.explicit) : null;
     return { asset_id: r.subject.subject_id, name: r.display_name, symbol: r.ticker, rank: r.rank, peer_group_id: g?.id ?? null, peer_group_name: g?.name ?? null,
-      rating_summary: ratings ? ratings.has(r.subject.subject_id) ? summary(ratings.get(r.subject.subject_id)) : { status: 'not_published', value: null, band: null, withheld_reason: null, as_of: null, model_version: null, snapshot_id: null } : null };
+      rating_summary: rating,
+      // The recorded critical condition, rated or withheld (#525). Null where no rating is published, which is not "none recorded".
+      critical_condition: rating && rating !== NOT_PUBLISHED ? item.critical_condition ?? null : null };
   });
   const inGroup = (r) => !!mine.group && r.peer_group_id === mine.group.id;
   const listed = rows.filter(inGroup);
@@ -143,7 +155,8 @@ async function peers(ctx, id) {
     peers: listed, members_not_ranked: members - listed.length, others: rows.filter((r) => !inGroup(r)),
     ranking_cohort: cohorts[at] ?? null, ranking_snapshot_id: list?.meta?.coverage?.snapshot?.snapshot_id ?? null, ratings_status: ratings ? 'read' : 'unavailable',
   };
-  return respond(envelope({ data, status: whole && ratings ? 'populated' : 'partial', asOf: ctx.asOf.ms, knownAt: ctx.now, now: ctx.now, self: ctx.self, methodologyUrl: GROUPS_URL }), { request: ctx.request });
+  return respond(envelope({ data, status: whole && ratings ? 'populated' : 'partial', asOf: ctx.asOf.ms, knownAt: ctx.now, now: ctx.now, self: ctx.self, methodologyUrl: GROUPS_URL }),
+    { request: ctx.request, noStore: rows.some((r) => r.rating_summary?.model_withdrawn) });
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +175,7 @@ async function subject(ctx, id, labels) {
     const t = d.tombstone || {};
     return { asset_id: id, status: 'tombstoned', name: d.display_name ?? d.ticker ?? null, lifecycle: { status: d.status, reason: t.reason ?? null, effective_at: t.effective_at ?? null, successor_id: t.successor ?? null } };
   }
-  const [cap, ev] = await Promise.all([read(ctx, handleV1Rankings, `/assets/${id}/capitalization`), read(ctx, handleV1Evidence, `/assets/${id}/evidence`)]);
+  const [cap, ev] = await Promise.all([read(ctx, handleV1Rankings, `/assets/${id}/capitalization`), read({ ...ctx, opts: { ...ctx.opts, capitalization: false } }, handleV1Evidence, `/assets/${id}/evidence`)]);
   const c = cap?.data, value = c?.circulating_market_cap, s = ev?.data.snapshot, pg = peerGroupOf(labels.get(id));
   const seen = newest((s?.evidence || []).map((e) => e.observed_at));
   return {
@@ -172,11 +185,11 @@ async function subject(ctx, id, labels) {
     // An NFT collection has an indicative value, which is never called a capitalization (#172).
     cap_usd: value?.value ?? null, cap_reason: value ? value.reason ?? null : c ? 'not-a-capitalization' : 'not-in-a-published-snapshot',
     cap_as_of: value?.value == null ? null : [c.price?.observed_at, c.supply?.observed_at].filter(Boolean).sort()[0] ?? c.effective_at,
-    rating: s ? { ...s.rating, snapshot_id: s.snapshot_id, model_version: s.model_version }
-      : { status: 'not_published', value: null, band: null, withheld_reason: null, as_of: null, model_version: null, snapshot_id: null, confidence: null, coverage: null },
+    rating: s ? { ...s.rating, snapshot_id: s.snapshot_id, model_version: s.model_version, ...(s.model_withdrawn ? { model_withdrawn: true } : {}) }
+      : { ...NOT_PUBLISHED, confidence: null, coverage: null },
     critical_condition: s?.critical_condition ?? null, model_version: s?.model_version ?? null, snapshot_as_of: s?.as_of ?? null,
     evidence_observed_at: seen, evidence_age_days: daysBetween(seen, s?.as_of),
-    dimensions: (s?.dimensions || []).map((x) => ({ key: x.key, label: x.label, value: x.severity, unit: 'severity 0–100', direction: 'higher_is_more_risk', status: x.status, reason: x.reason,
+    dimensions: (s?.dimensions || []).map((x) => ({ key: x.key, label: x.label, value: x.severity, unit: 'severity 0–100', quantity: RISK_QUANTITY, direction: 'higher_is_more_risk', horizon: s.rating.horizon, status: x.status, reason: x.reason,
       evidence_age_days: daysBetween(newest(x.features.map((f) => f.observed_at)), s.as_of) })),
   };
 }
@@ -216,5 +229,6 @@ async function compare(ctx, param) {
   const subjects = await Promise.all(ids.map((id) => subject(ctx, id, labels)));
   const data = { subjects, trimmed: asked.slice(MAX_COMPARE), max: MAX_COMPARE, comparability: comparability(subjects) };
   return respond(envelope({ data, status: subjects.every((s) => s.status === 'ok' && s.rating.value != null) ? 'populated' : 'partial',
-    asOf: ctx.asOf.ms, knownAt: ctx.now, now: ctx.now, self: ctx.self, methodologyUrl: GROUPS_URL }), { request: ctx.request });
+    asOf: ctx.asOf.ms, knownAt: ctx.now, now: ctx.now, self: ctx.self, methodologyUrl: GROUPS_URL }),
+    { request: ctx.request, noStore: subjects.some((s) => s.rating?.model_withdrawn) });
 }

@@ -159,7 +159,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     // the wrong table is worse than not writing them.
     const sink = sinks[s.sink || "staging"];
     if (!sink) { refused.push({ source: s.source_id, reason: "unknown_sink:" + s.sink }); continue; }
-    for (const p of s.partitions || [""]) work.push({ source: s.source_id, partition: p, adapter, sink, key: `${s.source_id}:${p}` });
+    for (const p of s.partitions || [""]) work.push({ source: s.source_id, partition: p, adapter, sink, settings: s, key: `${s.source_id}:${p}` });
   }
   // Backfill (#145) runs after forward ingestion, on what forward left of
   // this tick's budget, so it can never starve the forward schedule.
@@ -232,7 +232,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       }
       addCost(cost, noted?.metrics);
       try {
-        page = await w.adapter.fetchObservations(w.source, w.partition, st.cursor, { fetch: fetchImpl, now });
+        page = await w.adapter.fetchObservations(w.source, w.partition, st.cursor, { fetch: fetchImpl, now, env, settings: w.settings });
       } catch (e) {
         page = { observations: [], nextCursor: st.cursor, asOf: null, status: "unavailable", reason: "adapter_threw", subrequests: w.adapter.costPerPage };
         console.warn(`[ingest] ${w.key} adapter threw:`, e && e.message);

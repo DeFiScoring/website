@@ -109,15 +109,16 @@ function makeDom() {
         contains(c) { return this._s.has(c); },
       },
       addEventListener(type, fn) { listeners.set(key + ":" + type, fn); },
+      open: false, focus() {}, showModal() { this.open = true; }, close() { this.open = false; }, removeAttribute() {}, setAttribute() {},
       querySelector() { return null; },
       querySelectorAll() { return []; },
     };
     els.set(key, e);
     return e;
   }
-  // The modal and the admin gate start hidden in admin/index.html.
+  // The admin gate and the links to the read-only pages start hidden in admin/index.html.
   el("#admin-gate").hidden = true;
-  el("#admin-modal").hidden = true;
+  el("#admin-pages").hidden = true;
   const PANELS = ["users", "subscriptions", "alerts", "leads", "retention", "audit", "health"];
   const panels = PANELS.map((p) => { const e = el("panel:" + p); e.dataset.panel = p; return e; });
   panels[0].classList.add("is-active");
@@ -143,11 +144,12 @@ function makeDom() {
 // Runs admin.js against a fetch that answers through the real router with
 // the given cookie (or a canned /api/auth/me body). Returns the DOM and the
 // admin request log once the page has settled.
-async function bootPage({ cookie, meOverride } = {}) {
+async function bootPage({ cookie, meOverride, fail } = {}) {
   const dom = makeDom();
   const requests = [];
   const fetchImpl = async (path, opts = {}) => {
     requests.push({ path, method: opts.method || "GET" });
+    if (path === fail) throw new TypeError("no answer");
     if (path === "/api/auth/me" && meOverride) {
       return new Response(meOverride.text, { status: meOverride.status, headers: { "content-type": "application/json" } });
     }
@@ -241,6 +243,19 @@ const leaks = (json) => !json ? [] : PROTECTED.filter((k) => JSON.stringify(json
     pAdmin.dom.el("#users-table tbody").innerHTML.includes("data-user-id"),
     pAdmin.requests);
 
+  // The four read-only pages are behind a server switch, off by default: a link
+  // to them may not appear before the server says that it serves them.
+  {
+    const probes = (p) => p.requests.filter((r) => r.path === "/api/admin/nodes").length;
+    check("page: switched off, no link to the read-only pages; asked once", pAdmin.dom.el("#admin-pages").hidden === true && probes(pAdmin) === 1 && !pAdmin.dom.gateShown(), pAdmin.requests);
+    env.ADMIN_CONSOLE_READS_ENABLED = "true";
+    const pOn = await bootPage({ cookie: admin.cookie });
+    check("page: switched on, the links are there; asked once", pOn.dom.el("#admin-pages").hidden === false && probes(pOn) === 1, pOn.requests);
+    delete env.ADMIN_CONSOLE_READS_ENABLED;
+    const lost = await bootPage({ cookie: admin.cookie, fail: "/api/admin/nodes" });
+    check("page: no answer about them, no link, and the console stays open", lost.dom.el("#admin-pages").hidden === true && !lost.dom.gateShown());
+  }
+
   // #757: the buttons for a send with no known outcome reach the real route.
   {
     await db("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, is_active, created_at, updated_at) VALUES ('r_s', ?, '0x1', 'health_factor', '{}', 1, 1, 1)", regularId);
@@ -274,6 +289,8 @@ const leaks = (json) => !json ? [] : PROTECTED.filter((k) => JSON.stringify(json
   check("page: signed out gets 'Sign in required'",
     pOut.dom.gateTitle() === "Sign in required", pOut.dom.gateTitle());
 
+  check("page: signed out: the way to sign in leads back to the console",
+    pOut.dom.el("#admin-gate-cta").href === "/account/?next=%2Fadmin%2F" && pOut.dom.el("#admin-gate-cta").textContent === "Sign in", pOut.dom.el("#admin-gate-cta").href);
   check("page: signed-out header says 'Not signed in'",
     pOut.dom.el("#admin-me").innerHTML.includes("Not signed in"), pOut.dom.el("#admin-me").innerHTML);
 
@@ -307,6 +324,8 @@ const leaks = (json) => !json ? [] : PROTECTED.filter((k) => JSON.stringify(json
   const pDown = await bootPage({ cookie: admin.cookie, meOverride: { status: 503, text: "{}" } });
   check("page: unreachable /api/auth/me shows the sign-in gate",
     pDown.dom.gateTitle() === "Sign in required", pDown.dom.gateTitle());
+  check("page: unreachable /api/auth/me does not claim that the session has ended",
+    /could not check whether you are signed in/.test(pDown.dom.el("#admin-gate-msg").textContent), pDown.dom.el("#admin-gate-msg").textContent);
 
   // Revoked mid-session: the console opened, then the flag was cleared.
   const pRevoked = await bootPage({ cookie: revoked.cookie });

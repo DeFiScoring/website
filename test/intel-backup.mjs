@@ -126,21 +126,21 @@ const totalRows = Object.values(srcCounts).reduce((a, n) => a + n, 0);
 /* ---------- value encoding (separate synthetic table, one-store mode) ---------- */
 {
   const db = new DatabaseSync(":memory:");
-  db.exec("CREATE TABLE vals (id INTEGER PRIMARY KEY, big INTEGER, raw BLOB, body TEXT, r REAL)");
-  const ins = db.prepare("INSERT INTO vals VALUES (?, ?, ?, ?, ?)");
-  ins.run(3, 9007199254740993n, new Uint8Array([0, 255, 128]), "'; DROP TABLE vals; --", 0.1);
+  db.exec("CREATE TABLE ei_vals (id INTEGER PRIMARY KEY, big INTEGER, raw BLOB, body TEXT, r REAL)");
+  const ins = db.prepare("INSERT INTO ei_vals VALUES (?, ?, ?, ?, ?)");
+  ins.run(3, 9007199254740993n, new Uint8Array([0, 255, 128]), "'; DROP TABLE ei_vals; --", 0.1);
   ins.run(1, -9007199254740993n, null, "synthetic \u00e9\u4e2d\ud83d\ude00", 1.5);
   ins.run(2, 5, enc.encode("raw"), null, null);
   const store = new MemoryR2("intel-local-values");
-  const vb = await createBackup({ db, r2: store, tables: [{ name: "vals", primary_key: ["id"] }], createdAt: CREATED_AT, source: { environment: "intel-local" }, orphans: "ignore" });
-  const text = dec.decode(vb.files.get("d1/vals.jsonl"));
+  const vb = await createBackup({ db, r2: store, tables: [{ name: "ei_vals", primary_key: ["id"] }], createdAt: CREATED_AT, source: { environment: "intel-local" }, orphans: "ignore" });
+  const text = dec.decode(vb.files.get("d1/ei_vals.jsonl"));
   check("values: integers beyond 2^53 encode as {\"$int\"}, BLOBs as {\"$b64\"}, rows sorted by key", text.split("\n")[0].includes('"id":1') && text.includes('{"$int":"9007199254740993"}') && text.includes('{"$int":"-9007199254740993"}') && text.includes('{"$b64":"AP+A"}'), text);
   check("values: a single store backs up as bucket \"default\"", vb.manifest.r2.buckets.join() === "default");
   const t = { db: new DatabaseSync(":memory:"), r2: new MemoryR2("intel-local-values-restore") };
   const rep = await restoreBackup({ manifest: vb.manifest, files: vb.files }, { db: t.db, r2: t.r2, target: { environment: "intel-local", d1: { name: "intel_local" }, r2: { name: "intel-local" } } });
-  const st = t.db.prepare("SELECT * FROM vals ORDER BY id"); st.setReadBigInts(true);
+  const st = t.db.prepare("SELECT * FROM ei_vals ORDER BY id"); st.setReadBigInts(true);
   const rows = st.all();
-  check("values: big integers, BLOBs, unicode and injection-looking text round-trip exactly", rep.ok && rows[0].big === -9007199254740993n && rows[2].big === 9007199254740993n && [...rows[2].raw].join() === "0,255,128" && rows[2].body === "'; DROP TABLE vals; --" && rows[0].body === "synthetic \u00e9\u4e2d\ud83d\ude00" && rows[1].r === null, rep);
+  check("values: big integers, BLOBs, unicode and injection-looking text round-trip exactly", rep.ok && rows[0].big === -9007199254740993n && rows[2].big === 9007199254740993n && [...rows[2].raw].join() === "0,255,128" && rows[2].body === "'; DROP TABLE ei_vals; --" && rows[0].body === "synthetic \u00e9\u4e2d\ud83d\ude00" && rows[1].r === null, rep);
 }
 
 /* ---------- determinism ---------- */
@@ -288,6 +288,36 @@ const DEC = "d1/ei_admission_decisions.jsonl";
   const t = freshTarget();
   const rep = await restoreBackup(x, { db: t.db, r2: t.r2, target: TARGET });
   check("forgery: a column name injection in a row is refused, target empty", !rep.ok && has(rep, "restore_failed") && await targetIsEmpty(t), rep);
+}
+
+/* ---------- the source, the target and the bundle's own SQL ---------- */
+{
+  const take = (s) => createBackup({ db: s.db, r2: s.r2, tables: TABLES, createdAt: CREATED_AT, source: SOURCE, orphans: "error" }).then(() => [], (e) => (e.detail ?? []).filter((f) => f.severity === "error").map((f) => f.code));
+  const broken = await buildSynthetic();
+  broken.db.exec("PRAGMA foreign_keys = OFF; INSERT INTO ei_register_deviations (snapshot_id, seq, code, severity, detail) VALUES ('rsn_gone', 1, 'x', 'info', 'x')");
+  check("source: a row whose parent is missing is not backed up as good", (await take(broken)).join() === "fk_violation", await take(broken));
+  const busy = await buildSynthetic(); let wrote = false;
+  const db = { prepare: (sql) => { if (!wrote && /FROM "ei_releases"/.test(sql)) { wrote = true; busy.db.exec(`INSERT INTO ei_artifacts (digest, bucket, object_key, size_bytes, media_type, stored_at) VALUES ('${"9".repeat(64)}', 'evidence', 'sha256/${"9".repeat(64)}', 1, 'text/plain', 1)`); } return busy.db.prepare(sql); } };
+  const codesOf = await take({ db, r2: busy.r2 });
+  check("source: a write between two table reads refuses the backup", wrote && codesOf.includes("source_changed"), codesOf);
+
+  const failing = freshTarget(), puts = failing.r2.evidence.put.bind(failing.r2.evidence); let n = 0;
+  failing.r2.evidence.put = async (...a) => { if (++n === 2) throw new Error("synthetic bucket failure"); return puts(...a); };
+  const half = await restoreBackup(copyBundle(b), { db: failing.db, r2: failing.r2, target: TARGET, expectedManifestSha256: pin });
+  check("target: a bucket that fails is reported, and the database stays empty", !half.ok && half.summary.restored === false && half.findings.some((f) => f.code === "restore_failed" && f.subject === "target.r2" && f.objects_written === 1)
+    && failing.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master").get().n === 0, half);
+
+  for (const f of ["wrangler.jsonc", "wrangler.ingest.jsonc"]) {
+    const w = parseJsonc(fs.readFileSync(path.join(root, "tools/intel/infra", f), "utf8"));
+    const names = [...(w.d1_databases ?? []).flatMap((d) => [{ d1: { name: d.database_name } }, { d1: { name: TARGET.d1.name, id: d.database_id.toUpperCase().replace(/-/g, "") } }]), ...w.r2_buckets.map((x) => ({ r2: { name: TARGET.r2.name, buckets: { evidence: x.bucket_name } } }))];
+    check(`isolation: the live intelligence resources of ${f} are never a restore target`, names.length > 0 && names.every((x) => checkIsolatedTarget({ ...TARGET, ...x }).some((y) => y.code === "target_production_refused")), names);
+  }
+  for (const [name, sql] of [["a second statement", (q) => `${q}; DELETE FROM ei_artifacts`], ["another kind of statement", () => "ATTACH DATABASE 'x' AS y"], ["another table's name", (q) => q.replace(/ei_\w+/, "ei_other")], ["a trigger that writes", () => "CREATE TRIGGER trg_ei_x AFTER INSERT ON ei_admission_decisions BEGIN DELETE FROM ei_artifacts; END"], ["a table filled by a query", (q) => q.replace(/\([\s\S]*/, "AS SELECT 1")]]) {
+    const x = copyBundle(b), d = x.manifest.d1.tables[0].ddl.find((y) => y.type === (name.includes("trigger") ? "trigger" : "table"));
+    d.sql = sql(d.sql);
+    x.manifest.d1.tables[0].ddl_sha256 = sha256(x.manifest.d1.tables[0].ddl.map((y) => y.sql + ";\n").join("")); reseal(x);
+    await refusedUntouched(x, `bundle SQL: ${name}`, ["ddl_not_allowed"]);
+  }
 }
 
 /* ---------- tampering after restore ---------- */

@@ -60,6 +60,7 @@ function attempt(over = {}) {
     policy: POLICY, approvers: APPROVERS, submitter: SUBMITTER, now: "now" in over ? over.now : NOW, audit: over.audit || createAudit(), used: over.used || new Set(),
     verification: "verification" in over ? over.verification : verify(req),
     approval: "approval" in over ? over.approval : approve(req),
+    token_permissions: "token_permissions" in over ? over.token_permissions : { contents: "write", pull_requests: "write", metadata: "read" },
     client: over.client || restrictedClient(w.gh, over.token || w.T.submit, POLICY),
   };
   return { res: submitPullRequest(req, ctx), w, req, ctx };
@@ -105,6 +106,7 @@ const refusedNoWrite = (name, over, reason) => {
   refusedNoWrite("a workflow file", { world: w, req: R({ files: [{ path: ".github/workflows/ci.yml", content: "on: push\n" }] }) }, "path_denied");
   for (const p of [".GitHub/workflows/ci.yml", "Migrations/0099_x.sql", "CODEOWNERS", "wrangler.jsonc", "migrations/0099_x.sql", "SECRETS.md", "package.json", "test/run.mjs", "tools/intel/contracts/pr-submission.v1.json", "app/.env.local"]) refusedNoWrite(`protected path ${p}`, { world: w, req: R({ files: [{ path: p, content: "x" }] }) }, "path_denied");
   refusedNoWrite("path traversal", { world: w, req: R({ files: [{ path: "src/../.github/workflows/x.yml", content: "x" }] }) }, "path_invalid");
+  check("content that is not text → path_invalid", checkPolicy({ ...request(w.base_sha), files: [{ path: "a.js", content: 1 }] }, POLICY) === "path_invalid");
   refusedNoWrite("duplicate path", { world: w, req: R({ files: [{ path: "a.js", content: "1" }, { path: "a.js", content: "2" }] }) }, "path_invalid");
   refusedNoWrite("too many files", { world: w, req: R({ files: Array.from({ length: 51 }, (_, i) => ({ path: `f${i}.js`, content: "x" })) }) }, "too_many_files");
   refusedNoWrite("too many bytes", { world: w, req: R({ files: [{ path: "big.txt", content: "x".repeat(524289) }] }) }, "too_large");
@@ -309,6 +311,16 @@ for (const [name, expires_at] of [["a zero-duration approval", NOW], ["an expiry
 }
 
 // ---------------- token scope (least privilege) ----------------
+for (const [name, token_permissions, reason] of [
+  ["an administration permission", { contents: "write", pull_requests: "write", administration: "write" }, "token_scope_excessive"],
+  ["a workflows permission", { contents: "write", pull_requests: "write", workflows: "write" }, "token_scope_excessive"],
+  ["a write to metadata", { contents: "write", pull_requests: "write", metadata: "write" }, "token_scope_excessive"],
+  ["a read-only token", { contents: "read", pull_requests: "read" }, "token_scope_missing"],
+  ["permissions nobody declared", undefined, "token_scope_missing"],
+]) {
+  const { res, w, ctx } = attempt({ token_permissions });
+  check(`submission: ${name} → ${reason}, before any call, and the approval is not spent`, res.ok === false && res.reason === reason && w.gh.calls.length === 0 && ctx.used.size === 0 && ctx.audit.entries.at(-1).reason === reason, res);
+}
 check("token scope: exactly contents:write + pull_requests:write passes", checkTokenScope({ contents: "write", pull_requests: "write", metadata: "read" }, POLICY).ok);
 check("token scope: administration or workflows is excessive", checkTokenScope({ contents: "write", pull_requests: "write", administration: "write" }, POLICY).reason === "token_scope_excessive" && checkTokenScope({ contents: "write", pull_requests: "write", workflows: "write" }, POLICY).reason === "token_scope_excessive");
 check("token scope: an unlisted write permission is excessive; a missing one is missing", checkTokenScope({ contents: "write", pull_requests: "write", issues: "write" }, POLICY).reason === "token_scope_excessive" && checkTokenScope({ contents: "read", pull_requests: "write" }, POLICY).reason === "token_scope_missing");

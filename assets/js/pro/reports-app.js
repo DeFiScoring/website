@@ -20,6 +20,7 @@ import { buildRevision, usableRate } from "./revision.js";
 import { createLibrary, draftFromView, TEMPLATES } from "./library.js";
 import { defaultLayout, moveSection, setNotes, addNotesSection, setSettings, previewModel, normalizeLayout, staleEvidence, SECTION_LABELS } from "./composer.js";
 import { toJSON, toCSV, toPrintHTML, filenameFor, deliver, browserDownload, esc } from "./export.js";
+import { dateText } from "./readable.js";
 import { resolveCapabilities, DENIAL_REASONS } from "./capabilities.js";
 import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
 import { canRefresh, readRefresh, SAMPLE_BOOK_ID, writeRefresh } from "./handoff.js";
@@ -28,6 +29,8 @@ import { reviewNewsReportSection } from "./news-impact.js";
 import { createClient, revisionFromDraft } from "./client-work.js";
 import { beforeClose, buildScheduled, figuresFor, PERSONAL, templateOf, withScenarios } from "./scheduled-draft.js";
 import { SOURCES, ITEMS, fixtureLicenceCheck } from "./news-samples.js";
+import { reportPacket, PACKET_WARNING } from "./report-packet.js";
+import { mountPacketCheck } from "./packet-check.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const root = $("#pro-reports");
@@ -89,11 +92,14 @@ function renderCaps() {
     ["Personal CSV", "export_csv"], ["Personal JSON", "export_json"], ["Sync across devices", "sync"],
     ["Client review", "client_review"], ["Signed issued copies", "sign"], ["Archive", "archive"], ["Share", "share"],
   ];
+  // What no plan can open yet is folded away; what this account is refused for another reason stays in sight.
+  const later = rows.filter(([, a]) => !allowed(a) && state.caps.denied[a] === "feature_disabled"), now = rows.filter((r) => !later.includes(r));
   el.innerHTML = `<h2 class="pr-h">What this account can do</h2>
   ${state.unknownPlan ? `<p class="pr-warn" role="status">Your plan could not be confirmed. New reports are paused; drafts already previewed on this device stay available.</p>` : ""}
-  <table class="pr-table"><caption class="sr-only">Report capabilities</caption><thead><tr><th scope="col">Action</th><th scope="col">Status</th></tr></thead><tbody>
-  ${rows.map(([label, a]) => `<tr><th scope="row">${label}</th><td>${allowed(a) ? "✓ Included" : `✕ ${esc(DENIAL_REASONS[state.caps.denied[a]] || "Not available")}`}</td></tr>`).join("")}
-  </tbody></table>
+  ${now.length ? `<table class="pr-table"><caption class="sr-only">Report capabilities</caption><thead><tr><th scope="col">Action</th><th scope="col">Status</th></tr></thead><tbody>
+  ${now.map(([label, a]) => `<tr><th scope="row">${label}</th><td>${allowed(a) ? "✓ Included" : `✕ ${esc(DENIAL_REASONS[state.caps.denied[a]] || "Not available")}`}</td></tr>`).join("")}
+  </tbody></table>` : ""}
+  ${later.length ? `<details class="pr-later"><summary>Not available yet (${later.length})</summary><ul>${later.map(([label]) => `<li>${label}</li>`).join("")}</ul></details>` : ""}
   <p class="pr-muted">Public research and the local RWA toolkit export keep their current access. Signing, archiving and sharing are separate permissions and are not part of any plan purchase.</p>`;
 }
 
@@ -119,7 +125,7 @@ function renderLibrary() {
   ${!res.ok ? `<p class="pr-warn" role="alert">Local storage is unavailable (${esc(res.reason)}). You can still preview and export; drafts will not be saved.</p>` :
     res.drafts.length === 0 ? `<p class="pr-empty">No saved reports yet. Pick a template above; the sample book is simulated data.</p>` :
     `<ul class="pr-list" aria-label="Saved reports">${res.drafts.map((d) => `<li><button type="button" class="pr-link" data-open="${esc(d.id)}">${esc(d.name)}</button>
-      <span class="pr-badge pr-badge--${esc(d.status)}">${esc(d.status)}</span> <span class="pr-muted">${esc((d.scope?.cutoff || "").slice(0, 10))}${d.revision_digest ? " · " + esc(d.revision_digest.slice(7, 15)) : ""}</span></li>`).join("")}</ul>`}`;
+      <span class="pr-badge pr-badge--${esc(d.status)}">${esc(d.status)}</span> <span class="pr-muted">${esc(dateText((d.scope?.cutoff || "").slice(0, 10)))}${d.revision_digest ? " · " + esc(d.revision_digest.slice(7, 15)) : ""}</span></li>`).join("")}</ul>`}`;
   bindTemplateList();
   if (state.unsaved) {
     $("#pr-continue").onclick = () => { restoreUnsaved(); enter(); };
@@ -193,7 +199,8 @@ function freeze() {
     state.revision = null;
     state.model = null;
     renderPreview();
-    const why = `This report cannot be built: ${r.error.replace(/_/g, " ")}${r.field ? ` (${r.field})` : ""}. Nothing was changed.`;
+    console.warn("[reports] the report cannot be built:", r.error, r.field || "");
+    const why = "This report cannot be built from its data. Nothing was changed. You can go back to the library and start another report.";
     $("#pro-preview").innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" id="pr-freeze-error">${esc(why)}</p>`;
     say(why);
     return false;
@@ -211,7 +218,7 @@ function renderComposer() {
   const notesOn = L.notes_enabled && L.sections.includes("notes");
   const mine = state.lib.templates().templates;
   el.innerHTML = `<h2 class="pr-h" id="pr-comp-h" tabindex="-1">${esc(state.draft.name)}</h2>
-  <p class="pr-muted">${isSample() ? esc(SAMPLE_LABEL) + " · " : ""}Cutoff ${esc((state.draft.input || SAMPLE_INPUT).cutoff)}${state.draft.scope?.excluded?.length ? ` · ${state.draft.scope.excluded.length} excluded row(s) carried from the view` : ""}</p>
+  <p class="pr-muted">${isSample() ? esc(SAMPLE_LABEL) + " · " : ""}Cutoff ${esc(dateText((state.draft.input || SAMPLE_INPUT).cutoff))}${state.draft.scope?.excluded?.length ? ` · ${state.draft.scope.excluded.length} excluded row(s) carried from the view` : ""}</p>
   ${state.refreshed ? `<p class="pr-muted" id="pr-refreshed">New report with newer data. It is linked to the earlier report, which is unchanged. Save it to keep it.${state.draft.notes?.length ? " Your notes were copied: check them against the new figures." : ""}</p>` : ""}
   ${state.changes.length ? `<p class="pr-muted" id="pr-changes">${esc(state.changes.join(" "))}</p>` : ""}
   <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pr-preview-btn">Preview report</button>
@@ -413,13 +420,18 @@ function renderPreview() {
   el.innerHTML = `<h2 class="pr-h">Preview</h2>
   <p class="pr-mode pr-mode--${esc(m.output_mode)}"><strong>${esc(m.output_label)}</strong></p>
   ${m.simulated ? `<p class="pr-muted" id="pr-simulated">${esc(m.simulated)}</p>` : ""}
-  <p class="pr-muted">Coverage ${esc(m.coverage.label)} · Cutoff ${esc(m.cutoff)} · ${esc(m.currency)} · Revision <code>${esc(m.revision_id)}</code></p>
+  <p class="pr-muted">Coverage ${esc(m.coverage.label)} · Cutoff ${esc(dateText(m.cutoff))} · ${esc(m.currency)} · Revision <code>${esc(m.revision_id)}</code></p>
   ${m.parent_revision ? `<p class="pr-muted">Previous revision <code>${esc(m.parent_revision)}</code></p>` : ""}
   ${m.freshness ? `<p class="${m.freshness.status === "stale" ? "pr-warn" : "pr-muted"}" id="pr-freshness" role="status" data-freshness="${esc(m.freshness.status)}">${esc(m.simulated && m.freshness.status === "stale" ? "The sample's source data is stale. It keeps its own date, and there is nothing to refresh." : m.freshness.message)}</p>` : ""}
   ${outOfDate() ? refreshHTML() : ""}
   <div class="pr-actions" role="group" aria-label="Export">
    ${["pdf", "csv", "json"].map((f) => `<button type="button" class="pr-btn" data-export="${f}" ${canExport(f) ? "" : "disabled"}>${f.toUpperCase()}</button>`).join("")}
   </div><div id="pr-export-status" role="status" class="pr-muted"></div>
+  <details id="pr-packet"><summary>Offline packet for another tool</summary>
+   <p class="pr-muted">A JSON file with this report's assets, loan inputs, wallet labels, evidence references and a checksum. A tool without a network can recompute the asset total and each health factor from it. Notes, wallet addresses and scenarios are left out.</p>
+   <p class="pr-muted">${esc(PACKET_WARNING)}</p>
+   <button type="button" class="pr-btn" data-export="packet" ${canExport("json") ? "" : "disabled"}>Download offline packet</button>
+  </details>
   <iframe id="pr-doc" title="Report preview, ${esc(m.output_label)}" class="pr-doc" sandbox="allow-modals allow-same-origin"></iframe>`;
   showDocument(m);
   bindRefresh();
@@ -463,7 +475,8 @@ function renderWalletSummary() {
     <ul class="pr-wallets">${accounts.map((a) => `<li>${esc(a.alias)} · ${esc(a.state)}</li>`).join("")}</ul>
     ${m.coverage.excluded ? `<p class="pr-muted">${m.coverage.excluded} excluded ${m.coverage.excluded === 1 ? "position" : "positions"}</p>` : ""}
     ${breaches.map((row) => `<p class="pr-warn">${esc(row.account || row.market)} below threshold · health factor ${esc(row.health_factor_display)}</p>`).join("")}
-    ${prior ? `<label class="pr-check"><input type="checkbox" id="pr-prior-ai"${state.includeCommentary ? " checked" : ""}> Include prior AI commentary</label>` : ""}
+    ${prior ? `<label class="pr-check"><input type="checkbox" id="pr-prior-ai"${state.includeCommentary ? " checked" : ""}${m.commentary_refusal ? ' aria-describedby="pr-prior-ai-why"' : ""}> Include prior AI commentary</label>` : ""}
+    ${prior && m.commentary_refusal ? `<p class="pr-warn" id="pr-prior-ai-why">${esc(m.commentary_refusal)}</p>` : ""}
   </section>`;
   const toggle = $("#pr-prior-ai");
   if (toggle) toggle.onchange = async () => {
@@ -475,7 +488,8 @@ function renderWalletSummary() {
     state.includeCommentary = checked && !!state.accepted;
     projectPreview(false);
     ($("#pr-prior-ai") || $("#pr-preview-btn"))?.focus();
-    say(checked ? (state.model?.commentary ? "Prior authorized commentary included." : "Prior commentary is unavailable.") : "Prior commentary removed. Portfolio figures stay the same.");
+    $("#pr-prior-ai-why")?.scrollIntoView({ block: "nearest" });
+    say(checked ? (state.model?.commentary ? "Prior authorized commentary included." : state.model?.commentary_refusal || "Prior commentary is unavailable.") : "Prior commentary removed. Portfolio figures stay the same.");
   };
 }
 
@@ -500,10 +514,12 @@ async function doExport(fmt) {
     if (state.model.status === "choose_historical_or_refresh") { $("#pro-preview").focus(); return; }
   }
   let commentaryNotice = "";
-  if (state.model?.commentary) {
+  // A refusal is written to the file too, so it needs the same current authorization as the text.
+  if (state.model?.commentary || state.model?.commentary_refusal) {
     if (!await refreshCommentary(state.model)) return;
     projectPreview(false);
-    if (!state.model.commentary) commentaryNotice = " Prior commentary authorization could not be confirmed, so it was omitted.";
+    $(`[data-export="${fmt}"]`)?.focus(); // the preview was drawn again
+    if (!state.model.commentary) commentaryNotice = " " + (state.model.commentary_refusal || "Prior commentary authorization could not be confirmed, so it was omitted.");
   }
   const m = withCurrentNewsRights(state.model);
   if (m !== state.model && JSON.stringify(m.attachments) !== JSON.stringify(state.model.attachments)) {
@@ -529,13 +545,15 @@ async function doExport(fmt) {
     }
     return; // a print dialog never records delivery
   }
-  const text = fmt === "csv" ? toCSV(m) : toJSON(m);
-  const r = await deliver({ download: browserDownload }, { name: filenameFor(m, fmt), mime: fmt === "csv" ? "text/csv;charset=utf-8" : "application/json", text });
+  const packet = fmt === "packet" ? reportPacket(m, state.revision) : null;
+  if (packet && !packet.ok) { st.textContent = packet.reason; return; }
+  const file = packet?.file ?? { name: filenameFor(m, fmt), mime: fmt === "csv" ? "text/csv;charset=utf-8" : "application/json", text: fmt === "csv" ? toCSV(m) : toJSON(m) };
+  const r = await deliver({ download: browserDownload }, file);
   if (r.delivered) {
-    st.textContent = `Downloaded ${filenameFor(m, fmt)}.` + commentaryNotice;
+    st.textContent = `Downloaded ${file.name}.` + commentaryNotice;
     if (state.draft.id && state.lib) { state.draft = { ...state.draft, status: "exported", revision_digest: m.revision_digest }; state.lib.save(state.draft); }
   } else if (r.outcome === "requested") {
-    st.textContent = `Download requested for ${filenameFor(m, fmt)}. Check your browser downloads to confirm it was saved. Your draft is unchanged; retry or use the on-screen preview if needed.` + commentaryNotice;
+    st.textContent = `Download requested for ${file.name}. Check your browser downloads to confirm it was saved. Your draft is unchanged; retry or use the on-screen preview if needed.` + commentaryNotice;
   } else {
     st.textContent = "The download did not start. Your draft is unchanged. Retry, or read the on-screen preview.";
   }
@@ -695,6 +713,7 @@ async function boot() {
   state.caps = c.caps; state.unknownPlan = !!c.unknown;
   if (!c.signedIn) {
     root.innerHTML = `<p>Sign in to create reports. <a href="/account/?next=${encodeURIComponent("/dashboard/reports/" + (scheduled ? `?scheduled=${encodeURIComponent(scheduled)}` : ""))}">Sign in</a> · <a href="/pricing/#reports">What Pro reports include</a></p>`;
+    mountPacketCheck(root);
     return;
   }
   const uid = (await accountId()) || "this-device";
@@ -703,7 +722,7 @@ async function boot() {
   let storage = null;
   try { storage = window.localStorage; storage.getItem("probe"); } catch { storage = null; }
   state.lib = createLibrary({ storage, accountId: uid });
-  renderCaps(); renderLibrary(); renderPreview();
+  renderCaps(); renderLibrary(); renderPreview(); mountPacketCheck(root);
   root.addEventListener("click", (e) => {
     const t = e.target.closest("[data-template],[data-open],[data-use]");
     if (!t) return;

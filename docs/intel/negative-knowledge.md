@@ -1,9 +1,9 @@
 # Negative knowledge: rejected-solution memory (INT-041)
 
-Issue: DeFiScoring/website#1109. Status: **provisional**. INT-025 (admission, #1093),
-INT-038 (#1106) and INT-039 (#1107) are not merged at audited commit
-`681edb54f7464e1d98710e9273fdd44efe4f5d99`, so their interfaces are consumed in
-provisional form (see `tools/intel/contracts/rejected-solution.v1.json`).
+Issue: DeFiScoring/website#1109. Status: **provisional**, because the
+contracts it uses are not accepted yet (see
+`tools/intel/contracts/rejected-solution.v1.json`). Admission is INT-025's own
+code (#1093).
 Internal engineering-intelligence tooling only: there is no production path,
 no network access and no model involved.
 
@@ -81,18 +81,22 @@ Each evidence item says whether it was `re_run` in this session or only
 
 ## Admission
 
-Every record is a `knowledge-candidate`. `query()` serves a record only with a
-provisional INT-025 admission `{id, digest, state: "admitted", reviewer,
-submitter}` where the digest equals `contentDigest(record)` and the reviewer
+Every record is a `knowledge-candidate`. `rejectionSubmission()` in
+`tools/intel/memory/admissions.mjs` turns one into an INT-025 submission in
+`quarantine`, which bars whoever recorded it from reviewing it. `admissionsFrom()`
+replays the INT-025 log and returns its admission records; an edited log gives
+none. `query()` serves a record only with such an admission, where the digest equals `contentDigest(record)` and the reviewer
 is neither the submitter nor the recorder. A reviewer can pass
 `includeCandidates` to see candidates, which are marked `admitted: false`, labelled `CANDIDATE GUIDANCE` and rendered as "not approved; do not follow".
-A `revoked` admission for the same id always wins, whatever its position, case or digest, so an
-older `admitted` record cannot keep a revoked one in use. The shape matches the record that
-INT-025's `admissionRecord()` returns (PR #1307, open).
+A `revoked` or `rejected` admission for the same id always wins, whatever its position, case or digest, so an
+older `admitted` record cannot keep a revoked one in use. A record is
+named by its own id or by its INT-022 identity. A query whose fingerprint is `null` (INT-010: the
+failure does not say why) matches nothing by fingerprint.
 
 ## Files
 
 - `tools/intel/memory/negative-knowledge.mjs`: pure module (no I/O).
+- `tools/intel/memory/admissions.mjs`: the bridge to INT-025 (pure module).
 - `tools/intel/memory/status.mjs`: CLI; builds the context from local git.
 - `tools/intel/memory/rejected/*.json`: three seed records (synthetic
   memory derived from this repository's own history; no customer data).
@@ -123,13 +127,15 @@ The scratch edits were reverted; nothing in the repository was changed by them.
 
 ## Limitations
 
-- Admission, root-cause links and approved guidance are provisional interfaces
-  (INT-025, INT-038, INT-039 unbuilt). The guidance shape here is the minimum
-  needed to keep channels apart.
+- None of the three committed records has been admitted. That needs a reviewer
+  other than the one who recorded them.
+- Repair patterns (INT-039) have their own shape. The guidance shape here is
+  the minimum needed to keep the channels apart.
 - A revision that is not in the local history (for example a shallow clone)
   leaves the context unknown, so every record is `stale`.
-- Identity independence compares names case- and space-insensitively; it
-  cannot detect one person using two names (INT-025's identities can).
+- Identity independence is `tools/intel/lib/identity.mjs`: `octo`, `octo[bot]`
+  and `github:octo` are one party. It cannot detect one person with two
+  unrelated names.
 - The id is an unkeyed content hash: it detects accidental or partial edits,
   not a deliberate forgery that recomputes it. Tamper resistance belongs to
   signed admission (INT-025), which binds the digest.

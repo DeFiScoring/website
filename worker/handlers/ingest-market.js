@@ -93,7 +93,7 @@ export async function runMarketIngest(env, opts = {}) {
 
     const enabled = [];
     for (const src of opts.sources || []) {
-      const gate = sourceGate(src, { allowRecorded: !!opts.allowRecorded });
+      const gate = sourceGate(src, { allowRecorded: !!opts.allowRecorded, now: started });
       sources[src?.source_id ?? "?"] = { state: gate.state, reason: gate.reason };
       if (gate.enabled) enabled.push(src);
     }

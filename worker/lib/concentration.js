@@ -99,7 +99,7 @@ export function thresholdCount(weights, q, total = null) {
   const tot = total ?? xs.reduce((s, x) => s + x, 0);
   if (!xs.length || !(tot > 0)) return null;
   let acc = 0;
-  for (let i = 0; i < xs.length; i++) { acc += xs[i]; if (acc / tot > q) return i + 1; }
+  for (let i = 0; i < xs.length; i++) { acc += xs[i]; if (r12(acc / tot) > r12(q)) return i + 1; }   // rounded: ten weights of 0.1 are not above 0.3 after three
   return null;
 }
 
