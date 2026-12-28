@@ -2307,6 +2307,10 @@
       {
        "class": "emulated_browser",
        "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/verification/2026-12-27-798-developer-sandbox.md"
       }
      ],
      "blockers": []
@@ -2329,6 +2333,10 @@
       {
        "class": "fixture_test",
        "ref": "test/channel-policy.mjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/verification/2026-12-27-798-developer-sandbox.md"
       }
      ],
      "blockers": []
@@ -2348,6 +2356,10 @@
       {
        "class": "emulated_browser",
        "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/verification/2026-12-27-798-developer-sandbox.md"
       }
      ],
      "blockers": []
@@ -2367,6 +2379,10 @@
       {
        "class": "record",
        "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/verification/2026-12-27-798-developer-sandbox.md"
       }
      ],
      "blockers": []
