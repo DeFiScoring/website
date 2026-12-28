@@ -94,7 +94,9 @@ function pastTheEdge() {
       await page.waitForTimeout(where.startsWith("/prototype/") ? 50 : 250);
       for (const width of [390, 320]) {
         if (width === 320) { await page.setViewportSize({ width, height: 640 }); await page.waitForTimeout(50); }
-        const m = await page.evaluate(pastTheEdge);
+        let m = await page.evaluate(pastTheEdge);
+        // A chart takes a moment to follow the new width. A page that stays too wide still fails.
+        for (let i = 0; i < 4 && (m.needs > m.vw + 1 || m.cut.length); i++) { await page.waitForTimeout(250); m = await page.evaluate(pastTheEdge); }
         seen[width]++;
         if (m.needs > m.vw + 1 || m.cut.length) bad[width][where + (me ? " signed in" : "")] = m.needs > m.vw + 1 ? `needs ${m.needs}px` : m.cut.slice(0, 2).join(", ");
       }

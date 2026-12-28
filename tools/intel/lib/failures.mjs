@@ -70,6 +70,7 @@ export const REDACTIONS = [
   ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g],
   ["jwt", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g],
   ["aws-key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
+  ["gitlab-token", /\bgl(?:pat|dt|rt|cbt|ptt|ft|soat|oas|agent|imt)-[A-Za-z0-9_.-]{20,}/g],
   ["slack-token", /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g],
   ["stripe-key", /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g],
   ["google-key", /\bAIza[0-9A-Za-z_-]{35}/g],

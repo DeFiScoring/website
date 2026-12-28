@@ -5,7 +5,8 @@ import { PRICE_BOOK, priceRun } from '../../../worker/lib/usage-pricebook.js';
 import { buildReceipt } from '../../../worker/lib/usage-statement.js';
 import { portfolioLoans } from '../../../worker/lib/loan-health.js';
 import { hashOf } from '../../../worker/lib/pi-hash.js';
-import { pinToDraft } from '../../../worker/lib/analysis-studio-view.js';
+import { specialistsTable } from './specialists-table.js';
+import { pinToDraft } from '../../../assets/js/pro/analysis-studio-view.js';
 import { SOURCES } from '../../../assets/js/pro/news-samples.js';
 
 export const ENTRIES = Object.freeze({
@@ -16,7 +17,7 @@ export const ENTRIES = Object.freeze({
   report: { name: 'Report draft R-16', returnTo: 'report draft R-16', description: 'Review supported findings before adding evidence to this draft.' },
 });
 
-const CUTOFF = Date.parse('2026-12-15T12:00:00Z');
+export const CUTOFF = Date.parse('2026-12-15T12:00:00Z');
 const MODEL = '@cf/openai/gpt-oss-20b';
 const BOOK = 'book_north';
 const PAYER = 'payer-fixture';
@@ -41,7 +42,7 @@ function reviewedNews(view) {
       as_of: CUTOFF - 3_600_000, value: i ? '0.95' : '0.80', topic: 'P-02', unit: 'ratio', method: 'loan-health/1', denominator: 'debt_value_usd' })) };
 }
 
-function calculate(entry, selection) {
+export function calculate(entry, selection) {
   if (selection.question === 'flows') return { summary: 'Net P&L is $17.40. The $200.00 internal transfer is excluded.', exposures: [] };
   if (selection.question === 'sources') return { summary: 'Two dated source observations report P-02 at 0.80 and 0.95. The frozen lending ledger records 0.80.', exposures: [] };
   const pct = selection.shock;
@@ -93,7 +94,7 @@ export function fixtureService({ role = 'member', scenario = 'ready', storage })
   };
   return {
     scope: currentScope,
-    viewer: () => ({ role, canPay }),
+    viewer: () => ({ role, canPay, specialistsTable }),
     entryLabels: (id) => ({ entryLabel: ENTRIES[id].returnTo, entryTitle: ENTRIES[id].name }),
     connectedFields: () => ['Frozen position measures', 'Loan health and coverage', 'Dated evidence IDs'],
     resume: (entry) => viewRun(runFor(entry)),

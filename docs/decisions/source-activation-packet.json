@@ -65,7 +65,8 @@
     "#884 network-admission suite result",
     "the excluded source kinds: self-hosted node, external RPC, tunnel to a third-party node, public fallback"
    ],
-   "effect": "permits"
+   "effect": "permits",
+   "see": "docs/decisions/rating-source-modes.json"
   },
   {
    "id": "D03-network-decisions-signed",

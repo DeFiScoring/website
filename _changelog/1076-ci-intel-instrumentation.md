@@ -6,3 +6,4 @@
 - Check names in records no longer carry absolute paths or control characters. A name that is cut stays within the length limit, and counts that contradict each other are left out. Each of these used to leak a path or cost the whole file.
 - A suite that reports more checks passed than its total now fails the run. It counted as passed before.
 - A records file whose directory cannot be made no longer hangs the test run.
+- **The records stay small enough to collect.** A full run was within 2% of the size that the collector accepts. Above that, the check names of the largest passed suites are now left out and counted. Failures, counts and all suites stay, and a comparison does not report the missing checks as removed.

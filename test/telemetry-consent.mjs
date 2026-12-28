@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 
 const read = (p) => fs.readFileSync(new URL("../" + p, import.meta.url), "utf8");
-const pageJs = read("account/privacy.html").split("<script>")[1].split("</script>")[0], logger = read("assets/js/market-data-logger.js");
+const pageJs = read("assets/js/privacy-preferences.js"), logger = read("assets/js/market-data-logger.js");
 const KEY = "defi:intel:consent", results = [];
 const check = (name, ok, detail) => { results.push(!!ok); console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + JSON.stringify(detail))); };
 
@@ -15,7 +15,7 @@ async function visit(stored) {
   const el = (id) => (els[id] ||= { dataset: {}, parentNode: {}, textContent: "", addEventListener(t, f) { this[t] = f; } });
   const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => { if (disk.full) throw new Error("full"); store.set(k, v); }, removeItem: (k) => store.delete(k) };
   const window = { DefiWallet: { address: "0x" + "a".repeat(40) }, dispatchEvent() {}, addEventListener(t, f) { on[t] = f; }, crypto: webcrypto };
-  const ctx = vm.createContext({ window, localStorage, document: { getElementById: el, addEventListener(t, f) { if (t === "DOMContentLoaded") f(); } }, crypto: webcrypto, TextEncoder, Uint8Array, CustomEvent: class {}, setTimeout() {}, console, navigator: {}, fetch: async (...a) => { sent.push(a); return { ok: true }; } });
+  const ctx = vm.createContext({ window, localStorage, document: { getElementById: el, addEventListener(t, f) { if (t === "DOMContentLoaded") f(); } }, crypto: webcrypto, TextEncoder, Uint8Array, CustomEvent: class {}, setTimeout() {}, setInterval() {}, console, navigator: {}, fetch: async (...a) => { sent.push(a); return { ok: true }; } });
   vm.runInContext(logger, ctx); vm.runInContext(pageJs, ctx);
   const sends = async (type) => { const n = sent.length; await window.DefiIntel.log(type, {}); await new Promise((r) => setTimeout(r, 5)); return sent.length > n; };
   return { shown: () => el("pref-usage").checked, turn: (on) => { el("pref-usage").checked = on; el("pref-usage").change(); }, sends, choose: (v) => window.DefiIntel.setConsent(v), fire: (t) => on[t]?.({}), disk, saved: () => /^Saved/.test(el("pref-usage-note").textContent) };

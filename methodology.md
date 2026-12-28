@@ -16,7 +16,7 @@ DeFi Scoring publishes **two separate scores**. They answer different questions,
 
 | Score | Range | Direction | Subject | Endpoint |
 | :--- | :--- | :--- | :--- | :--- |
-| **Wallet Score** | 300 – 850 | Higher = more creditworthy | A single wallet address | `GET /api/wallet-score` |
+| **Wallet Score** | 300 – 850 | Higher = stronger on-chain record | A single wallet address | `GET /api/wallet-score` |
 | **Protocol Safety Score** | 0 – 100 | Higher = safer | A DeFi protocol | `GET /api/score/{slug}` |
 
 Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100). Asset risk ratings, which run on a demo model and are not published, are described in [section 7](#asset-risk).
@@ -27,7 +27,7 @@ Most of this page documents the **wallet score**, which is what the dashboard, t
 
 Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
 
-The wallet score is a FICO-style index computed from on-chain activity only. There is no off-chain data, no KYC, no self-reported input, and no manual override.
+The wallet score is a rule-based index computed from on-chain activity only. It has not been validated against outcomes and is not a basis for a lending decision. There is no off-chain data, no KYC, no self-reported input, and no manual override.
 
 ### 1.1 Chain coverage
 
@@ -256,7 +256,7 @@ These four thresholds are defined once in the scoring engine and mirrored everyw
 **A wallet we cannot score returns `scored: false` and `score: null` — never an invented number.**
 </div>
 
-Credit bureaus settled this decades ago: a thin file is *unscorable*, not *poor*. Emitting a low number for an address we know nothing about would be a fabrication, and it would be indistinguishable from a genuine low score.
+A wallet with almost no history is *unscorable*, not *poor*. Emitting a low number for an address we know nothing about would be a fabrication, and it would be indistinguishable from a genuine low score.
 
 Two conditions produce an unscored result:
 

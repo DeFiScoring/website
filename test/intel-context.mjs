@@ -109,7 +109,7 @@ for (const k of Object.keys(expectEx)) check(`excluded text never appears: ${k}`
 {
   // Built at run time: no token-shaped string is committed.
   const body = 'Ab1'.repeat(12);
-  const tokens = { github_token: `gh${'p_'}${body}`, aws_access_key_id: `AK${'IA'}${'Q7'.repeat(8)}`, slack_token: `xo${'xb-'}${body}`, stripe_key: `sk_${'live_'}${body}`, google_api_key: `AI${'za'}${body.slice(0, 35)}`, npm_token: `np${'m_'}${body}`, jwt: `ey${'J'}${body}.${body}.${body}`, private_key: `-----BEGIN ${'PRIVATE'} KEY-----` };
+  const tokens = { github_token: `gh${'p_'}${body}`, aws_access_key_id: `AK${'IA'}${'Q7'.repeat(8)}`, gitlab_token: `gl${'pat-'}${body}`, slack_token: `xo${'xb-'}${body}`, stripe_key: `sk_${'live_'}${body}`, google_api_key: `AI${'za'}${body.slice(0, 35)}`, npm_token: `np${'m_'}${body}`, jwt: `ey${'J'}${body}.${body}.${body}`, private_key: `-----BEGIN ${'PRIVATE'} KEY-----` };
   check('every credential format in the contract has a case here', JSON.stringify(Object.keys(tokens).sort()) === JSON.stringify([...contract.credential_detectors].sort())
     && JSON.stringify(contract.credential_detectors) === JSON.stringify(CREDENTIAL_DETECTORS));
   for (const [id, token] of Object.entries(tokens)) for (const text of [`fixture = "${token}"`, `NAME_${token}`]) {

@@ -124,7 +124,7 @@ check("the telemetry page is titled Usage telemetry, not market data",
   const secrets = fs.readFileSync(path.join(root, "SECRETS.md"), "utf8");
   const line = secrets.split("\n").find((l) => l.includes("dashboard/market-intel.html")) || "";
   check("SECRETS.md and the telemetry page agree the token is kept in sessionStorage",
-    telemetry.includes("sessionStorage.setItem") && /sessionStorage/.test(line) && !/localStorage/.test(line), line);
+    fs.readFileSync(path.join(root, "assets/js/market-intel.js"), "utf8").includes("sessionStorage.setItem") && /sessionStorage/.test(line) && !/localStorage/.test(line), line);
 }
 
 // Section tags must line up, or the active item never highlights.

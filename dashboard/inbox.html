@@ -18,6 +18,7 @@ noindex: true
   <section class="pr-card" aria-labelledby="pi-h">
     <h2 class="pr-h" id="pi-h">Risk inbox <span class="pr-sample">Sample</span></h2>
     <p class="pr-muted" id="pi-notice"></p>
+    {% if site.analysis_studio %}<p><a class="pr-btn" style="display:inline-flex;align-items:center;text-decoration:none" href="{{ '/dashboard/analysis/?from=event' | relative_url }}">Analyze</a></p>{% endif %}
     <div class="pr-tabs" role="tablist" aria-label="Inbox views">
       <button class="pr-btn pr-tab" role="tab" id="tab-risk" aria-controls="panel-risk" aria-selected="true">Loans and holdings</button>
       <button class="pr-btn pr-tab" role="tab" id="tab-cases" aria-controls="panel-cases" aria-selected="false" tabindex="-1">Alert cases</button>

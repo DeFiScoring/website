@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { Liquid } from "liquidjs";
 import { build, renderMarkdown, releaseIdentity, checkPublishManifest, outputProblem, mergeConfig, loadConfig, cliOptions } from "../scripts/build-site.mjs";
 import { compare, normalise, REQUIRED_ROUTES } from "../scripts/parity.mjs";
-import { checkVendor, checkSite, outsideScripts } from "../scripts/vendor-assets.mjs";
+import { checkVendor, checkSite, inlineCode, outsideScripts } from "../scripts/vendor-assets.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "site-build-"));
 const OUT = path.join(TMP, "site");
@@ -30,7 +30,7 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "portfolios", "report-issue", "reports", "research-assistant", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
-  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "usage", "exports", "client-reports", "report-periods"];
+  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "analysis", "usage", "exports", "client-reports", "report-periods"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "admin/answer-reviews", "admin/incidents", "admin/models", "admin/nodes", "admin/universe", "api", "api/migration", "audits", "badge", "disclaimer",
   "methodology/capitalization", "methodology/corrections", "methodology/inclusion-policy",
   "methodology", "methodology/history", "methodology/validation", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
@@ -50,7 +50,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("36 dashboard pages are built", DASHBOARD.length === 36 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("37 dashboard pages are built", DASHBOARD.length === 37 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
@@ -200,7 +200,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   {
     check("vendored scripts: every file matches its size, checksum and licence in assets/vendor/manifest.json", checkVendor().length === 0, checkVendor());
     const s = checkSite(DIST);
-    check("no page or script loads a script from another site, and each vendored file is named with its integrity value", s.problems.length === 0, s.problems);
+    check("no page or script loads a script from another site, no page has code inside it, and each vendored file is named with its integrity value", s.problems.length === 0, s.problems);
     check("…and the five libraries are all in use", s.used.join() === "chart.js,ethers,jspdf,jspdf-autotable,lucide", s.used);
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vendor-"));
@@ -238,6 +238,14 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
       "an import": 'import("./a.js")', "a Node sample on a page": 'import { createHmac } from "node:crypto";', "an outside link": '<a href="https://example.org/x.js">x</a>' };
     const blocked = Object.entries(allowed).filter(([, t]) => outsideScripts("a.js", t).length).map(([k]) => k);
     check("…and one from this site is not", blocked.length === 0, blocked);
+    const code = { "a script": "<script>go()</script>", "a module": '<script type="module">go()</script>', "a typed script": "<script type=text/javascript>go()</script>",
+      "a handler": '<a href="/x" onclick="go()">x</a>', "a handler after a long style": `<a style="a:b;c:d" class='x' onmouseover="go()">x</a>`, "a handler without quotes": "<img src=x onerror=go()>", "an address that is code": '<a href="javascript:go()">x</a>' };
+    const unseen = Object.entries(code).filter(([, t]) => inlineCode("a/index.html", t).length === 0).map(([k]) => k);
+    check("code inside a page is caught however it is written", unseen.length === 0, unseen);
+    check("…also when a script writes the handler", inlineCode("assets/js/a.js", 'el.innerHTML = `<button type="button" onclick="go()">x</button>`;').length === 1);
+    const data = { "a file": '<script src="/a.js" defer></script>', "structured data": '<script type="application/ld+json">{"a":"<b onclick=1>"}</script>', "a data block": '<script type="application/json" id="x">{}</script>', "a word": "<p>one = two, on = off</p>", "a data attribute": '<a data-onclick="x">x</a>' };
+    const wrong = Object.entries(data).filter(([, t]) => inlineCode("a/index.html", t).length).map(([k]) => k);
+    check("…and data, files and words are not code", wrong.length === 0, wrong);
   }
   check("a dead navigation link would be caught", !resolves("/dashboard/no-such-section/", "index.html") && !resolves("/#no-such-anchor", "index.html"));
 

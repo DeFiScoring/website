@@ -68,7 +68,7 @@ export function createReviewHandler({ role, now = () => Date.now(), log = () => 
 
   // A failure of the store, or a log that does not verify, is never an answer about the item.
   const stored = async (fn) => { try { return await fn(); } catch { return { ok: false, reason: "store_error" }; } };
-  const knowledge = (env) => createKnowledge({ db: env.INTEL_DB, registry: loadGrants(env.INTEL_REVIEWER_GRANTS), environment: env.INTEL_ENVIRONMENT, now });
+  const knowledge = (env) => createKnowledge({ db: env.INTEL_DB, evidence: env.INTEL_EVIDENCE, registry: loadGrants(env.INTEL_REVIEWER_GRANTS), environment: env.INTEL_ENVIRONMENT, now });
   const answers = {
     "/review/replay": ({ id }, body) => role.forReviewer(id).replay({ identity: { role: "reviewer", id }, message_id: body.message_id, reason: body.reason }),
     "/review/reconcile": ({ id }, _body, env) => role.forReviewer(id).reconcile({ identity: { role: "reviewer", id }, inventory: inventory(env) }),

@@ -317,7 +317,7 @@ function seedCore(db, tag = "x") {
   const led = { ...R.createLedger(), log: (await load("rights")).log };
   const view = (l, d) => JSON.stringify(R.evaluate(l, X.replay(back.log), id, "storage", at(d)));
   check("event log: rights loaded again answer the same before and after a revocation", g.ok && R.evaluate(led, xw, id, "storage", at(5)).permitted && !R.evaluate(led, xw, id, "storage", at(7)).permitted && view(led, 5) === view(ledger, 5) && view(led, 7) === view(ledger, 7));
-  const adm = A.createAdmission(), deps = { resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }) };
+  const adm = A.createAdmission(), deps = { evidenceCollected: () => ({ collected: true }), resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }) };
   const s = A.apply(adm, { command: "submit", at: at(1), actor: { role: "processor", id: "intel-processor" }, submission: { contract: "intel.admission-state.v1", subject: { kind: "repair-pattern", id: "rp-1", digest: dg("v1"), data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "collector", id: "gha-collector-1" }, evidence: [], reviewer_must_not_be: [] } }, deps);
   A.apply(adm, { command: "approve", at: at(2), actor: { role: "reviewer", id: "reviewer-a" }, item_id: s.entry.item_id }, deps);
   await saveLog(d1, "admission", { seq: 0, hash: "0".repeat(64) }, adm.log);

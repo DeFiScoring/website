@@ -7,6 +7,9 @@ What is finished: the code, its schema and its local tests
 ([pipeline.md](pipeline.md)). It ships with ingestion off, no route, and every
 deploy refused.
 
+What is missing for each issue is in
+[qualification-matrix.md](qualification-matrix.md).
+
 ## 1. Decisions
 
 | # | Decision | Why it matters | Recommendation |
@@ -18,6 +21,7 @@ deploy refused.
 | D5 | HTTP Push on both queues: is it on? | Anyone with a Queues-write token could add messages. The processor checks every message against quarantine and the collector's signature, so a forged one cannot create evidence, but it costs work. | Turn it off. |
 | D6 | Expiry of quarantined objects (14 days). | The processor now removes them itself and records why. A plain R2 rule would remove objects without that record, and a backup would then report errors. | Confirm 14 days, and add no R2 rule. While the processor is `stopped`, nothing expires. |
 | D7 | The deploy token can reach production resources on the shared account. | You accepted this risk on 2026-12-22 but did not authorise its use. | Replace it with the narrowest token available before the first deploy. |
+| D8 | Requests an hour for a sync client: 120 in `limits.v1.json`. Nothing enforces it yet. | A client downloads one record per request, and a first sync downloads all of them. Over about 118 records it could not finish. Later syncs fetch only new records. | Before the release Worker gets a route, set it above the size of a full release (at most 5,000 records) and enforce it there. |
 
 ## 2. Before the first deploy (ingestion stays off)
 
@@ -106,6 +110,32 @@ with ingestion on, and no deploy path accepts `intel-ingest`):
    at once.
 2. On `intel-engine`, set `INTEL_INGEST_STATE` to `stopped`. Queued work waits,
    reviews are refused, and nothing in quarantine expires.
+
+How, fastest first. Each needs a signed-in person with the right to change the Workers.
+
+- **Hold the queue.** This stops the processor taking work, and changes no Worker:
+
+```bash
+npx wrangler queues pause-delivery intel-work-queue
+```
+
+- **Set the value.** In the dashboard: Workers & Pages, the Worker, Settings,
+  Variables, `INTEL_INGEST_STATE`, `stopped`, Deploy. Do it on both Workers.
+- **Or deploy the checked-in configuration.** On `main` both files say
+  `stopped`, so this stops a Worker as well. It also puts the code of the
+  checkout there, so use a clean `main`. It is run by hand; the workflow
+  refuses `intel-ingest`.
+
+```bash
+npx wrangler deploy --env="" --config tools/intel/infra/wrangler.ingest.jsonc
+```
+
+```bash
+npx wrangler deploy --env="" --config tools/intel/infra/wrangler.jsonc
+```
+
+Then look: a submission must get 503, and both Workers
+must show `stopped`. None of this has been tried against a real account.
 
 Stopping only `intel-engine` leaves `intel-ingest` accepting batches until the
 queue's limits turn them away. Stopping only `intel-ingest` leaves the processor
