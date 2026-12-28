@@ -1,7 +1,7 @@
 {
  "version": "closure-register/1",
  "as_of": "2026-12-26",
- "main": "d740b725",
+ "main": "f47494fef",
  "assigned": [
   105,
   195,
@@ -603,7 +603,7 @@
        "kind": "owner_decision",
        "missing": "The card is ready and undecided.",
        "owner": "designated owner",
-       "next": "Decide #545 first, then choose A, B or C."
+       "next": "#545 is decided. Choose A, B or C."
       }
      ]
     },
@@ -1203,13 +1203,21 @@
      "needs": [
       "owner_decision"
      ],
-     "have": [],
+     "have": [
+      {
+       "class": "owner_decision",
+       "ref": "docs/decisions/regulatory-perimeter.md",
+       "date": "2026-12-26",
+       "quote": "A. The site mentions no regulatory regime; it states control facts only"
+      }
+     ],
      "blockers": [
       {
        "kind": "owner_decision",
-       "missing": "Undecided.",
+       "missing": "Option A is chosen. Customer types, jurisdictions and the revisit trigger were not stated.",
        "owner": "designated owner",
-       "next": "Choose A, B or C."
+       "next": "Say \"not decided\" for the first two, and confirm or change the proposed trigger.",
+       "partial": true
       }
      ]
     },
@@ -1274,6 +1282,10 @@
       {
        "class": "fixture_test",
        "ref": "test/class-gate.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/rwa-dossier-modules.mjs"
       }
      ],
      "blockers": []
@@ -1284,15 +1296,15 @@
      "needs": [
       "owner_decision"
      ],
-     "have": [],
-     "blockers": [
+     "have": [
       {
-       "kind": "owner_decision",
-       "missing": "Applies only if C is chosen.",
-       "owner": "designated owner",
-       "next": "Record the option. Under A or B this needs nothing."
+       "class": "owner_decision",
+       "ref": "docs/decisions/regulatory-perimeter.md",
+       "date": "2026-12-26",
+       "quote": "A. The site mentions no regulatory regime; it states control facts only"
       }
-     ]
+     ],
+     "blockers": []
     }
    ]
   },
@@ -1307,15 +1319,15 @@
      "needs": [
       "owner_decision"
      ],
-     "have": [],
-     "blockers": [
+     "have": [
       {
-       "kind": "owner_decision",
-       "missing": "Undecided. It comes before #539.",
-       "owner": "designated owner",
-       "next": "Choose keep, qualify or rename."
+       "class": "owner_decision",
+       "ref": "docs/decisions/wallet-score-naming.md",
+       "date": "2026-12-26",
+       "quote": "2, qualify: keep the name \"credit score\"; remove the FICO comparison and the lending claims until outcomes are validated"
       }
-     ]
+     ],
+     "blockers": []
     },
     {
      "n": 2,
@@ -1337,15 +1349,15 @@
      "needs": [
       "owner_decision"
      ],
-     "have": [],
-     "blockers": [
+     "have": [
       {
-       "kind": "owner_decision",
-       "missing": "Depends on the option.",
-       "owner": "designated owner",
-       "next": "Fill in the two rows on the card."
+       "class": "owner_decision",
+       "ref": "docs/decisions/wallet-score-naming.md",
+       "date": "2026-12-26",
+       "quote": "2, qualify: keep the name \"credit score\"; remove the FICO comparison and the lending claims until outcomes are validated"
       }
-     ]
+     ],
+     "blockers": []
     },
     {
      "n": 4,
@@ -1357,9 +1369,9 @@
      "blockers": [
       {
        "kind": "owner_decision",
-       "missing": "Not obtained and not yet accepted as a risk.",
+       "missing": "The answer of 2026-12-26 does not say whether legal review was obtained or whether the risk is accepted.",
        "owner": "designated owner",
-       "next": "Obtain it, or record the accepted risk."
+       "next": "Say \"obtained\" or \"not obtained, risk accepted\"."
       }
      ]
     },
@@ -1369,15 +1381,15 @@
      "needs": [
       "owner_decision"
      ],
-     "have": [],
-     "blockers": [
+     "have": [
       {
-       "kind": "owner_decision",
-       "missing": "Depends on the option.",
-       "owner": "designated owner",
-       "next": "Open the follow-up after the decision."
+       "class": "owner_decision",
+       "ref": "docs/decisions/wallet-score-naming.md",
+       "date": "2026-12-26",
+       "quote": "2, qualify: keep the name \"credit score\"; remove the FICO comparison and the lending claims until outcomes are validated"
       }
-     ]
+     ],
+     "blockers": []
     },
     {
      "n": 6,
@@ -1538,6 +1550,7 @@
     720,
     722,
     723,
+    724,
     726,
     727,
     728,
@@ -1547,8 +1560,10 @@
     732,
     733,
     734,
+    736,
     737,
-    738
+    738,
+    740
    ],
    "criteria": [
     {
@@ -1770,8 +1785,8 @@
     774,
     775,
     776,
-    808,
-    817
+    817,
+    808
    ],
    "criteria": [
     {
@@ -2012,7 +2027,7 @@
   {
    "issue": 740,
    "title": "Design P25: model governance, support and cost",
-   "github_state": "open",
+   "github_state": "closed",
    "note": "Queue growth was missing from the usage board and is added with this register.",
    "criteria": [
     {
@@ -2259,9 +2274,9 @@
    ],
    "scope_open": [
     {
-     "missing": "No Worker serves /v2, and ratings live only in a fixture store.",
+     "missing": "The Worker serves /v2 with invented data only, and only when RATINGS_V2_ENABLED is on. Published ratings and their recorded rights have no store. Storage for scoped keys and quota is written and tested, not migrated.",
      "owner": "Session 08, with the integrator for the migration slot",
-     "next": "Add the route behind an off-by-default flag and the D1 store after the migration hold is lifted."
+     "next": "After the migration hold is lifted: migrate the storage for keys and quota, and add the D1 store for published ratings."
     }
    ]
   },
@@ -2269,6 +2284,13 @@
    "issue": 798,
    "title": "Distribution I2: developer sandbox and keys",
    "github_state": "open",
+   "scope_open": [
+    {
+     "missing": "The hosted catalog, stored keys and quota, the usage chart over time, the changelog and the notice on display rights are not in the product. The sandbox page (DeFiScoring/website#1832) and the storage proposal (DeFiScoring/website#1840) are open, both without a route.",
+     "owner": "Session 11, with the integrator for the migration slot",
+     "next": "Merge both, then add the key and usage routes after the migration hold is lifted."
+    }
+   ],
    "criteria": [
     {
      "n": 1,
@@ -2285,6 +2307,10 @@
       {
        "class": "emulated_browser",
        "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/verification/2026-12-27-798-developer-sandbox.md"
       }
      ],
      "blockers": []
@@ -2307,16 +2333,13 @@
       {
        "class": "fixture_test",
        "ref": "test/channel-policy.mjs"
+      },
+      {
+       "class": "record",
+       "ref": "docs/verification/2026-12-27-798-developer-sandbox.md"
       }
      ],
-     "blockers": [
-      {
-       "kind": "owner_decision",
-       "missing": "Quota is counted per key and per grant, so a second key gets a second allowance.",
-       "owner": "designated owner",
-       "next": "Decide whether the limit applies to the customer."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 3,
@@ -2333,6 +2356,10 @@
       {
        "class": "emulated_browser",
        "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/verification/2026-12-27-798-developer-sandbox.md"
       }
      ],
      "blockers": []
@@ -2352,6 +2379,10 @@
       {
        "class": "record",
        "ref": "docs/design/issue-713/qa/emulation.md"
+      },
+      {
+       "class": "record",
+       "ref": "docs/verification/2026-12-27-798-developer-sandbox.md"
       }
      ],
      "blockers": []
@@ -2377,6 +2408,10 @@
       {
        "class": "fixture_test",
        "ref": "test/channel-policy.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-store-d1.mjs"
       }
      ],
      "blockers": []
@@ -2391,6 +2426,10 @@
       {
        "class": "fixture_test",
        "ref": "test/distribution-batch-events.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-store-d1.mjs"
       }
      ],
      "blockers": []
@@ -2470,6 +2509,10 @@
       {
        "class": "fixture_test",
        "ref": "test/workerd-distribution.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-store-d1.mjs"
       }
      ],
      "blockers": []
@@ -2717,9 +2760,9 @@
      "blockers": [
       {
        "kind": "live_provider",
-       "missing": "The store is not connected to any route or queue, so nothing real is measured.",
-       "owner": "designated owner, then the platform session",
-       "next": "Set the retention period, then connect the store."
+       "missing": "The recording is built and switched off, so nothing real is measured.",
+       "owner": "designated owner",
+       "next": "Approve the privacy text that names this data, then set the key and switch it on."
       }
      ]
     },
@@ -2734,16 +2777,15 @@
       {
        "class": "fixture_test",
        "ref": "test/risk-review-telemetry-d1.mjs"
+      },
+      {
+       "class": "owner_decision",
+       "ref": "docs/decisions/owner-packets.md",
+       "date": "2026-12-26",
+       "quote": "How long is review telemetry kept? (#802) | 180 days"
       }
      ],
-     "blockers": [
-      {
-       "kind": "owner_decision",
-       "missing": "The retention period is not set, and the code has no default on purpose.",
-       "owner": "designated owner",
-       "next": "Choose a number of days."
-      }
-     ]
+     "blockers": []
     },
     {
      "n": 6,
@@ -3185,7 +3227,7 @@
      "blockers": [
       {
        "kind": "independent_human",
-       "missing": "67 studies list several issues, 40 have none, and no person owns a row.",
+       "missing": "No person has confirmed the mapping of the 193 study rows, and 52 of them need a person to choose the lead issue.",
        "owner": "designated owner (names a reviewer)",
        "next": "Name an owner to confirm the mapping. See E5 in external-review.md."
       }
@@ -3670,6 +3712,9 @@
     844,
     846,
     847,
+    848,
+    851,
+    852,
     853,
     855,
     856,
@@ -4282,14 +4327,22 @@
       {
        "class": "emulated_browser",
        "ref": "docs/design/analysis-studio/README.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/analysis-page.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "test/analysis-page-browser.mjs"
       }
      ],
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "The studio is a tested prototype. No page of the product has an Analyze action.",
-       "owner": "product engineering",
-       "next": "Build it behind an off-by-default flag, after the price book and settlement terms of #860 are settled."
+       "missing": "The page is built (/dashboard/analysis/, off by default) with the included calculation on an own portfolio. Its two suites are not in the required run yet, and hosted specialists are not offered.",
+       "owner": "integration coordinator, then product owner",
+       "next": "Add the runner line and the browser step, then decide whether to switch analysis_studio on. Hosted runs wait for the price book and settlement terms of #860."
       }
      ]
     },
@@ -4524,6 +4577,10 @@
       {
        "class": "fixture_test",
        "ref": "test/channel-policy.mjs"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/distribution-store-d1.mjs"
       }
      ],
      "blockers": []
@@ -4549,7 +4606,7 @@
    ],
    "scope_open": [
     {
-     "missing": "The portfolio tools have no Worker, and grants, revisions and the data counter are not stored durably.",
+     "missing": "The portfolio tools have no Worker. Storage for grants and counts is written and tested, not migrated; portfolio revisions are not stored durably.",
      "owner": "Session 08, with the integrator for the migration slot",
      "next": "Build on the endpoint of #800 once the migration hold is lifted."
     }
@@ -4826,13 +4883,6 @@
       }
      ],
      "blockers": []
-    }
-   ],
-   "scope_open": [
-    {
-     "missing": "The export runs on a preview page. The Reports page does not offer it.",
-     "owner": "Session 08, with the owner of the Reports page",
-     "next": "Offer the packet next to the JSON export on Reports, under the same permission check."
     }
    ]
   },

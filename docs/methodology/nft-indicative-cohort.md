@@ -24,7 +24,7 @@ Eligible supply is stored as the supply definition `nft_eligible`, with its sour
 ## Floor, sales and bids
 
 - **Floor:** marketplace or source, currency or quote asset, and observation time. A floor quoted in another asset is converted to USD through a dated price observation of that asset. A missing floor is `no-floor`. An unavailable source is `unavailable`. Neither is ever zero.
-- **Stale rule:** a floor older than its budget gives `stale-floor`. Value and rank are withheld, and the last floor is kept as dated history. **The budget is unset** until baseline measurement.
+- **Stale rule:** a floor older than its budget gives `stale-floor`. Value and rank are withheld, and the last floor is kept as dated history. **The budget is unset** until baseline measurement, and while it is unset nothing is ranked.
 - **Executed sales:** count and volume over the stated window, with source and time. They are shown beside the value and never change it. The wash-trading flag is reserved and stays `null` until #113 fills it.
 - **Bid depth:** the value and quantity of executable bids at stated levels (fractions of the floor), plus how many floor-priced sales the book could absorb. A book with more floor bids than eligible items is flagged, not capped.
 - A sales or bid part that is missing, stale, in another unit or malformed makes the row `partial`, and names the missing part.

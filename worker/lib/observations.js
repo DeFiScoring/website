@@ -160,8 +160,7 @@ export async function appendPrice(db, o, { ifLatest = null } = {}) {
   return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
 }
 
-/** Append a supply observation (base-unit integer string + decimals). `ifLatest` as in appendPrice. */
-export async function appendSupply(db, o, { ifLatest = null } = {}) {
+function supplyRow(o) {
   const s = subjectOf(o);
   const amount = exactString('amount_base', o.amount_base, { integer: true });
   if (!SUPPLY_DEFINITIONS.includes(o.definition)) fail(`definition must be one of ${SUPPLY_DEFINITIONS.join(', ')}`);
@@ -175,6 +174,19 @@ export async function appendSupply(db, o, { ifLatest = null } = {}) {
     definition: o.definition, amount_base: amount, decimals: o.decimals, units: o.units, attribution: o.attribution,
     methodology_ref: o.methodology_ref, chain_ref: o.chain_ref ?? null, block_ref: o.block_ref ?? null,
   };
+  return row;
+}
+
+/** The checks of appendSupply() without writing, for a caller that commits the row in a batch of its own (#158). */
+export async function prepareSupply(db, o) {
+  const row = supplyRow(o), cols = Object.keys(row);
+  await checkSupersedes(db, 'supply_observations', 'obs_id', row);
+  return { row, stmt: db.prepare(`INSERT INTO supply_observations (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...cols.map((c) => row[c])) };
+}
+
+/** Append a supply observation (base-unit integer string + decimals). `ifLatest` as in appendPrice. */
+export async function appendSupply(db, o, { ifLatest = null } = {}) {
+  const row = supplyRow(o);
   if (!await insert(db, 'supply_observations', row, ifLatest)) return null;
   return { obs_id: row.obs_id, clock_skew: !!row.clock_skew };
 }

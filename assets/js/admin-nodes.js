@@ -28,4 +28,6 @@ try {
       row.replaceChildren(a);
     }
   }
+  // Signing in leads back to this page, not only to the console.
+  for (const a of root.querySelectorAll("a[data-sign-in]")) a.href = "/account/?next=" + encodeURIComponent(location.pathname + location.search);
 } catch { root.innerHTML = renderGate("unavailable"); }

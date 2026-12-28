@@ -8,7 +8,7 @@
  *
  * Proposed routes it calls through assets/js/api-client.js (DefiApi, v1 envelope,
  * no credentials). Both are PENDING there until S03 wires them, so the page says
- * "not available yet" and makes no request:
+ * "not available yet", leaves its form hidden and makes no request:
  *   GET /api/v1/subjects/{type}/{id}/dependencies?…   (accessor: dependencies)
  *   GET /api/v1/dependencies/shared?subjects=…        (accessor: sharedDependencies)
  *
@@ -200,9 +200,13 @@
   var TYPE_PATH = { ast: "asset", col: "collection", dep: "deployment", ent: "entity", prt: "protocol" };
   var api = root.DefiApi.create({ mode: "live", base: (root.DEFI_API_BASE || "") });
   function say(m) { S.announce(view, m); }
+  // Without its route the page has nothing to ask. It says so at once, for any
+  // address, instead of taking an id that it cannot look up.
+  function served(shared) { return !(root.DefiApi.PENDING || {})[shared ? "/api/v1/dependencies/shared" : "/api/v1/subjects/{type}/{id}/dependencies"]; }
   function form(subject) {
     var f = doc.getElementById("dx-form");
     if (!f) return;
+    f.hidden = !served(false);
     ["direction", "depth", "as_of", "kinds"].forEach(function (k) { var el = f.elements[k]; if (el && q.get(k)) el.value = q.get(k); });
     if (subject && f.elements.subject) f.elements.subject.value = subject;
   }
@@ -211,6 +215,13 @@
   async function load() {
     var subjects = (q.get("subjects") || "").split(",").filter(Boolean);
     var subject = q.get("subject") || "";
+    if (!served(subjects.length)) {
+      body.removeAttribute("aria-busy");
+      body.innerHTML = S.block("unavailable", { title: "Dependencies", detail: "This view is not available yet, so no dependencies were looked up.",
+        rely: "Asset pages and ratings are not affected.", action: { label: "Back to the asset index", href: "/research/" } });
+      say("Dependencies are not available yet.");
+      return;
+    }
     form(subject);
     if (!subject && !subjects.length) {
       body.removeAttribute("aria-busy");
@@ -239,9 +250,9 @@
         say("Request not valid.");
       } else {
         body.innerHTML = S.block("unavailable", { title: "Dependencies",
-          missing: k === "unserved" ? "The dependency service is not available yet." : "The dependency service did not answer (" + (r.error.httpStatus || k) + ").",
-          rely: "Asset pages and ratings are not affected.", action: k === "unserved" ? null : { label: "Try again", href: root.location.href } });
-        say(k === "unserved" ? "Dependencies not available yet." : "Dependencies unavailable.");
+          detail: "The dependency service did not answer, so no dependencies can be shown.",
+          rely: "Asset pages and ratings are not affected.", action: { label: "Try again", href: root.location.href } });
+        say("Dependencies unavailable.");
       }
       return;
     }

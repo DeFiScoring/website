@@ -11,16 +11,19 @@
 //       emulation). Exit 0 when clean, 1 on any problem, 2 on a usage error.
 //   node scripts/intel-isolation-check.mjs --preflight [--env intel-staging]   (no --env: intel-production)
 //       the same, and refuse any UNPROVISIONED- placeholder: what a deploy
-//       gate (INT-005) runs before anything is uploaded. Today it fails by
-//       design, because nothing has been provisioned.
+//       gate (INT-005) runs before anything is uploaded. It also refuses any
+//       .env* or .dev.vars* file at the repository root or beside an intel
+//       config. The production environment passes; staging is unprovisioned.
 //   --config <file>      one intelligence config only
 //   --inventory <file>   another binding inventory
 //   --production <file>  another production config to derive the deny-list from
 //   --no-imports         skip the import, module-graph and symlink checks (fixtures)
 //   --account-from-env   (with --preflight) the deploy's account is the
 //                        CLOUDFLARE_ACCOUNT_ID environment variable: it must be
-//                        a real id, not production's, and equal the config's
-//                        account_id unless that is a placeholder. The id stays
+//                        a real id that fits the account mode: in shared mode
+//                        exactly the production site's; in separate mode not
+//                        production's, and equal the config's account_id
+//                        unless that is a placeholder. The id stays
 //                        out of the repository (#1073) and is never printed.
 //   -- deploy [flags]    also check the deploy command line a gate will run:
 //                        only --config <this config>, --env intel-staging,
@@ -38,6 +41,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc } from "../tools/intel/lib/config.mjs";
+import { envFiles } from "../tools/intel/lib/env-files.mjs";
 import { validate, importViolations, deployArgsProblems, deployEnvProblems, inventoryWorkers, MAIN_CONFIG, ISOLATION_VERSION } from "../tools/intel/isolation.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -83,6 +87,13 @@ for (const { cfg, config, name, configDir } of configs) {
 }
 
 if (deployArgs) problems.push(...deployArgsProblems(deployArgs, { inventory, configPath: single }), ...deployEnvProblems(process.env));
+
+// What Wrangler would read beside the checked config and the checked environment.
+if (opt.preflight || deployArgs) {
+  try {
+    for (const f of envFiles(root, inventoryWorkers(inventory).map((w) => w.config))) problems.push({ code: "env-file", path: f, detail: "Wrangler loads it, so it can override the checked config; remove it" });
+  } catch (e) { problems.push({ code: "env-file", path: ".git", detail: e.message }); }
+}
 
 if (opt.imports) {
   const g = await import("../tools/intel/lib/module-graph.mjs");

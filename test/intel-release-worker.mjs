@@ -22,6 +22,7 @@ import * as M from "../tools/intel/lib/release-manifest.mjs";
 import * as P from "../tools/intel/lib/release-publish.mjs";
 import * as V from "../tools/intel/lib/revocation.mjs";
 import { PATHS, STEPS } from "../tools/intel/lib/sync-client.mjs";
+import { stageEvidence } from "./lib/intel-evidence.mjs";
 import { writeChannel } from "../tools/intel/lib/channel-store.mjs";
 import { generateSigningKeyPair } from "../tools/intel/lib/signature.js";
 
@@ -44,6 +45,7 @@ const who = (id) => ({ id, key_id: `key-${id}`, issued_at: iso(T0 - DAY) });
 const must = async (p) => { const r = await p; if (!r.ok) throw new Error(JSON.stringify(r)); return r; };
 const store = new Map(), put = async (b) => { const d = await M.sha256Digest(b); store.set(d, b); return d; }, getObject = async (d) => store.get(d) ?? null;
 const cite = [{ kind: "ci-test-result", digest: await put(enc("synthetic log")) }];
+stageEvidence(db.db, cite[0]);
 async function admit(n, uses = ["storage", "indexing", "rag", "redistribution"]) {
   const uri = `kb://synthetic/${n}`, first = await must(k.observe({ kind: "knowledge", agent_id: "intel-processor", agent_ref: n, source: { system: "synthetic", uri }, source_revision: "r1", content_digest: "sha256:" + sha(n), observed_at: iso(clock) }));
   const id = first.canonical_id;
@@ -66,12 +68,12 @@ let notice = null, noticeSha = null, prev = null;
 const nextNotice = async (at, o = {}) => { notice = V.buildNotice({ channel: CHANNEL, issuedAt: at, ttlS: 2 * 86400, previous: notice, previousSha: noticeSha, ...o }); noticeSha = await V.noticeSha(notice); return V.signNotice(notice, signer); };
 async function release(at, items) {
   const s = await k.load(), rightsPermit = (subject, uses, t) => permits(s.ledger, s.xw, subject.id, uses, t), generation = (prev?.generation ?? 0) + 1;
-  const b = await M.buildManifest({ admission: s.adm, items: items.map(listed), generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest }, created_at: iso(at), expires_at: iso(at + 10 * DAY) }, { rightsPermit, getObject });
+  const b = await M.buildManifest({ admission: s.adm, items: items.map(listed), generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest, manifest: prev.manifest }, created_at: iso(at), expires_at: iso(at + 10 * DAY) }, { rightsPermit, getObject });
   if (!b.ok) return b;
   const bytes = await nextNotice(at);
   const p = await P.publishChannel({ release: await M.signManifest(b.manifest, signer), verify: { trustedKeys, current: prev && { generation: prev.generation, manifest_digest: prev.digest } }, log: s.adm.log, getObject, rightsPermit, channel: { name: CHANNEL, previous: prev && { generation: prev.generation, manifest_sha256: prev.manifest_sha256 } }, notice, signer, now: iso(at) });
   if (!p.ok) return p;
-  prev = { generation, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256 };
+  prev = { generation, manifest: b.manifest, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256 };
   return { ok: true, at, excluded: b.excluded, files: p.files, notice: bytes, records: p.records };
 }
 const r1 = await release(T0 - 600_000, [one]), r2 = await release(T0 - 300_000, [one, two]);

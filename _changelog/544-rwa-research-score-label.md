@@ -8,5 +8,17 @@
   and "research review trend", and the chart series is "Research score
   (public filings)". The card already read "Regulatory research review".
 - The claims register exception for "compliance grade" is removed, since the
-  phrase no longer appears. Issuer text such as "SEC-compliant" is unchanged
-  and stays under its own exception (#128).
+  phrase no longer appears.
+
+Then, after the owner chose control facts only on 26 December 2026:
+
+- "Legal & Regulatory Compliance" is now "Issuer Structure and Transfer Rules".
+  It shows where an issuer is registered, which identity checks it states and
+  who may hold the token. The research score, the posture per regime, the
+  jurisdiction risk map and the trend are gone from the page and its code.
+- As before, a record without a date and a source is withheld. That is every
+  record today, so no figure disappears from the screen.
+- Issuer Due Diligence no longer lists a regulator, and issuer texts no longer
+  call an issuer compliant or registered with an authority.
+- The report lists the module without a number. The address of the page stays
+  the same.

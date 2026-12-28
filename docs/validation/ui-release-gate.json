@@ -2183,9 +2183,10 @@
           "assets/js/pro/reports-app.js"
         ],
         "suites": [
-          "pro-reports"
+          "pro-reports",
+          "pro-ui"
         ],
-        "missing": "Built-in templates only; house templates cannot be saved, loaded or retried.",
+        "missing": "Personal templates can be saved, used, renamed and deleted on one device; none can be shared with a team.",
         "pending_pr": null
       }
     },

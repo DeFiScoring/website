@@ -14,8 +14,8 @@
  *   - Freshness rows are printed as the evaluator returned them; this file
  *     compares nothing against a budget.
  *   - Coverage that is not available reads "Not available", never 0%.
- *   - A failed read keeps no server text. 401 reads "Session ended"; 403 and
- *     404 read "Not found", never a sign-in prompt.
+ *   - A failed read keeps no server text. 401 reads "Sign in required", with a
+ *     link; 403 and 404 read "Not found", never a sign-in prompt.
  *   - All text is escaped.
  */
 
@@ -73,9 +73,9 @@ export function table(id, title, columns, items, rowAttrs) {
 /** Gate for a non-2xx answer. No server text is echoed. */
 export function renderReadGate(status, { what = "This view" } = {}) {
   let key = "unavailable", title = "Service unavailable", msg = `${what} could not be loaded. This is not an empty result, and nothing has changed.`;
-  if (status === 401) { key = "reauth"; title = "Session ended"; msg = "Your session has ended. Nothing has changed."; }
+  if (status === 401) { key = "reauth"; title = "Sign in required"; msg = "You are not signed in, or your session has ended. Nothing has changed. After you sign in you come back here."; }
   else if (status === 403 || status === 404) { key = "not_found"; title = "Not found"; msg = "There is nothing here."; }
-  return `<section class="ds-admin-read__gate" data-gate="${key}"><h2>${e(title)}</h2><p>${e(msg)}</p></section>`;
+  return `<section class="ds-admin-read__gate" data-gate="${key}"><h2>${e(title)}</h2><p>${e(msg)}</p>${status === 401 ? '<p><a data-sign-in href="/account/?next=%2Fadmin%2F">Sign in</a></p>' : ""}</section>`;
 }
 
 const READ_ONLY = "Read-only. This console shows recorded data and changes nothing.";

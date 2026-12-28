@@ -251,8 +251,8 @@ const trades = [
   { t: iso(T0 + 4 * H), token_id: "4", price: 7, buyer: "f", seller: "g", venue: "rewards", fee: 0.1 },
   { t: iso(T0 + 5 * H), token_id: "5", price: 8, buyer: "h", seller: "i", venue: "v1", fee: 0.1 },
 ];
-add("wash_filter", "each-filter-once", { trades, reward_venues: ["rewards"], zero_fee_min_price: 50 });
-add("wash_filter", "boundary-zero-fee-at-min-price", { trades: [{ ...trades[3], price: 50 }], reward_venues: [], zero_fee_min_price: 50 });
+add("wash_filter", "each-filter-once", { trades, reward_venues: ["rewards"], zero_fee_min_price: 50, circle_max_sales: 5 });
+add("wash_filter", "boundary-zero-fee-at-min-price", { trades: [{ ...trades[3], price: 50 }], reward_venues: [], zero_fee_min_price: 50, circle_max_sales: 5 });
 for (let i = 0; i < RANDOM_PER_FN; i++) {
   const l = []; for (let k = 0; k < ri(0, 8); k++) l.push({ price: r2(0.1 + rnd() * 5), quantity: ri(1, 6), ...(rnd() < 0.2 ? { token_id: String(ri(1, 9)) } : {}), ...(rnd() < 0.3 ? { order_id: `o${ri(1, 4)}` } : {}) });
   add("bid_depth", `random-${i}`, { levels: l, quantities: [1, ri(2, 10), ri(11, 30)] });
@@ -260,7 +260,11 @@ for (let i = 0; i < RANDOM_PER_FN; i++) {
   add("nft_holder_concentration", `random-${i}`, { balances: b });
   const tr = []; const ppl = ["a", "b", "c", "d"];
   for (let k = 0; k < ri(1, 10); k++) { const buyer = pick(ppl); tr.push({ t: iso(T0 + ri(0, 20) * H), token_id: String(ri(1, 4)), price: ri(1, 120), buyer, seller: rnd() < 0.1 ? buyer : pick(ppl), venue: pick(["v1", "v2", "rewards"]), fee: pick([0, 0.1, 0.5]) }); }
-  add("wash_filter", `random-${i}`, { trades: tr, reward_venues: ["rewards"], zero_fee_min_price: 60 });
+  add("wash_filter", `random-${i}`, { trades: tr, reward_venues: ["rewards"], zero_fee_min_price: 60, circle_max_sales: ri(2, 6) });
+  // One token passed around a few addresses, some records out of order, so that long circles are common.
+  const ring = [], who = ["a", "b", "c", "d", "e"].slice(0, ri(3, 5)); let at = pick(who);
+  for (let k = 0; k < ri(3, 12); k++) { const to = pick(who.filter((x) => x !== at)); ring.push({ t: iso(T0 + Math.floor(k / 2) * H), token_id: "1", price: ri(1, 120), buyer: to, seller: rnd() < 0.1 ? pick(who) : at, venue: "v1", fee: 0.1 }); at = to; }
+  add("wash_filter", `ring-${i}`, { trades: ring.sort(() => rnd() - 0.5), reward_venues: [], zero_fee_min_price: 200, circle_max_sales: ri(2, 6) });
 }
 
 // Synthetic margin (#771).
@@ -358,6 +362,40 @@ for (let i = 0; i < RANDOM_PER_FN; i++) {
   add("nav_age", `random-${i}`, { ...NAV, items });
 }
 
+// The other RWA figures (#190): attestation age, settlement, gates, roles, review cadence and confidence.
+const FIG = { as_of: RWA_AS_OF, limits: RWA_P, issuer: "ent_i", custodians: ["ent_c"], attestation: { document_date: RD(20), finding: { type: "attestation", scope: "holdings" } }, settlement: { settlement_days: 2, restricted: false },
+  gates: { gate_right: false, recourse: "claim_on_fund_assets" }, gate_events: [], review: { reviewed_at: RD(10), next_review_at: RD(-80), reviewers: ["reviewer_a"] } };
+const att = (docAge, f = {}) => ({ attestation: { document_date: RD(docAge), finding: { type: "attestation", scope: "holdings", ...f } } });
+const fig = (label, over) => add("rwa_figures", label, { ...FIG, ...over });
+fig("complete", {});
+fig("boundary-attestation-at-lapse-limit", att(120));
+fig("attestation-one-minute-past-lapse", att(120 + 1 / 1440));
+fig("attestation-age-runs-from-the-period-end", att(5, { period_end: RD(50) }));
+fig("neg-attestation-period-ends-later", att(1, { period_end: RD(-3) }));
+fig("neg-attestation-type-unknown-is-most-severe", att(5, { type: "letter" }));
+fig("neg-settlement-days-unstated", { settlement: { restricted: true } });
+fig("settlement-severity-is-capped", { settlement: { settlement_days: 45, restricted: true } });
+fig("boundary-gate-used-at-window-start", { gate_events: [{ t: RD(30) }] });
+fig("gate-used-before-the-window", { gate_events: [{ t: RD(30 + 1 / 1440) }] });
+fig("neg-gate-event-without-a-time", { gate_events: [{ kind: "redemption_gate" }] });
+fig("neg-no-gate-list", { gate_events: null });
+fig("same-entity", { custodians: ["ent_c", "ent_i"] });
+fig("neg-no-custodian", { custodians: [] });
+fig("boundary-review-at-grace-limit", { review: { reviewed_at: RD(100), next_review_at: RD(30), reviewers: ["reviewer_a"] } });
+fig("neg-review-recorded-later", { review: { reviewed_at: RD(-1), next_review_at: RD(-80), reviewers: ["reviewer_a"] } });
+fig("three-confidence-steps-stop-at-low", { ...att(60, { scope: "partial" }), review: { reviewed_at: RD(100), next_review_at: RD(10), reviewers: ["reviewer_a"] } });
+for (let i = 0; i < RANDOM_PER_FN; i++) {
+  const maybe = (p, x) => (rnd() < p ? x : {});
+  fig(`random-${i}`, {
+    ...att(ri(0, 200 * 24) / 24, { type: pick(["audit", "attestation", "self_reported", "letter"]), scope: pick(["holdings", "holdings", "partial", undefined]), ...maybe(0.5, { period_end: RD(ri(-48, 200 * 24) / 24) }) }),
+    settlement: { ...maybe(0.9, { settlement_days: ri(-1, 250) / 10 }), ...maybe(0.9, { restricted: rnd() < 0.5 }) },
+    gates: { ...maybe(0.9, { gate_right: rnd() < 0.5 }), recourse: pick(["claim_on_fund_assets", "claim_on_issuer", "none", "unclear"]) },
+    gate_events: rnd() < 0.1 ? null : Array.from({ length: ri(0, 3) }, () => maybe(0.9, { t: RD(ri(-48, 60 * 24) / 24) })),
+    custodians: pick([[], ["ent_c"], ["ent_i"], ["ent_c", "ent_i"]]),
+    review: { reviewed_at: RD(ri(-2, 200)), next_review_at: RD(ri(-90, 60)), reviewers: rnd() < 0.1 ? [] : ["reviewer_a"] },
+  });
+}
+
 // ── library side ─────────────────────────────────────────────────────────────
 const MAP_UNRES = { unresolved_loop: "loop", unresolved_depth: "depth", edge_unusable: "edge_unusable" };
 const LIB = {
@@ -392,6 +430,14 @@ const LIB = {
     return { state: dim.state, nav_age_days: ev.display.nav_age_days, stale_reason: dim.nav_stale_reason, bound_days: dim.nav_disclosure?.bound_days ?? null,
       frequency_unstated: ev.notes.includes("nav_disclosed_frequency_unstated"), confidence_lowered_by_age: ev.notes.includes("nav_age_past_confidence_limit"),
       nav_total: ev.display.size.nav_total, nav_total_withheld: ev.display.nav_total_withheld };
+  },
+  rwa_figures: (a) => {
+    const over = { reserve_attestation: { document_date: a.attestation.document_date, finding: a.attestation.finding }, settlement: { finding: a.settlement }, gates_recourse: { finding: a.gates } };
+    const dossier = rwaComplete("rwa_oracle", { entities: { issuer: a.issuer, custodians: a.custodians }, gate_events: a.gate_events, review: a.review }, (list) => list.map((e) => ({ ...e, ...over[e.factor] })));
+    const ev = RW.evaluateRwa(dossier, a.limits, { as_of: a.as_of });
+    const d = Object.fromEntries(ev.dimensions.map((x) => [x.key, x])), of = (k) => ({ state: d[k].state, severity: d[k].severity ?? null });
+    return { attestation: { ...of("reserve_attestation"), age_days: d.reserve_attestation.attestation.age_days }, settlement: of("settlement"), gates: { ...of("gates_recourse"), used_in_window: d.gates_recourse.gate_events_in_window },
+      roles: of("issuer_custodian"), subject_state: ev.subject_state, confidence: ev.confidence_level };
   },
   stress_matched: (a) => { const r = SL.stressMatched(a); return { net_directional: r.net_directional, underlying_counted_once: r.underlying_counted_once, funding_cost: r.funding_cost, unavailable_margin: r.unavailable_margin, margin_after_funding: r.margin_after_funding }; },
 };

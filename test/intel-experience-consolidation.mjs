@@ -9,6 +9,15 @@ import {
   LESSON_SCHEMA, GENERATION_SCHEMA, KINDS, POLARITIES, EXCLUSION_REASONS, REFUSALS,
   validateLesson, makeLesson, build, verifyGeneration, serve, pathsOverlap, digestOf, lessonId, canonicalJson,
 } from "../tools/intel/experience/consolidate.mjs";
+import { lessonInputs, lessonObservation, gapKnowledge, trainingSet, TRAINING_REFUSALS, TRAINING_EXCLUSIONS } from "../tools/intel/experience/knowledge-adapter.mjs";
+import { eligibility, newLog, promote, reconcile, current, decide, digestOf as evidenceDigestOf, BASELINE } from "../tools/intel/experience/promotion.mjs";
+import * as crosswalk from "../tools/intel/lib/crosswalk.js";
+import * as rightsLedger from "../tools/intel/lib/rights.js";
+import * as admission from "../tools/intel/lib/admission.mjs";
+import { createAuthzAudit, reviewerGate } from "../tools/intel/lib/reviewer-authz.mjs";
+import { buildNotice } from "../tools/intel/lib/revocation.mjs";
+import { discover } from "../tools/intel/eval/gaps.mjs";
+import { sealRegistry } from "../tools/intel/eval/skills.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -45,7 +54,7 @@ const base = (o = {}) => build({ lessons: ALL, admissions: ADM, rights: granted,
   check("contract enums equal the module's", c.lesson_schema === LESSON_SCHEMA && c.generation_schema === GENERATION_SCHEMA &&
     canonicalJson(c.kinds) === canonicalJson(KINDS) && canonicalJson(c.polarities) === canonicalJson(POLARITIES) &&
     canonicalJson(c.exclusion_reasons) === canonicalJson(EXCLUSION_REASONS) && canonicalJson(c.refusals) === canonicalJson(REFUSALS), c);
-  check("consumed interfaces record landing status", c.consumes.length >= 5 && c.consumes.every((x) => x.status === (x.from === "INT-023" ? "landed" : "provisional")));
+  check("consumed interfaces record landing status", c.consumes.length >= 5 && c.consumes.every((x) => x.status === "landed"));
   const doc = fs.readFileSync(path.join(root, "docs/intel/experience-consolidation.md"), "utf8");
   check("docs name every exclusion reason and refusal", [...EXCLUSION_REASONS, ...REFUSALS].every((r) => doc.includes("`" + r + "`")));
 }
@@ -215,6 +224,115 @@ const g1 = base().generation;
   check("lessons are snapshotted once: an accessor cannot change between checks", ge.lessons.length === 1 && verifyGeneration(ge).length === 0 && ge.lessons[0].kind === "repair_pattern" && ge.lessons[0].lesson.kind === "repair_pattern", ge);
   const src = fs.readFileSync(path.join(root, "tools/intel/experience/consolidate.mjs"), "utf8");
   check("module performs no I/O and no network access", !/node:(fs|net|http|https|child_process)/.test(src) && !/\bfetch\s*\(/.test(src));
+}
+
+/* ---------- the real logs: INT-022, INT-023, INT-025, INT-026 and INT-029, no doubles ---------- */
+{
+  const json = (p) => JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts", p), "utf8"));
+  const AUTHZ = json("reviewer-authz.v1.json"), LATER = "2026-12-19T19:00:00Z";
+  // Test-only copy: who may review lessons is still open in reviewer-authz.v1.
+  const withLessons = clone(AUTHZ);
+  if (!withLessons.knowledge_kinds.includes("lesson")) withLessons.knowledge_kinds.push("lesson");
+  for (const r of ["engineering-reviewer", "revocation-reviewer"]) if (!withLessons.roles[r].kinds.includes("lesson")) withLessons.roles[r].kinds.push("lesson");
+  const withoutLessons = clone(AUTHZ);
+  withoutLessons.knowledge_kinds = withoutLessons.knowledge_kinds.filter((k) => k !== "lesson");
+  for (const r of Object.values(withoutLessons.roles)) r.kinds = r.kinds.filter((k) => k !== "lesson");
+  const grant = (id, roles) => ({ id, roles, granted_by: "owner-designate", granted_at: "2026-12-10T00:00:00Z", expires_at: "2027-01-10T00:00:00Z" });
+  const gate = (contract) => reviewerGate(contract, { version: 1, grants: [grant("rev-a", ["engineering-reviewer"]), grant("rev-r", ["revocation-reviewer"])] },
+    { identities: json("identities.v1.json"), environment: "intel-local", audit: createAuthzAudit(), credentialFor: () => ({ name: "INTEL_REVIEWER_TOKEN", key_id: "rev-key", issued_at: "2026-12-18T00:00:00Z" }) });
+  const CITE = [{ kind: "review", digest: "sha256:" + "e".repeat(64) }], PROC = { role: "processor", id: "intel-processor" }, steward = { authorize: () => true };
+
+  function world({ contract = withLessons, gated = true } = {}) {
+    const s = { xw: crosswalk.createStore(), ledger: rightsLedger.createLedger(), adm: admission.createAdmission() };
+    let t = Date.parse("2026-12-19T10:00:00Z");
+    const deps = { evidenceCollected: (list) => ({ collected: list.every((e) => e.kind === CITE[0].kind && e.digest === CITE[0].digest) }), resolveIdentity: (x) => crosswalk.resolve(s.xw, x.id), rightsPermit: (x, uses, at) => rightsLedger.permits(s.ledger, s.xw, x.id, uses, at), ...(gated ? { authorizeDecision: gate(contract) } : {}) };
+    const run = (cmd) => admission.apply(s.adm, { at: new Date(t += 1000).toISOString(), ...cmd }, deps);
+    const right = (id, use) => rightsLedger.recordRight(s.ledger, s.xw, { subject: id, use, state: "granted", source: "internal_authored", licence_ref: "INTERNAL-SYN-1", grantor: "synthetic-owner", valid_from: "2026-12-01T00:00:00Z", recorded_by: "steward-s", recorded_at: "2026-12-19T09:00:00Z" }, steward);
+    function add(obs, kind, digest, uses = ["storage", "indexing", "rag"]) {
+      const id = crosswalk.ingest(s.xw, obs).canonical_id;
+      for (const u of uses) right(id, u);
+      const item_id = run({ command: "submit", actor: PROC, submission: { contract: admission.ADMISSION_CONTRACT, subject: { kind, id, digest, data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: "synthetic-submitter" }, evidence: [] } }).entry.item_id;
+      run({ command: "promote", item_id, actor: PROC, evidence: CITE });
+      const opened = run({ command: "open_review", item_id, actor: { role: "reviewer", id: "rev-a" } });
+      const ok = run({ command: "approve", item_id, actor: { role: "reviewer", id: "rev-a" }, digest, evidence: CITE, rationale: "Reproduced." });
+      return { id, item_id, reason: opened.ok ? ok.reason : opened.reason };
+    }
+    return { s, right, add, lesson: (l, uses) => add(lessonObservation(l, { agent_id: "intel-processor", observed_at: "2026-12-19T09:00:00Z" }), "lesson", l.digest, uses),
+      revoke: (item_id) => run({ command: "revoke", item_id, actor: { role: "reviewer", id: "rev-r" }, rationale: "Wrong." }) };
+  }
+  const buildFrom = (w, lessons, o = {}) => { const { ok, ...inputs } = lessonInputs(lessons, w.s); return build({ lessons, ...inputs, built_at: AT, built_by: "synthetic-builder", ...o }).generation; };
+  const why = (g, l) => g.excluded.find((e) => e.id === l.id)?.reason;
+
+  const w = world();
+  const src = w.add({ kind: "knowledge", agent_id: "intel-processor", agent_ref: "rp-1", source: { system: "synthetic", uri: "kb://synthetic/1" }, source_revision: "r1", content_digest: "sha256:" + "1".repeat(64), observed_at: "2026-12-19T09:00:00Z" }, "repair-pattern", "sha256:" + "1".repeat(64));
+  const own = makeLesson({ kind: "repair_pattern", claim: { subject: "real path", polarity: "do", statement: "Synthetic." }, scope: S(["worker/real.js"]), provenance: P([src.id]) });
+  const plainLesson = makeLesson({ kind: "guidance", claim: { subject: "real path two", polarity: "do", statement: "Synthetic." }, scope: S(["worker/real2.js"]), provenance: P(["#1"]) });
+  const a = w.lesson(own), b = w.lesson(plainLesson);
+  const g = buildFrom(w, [own, plainLesson]);
+  check("real logs: a lesson observed, reviewed and approved enters, and carries its crosswalk ids and its source's", a.reason === "applied" && b.reason === "applied" && g.lessons.length === 2 && verifyGeneration(g).length === 0
+    && g.lessons.find((e) => e.id === own.id).record_ids.join() === [a.id, src.id].sort().join(), [a, b, g.excluded]);
+  check("real logs: INT-025 names an item by its crosswalk id, so its raw record alone admits no lesson",
+    build({ lessons: [plainLesson], admissions: [admission.admissionRecord(w.s.adm, b.item_id)], rights: granted, built_at: AT }).generation.excluded[0].reason === "not_admitted");
+  const refused = world({ contract: withoutLessons }), r = refused.lesson(plainLesson);
+  check("a reviewer contract without the kind lesson admits no lesson", r.reason === "reviewer-not-authorized" && why(buildFrom(refused, [plainLesson]), plainLesson) === "not_admitted", r);
+  const ungated = world({ gated: false });
+  check("an approval that did not pass the reviewer gate does not count", ungated.lesson(plainLesson).reason === "applied" && why(buildFrom(ungated, [plainLesson]), plainLesson) === "not_admitted");
+  const swapped = { ...w.s, adm: { ...w.s.adm, log: w.s.adm.log.slice(1) } };
+  check("an admission log that does not verify gives no inputs", lessonInputs([own], swapped).code === "admission_log_invalid");
+
+  const later = (id) => buildNotice({ channel: "intel-knowledge", issuedAt: "2026-12-19T18:30:00Z", ttlS: 86400, addRecords: [{ record_id: id, reason_code: "incorrect" }] });
+  for (const [name, id, l] of [["the lesson", b.id, plainLesson], ["its source", src.id, own]]) {
+    check(`a published notice that names the crosswalk id of ${name} revokes the lesson: in the next build, and in the generation already built`,
+      /^revoked/.test(why(buildFrom(w, [own, plainLesson], { notice: later(id), parent: g, built_at: LATER }), l)) && verifyGeneration(g, later(id)).some((x) => /revoked/.test(x))
+      && eligibility({ kind: "experience_generation", generation: g }, later(id)).includes("candidate_contains_revoked"));
+  }
+  // INT-072: a promoted generation is rolled back by the real notice, which knows only crosswalk ids.
+  const N = "2026-12-20T12:00:00Z", part = (o) => { const e = { candidate_digest: g.digest, produced_at: "2026-12-20T00:00:00Z", ...o }; return { ...e, digest: evidenceDigestOf(e) }; };
+  const input = { candidate: { kind: "experience_generation", generation: g }, baseline: BASELINE, notice: null, now: N, requester: "synthetic-requester", evidence: {
+    comparison: part({ schema: "intel.longitudinal-report/1", baseline_digest: BASELINE.digest, verdict: "improved", source_kinds: ["measured", "measured"], evaluator: "synthetic-evaluator" }),
+    qualification: part({ contract_status: "provisional", gates: [{ id: "regression_rate", mandatory: true, status: "passed" }] }),
+    negative_tests: part({ details: [{ id: "NT-RET-01", mandatory: true, status: "passed" }] }),
+    regression_fixtures: part({ results: [{ slug: "synthetic", verdict: "reproduced" }] }) } };
+  const approval = { decision_digest: decide({ ...input, approval: null }).decision_digest, approver: "synthetic-owner", role: "owner", approved_at: "2026-12-20T06:00:00Z", expires_at: "2026-12-27T00:00:00Z" };
+  const promoted = promote(newLog("rehearsal"), { ...input, approval }, N);
+  const undone = promoted.ok && reconcile(promoted.log, buildNotice({ channel: "intel-knowledge", issuedAt: "2026-12-20T11:30:00Z", ttlS: 86400, addRecords: [{ record_id: src.id, reason_code: "incorrect" }] }), N);
+  check("INT-072: a real notice that names a source by its crosswalk id rolls the promoted generation back", promoted.ok && current(promoted.log).candidate_digest === g.digest && undone.changed === true && current(undone.log) === null, promoted.ok ? undone : promoted);
+  const cut = clone(g); for (const e of cut.lessons) delete e.record_ids; cut.digest = digestOf(cut);
+  check("a generation without record ids does not verify", verifyGeneration(cut).length > 0);
+
+  for (const bad of ["int:x", [1], [a.id, a.id], null]) {
+    const odd = clone(g); odd.lessons[0].record_ids = bad; odd.digest = digestOf(odd);
+    check(`record ids ${JSON.stringify(bad).slice(0, 20)} do not verify`, verifyGeneration(odd).some((x) => /record ids/.test(x)));
+  }
+
+  const NOWISH = "2026-12-20T00:00:00Z";
+  const before = trainingSet(g, w.s, { at: NOWISH });
+  check("INT-071: a right to retrieve is no right to train", before.ok && before.training.rights_status === "pending" && before.training.item_count === 0 && before.excluded.every((e) => e.reason === "rights_not_granted"), before);
+  w.right(a.id, "training"); w.right(b.id, "training");
+  const half = trainingSet(g, w.s, { at: NOWISH });
+  check("INT-071: with training granted, a lesson is selected; one whose source has no such right is not", half.items.join() === plainLesson.digest && half.excluded.length === 1 && half.excluded[0].id === own.id && half.training.rights_status === "cleared" && half.training.item_count === 1, half);
+  check("INT-071: a changed selection has other digests", (() => { w.right(src.id, "training"); const all = trainingSet(g, w.s, { at: NOWISH }); return all.items.length === 2 && all.training.items_digest !== half.training.items_digest && all.training.rights_evidence[0] !== half.training.rights_evidence[0]; })());
+  const { ok: _ok, ...mixedIn } = lessonInputs([L.exclusive, L.inclusive, L.withhold], w.s);
+  const mixed = build({ lessons: [L.exclusive, L.inclusive, L.withhold], ...mixedIn, admissions: ADM, rights: granted, built_at: AT }).generation;
+  check("INT-071: contested and avoid lessons never become training items", trainingSet(mixed, w.s, { at: NOWISH }).excluded.map((e) => e.reason).sort().join() === "avoid,contested,contested");
+  check("INT-071: refusals", trainingSet({ ...g, built_by: "x" }, w.s, { at: NOWISH }).code === "generation_invalid" && trainingSet(g, swapped, { at: NOWISH }).code === "admission_log_invalid" && trainingSet(g, w.s, { at: "soon" }).code === "invalid_time" && trainingSet(null, w.s, { at: NOWISH }).code === "generation_invalid" && TRAINING_REFUSALS.length === 3 && TRAINING_EXCLUSIONS.length === 4);
+
+  // INT-068 over the same logs.
+  const registry = sealRegistry({ skills: [{ skill: "repairs", risk: "high", prerequisites: [] }, { skill: "docs", risk: "low", prerequisites: [] }] });
+  const skillsOf = (x) => (x.kind === "repair-pattern" ? ["repairs"] : ["docs"]);
+  const gapsOf = (at) => { const k = gapKnowledge(w.s, { at, skillsOf }); return discover({ registry, reports: [], knowledge: k.knowledge, resolveSource: k.resolveSource, now: at }).result; };
+  check("INT-068: approved, current knowledge is no gap", gapsOf(NOWISH).gaps.length === 0 && gapsOf(NOWISH).warnings.length === 0, gapsOf(NOWISH));
+  crosswalk.ingest(w.s.xw, { kind: "knowledge", agent_id: "intel-processor", agent_ref: "rp-1", source: { system: "synthetic", uri: "kb://synthetic/1" }, source_revision: "r2", content_digest: "sha256:" + "2".repeat(64), observed_at: "2026-12-19T23:00:00Z" });
+  const stale = gapsOf(NOWISH).gaps;
+  check("INT-068: a newer observed revision makes the approved item stale", stale.length === 1 && stale[0].kind === "stale_knowledge" && stale[0].evidence[0].reasons.join() === "source_superseded" && stale[0].evidence[0].current_revision === "r2", stale);
+  rightsLedger.revoke(w.s.ledger, w.s.xw, { subject: src.id, uses: ["rag"], reason: "withdrawn", revoked_by: "steward-s", at: "2026-12-20T01:00:00Z" }, steward);
+  check("INT-068: knowledge that may no longer be retrieved leaves a gap", gapsOf("2026-12-20T02:00:00Z").gaps.map((x) => `${x.kind}:${x.skill}`).join() === "missing_evidence:repairs");
+  check("a withdrawn right of the source keeps the lesson out", why(buildFrom(w, [own, plainLesson], { built_at: "2026-12-20T02:00:00Z" }), own) === "rights_not_granted");
+
+  check("(the source is revoked in the admission log)", w.revoke(src.item_id).ok);
+  const after = buildFrom(w, [own, plainLesson], { parent: g, built_at: LATER });
+  check("an item revoked in the log counts before any notice about it is published", why(after, own) === "revoked_source" && after.revoked.includes(src.id) && after.lessons.length === 1, after.excluded);
+  check("INT-071: and it is no training item any more", trainingSet(g, w.s, { at: NOWISH }).excluded.some((e) => e.id === own.id && e.reason === "revoked"));
 }
 
 const nfail = results.filter((r) => !r.ok).length;

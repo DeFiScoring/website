@@ -15,10 +15,9 @@
  *     (an invalidated rejection is retired, not approved);
  *   - rendered text is labelled "REJECTED" and quotes record text as data.
  *
- * Admission (INT-025, #1093) is not built yet. Records are knowledge
- * candidates; a query only serves records with a verified admission (the
- * provisional intel.admission-state.v1 shape below) unless a reviewer asks for
- * candidates explicitly. Pure module: no I/O; status.mjs adds git context.
+ * Records are knowledge candidates; a query only serves records with an
+ * independent INT-025 admission (#1093) unless a reviewer asks for candidates
+ * explicitly. admissions.mjs reads the admissions from the real log. Pure module: no I/O; status.mjs adds git context.
  * Contract: tools/intel/contracts/rejected-solution.v1.json.
  */
 import { createHash } from "node:crypto";
@@ -199,6 +198,12 @@ export function validateGuidance(g) {
   return p;
 }
 
+/** The id INT-022 gives a record, and so the subject of its admission: canonicalIdFor("knowledge", schema, id).
+ * Worked out here because the replay's retrieval process may read only its own few files. */
+export const subjectIdFor = (rec) => `int:knowledge:${sha256Hex(canonicalJson({ kind: "knowledge", system: rec.schema, uri: rec.id })).slice(0, 32)}`;
+const admissionNames = (adm, rec) => adm.id === rec.id || adm.id === subjectIdFor(rec);
+const RETIRED = ["revoked", "rejected"];
+
 /** Channel from schema AND polarity. Disagreement is refused, never guessed. */
 export function channelOf(rec) {
   if (!plain(rec)) return null;
@@ -207,24 +212,26 @@ export function channelOf(rec) {
   return null;
 }
 
-/** Provisional admission check (intel.admission-state.v1, INT-025). */
-export function verifyAdmission(rec, adm) {
+/** Is this admissionRecord() (intel.admission-state.v1, INT-025) an independent admission of this record?
+ * digest: the record's content digest; notReviewers: who else may not have reviewed it. */
+export function verifyAdmission(rec, adm, { digest = contentDigest(rec), notReviewers = [rec.provenance?.recorded_by] } = {}) {
   if (!plain(adm)) return { ok: false, reason: "no_admission" };
-  if (adm.id !== rec.id) return { ok: false, reason: "admission_for_another_record" };
+  if (!admissionNames(adm, rec)) return { ok: false, reason: "admission_for_another_record" };
   if (adm.state !== "admitted") return { ok: false, reason: "not_admitted" };
-  if (adm.digest !== contentDigest(rec)) return { ok: false, reason: "digest_mismatch" };
+  if (adm.digest !== digest) return { ok: false, reason: "digest_mismatch" };
   if (!str(adm.reviewer, 80) || !str(adm.submitter, 80)) return { ok: false, reason: "admission_identities_missing" };
-  if (sameIdentity(adm.reviewer, adm.submitter) || sameIdentity(adm.reviewer, rec.provenance?.recorded_by)) return { ok: false, reason: "reviewer_not_independent" };
+  if ([adm.submitter, ...notReviewers].some((x) => sameIdentity(adm.reviewer, x))) return { ok: false, reason: "reviewer_not_independent" };
   return { ok: true };
 }
 
-/** Admitted by one of these admissions and revoked by none. A revocation of the id wins in any
+/** The admission that holds for a record, or null. A revocation or rejection of the subject wins in any
  * order, case or digest, so an older `admitted` record cannot outlive it. */
-export function isAdmitted(rec, admissions = []) {
-  const mine = admissions.filter((a) => plain(a) && a.id === rec.id);
-  if (mine.some((a) => typeof a.state === "string" && a.state.trim().toLowerCase() === "revoked")) return false;
-  return mine.some((a) => verifyAdmission(rec, a).ok);
+export function admissionOf(rec, admissions = [], opts) {
+  const mine = admissions.filter((a) => plain(a) && admissionNames(a, rec));
+  if (mine.some((a) => typeof a.state === "string" && RETIRED.includes(a.state.trim().toLowerCase()))) return null;
+  return mine.find((a) => verifyAdmission(rec, a, opts).ok) ?? null;
 }
+export const isAdmitted = (rec, admissions, opts) => admissionOf(rec, admissions, opts) !== null;
 
 /**
  * State of a rejection in a context. Never returns an "approved" state.
@@ -309,6 +316,7 @@ export function createMemory() {
   }
   /**
    * query: { issues?, fingerprint?, paths?, text? } — any overlap matches; empty query matches all.
+   * A fingerprint of null (INT-010: the failure does not say why) matches nothing, not everything.
    * opts: { ctx, admissions: [adm], includeCandidates: false }
    */
   function query(qry = {}, { ctx = {}, admissions = [], includeCandidates = false } = {}) {
@@ -318,7 +326,7 @@ export function createMemory() {
     for (const { channel, record } of [...byId.values()].sort((a, b) => (a.record.id < b.record.id ? -1 : 1))) {
       const pb = record.problem;
       const paths = channel === "rejected" ? record.context.files.map((f) => f.path) : (record.guidance.paths || []);
-      const any = !qry.issues && !qry.fingerprint && !qry.paths && !qry.text;
+      const any = !qry.issues && qry.fingerprint === undefined && !qry.paths && !qry.text;
       const hit = any ||
         (qry.issues || []).some((i) => pb.issues.includes(i)) ||
         (qry.fingerprint && pb.fingerprint === qry.fingerprint) ||

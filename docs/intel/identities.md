@@ -111,17 +111,31 @@ Each credential is addressed by a key id; verifiers accept a list of key ids.
    intel Worker, or the release trust root for public keys) **before** the holder changes.
 3. Replace the holder's GitHub environment secret with the new key.
 4. After the overlap, remove the old key id from the verifier.
-5. At `rotation_max_days` an unrotated key is refused (`credential-expired`).
+5. A key past its `not_after` is refused, and no verifier accepts a longer window
+   than `rotation_max_days` plus `overlap_days`: `validateKeyring` refuses a whole
+   keyring with such an entry (an identity without a credential may have at most
+   `max_rotation_days`), and the token lists do the same. A reviewer's token is
+   refused already at `rotation_max_days` (`credential-expired`) for a decision.
 
 The issue time of each key id is operational state held with the verifier, not
 in the repository.
 
 ## Revocation
 
-- **One key:** add `{ name, key_id }` to the revocation list read by
-  `authorize`, remove the key from the verifier secret, then rotate the holder.
-- **A whole identity:** add the identity to `revocations.identities`. Every
-  request from it is refused (`identity-revoked`), whatever its key.
+What works is the entry's `status` in the Worker secret that verifies it:
+
+| To revoke | Set `status` to `revoked` in | On |
+|---|---|---|
+| a collector key | `INTEL_COLLECTOR_VERIFY_KEYS` | `intel-ingest` **and** `intel-engine` |
+| a reviewer's token | `INTEL_REVIEWER_TOKEN_HASHES` | `intel-engine` |
+| a sync token | `INTEL_SYNC_TOKEN_HASHES` | the release Worker (not deployed) |
+
+- **One key:** set its status, then rotate the holder. Do not remove the last
+  entry: an empty token list, like a malformed one, answers 503.
+- **A whole identity:** set the status of every one of its entries.
+- `authorize` also accepts a `revocations` list (`identity-revoked`,
+  `key-revoked`), but no Worker loads one. Adding an entry to it anywhere stops
+  nothing.
 - **Signing key compromise:** revoke the key, then publish a revocation notice
   for every release it signed (INT-029, #1097).
 
@@ -143,8 +157,9 @@ Nothing here creates, reads or rotates a live identity or secret. When INT-002
   the flow named there (Actions → collector → Worker → quarantine → D1/Queues →
   admission → signed releases → local sync) and is to be reconciled with its ADR.
 - INT-003 (#1071) enforces binding allowlists for `processor`.
-- INT-013 and INT-018 (#1081, #1086) apply `authorize` at the ingestion route
-  and add signature and replay checks. INT-026 (#1094) extends reviewer
+- INT-013 and INT-018 (#1081, #1086) check the signature, replay and the
+  submitting identity at the ingestion route. They do not call `authorize`; only
+  a reviewer's decision does (`tools/intel/lib/knowledge.mjs`). INT-026 (#1094) extends reviewer
   separation of duties to named people.
 - Limits: the module decides; it does not authenticate. Verifying a signature or
   token and resolving it to `{ identity, credential }` belongs to INT-013/INT-018.

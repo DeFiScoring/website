@@ -56,7 +56,9 @@ export function createSandboxSession() {
       const key = entry && keys.redact(keyStore.keys.get(entry.id));
       const day = new Date(now).toISOString().slice(0, 10);
       const usage = key ? keys.usageSeries(counter, key.quota_id, [day])[0] : null;
-      return { key, usage, previous: !!previous, draft: !!draft, canReveal: reveal !== null, member, now };
+      const days = key ? keys.usageSeries(counter, key.quota_id, [2, 1, 0].map((back) =>
+        new Date(now - back * 24 * HOUR_MS).toISOString().slice(0, 10))) : [];
+      return { key, usage, days, previous: !!previous, draft: !!draft, canReveal: reveal !== null, member, now };
     },
     prepare(scopes) {
       if (!member) return { ok: false, code: 'permission_lost' };

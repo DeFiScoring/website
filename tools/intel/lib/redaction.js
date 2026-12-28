@@ -39,21 +39,45 @@ const maxClass = (a, b) => (RANK[a] >= RANK[b] ? a : b);
 // Definite detectors: known formats. Order matters only for overlapping
 // matches; each replacement is a fixed marker, so a later detector never
 // re-matches an earlier marker.
+//
+// Two rules for every pattern here:
+//   * no \b next to a token. "_" is a word character, so \b misses a token
+//     joined to a name (KEY_<token>, <token>_old). A format with its own prefix
+//     is found anywhere; the others are bounded by letters and digits only.
+//   * linear time. The text comes from outside, so no pattern may scan the same
+//     run again from each of its characters (test/intel-redaction.mjs times it).
+const SECRET_WORD = "secret|token|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credential";
+// The name (up to its LAST secret word, then no further one: this keeps it
+// linear), the separator, an opening quote. "=>" and ":=" count before a quote.
+const ASSIGNED = `(?:${SECRET_WORD})(?:(?!${SECRET_WORD})[A-Za-z0-9_.-])*\\\\?["']?\\s*(?:[:=]\\s*\\\\?["']?|(?:=>|:=)\\s*\\\\?["'])`;
+const MARKER = "\\[REDACTED:[a-z_]+\\]";
+// A quoted value runs to its closing quote or the end of the line, spaces
+// included; an unquoted one to the first space, quote, comma or semicolon.
+const VALUE = [
+  `(?<=\\\\")(?!${MARKER}(?:\\\\?"|[\\r\\n]|$))[^\\s"',;][^"\\r\\n]{5,}`,
+  `(?<=\\\\')(?!${MARKER}(?:\\\\?'|[\\r\\n]|$))[^\\s"',;][^'\\r\\n]{5,}`,
+  `(?<=")(?!${MARKER}(?:"|[\\r\\n]|$))[^\\s"',;](?:\\\\[^\\r\\n]|[^"\\\\\\r\\n]){5,}`,
+  `(?<=')(?!${MARKER}(?:'|[\\r\\n]|$))[^\\s"',;](?:\\\\[^\\r\\n]|[^'\\\\\\r\\n]){5,}`,
+  `(?!${MARKER}(?:[\\s"',;]|$))[^\\s"',;]{6,}`,
+].join("|");
 export const DETECTORS = Object.freeze([
   { id: "private_key", class: "restricted", re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g },
-  { id: "github_token", class: "restricted", re: /\b(?:gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{20,255})\b/g },
-  { id: "aws_access_key_id", class: "restricted", re: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
-  { id: "slack_token", class: "restricted", re: /\bxox[abeoprs]-[A-Za-z0-9-]{10,}\b/g },
-  { id: "stripe_key", class: "restricted", re: /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g },
-  { id: "google_api_key", class: "restricted", re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { id: "npm_token", class: "restricted", re: /\bnpm_[A-Za-z0-9]{36}\b/g },
-  { id: "jwt", class: "restricted", re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
-  { id: "url_credentials", class: "restricted", re: /\b([a-z][a-z0-9+.-]{1,15}:\/\/)[^\s/@:"']+:[^\s/@"']+@/gi, keep: 1 },
-  { id: "authorization_header", class: "restricted", re: /\b(authorization\s*[:=]\s*(?:bearer|basic|token)?\s*|bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, keep: 1 },
-  { id: "secret_assignment", class: "restricted", re: /\b([A-Za-z0-9_.-]*(?:secret|token|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential)[A-Za-z0-9_.-]*\\?["']?\s*[:=]\s*\\?["']?)(?!\[REDACTED:[a-z_]+\](?:[\s"',;]|$))[^\s"',;]{6,}/gi, keep: 1 },
-  { id: "email", class: "customer-data", re: /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/g, allow: (m) => /@(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|invalid|test|localhost)$/i.test(m) },
-  { id: "ipv4_public", class: "customer-data", re: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g, allow: (m) => !isPublicIPv4(m) },
-  { id: "wallet_address", class: "ci-internal", re: /\b0x[0-9a-fA-F]{40}\b/g },
+  { id: "github_token", class: "restricted", re: /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}/g },
+  { id: "gitlab_token", class: "restricted", re: /gl(?:pat|dt|rt|cbt|ptt|ft|soat|oas|agent|imt)-[A-Za-z0-9_.-]{20,}/g },
+  { id: "aws_access_key_id", class: "restricted", re: /(?:AKIA|ASIA)[A-Z0-9]{16,}/g },
+  { id: "slack_token", class: "restricted", re: /xox[abeoprs]-[A-Za-z0-9-]{10,}/g },
+  { id: "stripe_key", class: "restricted", re: /(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g },
+  { id: "google_api_key", class: "restricted", re: /AIza[0-9A-Za-z_-]{35,}/g },
+  { id: "npm_token", class: "restricted", re: /npm_[A-Za-z0-9]{36,}/g },
+  // Tried once per run of base64url characters, from the run's start.
+  { id: "jwt", class: "restricted", re: /(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{11,}\.)[A-Za-z0-9_-]*?eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]{8,}){2,}/g },
+  { id: "url_credentials", class: "restricted", re: /([a-z][a-z0-9+.-]{1,15}:\/\/)[^\s/@:"']*:[^\s/@"']+@/gi, keep: 1 },
+  { id: "authorization_header", class: "restricted", re: /(authorization\\?["']?\s*[:=]\s*\\?["']?(?:(?:bearer|basic|token)\s*)?|bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, keep: 1 },
+  { id: "secret_assignment", class: "restricted", re: new RegExp(`(${ASSIGNED})(?:${VALUE})`, "gi"), keep: 1 },
+  // The local part from the start of its run, or 64 characters (the longest valid one).
+  { id: "email", class: "customer-data", re: /(?:(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+|[\p{L}\p{M}\p{N}._%+-]{1,64})(?:@|%40)(?:[\p{L}\p{M}\p{N}-]+\.)+\p{L}{2,}(?![A-Za-z0-9])/gu, allow: (m) => /(?:@|%40)(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|invalid|test|localhost)$/i.test(m) },
+  { id: "ipv4_public", class: "customer-data", re: /(?<![A-Za-z0-9])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![A-Za-z0-9])/g, allow: (m) => !isPublicIPv4(m) },
+  { id: "wallet_address", class: "ci-internal", re: /(?<![A-Za-z0-9])0x[0-9a-fA-F]{40}(?![A-Za-z0-9])/g },
 ]);
 
 // Field names whose string value is a credential whatever it looks like.

@@ -30,6 +30,8 @@ import { sourceRegisterFor } from "../worker/lib/licence-register.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { setupRegistry, FAMILY, SYNTHETIC_RUN, T0 } from "./fixtures/risk-cohort/setup.mjs";
 import { collectCohort } from "./fixtures/risk-evidence/pages.mjs";
+import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
+import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
 import { MEMBERS, FRESH, FRESH_2, AS_OF, AS_OF_2 } from "./fixtures/risk-cohort/cohort.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -147,8 +149,8 @@ check("a measured zero is exported as 0 with status observed_zero, not as missin
   feats(cur.body).some((f) => f.key === "pt.incidents_in_lookback" && f.value === "0" && f.status === "observed_zero"));
 check("worst-of aggregation: no weight is invented (null), drivers carry severity and band", d.snapshot.aggregation === "worst_of" &&
   d.snapshot.dimensions.every((x) => x.weight === null && x.severity != null && x.band), d.snapshot.dimensions);
-check("the capitalization the risk snapshot does not hold is labelled unavailable and linked, not filled",
-  d.snapshot.cap_usd === null && d.snapshot.cap_status === "unavailable" && d.snapshot.rank_reason === "not_in_risk_snapshot" && /capitalization$/.test(d.snapshot.links.capitalization));
+check("an asset in no published ranking has no capitalization: labelled unavailable, with the reason and the link",
+  d.snapshot.cap_usd === null && d.snapshot.cap_status === "unavailable" && d.snapshot.rank_reason === "not_in_a_published_ranking" && /capitalization$/.test(d.snapshot.links.capitalization));
 
 // ── 2. withheld, unavailable, stale and licence states ───────────────────────
 const miss = (await get(path_("tok_missing"))).body.data;
@@ -492,6 +494,37 @@ check("the dispatcher passes no register, so the endpoint reads the channel regi
   db.db.exec("UPDATE model_versions SET state = 'rolled_back'");
   check("#754: once every version is withdrawn, latest says withdrawn", (await (await send(COHORT_Q)).json()).status === "withdrawn");
 }
+// ── capitalization of the ranking known at the risk snapshot (#222) ──────────
+{
+  // Loaded here because this world grants test licences in the shared register, and the default-register checks above need it as it ships.
+  const { buildLiveWorld, AS_OF: LIVE_AS_OF } = await import("./lib/research-live-world.mjs");
+  const w = await buildLiveWorld(), at_ = Date.parse(LIVE_AS_OF) + HOUR;
+  const allow = (l) => ({ redistribution: "allowed", licence: l });
+  const reg = { register_version: "cap-test", sources: { ...OPEN.sources, "src:fixture": allow("Synthetic fixture licence") } };
+  const read = async (q = "", { register = reg, db: use = w.db, id = w.rated, opts = {} } = {}) => {
+    const res = await handleV1Evidence(new Request(`https://x.test/api/v1/assets/${id}/evidence${q}`), { HEALTH_DB: use }, { now: () => at_, register, ...opts });
+    return { res, text: await res.text() };
+  };
+  const json = await read("?format=json"), csv = await read("?format=csv"), body = JSON.parse((await read()).text).data, c = JSON.parse(json.text).capitalization;
+  check("the file holds the capitalization with price, supply, units, times and sources, and price x supply gives it",
+    c.value.status === "observed" && Number(c.price.value) * Number(c.circulating_supply.value) === Number(c.value.value) && c.price.value === "10.5" && c.circulating_supply.value === "1000000" &&
+    [c.price, c.circulating_supply].every((x) => x.unit && x.observed_at && x.source === "src:fixture") && c.formula === "cap_usd = price_usd x circulating_supply" && c.rank.value === "1", c);
+  check("body, JSON and CSV hold the same capitalization", X.toJSON(X.build(body, reg)) === json.text && X.toCSV(X.build(body, reg)) === csv.text && csv.text.includes("circulating_supply"));
+  const held = JSON.parse((await read("?format=json", { register: { ...reg, sources: OPEN.sources } })).text).capitalization;
+  check("under a source licence price, supply and value are left out, and the licence is named",
+    [held.value, held.price, held.circulating_supply].every((x) => x.value === null) && /^withheld_under_licence: /.test(held.price.reason) && !JSON.stringify(held).includes("10.5"), held);
+  const broken = { prepare: (sql) => { if (/rank_snapshot/.test(sql)) throw new Error("ranking storage down"); return w.db.prepare(sql); } };
+  const down = await read("?format=json", { db: broken }), dc = JSON.parse(down.text).capitalization;
+  check("when the ranking cannot be read the evidence is served, says so and is not cached", down.res.status === 200 && down.res.headers.get("cache-control") === "no-store" && dc.value.value === null && dc.value.reason === "capitalization_unreadable" && dc.rank.value === null, dc);
+  // A ranking published after the risk snapshot is not in its file, also when the file is asked for later.
+  const T1 = new Date(at_).toISOString();
+  await persistSnapshot(w.db, await buildSnapshot({ cohort_id: "fungible", snapshot_at: T1, max_observation_age_s: 86400, policies: { inclusion: "fixture-1", source: "fixture-1", netting: "fixture-1" }, crawl: { complete: true },
+    members: [{ subject_type: "asset", subject_id: w.rated, decision: "excluded", reason: "not-eligible" }] }), { now: at(T1, 1), reconcile: false });
+  const id2 = JSON.parse((await read(`?format=json&snapshot=${w.riskSnapshot}`, { opts: { now: () => at_ + 400 * 24 * HOUR } })).text).capitalization;
+  const now2 = (await (await handleV1Rankings(new Request(`https://x.test/api/v1/assets/${w.rated}/capitalization`), { HEALTH_DB: w.db }, { now: () => at_ + 400 * 24 * HOUR, register: reg })).json()).data;
+  check("a ranking published later changes the current answer, and not the file of the older snapshot", now2.rank === null && JSON.stringify(id2) === JSON.stringify(c), { now2, id2 });
+}
+
 globalThis.fetch = realFetch;
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall v1 evidence checks passed");

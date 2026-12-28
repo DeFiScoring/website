@@ -62,8 +62,34 @@ export function failedInputs({ portfolio, defiByChain, pillars } = {}) {
   const gv = pillars && pillars.governance;
   if (gv && gv.real === false && gv.error) add('governance', null, 'snapshot');
   const ag = pillars && pillars.account_age;
-  if (ag && ag.real === false && /lookup failed/i.test(String(ag.rationale || ''))) add('account_age', null, 'first_tx');
+  if (ag && ag.real === false && 'chainsQueried' in ag && !ag.chainsAnswered) add('account_age', null, 'first_tx');
+  // An older transaction on a chain that was not read could only raise the value, so at the top it
+  // changes nothing. A chain the provider's plan leaves out is the same for every wallet and does not
+  // come and go: with a date from another chain it is a stated limit, as in the lending scan.
+  for (const u of (ag && isArr(ag.chainsUnread) ? ag.chainsUnread : [])) {
+    if (ag.real && (ag.value >= 100 || u.reason === 'chain_not_scanned')) continue;
+    add('account_age', u.chain, 'first_tx');
+  }
   return out.map(({ _k, ...rest }) => rest);
+}
+
+// Position reads that got no answer and that failedInputs() does not name: the
+// score takes them as "no position" and keeps its status. They are named here
+// so that a page never tells a reader "nothing found" about a market nobody
+// could read. `chain_not_scanned` is left out: it is a documented limit of the
+// Morpho reader, the same for every wallet, not a read that went wrong.
+export function unreadInputs(defiByChain) {
+  const failed = failedInputs({ defiByChain });
+  const out = [];
+  for (const c of (isArr(defiByChain) ? defiByChain : [])) {
+    for (const p of (c && isArr(c.protocols) ? c.protocols : [])) {
+      if (!p || !(p.readFailed || p.lpCountUnread || (p.unknown && p.reason !== 'chain_not_scanned'))) continue;
+      const chain = c.chain || null, source = String(p.protocol || 'protocol');
+      const named = (x) => x.chain === chain && x.source.split(':')[0] === source;
+      if (!failed.some(named) && !out.some(named)) out.push({ input: 'defi', chain, source });
+    }
+  }
+  return out;
 }
 
 // Labels the score payload in place. Existing fields are not renamed:

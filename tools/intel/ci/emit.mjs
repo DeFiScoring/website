@@ -17,9 +17,10 @@ import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { record, testKey, assertionKey, validateArtifact, LIMITS } from "./schema.mjs";
 import { checkName } from "./check-name.mjs";
-import { dropCutTail, safeNames, safeText } from "./safe-text.mjs";
+import { cutToFit, dropCutTail, safeNames, safeText } from "./safe-text.mjs";
 import { resolveLines } from "./assertion-source.mjs";
 import { collectExecution } from "./execution.mjs";
+import UPLOAD from "../contracts/collector-upload.v1.json" with { type: "json" };
 import { readCoverageDir, mergeV8, summarise, reconcile, normaliseScope, RECORD_PATH, DEFAULT_SCOPE } from "./coverage.mjs";
 
 export const PRODUCER = Object.freeze({ name: "defi-test-runner", version: "1.1.0" });
@@ -75,10 +76,61 @@ export const clip = (s, { detail = true } = {}) => {
   // after, so that ingestion sees nothing this did not.
   return safeText(safeText(t || "(no message)").slice(0, MSG));
 };
+/**
+ * Check names on one line and without absolute paths. A name that lost a path
+ * says which of the suite's such names it is, so that two checks never become
+ * one, and a history is cut rather than joined (as in safeNames()).
+ */
+export function plainNames(names) {
+  const line = names.map((s) => dropCutTail(s, NAME_CAP).replace(/[\u0000-\u001f\u007f]/g, " "));
+  const out = line.map(redactPaths), total = out.filter((s, i) => s !== line[i]).length;
+  let n = 0;
+  return out.map((s, i) => {
+    if (s === line[i]) return s;
+    const suffix = ` (path withheld, ${++n} of ${total})`;
+    return s.length + suffix.length > NAME_CAP ? cutToFit(s, NAME_CAP, suffix) : s + suffix;
+  });
+}
+// A count is a whole number from 0; counts that contradict each other say nothing.
+function countsOf(r) {
+  const [p, t] = [r.passed, r.total].map((v) => (Number.isInteger(v) && v >= 0 ? v : null));
+  return p !== null && t !== null && p > t ? { checks_passed: null, checks_total: null } : { checks_passed: p, checks_total: t };
+}
+// mkdir one level at a time: with recursive, Node may never return for a
+// directory that a file system such as /proc refuses to create.
+function makeDir(dir) {
+  if (fs.existsSync(dir)) return;
+  makeDir(path.dirname(dir));
+  try { fs.mkdirSync(dir); } catch (e) { if (!fs.existsSync(dir)) throw e; }
+}
 // Assertion records, and the failure record of each failed one, stop well
 // below the schema's record limit. Once one check is dropped, every later
 // one is too, so no occurrence is skipped; the dropped are counted.
 export const ASSERTION_BUDGET = LIMITS.records - 50_000;
+
+/** What the collector accepts of one artifact, less a margin for text that grows when it is redacted. */
+export const BYTE_BUDGET = UPLOAD.ingest.max_artifact_bytes - 512 * 1024;
+
+/**
+ * Leaves out the check records of passed suites, the largest suites first, until the rest fits.
+ * Nothing that failed is left out, and a suite is left out whole. Its test record still has the
+ * counts, so checks_total without assertion records says that they were left out.
+ */
+export function fitBytes(records, budget = BYTE_BUDGET) {
+  const size = new Map(), count = new Map();
+  let total = 0;
+  for (const r of records) {
+    const n = Buffer.byteLength(JSON.stringify(r)) + 1;
+    total += n;
+    if (r.schema === "ci-intel/assertion/1") { size.set(r.test, (size.get(r.test) ?? 0) + n); count.set(r.test, (count.get(r.test) ?? 0) + 1); }
+  }
+  const out = new Set();
+  for (const t of total > budget ? records.filter((r) => r.schema === "ci-intel/test/1" && r.status === "passed" && size.has(r.id)).sort((a, b) => size.get(b.id) - size.get(a.id) || (a.id < b.id ? -1 : 1)) : []) {
+    if (total <= budget) break;
+    out.add(t.id); total -= size.get(t.id);
+  }
+  return { records: out.size ? records.filter((r) => r.schema !== "ci-intel/assertion/1" || !out.has(r.test)) : records, suites: out.size, checks: [...out].reduce((n, id) => n + count.get(id), 0), fits: total <= budget };
+}
 
 /**
  * Builds the records for one runner invocation.
@@ -104,8 +156,7 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
     let status = r.status === "passed" ? "passed" : r.status === "incomplete" ? "incomplete" : "failed";
     const fields = {
       ...P, job: job.id, key, suite: r.name, source_path, status,
-      checks_passed: Number.isInteger(r.passed) ? r.passed : null,
-      checks_total: Number.isInteger(r.total) ? r.total : null,
+      ...countsOf(r),
       duration_ms: Number.isFinite(r.ms) ? r.ms : 0,
       // A suite ended by a signal has no exit code (the runner reports 1 for it).
       exit_code: !r.signal && Number.isInteger(r.code) && r.code >= 0 && r.code <= 255 ? r.code : null,
@@ -124,7 +175,7 @@ export function buildRecords({ results, provenance, startedAt, finishedAt, exitC
     // `named` has the printed names, only to find their source lines. Records
     // use `safe`: names that look sensitive are withheld (safe-text.mjs).
     const named = (r.assertions || []).map((a) => ({ ...a, name: a.name || "(unnamed check)" }));
-    const safe = safeNames(named.map((a) => dropCutTail(a.name, NAME_CAP))).map((name, i) => {
+    const safe = safeNames(plainNames(named.map((a) => a.name))).map((name, i) => {
       if (name.startsWith("(name withheld: ")) out.withheld++;
       const occurrence = (seen.get(name) || 0) + 1; seen.set(name, occurrence);
       return { name, occurrence };
@@ -196,7 +247,7 @@ export function writeArtifact(file, records) {
     const text = toJsonl(records);
     const v = validateArtifact(text);
     if (!v.ok) return { written: false, records: records.length, errors: v.errors.slice(0, 5) };
-    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+    makeDir(path.dirname(path.resolve(file)));
     const tmp = `${file}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, text);
     fs.renameSync(tmp, file);
@@ -207,23 +258,24 @@ export function writeArtifact(file, records) {
 }
 
 /** The hook test/run.mjs calls. Logs one line; returns the write result. */
-export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now(), exitCode, env = process.env, cwd = process.cwd(), coverageDir = null, coverageScope = DEFAULT_SCOPE, log = (s) => process.stderr.write(s + "\n") }) {
+export function emitFromRunner({ file, results, startedAt, finishedAt = Date.now(), exitCode, env = process.env, cwd = process.cwd(), coverageDir = null, coverageScope = DEFAULT_SCOPE, byteBudget = BYTE_BUDGET, log = (s) => process.stderr.write(s + "\n") }) {
   let res, cov = { coverage: null, status: "disabled", problems: [] };
   try {
     const provenance = provenanceFromEnv(env, { cwd, now: finishedAt });
     // A scope entry outside the checkout fails coverage as a whole rather
     // than measuring less than was asked for.
     const { scope, rejected } = normaliseScope(coverageScope);
-    if (coverageDir) cov = rejected.length || !scope.length ? { coverage: null, status: "failed", problems: ["coverage_scope_rejected"] } : coverageFrom(coverageDir, { root: cwd, scope });
+    if (coverageDir !== null) cov = rejected.length || !scope.length ? { coverage: null, status: "failed", problems: ["coverage_scope_rejected"] } : coverageFrom(coverageDir, { root: cwd, scope });
     const execution = collectExecution({ root: cwd, env, coverage: cov.status, coverageScope: (scope.length ? scope : DEFAULT_SCOPE).join(",") });
     const recs = buildRecords({ results, provenance, startedAt, finishedAt, exitCode, root: cwd, execution, coverage: cov.coverage });
-    res = { ...writeArtifact(file, recs), dropped: recs.dropped, withheld: recs.withheld };
+    const fit = fitBytes(recs, byteBudget);
+    res = { ...writeArtifact(file, fit.records), left_out: { suites: fit.suites, checks: fit.checks, fits: fit.fits }, dropped: recs.dropped, withheld: recs.withheld };
   } catch (e) {
     res = { written: false, records: 0, errors: [{ code: "build_failed", field: null }] };
   }
   const dropped = (Array.isArray(results) ? results.reduce((n, r) => n + (r?.assertionsDropped || 0), 0) : 0) + (res?.dropped || 0);
   log(res.written
-    ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the cap not recorded)` : ""}${res.withheld ? ` (${res.withheld} check name(s) withheld)` : ""}${cov.status === "failed" ? `; coverage failed (${cov.problems.join(", ")}), recorded as failed` : ""}`
+    ? `ci-intel: wrote ${res.records} records to ${file}${dropped ? ` (${dropped} check line(s) over the cap not recorded)` : ""}${res.withheld ? ` (${res.withheld} check name(s) withheld)` : ""}${res.left_out.suites ? ` (${res.left_out.checks} passed check(s) of the ${res.left_out.suites} largest suite(s) left out, to stay under the collector's size limit)` : ""}${res.left_out.fits ? "" : " (still over the collector's size limit)"}${cov.status === "failed" ? `; coverage failed (${cov.problems.join(", ")}), recorded as failed` : ""}`
     : `ci-intel: artifact not written (${res.errors.map((e) => e.code + (e.field ? `:${e.field}` : "")).join(", ")}); the test result is unaffected`);
   return res;
 }

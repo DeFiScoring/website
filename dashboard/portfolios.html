@@ -19,12 +19,12 @@ noindex: true
   .pf-pick{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
   .pf-pick input{width:20px;height:20px;flex:none}
   .pf-pick input:focus-visible,#pf-root [tabindex="-1"]:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .pf-analyze{display:inline-flex;align-items:center;text-decoration:none}.pf-analyze[hidden]{display:none}
   .pf-addr{font-family:ui-monospace,Menlo,Consolas,monospace}
   .pf-set{border:0;padding:0;margin:8px 0 0;min-width:0}.pf-set legend{padding:0}
   .pf-row{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));align-items:end}
   .pr-btn[aria-disabled="true"]{opacity:.6;cursor:not-allowed}
   .pr-input[aria-invalid="true"]{border-color:#ff9a9a}
-  #pf-root h2,#pf-root h3{scroll-margin-top:140px}
 </style>
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
 <div class="pw" id="pf-root">
@@ -38,7 +38,7 @@ noindex: true
       <p id="pf-msg" role="status" hidden></p>
       <div id="pf-confirm" role="group" aria-labelledby="pf-confirm-h" hidden></div>
       <div id="pf-members"></div>
-      <div class="pr-actions"><button type="button" class="pr-btn" data-act="undo" hidden>Undo last change</button><button type="button" class="pr-btn" data-act="delete">Delete portfolio</button></div>
+      <div class="pr-actions"><button type="button" class="pr-btn" data-act="undo" hidden>Undo last change</button>{% if site.analysis_studio %}<a class="pr-btn pf-analyze" id="pf-analyze" href="{{ '/dashboard/analysis/?from=portfolio' | relative_url }}">Analyze</a>{% endif %}{% if site.stress_lab %}<a class="pr-btn" id="pf-lab" href="{{ '/dashboard/stress-lab/' | relative_url }}" hidden>Run a scenario</a>{% endif %}<button type="button" class="pr-btn" data-act="delete">Delete portfolio</button></div>
     </section>
     <section class="pr-card" id="pf-add-card" aria-labelledby="pf-add-h">
       <h2 class="pr-h" id="pf-add-h">Add wallets to this portfolio</h2>

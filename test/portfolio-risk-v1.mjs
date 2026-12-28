@@ -10,7 +10,9 @@
 //   valued 1790.2495; resting on STB 1760.2495; one position unpriced.
 //
 // Standalone: node --import ./test/lib/net-guard.mjs test/portfolio-risk-v1.mjs
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { D1 } from "./d1.mjs";
 import { handleV1 } from "../worker/handlers/v1/index.js";
 import { signSessionToken } from "../worker/lib/auth.js";
@@ -103,6 +105,14 @@ const metric = (run, m) => run.results.find((r) => r.metric === m);
   check("scenario with no stored run: 422 naming the missing input, no number, no quota used", scn.status === 422 && scn.body.missing[0].input === "lookthrough_run" && !scn.body.run && count("tier_quotas") === 0, scn.body);
   const empty = await call("GET", `/portfolios/${EMPTY}/concentration`);
   check("an empty portfolio is empty, with no sample rows", empty.body.status === "empty" && empty.body.data.rows.length === 0, empty.body);
+}
+
+/* ---------- the page's one read (#230) ---------- */
+const AN = `/portfolios/${PF}/analysis`;
+{
+  const before = await call("GET", AN), empty = await call("GET", `/portfolios/${EMPTY}/analysis`);
+  check("analysis with no stored run: 422 naming it, and no figure", before.status === 422 && before.body.missing[0].input === "lookthrough_run" && !before.body.totals, before.body);
+  check("analysis of an empty portfolio has no position and no sample row", empty.status === 200 && empty.body.kind === "portfolio_analysis" && empty.body.inputs.position_count === 0 && empty.body.lookthrough.legs.length === 0, empty.body);
 }
 
 /* ---------- look-through and concentration ---------- */
@@ -245,6 +255,32 @@ const saved = await save();
   db.db.exec("DELETE FROM tier_quotas");
 }
 
+/* ---------- the analysis page over the real route (#230) ---------- */
+{
+  const r = await call("GET", AN), a = r.body, own = await analyzePortfolio(
+    { getPortfolio: async () => ({ portfolio_id: PF, base_currency: "USD" }), listPositions: async () => (await rowsOf()).map(({ value, ...p }) => p),
+      getPrices: async () => ({ snapshot_id: "snap_1", as_of: AS_OF, prices: Object.fromEntries(HELD.filter((h) => h[3]).map((h) => [h[1], { price: h[3], as_of: AS_OF, source: "x" }])) }),
+      getGraph: async () => ({ registry_version: "reg_1", graph: GRAPH }) }, { portfolio_id: PF, as_of: AS_OF, price_snapshot_id: "snap_1", registry_version: "reg_1" });
+  check("the stored run gives the adapter's own figures: totals and every concentration", r.status === 200 && eq(a.totals, own.analysis.totals) && eq(a.concentration, own.analysis.concentration) && a.contract_version === own.analysis.contract_version, [a.totals, own.analysis?.totals]);
+  check("it names its run, and leaks no holder, label or raw reference", a.run.run_id && a.run.positions_changed_since === false && !/SECRET/.test(JSON.stringify(a)) && r.headers.get("cache-control") === "no-store", a.run);
+  const page = { window: {} };
+  vm.createContext(page);
+  for (const f of ["data-table", "table-money", "portfolio-analysis"]) vm.runInContext(readFileSync(new URL(`../assets/js/${f}.js`, import.meta.url), "utf8"), page);
+  const text = page.window.DefiPortfolio.render(a).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  check("the page shows it: priced subtotal, what is left out, names and no failed status", /\$1,790\.25 priced subtotal/.test(text) && /had no price at the snapshot/.test(text) && /Stable One/.test(text) && /Issuer One/.test(text) && !/undefined|\[object/.test(text), text.slice(0, 600));
+  const quota = count("tier_quotas"), runs = count("scenario_runs"), q = (d) => `?scenario=peg_loss&asset_id=${A.STB}&discount=${d}`;
+  const discount = (await call("GET", "/scenarios/templates")).body.templates.find((t) => t.id === "peg_loss").parameters.find((p) => p.key === "discount");
+  const never = await call("GET", AN + q("0.0123"));
+  check("a scenario that was never run is not run by reading the page", never.status === 200 && never.body.scenario === null && count("tier_quotas") === quota && count("scenario_runs") === runs, never.body.scenario);
+  const made = await call("POST", "/scenarios/run", peg({ parameters: { asset_id: A.STB, discount: "0.07" } }));
+  const with_ = await call("GET", AN + q("0.07"));
+  check("one that was run is shown, the same stored run", made.status === 201 && with_.body.scenario?.run_id === made.body.run.run_id && /Scenario: /.test(page.window.DefiPortfolio.render(with_.body)), [made.body, discount]);
+  check("another member's portfolio, an unknown one and a signed-out reader get nothing", eq([(await call("GET", AN, undefined, { sid: "ses_b" })).status, (await call("GET", `/portfolios/${id("prt", "z")}/analysis`)).status, (await call("GET", AN, undefined, { sid: null })).status], [404, 404, 401]));
+  check("unknown query names, scenarios, depths and dates are 400 with the field", eq(await Promise.all(["?by=chain", "?scenario=mood", "?depth=9", "?as_of=soon"].map(async (x) => (await call("GET", AN + x)).body.field)), ["by", "scenario", "depth", "as_of"]));
+  const shallow = (await call("GET", AN + "?depth=1")).body, early = await call("GET", AN + "?as_of=2026-03-01");
+  check("another depth keeps the total; before the first run there is no figure", shallow.inputs.max_depth === 1 && shallow.totals.valued === "1790.2495" && early.status === 422 && !early.body.totals, early.body);
+}
+
 /* ---------- one frozen input, every view ---------- */
 {
   const prices = { snapshot_id: "snap_1", as_of: AS_OF, currency: "USD", prices: Object.fromEntries(HELD.filter((h) => h[3]).map(([, a, , price]) => [a, { price, as_of: AS_OF, source: "test-prices" }])) };
@@ -283,6 +319,8 @@ const saved = await save();
   check("changed holdings are reported; the stored figures are not silently updated", changed.run.positions_changed_since === true && changed.totals.valued === "1790.2495", changed.run);
   sql("UPDATE portfolio_positions SET quantity = '1000' WHERE position_id = 'p1'");
   sql("DELETE FROM portfolio_positions WHERE position_id = 'p5'");
+  const stale = (await call("GET", AN)).body;
+  check("the analysis says that holdings changed since its run", stale.run.positions_changed_since === true && stale.uncertainty.some((u) => u.code === "positions_changed_since_run"), stale.uncertainty);
   check("a removed holding is reported too", (await call("GET", CC)).body.data.run.positions_changed_since === true);
 }
 

@@ -9,3 +9,4 @@
   the author, bound to the protocol digest.
 - One proposal is committed (`xp-adapter-pilot-1`) with zero budget and no approvals. Nothing is
   trained, downloaded, acquired or paid for, and nothing is deployed or published.
+- An experiment names its frozen baselines, its compute estimate and eight stop conditions. It is refused without a qualified licence, frozen baselines or a stated estimate. Nothing has been run.

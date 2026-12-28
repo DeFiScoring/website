@@ -3,6 +3,7 @@ import { D1, KV } from "./d1.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { toChecksumAddress } from "../worker/lib/auth.js";
+import { CHAINS } from "../worker/lib/chains.js";
 import worker from "../worker/index.js";
 
 const env = {
@@ -34,7 +35,7 @@ function personalSign(msg, n) {
   return "0x" + Buffer.from(sig.toCompactRawBytes()).toString("hex") +
     (27 + sig.recovery).toString(16).padStart(2, "0");
 }
-function siwe({ address, nonce, statement }) {
+function siwe({ address, nonce, statement, chainId = 1 }) {
   const iso = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
   return [
     "defiscoring.com wants you to sign in with your Ethereum account:",
@@ -43,7 +44,7 @@ function siwe({ address, nonce, statement }) {
     "",
     "URI: https://defiscoring.com/",
     "Version: 1",
-    "Chain ID: 1",
+    "Chain ID: " + chainId,
     "Nonce: " + nonce,
     "Issued At: " + iso(Date.now()),
     "Expiration Time: " + iso(Date.now() + 300000),
@@ -72,11 +73,11 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 
-async function login(n) {
+async function login(n, chainId) {
   const addr = addrFor(n);
-  const nr = await call("GET", "/api/auth/nonce?address=" + addr);
+  const nr = await call("GET", "/api/auth/nonce?address=" + addr + (chainId ? "&chain_id=" + chainId : ""));
   if (!nr.json.success) return { fail: nr };
-  const msg = siwe({ address: nr.json.address_checksum || addr, nonce: nr.json.nonce });
+  const msg = siwe({ address: nr.json.address_checksum || addr, nonce: nr.json.nonce, chainId });
   const sig = personalSign(msg, n);
   const vr = await call("POST", "/api/auth/verify", { message: msg, signature: sig });
   return { addr, nonceRes: nr, verifyRes: vr };
@@ -88,11 +89,24 @@ async function login(n) {
   const n1 = await call("GET", "/api/auth/nonce?address=" + a1);
   check("GET /api/auth/nonce returns nonce", n1.json.success && n1.json.nonce, n1);
   check("nonce returns EIP-55 checksum", n1.json.address_checksum === toChecksumAddress(a1), n1.json);
+  const unsupported = await call("GET", "/api/auth/nonce?address=" + a1 + "&chain_id=84532");
+  check("unsupported wallet network is refused before a challenge is returned",
+    unsupported.status === 400 && unsupported.json.error === "unsupported_chain" && !unsupported.json.nonce, unsupported.json);
 
   // ---- 2. sign in
   const l1 = await login(1);
   check("POST /api/auth/verify succeeds", l1.verifyRes?.json?.success, l1.verifyRes);
   check("verify sets ds_session cookie", !!COOKIE, COOKIE);
+  const baseLogin = await login(1, 8453);
+  check("the same wallet can establish a session with a message for Base", baseLogin.verifyRes?.json?.success && baseLogin.verifyRes.json.user.primary_wallet === a1, baseLogin.verifyRes?.json);
+
+  const everyChain = [];
+  for (const { chainId } of CHAINS) everyChain.push([chainId, (await login(1, chainId)).verifyRes?.json?.success]);
+  check("a message for each supported network signs in", everyChain.length > 1 && everyChain.every(([, ok]) => ok === true), everyChain);
+  const forged = await call("GET", "/api/auth/nonce?address=" + a1 + "&chain_id=8453");
+  const forgedMessage = siwe({ address: forged.json.address_checksum, nonce: forged.json.nonce, chainId: 8453 });
+  const forgedVerify = await call("POST", "/api/auth/verify", { message: forgedMessage, signature: personalSign(forgedMessage, 2) });
+  check("another wallet's signature for that address is refused on Base too", forgedVerify.status === 401 && !forgedVerify.json.success, forgedVerify);
 
   // ---- 3. me
   const me = await call("GET", "/api/auth/me");

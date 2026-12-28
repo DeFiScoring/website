@@ -11,9 +11,9 @@ Three checks keep it that way:
 
 | Check | Runs in | What it checks |
 |---|---|---|
-| `scripts/action-pins.mjs` (`test/action-pins.mjs`) | `npm test`, Source quality | Every reference in the tree is a full SHA with a `# vX.Y.Z` comment. One SHA has one version, and one version has one SHA. It does not depend on the PR diff. |
-| `scripts/action-compat.mjs` (`test/action-compat.mjs`) | `npm test`, Source quality (`--base HEAD^1`) | Each pinned release fits the way the workflows call it. A change updates the major of one unit only. |
-| Source quality "Check new action references are pinned" | Source quality | A short message about the `uses:` lines the PR adds. |
+| `scripts/action-pins.mjs` (`test/action-pins.mjs`) | `npm test`, "Dependency review and source quality" | Every reference in the tree is a full SHA with a `# vX.Y.Z` comment. One SHA has one version, and one version has one SHA. It does not depend on the PR diff. |
+| `scripts/action-compat.mjs` (`test/action-compat.mjs`) | `npm test`, "Dependency review and source quality" (`--base HEAD^1`) | Each pinned release fits the way the workflows call it. A change updates the major of one unit only. |
+| Step "Check new action references are pinned" | "Dependency review and source quality" | A short message about the `uses:` lines the PR adds. |
 
 Run `node scripts/action-pins.mjs --verify-remote` to check each comment
 against the tag at its SHA. It is read-only and uses `git ls-remote`. A
@@ -59,7 +59,7 @@ download-artifact together, because one reads what the other writes) and
 updates are grouped by Dependabot. Majors are never grouped
 (`.github/dependabot.yml`).
 
-On every PR, Source quality runs `node scripts/action-compat.mjs --base HEAD^1`.
+On every PR, the job "Dependency review and source quality" runs `node scripts/action-compat.mjs --base HEAD^1`.
 It fails when more than one unit changes major. For the one unit that changes,
 it prints the evidence the PR must show:
 

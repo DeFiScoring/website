@@ -49,6 +49,23 @@ SITE_DIR=dist node test/s38-ui-fixes.cjs
 
 With `ONLY`, the sweep replaces the results of the matching routes and keeps the rest.
 
+## Page width on phones: what the recorded sweeps missed
+
+The sweep read only the width of `<html>`. Below 720 px the dashboard pages hide what is too wide instead of scrolling, so both recorded sweeps say "no sideways scroll" for pages that cut text off at the right edge:
+
+| Pages | Width they needed |
+|---|---|
+| The six audit reports, at 390 and 320 px | 464 to 542 px |
+| The audit directory, at 320 px | 336 px |
+| The ten RWA tool pages, at 320 px | 332 px |
+| Dashboard home and risk profiler, signed in, at 320 px | 371 and 376 px |
+
+These pages now fit. The probe reads the width of `<body>` as well, but the recorded sweeps have not been run again since.
+
+`test/page-width.cjs` keeps it that way. It opens every built page at 390 and 320 px, the dashboard pages signed in too, and fails if a page is wider than the screen or a line of text runs past its right edge outside a scroll box. Six prototype boards are listed there as exceptions at 320 px.
+
+The same visit measures the controls. On a touch screen every button, select and menu row must be 44 px high or take a press over that height (40 px is enough where a neighbour stands in the way), and every field must have 16 px text, an edge of at least 3:1 and a hint of at least 4.5:1. No text may be under 12 px, on a phone or at 1440 px, except the labels inside a chart. The rules that all pages share are at the end of `assets/css/footer.css`, the one stylesheet every page loads. Prototype pages are left out of this part.
+
 The sections below are the S38 record of 18 December.
 
 ## What was executed and what was not

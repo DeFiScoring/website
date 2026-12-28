@@ -51,7 +51,11 @@ export function strExact(v, min = 2) {
   return i + '.' + f.replace(/0+$/, '').padEnd(min, '0');
 }
 
-export const scopeKey = (p) => [p.protocol, p.account_id, p.scope === 'market' ? `market:${p.market}` : 'account'].join('|');
+// One EVM address is one account or market, whatever its letter case.
+const sameAddress = (x) => (typeof x === 'string' && /^0x[0-9a-fA-F]{40}$/.test(x) ? x.toLowerCase() : x);
+const scopeOnAnyChain = (p) => [p.protocol, sameAddress(p.account_id), p.scope === 'market' ? `market:${sameAddress(p.market)}` : 'account'].join('|');
+/** The loans of one account in one protocol on two chains are two scopes: collateral on one cannot cover debt on the other. */
+export const scopeKey = (p) => scopeOnAnyChain(p) + (p.chain ? `|${p.chain}` : '');
 
 /** Why a row cannot be placed in one scope and on one side, or null. */
 function rowProblem(p) {
@@ -69,11 +73,16 @@ function rowProblem(p) {
  * Rows that share a claim id but disagree are all kept, each without a value,
  * so every scope they name becomes unknown. The same goes for a row that has
  * no claim id, side, scope or market. No row is dropped because another came
- * first: that could hide a breached loan.
+ * first: that could hide a breached loan. When some rows of an account name
+ * their chain and others do not, the others could belong to any of them, so
+ * all of its scopes in that protocol become unknown.
  */
 export function uniqueClaims(positions) {
   const groups = new Map();
   const kept = [], unidentified = [];
+  const chains = new Map();
+  for (const p of positions) { const k = scopeOnAnyChain(p); chains.set(k, (chains.get(k) ?? new Set()).add(p.chain || null)); }
+  const unclear = (p) => { const seen = chains.get(scopeOnAnyChain(p)); return seen.has(null) && seen.size > 1; };
   for (const p of positions) {
     const problem = rowProblem(p);
     if (problem) {
@@ -96,6 +105,7 @@ export function uniqueClaims(positions) {
       if (!problem) { const row = { ...p, assets: [p.asset_id] }; g.rows.push(row); kept.push(row); }
     }
   }
+  for (const p of kept) if (unclear(p)) { p.value_usd = null; if (!p.chain) unidentified.push({ scope: scopeKey(p), reason: 'no_chain' }); }
   const duplicate_claims = [], conflicting_claims = [];
   for (const [id, g] of groups) {
     if (g.conflict) { conflicting_claims.push(id); for (const r of g.rows) r.value_usd = null; }
@@ -121,7 +131,7 @@ function scopeHealthExact(positions, { shock = {} } = {}) {
   const scopes = new Map();
   for (const p of claims.positions) {
     const k = scopeKey(p);
-    if (!scopes.has(k)) scopes.set(k, { key: k, protocol: p.protocol, account_id: p.account_id, market: p.scope === 'market' ? p.market ?? null : null, collateral: [], debt: [] });
+    if (!scopes.has(k)) scopes.set(k, { key: k, protocol: p.protocol, account_id: p.account_id, ...(p.chain ? { chain: p.chain } : {}), market: p.scope === 'market' ? p.market ?? null : null, collateral: [], debt: [] });
     scopes.get(k)[p.side === 'debt' ? 'debt' : 'collateral'].push(p);
   }
   const out = [];
@@ -152,7 +162,7 @@ function scopeHealthExact(positions, { shock = {} } = {}) {
     }
     exact.set(sc.key, { debt, weighted });
     out.push({
-      scope: sc.key, protocol: sc.protocol, account_id: sc.account_id, market: sc.market, state, health_factor: hf,
+      scope: sc.key, protocol: sc.protocol, account_id: sc.account_id, ...(sc.chain ? { chain: sc.chain } : {}), market: sc.market, state, health_factor: hf,
       known_debt_usd: str(debt, 2), known_collateral_usd: str(gross, 2), weighted_collateral_usd: str(weighted, 2),
       deficit_usd: deficit, buffer_usd: buffer, missing_prices: missingCol + missingDebt,
     });

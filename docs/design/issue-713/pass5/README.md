@@ -14,7 +14,7 @@ result only.
   Jump to a board with `#artboard-<ID>`, for example `#artboard-P04_320`.
 - **Prototype pages:** `prototype/713/pass5/<ID>.html` (built by `scripts/build-prototype-713.mjs`).
   Every page has a **State** select, and `?scenario=<state>` opens it in that state.
-  The boards here were changed on 24 December 2026 (P00, P01, P02, P06); the Claude Design canvas still holds the earlier version.
+  The boards here were changed on 24 December 2026 (P00, P01, P02, P06) and 26 December 2026 (P09); the Claude Design canvas still holds the earlier version.
 - **Screenshots:** `evidence/` (390 × 844, 320 × 568, 1440 × 900, plus key states).
 - **Tests:** `node scripts/build-prototype-713.mjs && node test/prototype-713-pass5.cjs`.
 
@@ -165,15 +165,30 @@ comparison purple #C084FC (lightened from #a855f7 for contrast).
 | Canvas render check (all 33 boards at their sizes) | renders; console shows SVG attribute warnings while placeholders stream (charts correct once loaded) |
 | People, devices, screen readers, 5-second / first-click tests | **Untested** |
 
+## P09 frames and results (#725)
+
+Frame IDs: `P09` (390 px, also checked at 360), `P09_320` and `P09_1440`. Entry: **Plans** inside More. Back from a
+refused change returns to the comparison. Loading, empty, partial, stale, offline, error and retry follow the state
+table above.
+
+| Check | Observed | Frames |
+|---|---|---|
+| Two plans | Pro beside Plus or Enterprise, with no sideways scroll at 320 and 360. Planned Enterprise items are marked. Renewal terms are under the disabled **Choose a plan**. Client review and signed issue are a separate permission. | [390](evidence/P09.png) · [320](evidence/P09_320.png) · [320 Enterprise](evidence/P09_320-enterprise.png) · [360 Enterprise](evidence/P09_360-enterprise.png) · [1440](evidence/P09_1440.png) |
+| Downgrade | Opened with Tab and Enter. No wallet or history is deleted, and reports already made stay readable and exportable. | [390](evidence/P09_390-downgrade.png) · [1440](evidence/P09_1440-downgrade.png) |
+| Allowance | Used up: no overage is charged. Not loaded: unknown, not 0, until the retry. | same frames, further down |
+| Not the owner | The plan cannot be changed; comparing still works. | [320](evidence/P09_320-scenario_denied.png) |
+
+`node test/prototype-713-pass5.cjs --shots <dir>` repeats the checks and the frames.
+
 ## Excluded
 
-Real wallets, signatures, prices or trades; product implementation (Session 04); billing; PDF export
-(see D2); AI report drafting.
+Real wallets, signatures, prices or trades; product implementation (Session 04); billing; the PDF
+file itself; AI report drafting.
 
 ## Outstanding dependencies
 
 - PR #912 tokens not merged; boards use its values literally.
-- D2: which plans get PDF export (pricing says Plus; issue text differs) — P08/P09 show it as undecided.
+- D2 is settled by the published plan table: Pro and above export personal reports as PDF, CSV and JSON on the device; the separate "PDF report export" is part of Plus and Enterprise. P09 says so (26 December 2026). `pro_reports` is the one switch for personal reports (owner decision R1).
 - D1: book metadata a viewer role may see on denial.
 - Research flag name for `/research/` not set; draft retention period and FX source are `[NOT SET]`.
 - `test/claims-register.mjs` fails repo-wide on pre-existing pass 2/3 and site copy (not pass 5).
