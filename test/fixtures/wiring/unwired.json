@@ -53,6 +53,7 @@
   {"path":"worker/lib/dev-keys.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #798."},
   {"path":"worker/lib/distribution-batch.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #799."},
   {"path":"worker/lib/distribution-events.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #799."},
+  {"path":"worker/lib/distribution-store-d1.js","owner_issue":800,"reason":"Waits for a migration slot after the hold, then for the routes of #797 and #800."},
   {"path":"worker/lib/economic-admission.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #747."},
   {"path":"worker/lib/evidence-rows.js","owner_issue":506,"reason":"Shared by the stores of #506 and #507, which have no caller yet."},
   {"path":"worker/lib/field-permissions.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #744."},
