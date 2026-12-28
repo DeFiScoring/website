@@ -1,6 +1,6 @@
 ---
 layout: dashboard
-title: Wallets & Billing
+title: Settings
 permalink: /dashboard/settings/
 dashboard_section: settings
 dashboard_title: Settings
@@ -82,8 +82,8 @@ sitemap: false
     <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="wallet"></i></span>
     <h2 class="ds-settings__title">Linked wallets</h2>
     <p class="ds-settings__desc">
-      Add or remove wallets linked to your account. Each wallet you add must
-      sign a fresh SIWE message to prove ownership.
+      Add or remove wallets linked to your account. You sign one
+      message to prove that a wallet is yours. It costs no gas.
     </p>
     <button type="button" class="ds-settings__action" data-action="open-wallet-picker">
       Manage wallets
@@ -118,7 +118,8 @@ sitemap: false
     <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="user"></i></span>
     <h2 class="ds-settings__title">Account</h2>
     <p class="ds-settings__desc">
-      Email for alerts, account deletion, and data export under GDPR / CCPA.
+      Sign-in, account deletion, and data export under GDPR / CCPA. Addresses for
+      alerts are on the <a href="/dashboard/alerts/">Alerts page</a>.
     </p>
     <a href="/account/" class="ds-settings__action">Open account</a>
   </div>
@@ -127,10 +128,20 @@ sitemap: false
     <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="shield"></i></span>
     <h2 class="ds-settings__title">Privacy preferences</h2>
     <p class="ds-settings__desc">
-      Granular telemetry consent and data sharing toggles for your
-      DeFiScoring usage.
+      Choose whether this browser shares usage data with us, and see what
+      is sent.
     </p>
     <a href="/account/privacy/" class="ds-settings__action">Manage privacy</a>
+  </div>
+
+  <div class="ds-settings__card">
+    <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="compass"></i></span>
+    <h2 class="ds-settings__title">Dashboard tour</h2>
+    <p class="ds-settings__desc">
+      Four short steps: signing in, your score, a first alert and what each
+      plan adds.
+    </p>
+    <button type="button" class="ds-settings__action" id="ds-tour-btn">Replay the tour</button>
   </div>
 
   <div class="ds-settings__card">
@@ -147,87 +158,5 @@ sitemap: false
   </div>
 </div>
 
-<script>
-  (function () {
-    var portalBtn = document.getElementById('ds-billing-portal-btn');
-    var signoutBtn = document.getElementById('ds-signout-btn');
-    var signedOutBanner = document.getElementById('ds-settings-signed-out');
-
-    function syncAuthState() {
-      var auth = window.DefiAuth;
-      var session = auth ? auth.snapshot() : { ready: true };
-      var isSignedIn = !!(session.isSignedIn && !session.sessionExpired);
-      // Until the session check has answered, say nothing either way.
-      if (signedOutBanner) signedOutBanner.hidden = isSignedIn || !session.ready;
-      [portalBtn, signoutBtn].forEach(function (b) { if (b) b.disabled = !isSignedIn; });
-    }
-
-    // auth.js is deferred, so it has NOT run when this inline script parses --
-    // window.DefiAuth is still undefined here. Subscribing at parse time would
-    // silently no-op and the page would never react to a later sign-in or
-    // sign-out. Deferred scripts do run before DOMContentLoaded, so bind there.
-    function bindAuth() {
-      if (window.DefiAuth && typeof window.DefiAuth.subscribe === 'function') {
-        window.DefiAuth.subscribe(syncAuthState);
-        window.addEventListener('defi:session-expired', syncAuthState);
-      }
-      syncAuthState();
-    }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindAuth);
-    else bindAuth();
-
-    // Open Stripe billing portal
-    if (portalBtn) {
-      portalBtn.addEventListener('click', async function () {
-        var workerUrl = (window.DEFI_RISK_WORKER_URL ?? "").replace(/\/$/, "");
-        portalBtn.disabled = true;
-        var prevText = portalBtn.textContent;
-        portalBtn.textContent = 'Opening…';
-        try {
-          var res = await fetch(workerUrl + '/api/billing/portal', {
-            method: 'POST', credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ return_url: window.location.href })
-          });
-          if (res.status === 401) return; // the page says the session ended
-          var data = await res.json().catch(function () { return {}; });
-          if (data && data.url) { window.location.href = data.url; return; }
-          if (data && (data.error === 'no_billing_account' || data.error === 'no_stripe_customer')) {
-            // Free tier — no Stripe customer exists, so there is no portal to
-            // open. Send them to pricing to start a subscription instead.
-            window.location.href = '/pricing/';
-            return;
-          }
-          alert(data && data.error ? data.error : 'Could not open billing portal.');
-        } catch (e) { alert('Network error opening billing portal.'); }
-        finally { portalBtn.textContent = prevText; syncAuthState(); }
-      });
-    }
-
-    // Sign out
-    if (signoutBtn) {
-      signoutBtn.addEventListener('click', async function () {
-        if (window.DefiAuth && typeof window.DefiAuth.signOut === 'function') {
-          var status = document.getElementById('ds-signout-status');
-          status.textContent = '';
-          try { await window.DefiAuth.signOut(); }
-          catch (e) { status.textContent = 'Sign-out did not finish, so you are still signed in here. Try again.'; return; }
-        }
-        window.location.reload();
-      });
-    }
-
-    // Scroll to wallet picker when "Manage wallets" is clicked
-    var manageBtn = document.querySelector('[data-action="open-wallet-picker"]');
-    if (manageBtn) {
-      manageBtn.addEventListener('click', function () {
-        var toggle = document.getElementById('defi-wallet-picker-toggle');
-        if (toggle) {
-          toggle.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          setTimeout(function () { toggle.click(); }, 350);
-        }
-      });
-    }
-  })();
-</script>
+<script src="{{ '/assets/js/settings.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
 <script src="{{ '/assets/js/api-keys.js' | relative_url }}" defer></script>

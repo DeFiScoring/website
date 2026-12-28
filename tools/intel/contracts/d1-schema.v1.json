@@ -7,7 +7,7 @@
   "database": "INTEL_DB: a separate D1 database for engineering intelligence; never HEALTH_DB",
   "migrations_dir": "tools/intel/infra/migrations",
   "table_prefix": "ei_",
-  "current_schema_version": 5,
+  "current_schema_version": 6,
   "migrations": [
     {
       "version": 1,
@@ -33,6 +33,11 @@
       "version": 5,
       "file": "0005_intel_event_log.sql",
       "sha256": "6faf38b1e64cf967f875b60b7abbdd12e6f1f92add8463dc2711114f421011e7"
+    },
+    {
+      "version": 6,
+      "file": "0006_intel_guards.sql",
+      "sha256": "a7dc110794cada35fd81adc34f65a24d895a2494e86c6d4422ca2a97bcc9328d"
     }
   ],
   "identities": {
@@ -61,8 +66,10 @@
       ],
       "indexes": [],
       "triggers": [
+        "trg_ei_admission_decisions_no_replace",
         "trg_ei_decisions_no_delete",
         "trg_ei_decisions_no_update",
+        "trg_ei_decisions_same_person",
         "trg_ei_decisions_separation",
         "trg_ei_decisions_sequence"
       ]
@@ -103,6 +110,7 @@
       "triggers": [
         "trg_ei_candidate_evidence_admitted",
         "trg_ei_candidate_evidence_no_delete",
+        "trg_ei_candidate_evidence_no_replace",
         "trg_ei_candidate_evidence_no_update"
       ]
     },
@@ -125,7 +133,9 @@
       ],
       "indexes": [],
       "triggers": [
+        "trg_ei_candidates_named",
         "trg_ei_candidates_no_delete",
+        "trg_ei_candidates_no_replace",
         "trg_ei_candidates_no_update"
       ]
     },
@@ -170,6 +180,8 @@
         "idx_ei_evidence_state"
       ],
       "triggers": [
+        "trg_ei_evidence_key",
+        "trg_ei_evidence_named",
         "trg_ei_evidence_no_delete",
         "trg_ei_evidence_transition"
       ]
@@ -217,6 +229,7 @@
       "indexes": [],
       "triggers": [
         "trg_ei_quarantine_incidents_no_delete",
+        "trg_ei_quarantine_incidents_no_replace",
         "trg_ei_quarantine_incidents_no_update"
       ]
     },
@@ -233,6 +246,7 @@
       "unique": [],
       "indexes": [],
       "triggers": [
+        "trg_ei_quarantine_objects_named",
         "trg_ei_quarantine_objects_no_delete",
         "trg_ei_quarantine_objects_no_update"
       ]
@@ -254,6 +268,7 @@
         "idx_ei_quarantine_parts_series"
       ],
       "triggers": [
+        "trg_ei_quarantine_parts_named",
         "trg_ei_quarantine_parts_no_delete",
         "trg_ei_quarantine_parts_no_update"
       ]
@@ -283,6 +298,7 @@
         "idx_ei_quarantine_provenance_source"
       ],
       "triggers": [
+        "trg_ei_quarantine_provenance_named",
         "trg_ei_quarantine_provenance_no_delete",
         "trg_ei_quarantine_provenance_no_update"
       ]
@@ -297,6 +313,7 @@
       "unique": [],
       "indexes": [],
       "triggers": [
+        "trg_ei_quarantine_removals_named",
         "trg_ei_quarantine_removals_no_delete",
         "trg_ei_quarantine_removals_no_update"
       ]
@@ -317,6 +334,7 @@
       "indexes": [],
       "triggers": [
         "trg_ei_queue_attempts_no_delete",
+        "trg_ei_queue_attempts_no_replace",
         "trg_ei_queue_attempts_no_update"
       ]
     },
@@ -341,6 +359,7 @@
       "indexes": [],
       "triggers": [
         "trg_ei_queue_audit_no_delete",
+        "trg_ei_queue_audit_no_replace",
         "trg_ei_queue_audit_no_update"
       ]
     },
@@ -371,6 +390,8 @@
         "idx_ei_queue_dead_letters_state"
       ],
       "triggers": [
+        "trg_ei_queue_dead_letters_key",
+        "trg_ei_queue_dead_letters_named",
         "trg_ei_queue_dead_letters_no_delete",
         "trg_ei_queue_dead_letters_replayed"
       ]
@@ -405,6 +426,8 @@
       "triggers": [
         "trg_ei_queue_effects_done",
         "trg_ei_queue_effects_identity",
+        "trg_ei_queue_effects_key",
+        "trg_ei_queue_effects_named",
         "trg_ei_queue_effects_no_delete"
       ]
     },
@@ -436,6 +459,8 @@
       "indexes": [],
       "triggers": [
         "trg_ei_queue_messages_bound",
+        "trg_ei_queue_messages_key",
+        "trg_ei_queue_messages_named",
         "trg_ei_queue_messages_no_delete"
       ]
     },
@@ -462,6 +487,7 @@
       ],
       "triggers": [
         "trg_ei_queue_replays_no_delete",
+        "trg_ei_queue_replays_no_replace",
         "trg_ei_queue_replays_undo_only"
       ]
     },
@@ -500,6 +526,7 @@
       ],
       "triggers": [
         "trg_ei_register_deviations_no_delete",
+        "trg_ei_register_deviations_no_replace",
         "trg_ei_register_deviations_no_update"
       ]
     },
@@ -542,6 +569,7 @@
       ],
       "triggers": [
         "trg_ei_register_snapshot_rows_no_delete",
+        "trg_ei_register_snapshot_rows_no_replace",
         "trg_ei_register_snapshot_rows_no_update"
       ]
     },
@@ -568,6 +596,7 @@
       ],
       "triggers": [
         "trg_ei_register_snapshot_sheets_no_delete",
+        "trg_ei_register_snapshot_sheets_no_replace",
         "trg_ei_register_snapshot_sheets_no_update"
       ]
     },
@@ -597,6 +626,7 @@
       "indexes": [],
       "triggers": [
         "trg_ei_register_snapshots_no_delete",
+        "trg_ei_register_snapshots_no_replace",
         "trg_ei_register_snapshots_no_update"
       ]
     },
@@ -618,6 +648,7 @@
       "triggers": [
         "trg_ei_release_members_admitted",
         "trg_ei_release_members_no_delete",
+        "trg_ei_release_members_no_replace",
         "trg_ei_release_members_no_update"
       ]
     },
@@ -641,7 +672,9 @@
       ],
       "indexes": [],
       "triggers": [
+        "trg_ei_releases_named",
         "trg_ei_releases_no_delete",
+        "trg_ei_releases_no_replace",
         "trg_ei_releases_no_update"
       ]
     },
@@ -662,6 +695,7 @@
       ],
       "triggers": [
         "trg_ei_retention_holds_no_delete",
+        "trg_ei_retention_holds_no_replace",
         "trg_ei_retention_holds_release_only"
       ]
     },
@@ -676,7 +710,11 @@
         "name"
       ],
       "indexes": [],
-      "triggers": []
+      "triggers": [
+        "trg_ei_schema_versions_no_delete",
+        "trg_ei_schema_versions_no_replace",
+        "trg_ei_schema_versions_no_update"
+      ]
     },
     "ei_upkeep": {
       "columns": [

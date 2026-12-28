@@ -9,6 +9,7 @@
 // that the file is the exact revision under review before anyone can decide.
 //
 //   reviewActions(role, state, { is_author })   next steps, mirroring the Worker's TRANSITIONS
+//   outcomeOf(disposition, revision)            what the reviewer states about a review, for the usage figures
 //   revisionFromDraft(draft)                    a saved report as its frozen revision
 //   reviewFile(revision) / openReviewFile(text, digest)
 //   revisionChanges(previous, next)
@@ -32,7 +33,7 @@ export const STATE_LABELS = Object.freeze({
   draft: "Draft", submitted: "Waiting for review", changes_requested: "Changes requested", rejected: "Rejected",
   approved: "Approved", withdrawn: "Withdrawn", invalidated: "Approval no longer applies",
 });
-export const COPY_LABELS = Object.freeze({ issued: "Current", superseded: "Replaced by a newer copy", withdrawn: "Withdrawn" });
+export const COPY_LABELS = Object.freeze({ issued: "Current", superseded: "Replaced by another copy", withdrawn: "Withdrawn" });
 export const EVENT_REASONS = Object.freeze({ revision_changed: "The report was edited", report_corrected: "The issued copy was corrected" });
 
 // from > to: [label, needs a reason, needs the checked file, roles]. Kept equal to TRANSITIONS in worker/lib/pro/books.js by test/client-work.mjs.
@@ -55,6 +56,16 @@ export function reviewActions(role, state, { is_author = false } = {}) {
     // The author never decides on their own report.
     .filter((s) => !(is_author && s.to === "approved"));
 }
+
+/**
+ * What a review led to, for the usage figures (#802). Asked only when the Worker says it
+ * records them. Kept equal to DISPOSITIONS in review-telemetry-writer.js by test/client-work.mjs.
+ */
+export const OUTCOMES = Object.freeze({ no_change: "No change is needed", action_taken: "The client's position was changed", escalated: "Passed on to someone else", deferred: "Decided later" });
+
+/** The stated outcome with two facts about the opened file: how many evidence records it lists, and that none is withheld. No figures. */
+export const outcomeOf = (disposition, revision) => (Object.hasOwn(OUTCOMES, disposition) && revision ? { disposition, evidence_items: revision.evidence.length,
+  evidence_permitted: revision.state !== "withheld" && revision.evidence.every((e) => e.status !== "retracted") } : null);
 
 /* ---------------- saved report → revision → review file ---------------- */
 
@@ -150,6 +161,7 @@ export function comparisonCSV(cmp, { made_at }) {
     ["meta", "made_at", null, null, null, made_at],
     ["period", "cutoff", cmp.pinned.from.cutoff, cmp.pinned.to.cutoff, null, null],
     ["period", "revision_digest", cmp.pinned.from.digest, cmp.pinned.to.digest, null, null],
+    ["period", "currency", cmp.totals.from.currency, cmp.totals.to.currency, null, null],
     ["total", "assessed_value", cmp.totals.from.assessed_value, cmp.totals.to.assessed_value, null, `${cmp.totals.from.coverage}; ${cmp.totals.to.coverage}`]];
   if (cmp.totals.from.debt_value != null) rows.push(["total", "debt_value", cmp.totals.from.debt_value, cmp.totals.to.debt_value, null, null]);
   rows.push(["trend", cmp.trend.shown ? "percent" : "not_shown", null, null, cmp.trend.shown ? cmp.trend.pct : null, cmp.trend.shown ? null : cmp.trend.reasons.join("; ")]);
@@ -194,8 +206,9 @@ const ERRORS = Object.freeze({
   invalid_expiry: "Choose an end date in the future.", expiry_not_in_future: "Choose an end date in the future.", expiry_too_far: "Choose an end date within 90 days.",
   stale_version: "Someone else acted first. The review was loaded again.", transition_not_allowed: "This step is no longer possible. The review was loaded again.",
   different_revision: "The report under review has changed. The review was loaded again.",
-  self_approval: "You wrote this report, so someone else has to approve it.",
+  self_approval: "You wrote this report or sent it for approval, so someone else has to approve it.",
   reason_required: "Write a reason first.", invalid_reason: "Write a reason of up to 500 characters on one line.",
+  replaced_report_not_found: "The report this one replaces is not in this client's list. Open the client again and choose it.",
   manifest_differs: "This revision is already open with other contents.",
   approval_required: "This report needs an approval before a copy can be issued.",
   issuance_unavailable: "Issuing copies is not available right now. Nothing was issued.",

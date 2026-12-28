@@ -33,14 +33,14 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | Route | Flag | Auth | Notes |
 |---|---|---|---|
 | `GET /api/v2/reports/capabilities[?book=]` | — | session | A book outside the caller's mandates returns `404 not_found`, the same as a missing one. |
-| `POST /api/v2/reports` | `report_issuance` | session + book `issue` | Body `{idempotency_key, book_id, review_id, formats[], archive}`. The review must be `approved` and its reviewer still authorized. The same key with the same payload returns the same job; the same key with a different payload returns `409`. |
+| `POST /api/v2/reports` | `report_issuance` | session + book `issue` | Body `{idempotency_key, book_id, review_id, formats[], archive}`. The review must be `approved` and its reviewer still authorized. The same key with the same payload returns the same job; a refused (`denied`) or `failed` job is queued again under the same id, after every condition is checked anew; the same key with a different payload returns `409`. |
 | `GET /api/v2/reports/{job_id}` | `report_issuance` | session + book member | Returns the job state. |
-| `POST /api/v2/reports/{review_id}/approve` | `client_books` | session, reviewer | Body `{expected_version}`. Compare-and-set; self-approval returns `403`. |
+| `POST /api/v2/reports/{review_id}/approve` | `client_books` | session, reviewer | Body `{expected_version, revision_digest}`, both required. Compare-and-set; whoever wrote or submitted the report gets `403 self_approval`. |
 | `GET /api/v2/reports/consents` | `consent_center` | session | The current wording and digest per scope, and the member's own receipts, withdrawn ones included. |
 | `POST /api/v2/reports/consents` | `consent_center` | session, and book owner when a book is named | Body `{scope, book_id?, text_digest}`. `client_share` and `ai` need a book. An outdated digest returns `409 consent_wording_changed`. Giving the same consent twice returns the open receipt. |
 | `DELETE /api/v2/reports/consents/{scope}[?book=]` | `consent_center` | session | Withdraws that scope for that book, or the account-wide one without `book`. Book membership is not needed. Withdrawing `client_share` also ends the book's live links. |
 | `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is checked on every request, `If-None-Match` included, and again, at the new time, after the file is read from storage. Every refusal returns the same `404` with no body and no ETag. See [what a signed copy needs](#what-a-signed-copy-needs). |
-| `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | The token alone decides which copy is read; the page sends `shared` as `{artifact}`. Returns `format`, `manifest`, `signature` and `public_key` (`null` when the key is not known), the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
+| `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | The token alone decides which copy is read; the page sends `shared` as `{artifact}`. Returns `format`, `manifest`, `signature` and `public_key` (`null` when the key is not known), the original `issued_at`, status, `replacement`, corrections, pending notices and the downloaded-copy limitation. See [what a reader learns about the replacement](#what-a-reader-learns-about-the-replacement). |
 
 The workspace page (`assets/js/pro/consent-live.js`, built only with `pro_shell` on) uses the three consent routes and `GET /books`, which lists the books the member can give a permission for. It hides the section on `404`, and never shows a `401` or `503` as a permission that is off. After each change it reads the list again and reports what the server recorded (`test/consent-live-a11y.cjs`).
 
@@ -56,12 +56,13 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 | `POST /books` | `client_books` | accounts in `PRO_CLIENT_BOOK_ACCOUNTS` | Body `{client_alias}`. The list is a JSON array of account ids. Unset means nobody; a plan alone never grants it. |
 | `GET`, `POST /books/{id}/members` | `client_books` | owner | Body `{user_id, role, expires_at}`; role is `analyst`, `reviewer` or `client_viewer`. A new role replaces the old one. |
 | `DELETE /books/{id}/members/{user_id}` | `client_books` | owner | Ends every role that person holds on the book. The owner's own role is fixed. |
-| `POST /books/{id}/reviews` | `client_books` | owner, analyst | Body `{revision_digest, manifest_digest, replaces?}`. `replaces` ends the approval of the edited revision. |
+| `POST /books/{id}/reviews` | `client_books` | owner, analyst | Body `{revision_digest, manifest_digest, replaces?}`. `replaces` ends the approval of the edited revision, also one given at the same moment. A revision this book does not have returns `404 replaced_report_not_found` and starts nothing. |
 | `GET /books/{id}/reviews` | `client_books` | owner, analyst, reviewer | Every review of one book, newest first, at most 200. |
-| `GET /reviews`, `GET /reviews/{id}` | `client_books` | members | The inbox; one review with its history. |
-| `POST /reviews/{id}/state` | `client_books` | by role | Body `{to, expected_version, revision_digest, reason?}`. The version and the revision must be the ones on screen. |
+| `GET /reviews`, `GET /reviews/{id}` | `client_books` | members | The inbox; one review with its history. `usage_figures` is `true` only while review usage is recorded (#802). |
+| `POST /reviews/{id}/opened` | `client_books` | members | Body `{revision_digest, manifest_digest}`. The file of an approved report was opened and matched. Counted once per approval; returns `{recorded}`. |
+| `POST /reviews/{id}/state` | `client_books` | by role | Body `{to, expected_version, revision_digest, reason?, outcome?}`. The version and the revision must be the ones on screen. |
 | `GET /books/{id}/issued` | `client_books` and `report_issuance` | members | A client viewer also needs the owner's `client_share` consent, and sees only the copies a recipient's link could open now. |
-| `POST /issued/{id}/corrections` | `report_issuance` | owner | Body `{kind, reason, replacement_id?}`. Readers of the copy see the reason. A copy is replaced once, by a current copy. The approval behind a wrong copy ends. |
+| `POST /issued/{id}/corrections` | `report_issuance` | owner | Body `{kind, reason, replacement_id?}`. Readers of a replaced copy see the reason; a withdrawn copy has no readers. A copy is replaced once, by a current copy. The approval behind a wrong copy ends. |
 | `GET`, `POST /issued/{id}/links` | `report_issuance` and `report_sharing` | owner | Body `{expires_at}`, at most 90 days ahead. Needs the `client_share` consent and a copy that may be read now. The token is returned once and never stored. |
 | `DELETE /links/{id}` | `report_sharing` | owner | Closes the link for good. |
 | `GET`, `POST /schedules` | `report_sync` | Pro member | Body `{cadence, tz, template_id or layout, book_id?}`. `layout` is a list of section ids, see [recurring drafts](#recurring-drafts-782). Needs the `sync` consent. Without `book_id` it is a personal draft. The same book, rhythm, time zone and template as a schedule that is not cancelled is `409 already_scheduled`, so a repeated request after a lost answer adds nothing. |
@@ -85,6 +86,22 @@ Paths are under `/api/v2/reports`. The limits (50 books, 20 members, 20 schedule
 - The link's token follows `#`, so no server log holds it. The page removes it from the address and keeps it for the tab only.
 - The file check runs in the browser. "Signature not checked" (unknown key, or a browser without Ed25519) is never shown as altered or as verified. The public key comes from the same server as the file, so the check proves the copy is unchanged since issue, not who runs the server. `PRO_REPORTS_PUBLIC_KEYS` (`{"key id": "public key in hex"}`) keeps retired keys checkable.
 
+### What a reader learns about the replacement
+
+The owner of the book names the copy that replaces another, so its readers may know which file that is. `replacement` holds
+`artifact_id`, `format`, `sha256` (the file's fingerprint), `issued_at` and `status`, and nothing else:
+
+- It never holds the file, a link, the report revision, a reason, a later replacement, or anything about other readers. Opening the replacement needs a link of its own.
+- `status` is read at each request:
+  - `issued`: the copy is current, and its own plan, approval and reviewer checks pass now.
+  - `superseded` or `withdrawn`: the copy itself was replaced or withdrawn.
+  - `unavailable`: the copy was not replaced or withdrawn, but no link to it could open now, for example because its approval was withdrawn. The reason is not given.
+  - `unconfirmed`: those checks could not be made just now.
+- It is `null` when the named copy is not of the same book, is not in the database, or has a damaged record. `replaced_by` and the `replacement_id` of a correction are then `null` too.
+- A reader whose link is refused, or whose own copy was withdrawn, gets the same empty `404` as before.
+
+The page tells the reader to ask for a link to the other copy only while `replacement.status` is `issued`. In every other state it says what is known and sends the reader to the sender. It never calls a copy newer or earlier, because the owner may choose a replacement that was issued before the copy it replaces.
+
 Tests: `test/client-work.mjs` and `test/client-reports.cjs` (Chromium against the real router).
 
 ## Storage (`migrations/0070_pro_reports.sql`)
@@ -97,7 +114,7 @@ The tables stay empty while the restricted flags are off.
 | `pro_reviews`, `pro_review_events` | review state machine, one row per (book, revision digest). Events are **append-only** (triggers). |
 | `pro_consent_receipts` | `sync`, `client_share`, `ai` and `archive`, each with a digest of the exact wording |
 | `pro_issue_jobs`, `pro_issued` | idempotent jobs (`UNIQUE(org_id, idempotency_key)`), at most one artifact per (job, format), `usage_charged` set once |
-| `pro_access_grants`, `pro_access_receipts`, `pro_revocation_log` | recipient tokens (digest only), receipts, and revocations replayed after a restore. The log holds grant, artifact (withdrawal), mandate and correction entries; a correction entry's `detail` carries the correction id, replacement and reason, so a restore re-links the superseded copy. |
+| `pro_access_grants`, `pro_access_receipts`, `pro_revocation_log` | recipient tokens (digest only), receipts, and revocations replayed after a restore. The log holds grant, artifact (withdrawal), mandate and correction entries; the `detail` of a correction or withdrawal carries its record id, replacement and reason, so a restore brings back the record and its pending notices. |
 | `pro_corrections`, `pro_notices` | correction and withdrawal chain, one notice per active grant |
 | `pro_schedules`, `pro_schedule_periods` | recurring drafts. The primary key `(book_id, schedule_id, schedule_version, period_key)` makes ticks idempotent, and a new outcome is written only when the period has none under any version. |
 
@@ -113,10 +130,10 @@ Personal reports (#774–#778) need **none** of these tables.
 
 **Account deletion** removes the member's own books and everything in them, the archived files first. If a file cannot be removed, nothing is deleted and the member can retry. In another owner's book, only the member's access and consents are removed.
 
-Two things stay, both as opaque ids. How long to keep them is an **owner decision**:
+Two things stay. They hold opaque ids and, in the second, the owner's reasons. How long to keep them is an **owner decision**:
 
 1. The approval record in another owner's book still names the id of a reviewer who deleted their account. Recommended: keep it, because the owner relies on that record.
-2. The revocation log stays whole, because a restore needs it to keep access closed (#751). A correction's reason is part of its entry, so a reason must not name a person.
+2. The revocation log stays whole, because a restore needs it to keep access closed (#751). The reason of a correction or withdrawal is part of its entry, so a reason must not name a person. The form says so.
 
 If a queued job stores a file while its account is being deleted, the consumer finds the job gone and removes the file.
 

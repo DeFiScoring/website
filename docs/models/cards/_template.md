@@ -8,6 +8,13 @@ or as TODO. test/class-gate.mjs checks a card against this list.
 Describe what the model does and does not do. Do not state or imply accuracy,
 eligibility, regulatory standing or suitability. Words that do so are refused
 by the gate check (see BANNED_CARD_WORDS in worker/lib/class-gate.js).
+
+An optional last section, "For maintainers", may follow "Change history". The
+public page (scripts/methodology-hub.mjs) shows every other section except
+"Fixture summary" to readers who cannot open this repository. File paths, issue
+numbers and record ids belong in that section: the page folds it, and the
+generator refuses them in the sections it shows. Link a part of the methodology
+by its address on the site, such as [the bands](/methodology/#bands).
 -->
 
 ## Coverage
@@ -42,7 +49,7 @@ Positive and negative fixture counts and results. Must match the `fixtures` arti
 
 ## Validation status
 State plainly: "Not yet validated against outcomes." until #118 reports measured results, then link them.
-Then state who reviewed the model, using the wording recorded under #527 ([independent-validation.md](../independent-validation.md)): until the role model (#239) enforces a separate person, "Reviewed internally by a second role." When a reviewer who wrote neither the model nor its parameters has signed, say so, by role only. Where the card uses the word "validated", quote this definition:
+Then state who reviewed the model, using the sentence `validationStatement()` returns for this version (#527, [validation-decision-527.md](../validation-decision-527.md)). Without a validation record that is "Not independently validated. Not validated against outcomes." A review by a second role is not a validation: two roles can be one person ([roles-and-people.md](../roles-and-people.md)). Name reviewers by role only. Where the card uses the word "validated", quote this definition:
 
 > Validated means that a person other than the author reviewed the model's conceptual soundness (what it measures, why, and its stated limitations) and checked that the implementation computes what the card says, on the published fixtures, and recorded the result with a date and a role. It includes outcome tests only where the outcome definitions allow them (#249), and says so when they do not. It is not an audit, and not a statement about any supervisory standard.
 

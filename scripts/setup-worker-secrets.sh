@@ -73,15 +73,23 @@ TURNSTILE_SECRETS=(
   TURNSTILE_SITE_KEY          # public, but rotated via Worker endpoint
 )
 
+# ---- Required for a stored wallet score, all of them.
+#      See SECRETS.md, "What a complete wallet scan needs". ----
+SCAN_SECRETS=(
+  MORALIS_KEY                 # token balances
+  RPC_URL_10                  # our node, Optimism
+  RPC_URL_42161               # our node, Arbitrum One
+  RPC_URL_8453                # our node, Base
+  RPC_URL_137                 # our node, Polygon
+)
+
 # ---- Optional — improves quality but Worker degrades gracefully ----
 OPTIONAL_SECRETS=(
-  ALCHEMY_KEY                 # Tier 1 token discovery + RPC
-  MORALIS_KEY                 # Tier 2 token-balance fallback
   RESERVOIR_KEY               # NFT metadata
   COINGECKO_KEY               # CG Pro tier
   WC_PROJECT_ID               # WalletConnect Cloud
   OFAC_LIST_URL               # OFAC SDN snapshot URL
-  ETH_RPC_URL                 # Ethereum RPC fallback
+  ETH_RPC_URL                 # our node, Ethereum (replaces the public one in wrangler.jsonc)
 )
 
 put_one() {
@@ -109,6 +117,7 @@ read -rp "Continue? [y/N] " ans
 [ "$ans" = "y" ] || [ "$ans" = "Y" ] || { echo "Aborted."; exit 1; }
 
 put_group "REQUIRED (Worker won't boot without these)" "${REQUIRED_SECRETS[@]}"
+put_group "WALLET SCANS (without ALL of these no wallet score is stored)" "${SCAN_SECRETS[@]}"
 put_group "BILLING (Stripe)"                          "${BILLING_SECRETS[@]}"
 put_group "REPORTING (GitHub issues)"                 "${REPORTING_SECRETS[@]}"
 put_group "ALERTS (Gmail + Telegram)"                 "${ALERT_SECRETS[@]}"

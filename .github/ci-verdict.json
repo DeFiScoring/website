@@ -19,13 +19,13 @@
       "workflow": "security-quality.yml",
       "required_on": ["pull_request", "merge_group"],
       "skip_allowed_on": {},
-      "note": "Dependency review (pull_request only, inside the called workflow) and Source quality. On merge_group the per-PR review is proved by constituent evidence instead."
+      "note": "One job: dependency review (a step that runs on pull_request only) and source quality. On merge_group the per-PR review is proved by constituent evidence instead."
     }
   ],
   "constituent_evidence": {
     "on": ["merge_group"],
-    "check_name": "Dependency review",
-    "note": "Every pull request in a queue group must have a successful Dependency review on its head commit. A check run is matched by its exact name or by a name ending in ' / Dependency review' (a reusable-workflow prefix)."
+    "check_name": "Dependency review and source quality",
+    "note": "Every pull request in a queue group must have a successful \"Dependency review and source quality\" on its head commit: on a pull request that job always runs the review step. A check run is matched by its exact name or by a name ending in ' / Dependency review and source quality' (a reusable-workflow prefix)."
   },
   "uncovered": [
     {

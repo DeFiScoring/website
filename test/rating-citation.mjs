@@ -20,6 +20,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
 import { functionSource } from "../scripts/browser-scorers.mjs";
+import { REASON_CODES } from "../worker/lib/asset-bands.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FIX = path.join(root, "assets/fixtures/research");
@@ -32,7 +33,8 @@ function check(name, cond, detail) {
 const read = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"));
 const js = (f) => fs.readFileSync(path.join(root, "assets/js", f), "utf8");
 
-const sandbox = { window: {}, URLSearchParams, fetch: async (url) => {
+const warned = [];
+const sandbox = { window: { console: { warn: (...a) => warned.push(a.join(" ")) } }, URLSearchParams, fetch: async (url) => {
   const f = path.join(root, url.replace(/^\//, "").replace(/\?.*$/, ""));
   if (!fs.existsSync(f)) return { ok: false, status: 404, json: async () => ({}) };
   return { ok: true, status: 200, json: async () => JSON.parse(fs.readFileSync(f, "utf8")) };
@@ -46,14 +48,18 @@ const base = { subject_type: "asset", asset_id: "ast_x", snapshot_id: "ds-demo-2
 const rated = { ...base, value: 35, band: "moderate", status: "rated", model_version: "asset-2026.12-demo" };
 const t1 = C.text(rated, { name: "Aurelia" });
 check("rated text: subject, value, band, as-of, model, horizon, link, methodology",
-  /^asset rating of Aurelia: 35\/100 severity, Moderate risk; as of 2026-12-01; model asset-2026\.12-demo; 30-day horizon; \/research\/rating\/\?id=ast_x&snapshot=ds-demo-2026-12-01; methodology \/methodology\/#asset-risk$/.test(t1), t1);
+  /^Asset rating of Aurelia: 35\/100 severity, Moderate risk; as of 2026-12-01; model asset-2026\.12-demo; 30-day horizon; \/research\/rating\/\?id=ast_x&snapshot=ds-demo-2026-12-01; methodology \/methodology\/#asset-risk$/.test(t1), t1);
 const h1 = C.html(rated, { name: "Aurelia" });
+check("the text on screen is the copied text up to its links, and starts with a capital for every subject type",
+  h1.includes('<span class="defi-cite__full">' + t1.split("; /research/")[0] + "</span>") && /^NFT collection rating: 35/.test(C.text({ ...rated, subject_type: "nft_collection" })) && /^Asset rating: 35/.test(C.text({ ...rated, subject_type: undefined })), [h1, t1]);
 check("rated html: data-citation with subject, as-of, model attributes",
   /data-citation data-subject="asset" data-as-of="2026-12-01T00:00:00Z" data-model="asset-2026.12-demo"/.test(h1), h1);
 check("rated html: summary is subject · band · date (the 390px form)", /<summary>.*asset<\/span> · Moderate risk · <time datetime="2026-12-01T00:00:00Z">2026-12-01<\/time>/.test(h1), h1);
-check("rated html: record link is outside <details>, always visible", /<\/details> <a class="defi-cite__link" href="\/research\/rating\/\?id=ast_x&amp;snapshot=ds-demo-2026-12-01">/.test(h1), h1);
+check("rated html: record link is outside <details>, always visible", /<\/details> <span class="defi-cite__links"><a class="defi-cite__link" href="\/research\/rating\/\?id=ast_x&amp;snapshot=ds-demo-2026-12-01">/.test(h1), h1);
 check("#220 A3: rated html links the methodology beside the record link, outside <details>",
-  /<\/details> <a class="defi-cite__link"[^>]*>.*?<\/a> · <a class="defi-cite__method" data-methodology href="\/methodology\/#asset-risk">Methodology/.test(h1), h1);
+  /<\/details> <span class="defi-cite__links"><a class="defi-cite__link"[^>]*>.*?<\/a> <span class="defi-cite__tail">· <a class="defi-cite__method" data-methodology href="\/methodology\/#asset-risk">Methodology/.test(h1), h1);
+check("the separator before Methodology is in one unbreakable piece with it, so it never ends a line", !/<\/a> ·/.test(h1) &&
+  /\.defi-cite__tail \{ white-space: nowrap; \}/.test(fs.readFileSync(path.join(root, "assets/css/research.css"), "utf8")), h1);
 check("#220 A3: methodology_url is honoured when it is a /methodology/ path, and ignored otherwise",
   C.methodology({ ...rated, methodology_url: "/methodology/#ranking" }) === "/methodology/#ranking" &&
   C.methodology({ ...rated, methodology_url: "javascript:alert(1)" }) === "/methodology/#asset-risk" &&
@@ -64,6 +70,15 @@ check("#220 A3: an unknown as-of is stated, never replaced by today's date",
   !(C.text(nodate) + C.html(nodate)).includes(new Date().toISOString().slice(0, 10)), C.text(nodate));
 const wh = { ...base, value: null, band: null, status: "withheld", withheld_reason: "override_withholding", model_version: "asset-2026.12-demo" };
 check("withheld: no number, says why", !/\/100|\b\d+ severity/.test(C.html(wh) + C.text(wh)) && /not scored: withheld by a reviewer/.test(C.text(wh)), C.text(wh));
+// Every reason code the model contract can publish has words of its own; one it
+// does not know is said to be undescribed, and only the console names it.
+const reasonOf = (code) => (C.text({ ...wh, withheld_reason: code }).match(/not scored: ([^;]*);/) || [])[1];
+check("every published reason code is cited in words", REASON_CODES.every((c) => reasonOf(c) && !/_/.test(reasonOf(c)) && reasonOf(c) !== reasonOf("some_new_reason")) &&
+  new Set(REASON_CODES.map(reasonOf)).size === REASON_CODES.length, REASON_CODES.map((c) => [c, reasonOf(c)]));
+warned.length = 0;
+check("an unknown reason code: a general sentence, the code in the console only", reasonOf("another_new_reason") === "the recorded reason has no description yet" &&
+  !/another_new_reason/.test(C.html({ ...wh, withheld_reason: "another_new_reason" })) && warned.length === 1 && /another_new_reason/.test(warned[0]), [reasonOf("another_new_reason"), warned]);
+check("no reason at all is said as such", reasonOf(null) === "no reason recorded", reasonOf(null));
 const pa = { ...base, value: null, band: null, status: "partially_assessed", withheld_reason: "required_dimension_insufficient", model_version: "m" };
 check("partially assessed: named, no number", /partially assessed, no overall rating/.test(C.text(pa)) && /Partially assessed/.test(C.html(pa)) && !/\/100/.test(C.html(pa)), C.text(pa));
 const nomodel = { ...rated, model_version: null };
@@ -130,9 +145,9 @@ check("lint catches an uncited rating (mutation)", citable({ ...rated, model_ver
 // in its records. Adding a rating renderer means adding it here.
 const RENDERERS = {
   "research-index.js": "citation", "research-compare.js": "citation", "research-asset.js": "citation", "research-rating.js": "citation",
-  "asset-watchlist.js": "citation",
-  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "dashboard-watchlist.js": "dated", "score-breakdown.js": "dated", "reviewer-report.js": "dated",
-  "research-export.js": "export",
+  "asset-watchlist-page.js": "citation",
+  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "dashboard-watchlist.js": "dated", "score-breakdown.js": "dated", "score-lookup.js": "dated", "reviewer-report.js": "dated",
+  "research-export.js": "export", "subject-search.js": "line",
 };
 // Known gaps, each with its follow-up.
 const KNOWN_GAPS = {};
@@ -141,6 +156,8 @@ const NOT_RENDERERS = { "watchlist.js": /\bscore\b|\/100|as_of/i };
 const cites = {
   citation: (src) => /DefiCitation/.test(src),
   dated: (src) => /\/methodology\//.test(src) && /data-as-of/.test(src) && /date unavailable/.test(src),
+  // One line in a result list: its date and its critical condition, and a link to the asset, whose page cites it.
+  line: (src) => /"as of " \+/.test(src) && /condition\(r\)/.test(src) && /model_withdrawn/.test(src) && /critical_condition/.test(src),
   export: (src) => /\bas_of\b/.test(src) && /\/methodology\//.test(src),
 };
 const listed = Object.keys(RENDERERS);
@@ -178,10 +195,23 @@ const bObs = await badge({ ...scoreBody, as_of: "2026-12-09T12:00:00.000Z" });
 check("risk-badge: an observed score states its as-of in the accessible name and beside the pill, with a methodology link",
   /as of 2026-12-09/.test(bObs.attrs["aria-label"]) && bObs.attrs["data-as-of"] === "2026-12-09T12:00:00.000Z" &&
   /as of 2026-12-09/.test(bObs.after) && /href="\/methodology\/#protocol-safety-score-0100"/.test(bObs.after), { aria: bObs.attrs["aria-label"], after: bObs.after });
+check("risk-badge: the accessible name and the tooltip start with the score, its scale and direction, and the band's name",
+  ["aria-label"].map((k) => bObs.attrs[k]).concat(bObs.title).every((t) => t.startsWith("Protocol Safety Score 72 of 100, higher is safer. Yellow band. Demo · ")), { aria: bObs.attrs["aria-label"], title: bObs.title });
+{
+  // One vocabulary: the three names of methodology.md §3.5, never the words of an asset rating.
+  const pills = await Promise.all([["green", 88], ["yellow", 64], ["red", 41]].map(([band, score]) => badge({ ...scoreBody, band, score, as_of: null })));
+  const shown = pills.map((b) => b.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+  check("risk-badge: the bands read Green, Yellow and Red band", shown.join() === "Green band 88,Yellow band 64,Red band 41", shown);
+  const sec = fs.readFileSync(path.join(root, "methodology.md"), "utf8").split("### 3.5 Protocol bands")[1].split("### 3.6")[0];
+  check("risk-badge: every band it names is a band of methodology.md §3.5", ["Green", "Yellow", "Red"].every((b) => sec.includes(`**${b}** |`)));
+  for (const f of ["risk-badge.js", "risk-scanner.js"])
+    check(`${f}: no protocol band uses the words of an asset rating`, !/"(?:Low|Medium|High|Moderate|Elevated|Severe) risk"|"Medium"|"Healthy"/.test(js(f).replace(/^\s*\/\/.*$/gm, "")));
+}
 const bNo = await badge({ ...scoreBody, as_of: null });
 check("risk-badge: a score without an as-of says 'date unavailable', never today's date",
   /date unavailable/.test(bNo.attrs["aria-label"]) && /date unavailable/.test(bNo.after) && noToday(bNo.attrs["aria-label"] + bNo.after), { aria: bNo.attrs["aria-label"], after: bNo.after });
 const bStale = await badge({ ...scoreBody, status: "stale", age_seconds: 7 * 3600, as_of: "2026-12-09T12:00:00.000Z", reason: "upstream_http_503", source: "demo" });
+check("risk-badge: a stale score names its band in words too, because its label gives the age", bStale.attrs["aria-label"].startsWith("Protocol Safety Score 72 of 100, higher is safer. Yellow band. "), bStale.attrs["aria-label"]);
 check("risk-badge: a stale score keeps its as-of and the methodology link", /as of 2026-12-09/.test(bStale.after) && /\/methodology\//.test(bStale.after), bStale.after);
 const bNone = await badge({ success: true, status: "insufficient", score: null });
 check("risk-badge: no citation is added where no score is shown", bNone.after === "", bNone.after);
@@ -226,7 +256,9 @@ check("watched wallets: a score is dated by its own scored_at", /data-as-of="202
 check("watched wallets: a score without a readable date says 'date unavailable', never today's date or 'Invalid Date'",
   [null, undefined, "garbage"].every((t) => { const h = scoredCell({ score: 640, scored_at: t }); return /date unavailable/.test(h) && noToday(h) && !/Invalid/.test(h); }));
 check("watched wallets: a wallet with no score has no as-of", !/data-as-of/.test(scoredCell({ score: null, scored_at: "2026-12-09T12:00:00.000Z" })));
-check("watched wallets: the scale is stated and links the methodology", /wallet score from 300 to 850/.test(wlSrc) && resolvePublished(root, /METHODOLOGY_URL = "([^"]+)"/.exec(wlSrc)[1])?.anchorOk);
+const wlMethod = /METHODOLOGY_URL = "([^"]+)"/.exec(wlSrc.replace(/"\s*\+\s*"/g, ""))[1]; // joined literals, as published-links.mjs reads them
+check("watched wallets: the scale is stated and links the section of the methodology that explains the score",
+  /wallet score from 300 to 850/.test(wlSrc) && /^\/methodology\/#wallet-score-/.test(wlMethod) && resolvePublished(root, wlMethod)?.anchorOk, wlMethod);
 
 // score-breakdown.js modal citation.
 const sbBox = { window: {}, document: { addEventListener() {} } };

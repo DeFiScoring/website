@@ -54,7 +54,7 @@
       S.announce(view, "Changelog unavailable.");
       return;
     }
-    banners.innerHTML = ans.demo ? S.block("demo", { title: "Changelog", detail: "Synthetic demo entries that describe the demo fixtures, not published methodology changes." }) : "";
+    banners.innerHTML = ans.demo ? S.block("demo", { title: "Changelog", detail: "Invented entries, not published methodology changes." }) : "";
     if (!ans.total) {
       body.innerHTML = S.block("empty", { title: "Changelog", detail: "No change has been recorded yet." });
       S.announce(view, "No changes recorded.");

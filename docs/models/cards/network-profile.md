@@ -139,9 +139,13 @@ The frame has five dimensions: `consensus_security`, `decentralisation_control`,
 - a cycle, a future observation and a stale observation;
 - an unclassified mechanism.
 
+## Typed values, measures and critical facts
+[`network-facts.md`](../network-facts.md) says what each factor's value may look like, what follows from the values together (producers needed for control, time left to leave before an upgrade, halted share, settlement time) and which facts nothing else offsets. It adds no overall value.
+
 ## Validation status
 Not yet validated against outcomes. Profiles carry no prediction, so there is no outcome to validate until a rated model consumes them (#186).
 
 ## Change history
 - 0.1.0-draft (2026-12-15): first frame, applicability matrix, factor inventory, classification of the 11 supported networks, and the inheritance rule (#514).
 - 2026-12-23: two evidence rules corrected (#514). A disagreement inside a nested value, such as an upgrade delay, read as agreement and now reads `conflicting`. One source giving two values for one date took the last to arrive and now reads `conflicting`. An independent oracle checks the states and the inheritance rule (`docs/models/oracles-network.md`). No factor, threshold or classification changed.
+- 2026-12-27: typed values, four measures, six critical facts and evidence references added in `worker/lib/network-facts.js` (#514). No factor, threshold or classification changed.

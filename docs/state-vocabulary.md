@@ -26,9 +26,18 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
    polite `role="status"` region per view (`DefiStatus.announce`), created on
    first use. Loading regions carry `aria-busy="true"` until they resolve
    (`DefiStatus.render` sets and clears it).
+   The result of an action (saved, removed, not saved) is not a data state. On
+   a dashboard page it goes through the one message box,
+   `DefiToast(message, kind)` in `assets/js/toast.js`: a success is a status, a
+   failure an alert. `DefiToast.whyNot` says in words why a change was not made
+   and keeps the code in the console. What is wrong with a field stands beside
+   that field.
 5. **`.defi-empty` means empty.** The legacy placeholder class stays only for
    the `empty` meaning; every other meaning moves to a state-block as pages
-   adopt it.
+   adopt it. A dashboard page without a wallet to describe carries
+   `_includes/dashboard/signed-out.html` in that box. `assets/js/session-gate.js`
+   shows one part of it: checking, signed out, signed in without a wallet, or
+   the check failed. A failed check is never worded as "not signed in".
 6. **Times are UTC.** `since` renders as `YYYY-MM-DD HH:MM UTC` with a
    machine-readable `<time datetime>`.
 
@@ -86,7 +95,8 @@ Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
 | Response | State |
 |---|---|
 | No chain summaries at all | `unavailable` |
-| Every chain has `error` or a non-empty `errors[]` | `unavailable` ("All N chains unavailable") |
+| Every chain has `error` or a non-empty `errors[]`, and nothing was found | `unavailable` ("All N chains unavailable") |
+| Every chain has one, but tokens were found (a chain can answer for its native coin only) | `partial` ("No chain could be read in full") |
 | Some chains failed | `partial` ("F of N chains unavailable") |
 | All chains answered, no positions | `no-holdings` |
 | Score answer with `scored: false` or `score: null` | `insufficient` |
@@ -95,7 +105,60 @@ Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
 `DefiStatus.freshness(asOf, now, budgetMs)` returns `stale` past a budget the
 caller supplies; it holds no thresholds of its own.
 
+## Pillars of a wallet score
+
+A pillar that is not a reading is held at a neutral 50. There are two reasons
+for it, and they never share a word (`SOURCES` in `assets/js/score-bands.js`):
+
+- **no activity found** (∅): every read for the pillar answered, and the wallet
+  has nothing there.
+- **could not be read, estimated** (◔): a read for the pillar failed or got no
+  answer. The response names those reads in `inputs_failed` and `inputs_unread`.
+
+When a page does not know whether the read worked, the second one applies. It
+also applies to a debt whose collateral or prices could not be read: the engine
+counts that pillar as read, but without a health factor its 50 is no reading, so
+the page leaves its weight out of the live data.
+
+A pillar for which only some of the sources answered keeps its value and its
+weight.
+
+A score that was made without some of its reads says so once, beside the number:
+"Incomplete.", what could not be read, and "Try again" (`incompleteHtml` in
+`assets/js/score-credential.js`, the same line on My Score, the Overview and the
+public score). The pillars keep their own notes.
+
+A wallet without a score has no pillar values either. Each pillar then reads
+"Not scored" with what was found, never the neutral 50 or a reading, and the line
+under the headline says why there is no score.
+
+The breakdown of a pillar names only what the pillar reads. That list is
+`PILLAR_INPUTS` in `worker/lib/score.js`.
+
+### The public score of any address
+
+`/dashboard/score/?wallet=0x…` (`assets/js/score-lookup.js`) shows a stranger's
+score to a reader who may have no account, so it says less than the reader's own
+page. A pillar has its value, weight and state, and a pillar that is a reading
+says "Read from live data." or "Partly read" instead of the engine's sentence,
+which quotes balances, positions and health factors. When there is no score to show:
+
+| What happened | What the page says | Try again |
+|---|---|---|
+| no transaction, balance, position or vote found | no score yet, no on-chain activity was found | no |
+| no source answered | score unavailable, not a zero | yes |
+| more than 30 reads a minute from one network, or 10 for one address | too many checks, try again in a minute | yes |
+| the service failed or could not be reached | could not be read just now; says nothing about the wallet | yes |
+| a price feed has stopped | current scores are paused, and since when | no |
+| the address is refused | we cannot show a score for this address | no |
+| not an address | next to the field, and nothing is requested | |
+
 ## API
+
+Where a state replaces the content, use `render` or `block`. `line` is for a
+notice above a page's main content. Its label and `detail` are always in view;
+`more` and `rely` open under them ("Details"). What a reader must know to read
+the page correctly goes in `detail`, never only in `more`.
 
 ```js
 DefiStatus.render(el, "partial", {
@@ -105,9 +168,21 @@ DefiStatus.render(el, "partial", {
   rely: "Balances on Ethereum, Base and Polygon are current.",
   action: { label: "Retry the scan", href: "#retry" },
 });
+notices.innerHTML = DefiStatus.line("demo", {
+  detail: "Invented assets and figures, not market data.",
+  more: "This is a sample data set dated 2026-12-01.",
+});
 cell.innerHTML = DefiStatus.badge("unpriced");
 el.textContent = DefiStatus.figure(value, state, fmtUsd);
 ```
+
+`line` is one line that opens. Its styles are in `assets/css/research.css`: only
+the research pages use it, and every other page would carry them for nothing.
+
+`action` is a link (`href`) or, when a page script does the work, a button that
+carries a data attribute: `{ label: "Try again", attr: "data-rwa-refresh" }`.
+Add `primary: true` when it is the main thing to do on the page. The words for
+the account action are always "Sign in".
 
 ## Tests
 

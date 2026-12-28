@@ -50,7 +50,7 @@ The adapter never holds a URL or a credential.
 
 | Concern | Rule |
 |---|---|
-| Method allowlist | `READ_METHODS`: `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getBalance`, `eth_getTransactionCount`, `eth_call`, `eth_getLogs`, `eth_getTransactionReceipt` (owner decision D08; no typed operation sends it yet). `eth_getProof` stays refused. Typed operations map only to these, and any other method is refused before sending (defence in depth). Index operations are not offered over plain RPC, so they return `unsupported`. |
+| Method allowlist | `READ_METHODS`: `eth_chainId`, `eth_blockNumber`, `eth_getBlockByNumber`, `eth_getBlockByHash`, `eth_getBalance`, `eth_getTransactionCount`, `eth_call`, `eth_getLogs`, `eth_getCode`, `eth_getStorageAt`, `eth_getTransactionReceipt` (owner decision D08; no typed operation sends it yet), and `eth_gasPrice` and `eth_maxPriorityFeePerGas` for `getFeeData` (#1722; refused in read class `published`, because no final block holds a fee). `eth_getProof` stays refused. Typed operations map only to these, and any other method is refused before sending (defence in depth). Index operations are not offered over plain RPC, so they return `unsupported`. |
 | Identity | Checks `eth_chainId` and the hash of block 0 against the registry on first use, every `reverifyMs`, and after any transport failure, always before the data read. On a mismatch the endpoint becomes `wrong-network` (`wrong_network_id` / `wrong_genesis`), and every later read is refused without a request until the endpoint is rebuilt. |
 | Capabilities | `probeCapabilities` observes the finalized tag, state at the head, archival state at an old block, the widest accepted log span (a ladder, recorded as "verified up to") and batch. `capabilityRows()` returns #204 rows: `verified`, `not_offered` or `declared`. A `required` capability that is missing gives the state `capability-missing`. |
 | Archive | A non-archival endpoint refuses state reads more than `recentWindow` blocks below the head (`no_archive`) without sending. |
@@ -148,6 +148,38 @@ by which host it called, across five environment combinations. `test/flow2.mjs`
 itself passes unchanged (22/22). Moving `lib/auth.js` onto the profile is shared
 worker code and comes later. `ethCall` in `lib/providers.js` can use such an
 endpoint through the chain reader.
+
+### Moving from a setting to an enrolled endpoint
+
+The settings `RPC_URL_<chainId>`, `ETH_RPC_URL`, `ARB_RPC_URL` and `POLY_RPC_URL`
+**are still needed today, and will be replaced**. The live site knows its own nodes
+only through them ([SECRETS.md](../../SECRETS.md#what-a-complete-wallet-scan-needs)),
+so set them. The chain reader replaces them for ratings once an endpoint is
+enrolled. No code stops reading them, and there is no removal date. New code should
+not read them; it should use the reader.
+
+| | A setting | An enrolled endpoint |
+|---|---|---|
+| Network checked before an answer counts | no | chain id and genesis hash |
+| Named in the answer | `legacy_public`, marked `unverified_source` | its endpoint id |
+| A second node when it fails | no | the standby of the routing revision |
+| Taken out of use | a new deployment | a change of its registry row |
+
+To move one, an operator:
+
+1. keeps the setting. The registry row refers to it by name (`bind:RPC_URL_10`),
+   so the address is not copied and no secret moves;
+2. records the genesis hash of the chain, then adds the provider and endpoint
+   rows of the profile above, with `hosting` when the node is our own;
+3. enrolls and verifies the endpoint ([enrollment](../ops/enrollment-rehearsal.md));
+4. publishes a routing revision that names it, and compares it in `shadow` mode
+   of the [chain reader](chain-reader.md) before `on`.
+
+To go back, switch the reader off: the setting answers again at once.
+
+A setting can be removed only when nothing reads it by name. Today `lib/providers.js`
+reads `RPC_URL_<chainId>` and `ETH_RPC_URL`, sign-in uses the same two, and the
+gas reader uses the three named ones. Steps 2 to 4 have not been done for any chain.
 
 ## History
 

@@ -4,7 +4,7 @@ Evidence reviewed on 2026-12-22 against main `1baa42c4` and the pinned drafts be
 
 | Decision | Evidence available for review | Remaining gate |
 |---|---|---|
-| Core portfolio | The shared #871/#872 fixture shows a scoped breach, receipt-linked wallet flow, a missing-source interruption and monitoring at zero AI budget. Closed #846 passed 38 proof-binding and 66 D1 cases on the reviewed revision. #848 passed 41 shared-observation store cases. | Live chooser and mobile return, routed exact-chain proof, live scheduling, the S18-F05 four-decimal tie, physical devices and participant comprehension. |
+| Core portfolio | The shared #871/#872 fixture shows a scoped breach, receipt-linked wallet flow, a missing-source interruption and monitoring at zero AI budget. Closed #846 passed 38 proof-binding and 66 D1 cases on the reviewed revision. #848 passed 41 shared-observation store cases. | Live chooser and mobile return, routed exact-chain proof, live scheduling, physical devices and participant comprehension. |
 | Personal Pro report | The built Reports route exports local JSON from the same sealed view. The #871 candidate also passes Chromium PDF/CSV parity, save, reopen and correction checks. | Draft and owner plan-wording review, physical device qualification and advisor export study. [#871 candidate](https://github.com/DeFiScoring/website/pull/1337) |
 | News metadata | Admitted headline and link have a distinct internal-display permission. | Source-specific rights and expiry. |
 | News derived summary | The incident fixture distinguishes disputed figures, date and measurement window. | Derivation, attribution and audience rights per source. [#855 candidate](https://github.com/DeFiScoring/website/pull/1298) |

@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 import { positionMeasures } from "../worker/lib/position-math.js";
 import { scopeHealth } from "../worker/lib/loan-health.js";
 import * as decimal from "../worker/lib/decimal.js";
+import * as chain from "../tools/intel/lib/chainacct.js";
+import { CONTRACT_VERSION as NUMREF_VERSION } from "../tools/intel/lib/numref.js";
 import { seeded } from "../tools/intel/finance/prng.js";
 import { checkProperty, replayRegister, validateRegister } from "../tools/intel/finance/property.js";
 import { INVARIANTS, DIVERGENCES, defaultReference, propertyFor, examplesFor, validateCatalogue, validateSut, validateRegisterEntries } from "../tools/intel/finance/invariants.js";
@@ -43,11 +45,20 @@ const sut = Object.freeze({ positionMeasures, scopeHealth, decimal });
 const REGISTER = "tools/intel/finance/counterexamples.v1.json";
 const register = readJson(REGISTER);
 
-/* Synthetic fixture source (FIXTURE_INTERFACE), provisional until DeFiScoring/website#1113. */
+/* Synthetic fixture source (FIXTURE_INTERFACE). Amounts of the last cases come from INT-045; its fixtures have no prices or thresholds. */
 const leg = (id, side, amount, price = "1", extra = {}) => ({ id, side, amount, price, price_status: "observed", ...(side === "collateral" ? { lt_bps: 8000 } : {}), ...extra });
 const lhPos = (claim_id, account_id, side, value_usd, extra = {}) => ({ claim_id, account_id, protocol: "lend-x", scope: "account", side, asset_id: side === "debt" ? "ast_usdc" : "ast_eth", value_usd, ...(side === "debt" ? {} : { threshold: "0.80" }), ...extra });
+const poolCase = readJson("test/fixtures/intel/chain/pool.json").lifecycle, claims = readJson("test/fixtures/intel/chain/exposure.json");
+const pool = chain.replayPool(poolCase.events), usd6 = (raw) => chain.formatUnits(raw, 6);
+/** What the last depositor's shares are worth, and what the pool has lent out. */
+const poolAmounts = { claim: usd6((pool.owners.alice * pool.rate) / chain.RAY), borrows: usd6(pool.borrows) };
+/** A wrapped token looked through to its base, and a receipt at 1.02 of its base: 18 and 6 decimals. */
+const claimAmounts = ["erin", "bob"].map((who) => {
+  const h = claims.holdings.find((x) => x.holder === who), base = chain.lookThrough(claims.tokens, h.token);
+  return chain.formatUnits((BigInt(h.raw) * base.num) / base.den, claims.tokens[base.base].decimals);
+});
 const syntheticFixtures = Object.freeze({
-  id: "synthetic-lending-fixtures/1", synthetic: true, provisional_until: ["DeFiScoring/website#1113"],
+  id: "synthetic-lending-fixtures/2", synthetic: true,
   legs: () => [
     { legs: [leg("weth", "collateral", "12500"), leg("usdc", "debt", "8000")] },                // HF 1.25 (#791 table)
     { legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000")] },                        // exactly at
@@ -57,8 +68,11 @@ const syntheticFixtures = Object.freeze({
     { legs: [leg("c", "collateral", "1" + "0".repeat(30), "100000000"), leg("d", "debt", "1")] }, // huge
     { legs: [leg("c", "collateral", "0.000000000000000001", "0.00000001"), leg("d", "debt", "0.00000001")] }, // dust, scale 18
     { legs: [leg("c", "collateral", "5"), leg("x", "collateral", "5", "1", { collateral_enabled: false })] },  // zero debt
+    { legs: [leg("pool", "collateral", poolAmounts.claim), leg("d", "debt", poolAmounts.borrows)] },
+    { legs: [leg("w", "collateral", claimAmounts[0], "2500.5"), leg("r", "collateral", claimAmounts[1]), leg("d", "debt", "6246")] },
   ],
   positions: () => [
+    { positions: [lhPos("g-c", "acct_G", "collateral", poolAmounts.claim), lhPos("g-d", "acct_G", "debt", poolAmounts.borrows)] },
     { positions: [lhPos("a-c", "acct_A", "collateral", "12500"), lhPos("a-d", "acct_A", "debt", "8000"), lhPos("b-c", "acct_B", "collateral", "2000"), lhPos("b-d", "acct_B", "debt", "2000")] },
     { positions: [lhPos("e-c", "acct_E", "collateral", "1000"), lhPos("e-d", "acct_E", "debt", "800")] },
     { positions: [lhPos("f-c", "acct_F", "collateral", "2.000000000000000001", { threshold: "1" }), lhPos("f-d", "acct_F", "debt", "2")] }, // was DIV-002 until #850 (CX-006, now fixed)
@@ -74,8 +88,8 @@ const MUTANTS = [
   { id: "FM04", area: "Conservation", file: PM_FILE, before: 'const eligible = l.side === "collateral" && l.collateral_enabled !== false && lt !== 0;', after: 'const eligible = l.side === "collateral" && lt !== 0;' },
   { id: "FM05", area: "Shock", file: PM_FILE, before: 'const shock = l.side === "collateral" ? cShock : dShock;', after: 'const shock = l.side === "collateral" ? dShock : cShock;' },
   { id: "FM06", area: "Shock", file: LH_FILE, before: "const shocked = mul(v, S + sh);", after: "const shocked = mul(v, S - sh);" },
-  { id: "FM07", area: "Scope netting", file: LH_FILE, before: "p.scope === 'market' ? `market:${p.market}` : 'account'", after: "'account'" },
-  { id: "FM08", area: "Scope netting", file: LH_FILE, before: "[p.protocol, p.account_id, p.scope", after: "[p.protocol, p.scope" },
+  { id: "FM07", area: "Scope netting", file: LH_FILE, before: "p.scope === 'market' ? `market:${sameAddress(p.market)}` : 'account'", after: "'account'" },
+  { id: "FM08", area: "Scope netting", file: LH_FILE, before: "[p.protocol, sameAddress(p.account_id), p.scope", after: "[p.protocol, p.scope" },
   { id: "FM09", area: "Bounds", file: PM_FILE, before: 'div(String(lt), "10000", 4)', after: 'div(String(lt), "1000", 4)' },
   { id: "FM10", area: "Rounding direction", file: LH_FILE, before: "const mul = (a, b) => (a * b) / S;", after: "const mul = (a, b) => (a * b + S - 1n) / S;" },
   { id: "FM11", area: "Display rounding", file: LH_FILE, before: "a = (a + unit / 2n) / unit;", after: "a = a / unit;" },
@@ -191,25 +205,26 @@ async function fullSuite() {
     check("harness: seeded() honours TEST_SEED and names the replay command", s.seed === 9 && s.overridden && s.reproduce() === "TEST_SEED=9 node test/intel-financial-invariants.mjs");
     check("harness: case seeds differ by index and are stable", prng.caseSeed(1, 0) !== prng.caseSeed(1, 1) && prng.caseSeed(1114, 7) === prng.caseSeed(1114, 7));
   }
-  // ---- the provisional reference against INT-044's rationals (landed since; written separately) ----
+  // ---- the reference's totals against plain integers: one common denominator and no rational code ----
   {
-    const N = await import("../tools/intel/lib/numref.js");
     const gen = I.positionGen(defaultReference, { shocks: I.shocksGen() });
-    const factor = (p) => (p == null ? N.R1 : N.radd(N.R1, N.rdiv(N.ratOfDecimalText(p), N.rint(100))));
+    const int = (text, places) => { const [i, f = ""] = text.replace("-", "").split("."); return (text.startsWith("-") ? -1n : 1n) * BigInt(i + f.padEnd(places, "0")); };
+    const hundred = 10n ** 8n, factor = (p) => (p == null ? hundred : hundred + int(p, 6)); // percent with 6 places, so 1 is 10^8
+    const units = 10n ** BigInt(60 + 8 + 8 + 4); // places of the amount, the price, the factor and the threshold
     let bad = null, debts = 0;
     for (let i = 0; i < 500 && !bad; i++) {
-      const x = gen(prng.mulberry32(prng.caseSeed(seed, i)));
-      const c = factor(x.shocks.collateral_pct), d = factor(x.shocks.debt_pct);
-      const value = (l) => N.rmul(N.rmul(N.ratOfDecimalText(l.amount), N.ratOfDecimalText(l.price)), l.side === "debt" ? d : c);
-      const add = (legs, f) => legs.reduce((t, l) => N.radd(t, f(l)), N.R0);
-      // A zero threshold leaves the leg out of every collateral total, as Aave V3 does.
-      const col = x.legs.filter((l) => l.side === "collateral" && l.collateral_enabled !== false && (x.shocks.lt_bps ?? l.lt_bps) !== 0), debt = x.legs.filter((l) => l.side === "debt");
-      const want = { eligible: add(col, value), weighted: add(col, (l) => N.rmul(value(l), N.rat(BigInt(x.shocks.lt_bps ?? l.lt_bps), 10_000n))), debt: add(debt, value) };
+      const x = gen(prng.mulberry32(prng.caseSeed(seed, i))), want = { eligible: 0n, weighted: 0n, debt: 0n };
+      for (const l of x.legs) {
+        const v = int(l.amount, 60) * int(l.price, 8), lt = x.shocks.lt_bps ?? l.lt_bps;
+        if (l.side === "debt") { want.debt += v * factor(x.shocks.debt_pct) * 10_000n; debts++; continue; }
+        // A zero threshold leaves the leg out of every collateral total, as Aave V3 does.
+        if (l.collateral_enabled === false || lt === 0) continue;
+        want.eligible += v * factor(x.shocks.collateral_pct) * 10_000n; want.weighted += v * factor(x.shocks.collateral_pct) * BigInt(lt);
+      }
       const got = defaultReference.positionTotals(x);
-      if (debt.length) debts++;
-      for (const k of Object.keys(want)) if (N.rcmp(want[k], got[k]) !== 0) bad = { i, k, want: `${want[k].n}/${want[k].d}`, got: `${got[k].n}/${got[k].d}` };
+      for (const k of Object.keys(want)) if (got[k].n * units !== want[k] * got[k].d) bad = { i, k, want: `${want[k]}/${units}`, got: `${got[k].n}/${got[k].d}` };
     }
-    check("reference: 500 generated positions give the same exact totals through INT-044's numref rationals", !bad && debts > 100, bad ?? debts);
+    check("reference: 500 generated positions give the same exact totals in plain integer arithmetic", !bad && debts > 100, bad ?? debts);
   }
   // ---- generators: determinism and boundary over-sampling ----
   {
@@ -372,9 +387,11 @@ async function fullSuite() {
   {
     check("contract: invariant catalogue is well formed", validateCatalogue().length === 0, validateCatalogue());
     check("contract: the injected SUT matches SUT_INTERFACE", validateSut(sut).length === 0, validateSut(sut));
-    check("contract: the reference is marked provisional until #1112", I.validateReference(defaultReference).length === 0 && defaultReference.provisional_until.includes("DeFiScoring/website#1112"));
-    check("contract: the synthetic fixture source satisfies FIXTURE_INTERFACE (provisional until #1113)", I.validateFixtureSource(syntheticFixtures).length === 0, I.validateFixtureSource(syntheticFixtures));
-    check("contract: a non-synthetic or unmarked fixture source is refused", I.validateFixtureSource({ ...syntheticFixtures, synthetic: false }).length > 0 && I.validateFixtureSource({ ...syntheticFixtures, provisional_until: [] }).length > 0);
+    check("contract: the reference computes with INT-044's module, and one that names other arithmetic is refused", I.validateReference(defaultReference).length === 0 && defaultReference.arithmetic === NUMREF_VERSION && I.validateReference({ ...defaultReference, arithmetic: "own/1" }).length === 1);
+    check("contract: the synthetic fixture source satisfies FIXTURE_INTERFACE", I.validateFixtureSource(syntheticFixtures).length === 0, I.validateFixtureSource(syntheticFixtures));
+    check("contract: a fixture source that is not marked synthetic is refused", [false, undefined, "yes"].every((synthetic) => I.validateFixtureSource({ ...syntheticFixtures, synthetic }).length > 0));
+    check("fixtures: amounts replayed by INT-045 are the ones its fixtures state (pool claim 1011, borrows 320, claims 3 and 306)", poolAmounts.claim === "1011.000000" && String(pool.borrows) === poolCase.expected.borrows && poolAmounts.borrows === "320.000000"
+      && claimAmounts.join() === "3.000000000000000000,306.000000", { poolAmounts, claimAmounts });
     check("contract: an incomplete SUT or reference is refused", validateSut({ positionMeasures }).length > 0 && I.validateReference({ id: "x" }).length > 0);
     let refused = false; try { I.runInvariants({ sut: {}, seed: 1 }); } catch { refused = true; }
     check("contract: runInvariants refuses an invalid SUT before running anything", refused);
@@ -383,8 +400,8 @@ async function fullSuite() {
     check("contract: catalogue in financial-invariants.v1.json equals the module's", JSON.stringify(c.invariants) === JSON.stringify(INVARIANTS.map(pick)), { contract: c.invariants?.length });
     check("contract: areas, divergences and interfaces match", JSON.stringify(c.areas) === JSON.stringify(I.AREAS) && JSON.stringify(c.divergences) === JSON.stringify(DIVERGENCES)
       && JSON.stringify(c.interfaces.sut) === JSON.stringify(I.SUT_INTERFACE) && JSON.stringify(c.interfaces.reference.shape) === JSON.stringify(I.REFERENCE_INTERFACE) && JSON.stringify(c.interfaces.fixtures.shape) === JSON.stringify(I.FIXTURE_INTERFACE));
-    check("contract: schemas and provisional markers match", c.report.schema === I.REPORT_SCHEMA && c.counterexample_register.schema === P.REGISTER_SCHEMA
-      && c.interfaces.reference.provisional_until === "DeFiScoring/website#1112" && c.interfaces.fixtures.provisional_until === "DeFiScoring/website#1113"
+    check("contract: schemas and markers match", c.report.schema === I.REPORT_SCHEMA && c.counterexample_register.schema === P.REGISTER_SCHEMA
+      && c.interfaces.reference.arithmetic === defaultReference.arithmetic && c.interfaces.reference.default_id === defaultReference.id && c.interfaces.fixtures.synthetic_only === true
       && JSON.stringify(c.counterexample_register.statuses) === JSON.stringify(P.REGISTER_STATUSES) && JSON.stringify(c.mutants.exit_codes) === JSON.stringify(M.EXIT));
     const sample = reports[0].r;
     check("contract: a property report carries every field the contract names", c.report.property_fields.every((f) => f in sample), c.report.property_fields.filter((f) => !(f in sample)));
@@ -432,7 +449,7 @@ async function fullSuite() {
   {
     const doc = fs.readFileSync(path.join(root, "docs/intel/financial-invariants.md"), "utf8");
     check("docs: every invariant and divergence is documented", INVARIANTS.every((s) => doc.includes(s.id)) && Object.keys(DIVERGENCES).every((d) => doc.includes(d)));
-    check("docs: provisional interfaces name #1112 and #1113", /provisional until DeFiScoring\/website#1112/i.test(doc) && /provisional until DeFiScoring\/website#1113/i.test(doc));
+    check("docs: the page names the modules that the reference and the fixtures use, and what they lack", ["numref.js", "chainacct.js", "no health factor", "no price"].every((x) => doc.includes(x)) && !/provisional until/i.test(doc));
     check("docs: no github.com/DeFiScoring links and no real-time wording", !/github\.com\/DeFiScoring/i.test(doc) && !/real[- ]time/i.test(doc));
     check("docs: every mutant is listed", MUTANTS.every((m) => doc.includes(m.id)));
   }
@@ -444,7 +461,7 @@ async function fullSuite() {
     try {
       report = await M.runMutants({
         root, mutants: MUTANTS,
-        copy: ["package.json", "worker/lib", "test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "tools/intel/finance", "tools/intel/contracts/financial-invariants.v1.json"],
+        copy: ["package.json", "worker/lib", "test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "tools/intel/finance", "tools/intel/lib/numref.js", "tools/intel/lib/chainacct.js", "tools/intel/lib/finmath.js", "test/fixtures/intel/chain", "tools/intel/contracts/financial-invariants.v1.json"],
         command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "--properties-only"], env: { DEFI_NET_GUARD: "enforce" }, areaEnv: "INTEL_ONLY_AREA", timeoutMs: 60_000 },
       });
     } catch (e) { report = { setup_error: e.message, results: [] }; }

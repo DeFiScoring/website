@@ -262,7 +262,8 @@ const SQRT2 = Math.SQRT2;
 const SQRT2PI = Math.sqrt(2 * Math.PI);
 const INV_SQRTPI = 1 / Math.sqrt(Math.PI);
 
-export function normPdf(x) { num(x, "x"); return Math.exp(-0.5 * x * x) / SQRT2PI; }
+// Relative error <= 2e-15 for normal-range results; 0 from |x| = 40, below the smallest double.
+export function normPdf(x) { num(x, "x"); const a = Math.abs(x); return a >= 40 ? 0 : expNegHalfSq(a) / SQRT2PI; }
 
 // erfc(z) for 0 <= z < 1 by the all-positive series
 //   erf(z) = 2/sqrt(pi) e^{-z^2} sum_n 2^n z^{2n+1} / (2n+1)!!   (no cancellation),
@@ -543,7 +544,7 @@ export function normalVar({ mu, sigma, alpha }) {
 export function normalEs({ mu, sigma, alpha }) {
   num(mu, "mu"); num(sigma, "sigma", { min: 0 }); alphaOk(alpha);
   const z = normInv(alpha);
-  return finite(-mu + sigma * (Math.exp(-0.5 * z * z) / SQRT2PI) / (1 - alpha), "normal ES");
+  return finite(-mu + sigma * normPdf(z) / (1 - alpha), "normal ES");
 }
 
 /* ------------------------------------------------------- methodology registry */

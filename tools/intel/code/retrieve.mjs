@@ -9,18 +9,22 @@
 // again on every returned hit:
 //   revision  the caller names the commit; another revision is refused
 //   rights    rights(ref, "rag", at) must say permitted (default deny);
-//             shaped like INT-023 evaluate() (#1091, in #1150)
-//   revoked   revoked(chunk) must be false (INT-029, #1097, unclaimed)
+//             rightsFromLedger() asks the INT-023 ledger (#1091)
+//   revoked   revoked(chunk) must be false. For admitted knowledge,
+//             released.mjs answers it from the signed INT-029 notice (#1097)
 // A filtered chunk is not in the corpus at all: it contributes to no IDF,
 // no embedding neighbourhood and no graph expansion.
 //
 // Every hit carries path, start_line, end_line, commit, blob, chunk digest.
 // verifyCitation() re-reads the lines from a snapshot of that commit.
 
-import { chunks as allChunks, sha256 } from "./index.mjs";
+import { chunks as allChunks, digest as indexDigest, sha256 } from "./index.mjs";
 import { isHeldoutRecord } from "../lib/heldout-policy.js";
+import { evaluate as evaluateRight } from "../lib/rights.js";
 
 export const SCHEMA = "intel.retrieval.v1";
+/** Part of every result. Raise it when ranking changes: the same query may then give other bytes. */
+export const RETRIEVER = Object.freeze({ name: "intel-hybrid-rrf", version: "1" });
 export const RRF_K = 60;
 const NAMED_PER_FILE = 5;
 export const MODES = Object.freeze(["lexical", "semantic", "graph"]);
@@ -68,6 +72,25 @@ const cosine = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[
 
 export const DENY_ALL = Object.freeze((/* ref, use, at */) => ({ permitted: false, reason: "no_rights_adapter" }));
 
+/**
+ * Rights from the INT-023 ledger and the INT-022 crosswalk. A file is the
+ * resource { system: "git", uri: "repo://<repository>/<path>" }; any other ref
+ * is a crosswalk id as it stands. A file the crosswalk does not know has no
+ * right: nothing is inferred from its folder or its repository.
+ */
+export function rightsFromLedger(ledger, crosswalk, { repository }) {
+  if (typeof repository !== "string" || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repository)) throw new Error("bad_repository");
+  const known = new Map(); // answers for one time and one state of the two logs
+  let key = null;
+  return (ref, use, at) => {
+    const now = [at, ledger.log.length, crosswalk.log.length].join();
+    if (now !== key) { known.clear(); key = now; }
+    const k = `${use} ${ref}`;
+    if (!known.has(k)) known.set(k, evaluateRight(ledger, crosswalk, ref.startsWith("code:") ? { kind: "resource", system: "git", uri: `repo://${repository}/${ref.slice(5)}` } : ref, use, at));
+    return known.get(k);
+  };
+}
+
 /** A synthetic rights adapter: grants by path prefix, for fixtures. */
 export function rightsByPrefix(grants) {
   return (ref, use) => {
@@ -83,33 +106,40 @@ export function revocationList({ paths = [], blobs = [], digests = [] } = {}) {
 
 // ---------- retriever ----------
 
+const refOf = (c) => c.record_id ?? "code:" + c.path;
+const notChecked = () => false;
+
 /**
- * createRetriever({ index, embedder, rights, revoked, heldout, at })
+ * createRetriever({ index, embedder, rights, revoked, heldout, at, corpus })
  *   rights   (ref, use, at) -> { permitted, reason }; default deny
  *   revoked  (chunk) -> boolean; checked at build and on every hit
  *   at       a fixed time for rights checks. Without it each check uses the
  *            time it runs at, so rights that expire later stop being served.
  *   heldout  Set of restricted record identifiers and digests
+ *   corpus   what is searched: the index's chunks unless given. released.mjs
+ *            passes the passages of admitted records, which also carry
+ *            record_id (their rights ref), title, ref and admission.
  * Returns { commit, excluded, search(query, { commit, k, modes, at }) }.
  */
-export function createRetriever({ index, embedder = hashedNgramEmbedder(), rights = DENY_ALL, revoked = () => false, heldout, at = null }) {
+export function createRetriever({ index, embedder = hashedNgramEmbedder(), rights = DENY_ALL, revoked = notChecked, heldout, at = null, corpus = allChunks(index) }) {
   const builtAt = at ?? new Date().toISOString();
   const excluded = { rights: 0, revoked: 0, heldout: 0 };
   const admitted = [];
-  for (const c of allChunks(index)) {
+  for (const c of corpus) {
     if (isHeldoutRecord(c, heldout)) { excluded.heldout++; continue; }
-    const r = rights("code:" + c.path, "rag", builtAt);
+    const r = rights(refOf(c), "rag", builtAt);
     if (!r || r.permitted !== true) { excluded.rights++; continue; }
     if (revoked(c)) { excluded.revoked++; continue; }
     admitted.push(c);
   }
   // Lexical statistics over the admitted corpus only.
-  const docs = admitted.map((c) => { const t = tokens(c.path + "\n" + (c.symbol || "") + "\n" + c.text); const tf = new Map(); for (const x of t) tf.set(x, (tf.get(x) || 0) + 1); return { tf, len: t.length }; });
+  const head = (c) => [c.symbol, c.title].filter(Boolean).join("\n");
+  const docs = admitted.map((c) => { const t = tokens(c.path + "\n" + head(c) + "\n" + c.text); const tf = new Map(); for (const x of t) tf.set(x, (tf.get(x) || 0) + 1); return { tf, len: t.length }; });
   const df = new Map();
   for (const d of docs) for (const t of d.tf.keys()) df.set(t, (df.get(t) || 0) + 1);
   const avg = docs.reduce((s, d) => s + d.len, 0) / (docs.length || 1);
   const N = docs.length;
-  const vecs = admitted.map((c) => embedder.embed((c.symbol || "") + "\n" + c.text));
+  const vecs = admitted.map((c) => embedder.embed(head(c) + "\n" + c.text));
   const fileOf = new Map(); admitted.forEach((c, i) => { if (!fileOf.has(c.path)) fileOf.set(c.path, []); fileOf.get(c.path).push(i); });
   const nbr = new Map();
   for (const [a, b] of index.edges) { if (!fileOf.has(a) || !fileOf.has(b)) continue; for (const [x, y] of [[a, b], [b, a]]) { if (!nbr.has(x)) nbr.set(x, new Set()); nbr.get(x).add(y); } }
@@ -143,6 +173,11 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
     return [...out.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
   };
 
+  // What the answer depends on besides the query. Equal basis, equal query and equal exclusions give equal bytes.
+  const basis = {
+    index_sha256: indexDigest(index), policy_sha256: index.policy_sha256, scope: index.scope, extractor: { ...index.extractor },
+    embedder: { name: embedder.name, version: embedder.version, learned: !!embedder.learned }, retriever: { ...RETRIEVER },
+  };
   return {
     commit: index.commit, excluded, size: admitted.length, embedder: { name: embedder.name, version: embedder.version, learned: !!embedder.learned },
     search(query, { commit, k = 5, modes = MODES, at: when = at ?? new Date().toISOString() } = {}) {
@@ -158,12 +193,12 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
         const c = admitted[i];
         // A revocation recorded, or a right that ended, after the retriever was built still applies.
         if (isHeldoutRecord(c, heldout) || revoked(c)) continue;
-        const r = rights("code:" + c.path, "rag", when);
+        const r = rights(refOf(c), "rag", when);
         if (!r || r.permitted !== true) continue;
-        hits.push({ chunk_id: c.id, path: c.path, start_line: c.start_line, end_line: c.end_line, commit: c.commit, blob: c.blob, digest: c.digest, symbol: c.symbol, score: Number(e.score.toFixed(6)), ranks: e.ranks, text: c.text });
+        hits.push({ chunk_id: c.id, path: c.path, start_line: c.start_line, end_line: c.end_line, commit: c.commit, blob: c.blob, digest: c.digest, symbol: c.symbol, score: Number(e.score.toFixed(6)), ranks: e.ranks, text: c.text, ...(c.record_id ? { record_id: c.record_id, title: c.title, object_digest: c.ref, admission: c.admission } : {}) });
         if (hits.length >= k) break;
       }
-      return { schema: SCHEMA, commit: index.commit, query, modes: [...modes], k, hits };
+      return { schema: SCHEMA, commit: index.commit, query, modes: [...modes], k, basis, revocation_checked: revoked !== notChecked, hits };
     },
   };
 }

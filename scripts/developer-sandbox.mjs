@@ -1,21 +1,11 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { sandboxFiles } from './developer-sandbox/page.mjs';
 
 export async function startSandbox() {
-  const source = (name) => new URL(`./developer-sandbox/${name}`, import.meta.url);
-  const [html, css, app] = await Promise.all([
-    readFile(source('index.html')),
-    readFile(source('sandbox.css')),
-    build({ entryPoints: [fileURLToPath(source('app.mjs'))], bundle: true, platform: 'browser', write: false }),
-  ]);
-  const routes = new Map([
-    ['/', ['text/html; charset=utf-8', html]],
-    ['/sandbox.css', ['text/css; charset=utf-8', css]],
-    ['/sandbox.js', ['text/javascript; charset=utf-8', app.outputFiles[0].contents]],
-  ]);
+  const files = await sandboxFiles();
+  const routes = new Map(files.map(([name, type, body]) => [name === 'index.html' ? '/' : `/${name}`, [type, body]]));
   const server = createServer((request, response) => {
     const route = request.method === 'GET' && routes.get(request.url);
     if (!route) {

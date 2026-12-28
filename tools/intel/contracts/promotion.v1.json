@@ -15,21 +15,21 @@
       "interface": "intel.experience-generation.v1",
       "from": "INT-070",
       "issue": 1138,
-      "status": "provisional",
+      "status": "landed",
       "use": "candidate kind experience_generation, verified with verifyGeneration(gen, notice) (PR #1199)"
     },
     {
       "interface": "intel.experiment-protocol.v1",
       "from": "INT-071",
       "issue": 1139,
-      "status": "provisional",
+      "status": "landed",
       "use": "candidate kind model_adapter: digest-bound descriptor { id, protocol_digest, trained_from, lessons, built_by } (PR #1200); no adapter exists"
     },
     {
       "interface": "intel.longitudinal-eval.v1",
       "from": "INT-067",
       "issue": 1135,
-      "status": "provisional",
+      "status": "landed",
       "use": "comparison evidence: verdict must be improved and both source_kinds measured (PR #1189)"
     },
     {
@@ -43,21 +43,21 @@
       "interface": "intel.negative-tests.v1",
       "from": "INT-066",
       "issue": 1134,
-      "status": "provisional",
+      "status": "landed",
       "use": "runNegativeSuite details { id, area, mandatory, status }; every mandatory test passed (PR #1194)"
     },
     {
       "interface": "intel.regression-fixture.v1",
       "from": "INT-040",
       "issue": 1108,
-      "status": "provisional",
+      "status": "landed",
       "use": "replay verdicts; only reproduced, open and pending pass (PR #1177)"
     },
     {
       "interface": "intel.revocation-notice.v1",
       "from": "INT-029",
       "issue": 1097,
-      "status": "provisional",
+      "status": "landed",
       "use": "the signed notice payload, mapped by notice-adapter.mjs to { schema, sequence, issued_at, expires_at, revoked[] } over lesson, source, generation, protocol and evidence ids and digests; an expired notice blocks a decision"
     }
   ],

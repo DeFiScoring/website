@@ -25,6 +25,8 @@ import { mintId, normalizeDeployment, PARSE_STATUS } from './ids.js';
 import {
   RegistryError, validateProvenance, isDecimalString, registryAvailable, addMapping, _internals as R,
 } from './registry.js';
+import { classify, validateLabel } from './classification.js';
+import { prepareSupply } from './observations.js';
 
 export const OP_RESULT = Object.freeze({
   applied: 'applied', conflict: 'rejected-conflict', missingEvidence: 'rejected-missing-evidence', noop: 'no-op',
@@ -77,6 +79,7 @@ function touchedIds(steps) {
 }
 
 const REPOINTABLE = Object.freeze(['issued_by', 'custodied_by']);
+const CORRECTABLE_EDGES = Object.freeze([...REPOINTABLE, 'underlying_of', 'wraps', 'bridged_from', 'receipt_of']);
 const one = async (db, sql, ...b) => db.prepare(sql).bind(...b).first();
 const all = async (db, sql, ...b) => (await db.prepare(sql).bind(...b).all()).results;
 const isMs = (v) => Number.isSafeInteger(v) && v >= 0;
@@ -112,6 +115,13 @@ function endAsset(db, row, status, successorId, at, prov, op) {
       before: { status: row.status, successor_id: row.successor_id },
       after: { status, successor_id: successorId, effective_at: at } },
   };
+}
+
+// A chain has one native asset (identifiers.md), and still has at the write.
+async function oneNative(db, still, d, closing) {
+  const other = await R.otherNative(db, normalizeDeployment(d), closing);
+  if (other?.key) conflict(`this chain's native asset is already recorded as ${other.key}`);
+  if (other) still(`NOT EXISTS (${other.sql})`, ...other.binds);
 }
 
 function insertDeployment(db, d, assetId, validFrom, prov) {
@@ -223,6 +233,7 @@ export function correctName(db, { subjectId, nameKind = 'ticker', value }, prov,
 export function addDeploymentOp(db, { deployment, effectiveAt }, prov, ev) {
   return runOp(db, ev, prov, async (still) => {
     const asset = await openAsset(db, deployment.assetId, still);
+    await oneNative(db, still, deployment);
     return [insertDeployment(db, deployment, asset.id, needTime(effectiveAt), prov)];
   });
 }
@@ -236,6 +247,7 @@ export function migrateContract(db, { fromDeploymentId, to, effectiveAt }, prov,
     if (old.valid_to != null) conflict(`deployment ${fromDeploymentId} already ended (${old.status})`);
     if (old.valid_from > at) conflict('migration predates the deployment');
     sameDeployment(still, old);
+    await oneNative(db, still, to, old.id);
     const ins = insertDeployment(db, { ...to, finalized: to.finalized ?? true }, to.assetId || old.asset_id, at, prov);
     const newId = R.requireId(to.id, 'deployment');
     return [
@@ -300,6 +312,149 @@ export function delist(db, { assetId, effectiveAt }, prov, ev) {
   });
 }
 
+/**
+ * Listed again after a delisting. Status only: the provider mappings that the
+ * delisting closed stay closed, and come back when a steward accepts them from a
+ * newer listing (crosswalk-apply.js).
+ */
+export function relist(db, { assetId, effectiveAt }, prov, ev) {
+  return runOp(db, ev, prov, async (still) => {
+    const at = needTime(effectiveAt);
+    const row = await openAsset(db, assetId, still);
+    if (row.status !== 'delisted') conflict(`asset ${row.id} is ${row.status}, not delisted`);
+    const last = (await assetStatusAt(db, row, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)).at;
+    if (at < last) conflict('relisting predates the delisting');
+    return [{
+      stmt: db.prepare(`UPDATE registry_assets SET status = 'active' WHERE id = ? AND status = 'delisted'`).bind(row.id),
+      event: { op: 'relist', subjectId: row.id, table: 'registry_assets', rowRef: row.id,
+        before: { status: 'delisted' }, after: { status: 'active', effective_at: at } },
+    }];
+  });
+}
+
+/**
+ * End a row at `effectiveAt`; without it the row was wrong from the start and is
+ * closed with a zero-length interval, so it never held once that is known. Returns
+ * the valid time from which a replacement holds.
+ */
+const endOf = (row, effectiveAt) => {
+  if (effectiveAt == null) return row.valid_from;
+  if (needTime(effectiveAt) < row.valid_from) conflict('effectiveAt is before the row began');
+  return effectiveAt;
+};
+
+/**
+ * A provider id mapped to the wrong subject: the current mapping is closed and,
+ * when `subjectId` is given, one to the right subject opened by the steward.
+ */
+export function correctMapping(db, { provider, providerIdKind = 'asset', providerId, subjectId = null, effectiveAt }, prov, ev) {
+  return runOp(db, ev, prov, async (still) => {
+    const row = await one(db, `SELECT * FROM registry_identifier_mappings WHERE provider = ? AND provider_id_kind = ? AND provider_id = ?
+      AND valid_to IS NULL ORDER BY (state = 'current') DESC, id DESC LIMIT 1`, provider, providerIdKind, String(providerId));
+    if (!row) conflict(`no open mapping for ${provider} ${providerIdKind} ${providerId}`);
+    const next = subjectId == null ? null : R.requireId(subjectId);
+    if (next === row.subject_id) conflict('the mapping already names this subject');
+    const table = { ast: 'registry_assets', col: 'registry_assets', dep: 'registry_deployments', ent: 'registry_entities' }[next?.slice(0, 3)];
+    if (table && !(await one(db, `SELECT id FROM ${table} WHERE id = ?`, next))) conflict(`${next} is not registered`);
+    const at = endOf(row, effectiveAt);
+    still('EXISTS (SELECT 1 FROM registry_identifier_mappings WHERE id = ? AND valid_to IS NULL)', row.id);
+    const about = { provider, provider_id_kind: providerIdKind }; // the corrections log is public, a provider's own id is not: the row it names has it
+    return [{
+      stmt: db.prepare(`UPDATE registry_identifier_mappings SET valid_to = ?, closed_at = ?, state = 'closed' WHERE id = ? AND valid_to IS NULL`)
+        .bind(at, prov.recordedAt, row.id),
+      event: { op: 'correct-mapping', subjectId: row.subject_id, table: 'registry_identifier_mappings', rowRef: row.id,
+        before: { ...about, subject_id: row.subject_id }, after: { ...about, subject_id: next, effective_at: at } },
+    }, ...(next ? [{
+      stmt: db.prepare(`INSERT INTO registry_identifier_mappings (provider, provider_id_kind, provider_id, subject_id, method, confidence, valid_from, ${R.PROV_SQL})
+        VALUES (?, ?, ?, ?, 'steward', 'high', ?, ${R.PROV_QS})`).bind(provider, providerIdKind, String(providerId), next, at, ...R.provValues(prov)),
+      event: { op: 'correct-mapping', subjectId: next, table: 'registry_identifier_mappings', rowRef: null,
+        before: { ...about, subject_id: row.subject_id }, after: { ...about, subject_id: next, effective_at: at, corrects: row.id } },
+    }] : [])];
+  });
+}
+
+/**
+ * A wrong class: every open label `from` is closed and `to` asserted in its place.
+ * `to: null` only removes. The result must be what was asked for: when another
+ * label would still decide the class, the change is refused and names it.
+ */
+export function correctClass(db, { subjectId, from, to = null, toSubLabel = null, confidence = 'high', effectiveAt }, prov, ev) {
+  return runOp(db, ev, prov, async (still) => {
+    const id = R.requireId(subjectId);
+    if (to != null) validateLabel(to, toSubLabel);
+    if (from === to) conflict('the new class equals the old one');
+    const open = await all(db, 'SELECT * FROM registry_labels WHERE subject_id = ? AND valid_to IS NULL ORDER BY id', id);
+    const wrong = open.filter((l) => l.label === from), keep = open.filter((l) => l.label !== from);
+    if (!wrong.length) conflict(`${id} carries no open label ${from}`);
+    still('(SELECT json_group_array(id) FROM (SELECT id FROM registry_labels WHERE subject_id = ? AND valid_to IS NULL ORDER BY id)) = ?', id, JSON.stringify(open.map((l) => l.id)));
+    const has = to != null && keep.some((l) => l.label === to && (l.sub_label ?? null) === toSubLabel);
+    const primary = to != null && !has && !keep.some((l) => l.is_primary === 1);
+    const result = classify([...keep, ...(to != null && !has ? [{ label: to, is_primary: primary ? 1 : 0 }] : [])]).primary;
+    if (to != null && result !== to) conflict(`${id} would still be classed ${result}: correct that label too`);
+    const at = wrong.map((l) => endOf(l, effectiveAt));
+    const after = { from, to: result, effective_at: Math.min(...at) };
+    return [
+      ...wrong.map((l, i) => ({
+        stmt: db.prepare(`UPDATE registry_labels SET state = 'expired', valid_to = ?, closed_at = ? WHERE id = ? AND valid_to IS NULL`).bind(at[i], prov.recordedAt, l.id),
+        event: { op: 'correct-class', subjectId: id, table: 'registry_labels', rowRef: l.id, before: { label: from }, after },
+      })),
+      ...(to != null && !has ? [{
+        stmt: db.prepare(`INSERT INTO registry_labels (subject_id, label, sub_label, is_primary, confidence, valid_from, ${R.PROV_SQL})
+          VALUES (?, ?, ?, ?, ?, ?, ${R.PROV_QS})`).bind(id, to, toSubLabel, primary ? 1 : 0, confidence, after.effective_at, ...R.provValues(prov)),
+        event: { op: 'correct-class', subjectId: id, table: 'registry_labels', rowRef: null, before: { label: from }, after },
+      }] : []),
+    ];
+  });
+}
+
+/**
+ * A wrong supply figure: a restatement is appended that names the observation it
+ * replaces (`supersedes`); the old row is never touched, so a snapshot built from
+ * it still rebuilds. The event names both observations and not the amounts: a
+ * figure is read where its licence is checked, never from the corrections log.
+ */
+export function correctSupply(db, { observation }, prov, ev) {
+  return runOp(db, ev, prov, async (still) => {
+    const old = observation?.supersedes ? await one(db, 'SELECT * FROM supply_observations WHERE obs_id = ?', observation.supersedes) : null;
+    if (!old) conflict('supersedes must name a recorded supply observation');
+    const table = { asset: 'registry_assets', nft_collection: 'registry_assets', deployment: 'registry_deployments' }[old.subject_type];
+    const subject = table && await one(db, `SELECT id FROM ${table} WHERE id = ?`, old.subject_id);
+    if (!subject) conflict(`${old.subject_id} is not a registered asset or deployment`);
+    const { row, stmt } = await prepareSupply(db, { evidence_locator: prov.evidenceLocator, evidence_hash: prov.evidenceHash ?? null, ...observation, subject: { subject_type: old.subject_type, subject_id: old.subject_id }, definition: old.definition, ingested_at: prov.recordedAt });
+    if (row.amount_base === old.amount_base && row.decimals === old.decimals && row.status === old.status) conflict('the restatement repeats the recorded figure');
+    still('NOT EXISTS (SELECT 1 FROM supply_observations WHERE supersedes = ?)', old.obs_id);
+    return [{
+      stmt,
+      event: { op: 'correct-supply', subjectId: subject.id, table, rowRef: subject.id,
+        before: { supply_obs_id: old.obs_id, definition: old.definition }, after: { supply_obs_id: row.obs_id, definition: row.definition, effective_at: row.observed_at } },
+    }];
+  });
+}
+
+/**
+ * A relationship recorded wrongly: the open edge is closed and, when `newToId` is
+ * given, one to the right target opened. Lineage edges (merged, migrated, split,
+ * redenominated) are part of the operation that wrote them and are refused.
+ */
+export function correctRelationship(db, { kind, fromId, toId, newToId = null, ratio = null, effectiveAt }, prov, ev) {
+  return runOp(db, ev, prov, async (still) => {
+    if (!CORRECTABLE_EDGES.includes(kind)) throw new RegistryError('BAD_VALUE', `only ${CORRECTABLE_EDGES.join(', ')} can be corrected`);
+    const from = R.requireId(fromId), oldTo = R.requireId(toId), next = newToId == null ? null : R.requireId(newToId);
+    const edge = await one(db, 'SELECT * FROM registry_relationships WHERE kind = ? AND from_id = ? AND to_id = ? AND valid_to IS NULL', kind, from, oldTo);
+    if (!edge) conflict(`no open ${kind} edge ${from} -> ${oldTo}`);
+    if (next === oldTo) conflict('new target equals the old one');
+    if (next && (next === from || next.slice(0, 3) !== oldTo.slice(0, 3))) conflict(`${next} cannot replace ${oldTo}`);
+    if (next && !(await isIssued(db, next))) conflict(`${next} is not registered`);
+    const at = endOf(edge, effectiveAt);
+    still('EXISTS (SELECT 1 FROM registry_relationships WHERE id = ? AND valid_to IS NULL)', edge.id);
+    return [{
+      stmt: db.prepare(`UPDATE registry_relationships SET valid_to = ?, closed_at = ?, state = 'closed' WHERE id = ? AND valid_to IS NULL`).bind(at, prov.recordedAt, edge.id),
+      event: { op: 'correct-relationship', subjectId: from, table: 'registry_relationships', rowRef: edge.id,
+        before: { kind, to_id: oldTo }, after: { kind, to_id: next, effective_at: at } },
+    }, ...(next ? [insertEdge(db, kind, from, next, ratio, at, prov)] : [])];
+  });
+}
+
 /** Merge: `mergedId` closes into `survivorId`; both keep resolving. */
 export function merge(db, { survivorId, mergedId, effectiveAt }, prov, ev) {
   return runOp(db, ev, prov, async (still) => {
@@ -326,6 +481,24 @@ export function split(db, { sourceId, intoIds, effectiveAt }, prov, ev) {
       endAsset(db, src, 'retired', null, at, prov, 'split'),
       ...ids.map((id) => insertEdge(db, 'split_into', src.id, id, null, at, prov)),
     ];
+  });
+}
+
+/** The creating event is final now: a provisional deployment may be published from here on. */
+export function finalizeDeployment(db, { deploymentId, finalizedRef, effectiveAt }, prov, ev) {
+  return runOp(db, ev, prov, async (still) => {
+    const at = needTime(effectiveAt);
+    const row = await one(db, 'SELECT * FROM registry_deployments WHERE id = ?', R.requireId(deploymentId, 'deployment'));
+    if (!row) conflict(`deployment ${deploymentId} not registered`);
+    if (row.status !== 'provisional') conflict(`deployment ${deploymentId} is ${row.status}`);
+    // The row's own reference cannot be edited, so the final block is named in the event.
+    if (typeof finalizedRef !== 'string' || !finalizedRef.trim()) throw new RegistryError('BAD_VALUE', 'finalizedRef (the finalized block or slot) is required');
+    sameDeployment(still, row);
+    return [{
+      stmt: db.prepare(`UPDATE registry_deployments SET provisional = 0, status = 'active' WHERE id = ? AND status = 'provisional'`).bind(row.id),
+      event: { op: 'finalize-deployment', subjectId: row.asset_id, table: 'registry_deployments', rowRef: row.id,
+        before: { status: 'provisional' }, after: { status: 'active', finalized_ref: finalizedRef, effective_at: at } },
+    }];
   });
 }
 
@@ -383,7 +556,8 @@ export const OPERATIONS = Object.freeze({
   'create-asset': createAssetOp,
   rename, correct: correctName, 'add-deployment': addDeploymentOp, 'migrate-contract': migrateContract,
   redenominate, delist, merge, split, 'withdraw-deployment': withdrawDeployment,
-  'repoint-relationship': repointRelationship,
+  'repoint-relationship': repointRelationship, relist, 'finalize-deployment': finalizeDeployment,
+  'correct-mapping': correctMapping, 'correct-class': correctClass, 'correct-supply': correctSupply, 'correct-relationship': correctRelationship,
   // Mapping writes come from #150/#154; listed so fixtures can replay them.
   'add-mapping': (db, args, prov, ev) => addMapping(db, args, prov, ev),
 });
@@ -485,7 +659,7 @@ export async function resolveAsset(db, id, opts = {}) {
   }
   return {
     status: endKnown ? 'resolved-historical' : 'resolved',
-    id: row.id, lifecycle: st.status, asset: row,
+    id: row.id, lifecycle: st.status, asset: R.asKnown(row, knownAt),
   };
 }
 
@@ -495,21 +669,24 @@ export async function resolveContract(db, parts, opts = {}) {
   const { asOf, knownAt } = R.times(opts);
   const n = normalizeDeployment(parts);
   if (n.status !== PARSE_STATUS.valid) return { status: n.status };
-  const row = await one(db, 'SELECT * FROM registry_deployments WHERE natural_key = ? AND recorded_at <= ?', n.key, knownAt);
+  const row = await one(db, `SELECT *, ${R.LATER_SQL} AS later FROM registry_deployments WHERE natural_key = ? AND recorded_at <= ?`, knownAt, n.key, knownAt);
   if (!row || asOf < row.valid_from) return { status: 'not-found', naturalKey: n.key };
   const endKnown = row.valid_to != null && row.closed_at <= knownAt;
-  // Every status change after creation closes the row, so a closure not yet
-  // recorded at `knownAt` means the creation-time status still held then.
-  const status = endKnown || row.valid_to == null ? row.status : (row.provisional ? 'provisional' : 'active');
-  if (status === 'provisional') return { status: 'provisional', deployment: { ...row, status }, assetId: row.asset_id };
-  if (status === 'withdrawn' || (endKnown && asOf >= row.valid_to)) {
+  // The status it had at `knownAt`: withdrawn only once that was recorded.
+  const later = row.later;
+  delete row.later;
+  if (later === 2) return { status: 'provisional', deployment: { ...R.asKnown(row, knownAt), provisional: 1, status: 'provisional' }, assetId: row.asset_id };
+  const withdrawalKnown = row.status === 'withdrawn' && later === 0;
+  const then = withdrawalKnown ? R.asKnown(row, knownAt) : R.deploymentAsKnown(row, knownAt);
+  if (then.status === 'provisional') return { status: 'provisional', deployment: then, assetId: row.asset_id };
+  if (withdrawalKnown || (endKnown && asOf >= row.valid_to)) {
     const next = await one(db, `SELECT to_id FROM registry_relationships WHERE from_id = ? AND kind = 'migrated_to' AND recorded_at <= ?`, row.id, knownAt);
     return {
-      status: 'tombstoned', deployment: row, assetId: row.asset_id,
-      tombstone: { reason: row.status, effective_at: row.valid_to, successor: next ? next.to_id : null },
+      status: 'tombstoned', deployment: then, assetId: row.asset_id,
+      tombstone: { reason: then.status, effective_at: row.valid_to, successor: next ? next.to_id : null },
     };
   }
-  return { status: endKnown ? 'resolved-historical' : 'resolved', deployment: row, assetId: row.asset_id };
+  return { status: endKnown ? 'resolved-historical' : 'resolved', deployment: then, assetId: row.asset_id };
 }
 
 /**
@@ -536,11 +713,11 @@ export async function nameAt(db, subjectId, nameKind, opts = {}) {
   return row ? row.value : null;
 }
 
-/** Deployments fit to publish at `asOf`: never provisional or withdrawn. */
+/** Deployments fit to publish at `asOf`, as known at `knownAt`: never provisional or known to be withdrawn. */
 export async function publishedDeployments(db, assetId, opts = {}) {
   const { asOf, knownAt } = R.times(opts);
-  return all(db, `SELECT * FROM registry_deployments WHERE asset_id = ? AND provisional = 0 AND status <> 'withdrawn'
-    AND ${R.AS_OF_SQL} ORDER BY valid_from, id`, assetId, ...R.asOfBinds(asOf, knownAt));
+  return (await all(db, `SELECT * FROM registry_deployments WHERE asset_id = ? AND ${R.PUBLISHED_SQL}
+    AND ${R.AS_OF_SQL} ORDER BY valid_from, id`, assetId, knownAt, ...R.asOfBinds(asOf, knownAt))).map((d) => R.deploymentAsKnown(d, knownAt));
 }
 
 // Re-exported so callers mint through the registry-aware path.

@@ -11,21 +11,27 @@ import { Q } from "./liquidation-journal.js";
 
 export const VAULT_WATERFALL_VERSION = "vault-waterfall/1";
 const q = Q.of;
+const within = (name, v, ok) => { const x = q(v); if (!ok(x)) throw new RangeError(`${name} is out of range`); return x; };
+const notNegative = (x) => x.cmp(0) >= 0;
 
 /**
  * vault: { assets, allocations: { [market]: amount }, caps: { [market]: cap },
  *          roles: { curator, allocator, guardian } (each { holder, active }), timelock_hours }
+ * A role that is not stated is unknown, which is not the same as disabled. Allocations above the
+ * assets contradict each other, so nothing is said about what is reachable.
  */
 export function vaultExposure(vault, market) {
   const current = q(vault.allocations[market] ?? "0");
   const allocated = Object.values(vault.allocations).reduce((a, x) => a.add(x), q(0));
   const idle = q(vault.assets).sub(allocated);
   const cap = vault.caps[market] != null ? q(vault.caps[market]) : null;
-  const allocatorActive = vault.roles?.allocator?.active === true;
-  const curatorActive = vault.roles?.curator?.active !== false;
+  const allocator = vault.roles?.allocator?.active, curator = vault.roles?.curator?.active;
   let additional, reason = null;
-  if (!allocatorActive) { additional = q(0); reason = "allocator_disabled"; }
-  else if (!curatorActive) { additional = q(0); reason = "curator_revoked"; }
+  if (allocator === false) { additional = q(0); reason = "allocator_disabled"; }
+  else if (curator === false) { additional = q(0); reason = "curator_revoked"; }
+  else if (allocator !== true) { additional = null; reason = "allocator_unknown"; }
+  else if (curator !== true) { additional = null; reason = "curator_unknown"; }
+  else if (idle.cmp(0) < 0) { additional = null; reason = "allocations_exceed_assets"; }
   else if (cap == null) { additional = null; reason = "cap_unknown"; }
   else additional = cap.sub(current).max(0).min(idle);
   return {
@@ -52,10 +58,10 @@ export function waterfall(terms, loss) {
   const bound = terms.tranche_versions ?? {};
   if (Object.values(bound).some((v) => v !== terms.version))
     return { state: "withheld", reason: "tranche_version_mismatch", terms_version: terms.version, observed_holdings: holdings };
-  let left = q(loss);
+  let left = within("loss", loss, notNegative);
   const losses = {}, residual = {};
   for (const name of terms.order) {
-    const size = q(terms.tranches[name]);
+    const size = within("tranche", terms.tranches[name], notNegative);
     const take = left.min(size);
     losses[name] = take.toString(); residual[name] = size.sub(take).toString();
     left = left.sub(take);
@@ -74,15 +80,19 @@ export function seniorityFromName() { return { state: "unknown", reason: "name_i
  * Redemption before or after loss recognition, with an optional queue cap.
  * Before recognition a redeemer exits at the pre-loss price and the loss falls
  * on the remaining holders. After recognition everyone bears it pro rata.
+ * The vault cannot pay more than it still has: what is owed above that is
+ * `unpaid`. remaining_price is null when no share is left.
  */
 export function redemptionTiming({ assets, shares, loss, redeem_shares, recognized_before_redeem, queue_cap }) {
-  const A = q(assets), S = q(shares), L = q(loss);
-  let r = q(redeem_shares), queued = q(0);
-  if (queue_cap != null) { const capShares = q(queue_cap).mul(S).div(A); if (r.cmp(capShares) > 0) { queued = r.sub(capShares); r = capShares; } }
+  const S = within("shares", shares, (x) => x.cmp(0) > 0), A = within("assets", assets, notNegative);
+  const L = within("loss", loss, (x) => notNegative(x) && x.cmp(A) <= 0);
+  let r = within("redeem_shares", redeem_shares, (x) => notNegative(x) && x.cmp(S) <= 0), queued = q(0);
+  if (queue_cap != null && !A.isZero()) { const capShares = within("queue_cap", queue_cap, notNegative).mul(S).div(A); if (r.cmp(capShares) > 0) { queued = r.sub(capShares); r = capShares; } }
   const price = recognized_before_redeem ? A.sub(L).div(S) : A.div(S);
-  const paid = r.mul(price);
+  const claim = r.mul(price), paid = claim.min(A.sub(L));
   const remainingAssets = A.sub(L).sub(paid), remainingShares = S.sub(r);
-  return { paid: paid.toString(), queued_shares: queued.toString(), remaining_price: remainingAssets.div(remainingShares).toString() };
+  return { paid: paid.toString(), unpaid: claim.sub(paid).toString(), queued_shares: queued.toString(),
+    remaining_price: remainingShares.isZero() ? null : remainingAssets.div(remainingShares).toString() };
 }
 
 /**

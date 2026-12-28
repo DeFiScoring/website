@@ -8,3 +8,16 @@
 - Nothing is published, deployed or provisioned, and no key is stored. The INT-025 admission `revoked` state is not wired yet.
 - `test/intel-revocation.mjs` and `test/intel-sync.mjs`: a test that changes a signature now always changes it. About 1 run in 64 used to leave it as it was and fail.
 - The published notice is now read by experience consolidation and promotion through `tools/intel/experience/notice-adapter.mjs`. Before, both refused it.
+- Gaps found by an audit of the knowledge release path (#1093 to #1098, INT-025 to INT-030), now closed:
+  - **Replaced key.** A client that holds a notice signed by a key that was later revoked, or that ended, now takes the next notice under the new key. Before, it stayed blocked until someone reset it. The old notice still sets the floor, and an edited store is still refused.
+  - **Full disk.** A file is written completely or not at all. A cut-off notice can no longer stay under its final name.
+  - **Clock.** A clock set back no longer revives an expired release or notice (`clock-behind`). `docs/intel/sync.md` says how to recover from a clock that was wrong in the future.
+  - **Cut-off log.** A release is refused when the admission log no longer holds what the previous release, or the release being published, was built from. The knowledge service can be given log heads recorded elsewhere.
+  - **Log check.** The admission log check now also asks for the evidence, rationale, data class and gate answers of every applied entry.
+  - **Retired subjects.** A rejected or revoked subject cannot come back under another kind or through a merged identity.
+  - **Names.** One person under a role name (`reviewer:jane`), a GitHub noreply address or an app account (`jane[bot]`) counts as one person in independence checks. Root-cause confirmations follow this as `rc/3`; older ledgers still load under their own rules.
+  - **Release bytes.** A release file that starts with a byte order mark, or spells its signature in a second way, is refused.
+  - **Context.** A record that builds on a revoked or missing one is left out of model context. The sync client's `contextGeneration()` is now the one source of verified records for it.
+- A client that lost its state keeps the newest withdrawal it had stored, even when the key that signed it has ended. An older notice can no longer bring back a withdrawn release.
+- A client that can no longer check a stored withdrawal, because its key was deleted from the keyring, applies no other notice until the key is back, marked as revoked.
+- The same holds for a stored withdrawal whose file is damaged.
