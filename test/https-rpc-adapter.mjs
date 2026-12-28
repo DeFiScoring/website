@@ -351,6 +351,9 @@ try {
     check("the topic filter reaches the node as it was asked, and an event that does not match it is refused", match.ok && JSON.stringify(filters.at(-1).topics) === JSON.stringify(topics) && !("topics" in filters[0]) && !stray.ok && stray.error.detail === "log_outside_request", [filters.at(-1), stray]);
     const sent = filters.length, short = await on("published").getLogs({ fromBlock: 4, toBlock: 5, address: to, topics: ["0x1"] });
     check("a topic that is no 32-byte value is not sent to the node", !short.ok && short.error.detail === "topics" && filters.length === sent, short);
+    const list = [[h("1").toUpperCase().replace("0X", "0x"), h("2")]], any = await on("published", { logs: [log({ topics: [h("2")] })] }).getLogs({ fromBlock: 4, toBlock: 5, address: to, topics: list });
+    const asked = filters.length, wrong = await on("published").getLogs({ fromBlock: 4, toBlock: 5, address: to, topics: [[h("1"), "0x1"]] });
+    check("a list of topics reaches the node as a list; one with a value that is no 32 bytes is not sent", any.ok && JSON.stringify(filters[asked - 1].topics) === JSON.stringify([[h("1"), h("2")]]) && !wrong.ok && filters.length === asked, [filters.at(-1), wrong]);
     const other = await logs(log({ blockHash: h("c") }));
     check("a log from another block than the one the answer names is refused", !other.ok && other.error.detail === "reorged_during_read", other);
   }

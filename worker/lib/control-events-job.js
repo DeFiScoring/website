@@ -8,8 +8,8 @@
 // and each missing one returns a named `skipped` reason instead of running.
 //
 //   disabled               CONTROL_EVENTS_ENABLED is not "1" (the default).
-//   no_catalogue           no deployments were given: which deployments to
-//                          watch is still to be chosen (#508).
+//   no_catalogue           no deployments were given. The owner's choice is in
+//                          docs/decisions/control-event-deployments.json (#508).
 //   invalid_catalogue      a deployment entry is malformed (listed in problems).
 //   no_binding             the D1 binding is missing.
 //   migration_not_applied  one of the five 0043 tables is missing.
@@ -76,8 +76,8 @@ export async function missingControlEventTables(db) {
 /**
  * The catalogue from the CONTROL_EVENTS_CATALOGUE var (a JSON array), for the
  * scheduled hook. Unset gives null (skipped `no_catalogue`); text that is not
- * JSON gives a marker the job refuses as `invalid_catalogue`. Choosing the
- * deployments is the owner's decision (#508); nothing is assumed here.
+ * JSON gives a marker the job refuses as `invalid_catalogue`. scripts/control-event-catalogue.mjs
+ * prints it for the deployments the owner chose (#508); nothing is assumed here.
  */
 export function catalogueFromEnv(env) {
   const raw = env && env.CONTROL_EVENTS_CATALOGUE;

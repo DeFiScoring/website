@@ -2,13 +2,18 @@
 // (#508, #212): the job, the reader, its HTTPS adapter and the tables of the
 // real migrations, against simulated chains. Offline and synthetic.
 //   node --no-warnings test/control-events-schedule.mjs
+import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { D1 } from "./d1.mjs";
 import { createChain } from "./sim/chain.mjs";
 import { createEndpoint } from "./sim/endpoints.mjs";
 import { handleRpc } from "./sim/rpc-shim.mjs";
 import { approvedRecord, bindingOf, seedRegistry } from "./lib/chain-reader-registry.mjs";
-import { topicOf } from "../worker/lib/control-events.js";
+import { TOPICS, topicOf } from "../worker/lib/control-events.js";
 import { runScheduledControlEvents } from "../worker/lib/control-events-job.js";
+import { PROTOCOLS } from "../worker/lib/protocols-data.js";
+import { MORPHO_BLUE } from "../worker/lib/defi-protocols.js";
+import { catalogue } from "../scripts/control-event-catalogue.mjs";
 import { outcomeOf } from "../worker/lib/jobs.js";
 
 let pass = 0, total = 0;
@@ -36,7 +41,7 @@ function world({ maxRange = null } = {}) {
     },
     async fetch(input, init) {
       const [label, id] = new URL(String(input?.url ?? input)).hostname.split("."), req = JSON.parse(init.body);
-      hits.push({ id, label, method: req.method });
+      hits.push({ id, label, method: req.method, topics: req.params?.[0]?.topics });
       const reply = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
       if (down.has(id) || down.has(`${id}:${req.method}`)) return reply({}, 503);
       if (req.method !== "eth_getLogs") {
@@ -45,7 +50,7 @@ function world({ maxRange = null } = {}) {
       }
       const f = req.params[0], from = Number(f.fromBlock), to = Number(f.toBlock), result = [];
       if (w.maxRange && to - from + 1 > w.maxRange) return reply({ jsonrpc: "2.0", id: req.id, error: { code: -32005, message: "query returned more than 10000 results, block range too large" } });
-      for (let n = from; n <= to; n++) result.push(...(logs.get(chains.get(id).blockByNumber(n)?.hash) || []).filter((l) => l.address === f.address));
+      for (let n = from; n <= to; n++) result.push(...(logs.get(chains.get(id).blockByNumber(n)?.hash) || []).filter((l) => l.address === f.address && (w.ignoresTopics || !f.topics || f.topics[0].includes(l.topics[0]))));
       return reply({ jsonrpc: "2.0", id: req.id, result });
     },
   };
@@ -155,6 +160,42 @@ const fresh = (w, o = {}) => seedRegistry({ chains: w.chains, family: "control_e
   w.emit("ethereum", POOL, PAUSED);
   const r = await tick(envOf(db), w);
   check("a source that takes only 3 blocks at a time is asked for fewer blocks, and the deployment is still read to the head", r.outcome === "ok" && r.new_events === 1 && (await coverage(db))["dep:pool"].state === "monitored", { r, cov: await coverage(db) });
+}
+
+/* ---------- only control events are asked for ---------- */
+{
+  const w = world(), db = await fresh(w), eth = w.chains.get("ethereum");
+  for (let i = 0; i < 20; i++) { w.emit("ethereum", POOL, TRANSFER); eth.advance(1); }
+  w.emit("ethereum", POOL, PAUSED);
+  const r = await tick(envOf(db, { CHAIN_READER_CHAINS: "ethereum" }), w), asked = w.hits.filter((h) => h.method === "eth_getLogs"), n = w.hits.length;
+  check("a busy contract: the node is asked for the listed events only, and no block of another event is read",
+    r.new_events === 1 && asked.length === 1 && asked[0].topics[0].length === Object.keys(TOPICS).length && n < 12, { r, n, asked });
+  const w2 = world(), db2 = await fresh(w2); w2.ignoresTopics = true; w2.emit("ethereum", POOL, TRANSFER);
+  await tick(envOf(db2), w2);
+  const cov = (await coverage(db2))["dep:pool"];
+  check("a node that ignores the filter is not believed: source_unavailable, not monitored", cov.state === "source_unavailable" && cov.reason === "logs:malformed", cov);
+}
+
+/* ---------- the deployments the owner chose ---------- */
+{
+  const chosen = JSON.parse(readFileSync(new URL("../docs/decisions/control-event-deployments.json", import.meta.url), "utf8")), list = chosen.deployments;
+  const at = (id) => list.find((d) => d.id === id)?.address.toLowerCase();
+  check("chosen: Aave V3 and Morpho on Ethereum only, under the names alert rules use, each contract once and with a source",
+    [...new Set(list.map((d) => d.protocol))].join() === "aave-v3,morpho-blue" && list.every((d) => d.chain_id === 1 && PROTOCOLS.some((p) => p.slug === d.protocol) && chosen.sources[d.source]) && new Set(list.map((d) => d.address.toLowerCase())).size === list.length, list);
+  check("chosen: the pool and Morpho have the addresses the product already reads",
+    at("aave-v3:ethereum:pool") === PROTOCOLS.find((p) => p.slug === "aave-v3").contracts.find((c) => c.chain_id === 1).address && at("morpho-blue:ethereum:morpho") === MORPHO_BLUE.ethereum.toLowerCase());
+  check("chosen: every control event these contracts publish is one the collector knows", list.every((d) => d.emits.length && d.emits.every((s) => TOPICS[topicOf(s)]?.signature === s)), list.flatMap((d) => d.emits.filter((s) => !TOPICS[topicOf(s)])));
+
+  const w = world(), db = await fresh(w), eth = w.chains.get("ethereum");
+  for (const d of list) for (const s of d.emits) { eth.advance(1); w.emit("ethereum", d.address.toLowerCase(), topicOf(s)); }
+  const r = await tick(envOf(db, { CONTROL_EVENTS_CATALOGUE: JSON.stringify(catalogue(chosen, 1)) }), w), got = await events(db), cov = await coverage(db);
+  check("chosen: one of each event is collected from each contract, and all six are monitored",
+    r.outcome === "ok" && got.length === list.reduce((n, d) => n + d.emits.length, 0) && list.every((d) => got.filter((e) => e.deployment_id === d.id).length === d.emits.length && cov[d.id].state === "monitored"), { r, got });
+
+  const cli = (...a) => spawnSync(process.execPath, ["scripts/control-event-catalogue.mjs", ...a], { encoding: "utf8" });
+  const good = cli("--start-block", "5"), bad = [cli(), cli("--start-block"), cli("--start-block", "0"), cli("--start-block", "-1"), cli("--start-block", "latest")];
+  check("the script prints the list with the first block it is given, and refuses to choose one",
+    good.status === 0 && JSON.parse(good.stdout).length === list.length && JSON.parse(good.stdout).every((d) => d.start_block === 5) && bad.every((b) => b.status === 2 && !b.stdout), { good: good.stderr, bad: bad.map((b) => b.status) });
 }
 
 console.log(`\n${pass}/${total} passed`);
