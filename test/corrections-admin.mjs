@@ -10,6 +10,8 @@ import { eip191Digest } from "../worker/lib/auth.js";
 import { verifyAuditChain } from "../worker/lib/audit.js";
 import { applyEvent, planEvent, mintRegistryId, OPERATIONS, PLANNABLE } from "../worker/lib/registry-lifecycle.js";
 import { createEntity } from "../worker/lib/registry.js";
+import { assertLabel } from "../worker/lib/classification.js";
+import { appendSupply } from "../worker/lib/observations.js";
 import { submitRequest, stewardAction, prepareStewardAction, requestTrace, metrics } from "../worker/lib/corrections.js";
 import { buildSnapshot, persistSnapshot, restateSnapshot } from "../worker/lib/rank-snapshot.js";
 import { handleV1 } from "../worker/handlers/v1/index.js";
@@ -256,6 +258,21 @@ function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
   const RM = await open(asset[3], "identity");
   const rm = await decide(steward, RM, await accept(RM, "merge", { survivorId: asset[0], mergedId: asset[3], effectiveAt: NOW - DAY }));
   check("a request about two records that are one accepts a merge", rm.status === 200 && (await rows("SELECT status, successor_id FROM registry_assets WHERE id = ?", asset[3]))[0].successor_id === asset[0], rm);
+}
+
+/* ----------------------------------------- class and supply, by the route */
+{
+  const id = asset[2];
+  await assertLabel(db, { subjectId: id, label: "stablecoin", effectiveAt: T0 }, prov(T0, "lb"), { reason: "fixture", eventKey: "lb" });
+  const RC = await open(id, "class"), rc = await decide(steward, RC, await accept(RC, "correct-class", { subjectId: id, from: "stablecoin", to: "rwa" }));
+  check("a request about the class can be accepted", rc.status === 200 && (await rows("SELECT label FROM registry_labels WHERE subject_id = ? AND valid_to IS NULL", id)).map((l) => l.label).join() === "rwa", rc);
+  const s = await appendSupply(db, { subject: { subject_type: "asset", subject_id: id }, observed_at: T0, ingested_at: T0, source_id: "fixture-src", evidence_locator: "fixture:s", status: "observed", definition: "circulating", amount_base: "777000111", decimals: 0, units: "token", attribution: "issuer_reported", methodology_ref: "fixture" });
+  const RS = await open(id, "supply"), o = { supersedes: s.obs_id, observed_at: T0, source_id: "fixture-src", status: "observed", amount_base: "888000222", decimals: 0, units: "token", attribution: "issuer_reported", methodology_ref: "fixture" };
+  await nothingWritten("a supply figure sent as a number", 400, "malformed", async () => decide(steward, RS, await accept(RS, "correct-supply", { observation: { ...o, amount_base: 888000222 } })));
+  const rs = await decide(steward, RS, await accept(RS, "correct-supply", { observation: o })), latest = (await rows("SELECT * FROM supply_observations WHERE supersedes = ?", s.obs_id))[0];
+  check("a request about the supply can be accepted: a restatement with the correction's evidence", rs.status === 200 && latest.amount_base === "888000222" && latest.evidence_locator === EVIDENCE.url, [rs, latest]);
+  const log = await (await handleV1(new Request(ORIGIN + `/api/v1/assets/${id}/corrections`), env, { now: () => Date.now() + 1000, rateLimit: async () => null, readRateLimit: async () => null })).text();
+  check("the public log names both corrections and neither supply figure (a licence decides those, where the figure is read)", log.includes(RC) && log.includes(RS) && log.includes(latest.obs_id) && !/777000111|888000222/.test(log), log);
 }
 
 /* ------------------------------------------------------------ preparation */

@@ -82,6 +82,7 @@ try {
     const wallet = "0x" + "1".repeat(40), hook = "https://hooks.example.com/alerts", t = Date.now();
     const run = (sql, ...a) => db.db.prepare(sql).run(...a);
     run("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', ?, ?, ?)", wallet, t, t);
+    run("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'plus', 'active', ?, ?)", t, t);
     run("INSERT INTO alert_channels (id, user_id, kind, destination, secret, is_verified, created_at) VALUES ('ch', 'u1', 'webhook', ?, 'synthetic-signing-secret', 1, ?)", hook, t);
     run("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, last_value, created_at, updated_at) VALUES ('r1', 'u1', ?, 'score_change', '{\"delta\":50,\"direction\":\"either\"}', '[\"webhook\"]', 3600, '{\"score\":700}', ?, ?)", wallet, t, t);
     run("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, 800, '{\"model\":\"2026.12\",\"coverage\":1}', ?)", wallet, t - 60_000);

@@ -13,6 +13,7 @@ import { FLOW_SAMPLE } from "../assets/js/pro/flow-sample.js";
 import { beforeClose, buildScheduled, figuresFor, layoutId, layoutOf, PERSONAL, templateOf } from "../assets/js/pro/scheduled-draft.js";
 import { TEMPLATES } from "../assets/js/pro/library.js";
 import { TRANSITIONS, REVIEW_STATES } from "../worker/lib/pro/books.js";
+import { DISPOSITIONS } from "../worker/lib/risk/review-telemetry-writer.js";
 import { ed25519Signer, signManifest, verifyIssued } from "../worker/lib/pro/issuance.js";
 import { readFileSync } from "node:fs";
 
@@ -26,6 +27,13 @@ const rev = (f) => { const r = buildRevision(input(f)); if (!r.ok) throw new Err
 const offered = Object.entries(W.STEPS).map(([k, s]) => [k, [...s.roles].sort()]).sort();
 const allowed = Object.entries(TRANSITIONS).map(([k, r]) => [k, [...r].sort()]).sort();
 check("every step the page offers, and its roles, equals the Worker's table", JSON.stringify(offered) === JSON.stringify(allowed), { offered, allowed });
+check("the outcomes the page offers equal the Worker's list", JSON.stringify(Object.keys(W.OUTCOMES)) === JSON.stringify(DISPOSITIONS), W.OUTCOMES);
+{
+  const rev = buildRevision(copy(SAMPLE_INPUT)).revision, bad = { ...rev, evidence: [{ ...rev.evidence[0], status: "retracted" }] };
+  check("a stated outcome holds a choice, a count and a yes or no; no answer gives nothing", JSON.stringify(W.outcomeOf("deferred", rev)) === JSON.stringify({ disposition: "deferred", evidence_items: rev.evidence.length, evidence_permitted: true }) && rev.evidence.length > 0 &&
+    W.outcomeOf(undefined, rev) === null && W.outcomeOf("toString", rev) === null && W.outcomeOf("deferred", null) === null, W.outcomeOf("deferred", rev));
+  check("a withheld report or a retracted record is not permitted evidence", W.outcomeOf("deferred", bad).evidence_permitted === false && W.outcomeOf("deferred", { ...rev, state: "withheld" }).evidence_permitted === false, null);
+}
 check("every state has a label", REVIEW_STATES.every((s) => W.STATE_LABELS[s]), REVIEW_STATES);
 check("a client viewer is offered nothing in any state; closed states offer nothing", REVIEW_STATES.every((s) => W.reviewActions("client_viewer", s).length === 0) && ["rejected", "withdrawn", "invalidated"].every((s) => ["owner", "analyst", "reviewer"].every((r) => !W.reviewActions(r, s).length)), null);
 check("the author is never offered approval", !W.reviewActions("reviewer", "submitted", { is_author: true }).some((s) => s.to === "approved") && W.reviewActions("reviewer", "submitted").some((s) => s.to === "approved" && s.file), null);
@@ -70,6 +78,7 @@ const csv = W.comparisonCSV(cmp, at), rows = parseCSV(csv);
 check("the JSON holds the comparison as shown, both exclusion lists included", JSON.stringify(j.exclusions) === JSON.stringify(cmp.exclusions) && j.trend.shown === false && j.made_at === at.made_at && /^sha256:/.test(j.integrity.content_digest), j);
 const count = (t) => rows.filter((r) => (Array.isArray(r) ? r[0] : r.record_type) === t).length;
 check("the CSV has a row for every cause, unresolved item and exclusion", count("change") === cmp.attribution.length && count("unresolved") === cmp.unresolved.length && count("exclusion") === cmp.exclusions.from.length + cmp.exclusions.to.length && count("trend") === 1, { csv });
+check("both files name the currency of each period's totals", j.totals.from.currency === "USD" && j.totals.to.currency === "USD" && /\r\nperiod,currency,USD,USD,/.test(csv), csv.slice(0, 400));
 const [bodyText, seal] = [csv.slice(1, csv.lastIndexOf("integrity,")), /sha256=([a-f0-9]{64})/.exec(csv)?.[1]];
 check("the CSV's own digest covers every row before it", sha256Hex(bodyText) === seal, seal);
 check("every trend reason and cause has words", [...cmp.trend.reasons, "same_cutoff", "stale_at_cutoff", "membership_changed", "zero_base"].every((r) => W.trendReason(r) !== r) && cmp.attribution.every((a) => W.causeText(a.cause) !== a.cause), cmp.attribution);

@@ -98,7 +98,7 @@
     var b = bodyOf(e), f = feature || "This feature";
     switch (r) {
       case "sign_in_required":
-        return { label: "Sign in to use this", text: f + " keeps a list for you, so it needs an account. A free account is enough.",
+        return { label: "Sign in to use this", text: "You need an account for " + f.charAt(0).toLowerCase() + f.slice(1) + ". A free account is enough.",
           rely: "Every published rating, figure and evidence item stays open without an account.",
           action: { label: "Sign in or create a free account", href: signInHref(b.sign_in_url) } };
       case "tier_required":

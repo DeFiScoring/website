@@ -81,6 +81,24 @@ check("a missing debt value withholds HF (never 0 or infinity)", C.healthFactor(
   check("an independent adjudication resolves it", q.compare().state === "adjudicated" && q.compare().by === "adj_1");
   q.changeDigests({ artifact_digest: "sha256:a9" });
   check("a changed artifact digest invalidates the adjudication too", q.compare().state === "invalidated");
+
+  const of = (reviewers, answers) => { const x = new C.ReviewPanel({ case_id: "case_1", evidence_digest: "sha256:e1", artifact_digest: "sha256:a1", reviewers }); for (const [r, judgment, decision] of answers) x.submit(r, { judgment, decision }); return x; };
+  const three = ["rv_a", "rv_b", "rv_d"], two = [["rv_a", "evidence_correction"], ["rv_b", "evidence_correction"]];
+  const early = of(three, two);
+  check("with three reviewers, two answers are not enough and reveal nothing", early.compare().state === "pending" && early.compare().missing.join() === "rv_d" && early.visible().revealed === null && early.adjudicate({ by: "adj_1", judgment: "evidence_correction" }).reason === "judgments_not_sealed", early.compare());
+  check("the third reviewer's dissent withholds, and all three are listed", ((x) => x.state === "withheld" && x.assessments.length === 3)(of(three, [...two, ["rv_d", "withdrawal"]]).compare()));
+  check("three who agree approve", of(three, [...two, ["rv_d", "evidence_correction"]]).compare().state === "approved");
+  check("one reviewer named twice is one reviewer", ((x) => x.state === "pending" && x.reason === "second_reviewer_needed")(of(["rv_a", "rv_a"], [["rv_a", "withdrawal"]]).compare()));
+  for (const j of ["no_judgment", "insufficient_evidence"]) {
+    const x = of(["rv_a", "rv_b"], [["rv_a", j], ["rv_b", j]]);
+    const before = x.compare(), empty = x.adjudicate({ by: "adj_1", judgment: j }), ruled = x.adjudicate({ by: "adj_1", judgment: "unresolved_dispute" });
+    check(`two times ${j} approves nothing, says which it was, and can be adjudicated to a class only`, before.state === "withheld" && before.reason === j && empty.reason === "unknown_judgment" && ruled.ok && x.compare().state === "adjudicated", before);
+  }
+  const s1 = of(["rv_a", "rv_b"], [["rv_a", "withdrawal", "withdraw"]]), s2 = of(["rv_a", "rv_b"], [["rv_a", "withdrawal", "withdraw"]]);
+  const c1 = s1.visible().commitments[0].commitment;
+  s1.submit("rv_b", { judgment: "withdrawal", decision: "withdraw" });
+  const opened = s1.compare().assessments[0], again = of(["rv_a", "rv_b"], []);
+  check("a commitment cannot be found by trying every judgment, and can be checked once revealed", c1 !== s2.visible().commitments[0].commitment && /^[0-9a-f]{32}$/.test(opened.nonce) && again.submit("rv_a", { judgment: "withdrawal", decision: "withdraw" }, { nonce: opened.nonce }).commitment === c1);
 }
 
 // ── acceptance 4: the six-case reviewer study ──

@@ -1,0 +1,44 @@
+/* /dashboard/score/ only: the address field and the public score of any address
+   (assets/js/score-lookup.js). On top of dashboard.css, which has the gauge, the
+   coverage meter and the pillar rows. */
+.defi-own-score, .defi-lookup { margin-bottom: 18px; }
+.defi-cred__actions a.defi-btn { text-decoration: none; }
+.defi-lookup__label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
+/* One line when there is room; otherwise the button takes a line of its own. */
+.defi-lookup__row { display: flex; flex-wrap: wrap; gap: 10px; }
+.defi-lookup__row .defi-input {
+  flex: 999 1 280px; width: auto; min-width: 0; min-height: 44px;
+  font-family: var(--defi-font-mono);
+  scroll-margin-top: 30px; /* "Check another address" jumps here: keep the label in view */
+}
+.defi-lookup__row .defi-btn { flex: 1 0 auto; min-height: 44px; }
+.defi-lookup__msg { flex: 1 0 100%; margin: -2px 0 0; font-size: 13px; line-height: 1.5; }
+.defi-lookup__msg:empty { position: absolute; } /* no gap of its own, and still there to be announced when it fills */
+.defi-lookup__msg.is-error { color: var(--defi-bad); }
+.defi-lookup .defi-input[aria-invalid="true"] { border-color: var(--defi-bad); }
+.defi-lookup__hint { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--defi-text-dim); }
+
+.defi-public:focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 6px; border-radius: 12px; }
+/* Room for the card that is on its way, so the page below does not jump. */
+.defi-public__body[aria-busy="true"] { min-height: 70vh; }
+.defi-public__body[aria-busy="true"] + .defi-public__own { visibility: hidden; }
+.defi-public__own { margin: 0 0 18px; }
+.defi-public__body + .defi-public__own { margin: 18px 0 0; }
+.defi-public__own .defi-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; text-decoration: none;
+}
+.defi-public__address { font-family: var(--defi-font-mono); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.defi-public__pillars { list-style: none; margin: 0; padding: 0; }
+.defi-public__pillars .defi-factor__weight { margin-left: 3px; } /* after a real space, so "100" and "35%" are read apart */
+.defi-public__note { margin: 18px 0 0; color: var(--defi-text-dim); line-height: 1.5; }
+.defi-public__retry { margin: 14px 0 0; }
+.defi-public__retry .defi-btn { min-height: 44px; }
+@media (max-width: 720px) {
+  .defi-lookup__row .defi-input { font-size: 16px; } /* below 16px iOS zooms the page on focus */
+  .defi-public__address { font-size: 12px; } /* a whole address on one line at 390px */
+}
+
+@media (max-width: 460px) {
+  .defi-lookup__row .defi-btn { order: 1; } /* on a line of its own here, so the message stays with the field */
+}

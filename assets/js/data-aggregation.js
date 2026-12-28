@@ -1,19 +1,9 @@
 /* DeFi Scoring – data-aggregation.js
  *
- * Live market-data widget. Three independent, real-data sources, all CORS-
- * enabled and free (no API keys needed):
- *
- *   1. DeFiLlama /protocols        → top protocols by TVL
- *   2. CoinGecko /simple/price     → BTC / ETH / USDC spot
- *   3. DeFiLlama /protocol/aave-v3 → Aave V3 TVL by chain (replaces the
- *                                    decommissioned Graph hosted-service
- *                                    endpoint — same intent, real numbers)
- *
- * Each panel renders independently: if one source 5xx's, the others still
- * show. Auto-refreshes every 60s only while the tab is visible (avoids
- * hammering CoinGecko's free tier when the page is backgrounded).
- *
- * Style matches the site's defi-* CSS — no Tailwind dependency.
+ * Live market data from three public sources, no API keys: DeFiLlama (top
+ * protocols, Aave V3 by chain) and CoinGecko (spot prices). Each card stands
+ * alone: when one source fails, the others still show. Refreshes every 60 s,
+ * only while the tab is visible, to spare CoinGecko's free tier.
  */
 (function () {
   if (window.__defiDataAggInit) return;
@@ -25,19 +15,19 @@
     .defi-dataagg__card{border:1px solid var(--defi-border,rgba(148,163,184,.25));border-radius:14px;padding:18px;background:var(--defi-card-bg,rgba(15,23,42,.4));color:var(--defi-text,#e6ebff);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
     .defi-dataagg__head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
     .defi-dataagg__title{margin:0;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
-    .defi-dataagg__source{font-size:10px;color:var(--defi-text-dim,#94a3b8);font-weight:600}
+    .defi-dataagg__source{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-weight:600}
     .defi-dataagg__list{margin:0;padding:0;list-style:none}
     .defi-dataagg__row{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px solid rgba(148,163,184,.1);font-size:13px}
     .defi-dataagg__row:last-child{border-bottom:none}
     .defi-dataagg__label{color:var(--defi-text,#e6ebff)}
-    .defi-dataagg__sublabel{display:block;font-size:11px;color:var(--defi-text-dim,#94a3b8);margin-top:2px}
+    .defi-dataagg__sublabel{display:block;font-size:12px;color:var(--defi-text-dim,#94a3b8);margin-top:2px}
     .defi-dataagg__value{font-variant-numeric:tabular-nums;font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
     .defi-dataagg__value--up{color:#4ade80}
     .defi-dataagg__value--down{color:#fca5a5}
-    .defi-dataagg__delta{display:block;font-size:11px;font-weight:500;margin-top:2px}
+    .defi-dataagg__delta{display:block;font-size:12px;font-weight:500;margin-top:2px}
     .defi-dataagg__loading{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-style:italic}
     .defi-dataagg__error{font-size:12px;color:#fca5a5;line-height:1.5}
-    .defi-dataagg__meta{font-size:10px;color:var(--defi-text-dim,#94a3b8);margin-top:12px;text-align:right}
+    .defi-dataagg__meta{font-size:12px;color:var(--defi-text-dim,#94a3b8);margin-top:12px;text-align:right}
   `;
 
   function injectStyle() {
@@ -74,7 +64,17 @@
       '</div>' + body + '</div>';
   }
 
-  // ── Source 1: DeFiLlama top protocols ──────────────────────────────────
+  // `change` is the 24-hour change in percent, or null.
+  function rowHtml(label, sub, value, change) {
+    return '<li class="defi-dataagg__row">' +
+      '<span class="defi-dataagg__label">' + escapeHtml(label) +
+        '<span class="defi-dataagg__sublabel">' + escapeHtml(sub) + '</span></span>' +
+      '<span class="defi-dataagg__value">' + value +
+        (change == null ? "" : '<span class="defi-dataagg__delta defi-dataagg__value--' + (change >= 0 ? "up" : "down") + '">' + fmtPct(change) + ' 24h</span>') +
+      '</span></li>';
+  }
+  const list = (rows) => '<ul class="defi-dataagg__list">' + rows.join("") + '</ul>';
+
   async function fetchTopProtocols() {
     const res = await fetch("https://api.llama.fi/protocols");
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -90,22 +90,10 @@
         change1d: typeof p.change_1d === "number" ? p.change_1d : null,
       }));
   }
-  function renderTopProtocols(list) {
-    return card("Top TVL Protocols", "DeFiLlama",
-      '<ul class="defi-dataagg__list">' + list.map((p) => {
-        const dir = p.change1d == null ? "" : p.change1d >= 0 ? "defi-dataagg__value--up" : "defi-dataagg__value--down";
-        return '<li class="defi-dataagg__row">' +
-          '<span class="defi-dataagg__label">' + escapeHtml(p.name) +
-            '<span class="defi-dataagg__sublabel">' + escapeHtml(p.category) + '</span></span>' +
-          '<span class="defi-dataagg__value">' + fmtUsd(p.tvl) +
-            (p.change1d != null ? '<span class="defi-dataagg__delta ' + dir + '">' + fmtPct(p.change1d) + ' 24h</span>' : '') +
-          '</span>' +
-        '</li>';
-      }).join("") + '</ul>'
-    );
+  function renderTopProtocols(top) {
+    return card("Top TVL Protocols", "DeFiLlama", list(top.map((p) => rowHtml(p.name, p.category, fmtUsd(p.tvl), p.change1d))));
   }
 
-  // ── Source 2: CoinGecko spot prices ────────────────────────────────────
   async function fetchPrices() {
     const url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,usd-coin&vs_currencies=usd&include_24hr_change=true";
     const res = await fetch(url);
@@ -113,28 +101,12 @@
     return res.json();
   }
   function renderPrices(d) {
-    const rows = [
-      { sym: "BTC", name: "Bitcoin", id: "bitcoin" },
-      { sym: "ETH", name: "Ethereum", id: "ethereum" },
-      { sym: "USDC", name: "USD Coin", id: "usd-coin" },
-    ];
-    return card("Spot prices", "CoinGecko",
-      '<ul class="defi-dataagg__list">' + rows.map((r) => {
-        const item = d[r.id] || {};
-        const ch = typeof item.usd_24h_change === "number" ? item.usd_24h_change : null;
-        const dir = ch == null ? "" : ch >= 0 ? "defi-dataagg__value--up" : "defi-dataagg__value--down";
-        return '<li class="defi-dataagg__row">' +
-          '<span class="defi-dataagg__label">' + r.sym +
-            '<span class="defi-dataagg__sublabel">' + r.name + '</span></span>' +
-          '<span class="defi-dataagg__value">' + fmtPrice(item.usd) +
-            (ch != null ? '<span class="defi-dataagg__delta ' + dir + '">' + fmtPct(ch) + ' 24h</span>' : '') +
-          '</span>' +
-        '</li>';
-      }).join("") + '</ul>'
-    );
+    return card("Spot prices", "CoinGecko", list([["BTC", "Bitcoin", "bitcoin"], ["ETH", "Ethereum", "ethereum"], ["USDC", "USD Coin", "usd-coin"]].map(([sym, name, id]) => {
+      const item = d[id] || {};
+      return rowHtml(sym, name, fmtPrice(item.usd), typeof item.usd_24h_change === "number" ? item.usd_24h_change : null);
+    })));
   }
 
-  // ── Source 3: DeFiLlama Aave V3 per-chain breakdown ────────────────────
   async function fetchAaveV3() {
     const res = await fetch("https://api.llama.fi/protocol/aave-v3");
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -146,24 +118,17 @@
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6)
       .map(([chain, tvl]) => ({ chain, tvl }));
-    return { rows, totalTvl: typeof data.tvl === "number" ? data.tvl : (Array.isArray(data.tvl) ? null : null) };
+    return rows;
   }
-  function renderAaveV3(d) {
-    const total = d.rows.reduce((s, r) => s + r.tvl, 0);
-    return card("Aave V3 TVL by chain", "DeFiLlama",
-      '<ul class="defi-dataagg__list">' + d.rows.map((r) => {
-        const pct = total ? (r.tvl / total) * 100 : 0;
-        return '<li class="defi-dataagg__row">' +
-          '<span class="defi-dataagg__label">' + escapeHtml(r.chain) +
-            '<span class="defi-dataagg__sublabel">' + pct.toFixed(1) + '% of protocol</span></span>' +
-          '<span class="defi-dataagg__value">' + fmtUsd(r.tvl) + '</span>' +
-        '</li>';
-      }).join("") + '</ul>'
-    );
+  function renderAaveV3(rows) {
+    const total = rows.reduce((s, r) => s + r.tvl, 0);
+    return card("Aave V3 TVL by chain", "DeFiLlama", list(rows.map((r) => rowHtml(r.chain, (total ? (r.tvl / total) * 100 : 0).toFixed(1) + "% of protocol", fmtUsd(r.tvl), null))));
   }
 
-  function renderError(title, source, msg) {
-    return card(title, source, '<div class="defi-dataagg__error">Couldn\'t load: ' + escapeHtml(msg) + '</div>');
+  function renderError(title, source, reason) {
+    console.warn("[data-aggregation] " + title + " not read:", reason);
+    return card(title, source, '<div class="defi-dataagg__error"><p style="margin:0 0 10px">' + escapeHtml(source) + ' did not answer, so these figures could not be loaded.</p>' +
+      '<button type="button" class="defi-btn defi-btn--ghost" data-dataagg-retry aria-label="Try again: ' + escapeHtml(title) + '">Try again</button></div>');
   }
   function renderLoading(title, source) {
     return card(title, source, '<div class="defi-dataagg__loading">Loading…</div>');
@@ -189,29 +154,24 @@
 
     const html =
       '<div class="defi-dataagg">' +
-        (top.status === "fulfilled"    ? renderTopProtocols(top.value) : renderError("Top TVL Protocols", "DeFiLlama", top.reason && top.reason.message || "fetch failed")) +
-        (prices.status === "fulfilled" ? renderPrices(prices.value)    : renderError("Spot prices", "CoinGecko", prices.reason && prices.reason.message || "fetch failed")) +
-        (aave.status === "fulfilled"   ? renderAaveV3(aave.value)      : renderError("Aave V3 TVL by chain", "DeFiLlama", aave.reason && aave.reason.message || "fetch failed")) +
+        (top.status === "fulfilled"    ? renderTopProtocols(top.value) : renderError("Top TVL Protocols", "DeFiLlama", top.reason)) +
+        (prices.status === "fulfilled" ? renderPrices(prices.value)    : renderError("Spot prices", "CoinGecko", prices.reason)) +
+        (aave.status === "fulfilled"   ? renderAaveV3(aave.value)      : renderError("Aave V3 TVL by chain", "DeFiLlama", aave.reason)) +
       '</div>' +
       '<div class="defi-dataagg__meta">Updated ' + new Date().toLocaleTimeString() + ' · auto-refreshes every 60s while visible</div>';
     container.innerHTML = html;
+    container.querySelectorAll("[data-dataagg-retry]").forEach((b) => b.addEventListener("click", async () => {
+      await fetchDeFiData();
+      // The pressed button was drawn anew, or its card has figures now.
+      container.tabIndex = -1;
+      (container.querySelector("[data-dataagg-retry]") || container).focus({ preventScroll: true });
+    }));
   }
 
-  // ── Auto-refresh, but only while tab visible ──────────────────────────
-  let timer = null;
-  function startAutoRefresh() {
-    if (timer) return;
-    timer = setInterval(() => {
-      if (document.hidden) return;
-      if (document.getElementById("data-aggregation-container")) fetchDeFiData();
-    }, 60000);
-  }
-
-  window.fetchDeFiData = fetchDeFiData;
-  window.addEventListener("visibilitychange", () => { if (!document.hidden) fetchDeFiData(); });
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => { if (document.getElementById("data-aggregation-container")) { fetchDeFiData(); startAutoRefresh(); } });
-  } else {
-    if (document.getElementById("data-aggregation-container")) { fetchDeFiData(); startAutoRefresh(); }
+  // The script is deferred, so the page is complete here.
+  if (document.getElementById("data-aggregation-container")) {
+    fetchDeFiData();
+    setInterval(() => { if (!document.hidden) fetchDeFiData(); }, 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) fetchDeFiData(); });
   }
 })();

@@ -50,7 +50,7 @@ const VIEWPORTS = [["320px", 320, 568], ["390px", 390, 844], ["768px", 768, 1024
     }
     const empty = (u, route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: [], meta: { schema_version: "1.0.0", as_of: null, generated_at: null }, status: "empty", links: { self: "" } }) });
     let s = await open(390, 844, empty);
-    ok("empty: says none has been decided, with no table", /No correction request has been decided yet/.test(await s.page.textContent("#tc-corrections")) && !(await s.page.$("#tc-corr-table table")));
+    ok("empty: says none has been decided, with no table", /No correction request has been decided yet/.test(await s.page.textContent("#tc-corrections")) && !(await s.page.isVisible("#tc-corr-table table")));
     await s.ctx.close();
     let down = true;
     s = await open(390, 844, (u, route) => (down ? route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html>" }) : real(u, route)));

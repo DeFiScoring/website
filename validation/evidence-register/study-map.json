@@ -1,845 +1,119 @@
 {
- "source": "Derived 2026-12-15 from the Research basis references in DeFiScoring/website issue bodies (sanitized: study id → issue numbers only; no study content). Hub issue #715 omitted.",
- "map": {
-  "A00": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A01": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A02": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A03": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A04": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A05": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A06": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A07": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A08": [
-   801,
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A09": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A10": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A11": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A12": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A13": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A14": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A15": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A16": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "A17": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "DS-13": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "DS-14": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "DS-15": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "DS-16": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "DS-17": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "DS-18": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796,
-   825
-  ],
-  "DS-19": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "DS-20": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "DS-37": [
-   760
-  ],
-  "DS-38": [
-   760
-  ],
-  "DS-39": [
-   760
-  ],
-  "DS-40": [
-   760
-  ],
-  "DS-41": [],
-  "DS-42": [],
-  "DS-43": [],
-  "DS-44": [],
-  "DS-45": [],
-  "DS-46": [],
-  "DS-47": [],
-  "DS-48": [],
-  "DS-49": [],
-  "DS-50": [],
-  "DS-51": [],
-  "DS-52": [],
-  "DS-53": [
-   761
-  ],
-  "DS-54": [
-   761
-  ],
-  "DS-55": [
-   761
-  ],
-  "DS-56": [
-   761
-  ],
-  "DS-57": [
-   761
-  ],
-  "DS-58": [
-   765
-  ],
-  "DS-59": [
-   765
-  ],
-  "DS-60": [
-   765
-  ],
-  "DS-61": [
-   765
-  ],
-  "DS-62": [
-   765
-  ],
-  "DS-63": [
-   765
-  ],
-  "DS-64": [
-   765
-  ],
-  "DS-65": [
-   765
-  ],
-  "DS-66": [
-   765
-  ],
-  "DS-67": [
-   765
-  ],
-  "DS-68": [
-   771
-  ],
-  "DS-69": [
-   771
-  ],
-  "DS-70": [
-   771
-  ],
-  "DS-71": [
-   766
-  ],
-  "DS-72": [
-   766
-  ],
-  "DS-73": [
-   767,
-   784
-  ],
-  "DS-74": [
-   767,
-   784
-  ],
-  "DS-75": [
-   767,
-   784
-  ],
-  "DS-76": [
-   767,
-   784
-  ],
-  "DS-77": [
-   767,
-   784
-  ],
-  "DS-78": [
-   767,
-   784
-  ],
-  "DS-79": [
-   767,
-   784
-  ],
-  "DS-80": [
-   767,
-   784
-  ],
-  "DS-81": [
-   767,
-   784
-  ],
-  "DS-82": [
-   767,
-   784
-  ],
-  "DS-83": [
-   768,
-   784
-  ],
-  "DS-84": [
-   768,
-   784
-  ],
-  "DS-85": [
-   768,
-   784
-  ],
-  "DS-86": [
-   768,
-   784
-  ],
-  "DS-87": [
-   768,
-   784
-  ],
-  "DS-88": [
-   768,
-   784
-  ],
-  "DS-89": [
-   767,
-   768,
-   784
-  ],
-  "DS-90": [
-   767,
-   784
-  ],
-  "DS-91": [
-   767,
-   784
-  ],
-  "DS-92": [
-   767,
-   784
-  ],
-  "R01": [
-   748
-  ],
-  "R02": [
-   749,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R03": [
-   746
-  ],
-  "R04": [
-   747,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R05": [
-   744
-  ],
-  "R06": [
-   750,
-   752
-  ],
-  "R07": [
-   744,
-   745,
-   751,
-   752,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R08": [
-   762,
-   772
-  ],
-  "R09": [
-   773
-  ],
-  "R10": [
-   769,
-   774,
-   775,
-   776,
-   777,
-   778,
-   779,
-   780,
-   781,
-   782,
-   797,
-   798,
-   799,
-   800,
-   803,
-   806,
-   807,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R11": [
-   770,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R12": [
-   771,
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "R13": [
-   763,
-   772,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R14": [
-   769,
-   773,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R15": [
-   765,
-   783,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R16": [
-   764,
-   784,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R17": [
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820,
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "R18": [
-   797,
-   798,
-   799,
-   800,
-   804,
-   806,
-   807,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820
-  ],
-  "R19": [
-   770,
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820,
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "R20": [
-   809,
-   810,
-   811,
-   812,
-   813,
-   814,
-   815,
-   816,
-   817,
-   818,
-   819,
-   820,
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "R21": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "R22": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "R23": [
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "R24": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796,
-   821,
-   822,
-   823,
-   824,
-   825,
-   826,
-   827,
-   828,
-   829
-  ],
-  "R25": [
-   785,
-   786,
-   787,
-   788,
-   789,
-   790,
-   791,
-   792,
-   793,
-   794,
-   795,
-   796
-  ],
-  "R26": [
-   771
-  ],
-  "R27": [
-   808
-  ],
-  "R28": [
-   772
-  ]
- }
+ "version": "2.0.0",
+ "source": "Research basis lines of DeFiScoring/website issue bodies and the Research traceability table of #715, read 2026-12-26. Study ids and issue numbers only; no study content.",
+ "rules": "docs/data-contracts/risk-evidence-register.md",
+ "citations": [
+  {"studies": "R01", "issues": [748], "kind": "own"},
+  {"studies": "R02", "issues": [749], "kind": "own"},
+  {"studies": "R03", "issues": [746], "kind": "own"},
+  {"studies": "R04", "issues": [747], "kind": "own"},
+  {"studies": "R05", "issues": [744], "kind": "own"},
+  {"studies": "R06", "issues": [750, 752], "kind": "own"},
+  {"studies": "R07", "issues": [745, 751], "kind": "own"},
+  {"studies": "R07", "issues": [744, 752], "kind": "shared"},
+  {"studies": "R08", "issues": [772], "kind": "own"},
+  {"studies": "R08", "issues": [762], "kind": "shared"},
+  {"studies": "R09", "issues": [773], "kind": "own"},
+  {"studies": "R10", "issues": [803], "kind": "own"},
+  {"studies": "R10", "issues": [774, 775, 776, 777, 778, 779, 780, 781, 782], "kind": "shared", "note": "Reporting and integration conformance, the same line on every Pro report issue"},
+  {"studies": "R10", "issues": [797, 798, 799, 800, 806, 807], "kind": "shared"},
+  {"studies": "R12", "issues": [785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796], "kind": "shared"},
+  {"studies": "R13", "issues": [763], "kind": "own"},
+  {"studies": "R14", "issues": [769], "kind": "own"},
+  {"studies": "R15", "issues": [765], "kind": "own"},
+  {"studies": "R16", "issues": [764], "kind": "own"},
+  {"studies": "R18", "issues": [804], "kind": "own"},
+  {"studies": "R18", "issues": [797, 798, 799, 800, 806, 807], "kind": "shared"},
+  {"studies": "R19", "issues": [770], "kind": "own"},
+  {"studies": "R26", "issues": [771], "kind": "own"},
+  {"studies": "R27", "issues": [808], "kind": "own"},
+  {"studies": "R28", "issues": [772], "kind": "own"},
+  {"studies": "R24-R25", "issues": [785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796], "kind": "shared"},
+  {"studies": "R02", "issues": [809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820], "kind": "shared"},
+  {"studies": "R04", "issues": [809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820], "kind": "shared"},
+  {"studies": "R07", "issues": [809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820], "kind": "shared"},
+  {"studies": "R10", "issues": [809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820], "kind": "shared"},
+  {"studies": "R11", "issues": [809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820], "kind": "shared"},
+  {"studies": "R13-R20", "issues": [809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820], "kind": "shared"},
+  {"studies": "A00-A17", "issues": [821, 822, 823, 824, 825, 826, 827, 828, 829], "kind": "shared"},
+  {"studies": "A08", "issues": [801], "kind": "own"},
+  {"studies": "R17", "issues": [821, 822, 823, 824, 825, 826, 827, 828, 829], "kind": "shared"},
+  {"studies": "R19-R24", "issues": [821, 822, 823, 824, 825, 826, 827, 828, 829], "kind": "shared"},
+  {"studies": "R21", "issues": [823], "kind": "own", "note": "scope names the R21 proposal"},
+  {"studies": "DS-13-20", "issues": [785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796], "kind": "shared"},
+  {"studies": "DS-18", "issues": [825], "kind": "own", "note": "an acceptance criterion reproduces the DS-18 fixture"},
+  {"studies": "DS-37-40", "issues": [760], "kind": "own"},
+  {"studies": "DS-53-57", "issues": [761], "kind": "own"},
+  {"studies": "DS-58-67", "issues": [765], "kind": "own"},
+  {"studies": "DS-68-70", "issues": [771], "kind": "own"},
+  {"studies": "DS-71-72", "issues": [766], "kind": "own"},
+  {"studies": "DS-73-82", "issues": [767], "kind": "own"},
+  {"studies": "DS-89-92", "issues": [767], "kind": "own"},
+  {"studies": "DS-83-89", "issues": [768], "kind": "own"},
+  {"studies": "DS-73-92", "issues": [784], "kind": "shared", "note": "the report built on these studies"},
+  {"studies": "EXP01-24", "issues": [802], "kind": "shared"},
+  {"studies": "MET01-14", "issues": [802], "kind": "shared"},
+  {"studies": "EXP03", "issues": [801], "kind": "own"},
+  {"studies": "EXP12", "issues": [803], "kind": "own"},
+  {"studies": "EXP02", "issues": [805], "kind": "own"},
+  {"studies": "EXP04-11", "issues": [805], "kind": "own"},
+  {"studies": "EXP14-16", "issues": [805], "kind": "own"},
+  {"studies": "EXP13", "issues": [830], "kind": "own"},
+  {"studies": "EXP17-19", "issues": [830], "kind": "own"},
+  {"studies": "EXP20-24", "issues": [831], "kind": "own"},
+  {"studies": "MET12-14", "issues": [831], "kind": "own"},
+  {"studies": "OPS-EX-01-05", "issues": [753], "kind": "own"},
+  {"studies": "OPS-EX-09-10", "issues": [753], "kind": "own"},
+  {"studies": "OPS-EX-07-08", "issues": [759], "kind": "own"},
+  {"studies": "DATA-EX-04", "issues": [756], "kind": "own"},
+  {"studies": "CAP-EX-01-03", "issues": [758], "kind": "own"},
+  {"studies": "CAP-EX-08-10", "issues": [758], "kind": "own"}
+ ],
+ "plan": [
+  {"studies": "R01-R04", "issues": [748, 749, 746, 747, 794]},
+  {"studies": "R05-R07", "issues": [744, 745, 750, 751, 752, 823]},
+  {"studies": "R08", "issues": [772], "topic": "empirical validation"},
+  {"studies": "R09", "issues": [773], "topic": "feedback"},
+  {"studies": "R10", "issues": [803], "topic": "conformance"},
+  {"studies": "R11", "issues": [822], "topic": "tenant controls"},
+  {"studies": "R12", "issues": [785, 786, 787, 788, 789], "topic": "nodes"},
+  {"studies": "R13", "issues": [763], "topic": "governance"},
+  {"studies": "R14", "issues": [769], "topic": "staking"},
+  {"studies": "R15", "issues": [765], "topic": "cross-chain claims"},
+  {"studies": "R16", "issues": [764], "topic": "backing"},
+  {"studies": "R17", "issues": [828], "topic": "indexes"},
+  {"studies": "R18", "issues": [804], "topic": "AI"},
+  {"studies": "R19", "issues": [770], "topic": "vaults"},
+  {"studies": "R20", "issues": [812], "topic": "account types"},
+  {"studies": "R21", "issues": [823], "topic": "product perimeter"},
+  {"studies": "R22", "issues": [824], "topic": "robustness"},
+  {"studies": "R23", "issues": [825], "topic": "liveness"},
+  {"studies": "R24", "issues": [794], "topic": "masked outcomes"},
+  {"studies": "R25", "issues": [796], "topic": "new protocol topologies"},
+  {"studies": "R26", "issues": [771], "topic": "structured exposure"},
+  {"studies": "R27", "issues": [808], "topic": "institutional annex"},
+  {"studies": "R28", "issues": [772], "topic": "challengers"},
+  {"studies": "DS-01-36", "issues": [105, 547, 712, 801, 825, 826, 830]},
+  {"studies": "DS-37-52", "issues": [760, 745, 750, 812, 824]},
+  {"studies": "DS-53-72", "issues": [761, 765, 766, 771, 783, 829]},
+  {"studies": "DS-73-92", "issues": [767, 768, 784]},
+  {"studies": "A00-A17", "issues": [821]},
+  {"studies": "OPS-EX-01-10", "issues": [753, 754, 755, 756, 757, 758, 759]},
+  {"studies": "EXP01-24", "issues": [802, 805, 830, 831]},
+  {"studies": "MET01-14", "issues": [802, 805, 830, 831]}
+ ],
+ "withdrawn": [
+  {"study": "R10", "issue": 769, "reason": "issue title prefix, not a study number (#715)"},
+  {"study": "R11", "issue": 770, "reason": "issue title prefix, not a study number (#715)"},
+  {"study": "R12", "issue": 771, "reason": "issue title prefix, not a study number (#715)"},
+  {"study": "R13", "issue": 772, "reason": "issue title prefix, not a study number (#715)"},
+  {"study": "R14", "issue": 773, "reason": "issue title prefix, not a study number (#715)"},
+  {"study": "R15", "issue": 783, "reason": "issue title prefix, not a study number (#715)"},
+  {"study": "R16", "issue": 784, "reason": "issue title prefix, not a study number (#715)"}
+ ],
+ "not_seeded": [
+  {"ids": "F01-F10, FX10-FX11, PG-A01-PG-A12, RDL01-05, RDR01-05, RDV01-05, VT01", "reason": "cases or fixtures inside a study that is already listed, not studies"},
+  {"ids": "DATA-EX-01-03, CAP-EX-04-07", "reason": "no issue cites them; only the numbering suggests that they exist"}
+ ],
+ "confirmations": []
 }

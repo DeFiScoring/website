@@ -81,7 +81,7 @@ export function candidateInfo(c) {
     const g = c.generation;
     if (!plain(g) || !arrOfPlain(g.lessons) || !g.lessons.every((e) => typeof e.id === "string" && Array.isArray(e.sources))) return { ok: false };
     return { ok: true, digest: g.digest, label: `generation ${g.generation}`, builder: g.built_by,
-      revocable: [g.digest, ...g.lessons.flatMap((e) => [e.id, ...e.sources])] };
+      revocable: [g.digest, ...g.lessons.flatMap((e) => [e.id, ...e.sources, ...(Array.isArray(e.record_ids) ? e.record_ids : [])])] };
   }
   const a = c.adapter; // INT-071 adapter descriptor
   if (!plain(a) || !DIG.test(a.digest || "") || a.digest !== digestOf(a) || !DIG.test(a.protocol_digest || "") || !DIG.test(a.trained_from || "") || !Array.isArray(a.lessons)) return { ok: false };

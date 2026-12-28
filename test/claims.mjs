@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { TIERS } from "../worker/lib/tiers.js";
 import { CHAINS } from "../worker/lib/chains.js";
 import { PILLAR_WEIGHTS } from "../worker/lib/score.js";
+import { Liquid } from "liquidjs";
 import { builtSite } from "./lib/built-site.mjs";
 import { compileClasses, findHits } from "./lib/claims-lint.mjs";
 
@@ -151,6 +152,50 @@ check("no tier bullet advertises unlimited scans",
 check("RWA bullet matches the table's open-beta status",
   !/<li>RWA scoring suite<\/li>/.test(pricing), "RWA sold as a gated tier feature");
 
+// --- the table under the cards covers what the cards promise ----------------
+// A reader who looks up a promise in "Compare every feature" must find it. The
+// list below says where each line of a card is answered, so a new line fails
+// until it has an answer. The service level in the Enterprise strip has none: what
+// it may promise is not decided. The cards are read with the reports switch off and on.
+{
+  const ANSWERED = [
+    [/linked wallets?$|^Unlimited wallets$/, "Linked wallets"], [/^Live credit score/, "Wallet score"], [/score history$/, "Score history"],
+    [/heatmap/, "Portfolio risk heatmap"], [/^Wallet scans/, "Scans"], [/^Public API access/, "Public API access"], [/email support$/i, "Support"],
+    [/^Alerts \(email \+ Telegram\)/, "Email alerts"], [/^Alerts \(email \+ Telegram\)/, "Telegram alerts"],
+    [/^Health-factor/, "Health-factor &amp; liquidation alerts"], [/^Score-change/, "Score-change alerts"], [/^Token-approval/, "Token-approval risk alerts"], [/^Price-threshold/, "Price-threshold alerts"],
+    [/^AI Risk Profiler/, "AI Risk Profiler"], [/watchlists/, "Watchlists"], [/tags/, "Tags"], [/^PDF report exports$/, "PDF report export"], [/^Personal reports/, "Personal reports"], [/^Webhook/, "Webhook delivery"],
+    [/API budget/, "Daily requests with your own API key"], [/^Dedicated CSM/, "Support"], [/^Annual invoicing/, "Annual billing"],
+    [/^OFAC/, "OFAC screening"], [/^Custom scoring/, "Custom scoring weights"], [/^SSO/, "SSO &amp; user roles"], [/^White-label/, "White-label embeds"],
+  ];
+  // The text between the tags of a piece of our own page.
+  const words = (html) => [...`>${html}<`.matchAll(/>([^<>]+)</g)].map((m) => m[1]);
+  for (const on of [false, true]) {
+    const page = await new Liquid().parseAndRender(pricing.replace(/^---[\s\S]*?\n---\n/, "").replace(/\{\{[^}]*relative_url[^}]*\}\}|\{\{[^}]*date:[^}]*\}\}/g, ""), { site: { pro_reports: on } });
+    const rows = [...page.matchAll(/<tr><th>([\s\S]*?)<\/th>([\s\S]*?)<\/tr>/g)];
+    const cell = (label, tier) => { const row = rows.find((r) => r[1].startsWith(label)); return row && new RegExp(`data-tier-label="${tier}"[^>]*>([^<]*)<`).exec(row[2])?.[1]; };
+    const open = [];
+    for (const card of page.split('<article class="pr-tier').slice(1)) {
+      const tier = cap(/data-tier="(\w+)"/.exec(card)[1]);
+      for (const [, li] of card.slice(0, card.indexOf("</ul>")).matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)) {
+        const text = words(li).join("").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+        if (/^Everything in/.test(text)) continue;
+        const where = ANSWERED.filter(([re]) => re.test(text)).map(([, label]) => cell(label, tier));
+        if (!where.length || where.some((v) => !v || v === "—")) open.push([tier, text, where]);
+      }
+    }
+    check(`pricing: every line of a card is answered in the table for that plan (reports switch ${on ? "on" : "off"})`, rows.length > 20 && !open.length, open);
+    const plus = page.slice(page.indexOf('data-tier="plus"'), page.indexOf('class="pr-grid__note"'));
+    check(`pricing: Plus lists nothing under "Everything in Pro, plus" that Pro has as well (reports switch ${on ? "on" : "off"})`,
+      !/RWA/.test(plus) && /PDF report exports/.test(plus) === !on && cell("RWA research suite", "Free") === "✓" && /The RWA research suite \(open beta\) is part of every plan\./.test(page), plus);
+  }
+  const strip = pricing.slice(pricing.indexOf('class="pr-ent"'), pricing.indexOf('class="pr-compare"'));
+  check("pricing: the Enterprise strip promises nothing about scans, whose limit is the same for every plan", !/scan/i.test(words(strip).join(" ")), strip);
+  const figure = (label, tier) => new RegExp(`<tr><th>${label}[\\s\\S]*?data-tier-label="${tier}">([^<]*)<`).exec(pricing)?.[1];
+  check("pricing: the watchlist and API key figures are the ones tiers.js enforces",
+    ["free", "pro", "plus"].every((t) => figure("Watchlists", cap(t)) === String(TIERS[t].limits["watchlist.size"]) && figure("Daily requests with your own API key", cap(t)) === (String(apiDay(t) || "—"))),
+    ["Free", "Pro", "Plus"].map((t) => [figure("Watchlists", t), figure("Daily requests with your own API key", t)]));
+}
+
 // --- tier numbers on the page must match tiers.js --------------------------
 for (const [tier, expected] of [["free", 1], ["pro", 3], ["plus", 10]]) {
   check(`tiers.js ${tier} wallets.linked is ${expected} as advertised`,
@@ -226,10 +271,10 @@ check("a cached payload written before fetched_at existed reports unknown, not n
   /Array\.isArray\(cached\)/.test(protoLib) && /fetched_at: null/.test(protoLib), null);
 
 // --- badge/share URLs use same-origin paths on the unified deployment -------
-const badgePage = read("badge/index.html");
+const badgePage = read("badge/index.html"), badgeScript = read("assets/js/badge.js");
 const config = read("_config.yml");
 check("badge page does not reference the unprovisioned api.defiscoring.com host",
-  !/api\.defiscoring\.com/.test(badgePage), null);
+  !/api\.defiscoring\.com/.test(badgePage + badgeScript), null);
 check("API docs do not reference the unprovisioned api.defiscoring.com host",
   !/api\.defiscoring\.com/.test(read("api.md")), null);
 check("API docs state the apex as the base URL",
@@ -271,18 +316,18 @@ check("API docs state the apex as the base URL",
  * it with the distinction the code got wrong.
  */
 check("badge previews load same-origin",
-  /img\.src = badgePath/.test(badgePage) && /shareImg\.src = "\/card\/"/.test(badgePage), null);
+  /img\.src = badgePath/.test(badgeScript) && /shareImg\.src = "\/card\/"/.test(badgeScript), null);
 // Every copyable string is built from ORIGIN. Catching this by construction
 // rather than by matching a literal host keeps it true if the domain changes.
 for (const snip of ["snipMd", "snipHtml", "snipBb", "snipShare"]) {
-  const line = (badgePage.match(new RegExp(snip + "\\.textContent[^;]*;")) || [""])[0];
+  const line = (badgeScript.match(new RegExp(snip + "\\.textContent[^;]*;")) || [""])[0];
   check(`${snip} emits an absolute URL`,
     /\bbadgeUrl\b|\bprofileUrl\b|\bORIGIN\b/.test(line) && !/\bbadgePath\b/.test(line), line.slice(0, 90));
 }
 check("the badge page's ORIGIN comes from site.url, not a typed-out host",
-  /var ORIGIN = "\{\{ site\.url \}\}"/.test(badgePage), null);
+  /data-origin="\{\{ site\.url \}\}"/.test(badgePage) && /var ORIGIN = [^;]*\.dataset\.origin/.test(badgeScript), null);
 check("badge page does not hardcode the apex anywhere",
-  !/https:\/\/defiscoring\.com/.test(badgePage), "hardcoded origin — use site.url");
+  !/https:\/\/defiscoring\.com/.test(badgePage + badgeScript), "hardcoded origin — use site.url");
 check("site.webmanifest exists for the link in _includes/head.html",
   fs.existsSync(path.join(root, "assets/favicon/site.webmanifest")), null);
 check("_config.yml worker_url is empty for same-origin API calls",
@@ -369,19 +414,44 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   const sub = (onboarding.match(/defi-nudge__sub">([^<]+)</) || [])[1] || "";
   check("the upgrade nudge still states what Pro gives you", sub.length > 0, { sub });
 
+  // The first-run tour states the same plan twice more: in its third step, to
+  // someone on Free, and in its last one, beside Plus.
+  const inTour = (re) => (onboarding.match(re) || [])[1] || "";
+  const step3 = inTour(/<h4>Alerts unlock with Pro[^<]*<\/h4>([\s\S]*?)<\/ul>/);
+  const step4 = inTour(/<strong>Pro \$\d+\/mo<\/strong>([^<]*)</), plus = inTour(/<strong>Plus \$\d+\/mo<\/strong>([^<]*)</);
   const claims = [
-    ["history.days", /(\d+)-day history/],
+    ["history.days", /(\d+)-day (?:score )?history/],
     ["wallets.linked", /(\d+) wallets?/],
-    ["alerts.rules", /(\d+) alert rules?/],
+    ["alerts.rules", /(\d+) (?:alert|active) rules?/],
   ];
-  for (const [key, re] of claims) {
-    const m = sub.match(re);
-    check(`the nudge names a ${key} figure`, !!m, { sub });
+  // "1-year history" is the same figure as 365 days.
+  const inDays = (text) => text.replace(/(\d+)-year/, (_, n) => `${n * 365}-day`);
+  for (const [where, text, keys, plan] of [["the nudge", sub, claims, "pro"], ["the tour's third step", step3, [claims[0], claims[2]], "pro"], ["the tour's last step", step4, claims, "pro"], ["the tour's last step, on Plus,", inDays(plus), claims, "plus"]]) for (const [key, re] of keys) {
+    const m = text.match(re);
+    check(`${where} names a ${key} figure`, !!m, { text });
     if (!m) continue;
-    check(`the nudge's ${key} figure is what TIERS.pro enforces`,
-      Number(m[1]) === TIERS.pro.limits[key],
-      { claimed: Number(m[1]), enforced: TIERS.pro.limits[key] });
+    check(`${where}'s ${key} figure is what TIERS.${plan} enforces`,
+      Number(m[1]) === TIERS[plan].limits[key],
+      { claimed: Number(m[1]), enforced: TIERS[plan].limits[key] });
   }
+  // Every price and every plan name with figures is in one of the places above.
+  const prices = [...onboarding.matchAll(/(Pro|Plus)[ (]+\$(\d+)\/mo/g)];
+  check("the tour's prices are the ones charged", prices.length === 3 && prices.every(([, plan, usd]) => Number(usd) === TIERS[plan.toLowerCase()].price_usd_month), prices.map((m) => m[0]));
+  const figures = onboarding.match(/\d+(?:-(?:day|year)[a-z ]* history| wallets| (?:alert|active) rules)/g) || [];
+  check("no other line of the tour states a plan figure", figures.length === 11, figures);
+  check("the tour says what a rule does in words, not in code", !/health_factor\s*(?:&lt;|<)/.test(onboarding), null);
+  check("the tour sells webhooks with the plan that has them, and not what Pro has too", webhookTier === "plus" && /webhook/i.test(plus) && !/webhook/i.test(step3 + step4) && !/telegram|email/i.test(plus), { plus, step4 });
+}
+
+/* What one page says that another one is for has to be there. */
+{
+  const account = read("account/index.html"), alerts = read("dashboard/alerts.html"), settings = read("dashboard/settings.html");
+  const signedOut = alerts.slice(alerts.indexOf('id="alerts-signin-required"'), alerts.indexOf('id="alerts-paywall"'));
+  check("the Alerts page does not say that signing in takes a wallet, because an email address is enough",
+    account.includes('id="account-email"') && signedOut.includes("Sign in") && !/wallet/i.test(signedOut), signedOut);
+  const card = (settings.match(/<h2[^>]*>Account<\/h2>([\s\S]*?)<\/div>/) || [])[1] || "";
+  check("the account card in Settings leads to the Alerts page for the addresses that alerts go to, which the account page does not have",
+    /alerts are on the <a href="\/dashboard\/alerts\/">/.test(card) && !/<label[^>]*>[^<]*alert/i.test(account) && alerts.includes('id="channel-destination"'), card);
 }
 
 /* ---------------------------------------------------------------------------
@@ -532,7 +602,7 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   // it here once that lands.
   const ALERT_SURFACES = [
     "index.html", "_config.yml", "_data/footer.yml", "pricing/index.html",
-    "dashboard/alerts.html", "assets/js/onboarding.js",
+    "dashboard/alerts.html", "assets/js/onboarding.js", "assets/js/onboarding-rule.js",
   ];
   const sentences = (s) => s
     .replace(/<\/(p|li|td|th|tr|h\d|div|ul)>/gi, " . ").replace(/<[^>]+>/g, " ")
@@ -678,6 +748,19 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   }
 }
 
+// --- the wallet score (#545, decided 2026-12-26): the name stays, the comparison and the lending claims do not ---
+{
+  // A sentence may say what the score is not for; it may not offer the score for that use.
+  const BANNED = /\bFICO\b|\bcreditworthy\b|\bunderwrit\w*|\blenders?\b[^.<]{0,40}\brisk|better LTVs?|loan approval|lending table/i;
+  const files = ["_config.yml", "index.html", "pricing/index.html", "api.md", "api/migration.md", "methodology.md", "badge/index.html",
+    "dashboard/score.html", "audits/index.html", "assets/js/api-keys.js", "assets/js/onboarding.js", "assets/js/score-breakdown.js"];
+  const hits = files.flatMap((f) => { const m = read(f).match(BANNED); return m ? [`${f}: ${m[0]}`] : []; });
+  check("no page compares the wallet score with a consumer score or offers it for lending", !hits.length, hits);
+  check("the check catches the wording that was removed", ["A familiar FICO-style score", "higher means more creditworthy", "before you underwrite", "Lenders pricing risk", "Unlock better LTVs"].every((x) => BANNED.test(x))
+    && !BANNED.test("The index has not been validated against outcomes and is not a basis for a lending decision."), null);
+  check("home, API and method pages say that the score is not validated against outcomes", ["index.html", "api.md", "methodology.md"].every((f) => /not been validated against outcomes/.test(read(f))), null);
+}
+
 // --- RWA pages (#129): no FICO comparison, no audit or guarantee wording ----
 {
   const rwaFiles = ["dashboard/rwa-asset-score.html", "dashboard/audit-toolkit.html", "dashboard/portfolio-rwa-exposure.html",
@@ -715,7 +798,7 @@ check("no assets/js file bails when the worker URL is the empty same origin",
     check(`generated: the home page states the real chain total (${total})`, site.read("index.html").includes(`${total} chains supported`));
     const badgeOut = site.read("badge/index.html");
     const cfgUrl = (config.match(/^url:\s*"?([^"\s]+)"?/m) || [])[1];
-    check("generated: the badge page's ORIGIN is site.url, rendered", !!cfgUrl && badgeOut.includes(`var ORIGIN = "${cfgUrl}"`), cfgUrl);
+    check("generated: the badge page's ORIGIN is site.url, rendered", !!cfgUrl && badgeOut.includes(`data-origin="${cfgUrl}"`), cfgUrl);
     const apiHost = site.html().filter((f) => /api\.defiscoring\.com/.test(site.read(f)));
     check("generated: no page references the unprovisioned api.defiscoring.com host", apiHost.length === 0, apiHost);
     const repoLinks = site.html().filter((f) => /github\.com\/DeFiScoring/i.test(site.read(f)));

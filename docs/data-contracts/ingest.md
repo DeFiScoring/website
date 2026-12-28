@@ -25,13 +25,43 @@ with failed inputs or a score that could not be persisted also backs off.
 
 - `INGEST_ENABLED` must be `"1"`; `wrangler.jsonc` ships `"0"`. While it is off, each tick records a `skipped` run.
 - Unless `ENVIRONMENT` is exactly `production`, the job refuses to run (`skipped: non_production`), so a preview or branch deployment bound to the production database cannot ingest into it (#80). An unset value is refused too, and `wrangler.jsonc` sets none: turning ingestion on in production takes both `ENVIRONMENT=production` and `INGEST_ENABLED=1`, set on the production Worker only. Set `INGEST_ALLOW_NON_PRODUCTION=1` only for an isolated database.
-- `INGEST_SOURCES` is a JSON list of `{ source_id, adapter, partitions, enabled }`. The first real sources are chosen by #111.
+- `INGEST_SOURCES` is a JSON list of `{ source_id, adapter, partitions, enabled }`, with `reads` for the adapter `chain-state`. The first real sources are chosen by #111.
 
 ## Adapter interface
 
-`fetchObservations(source, partition, cursor, { fetch, now })` returns `{ observations, nextCursor, asOf, status, reason, subrequests }`.
-- `status` is `ok`, `empty` (a verified empty page), `partial` (some rows invalid) or `unavailable`.
+`fetchObservations(source, partition, cursor, { fetch, now, env, settings })` returns `{ observations, nextCursor, asOf, status, reason, subrequests }`.
+- `status` is `ok`, `empty` (a verified empty page), `partial` (some rows invalid), `unavailable`, or `disabled` (refused before any request).
+- `env` is the Worker's, and `settings` is the entry of the source in `INGEST_SOURCES`. A backfill passes neither.
 - A source error is returned as `unavailable` with a reason (`timeout`, `http_<code>`, `malformed`, `network`). It is never thrown, and never turned into an empty page.
+
+### The chain-state adapter
+
+`worker/lib/ingest-chain-state.js`, id `chain-state`. It stores contract state at a **final** block. Test: `test/ingest-chain-state.mjs`, on the simulator only.
+
+```json
+{ "source_id": "…", "adapter": "chain-state", "sink": "contract", "partitions": ["dep_…"],
+  "reads": ["erc20.total_supply", { "read": "timelock.delay", "at": "0x…" }, { "read": "erc20.balance_of", "of": "0x…" }] }
+```
+
+- **Partition:** the id of one active row of `registry_deployments`, which gives chain and contract. `at` names another contract, and `of` the holder of a balance.
+- **Reads:** shared read names of [chain-state-inputs](chain-state-inputs.md) (#1721). Engines that need one read share one observation. Its `dataset` is the read name, with `@<contract>` and `:<holder>` when given.
+- **It stores nothing today.** It needs `INGEST_ENABLED`, the chain reader `on` for family `ingest`, and an approved record row with a source that may be published. The committed record proposes comparison only for this family, and a comparison has nothing to compare with here.
+- **Chains:** only one with an approved finality rule (Ethereum, D07 on #208), and only through a node. The managed adapters answer no published read.
+- **One block per page.** A page makes two reads, all at the final block, and names number, hash and parent hash. If the hash changes while the page is read, or one read fails or has another form, the page is `unavailable` and nothing of it is stored. So one contract that never answers stops its partition: remove that read. Two pages of a cycle can be at different blocks.
+- **Zero:** an observed 0 has the status `observed_zero`. A failed read is never 0.
+- **Requests:** a page reserves 30 requests and stops there. With the default budget of 30, a tick reads one page.
+- **Same block again:** nothing is written, also when another endpoint answers. The endpoint is named in the locator, which is not part of the fact.
+- **Licence:** `unregistered`, which the evidence contract accepts with a warning until #195.
+
+| Reason | Meaning |
+|---|---|
+| `reader_off`, `reader_shadow_only` | The reader does not serve this family and chain |
+| `no_policy` | The chain has no approved finality rule |
+| `no_routable_endpoint`, `block_replaced`, `unusable_answer`, … | From the chain reader ([chain-reader](chain-reader.md)) |
+| `no_backfill` | The adapter reads the final block of now, so it cannot fill the past |
+| `unknown_read:…`, `invalid_read:…`, `duplicate_read:…`, `no_reads`, `unknown_deployment`, `deployment_not_active`, `no_contract_address`, `chain_not_supported` | Refused before any request (`disabled`) |
+
+**Not built.** Contract reads with other arguments: `morpho.market`, `morpho.market_params`, `morpho.position`, `nft.standard`, `pool.v2_ownership`, `pool.v3_position`, `pool.v3_ticks`, `vault.market_config` and `vault.withdraw_queue`. Also reads that differ per contract, event logs, and chain-level facts such as the finality lag.
 
 ## Partition states
 

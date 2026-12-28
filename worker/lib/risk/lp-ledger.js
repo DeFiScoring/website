@@ -12,6 +12,8 @@ import { Q } from "./liquidation-journal.js";
 export const LP_LEDGER_VERSION = "lp-ledger/1";
 const Q128 = 1n << 128n;
 const q = Q.of;
+const within = (name, v, ok) => { const x = q(v); if (!ok(x)) throw new RangeError(`${name} is out of range`); return x; };
+const notNegative = (x) => x.cmp(0) >= 0;
 
 export function openPosition({ id, adapter_version = LP_LEDGER_VERSION, range, liquidity }) {
   return { id, adapter_version, range, liquidity: BigInt(liquidity), fees_raw: 0n, checkpoints: new Set(),
@@ -20,10 +22,12 @@ export function openPosition({ id, adapter_version = LP_LEDGER_VERSION, range, l
 
 /**
  * Fees owed from inside fee growth: floor(liquidity × Δgrowth / 2^128), raw
- * units, credited once per checkpoint key.
+ * units, credited once per checkpoint key. The pool's counter wraps at 2^256, so
+ * the caller passes the difference modulo 2^256, which is never negative.
  */
 export function accrueFees(p, { checkpoint, growth_delta_x128 }) {
   if (p.checkpoints.has(checkpoint)) return p;
+  within("growth_delta_x128", growth_delta_x128, notNegative);
   p.checkpoints.add(checkpoint);
   const fees = (p.liquidity * BigInt(growth_delta_x128)) / Q128;
   p.fees_raw += fees;
@@ -39,7 +43,7 @@ export function accrueFees(p, { checkpoint, growth_delta_x128 }) {
  */
 export function removeLiquidity(p, { principal, fees, total }) {
   const known = principal != null && fees != null;
-  const amount = known ? q(principal).add(fees) : q(total);
+  const amount = known ? within("principal", principal, notNegative).add(within("fees", fees, notNegative)) : within("total", total, notNegative);
   // A later removal adds to what is still owed; it never overwrites an open
   // receivable (#768). The split stays known only while every part is known.
   const prev = p.receivable;
@@ -62,7 +66,7 @@ export function removeLiquidity(p, { principal, fees, total }) {
  */
 export function collect(p, { amount, receipt_id }) {
   if (p.checkpoints.has("collect:" + receipt_id)) return p;
-  const a = q(amount);
+  const a = within("amount", amount, notNegative);
   if (!p.receivable) return { refused: "no_receivable", owed: "0", amount: a.toString() };
   if (a.cmp(p.receivable.amount) > 0) return { refused: "collection_exceeds_receivable", owed: p.receivable.amount.toString(), amount: a.toString() };
   p.checkpoints.add("collect:" + receipt_id);
@@ -80,22 +84,30 @@ export function reconcile({ expected, received }) {
 
 /**
  * Portfolio total from slot reads. Every position must be read at one
- * canonical block, with a full response, and every positive amount priced.
+ * canonical block, once, with a full response, and every positive amount priced.
+ * A read of a position that is not in the list blocks too: the list is wrong or
+ * the read is not this holder's.
  * reads: [{ position, block, response_complete, amounts: { X: "0", Y: "360" } }]
  */
 export function portfolioTotal({ positions, reads, prices, canonical_block }) {
   const blocked = [];
   const byPos = new Map(reads.map((r) => [r.position, r]));
   for (const id of positions) if (!byPos.has(id)) blocked.push({ position: id, reason: "unread_position" });
+  const seen = new Set();
+  for (const { position } of reads) {
+    if (!positions.includes(position)) blocked.push({ position, reason: "unlisted_position" });
+    else if (seen.has(position)) blocked.push({ position, reason: "repeated_read" });
+    seen.add(position);
+  }
   const blocks = new Set(reads.map((r) => r.block));
   if (blocks.size > 1 || (canonical_block != null && [...blocks].some((b) => b !== canonical_block))) blocked.push({ reason: "mixed_block_heights" });
   let total = q(0);
   for (const r of reads) {
     if (!r.response_complete) { blocked.push({ position: r.position, reason: "short_response" }); continue; }
     for (const [tok, amt] of Object.entries(r.amounts)) {
-      if (q(amt).isZero()) continue; // a verified zero needs no price
+      if (within("position amount", amt, notNegative).isZero()) continue; // a verified zero needs no price
       if (prices[tok] == null) { blocked.push({ position: r.position, reason: "unpriced_positive_amount", token: tok }); continue; }
-      total = total.add(q(amt).mul(prices[tok]));
+      total = total.add(q(amt).mul(within("price", prices[tok], notNegative)));
     }
   }
   return blocked.length ? { complete: false, blocked } : { complete: true, total: total.toString(), block: [...blocks][0] };
@@ -110,9 +122,10 @@ export function versusHolding({ holding_value, principal, fees, costs }) {
 /**
  * Inventory for a range. Out of range, the inventory stays visible and no
  * active fee accrual is assumed. Deployed capital and earning liquidity are
- * kept apart.
+ * kept apart. Without a readable tick or range, both are null: not known.
  */
 export function rangeStatus({ range, current_tick, amounts }) {
-  const inRange = current_tick >= range.lower && current_tick < range.upper;
-  return { in_range: inRange, inventory: amounts, deployed: true, earning: inRange, fee_accrual_assumed: inRange };
+  const known = [current_tick, range?.lower, range?.upper].every(Number.isInteger);
+  const inRange = known ? current_tick >= range.lower && current_tick < range.upper : null;
+  return { in_range: inRange, inventory: amounts, deployed: true, earning: inRange, fee_accrual_assumed: inRange === true };
 }

@@ -21,6 +21,7 @@
  */
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const TIMEOUT_MS = 10000; // for each request, as for Telegram
 const GMAIL_SEND_URL = (sender) =>
   `https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(sender)}/messages/send`;
 
@@ -112,6 +113,7 @@ async function getAccessToken(env) {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -143,13 +145,13 @@ function buildMime({ from, to, subject, html, text }) {
     "",
     `--${boundary}`,
     "Content-Type: text/plain; charset=UTF-8",
-    "Content-Transfer-Encoding: 7bit",
+    "Content-Transfer-Encoding: 8bit",
     "",
     text || htmlToPlainText(html || ""),
     "",
     `--${boundary}`,
     "Content-Type: text/html; charset=UTF-8",
-    "Content-Transfer-Encoding: 7bit",
+    "Content-Transfer-Encoding: 8bit",
     "",
     html || `<pre>${escapeHtml(text || "")}</pre>`,
     "",
@@ -177,6 +179,8 @@ function escapeHtml(s) {
 
 /**
  * send({ to, subject, html, text }) — returns { ok: boolean, error?, id? }
+ * Throws when nobody knows whether the message left: no answer from Gmail
+ * within TIMEOUT_MS, or a broken connection.
  */
 export async function send(env, { to, subject, html, text }) {
   if (!to || !subject || (!html && !text)) {
@@ -186,7 +190,9 @@ export async function send(env, { to, subject, html, text }) {
   try {
     token = await getAccessToken(env);
   } catch (e) {
-    return { ok: false, error: e.message || String(e) };
+    // Whatever went wrong here, the message itself has not left yet.
+    const why = e.message || String(e);
+    return { ok: false, error: why.startsWith("gmail_") ? why : `gmail_token_failed: ${why}` };
   }
   const mime = buildMime({ from: env.GMAIL_SENDER, to, subject, html, text });
   const raw = base64url(utf8(mime));
@@ -198,6 +204,7 @@ export async function send(env, { to, subject, html, text }) {
       "content-type": "application/json",
     },
     body: JSON.stringify({ raw }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) {
     const text = await res.text();

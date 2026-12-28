@@ -1,6 +1,6 @@
 // Browser evidence for one head commit, from its check runs (#579).
 //
-// The verdict comes from the browser job alone. A Pages or Workers preview
+// The verdict comes from the job that joins the browser jobs' records. A Pages or Workers preview
 // that deployed, or "Verify preview" passing, says the site was published,
 // not that the browser checks ran: it never stands in for the browser job.
 //   passed   the browser job completed with success on this head
@@ -10,7 +10,9 @@
 // For S01's PR verdict; this module decides nothing else.
 "use strict";
 
-const BROWSER_JOB = "Site build, deploy dry-run and browser checks";
+// Runs only when the site build and all three browser jobs succeeded (#1729).
+// Pull requests reach tests.yml through ci.yml, which prefixes the name.
+const BROWSER_JOB = "Tests / Browser evidence";
 const NOT_EVIDENCE = [/preview/i, /^Workers Builds/i, /^Cloudflare Pages/i];
 
 function browserVerdict(checkRuns, { job = BROWSER_JOB } = {}) {

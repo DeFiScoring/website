@@ -11,7 +11,7 @@
 //   recorded_by      the accepting steward
 //   evidence_locator the listing run and provider id
 //   evidence_hash    sha256 of the listing as received
-// Replaying the same acceptance writes nothing (stable event key).
+// Replaying the same acceptance writes nothing (stable event key per listing).
 //
 // attributeObservation() is the read side for source selection (#161): an
 // observation that a provider reports under its own id is attributed to a
@@ -54,7 +54,8 @@ export const proposalKey = (p) => `xw:${p.provider}|${p.provider_id_kind}|${p.pr
  *   opts: { accepted: Set<proposalKey>, steward: 'steward:<id>', recordedAt,
  *           sourceRefFor?: (provider) => string }
  * Returns [{ key, status, ... }]: applied | no-op | awaiting-steward |
- * rejected-blocked | rejected-stale (a different current mapping exists now) |
+ * rejected-blocked | rejected-stale (a different current mapping exists now, or
+ * the mapping was closed after this listing was taken: only a newer one reopens it) |
  * rejected-incomplete-run (the listing's run was partial, unavailable or
  * silent: such a run changes no mapping, even if a proposal names it).
  */
@@ -85,10 +86,16 @@ export async function applyAcceptedProposals(db, result, listings, opts = {}) {
       evidenceLocator: `${ev.locator}#${p.provider_id}`, evidenceHash: ev.hash,
     };
     if (cur.results.length) { out.push({ key, status: 'no-op' }); continue; }
+    // Closed since (delisted, or corrected): a listing the steward had already seen cannot bring it back.
+    const eventKey = `${key}@${listing.observedAt}`;
+    const { closed } = await db.prepare(
+      `SELECT MAX(closed_at) AS closed FROM registry_identifier_mappings WHERE provider = ? AND provider_id_kind = ? AND provider_id = ? AND subject_id = ?`,
+    ).bind(p.provider, p.provider_id_kind, String(p.provider_id), p.subject_id).first();
+    if (closed != null && listing.observedAt <= closed && !(await R.eventExists(db, eventKey))) { out.push({ key, status: 'rejected-stale', closed_at: closed }); continue; }
     const r = await addMapping(db, {
       provider: p.provider, providerIdKind: p.provider_id_kind, providerId: p.provider_id, subjectId: p.subject_id,
       method: p.method, confidence: 'high', validFrom: listing.observedAt,
-    }, prov, { reason: `accepted ${p.method} proposal (contracts ${(p.evidence || []).join(', ')})`, eventKey: key });
+    }, prov, { reason: `accepted ${p.method} proposal (contracts ${(p.evidence || []).join(', ')})`, eventKey });
     out.push({ key, status: r.status, evidence: { locator: prov.evidenceLocator, hash: ev.hash } });
   }
   return out;

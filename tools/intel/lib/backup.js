@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkMigrations, splitStatements, tokenizeSql } from "./infra.mjs";
 
 export const MANIFEST_SCHEMA = "intel-backup-manifest/2";
 export const REPORT_SCHEMA = "intel-backup-verification/1";
@@ -32,6 +33,8 @@ export const PRODUCTION_TOKENS = Object.freeze(["prod", "production", "live"]);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 export const WRANGLER_PATH = path.join(ROOT, "wrangler.jsonc");
+/** The live intelligence Workers. Their database and buckets are the source of a backup, never the target of a restore. */
+export const INTEL_WRANGLER_PATHS = Object.freeze(["wrangler.jsonc", "wrangler.ingest.jsonc"].map((f) => path.join(ROOT, "tools/intel/infra", f)));
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -359,6 +362,11 @@ export async function createBackup({ db, r2, tables, createdAt, source, orphans 
   };
   const manifest = { ...body, manifest_sha256: sha256(canonicalJson(body)) };
   const manifestBytes = enc.encode(canonicalJson(manifest) + "\n");
+  findings.push(...await foreignKeyFindings(db));
+  // The tables are read one after another. A write in between would leave them from different moments, so each must still read the same.
+  for (const t of tableEntries) {
+    if ((await exportTable(db, t)).sha256 !== t.sha256) findings.push(finding("source_changed", "error", `d1:${t.name}`, { note: "written to during the backup; stop the Workers and take it again" }));
+  }
   // References and orphans are checked on the source too, so a backup of a
   // source with dangling references reports it before anyone relies on it.
   findings.push(...await referenceFindings(db, tableEntries, snap.objects, orphans, "source"));
@@ -420,6 +428,7 @@ function manifestFindings(manifest, { expectedManifestSha256 } = {}) {
 export function verifyBundle({ manifest, files }, opts = {}) {
   const findings = manifestFindings(manifest, opts);
   if (findings.some((f) => f.code === "manifest_malformed" || f.code === "identifier_invalid")) return report(manifest, findings);
+  findings.push(...ddlFindings(manifest.d1.tables));
   const named = new Set();
   let rows = 0;
   for (const t of manifest.d1.tables) {
@@ -509,7 +518,8 @@ const tokens = (s) => String(s).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean
  *      contains a production D1/R2/queue name as a run of tokens;
  *   2. any of its names carries a production token (prod, production, live);
  *   3. any of its names lacks an isolation marker token (intel, rehearsal, local);
- *   4. it is not described at all.
+ *   4. any of its names or ids equals one of the live intelligence system;
+ *   5. it is not described at all.
  */
 export function checkIsolatedTarget(target, { wranglerPath = WRANGLER_PATH } = {}) {
   const findings = [];
@@ -527,6 +537,11 @@ export function checkIsolatedTarget(target, { wranglerPath = WRANGLER_PATH } = {
         || (p.kind === "name" && (" " + lt + " ").includes(" " + tokens(p.value).join(" ") + " "));
       if (hit) findings.push(finding("target_production_refused", "error", `target.${field}`, { value: v, matches: p.source }));
     }
+  }
+  const live = INTEL_WRANGLER_PATHS.flatMap((p) => productionIdentifiers(p));
+  const bare = (v) => String(v).toLowerCase().replace(/[^a-z0-9]/g, "");
+  for (const [field, v] of values) for (const p of live) {
+    if (bare(v) === bare(p.value)) findings.push(finding("target_production_refused", "error", `target.${field}`, { value: v, matches: `intel ${p.source}` }));
   }
   for (const [field, v] of values.filter(([f]) => f !== "d1.id")) {
     const t = tokens(v);
@@ -551,6 +566,24 @@ async function emptinessFindings(db, r2) {
 /* ---------- restore ---------- */
 
 /**
+ * The bundle's SQL is run as it is written, so each statement must be one that
+ * an intel migration may hold, alone, and create the object it is filed under.
+ */
+function ddlFindings(tables) {
+  const out = [];
+  for (const t of tables) for (const d of t.ddl) {
+    const sql = String(d && d.sql), head = /^\s*CREATE\s+(TABLE|(?:UNIQUE\s+)?INDEX|TRIGGER)\s/i.exec(sql);
+    let alone = false;
+    try { alone = splitStatements(tokenizeSql(sql)).length === 1; } catch { /* unreadable: refused */ }
+    const type = head && head[1].toLowerCase().split(/\s+/).at(-1);
+    const names = head && new RegExp(type === "table" ? `^\\s*CREATE\\s+TABLE\\s+["'\`]?${t.name}["'\`]?\\s*\\(` : `\\sON\\s+["'\`]?${t.name}["'\`]?[\\s(]`, "i").test(sql);
+    const checked = checkMigrations([{ name: "0001_ddl.sql", sql }]);
+    if (!alone || type !== d.type || !names || !checked.ok) out.push(finding("ddl_not_allowed", "error", `d1:${t.name}`, { type: d?.type ?? null, name: d?.name ?? null, rules: checked.errors.map((e) => e.rule) }));
+  }
+  return out;
+}
+
+/**
  * Restore a verified bundle into an isolated, empty target, then verify it.
  * Returns the verification report; refusals come back as a report with ok:
  * false and nothing written. db must be a node:sqlite DatabaseSync (or
@@ -568,6 +601,7 @@ export async function restoreBackup({ manifest, files }, { db, r2, target, wrang
   if (noStore.length) return report(manifest, noStore.map((b) => finding("bucket_missing", "error", `target.r2.${b}`, { phase: "restore" })), { restored: false });
 
   const tables = manifest.d1.tables;
+  let subject = "target.d1", objects_written = 0;
   db.exec("PRAGMA foreign_keys = OFF");
   db.exec("BEGIN");
   try {
@@ -585,16 +619,22 @@ export async function restoreBackup({ manifest, files }, { db, r2, target, wrang
       db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)").run(t.name, decodeValue(t.sequence));
     }
     for (const t of tables) for (const d of t.ddl) if (d.type !== "table") db.exec(d.sql);
+    // The objects go in before the commit, so a bucket that fails leaves no database that looks restored.
+    subject = "target.r2";
+    for (const o of manifest.r2.objects) {
+      await stores.get(o.bucket).put(o.key, files.get(`r2/objects/${o.sha256}`), {
+        sha256: o.sha256, customMetadata: { ...o.metadata.custom }, httpMetadata: httpMetadataFrom(o.metadata.http),
+      });
+      objects_written++;
+    }
+    subject = "target.d1";
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
-    return report(manifest, [finding("restore_failed", "error", "target.d1", { reason: e.message })], { restored: false });
+    return report(manifest, [finding("restore_failed", "error", subject, { reason: e.message, objects_written, ...(objects_written ? { next: "the target buckets are no longer empty: use a new target" } : {}) })], { restored: false });
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
-  for (const o of manifest.r2.objects) await stores.get(o.bucket).put(o.key, files.get(`r2/objects/${o.sha256}`), {
-    sha256: o.sha256, customMetadata: { ...o.metadata.custom }, httpMetadata: httpMetadataFrom(o.metadata.http),
-  });
   const rep = await verifyRestore(manifest, { db, r2, expectedManifestSha256 });
   const { errors, warnings, ...counted } = rep.summary;
   const unpinned = expectedManifestSha256 ? [] : [finding("manifest_not_pinned", "warning", "manifest", { reason: "no out-of-band manifest_sha256 was given, so the bundle was checked only against itself" })];
@@ -602,6 +642,12 @@ export async function restoreBackup({ manifest, files }, { db, r2, target, wrang
 }
 
 /* ---------- post-restore verification ---------- */
+
+async function foreignKeyFindings(db) {
+  try {
+    return (await selectAll(db, "PRAGMA foreign_key_check")).map((v) => finding("fk_violation", "error", `d1:${v.table}`, { rowid: v.rowid == null ? null : String(v.rowid), parent: v.parent }));
+  } catch (e) { return [finding("fk_check_unavailable", "warning", "d1", { reason: e.message })]; }
+}
 
 async function referenceFindings(db, tables, objects, orphans, phase) {
   const out = [];
@@ -674,10 +720,7 @@ export async function verifyRestore(manifest, { db, r2, expectedManifestSha256 }
     const seq = await sequenceOf(db, t.name);
     if (canonicalJson(seq ?? null) !== canonicalJson(t.sequence ?? null)) findings.push(finding("table_sequence_mismatch", "error", `d1:${t.name}`, { expected: t.sequence ?? null, actual: seq ?? null }));
   }
-  try {
-    const fk = await selectAll(db, "PRAGMA foreign_key_check");
-    for (const v of fk) findings.push(finding("fk_violation", "error", `d1:${v.table}`, { rowid: v.rowid == null ? null : String(v.rowid), parent: v.parent }));
-  } catch (e) { findings.push(finding("fk_check_unavailable", "warning", "d1", { reason: e.message })); }
+  findings.push(...await foreignKeyFindings(db));
 
   const stores = bucketsOf(r2);
   const want = new Map(manifest.r2.objects.map((o) => [o.bucket + "\u0000" + o.key, o]));

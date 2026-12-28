@@ -15,7 +15,7 @@
 // can change a grant, a publication or a customer permission.
 // ----------------------------------------------------------------------------
 
-import { getRating, getEvidence, postStress, purposeAllows, authorityFresh, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
+import { getRating, getEvidence, postStress, purposeAllows, authorityFresh, chargeQuota, customerQuotaId, INPUT_SCHEMA } from '../lib/ratings-v2.js';
 import { grantFor, bindResource, MCP_SCOPES, TOOL_SCOPE, recordActivity } from '../lib/mcp-grants.js';
 import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioQuotaResult, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
@@ -74,7 +74,12 @@ function checkArgs(tool, args) {
  *           the account (book null) and may still open the book. Asked on every
  *           request; only `true`, or a promise of it, lets the read through
  *         rights?: extra data-rights policy on top of store.rights
- *         portfolio?: { pstore, dataQuota } }   // #867 tools only when given
+ *         portfolio?: { pstore, dataQuota },   // #867 tools only when given
+ *         refresh?: async (token): reads the presented grant from the database
+ *           into `grants`. Asked before every check of the grant, so an end
+ *           during a call counts. If it throws, the answer is 503
+ *         count?: async ({ quota_id, key_id, now }): counts one ratings read in
+ *           the database. Then `quota` is not used }
  * No AI binding, ledger or payment dependency is accepted.
  */
 export function createMcpServer(deps) {
@@ -97,10 +102,10 @@ export function createMcpServer(deps) {
   const log = (e) => recordActivity(deps.grants, e, deps.now());
 
   // The same purpose policy as REST, for reads that name a book instead of a subject (#745).
-  const ctxOf = (grant) => ({
+  const ctxOf = (grant, quota = deps.quota) => ({
     auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
       scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
-    quota: deps.quota, now: deps.now(), rights: deps.rights, channel: 'mcp', recipient: grant.recipient,
+    quota, now: deps.now(), rights: deps.rights, channel: 'mcp', recipient: grant.recipient,
   });
   const bookPurpose = (grant, book, op) => purposeAllows(ctxOf(grant), deps.store, { subject: book, kind: 'book', book, op });
 
@@ -119,8 +124,8 @@ export function createMcpServer(deps) {
     return { ok: false, code: 'not_found' };
   }
 
-  function callTool(grant, name, args) {
-    const ctx = ctxOf(grant);
+  function callTool(grant, name, args, quota) {
+    const ctx = ctxOf(grant, quota);
     if (name === 'get_rating') return getRating(ctx, deps.store, args);
     if (name === 'get_evidence') return getEvidence(ctx, deps.store, args);
     if (name === 'stress_position') return postStress(ctx, deps.store, args);
@@ -163,10 +168,12 @@ export function createMcpServer(deps) {
     const auth = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') || '')?.[1];
     const mayRead = async (g, book) => { try { return await deps.mayRead({ tenant: g.tenant, user: g.user, book }) === true; } catch { return false; } };
     const current = async () => {
+      if (deps.refresh) try { await deps.refresh(auth); } catch { return { ok: false, code: 'grants_unavailable' }; }
       const r = grantFor(deps.grants, auth, { now: deps.now(), tenants: deps.tenants });
       return r.ok && !(await mayRead(r.grant, null)) ? { ok: false, code: 'permission_lost', refused: r.grant } : r;
     };
     const rejectGrant = ({ code, refused }) => {
+      if (code === 'grants_unavailable') return json(503, { error: code }, { 'retry-after': '30' });
       log({ grant_id: refused?.grant_id ?? null, ...(refused ? { host: refused.host.id } : {}), method: null, tool: null, outcome: code });
       const strict = code === 'strict_tenant_blocks_external_host';
       return json(strict ? 403 : 401, { error: code }, { 'www-authenticate': challenge(strict ? '' : ', error="invalid_token"') });
@@ -227,7 +234,7 @@ export function createMcpServer(deps) {
         if (r.ok && r.body.status === 'ok') {
           let quota;
           try {
-            quota = await deps.portfolio.dataQuota.consume({ grant_id: grant.grant_id, units: tool._meta.data_budget.units });
+            quota = await deps.portfolio.dataQuota.consume({ grant_id: grant.grant_id, quota_id: customerQuotaId({ tenant: grant.tenant, env: deps.store.environment }), units: tool._meta.data_budget.units });
           } catch {
             quota = null;
           }
@@ -243,7 +250,18 @@ export function createMcpServer(deps) {
       } else {
         const open = [];
         for (const book of grant.books) if (await mayRead(grant, book)) open.push(book);
-        r = callTool({ ...grant, books: open }, tool.name, args);
+        let asked = null;
+        const quota = deps.count ? { consume(use) { asked = use; return { ok: true }; } } : deps.quota;
+        r = callTool({ ...grant, books: open }, tool.name, args, quota);
+        if (r.ok && asked) {
+          // Counted only after every permission check, and answered only once it is counted
+          // and the grant still stands.
+          let counted;
+          try { counted = await deps.count(asked); } catch { counted = null; }
+          if (counted?.ok !== true) r = counted?.ok === false ? { ok: false, code: 'quota_exhausted', retry_after_s: counted.retry_after_s } : { ok: false, code: 'quota_unavailable', retry_after_s: 30 };
+          const latest = await current();
+          if (!latest.ok) return rejectGrant(latest);
+        }
       }
       const ref = args.subject || args.position || args.id || args.report_id || args.book || args.run_id || 'list';
       const result = toolResult(grant, tool.name, r);

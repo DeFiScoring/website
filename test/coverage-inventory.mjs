@@ -58,9 +58,6 @@ const tier1 = CHAINS.filter((c) => c.tier === 1).map((c) => c.id);
 check("tier-1 chains match inventory",
   tier1.length === inv.chains.tier1_count && JSON.stringify(tier1) === JSON.stringify(inv.chains.tier1),
   { code: tier1, inventory: inv.chains.tier1 });
-const noAlchemy = CHAINS.filter((c) => !c.alchemy).map((c) => c.id);
-check("chains without a hosted-RPC id match inventory",
-  JSON.stringify(noAlchemy) === JSON.stringify(inv.chains.without_alchemy), { code: noAlchemy });
 const noReservoir = CHAINS.map((c) => c.id).filter((id) => !inv.providers.reservoir.chains.includes(id));
 check("chains without an NFT marketplace tier match inventory",
   JSON.stringify(noReservoir) === JSON.stringify(inv.chains.without_reservoir), { derived: noReservoir });
@@ -76,7 +73,6 @@ const OVERRIDE_HOST = "override-rpc.invalid";
 const LEGACY_ETH_HOST = "legacy-eth-rpc.invalid";
 
 function classifyHost(host) {
-  if (host.endsWith(".g.alchemy.com")) return "alchemy";
   if (host === "deep-index.moralis.io") return "moralis";
   if (host === "api.etherscan.io") return "etherscan";
   if (host === OVERRIDE_HOST || host === LEGACY_ETH_HOST || host === "ethereum-rpc.publicnode.com") return "override";
@@ -112,13 +108,15 @@ const TOKEN = "0x00000000000000000000000000000000000000b2";
 
 const INVOKE = {
   ethCall: (c, env) => providers.ethCall(c, env, TOKEN, "0x70a08231" + "0".repeat(64)),
-  alchemyRpcBatch: (c, env) => providers.alchemyRpcBatch(c, env, [{ method: "eth_blockNumber", params: [] }]),
+  nodeRpcBatch: (c, env) => providers.nodeRpcBatch(c, env, [{ method: "eth_blockNumber", params: [] }]),
   etherscanCall: (c, env) => providers.etherscanCall(c, env, { module: "account", action: "balance", address: ADDR, tag: "latest" }),
   getNativeBalance: (c, env) => providers.getNativeBalance(c, env, ADDR),
   getErc20Balances: (c, env) => providers.getErc20Balances(c, env, ADDR),
   getFirstTxTimestamp: (c, env) => providers.getFirstTxTimestamp(c, env, ADDR),
+  getFirstTxTimestamps: (c, env) => providers.getFirstTxTimestamps([c], env, ADDR).then((r) => r[0]),
   getLatestBlockNumber: (c, env) => providers.getLatestBlockNumber(c, env),
   getTransactionCount: (c, env) => providers.getTransactionCount(c, env, ADDR),
+  moralisTokens: (c, env) => providers.moralisTokens(c, env, ADDR),
   priceTokens: (c, env) => prices.priceTokens(c, env, [TOKEN], "USD"),
   priceNative: (c, env) => prices.priceNative(c, env, "USD"),
   priceTokensWithFallback: (c, env) => prices.priceTokensWithFallback(c, env, [{ contract: TOKEN, symbol: "SYN" }], "USD"),
@@ -146,7 +144,7 @@ async function observe(fn, chain, env) {
   return { seq, kind: classifyResult(threw, v) };
 }
 
-const ALL_KEYS = ["ALCHEMY_KEY", "MORALIS_KEY", "ETHERSCAN_API_KEY", "COINGECKO_KEY"];
+const ALL_KEYS = ["MORALIS_KEY", "ETHERSCAN_API_KEY", "COINGECKO_KEY"];
 const SCENARIOS = [
   { name: "all keys + per-chain override", names: (c) => [...ALL_KEYS, `RPC_URL_${c.chainId}`] },
   { name: "default deployment", names: () => defaultEnvNames(inv) },
@@ -180,10 +178,10 @@ const declaredOverride = outbound.filter((o) => o.override !== "no").map((o) => 
 check("only the declared reads call the operator RPC override",
   JSON.stringify([...overrideCallers].sort()) === JSON.stringify(declaredOverride),
   { observed: [...overrideCallers], declared: declaredOverride });
-check("today the override is honoured by ethCall only, as a last resort",
-  declaredOverride.length === 1 && declaredOverride[0] === "ethCall"
-    && inv.operations.find((o) => o.fn === "ethCall").tiers.at(-1) === "override",
-  declaredOverride);
+check("the operator's node comes first wherever a node can answer: contract reads, batches, native balances and transaction counts",
+  JSON.stringify(declaredOverride) === JSON.stringify(["ethCall", "getNativeBalance", "getTransactionCount", "nodeRpcBatch"])
+    && outbound.every((o) => (o.override === "no" ? !o.tiers.includes("override") : o.override === "first" && o.tiers[0] === "override")),
+  outbound.map((o) => [o.fn, o.override, o.tiers]));
 
 /* ---------- legacy override convention ---------- */
 

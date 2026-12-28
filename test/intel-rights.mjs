@@ -218,7 +218,7 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
 {
   const { xw, add, doc, L } = world();
   const copy = add('resource', 'copy', 'doc://synthetic/again', 'handbook');
-  const say = (candidate_id, decision, who, at) => decide(xw, { candidate_id, decision, reviewer: who, reason: 'synthetic', at, survivor: doc }, { authorize: () => true });
+  const say = (candidate_id, decision, who, at) => decide(xw, { candidate_id, decision, reviewer: who, reason: 'synthetic', at, survivor: doc, evidence: [dg('proof')] }, { authorize: () => true });
   const first = [...xw.candidates.keys()][0];
   grant(L, xw, doc, 'storage'); grant(L, xw, copy, 'storage', { licence_ref: 'LIC-SYN-002' });
   say(first, 'merge', 'reviewer-1', T(2));
@@ -250,7 +250,7 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   recordDerivation(L, xw, { child: ev, parents: [doc], recorded_by: 'rights-steward', recorded_at: T(4) }, steward);
   recordDerivation(L, xw, { child: note, parents: [ev], recorded_by: 'rights-steward', recorded_at: T(4) }, steward);
   const historical = canonicalJson(L.log);
-  const split = decide(xw, { candidate_id: mergeId, decision: 'split', reviewer: 'reviewer-2',
+  const split = decide(xw, { candidate_id: mergeId, decision: 'split', reviewer: 'reviewer-2', evidence: [dg('proof')],
     reason: 'synthetic review separated the sources', at: T(6) }, { authorize: (who) => who === 'reviewer-2' });
   const both = (use, predicate, ledger = L, store = xw) => [doc, copy].every((id) => predicate(evaluate(ledger, store, id, use, T(7))));
   check('split retains the original rights ledger and separates the identities', split.ok && canonicalJson(L.log) === historical);
@@ -291,7 +291,7 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   const derivation = recordDerivation(L, xw, { child: doc, parents: [ev], recorded_by: 'rights-steward', recorded_at: T(2) }, steward);
   const revocation = revoke(L, xw, { subject: doc, uses: ['storage'], reason: 'restrict', revoked_by: 'rights-steward', at: T(2) }, steward);
   decide(xw, { candidate_id, decision: 'merge', reviewer: 'reviewer-1', reason: 'synthetic merge', at: T(2), survivor: doc }, reviewer);
-  decide(xw, { candidate_id, decision: 'split', reviewer: 'reviewer-2', reason: 'synthetic split', at: T(3) }, { authorize: () => true });
+  decide(xw, { candidate_id, decision: 'split', reviewer: 'reviewer-2', reason: 'synthetic split', at: T(3), evidence: [dg('proof')] }, { authorize: () => true });
   const legacy = { ...L, log: L.log.map(({ subjects, child_scope, parent_scope, ...event }) => event) };
   const only = (...seqs) => ({ ...legacy, log: legacy.log.filter((row) => seqs.includes(row.seq)) });
   check('a same-time legacy grant stays on the certainly attributed side', evaluate(only(0), xw, doc, 'storage', T(4)).permitted
@@ -314,7 +314,7 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   check('an item with no right does not become usable by merging', [w.doc, copy].every((id) => { const r = evaluate(w.L, w.xw, id, 'storage', T(5)); return !r.permitted && r.reason === 'member_not_covered'; }));
   grant(w.L, w.xw, w.doc, 'storage', { recorded_at: T(3), licence_ref: 'LIC-SYN-GROUP' });
   check('a grant recorded on the merged group covers every member', [w.doc, copy].every((id) => evaluate(w.L, w.xw, id, 'storage', T(5)).permitted));
-  decide(w.xw, { candidate_id: cand, decision: 'split', reviewer: 'reviewer-2', reason: 'synthetic split', at: T(4) }, { authorize: () => true });
+  decide(w.xw, { candidate_id: cand, decision: 'split', reviewer: 'reviewer-2', reason: 'synthetic split', at: T(4), evidence: [dg('proof')] }, { authorize: () => true });
   check('after a split both sides keep the group grant they were given', [w.doc, copy].every((id) => evaluate(w.L, w.xw, id, 'storage', T(5)).permitted));
 }
 {
@@ -358,13 +358,36 @@ check('contract carries no secrets', !/sk_live|api[_-]?key|password/i.test(JSON.
   const w = world();
   const copy = w.add('resource', 'copy', 'doc://synthetic/copy', 'handbook', { agent_id: 'collector-b' });
   const cand = pending(w.xw).find((c) => c.a === copy || c.b === copy).candidate_id;
-  const by = (decision, at, reviewer_) => decide(w.xw, { candidate_id: cand, decision, reviewer: reviewer_, reason: 'synthetic', at, survivor: w.doc }, { authorize: () => true });
+  const by = (decision, at, reviewer_) => decide(w.xw, { candidate_id: cand, decision, reviewer: reviewer_, reason: 'synthetic', at, survivor: w.doc, evidence: [dg('proof')] }, { authorize: () => true });
   by('merge', T(2), 'reviewer-1');
   grant(w.L, w.xw, w.doc, 'storage', { recorded_at: T(2) });
   revoke(w.L, w.xw, { subject: w.doc, uses: ['storage'], reason: 'synthetic', revoked_by: 'rights-steward', at: T(3) }, steward);
   by('split', T(4), 'reviewer-2');
   grant(w.L, w.xw, w.doc, 'storage', { licence_ref: 'LIC-SYN-DOC-ONLY', valid_from: T(5), recorded_at: T(5) });
   check('a re-grant of one side after a split does not lift the other side', evaluate(w.L, w.xw, w.doc, 'storage', T(6)).permitted && evaluate(w.L, w.xw, copy, 'storage', T(6)).reason === 'revoked');
+}
+
+{
+  const w = world();
+  const loose = (answer) => ({ authorize: () => answer });
+  const req = { subject: w.doc, use: 'storage', state: 'granted', source: 'licence', licence_ref: 'LIC-SYN-001', grantor: 'synthetic-owner', valid_from: T(1), recorded_by: 'rights-steward', recorded_at: T(1) };
+  const answers = ['yes', 1, {}, Promise.resolve(false)];
+  check('only an authorizer that answers exactly true can record or revoke', answers.every((a) => recordRight(w.L, w.xw, req, loose(a)).ok === false)
+    && grant(w.L, w.xw, w.doc, 'storage').ok
+    && answers.every((a) => revoke(w.L, w.xw, { subject: w.doc, uses: ['storage'], reason: 'synthetic', revoked_by: 'someone', at: T(2) }, loose(a)).ok === false));
+  check('a date that does not exist is refused, not rolled into the next month', ['2026-02-30T00:00:00Z', '2027-02-29T00:00:00Z'].every((valid_until) => grant(w.L, w.xw, w.doc, 'storage', { valid_until }).ok === false));
+  revoke(w.L, w.xw, { subject: w.doc, uses: ['storage'], reason: 'synthetic', revoked_by: 'rights-steward', at: T(3) }, steward);
+  check('a revoked licence cannot come back under another spelling', ['LIC-SYN-001 ', 'lic-syn-001', 'LIC-SYN\u200b-001'.replace('\u200b', '') + '\t', '\uff2cIC-SYN-001']
+    .every((licence_ref) => grant(w.L, w.xw, w.doc, 'storage', { licence_ref, valid_from: T(4), recorded_at: T(4) }).ok === false));
+  check('a new licence can', grant(w.L, w.xw, w.doc, 'storage', { licence_ref: 'LIC-SYN-002', valid_from: T(4), recorded_at: T(4) }).ok);
+}
+{
+  // The older grant starts after the revocation, and the newer licence has ended by then.
+  const w = world();
+  grant(w.L, w.xw, w.doc, 'storage', { licence_ref: 'LIC-SYN-LATER', valid_from: T(20) });
+  revoke(w.L, w.xw, { subject: w.doc, uses: ['storage'], reason: 'synthetic', revoked_by: 'rights-steward', at: T(3) }, steward);
+  grant(w.L, w.xw, w.doc, 'storage', { licence_ref: 'LIC-SYN-SHORT', valid_from: T(4), valid_until: T(10), recorded_at: T(4) });
+  check('a revoked grant that was due to start later does not start', evaluate(w.L, w.xw, w.doc, 'storage', T(5)).permitted && !evaluate(w.L, w.xw, w.doc, 'storage', T(21)).permitted, evaluate(w.L, w.xw, w.doc, 'storage', T(21)));
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

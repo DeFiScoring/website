@@ -50,6 +50,22 @@ The values were transcribed on 2026-12-22 from a copy the owner supplied; the se
 
 The v1 gates (licence, runtime, hardware, held-out isolation, negative tests) are still useful, as prerequisites rather than as level definitions.
 
+## Scoring against the targets
+
+`scoreTargets()` in `tools/intel/qualify/targets.mjs` reports how measured results compare with these targets. It gives the numerator, the denominator and the Wilson 95% interval for each gate. It never qualifies a level: `qualified` is always `false`.
+
+Evidence meets the same rules as in `gates.mjs`: sealed, `measured-local`, evaluated by someone else, not stale. The task gates also need a registered held-out set.
+
+| Verdict | Meaning |
+|---|---|
+| `not_measured` | No evidence, or a denominator of 0 |
+| `rejected` | The evidence is not acceptable |
+| `missed` | The interval lies outside the target, or one case failed where all must pass, or one event happened where none may |
+| `inconclusive` | The interval spans the target |
+| `minimum_undecided` | The result clears the target, but the owner has set no minimum number of cases. **Every good result ends here today** |
+| `below_minimum` | Fewer cases than the decided minimum |
+| `target_met` | Clears the target with enough cases |
+
 ## Open decisions for the enforcing version
 
 1. **100% targets.** v1 applies a threshold to the lower bound of a Wilson 95% interval, which never reaches 1. Those gates need an "every case passed" rule with a minimum number of cases.

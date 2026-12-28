@@ -102,13 +102,13 @@ The wallet score keeps its existing `scored` / `reason` fields;
   tier is the observation and no reconcile step applies. No alert rule or
   export reads NFT data yet (`test/nft-status-matrix.mjs` asserts this).
 - **Truncated provider lists (#119, owner ruling 2026-12-18):** a list whose
-  answer carries a next-page marker (Alchemy `pageKey`, Moralis `cursor`,
+  answer carries a next-page marker (Moralis `cursor`,
   Reservoir `continuation`) is not the wallet's list. That tier's read fails
   with reason `truncated` and the next tier is asked. If none answers in full,
   the read is `unavailable` (NFT: `collections: null`, the tier listed in
   `tiers`; ERC-20: a failed `erc20` read). It is never `partial`, never
   labelled `observed` and never cached. Pinned in `test/provider-scenarios.mjs`.
-  Not yet covered: the reader's own caps (Alchemy ERC-20 at 100 tokens, the
+  Not yet covered: the reader's own caps (Moralis ERC-20 at 100 tokens, the
   Etherscan ERC-20 tier at 8), which drop rows without a provider marker.
 - **FX (#73):** a missing rate → `unavailable` with `requested_fiat`; amounts
   stay in USD and say so; never relabelled 1:1. The rule, per surface:
@@ -161,7 +161,10 @@ The answer itself also has `status`, `reason`, `as_of`, `source` and `coverage`
 (chains read / chains asked, `worker/lib/exposure-status.js`). One failed chain
 is `partial` (`chain_scan_incomplete`). When every chain fails it is
 `unavailable` (`chain_scan_failed`): the empty list then means "not read", not
-"no interactions". Only a complete scan is cached. The scanner page says a
+"no interactions". A scan reads the newest 100 transactions and 100 token
+transfers on each chain. A chain that fills either list may have older ones, so it
+is in `summary.limited_chains` and the scan is `partial` (`history_limit_reached`).
+A scan with a failed chain is not cached. The scanner page says a
 wallet's protocols are all at 60 or above only when every chain was read and
 every row has a score.
 
@@ -205,7 +208,7 @@ What the two score routes do today when their inputs cannot be read:
 |---|---|---|---|
 | `GET /api/score/{slug}`, upstream unreadable | 502, `score: null`, `status: unavailable`, `reason` | n/a (not stored) | numeric-free abstention, 300 s |
 | `GET /api/score/{slug}`, evidence too thin | 200, `score: null`, `band: null`, `status: insufficient`, `reason`, `coverage` | n/a | numeric-free abstention, 300 s |
-| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); the last-good copy is unchanged |
+| `GET /api/score/{slug}`, DeFiLlama answered, the explorer did not | 200, a score with no points for contract age or source, `status: partial`, `coverage` 0.5, `reason` | n/a | the score, for 120 s (`PARTIAL_CACHE_TTL_SECONDS`), not the six hours an observed score gets (decision 8, owner 2026-12-16); a complete last-good copy that may still be used is unchanged |
 | `GET /api/wallet-score`, sources down or no footprint | 200, `scored: false`, `score: null`, `reason` | none | none |
 | `POST /api/health-score` (legacy), same engine | same `scored` / `reason` as above | none | labelled abstention under `health:v2:` for `HEALTH_ABSTAIN_TTL_SECONDS` (default 120 s); a `partial` result is cached for the same 120 s, not 1800 s (#551, owner 2026-12-16) |
 
@@ -223,7 +226,8 @@ Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`
 ## A stored score that cannot be read
 
 The badge, the share card and the share page do not compute anything: they
-read the latest stored wallet row. That read has four outcomes, and they are
+read the latest stored wallet row. (A badge or shared card leads on to the
+public score page, which asks `GET /api/wallet-score` for a current one.) That read has four outcomes, and they are
 kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
 
 | read | `/badge/{wallet}.svg` | `/card/{wallet}.svg`, `/share/{wallet}` | `cache-control` | `x-defiscoring-data-status` |

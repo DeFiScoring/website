@@ -10,13 +10,13 @@
 // ----------------------------------------------------------------------------
 
 import { $, copyText, dateInput, deviceStorage, download, draw, endOfDay, esc, memberId, say, shortDigest, warn, when, words } from "./page-kit.js";
-import { COPY_LABELS, createClient, EVENT_REASONS, manifestDigest, openReviewFile, reviewActions, reviewFile, reviewFileName, revisionChanges, revisionFromDraft, ROLE_LABELS, ROLE_TEXT, STATE_LABELS, errorText } from "./client-work.js";
+import { COPY_LABELS, createClient, EVENT_REASONS, manifestDigest, openReviewFile, OUTCOMES, outcomeOf, reviewActions, reviewFile, reviewFileName, revisionChanges, revisionFromDraft, ROLE_LABELS, ROLE_TEXT, STATE_LABELS, errorText } from "./client-work.js";
 import { SAMPLE_BOOK_ID } from "./handoff.js";
 import { createLibrary } from "./library.js";
 
 const api = createClient((...a) => fetch(...a));
 const LINK_DAYS = 90;
-const blank = () => ({ book: null, review: null, history: [], file: null, earlier: null, link: null, issue_key: null });
+const blank = () => ({ book: null, review: null, history: [], file: null, earlier: null, link: null, issue_key: null, usage: false });
 let work = blank(), me = null, books = [], inbox = [], lib = null;
 const options = (rows) => rows.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
 const bookName = (b) => b?.client_alias || "Client";
@@ -137,6 +137,13 @@ function reviewsPart(b, r) {
 }
 function wireReviews(b, path) {
   for (const x of $("#cr-book").querySelectorAll("[data-rv]")) x.addEventListener("click", () => openReview(x.dataset.rv));
+  // A report made from an earlier one names it, so that one is chosen. The person can still say no.
+  const earlier = $("#cr-replaces"), draft = $("#cr-draft");
+  const suggest = () => {
+    const parent = lib.get(draft.value)?.parent_revision;
+    earlier.value = [...earlier.options].some((o) => o.value === parent) ? parent : "";
+  };
+  if (earlier && draft) { suggest(); draft.addEventListener("change", suggest); }
   $("#cr-start")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const built = revisionFromDraft(lib.get($("#cr-draft").value));
@@ -220,7 +227,7 @@ async function openCopy(id, all, message = "", focus = true) {
     ${copy.status === "withdrawn" ? "" : `<details><summary>Correct or withdraw this copy</summary><form data-form="fix">
       <p>${others.length && copy.status === "issued" ? "A correction points readers to another issued copy. " : ""}A withdrawal closes every link to this copy. Files already downloaded cannot be recalled.</p>
       <label class="pr-label" for="cr-kind">What to do</label><select class="pr-input" id="cr-kind">${options([...(copy.status === "issued" ? others.map((o) => [o.artifact_id, `Replace with ${o.format.toUpperCase()} issued ${o.issued_at.slice(0, 16).replace("T", " ")}`]) : []), ["", "Withdraw it"]])}</select>
-      <label class="pr-label" for="cr-why">Reason (readers can see it)</label><input class="pr-input" id="cr-why" maxlength="500" required><button class="pr-btn">Confirm</button></form></details>`}`;
+      <label class="pr-label" for="cr-why">Reason</label><input class="pr-input" id="cr-why" maxlength="500" required aria-describedby="cr-why-h"><p class="pr-muted" id="cr-why-h">Readers of a replaced copy see it. Do not name a person: it is kept after the account is deleted.</p><button class="pr-btn">Confirm</button></form></details>`}`;
   if (focus) box.querySelector("h4").focus();
   const again = (m) => openCopy(id, all, m);
   const failed = (q) => { if (!q.stale) box.querySelector("[data-msg]").innerHTML = warn(q.message); };
@@ -257,7 +264,7 @@ async function openReview(review_id, file = null, message = "") {
   if (r.stale) return;
   if (!r.ok) { draw($("#cr-review"), `<h2 class="pr-h" id="cr-review-h">Review</h2>${warn(r.message)}`, "#cr-review-h"); return; }
   if (work.review?.review_id !== review_id) { work.file = file; work.earlier = null; work.issue_key = null; }
-  work.review = r.body.review; work.history = r.body.history;
+  work.review = r.body.review; work.history = r.body.history; work.usage = r.body.usage_figures === true;
   // A file opened for another revision never counts for this one.
   if (work.file && work.file.digest !== work.review.revision_digest) work.file = null;
   renderReview(message, "#cr-review-h");
@@ -274,6 +281,10 @@ function changesView() {
   return `<h3 class="pr-h3" id="cr-changes-h">Changes since ${shortDigest(work.earlier.digest)}</h3>${rows.length ? `<table class="pr-table pr-stack" id="cr-changes"><thead><tr><th scope="col">Area</th><th scope="col">Item</th><th scope="col">Before</th><th scope="col">After</th></tr></thead><tbody>${rows.map((c) => `<tr><th scope="row">${esc(c.area)}</th><td data-label="Item">${esc(c.item)}</td><td data-label="Before">${esc(c.from)}</td><td data-label="After">${esc(c.to)}</td></tr>`).join("")}</tbody></table>` : `<p>No differences.</p>`}`;
 }
 
+const outcomeQuestion = () => `<fieldset id="cr-outcome" style="border:0;padding:0;margin:8px 0"><legend class="pr-label">If you approve: what did this review lead to? (optional)</legend>
+  ${Object.entries(OUTCOMES).map(([k, t]) => `<label style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="radio" name="cr-outcome" value="${k}">${esc(t)}</label>`).join("")}
+  <p class="pr-muted">Used only to count finished reviews. No client name, holding or amount is stored, and the record is deleted after 180 days.</p></fieldset>`;
+
 function renderReview(message = "", focus) {
   const rv = work.review, b = work.book, author = rv.author_user_id === me;
   const steps = reviewActions(b.role, rv.state, { is_author: author });
@@ -285,6 +296,7 @@ function renderReview(message = "", focus) {
       : `<label class="pr-label" for="cr-file">Open the review file from the author</label><input class="pr-input" type="file" id="cr-file" accept=".json,application/json"><p class="pr-muted">It is checked on this device and not uploaded.</p><div id="cr-file-msg"></div>`}
     ${steps.length ? `<h3 class="pr-h3">Next step</h3>${steps.some((s) => s.to !== "submitted") ? `<label class="pr-label" for="cr-reason">Reason${steps.some((s) => s.reason) ? " (needed to request changes or reject)" : " (optional)"}</label><input class="pr-input" id="cr-reason" maxlength="500">` : ""}
       ${steps.some((s) => s.file) && !work.file ? `<p class="pr-muted" id="cr-need-file">Open the review file before you approve.</p>` : ""}
+      ${work.usage && steps.some((s) => s.to === "approved") ? outcomeQuestion() : ""}
       <div class="pr-actions">${steps.map((s, i) => `<button type="button" class="pr-btn${i ? "" : " pr-btn--primary"}" data-to="${s.to}"${s.file && !work.file ? ` disabled aria-describedby="cr-need-file"` : ""}>${esc(s.label)}</button>`).join("")}</div>` : ""}
     ${b.role === "reviewer" && author ? `<p>${esc(errorText("self_approval"))}</p>` : ""}
     ${b.role === "owner" && rv.state === "approved" ? `<h3 class="pr-h3">Issue copies</h3><fieldset style="border:0;padding:0;margin:0"><legend class="pr-label">Files</legend>${["pdf", "csv", "json"].map((f) => `<label style="display:inline-flex;gap:6px;min-height:44px;align-items:center;margin-right:16px"><input type="checkbox" name="cr-format" value="${f}"${f === "pdf" ? " checked" : ""}> ${f.toUpperCase()}</label>`).join("")}</fieldset>
@@ -299,7 +311,12 @@ function renderReview(message = "", focus) {
     if (!r.ok) { $(msg).innerHTML = warn(errorText(r.reason)); return; }
     keep(r.revision);
   });
-  read($("#cr-file"), "#cr-file-msg", rv.revision_digest, (x) => { work.file = x; renderReview("", "#cr-review-h"); say("The file matches the report under review."); });
+  read($("#cr-file"), "#cr-file-msg", rv.revision_digest, (x) => {
+    work.file = x;
+    // An approved report that can still be opened is counted, once per approval. A failure is no concern of the reader.
+    if (work.usage && rv.state === "approved") api.call("POST", `/reviews/${encodeURIComponent(rv.review_id)}/opened`, { revision_digest: rv.revision_digest, manifest_digest: rv.manifest_digest });
+    renderReview("", "#cr-review-h"); say("The file matches the report under review.");
+  });
   read($("#cr-earlier"), "#cr-earlier-msg", null, (x) => { work.earlier = x; renderReview("", "#cr-changes-h"); });
   $("#cr-file-save")?.addEventListener("click", () => { download(reviewFileName(work.file), reviewFile(work.file)); say("Review file downloaded."); });
   for (const x of $("#cr-review").querySelectorAll("[data-to]")) x.addEventListener("click", () => decide(x));
@@ -309,7 +326,8 @@ function renderReview(message = "", focus) {
 async function decide(btn) {
   const rv = work.review, step = reviewActions(work.book.role, rv.state).find((s) => s.to === btn.dataset.to), reason = $("#cr-reason")?.value.trim() || null;
   if (step.reason && !reason) { $("#cr-review-msg").innerHTML = warn(errorText("reason_required")); $("#cr-reason").focus(); return; }
-  const r = await act(btn, "POST", `/reviews/${encodeURIComponent(rv.review_id)}/state`, { to: step.to, expected_version: rv.version, revision_digest: rv.revision_digest, reason });
+  const outcome = work.usage && step.to === "approved" ? outcomeOf($("[name=cr-outcome]:checked")?.value, work.file) : null;
+  const r = await act(btn, "POST", `/reviews/${encodeURIComponent(rv.review_id)}/state`, { to: step.to, expected_version: rv.version, revision_digest: rv.revision_digest, reason, ...(outcome && { outcome }) });
   if (r.stale) return;
   if (!r.ok && !["stale_version", "transition_not_allowed", "different_revision"].includes(r.error)) return fail("#cr-review-msg", r);
   const book = work.book;
@@ -327,7 +345,9 @@ async function issue(e) {
   const key = `${work.review.review_id}.${formats.join("-")}`.replace(/[^A-Za-z0-9_.:-]/g, "").slice(0, 128);
   const r = await act(e.currentTarget, "POST", "", { idempotency_key: key, book_id: work.book.book_id, review_id: work.review.review_id, formats, archive: true });
   if (r.stale) return;
-  const text = { queued: "Requested. The copies appear above when they are ready.", rendering: "Being made now.", signing: "Being signed now.", finalized: "Issued. See the copies above.", unavailable: "Issuing copies is not available right now. Press the button again later.", failed: "This attempt failed. Press the button again to retry." };
+  const refused = { denied: "This was refused because a permission, a role, the plan or the approval had ended. Check them, then press the button again.", withdrawn: "The approval was withdrawn, so no copy is made.", failed: "This attempt failed. Press the button again to retry." };
+  if (r.ok && refused[r.body.state]) { out.innerHTML = warn(refused[r.body.state]); return; }
+  const text = { queued: "Requested. The copies appear above when they are ready.", rendering: "Being made now.", signing: "Being signed now.", finalized: "Issued. See the copies above.", unavailable: "Issuing copies is not available right now. Press the button again later.", };
   out.innerHTML = r.ok ? `<p class="pr-ok">${esc(text[r.body.state] || r.body.state)}</p>` : warn(r.message);
 }
 

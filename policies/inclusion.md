@@ -5,6 +5,9 @@ permalink: /methodology/inclusion-policy/
 description: Which assets and collections are catalogued, ranked by capitalization, or eligible for a risk rating, and why a subject is unranked or excluded.
 noindex: true
 sitemap: false
+toc: true
+crumb: Inclusion policy
+crumb_parent: { title: Methodology, url: /methodology/ }
 ---
 {%- comment -%}
   Published copy of the inclusion policy (#153). The API links here
@@ -50,7 +53,7 @@ Each catalogued subject has exactly one current decision.
    - a licence restricts publication of a required input: `licensing-restriction`.
 5. **Risk rating.** The subject is `included` and has at least 2 independent sources.
 
-A subject not yet evaluated carries `not-evaluated`. A steward override carries `steward-decision`; it records the actor, the reason and an expiry, and after it expires the policy applies again.
+A subject not yet evaluated carries `not-evaluated`. A steward override carries `steward-decision`; it records the actor, the reason and an expiry, and after it expires the policy applies again. Until the policy has been applied, the subject is `pending` with `not-evaluated`: it is not ranked, and it is not shown as decided. Renewing an override, or changing its reason or expiry, is a new decision.
 
 ## Changes
 

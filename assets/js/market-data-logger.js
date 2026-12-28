@@ -7,8 +7,9 @@
  *     - eventType: 'score_render' | 'profiler_run' | 'approvals_scan'
  *     - payload (optional): { defiScore?, riskProfile?, chain?, metadata? }
  *
- *   window.DefiIntel.getConsent()  →  'on' | 'off' | null
+ *   window.DefiIntel.getConsent()  →  'on' | 'off' | null (not chosen yet)
  *   window.DefiIntel.setConsent(value)  → 'on' | 'off'
+ *     The browser can refuse to store it: read getConsent() to see what holds.
  *
  * Behaviour:
  *   - Never logs unless consent is 'on'.
@@ -30,13 +31,22 @@
     return (base || "") + path;
   }
 
+  // The privacy page used to store "granted" and "denied", which nothing here
+  // reads. "denied" was a refusal and stays one. "granted" never started any
+  // sharing, so it is dropped and the person is asked again.
   function getConsent() {
-    try { return localStorage.getItem(CONSENT_KEY); }
+    let v;
+    try { v = localStorage.getItem(CONSENT_KEY); }
     catch { return null; }
+    if (v === "denied") return setConsent("off");
+    if (v === "granted") { try { localStorage.removeItem(CONSENT_KEY); } catch (_) {} }
+    return v === "on" || v === "off" ? v : null;
   }
   function setConsent(value) {
     const v = value === "on" ? "on" : "off";
-    try { localStorage.setItem(CONSENT_KEY, v); } catch (_) {}
+    try { localStorage.setItem(CONSENT_KEY, v); }
+    // A full store can refuse a write and still allow a removal: no choice is off too.
+    catch (_) { if (v === "off") try { localStorage.removeItem(CONSENT_KEY); } catch (_) {} }
     return v;
   }
 
@@ -77,4 +87,30 @@
   }
 
   window.DefiIntel = { log: log, getConsent: getConsent, setConsent: setConsent };
+})();
+
+// The question in _includes/dashboard/intel-consent.html.
+(function () {
+  function init() {
+    var banner = document.getElementById("defi-consent-banner");
+    if (!banner || !window.DefiIntel) return;
+    function refresh() {
+      var hasWallet = !!(window.DefiWallet && window.DefiWallet.address);
+      var decided = window.DefiIntel.getConsent();
+      banner.hidden = !(hasWallet && decided !== "on" && decided !== "off" && decided !== "denied");
+    }
+    banner.addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-intel-consent]");
+      if (!btn) return;
+      window.DefiIntel.setConsent(btn.getAttribute("data-intel-consent"));
+      banner.hidden = true;
+    });
+    refresh();
+    // Re-evaluate when the wallet connects/disconnects.
+    window.addEventListener("defi:wallet-changed", refresh);
+    // Poll for a short window in case wallet-connect.js doesn't emit the event.
+    var tries = 0;
+    var iv = setInterval(function () { refresh(); if (++tries > 20) clearInterval(iv); }, 500);
+  }
+  document.addEventListener("DOMContentLoaded", init);
 })();

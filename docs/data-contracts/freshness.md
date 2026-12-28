@@ -33,6 +33,7 @@ No budget has been measured and approved yet. Every row is `approved: false`, an
 | `protocol_catalog` | request-time (protocols.js) (#116) | 1 h | 6 h | 3 d | no — provisional | CATALOG_CACHE_TTL 3600 s (worker/lib/protocols.js) |
 | `governance_votes` | request-time (score.js Snapshot read) (#119) | 1 d | 3 d | 14 d | no — provisional | read per scan; daily is the re-score cadence |
 | `sanctions_list` | sanctions-refresh (#116) | 1 d | 2 d | 7 d | no — provisional | daily 03:17 cron; sanctions.js status reads this row (exactly 48 h is fresh; inclusive budget, #759) |
+| `provider_listing` | reconcile-registry (#154) | 1 d | 2 d | 7 d | no — provisional | daily 03:17 cron (worker/index.js); stale after two missed runs |
 | `nft_floor` | request-time (nft.js) (#141) | 5 min | 1 h | 1 d | no — provisional | NFT_CACHE_TTL 300 s (worker/lib/nft.js) |
 | `rwa_dossier_review` | manual review (#120) | 90 d | 120 d | 365 d | no — provisional | curated dossier reviewed_at (test/rwa-provenance.mjs); quarterly review assumed |
 ## Wired

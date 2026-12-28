@@ -308,8 +308,50 @@ check("a deploy account is for the preflight only",
   check("CLI --account-from-env with another account → exit 1, deploy-account, neither value printed",
     other.status === 1 && JSON.parse(other.stdout || "{}").problems?.some((p) => p.code === "deploy-account") && ![P.account, OTHER_ACCOUNT].some((v) => other.stdout.includes(v)));
   const ov = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--no-imports", "--json", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc"], { cwd: root, encoding: "utf8", env: { ...env, WRANGLER_CI_OVERRIDE_NAME: "defiscoring" } });
+  for (const name of ["CLOUDFLARE_ENV", "WRANGLER_BUILD_CONDITIONS", "WRANGLER_BUILD_PLATFORM"]) {
+    const o = spawnSync(process.execPath, ["scripts/intel-isolation-check.mjs", "--no-imports", "--json", "--", "deploy", "--config", "tools/intel/infra/wrangler.jsonc"], { cwd: root, encoding: "utf8", env: { ...env, [name]: "intel-staging" } });
+    check(`CLI -- deploy with ${name} set → exit 1, deploy-env`, o.status === 1 && JSON.parse(o.stdout || "{}").problems?.some((p) => p.code === "deploy-env" && p.path === name), o.stdout);
+  }
   check("CLI -- deploy with WRANGLER_CI_OVERRIDE_NAME set → exit 1, deploy-env", ov.status === 1 && JSON.parse(ov.stdout || "{}").problems?.some((p) => p.code === "deploy-env"), ov.stdout);
   check("CLI --account-from-env without --preflight is a usage error (exit 2)", run("--account-from-env").status === 2);
+}
+
+// ---------------------------------------------------------------- environment files
+console.log("environment files Wrangler would load");
+{
+  // The preflight in a copy of the tree, first without git, then as a repository.
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), "intel-env-"));
+  const CFG = "tools/intel/infra/wrangler.jsonc";
+  const git = (...a) => spawnSync("git", ["-C", t, ...a], { encoding: "utf8" });
+  const preflight = () => {
+    const r = spawnSync(process.execPath, [path.join(t, "scripts/intel-isolation-check.mjs"), "--preflight", "--no-imports", "--json", "--", "deploy", "--config", CFG], { cwd: t, encoding: "utf8", env: { PATH: process.env.PATH } });
+    let j; try { j = JSON.parse(r.stdout); } catch { j = { problems: [{ code: "crash", path: r.stderr }] }; }
+    return { status: r.status, files: j.problems.filter((p) => p.code === "env-file").map((p) => p.path), codes: j.problems.map((p) => p.code) };
+  };
+  const refuses = (f) => { const r = preflight(); return (r.status === 1 && r.files.includes(f)) || JSON.stringify(r); };
+  try {
+    for (const rel of ["scripts/intel-isolation-check.mjs", "tools/intel/isolation.mjs", "tools/intel/lib/config.mjs", "tools/intel/lib/env-files.mjs", "tools/intel/contracts/bindings.v1.json", CFG, "tools/intel/infra/wrangler.ingest.jsonc", "wrangler.jsonc"]) {
+      fs.mkdirSync(path.dirname(path.join(t, rel)), { recursive: true }); fs.copyFileSync(path.join(root, rel), path.join(t, rel));
+    }
+    const clean = preflight();
+    check("a clean copy passes the preflight", clean.status === 0, clean);
+    for (const f of [".env", ".env.local", ".env.intel-staging", ".env.example", ".dev.vars", ".dev.vars.intel-staging", "tools/intel/infra/.env", "tools/intel/infra/.env.local", "tools/intel/infra/.dev.vars.x"]) {
+      fs.writeFileSync(path.join(t, f), "X=1\n");
+      const got = refuses(f);
+      check(`preflight: ${f} on disk is refused`, got === true, got);
+      fs.rmSync(path.join(t, f));
+    }
+    git("init", "-q");
+    check("the same copy as a repository passes", preflight().status === 0, preflight());
+    fs.writeFileSync(path.join(t, ".env.local"), "X=1\n"); git("add", "-f", ".env.local"); fs.rmSync(path.join(t, ".env.local"));
+    const tracked = refuses(".env.local");
+    check("preflight: a file git tracks is refused although the disk does not show it", tracked === true, tracked);
+    git("rm", "-q", "--cached", ".env.local");
+    fs.mkdirSync(path.join(t, "docs")); fs.writeFileSync(path.join(t, "docs/.env"), "X=1\n"); git("add", "-f", "docs/.env");
+    check("preflight: a file in a directory Wrangler does not read is not its concern", preflight().status === 0, preflight());
+    fs.rmSync(path.join(t, ".git"), { recursive: true }); fs.writeFileSync(path.join(t, ".git"), "gitdir: /nonexistent\n");
+    check("preflight: a repository git cannot read is refused, not taken as clean", preflight().status === 1 && preflight().files.includes(".git"), preflight());
+  } finally { fs.rmSync(t, { recursive: true, force: true }); }
 }
 
 // ---------------------------------------------------------------- INT-001 matrix
