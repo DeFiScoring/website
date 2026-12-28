@@ -20,6 +20,21 @@
       "review_by": "2027-06-14"
     },
     {
+      "id": "wallet-model-numbers-negation",
+      "class": "credit_rating",
+      "phrase": "credit scores",
+      "surfaces": [
+        "methodology/models/wallet-health-legacy/index.html"
+      ],
+      "status": "registered",
+      "evidence": {
+        "kind": "disclosure",
+        "ref": "docs/models/cards/legacy/wallet-health-legacy.md ('not comparable with `wallet-credit` scores')"
+      },
+      "reason": "Negating disclosure: the retired model's numbers are not comparable with those of the wallet-credit model.",
+      "review_by": "2027-06-14"
+    },
+    {
       "id": "instant-site-tagline",
       "class": "immediacy",
       "phrase": "instant",

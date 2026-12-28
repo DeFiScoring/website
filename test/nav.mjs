@@ -215,7 +215,7 @@ const SHORT_LABELS = {
   "/dashboard/portfolio-rwa-exposure/": ["Portfolio RWA Exposure", "Portfolio RWA Exposure Aggregator"],
   "/dashboard/issuer-due-diligence/": ["Issuer Due Diligence", "Issuer & Protocol Due Diligence"],
   "/dashboard/custody-por/": ["Custody & PoR", "Custody & Proof-of-Reserves"],
-  "/dashboard/legal-compliance/": ["Legal & Regulatory", "Legal & Regulatory Compliance"],
+  "/dashboard/legal-compliance/": ["Issuer Structure", "Issuer Structure and Transfer Rules"],
   "/dashboard/liquidity-redemption/": ["Liquidity & Redemption", "Liquidity & Redemption Risk"],
   "/dashboard/yield-risk-adjusted/": ["Yield & Risk-Adjusted", "Yield & Risk-Adjusted Performance"],
 };
