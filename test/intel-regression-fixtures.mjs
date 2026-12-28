@@ -23,6 +23,8 @@ function check(name, cond, detail) {
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const reid = (f) => ({ ...f, id: fixtureId(f) });
+/** The same record as it stood before anybody recorded the fix. */
+const asOpen = (f) => reid({ ...f, revisions: { ...f.revisions, fixing: null }, reproducibility: { ...f.reproducibility, declared: "open" } });
 const fixtures = loadFixtures();
 const bySlug = Object.fromEntries(fixtures.map(({ fixture }) => [fixture.slug, fixture]));
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rf-test-"));
@@ -48,8 +50,8 @@ const TP = (n) => path.join(root, "test/fixtures/intel-regression/probes", n);
   check("every fixture is a knowledge candidate, never admitted here", fixtures.every(({ fixture }) => fixture.knowledge_state === "knowledge-candidate"));
   check("every failing and fixing revision resolves in the local history (offline)", fixtures.every(({ fixture: f }) =>
     resolveCommit(f.revisions.failing) === f.revisions.failing && (f.revisions.fixing == null || resolveCommit(f.revisions.fixing) === f.revisions.fixing)));
-  check("declared mix: 4 reproducible, 1 open, 1 pending", canonicalJson(fixtures.map(({ fixture: f }) => f.reproducibility.declared).sort()) ===
-    canonicalJson(["open", "pending", "reproducible", "reproducible", "reproducible", "reproducible"]));
+  check("declared mix: 5 reproducible, 1 pending", canonicalJson(fixtures.map(({ fixture: f }) => f.reproducibility.declared).sort()) ===
+    canonicalJson(["pending", "reproducible", "reproducible", "reproducible", "reproducible", "reproducible"]));
 }
 
 /* ---------- unit: validator rejects malformed and dishonest records ---------- */
@@ -107,7 +109,9 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
   check("EIP-1271 unsupported chain: reproduced", got["erc1271-unsupported-chain-mainnet-fallback"] === "reproduced");
   check("freshness boundary: reproduced", got["freshness-stale-after-inclusive"] === "reproduced");
   check("scenario sole zero: reproduced", got["scenario-sole-zero-exposure-throws"] === "reproduced");
-  check("quota race: open (reproduces, no fix recorded)", got["quota-concurrent-overadmission"] === "open");
+  check("quota race: reproduced (40 admitted before the fix, 20 after it and at HEAD)", got["quota-concurrent-overadmission"] === "reproduced", run1.find((r) => r.slug === "quota-concurrent-overadmission"));
+  const unfixed = replayFixture(asOpen(bySlug["quota-concurrent-overadmission"]), { scratch });
+  check("the same record without its fix is open, and says that HEAD passes without a recorded fix", unfixed.verdict === "open" && unfixed.reason === "fixed_at_head_without_recorded_fix", unfixed);
   check("Workers Builds: pending, not run", got["workers-builds-second-publisher"] === "pending" &&
     run1.find((r) => r.slug === "workers-builds-second-publisher").observations.failing === null);
   const e = run1.find((r) => r.slug === "erc1271-unsupported-chain-mainnet-fallback").observations;
@@ -205,7 +209,7 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
 
 /* ---------- a failed observation never counts as reproducing a defect ---------- */
 {
-  const f = bySlug["alert-state-threshold-shadowed"], open = bySlug["quota-concurrent-overadmission"];
+  const f = bySlug["alert-state-threshold-shadowed"], open = asOpen(bySlug["quota-concurrent-overadmission"]);
   const good = { ok: true, output: f.expected.output }, bad = { ok: true, output: [{ kind: "health_factor", trigger: 1.5 }] };
   for (const kind of ["timeout", "network_attempt", "tree_path_missing", "extract_failed", "probe_crash"]) {
     const v = verdictFor(f, { failing: { ok: false, error_kind: kind }, fixing: good, head: good });

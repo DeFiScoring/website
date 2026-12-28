@@ -377,10 +377,11 @@ export async function getNativeBalance(chain, env, address, { reader, served = (
   }
 }
 
-export async function getErc20Balances(chain, env, address, { reader, served = () => {} } = {}) {
+// `present` replaces today's path when the caller has its own order of sources.
+export async function getErc20Balances(chain, env, address, { reader, served = () => {}, present } = {}) {
   if (reader) {
     return reader.readAs(chain.id, 'indexTokenHoldings', { address }, (rows) => routedTokens(chain, rows),
-      (note) => getErc20Balances(chain, env, address, { served: note }));
+      present || ((note) => getErc20Balances(chain, env, address, { served: note })));
   }
   // Each tier records its own failure reason (see getNativeBalance).
   // Spam filter is applied to the SUCCESSFUL tier's output — we don't want

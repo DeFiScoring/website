@@ -47,11 +47,32 @@ Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never thro
 
 ## Interfaces it depends on
 
-- **INT-049 (#1117), runtime abstraction.** The scheduler's injected adapter is `generate({model_id, model_digest, prompt, max_tokens, signal}) → Promise<{text, tokens_in, tokens_out}>`. It must honour `signal` and report nonnegative integer token counts. A production integration must adapt the INT-049 runtime to this interface.
-- **INT-050 (#1118), hardware discovery.** Only `memory_mb_available` is read. Discovery belongs to #1118. Here it is injected, and refused when absent.
-- **INT-051 (#1119), model registry and licence qualification.** The routing contract lists the fields read from a registry entry. Revocation of a model, `revoked: true`, takes effect at the next `route()`, including the re-route of every queued task when it starts.
+- **INT-049 (#1117), runtime abstraction.** The scheduler's injected adapter is `generate({model_id, model_digest, prompt, max_tokens, signal}) → Promise<{text, tokens_in, tokens_out, finish_reason?}>`. It must honour `signal` and report nonnegative integer token counts. `runtimeAdapter()` in `tools/intel/runtime/local-run.mjs` puts an INT-049 runtime behind it.
+- **INT-050 (#1118), hardware discovery.** Only `memory_mb_available` is read. `createLocalRunner()` passes the INT-050 budget of one device. A missing figure is refused.
+- **INT-051 (#1119), model registry and licence qualification.** The routing contract lists the fields read from a registry entry. `routingEntries()` builds them from the registry log. `registry` may be a function, which is then read again at every routing decision. Revocation of a model, `revoked: true`, takes effect at the next `route()`, including the re-route of every queued task when it starts.
 - **INT-054 (#1122), benchmarks.** Supplies the `evidence_ref` a capability needs. A benchmark result becomes evidence only after independent review. Routing does not check the evidence itself; it requires that one is cited.
 - **INT-052 (#1120), context assembly.** Supplies `context_tokens`.
+
+## One run, end to end
+
+`createLocalRunner()` in `tools/intel/runtime/local-run.mjs` joins the real modules. A caller does not wire the gates by hand.
+
+```js
+const runner = createLocalRunner({ provider, kind: "local-http", registry, resolveBinding, capabilities, modelRights,
+  profile, context_tokens: 8192, knowledge: syncClient, recordRights, heldout });
+const out = await runner.run({ task: { task_id, kind, risk, max_output_tokens }, query, budget_tokens }, { signal });
+```
+
+1. It asks the INT-028 sync client for its verified generation. It accepts the client, not a generation object.
+2. `assembleContext()` builds the context. With no admitted record in it, the run is refused (`no_admitted_evidence`).
+3. The scheduler routes the task. A model is listed only when the provider has loaded it at the registered revision, and the INT-051 registry selects it. The memory account is that of one device: the INT-050 budget with its reserve already taken off, and weights plus KV cache for the whole window.
+4. A capability counts only when a grant in `capabilities` names the digest of the evaluation run that qualified this exact version. Grants are a reviewer's decision. None exist.
+5. The runtime asks the registry again before it calls the provider. A remote provider is refused when the runner is created.
+6. After the answer, the release and the registry are read once more. If a cited record or the model was withdrawn meanwhile, the answer is withheld (`context_withdrawn`, `model_withdrawn`).
+
+A completed run returns `provenance` (`intel.local-run.v1`): the model with its version, source revision, file digests, licence and evidence; the provider; the hardware profile, device and budget; the digests of the context, its release, the prompt and the answer; each citation; the finish reason, token counts and times. It holds no prompt or answer text. Two things are stated by the host and not checked: which weights are loaded, and `kind`.
+
+Measure `profile` before a model is loaded. A loaded model lowers the available memory, and the scheduler counts it already.
 
 ## Failure modes
 
@@ -79,4 +100,6 @@ Every `submit()` resolves exactly once, to `{outcome, code, ...}`. It never thro
 node test/intel-routing.mjs
 ```
 
-The suite is listed in `test/manifest.json` as `deferred`. Adding it to the runner is requested from session 03 through #200.
+The suite also joins the real runtime, registry, hardware policy, context assembly, benchmark harness and release path. Only the provider, the registry entry and the hardware facts are synthetic there.
+
+The runner runs the suite (`test/manifest.json`).

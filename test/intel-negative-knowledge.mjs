@@ -13,6 +13,9 @@ import {
   evaluateRejection, render, createMemory, canonicalJson,
 } from "../tools/intel/memory/negative-knowledge.mjs";
 import { loadRecords, contextAt } from "../tools/intel/memory/status.mjs";
+import { admissionsFrom, rejectionSubmission } from "../tools/intel/memory/admissions.mjs";
+import { validateSubmission } from "../tools/intel/lib/admission.mjs";
+import { admissionSystem } from "./fixtures/intel-admission/admit.mjs";
 import os from "node:os";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -157,7 +160,23 @@ const ADM = [R1, R2, R3, G].map((r) => admit(r));
     evaluateRejection(fx, { files: base.files, fixtures: { [rf]: "reproduced" } }).state === STATES.ACTIVE && evaluateRejection(fx, { files: base.files, fixtures: { [rf]: "regressed_at_head" } }).state === STATES.STALE);
 }
 
-/* ---------- admission (provisional INT-025 interface) ---------- */
+/* ---------- the real INT-025 admission, end to end ---------- */
+{
+  const BY = { submitter: { role: "processor", id: "processor-1" } };
+  const recorder = "recorder-r", mine = reid({ ...clone(R1), approach: { ...clone(R1.approach), summary: "Another synthetic approach." }, provenance: { ...clone(R1.provenance), recorded_by: recorder } });
+  const sys = admissionSystem([recorder]), mem = createMemory(); [R1, R2, mine].forEach((r) => mem.add(r));
+  const served = async () => mem.query({}, { ctx: RECORDED, admissions: admissionsFrom(await sys.admission()).admissions }).rejected.map((e) => e.id).sort().join();
+  const s1 = rejectionSubmission(R1, BY);
+  check("a rejected solution becomes a quarantine submission that INT-025 accepts and that bars its recorder", s1.ok && validateSubmission(s1.submission) === null && s1.submission.initial_state === "quarantine" && s1.submission.reviewer_must_not_be.join() === R1.provenance.recorded_by, s1);
+  const self = await sys.admit(mine, rejectionSubmission(mine, BY).submission, { reviewer: recorder });
+  check("whoever recorded it is refused as its reviewer, and it is not served", self.reason === "reviewer-not-independent" && await served() === "", self);
+  const a = await sys.admit(R1, s1.submission);
+  check("once an independent reviewer admits it, it is served, and nothing else is", a.seen?.canonical_id === s1.submission.subject.id && await served() === R1.id, a);
+  check("a revocation withdraws it again", (await sys.revoke(a.item_id)).ok && await served() === "");
+  check("an invalid record, or no submitter, is not submitted", rejectionSubmission({ ...clone(R1), polarity: "approved" }, BY).codes?.join() === "record_invalid" && rejectionSubmission(R1).codes?.join() === "submitter_missing" && rejectionSubmission(R1, { submitter: { role: "admin", id: "x" } }).codes?.join() === "submitter_malformed");
+}
+
+/* ---------- admission records ---------- */
 {
   const mem = createMemory(); [R1, R2, R3, G].forEach((r) => mem.add(r));
   const ctx = RECORDED;
@@ -288,6 +307,14 @@ const ADM = [R1, R2, R3, G].map((r) => admit(r));
     check("a revocation counts whatever its case, spacing or digest", ["REVOKED", " Revoked "].every((state) => served(G, [admit(G), rev(G, { state })]) === 0) && served(G, [admit(G), rev(G, { digest: "sha256:" + "0".repeat(64) })]) === 0);
     check("a revocation of another record, or a malformed entry, changes nothing", served(G, [null, 7, rev(R1), { id: G.id }, admit(G)]) === 1);
     check("an earlier review record does not hide a later admission", served(G, [{ ...admit(G), state: "review" }, admit(G)]) === 1);
+  }
+
+  {
+    const m = createMemory(); m.add(G);
+    const n = (admissions) => m.query({}, { admissions }).guidance.length;
+    check("a rejection by a reviewer counts like a revocation, in either order", n([admit(G)]) === 1 && n([admit(G), { ...admit(G), state: "rejected" }]) === 0 && n([{ ...admit(G), state: "rejected" }, admit(G)]) === 0);
+    const all = (q) => m.query(q, { admissions: [admit(G)] }).guidance.length;
+    check("a failure without a fingerprint matches nothing, where no question at all matches everything", all({}) === 1 && all({ fingerprint: null }) === 0 && all({ fingerprint: null, issues: ["#759"] }) === 1);
   }
 
   // query matching and render quoting
