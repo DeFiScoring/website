@@ -319,6 +319,29 @@ check('a base token that names a backing, or a token of another chain, is refuse
   refused(withToken({ chain: 'synthetic:elsewhere' }), 'invalid_chain');
   assert.notEqual(withToken({ chain: exposure.chain.chain_id }).status, 'refused');
 });
+check('a value of the wrong type at any place gives a refusal, never a throw or a reconciled answer', () => {
+  const wrong = [null, true, 7.5, '', 'x y', [], {}, ['a'], { a: '1' }], allowed = (last, bad) => last === 'symbol' || (last === 'parent' && bad === null) || (last === 'holdings' && Array.isArray(bad) && !bad.length); // a root block, and no holdings, are possible
+  const places = (v, at = []) => [...(at.length ? [at] : []), ...(v !== null && typeof v === 'object' ? Object.keys(v).flatMap((k) => places(v[k], [...at, k])) : [])];
+  let tried = 0; const open = [];
+  for (const [operation, base] of [[ledgerOp, ledger], [bridgeOp, bridge], [exposureOp, exposure]]) {
+    for (const at of places(base)) for (const bad of wrong) {
+      const inputs = structuredClone(base), last = at.at(-1), holder = at.slice(0, -1).reduce((v, k) => v[k], inputs);
+      holder[last] = bad;
+      let result; try { result = run(operation, inputs); } catch (error) { result = { status: `threw ${error.message}` }; }
+      tried++;
+      if (result.status !== 'refused' && result.status !== 'discrepancy' && !allowed(last, bad)) open.push([operation, at.join('.'), JSON.stringify(bad), result.status]);
+    }
+  }
+  assert.ok(tried > 1000, String(tried));
+  assert.deepEqual(open, []);
+});
+check('a budget, a revocation list and a revoked flag of the wrong type are refused', () => {
+  const generation = release(ledgerOp, ledger);
+  for (const budget_tokens of [0, 1.5, 10000.5, '10000', NaN]) refused(run(ledgerOp, ledger, { budget_tokens }), 'invalid_budget');
+  for (const extra of [{ records: null }, { revoked: 'no' }, { revocations: 'x' }, { revocations: [''] }, { revocations: [1] }]) refused(run(ledgerOp, ledger, { generation: { ...generation, ...extra } }), 'invalid_generation');
+  const text = generation.records[0].text.replace(`"operation":"${ledgerOp}"`, `"operation":"${bridgeOp}"`);
+  refused(run(ledgerOp, ledger, { generation: { ...generation, records: [{ ...generation.records[0], text, digest: digestOf(text) }] } }), 'invalid_inputs');
+});
 
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exitCode = 1;

@@ -142,6 +142,9 @@ export function revokeKey(store, key_id, { now, actor, isKeyAdmin }) {
   return { ok: true, key: redact(k) };
 }
 
+/** The stored hash of a presented key, to look it up; null when it cannot be one of ours. */
+export const keyDigest = (raw, pepper) => (typeof raw === 'string' && KEY_RE.test(raw) ? digest(raw, pepper) : null);
+
 /** Bearer value → authority, or a refusal. Checks every request. */
 export function authenticate(store, raw, { now, pepper, isActiveMember }) {
   if (typeof raw !== 'string' || !KEY_RE.test(raw)) return fail('unauthenticated');

@@ -2,7 +2,7 @@
  *
  * Module 2 — Issuer & Protocol Due Diligence.
  * Evaluates the company / protocol behind each RWA: jurisdiction, AUM,
- * regulatory standing, red flags, historical defaults, and a 12-month
+ * red flags, historical defaults, and a 12-month
  * issuer-score trend.
  *
  * Public API:
@@ -15,85 +15,85 @@
 (function () {
   if (window.DefiIssuerDD) return;
   // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
-  const R = () => window.DefiRwaResearch;
+  const R = window.DefiRwaResearch;
 
   // -------- Curated 10-issuer due-diligence dossier ---------------------
   const ISSUER_DATA = {
     "BlackRock / Securitize": {
       scoreBase: 825, redFlags: 0, defaults: 0, trend: "Strong upward",
-      jurisdiction: "United States", regulator: "SEC (Reg D)",
+      jurisdiction: "United States",
       aum: 2_450_000_000, founded: 1988,
-      description: "World's largest asset manager via Securitize transfer agent. Institutional-grade SEC compliance, daily PoR, BNY Mellon custody. No material red flags.",
+      description: "World's largest asset manager via Securitize transfer agent. Daily PoR, BNY Mellon custody. No material red flags.",
       trend12m: [780, 785, 790, 792, 798, 802, 805, 810, 815, 818, 822, 825],
     },
     "Ondo Finance": {
       scoreBase: 770, redFlags: 1, defaults: 0, trend: "Rapid growth",
-      jurisdiction: "Cayman Islands / US", regulator: "Self-regulated · Reg S",
+      jurisdiction: "Cayman Islands / US",
       aum: 800_000_000, founded: 2021,
       description: "Leading tokenized Treasury issuer (OUSG, USDY). BlackRock & WisdomTree-backed underliers. One minor flag: relatively young entity with limited credit history.",
       trend12m: [690, 700, 715, 725, 735, 745, 752, 758, 762, 766, 768, 770],
     },
     "Circle": {
       scoreBase: 800, redFlags: 0, defaults: 0, trend: "Strong stable",
-      jurisdiction: "United States", regulator: "NYDFS · MiCA (EU)",
+      jurisdiction: "United States",
       aum: 35_000_000_000, founded: 2013,
-      description: "USDC issuer. NYDFS-licensed, monthly Deloitte attestations, MiCA compliant in EU. Briefly de-pegged in March 2023 SVB event but fully recovered within 72h.",
+      description: "USDC issuer. Monthly Deloitte attestations. Briefly de-pegged in March 2023 SVB event but fully recovered within 72h.",
       trend12m: [770, 760, 765, 775, 780, 785, 790, 792, 795, 798, 800, 800],
     },
     "Paxos": {
       scoreBase: 790, redFlags: 1, defaults: 0, trend: "Stable",
-      jurisdiction: "United States", regulator: "NYDFS",
+      jurisdiction: "United States",
       aum: 1_200_000_000, founded: 2012,
-      description: "USDP and PYUSD issuer. NYDFS Trust Charter. SEC paused BUSD issuance Feb 2023 (one outstanding regulatory flag) but remains in good standing for current products.",
+      description: "USDP and PYUSD issuer. BUSD issuance ended in February 2023 (one flag).",
       trend12m: [770, 772, 775, 778, 780, 782, 785, 786, 788, 789, 790, 790],
     },
     "Tether": {
       scoreBase: 615, redFlags: 4, defaults: 0, trend: "Volatile but profitable",
-      jurisdiction: "British Virgin Islands", regulator: "El Salvador · None major",
+      jurisdiction: "British Virgin Islands",
       aum: 110_000_000_000, founded: 2014,
-      description: "Largest stablecoin by supply but persistent transparency concerns: no full audit (only attestations), 2021 NYAG settlement ($18.5M), historical commercial paper exposure, opaque banking partners.",
+      description: "Largest stablecoin by supply but persistent transparency concerns: no full audit (only attestations), 2021 settlement ($18.5M), historical commercial paper exposure, opaque banking partners.",
       trend12m: [580, 590, 600, 595, 605, 610, 615, 612, 618, 620, 615, 615],
     },
     "Franklin": {
       scoreBase: 815, redFlags: 0, defaults: 0, trend: "Steady upward",
-      jurisdiction: "United States", regulator: "SEC (40 Act fund)",
+      jurisdiction: "United States",
       aum: 425_000_000, founded: 1947,
-      description: "Franklin Templeton (FOBXX / BENJI) — one of the only fully SEC-registered tokenized money-market funds. 75+ years of fiduciary history. Zero red flags.",
+      description: "Franklin Templeton (FOBXX / BENJI) — a tokenized money-market fund. 75+ years of fiduciary history. Zero red flags.",
       trend12m: [780, 785, 790, 793, 798, 802, 805, 808, 810, 812, 814, 815],
     },
     "WisdomTree": {
       scoreBase: 795, redFlags: 0, defaults: 0, trend: "Steady",
-      jurisdiction: "United States", regulator: "SEC",
+      jurisdiction: "United States",
       aum: 350_000_000, founded: 1985,
-      description: "WisdomTree Prime tokenized funds across Treasuries, gold, equities. Long-standing ETF issuer with strong SEC track record.",
+      description: "WisdomTree Prime tokenized funds across Treasuries, gold, equities. Long-standing ETF issuer.",
       trend12m: [760, 765, 770, 775, 780, 783, 786, 788, 790, 792, 794, 795],
     },
     "MakerDAO / Sky": {
       scoreBase: 720, redFlags: 1, defaults: 0, trend: "Rebranding transition",
-      jurisdiction: "Decentralized · BVI", regulator: "None (DAO)",
+      jurisdiction: "Decentralized · BVI",
       aum: 5_500_000_000, founded: 2014,
       description: "DAI / USDS / sUSDS issuer. Largest decentralized stablecoin. Endgame rebrand to Sky introduces governance complexity (one flag). Strong RWA backing via BlackRock BUIDL exposure.",
       trend12m: [690, 695, 700, 705, 710, 712, 715, 716, 718, 719, 720, 720],
     },
     "Centrifuge": {
       scoreBase: 600, redFlags: 2, defaults: 1, trend: "Recovering",
-      jurisdiction: "Switzerland / Cayman", regulator: "Self-regulated",
+      jurisdiction: "Switzerland / Cayman",
       aum: 250_000_000, founded: 2017,
       description: "Private credit pioneer (Tinlake, Centrifuge Pools). One historical asset originator default (BlockTower 2023). Working through legacy pool wind-downs.",
       trend12m: [560, 570, 575, 580, 585, 588, 590, 592, 595, 597, 598, 600],
     },
     "Maple": {
       scoreBase: 660, redFlags: 2, defaults: 2, trend: "Recovering",
-      jurisdiction: "Cayman Islands", regulator: "Self-regulated",
+      jurisdiction: "Cayman Islands",
       aum: 600_000_000, founded: 2019,
       description: "Institutional under-collateralized lending. Two notable defaults (Orthogonal Trading Dec 2022, Auros Dec 2022). Restructured with stricter delegate underwriting in 2023+; performance has stabilized.",
       trend12m: [580, 600, 615, 625, 630, 640, 645, 650, 655, 658, 660, 660],
     },
   };
 
-  let activeIssuer = null;
-  let inflight = null;
-  let lastResult = null;   // typed result published to DefiRwaReport
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "issuer-due-diligence", title: "Issuer Due Diligence", table: ISSUER_DATA,
+    required: ["scoreBase", "redFlags", "defaults", "trend12m"] };
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
   function fmtAum(v) {
@@ -117,13 +117,6 @@
   }
 
   // -------- rendering ----------------------------------------------------
-  function renderShell(container) {
-    container.innerHTML = `
-      <div class="defi-card" style="text-align:center;padding:30px 20px">
-        <div class="defi-empty" style="border:none;padding:0">Analyzing the issuer behind your RWA holdings…</div>
-      </div>`;
-  }
-
   function buildHtml(issuerDisplay, r, matched) {
     const c = color(r.score);
     const matchBadge = matched
@@ -167,7 +160,6 @@
           <div class="defi-card__title">🏛️ Corporate profile</div>
           <div style="margin-top:8px">
             ${factsRow("Jurisdiction", r.jurisdiction)}
-            ${factsRow("Regulator", r.regulator)}
             ${factsRow("Founded", r.founded || "n/a")}
             <div style="padding:10px 0;font-size:12px;color:var(--defi-text-dim);line-height:1.6">${esc(r.description)}</div>
           </div>
@@ -181,8 +173,8 @@
       </div>
 
       <div class="defi-card">
-        <div style="font-size:11px;color:var(--defi-text-dim);line-height:1.5">
-          Due-diligence scoring rewards regulated issuers and penalizes red flags (−35 each) and historical defaults
+        <div style="font-size:12px;color:var(--defi-text-dim);line-height:1.5">
+          Due-diligence scoring penalizes red flags (−35 each) and historical defaults
           (−55 each). The 12-month trend is reconstructed from public quarterly disclosures, on-chain TVL movement,
           and registry updates. Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · &lt;550 High Risk.
           Not investment advice. Full methodology in /methodology/.
@@ -201,66 +193,21 @@
   }
 
   // -------- public render ------------------------------------------------
-  async function render(force) {
-    const container = document.getElementById("issuer-diligence-container");
-    if (!container) return;
-    if (inflight && !force) return inflight;
-
-    renderShell(container);
-
-    inflight = (async () => {
-      try {
-        const g = R().gate({ table: ISSUER_DATA, chosen: activeIssuer, required: ["scoreBase", "redFlags", "defaults", "trend12m"] });
-        if (!g.ok) {
-          container.innerHTML = R().stateHtml("Issuer Due Diligence", g, ISSUER_DATA);
-          R().bindChooser(container, setIssuer);
-          lastResult = R().publish("issuerDueDiligence", R().result(g, null));
-          return;
-        }
-        const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true);
-        lastResult = R().publish("issuerDueDiligence", R().result(g, result.score));
-        const btn = document.getElementById("issuer-refresh-btn");
-        if (btn) btn.addEventListener("click", () => render(true));
-        renderTrendChart(result.trend12m, g);
-      } catch (err) {
-        console.warn("[issuer-due-diligence] render failed:", err);
-        container.innerHTML = `
-          <div class="defi-card" style="text-align:center;padding:30px 20px">
-            <div style="color:#fca5a5;font-size:14px">Could not load issuer due-diligence right now.</div>
-            <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(err && err.message || String(err))}</div>
-          </div>`;
-      } finally {
-        inflight = null;
-      }
-    })();
-    return inflight;
+  function show(container, g) {
+    const result = calculate(g.key);
+    container.innerHTML = R.recordBanner(g, PAGE) + buildHtml(g.key, result, true);
+    document.getElementById("issuer-refresh-btn").addEventListener("click", view.render);
+    renderTrendChart(result.trend12m, g);
+    return result.score;
   }
 
-  function setIssuer(name) { activeIssuer = name || null; return render(true); }
-
-  function init() {
-    if (!document.getElementById("issuer-diligence-container")) return;
-    render(false);
-    window.addEventListener("defi:rwa:issuer", (e) => {
-      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
-      const newIssuer = R().issuerFromEvent(e);
-      if (newIssuer !== activeIssuer) {
-        activeIssuer = newIssuer;
-        render(true);
-      }
-    });
-    if (window.DefiWallet && typeof window.DefiWallet.on === "function") {
-      window.DefiWallet.on("change", () => render(true));
-    }
+  if (!R) {
+    const box = document.getElementById("issuer-diligence-container");
+    if (box) box.innerHTML = `<p class="defi-card" role="alert">This page did not load completely, so no record can be shown. Reload the page to try again.</p>`;
+    return;
   }
-
-  window.DefiIssuerDD = { render: () => render(false), refresh: () => render(true), setIssuer,
-    result: () => lastResult, records: ISSUER_DATA };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  const view = R.mount(PAGE, { box: "issuer-diligence-container", key: "issuerDueDiligence", show });
+  window.DefiIssuerDD = { render: view.render, refresh: view.render, setIssuer: view.setIssuer,
+    result: view.result, records: ISSUER_DATA };
+  view.start();
 })();

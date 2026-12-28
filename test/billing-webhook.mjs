@@ -36,12 +36,16 @@ function sign(raw, secret = SECRET, t = Math.floor(Date.now() / 1000)) {
 // HTTP error status, or a promise the test resolves later (in flight).
 // `stripe.byId` answers for one subscription instead, whatever was asked last.
 // Checkout sessions are recorded with the form fields they were asked for.
-const stripe = { calls: 0, next: null, byId: {}, sessions: [] };
+const stripe = { calls: 0, next: null, byId: {}, sessions: [], portals: [] };
 globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.url;
   if (url === "https://api.stripe.com/v1/checkout/sessions") {
     stripe.sessions.push(Object.fromEntries(new URLSearchParams(init.body)));
     return Response.json({ id: "cs_2", url: "https://checkout.example.test/cs_2" });
+  }
+  if (url === "https://api.stripe.com/v1/billing_portal/sessions") {
+    stripe.portals.push(Object.fromEntries(new URLSearchParams(init.body)));
+    return Response.json({ url: "https://portal.example.test/ps_1" });
   }
   const m = url.match(/^https:\/\/api\.stripe\.com\/v1\/subscriptions\/([^/?]+)/);
   if (!m) throw new Error("unexpected fetch " + url);
@@ -137,11 +141,13 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   // --- failed subscription write, then a successful retry -------------------
   {
     await reset();
-    // Stripe answers, but the canonical subscription names a user_id with no
-    // users row, so the subscriptions FK makes the D1 write itself throw.
-    stripe.next = canonicalSub({ userId: "ghost" });
-    const r1 = await deliver(checkoutEvent("evt_write_fail", "ghost"));
-    check("a failing subscription write returns non-2xx", r1.status >= 500, r1);
+    // Stripe answers, but the database refuses the write.
+    stripe.next = canonicalSub();
+    const prepare = env.HEALTH_DB.prepare;
+    env.HEALTH_DB.prepare = function (sql) { if (/INSERT INTO subscriptions/.test(sql)) throw new Error("D1_ERROR: fixture"); return prepare.call(this, sql); };
+    const r1 = await deliver(checkoutEvent("evt_write_fail"));
+    env.HEALTH_DB.prepare = prepare;
+    check("a failing subscription write returns non-2xx", r1.status >= 500 && (await subRow()) === null, r1);
     // Same event id redelivered once the write can succeed: the earlier
     // failure must not have left a done marker behind.
     stripe.next = canonicalSub();
@@ -149,6 +155,39 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     check("after a failed write the same event id is processed on retry",
       r2.status === 200 && !r2.json?.idempotent, r2);
     check("the retried write landed", (await subRow())?.tier === "pro", await subRow());
+  }
+
+  // --- an account that was deleted ------------------------------------------
+  // Stripe goes on reporting on a subscription after its account is gone. There
+  // is nobody to give the plan to, and an error would be sent again for days.
+  for (const foreignKeys of ["ON", "OFF"]) {
+    env.HEALTH_DB.db.exec("PRAGMA foreign_keys = " + foreignKeys);
+    const gone = { userId: "deleted-account", status: "canceled" };
+    const answers = [];
+    for (const [n, event] of [
+      checkoutEvent("evt_gone_checkout_" + foreignKeys, "deleted-account"),
+      ...["updated", "deleted"].map((kind) => ({ id: `evt_gone_${kind}_${foreignKeys}`, type: "customer.subscription." + kind, data: { object: canonicalSub(gone) } })),
+      { id: "evt_gone_invoice_" + foreignKeys, type: "invoice.payment_failed", data: { object: { customer: "cus_1", subscription: "sub_1" } } },
+    ].entries()) {
+      stripe.next = canonicalSub({ ...gone, status: n ? "canceled" : "active" });
+      const r = await deliver(event);
+      const again = await deliver(event);
+      answers.push([r.status, r.json?.success, again.status, again.json?.idempotent].join());
+    }
+    const stored = await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE user_id = 'deleted-account'").first();
+    check(`a report about a deleted account is answered 200 once and stores nothing (foreign keys ${foreignKeys})`,
+      answers.every((a) => a === "200,true,200,true") && stored.n === 0, { answers, stored });
+  }
+  env.HEALTH_DB.db.exec("PRAGMA foreign_keys = ON");
+  {
+    // Deleted between the check and the write.
+    stripe.next = canonicalSub({ userId: "leaving" });
+    await env.HEALTH_DB.prepare("INSERT INTO users (id, created_at, last_login_at) VALUES ('leaving', 1, 1)").run();
+    const prepare = env.HEALTH_DB.prepare;
+    env.HEALTH_DB.prepare = function (sql) { if (/INSERT INTO subscriptions/.test(sql)) this.db.exec("DELETE FROM users WHERE id = 'leaving'"); return prepare.call(this, sql); };
+    const r = await deliver(checkoutEvent("evt_leaving", "leaving"));
+    env.HEALTH_DB.prepare = prepare;
+    check("an account deleted while its report is handled: also 200", r.status === 200 && r.json?.success, r);
   }
 
   // --- concurrent duplicate deliveries --------------------------------------
@@ -476,6 +515,16 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       r = await checkoutAfter(status, { status, price: "price_pro" });
       check(`checkout: allowed again when Stripe says ${status}, for the same Stripe customer`, opened(r) && stripe.sessions.at(-1).customer === "cus_1", { r, session: stripe.sessions.at(-1) });
     }
+    // The portal leads back to a page of this site that the caller names by a
+    // word. An address in the request is never used.
+    const backTo = [];
+    for (const body of [{ return_to: "settings" }, { return_to: "pricing" }, {}, { return_to: "https://external.example/" }, { return_to: "constructor" }, { return_to: ["pricing"] }, { return_url: "https://external.example/" }]) {
+      r = await call("/api/billing/portal", body);
+      backTo.push(r.json.url === "https://portal.example.test/ps_1" ? stripe.portals.at(-1).return_url : r);
+    }
+    check("the billing portal returns to Settings or Pricing when asked by name, and otherwise to the dashboard",
+      JSON.stringify(backTo) === JSON.stringify(["/dashboard/settings/", "/pricing/", ...Array(5).fill("/dashboard/")].map((p) => ORIGIN + p)), backTo);
+
     await aenv.HEALTH_DB.prepare("UPDATE subscriptions SET tier = 'pro', status = 'active', stripe_customer_id = NULL, stripe_subscription_id = NULL, metadata = ? WHERE user_id = ?")
       .bind(JSON.stringify({ manual_override: true }), id).run();
     const before = stripe.sessions.length;
@@ -584,6 +633,37 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
       const late = await slow, row = await subRow();
       check("an answer from Stripe that is older than the stored one does not bring a cancelled plan back",
         fast.status === 200 && late.status === 200 && row.status === "canceled", { fast, late, row });
+    }
+
+    // The same, with all three writes in one millisecond: the time of a write
+    // is what tells the first answer that the row is no longer the one it read.
+    {
+      await reset();
+      const report = (id) => ({ id, type: "customer.subscription.updated", data: { object: canonicalSub() } });
+      stripe.byId = {}; stripe.next = canonicalSub();
+      const clock = Date.now, frozen = clock();
+      Date.now = () => frozen;
+      try {
+        await deliver(report("evt_tie_0"));
+        let answer; stripe.next = new Promise((r) => { answer = r; });
+        const asked = stripe.calls, slow = deliver(report("evt_tie_1"));
+        while (stripe.calls === asked) await tick(1);
+        stripe.next = canonicalSub({ price: "price_plus" });
+        await deliver(report("evt_tie_2"));
+        answer(canonicalSub());
+        await slow;
+      } finally { Date.now = clock; }
+      const row = await subRow();
+      check("two reports in the same millisecond: the older answer does not replace the newer plan", row.tier === "plus", row);
+    }
+
+    // The billing portal opens for the customer of the subscription that is stored.
+    {
+      await reset();
+      stripe.next = { ...canonicalSub(), customer: "cus_of_subscription" };
+      await deliver(checkoutEvent("evt_customer"));
+      const row = await env.HEALTH_DB.prepare("SELECT stripe_customer_id FROM subscriptions WHERE user_id = 'u1'").first();
+      check("the stored customer is the subscription's own, not the one named in the report", row?.stripe_customer_id === "cus_of_subscription", row);
     }
 
     // --- the owner sets a new price for a plan --------------------------------

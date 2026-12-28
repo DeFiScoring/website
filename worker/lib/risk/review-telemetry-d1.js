@@ -10,15 +10,19 @@
 // free text); the table's CHECK constraints refuse the same at the database.
 // review_decisions is written only by rebuild(), from review_events.
 //
-// Not bound or routed. Whoever connects it must also run applyRetention() daily.
+// The writer is review-telemetry-writer.js, off by default. The daily retention job calls expireAll().
 // ----------------------------------------------------------------------------
 
-import { validateEvent, project, weekOf, workspaceWeeks } from "./review-telemetry.js";
+import { pruneInBlocks } from "../prune-blocks.js";
+import { validateEvent, project, startedReviews, weekOf, workspaceWeeks } from "./review-telemetry.js";
 
 /** Review telemetry is kept this many days (owner decision, 2026-12-26, #802). */
 export const REVIEW_TELEMETRY_RETENTION_DAYS = 180;
 
+// The columns of INSERT_EVENT, in its order. The statement is written out so that test/query-plans.mjs can read it.
 const COLS = ["tenant", "event_id", "type", "workspace", "review", "decision", "revises", "manifest", "manifest_permitted", "manifest_items", "scope_hash", "disposition", "at", "recorded_at"];
+const INSERT_EVENT = `INSERT OR IGNORE INTO review_events (tenant, event_id, type, workspace, review, decision, revises, manifest, manifest_permitted, manifest_items, scope_hash, disposition, at, recorded_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 const TENANT = /^[a-z]{2,6}_[A-Za-z0-9]{4,40}$/;
 const MAX_BATCH = 50;
 
@@ -46,7 +50,7 @@ export class D1ReviewTelemetryStore {
       const v = validateEvent({ ...e, tenant });
       if (!v.ok) { refused.push({ event_id: e.event_id ?? null, error: v.error }); continue; }
       const r = toRow({ ...e, tenant, recorded_at: now });
-      stmts.push(this.db.prepare(`INSERT OR IGNORE INTO review_events (${COLS.join(", ")}) VALUES (${COLS.map(() => "?").join(", ")})`).bind(...COLS.map((c) => r[c] ?? null)));
+      stmts.push(this.db.prepare(INSERT_EVENT).bind(...COLS.map((c) => r[c] ?? null)));
     }
     let stored = 0;
     if (stmts.length) for (const res of await this.db.batch(stmts)) stored += res.meta.changes;
@@ -85,7 +89,20 @@ export class D1ReviewTelemetryStore {
     const rows = await this.decisions(tenant);
     const completed = rows.filter((d) => d.valid === 1 && d.withdrawn === 0).map((d) => ({ ...d }));
     const retrievable = completed.filter((d) => d.retrievable === 1);
-    return workspaceWeeks({ completed, retrievable }, eligible);
+    return workspaceWeeks({ completed, retrievable }, eligible, startedReviews(await this.events(tenant), { tenant }));
+  }
+
+  /**
+   * Retention over every tenant, in blocks. A decision has the date of the event it was
+   * built from, so it goes with it. `more`: the limit of one run left rows for the next.
+   */
+  async expireAll({ days = REVIEW_TELEMETRY_RETENTION_DAYS, limits } = {}) {
+    if (!(Number.isInteger(days) && days > 0)) throw new Error("retention days must be a positive integer");
+    const cut = new Date(this.clock() - days * 864e5).toISOString();
+    const events = await pruneInBlocks(this.db, "DELETE FROM review_events WHERE rowid IN (SELECT rowid FROM review_events WHERE at < ? LIMIT ?)", [cut], limits);
+    const decisions = await pruneInBlocks(this.db, "DELETE FROM review_decisions WHERE rowid IN (SELECT rowid FROM review_decisions WHERE at < ? LIMIT ?)", [cut], limits);
+    if (events.error || decisions.error) throw events.error || decisions.error;
+    return { deleted: events.deleted, more: events.more || decisions.more };
   }
 
   /** Retention: delete one tenant's events older than `days`, then rebuild. */

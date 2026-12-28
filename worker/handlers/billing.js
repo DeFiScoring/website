@@ -4,6 +4,7 @@
  *   POST /api/billing/checkout     → create a Stripe Checkout session, return redirect URL
  *                                    (409 already_subscribed while a subscription is live)
  *   POST /api/billing/portal       → open the Stripe Customer Portal
+ *                                    ({ return_to: "settings" | "pricing" }: where it leads back to)
  *   POST /api/webhooks/stripe      → idempotent subscription sync from Stripe events
  *
  * The webhook is the source of truth for subscription state; checkout/portal
@@ -112,6 +113,10 @@ function logStripeFailure(op, e) {
   console.warn(`[billing] ${op} failed: status=${e && e.stripeStatus || "none"} type=${se.type || "none"} code=${se.code || (e && e.stripeStatus ? "none" : "network_or_config")}`);
 }
 
+/* Where the portal leads back to. The page asks by name; an address from the
+ * request is never used, because Stripe would send the person there. */
+const PORTAL_RETURN = { settings: "/dashboard/settings/", pricing: "/pricing/" };
+
 export async function handleBillingPortal(request, env) {
   if (!isConfigured(env)) return json({ success: false, error: "stripe_not_configured" }, 503);
 
@@ -135,11 +140,14 @@ export async function handleBillingPortal(request, env) {
     }, 409);
   }
 
+  const body = await request.json().catch(() => null);
+  const name = body?.return_to;
+  const back = typeof name === "string" && Object.hasOwn(PORTAL_RETURN, name) ? PORTAL_RETURN[name] : "/dashboard/";
   const origin = request.headers.get("origin") || "https://defiscoring.com";
   try {
     const portal = await createPortalSession(env, {
       customerId: sub.stripe_customer_id,
-      returnUrl: `${origin}/dashboard/?billing=managed`,
+      returnUrl: origin + back,
     });
     return json({ success: true, url: portal.url });
   } catch (e) {
@@ -343,6 +351,12 @@ async function writeSubscriptionRow(env, { userId, customerId, read }) {
   ).bind(userId).first();
   const heldId = held?.stripe_subscription_id ?? null;
   const stripeSub = await read();
+  // The account was deleted, and Stripe still reports on its subscription. That
+  // is no failure: an error here would make Stripe send the report for days.
+  if (!(await env.HEALTH_DB.prepare("SELECT 1 AS x FROM users WHERE id = ?").bind(userId).first())) {
+    console.warn(`[billing] report about a deleted account not stored: status=${stripeSub.status}`);
+    return true;
+  }
   if (heldId !== stripeSub.id && hasLiveSubscription(held) && !mayReplace(held, stripeSub.status)) return true;
 
   const priceId = stripeSub.items?.data?.[0]?.price?.id;
@@ -359,7 +373,7 @@ async function writeSubscriptionRow(env, { userId, customerId, read }) {
   const written = await env.HEALTH_DB.prepare(
     `INSERT INTO subscriptions
        (user_id, tier, stripe_customer_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM users WHERE id = ?)
      ON CONFLICT(user_id) DO UPDATE SET
        tier = excluded.tier,
        stripe_customer_id = excluded.stripe_customer_id,
@@ -373,8 +387,9 @@ async function writeSubscriptionRow(env, { userId, customerId, read }) {
   ).bind(
     userId, tier, stripeSub.customer || customerId, stripeSub.id, status, periodEnd, cancelAtEnd,
     JSON.stringify({ price_id: priceId, stripe_status: stripeSub.status }),
-    now, now, heldId, held?.updated_at ?? null
+    now, now, userId, heldId, held?.updated_at ?? null
   ).run();
+  // Another report wrote the row, or the account was deleted: decide again.
   if (written.meta.changes === 0) return false;
   await syncPlanMembership(env, userId);
   return true;

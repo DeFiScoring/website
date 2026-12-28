@@ -76,6 +76,11 @@ Reasons for a legacy value: `no_routable_endpoint`, `no_routing_revision`,
 Logs hold the family, the chain, a function selector, an endpoint id and codes.
 They never hold a wallet, call data, an answer, a URL or a credential.
 
+A request over all eleven chains (`/api/defi` without a filter, `/api/wallet-score?tier=all`) stays
+inside `maxReads` in the fixture world: `test/chain-reader-tier2.mjs` prints the numbers. The record
+of [rating source modes](../decisions/rating-source-modes.json) gives the six tier-2 chains no
+source, so they stay on the present path even when `CHAIN_READER_CHAINS` lists them.
+
 ## What can answer
 
 An endpoint is asked only when all of these hold: it is routable in the
@@ -117,6 +122,7 @@ const reader = await chainReader(env, { family: "lending" });
 |---|---|
 | `mode`, `reason`, `modeOf(chainId)` | the mode of the reader, and of one chain |
 | `call(chainId, to, data, legacy)`, `callMany(chainId, calls, legacy)` | a read with its legacy path; `legacy(served)` names its tier through `served` |
+| `logs(chainId, { address, topics }, pick, legacy)` | every matching event since the first block; `pick` turns the events into the kind of answer `legacy` gives |
 | `read(chainId, op, request)`, `callLatest(chainId, to, data)` | a routed read without a legacy path; `!ok` carries `reason` |
 | `adapterFor(chainId, capability)` | the adapter the revision asks first; null unless the chain is `on` |
 | `sourceOf(chainId)` | which source answered |
@@ -144,8 +150,8 @@ are shared between requests of an isolate.
 
 `worker/handlers/defi.js` makes one reader per request (family `lending`) and
 hands it down as `ctx.reader` to every contract read of `lib/defi.js` and
-`lib/morpho.js`. The record permits the five tier-1 chains. The Morpho log scan
-and the token prices stay on the present path. No other caller of these modules
+`lib/morpho.js`. The record permits the five tier-1 chains. The token
+prices stay on the present path. No other caller of these modules
 passes a reader, so wallet scores, alerts and sign-in are unchanged.
 
 `lib/defi.js` keeps two settings of a Compound market in the shared KV cache
@@ -162,12 +168,22 @@ row on Base, which now says that its contracts are not read. A chain that is `on
 gains:
 
 - `source.requested`: `chain_reader`;
-- `source.effective`: the endpoint id, or `legacy_alchemy`, `legacy_etherscan`
-  or `legacy_public`, or `none` when nothing answered. When several sources
+- `source.effective`: the endpoint id, or `legacy_etherscan` or
+  `legacy_public`, or `none` when nothing answered. When several sources
   answered it is the weakest one, with `source.mixed: true`;
 - `source.reason`: the first reason for a legacy value, when there was one;
 - `unverified_source: true`: at least one value came from the public RPC, which
   has no credential and no network identity check (#212).
+
+**Morpho borrow events.** The markets of a wallet come from its borrow events
+since the first block (`reader.logs`, capability `logs`). A node that no longer
+holds the old events answers with fewer or none, which looks like a wallet
+without debt. So an endpoint is asked only when its registry row for `logs`
+declares `earliest_block` 0 and no `max_log_range`, or one above the current
+block number. The declaration is the operator's: the probe of enrollment reads
+ten blocks and does not prove it, so compare in `shadow` first. The scan ends at
+the block of the contract reads. An endpoint that does not qualify, or fails,
+leaves only this read to the present path.
 
 A read that nobody answers stays `readFailed`, as before; it is never zero debt.
 
@@ -178,7 +194,7 @@ fixture wallet over the five tier-1 chains (`test/chain-reader.mjs` measures it)
 |---|---|---|---|
 | `off` | 0 | 0 | 75 |
 | `shadow` | 241 at most | 72 at most | 75 |
-| `on` | 844 | 273 | 1 |
+| `on` | 852 | 275 | 0 |
 
 Loading the registry takes 5 statements. The first routed read of a chain then
 takes 22 statements and 6 node requests, each later one 9 and 3 (block, call,
@@ -192,8 +208,101 @@ Before switching `shadow` or `on`, check two limits of the Worker's plan per
 invocation: D1 queries and subrequests. On a plan with 50 of either, neither
 mode fits. Listing fewer chains lowers both numbers.
 
+## Wallet score reads (`GET /api/wallet-score`)
+
+Family `wallet_score`. `scoreAndPersistWallet` makes one reader per score, also
+for `POST /api/health-score`. Four inputs go through it, each under its own name:
+
+| Input | Routed read | Present path |
+|---|---|---|
+| `native_balance` | `getBalanceAt` at the chain's block | node, Moralis, Etherscan |
+| `token_balances` | `indexTokenHoldings` | Moralis, Etherscan |
+| `lending` | contract reads at the same block | node, Etherscan |
+| `account_age` | `indexFirstTransaction` | Etherscan |
+
+Snapshot votes and prices are not chain reads and stay as they are.
+
+- **`input_sources`.** In `on`, the answer gains one row per input and chain:
+  `source` as above, `read_status`, `block` and `trace`. `trace` is a digest over
+  the trace records ([input-trace](input-trace.md)) of the routed reads, null when
+  there were none. The digest holds no address. The rows are not stored.
+- **`legacy_moralis`** is a third legacy name. `cache` stands for a first
+  transaction remembered in `DEFI_CACHE`, which does not say who gave it. That
+  entry is shared with the present path and is written in `on` as well.
+- **A token without decimals** sends the whole token list to the present path:
+  its contract would be asked through another source than the one named.
+- **One missing index source** stops that input only. The chain's other reads go on.
+- **A failed input stays failed.** The score is then not stored, as before.
+- **Shadow** compares after the score is stored, so it cannot change it.
+
+**Scheduled rescores stay on the present path.** One score may cost 300 routed
+reads of 3 requests, and a rescore has 80 requests in all. A scan with fewer than
+1,000 requests left gets no reader (`READER_MIN_BUDGET`). To use the reader there,
+raise `RESCORE_SUBREQUEST_BUDGET` first. For the fixture wallet a score takes 97
+requests without the reader and 352 in `on`.
+
+The two index reads cannot be routed yet: each has one provider, and a routing
+revision needs two ([managed-adapter](managed-adapter.md)).
+
+## Alert scans (`scanAlertRules`, every five minutes)
+
+Family `alerts`. One reader serves the tick. Two reads go through it:
+
+| Input | Routed read | Present path |
+|---|---|---|
+| `lending_health` | contract reads at the chain's newest block | node, Etherscan |
+| `approvals` | `getLogs` up to the final block | Etherscan, up to the newest block |
+
+**Approvals wait for the final block, on Ethereum only.** That is the one chain
+with an approved rule (`worker/lib/chain/finality-policies.js`, decision D07 on
+#208). In `on`, an approval alert there comes about 13 to 20 minutes later than
+today, and never for a block that was replaced. The other chains keep today's
+scan and log `no_approved_finality_rule`.
+
+- **Two cursors.** The present cursor (`approval-scan`) stays a block number, so
+  switching off needs no repair. A second row (`approval-scan-final`) keeps the
+  hash of that block, the last final block, and the approvals of about a day.
+- **Going back.** When the hash does not match, which it never does after the
+  present path has run, the scan starts again at the last final block. It skips
+  what the rules have already dealt with, by transaction, token and spender.
+- **Fallback.** Any failure runs the present path in the same tick: nodes down, a
+  final block over an hour old, or no `max_log_range` on record for an endpoint.
+- **A node that stands still** is not asked for a health factor. Its newest block
+  must be at most five minutes old.
+- **When the switch goes to `on`**, an approval of the last minutes can be sent a
+  second time, once: nothing on record says that the present path sent it.
+- **Allowance.** Reader requests come out of `ALERT_LIVE_BUDGET`. In `on` the reader
+  needs at least 300 (`READER_MIN_ALERT_BUDGET`); the default is 30, and with that
+  the scan keeps the present path. The present path is paid for first, so a late
+  failure leaves no loan unread.
+- **Shadow** compares after every alert was sent, with what is left of the allowance.
+- **Log.** `chain_reader_alert_scan` names the source, block and fallbacks per
+  chain. No line names a wallet, token or spender.
+
+## Portfolio, on-chain and gas routes (#1722)
+
+| Route | Family | Input and routed read | Stays on the present path |
+|---|---|---|---|
+| `/api/portfolio`, `/api/portfolio/_diag` | `portfolio` | `native_balance`: `getBalanceAt`; `token_balances`: `indexTokenHoldings` | prices |
+| `/api/onchain/snapshot` | `portfolio` | `native_balance`; `transaction_count`: `getNonceAt`; `latest_block`: `getHead` | prices |
+| `/onchain/{wallet}` | `portfolio` | `token_balances`: `balanceOf` of each token | both transaction lists: a node has no address index |
+| `/api/gas` | `gas` | `gas_price`: `getFeeData` | nothing |
+
+- **In `on`** the first three gain `input_sources`, one row per input and chain, as
+  on the wallet score. A gas row gains `source`, and `unverified_source` when the
+  present URL answered. Off and in shadow the bytes are today's.
+- **Gas** keeps an answer of mode `on` under its own cache key, `gas:reader`.
+- **A fee that is missing or malformed** goes to the present path. When that fails
+  too, `gwei` is null with an error, never 0.
+- **The proposed record gives `gas` no source**, so the flags alone change nothing.
+- **A wallet score** hands its own reader to the portfolio scan, and the family
+  `portfolio` has no effect on it.
+- **Shadow:** a fee or a head moves between two reads, so a mismatch there is usual.
+- `/onchain/{wallet}` reads up to 1,000 tokens per chain. After 300 routed reads or
+  8 seconds the rest comes from the present path.
+
 ## Not in this slice
 
 A pinned block in the response, endpoint health in routing (`isHealthy` answers
 true), the connector adapter, and any change to a stored rating. The
-[managed adapter](managed-adapter.md) is built, but no rating calls it.
+[managed adapter](managed-adapter.md) serves the wallet score and the portfolio.

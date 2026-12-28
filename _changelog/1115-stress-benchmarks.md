@@ -21,3 +21,4 @@
 - The numerical reference is provisional until #1112, and chain-state fixtures until #1113. These are synthetic benchmarks with no predictive claim: no value is a probability, forecast or expected loss.
 - The suite is a deferred entry in `test/manifest.json`. No workflow, runner, engine or required-check changes.
 - A mutant now runs only the checks of its own area, the only ones that can count for it. The unchanged code still runs every case. The suite takes about 5 seconds instead of 16, and each mutant is caught by the same checks as before.
+- The benchmark file names the arithmetic of #1112. No case or expected value changed.

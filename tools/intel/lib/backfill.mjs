@@ -205,6 +205,19 @@ async function ghGet(ctx, pathAndQuery) {
   }
 }
 
+/**
+ * One GitHub API read outside a backfill, with the same bounds: rate limits
+ * and transient failures are waited out as above. Returns { ok: true, json } or
+ * { ok: false, kind, status, resume_after? }; it never throws for an answer.
+ */
+export async function githubRead({ fetchImpl, token = null, apiBase = "https://api.github.com", clock = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), limits = CONTRACT.limits }, pathAndQuery) {
+  const ctx = { fetchImpl, token, apiBase, clock, sleep, limits, cp: { stats: zeroStats() }, maxRequests: Infinity, requestsThisCall: 0 };
+  try { return await ghGet(ctx, pathAndQuery); } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    return { ok: false, kind: "rate-limited", status: null, resume_after: e.resume_after };
+  }
+}
+
 // ── records ─────────────────────────────────────────────────────────────────
 function put(ctx, record) {
   const r = ctx.store.put(record);
@@ -242,6 +255,27 @@ async function deliver(ctx, receipt, scope, batch_id) {
   const b = buildIngestBatches(receipt, { batch_id, created_at: receipt.envelope.artifact.created_at });
   if (!b.ok) { gap(ctx, scope, `not-ingested:${b.reason}`, null, b.detail); return; }
   try { await ctx.ingest(b.batches, receipt.envelope); } catch (e) { throw new Stop("item-failed", redact(`ingest: ${scope} (${e.message})`).text); }
+}
+
+/**
+ * Which listed artifacts are the expected ones, and of which attempt. starts
+ * holds when each attempt started, or null. The API does not say which attempt
+ * uploaded an artifact: it is the last one that had started when the artifact
+ * was created. Returns [{ name, attempt, matches: [{ artifact, attempt, next }] }],
+ * where attempt is null for a name without {attempt}, no match means absent, and
+ * next is when the attempt after it started.
+ */
+export function bindArtifacts({ expected, starts, artifacts }) {
+  const attemptAt = (created) => { let n = null; starts.forEach((s, i) => { if (isoTimeMs(s) != null && isoTimeMs(s) <= isoTimeMs(created)) n = i + 1; }); return n; };
+  const wanted = expected.flatMap((name) => name.includes(PER_ATTEMPT)
+    ? starts.map((_, i) => ({ name: name.replaceAll(PER_ATTEMPT, String(i + 1)), attempt: i + 1 })) : [{ name, attempt: null }]);
+  return wanted.map(({ name, attempt: named }) => ({
+    name, attempt: named,
+    matches: artifacts.filter((x) => x.name === name).sort((x, y) => x.id - y.id).map((artifact) => {
+      const attempt = named ?? attemptAt(artifact.created_at) ?? starts.length;
+      return { artifact, attempt, next: starts.slice(attempt).find((s) => isoTimeMs(s) != null) ?? null };
+    }),
+  }));
 }
 
 async function processRun(ctx, run) {
@@ -303,21 +337,14 @@ async function processRun(ctx, run) {
     break;
   }
 
-  // When each attempt started. The API does not say which attempt uploaded an
-  // artifact: it is the last one that had started when the artifact was created.
+  // When each attempt started.
   const latest = run.run_attempt ?? 1;
   const starts = Array.from({ length: latest }, (_, i) => i + 1 === latest ? run.run_started_at ?? null
     : ctx.store.get(`attempt:${repo}:${run.id}:${i + 1}`)?.run_started_at ?? null);
-  const attemptAt = (created) => { let n = null; starts.forEach((s, i) => { if (isoTimeMs(s) != null && isoTimeMs(s) <= isoTimeMs(created)) n = i + 1; }); return n; };
-  const wanted = cp.expected_artifacts.flatMap((name) => name.includes(PER_ATTEMPT)
-    ? starts.map((_, i) => ({ name: name.replaceAll(PER_ATTEMPT, String(i + 1)), attempt: i + 1 })) : [{ name, attempt: null }]);
 
-  for (const { name, attempt: named } of wanted) {
-    const matches = artifacts.filter((x) => x.name === name).sort((x, y) => x.id - y.id);
+  for (const { name, matches } of bindArtifacts({ expected: cp.expected_artifacts, starts, artifacts })) {
     if (!matches.length) { gap(ctx, `run:${run.id}:artifact:${name}`, "absent"); continue; }
-    for (const art of matches) {
-      const attempt = named ?? attemptAt(art.created_at) ?? latest;
-      const next = starts.slice(attempt).find((s) => isoTimeMs(s) != null) ?? null;
+    for (const { artifact: art, attempt, next } of matches) {
       const id = `artifact:${repo}:${art.id}`;
       if (ctx.store.has(id)) { ctx.cp.stats.duplicates++; continue; }
       if (ctx.requestsThisCall + 2 > ctx.maxRequests) throw new Stop("budget", `request budget of ${ctx.maxRequests} used`);

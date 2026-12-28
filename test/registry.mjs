@@ -186,6 +186,10 @@ const CHAIN_A = "990001", CHAIN_B = "990002", CHAIN_C = "990003";
     chainReference: "00000000000000000000000000000150", assetNamespace: "slip44", assetReference: "0" }, prov(), ev());
   check("a native (no contract) deployment is stored as token_standard native", native.status === "applied"
     && raw.prepare("SELECT token_standard FROM registry_deployments WHERE id=?").get(native.id).token_standard === "native", native);
+  const nat = (assetReference, over = {}) => addDeployment(db, { id: mintId("deployment"), assetId: asset, chainNamespace: "bip122",
+    chainReference: "00000000000000000000000000000150", assetNamespace: "slip44", assetReference, ...over }, prov(), ev());
+  check("a second native asset on the same chain, under another coin type, is refused; another chain may have its own",
+    await rejects(() => nat("2"), "NATIVE_EXISTS") && (await nat("2", { chainReference: "00000000000000000000000000000151" })).status === "applied");
   const tick = await addName(db, { subjectId: asset, nameKind: "ticker", value: "ABC" }, prov(), ev());
   const tick2 = await addName(db, { subjectId: wrapper, nameKind: "ticker", value: "ABC" }, prov(), ev());
   check("two assets may share a ticker (tickers are not keys)", tick.status === "applied" && tick2.status === "applied");

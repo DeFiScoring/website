@@ -11,7 +11,7 @@
  * A figure is never filled in: no snapshot, a snapshot that fails its hashes
  * and a withdrawn model each give no value and say why.
  */
-import { getItems } from "./snapshot.js";
+import { getItems, RISK_QUANTITY } from "./snapshot.js";
 
 const ASSET = "asset";
 const ms = (t) => (typeof t === "number" ? t : Date.parse(t));
@@ -23,6 +23,7 @@ export function ratingOf(found) {
     status: it.state, value: rated ? it.overall.severity : null, band: rated ? it.overall.band : null,
     withheld_reason: it.model_withdrawn ? "model_withdrawn" : rated ? null : it.reasons?.[0] ?? null,
     horizon: it.overall?.horizon ?? null, as_of: it.as_of, snapshot_id: it.snapshot_id, model_version: it.model_version,
+    ...(rated ? { quantity: RISK_QUANTITY, direction: "higher_is_more_risk" } : {}), // #174
     ...(found.superseded ? { corrected: true } : {}),
   };
 }

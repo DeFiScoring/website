@@ -146,6 +146,12 @@ H.requireBuilt("dashboard/reports/index.html");
     ok(`${w}px: an unconfirmed CSV request does not change the saved draft or make a report-bearing request`,
       /confirm it was saved/.test(await page.locator("#pr-export-status").innerText()) && JSON.stringify(await stored()) === JSON.stringify(saved) && calls.length === 0);
     ok(`${w}px: reflow and no page errors`, (await H.horizontalOverflow(page)) <= 0 && errors.length === 0, errors);
+    // A stored draft that no longer fits is refused in words; the code is for the console.
+    await page.evaluate(() => { for (const k of Object.keys(localStorage).filter((x) => x.startsWith("defiscoring.pro.reports.v1:"))) localStorage.setItem(k, localStorage.getItem(k).replace(/"scenarios":\[[^\]]*\]/g, '"scenarios":[{"id":"bad id"}]')); });
+    await page.reload();
+    await page.locator("[data-open]").first().click();
+    const refused = await page.locator("#pr-freeze-error").innerText({ timeout: 5000 }).catch(() => "");
+    ok(`${w}px: a report that cannot be built says so in words, without a code`, /^This report cannot be built from its data\. Nothing was changed\./.test(refused) && !/invalid|\(/.test(refused), refused);
     await ctx.close();
   }
 
@@ -218,6 +224,55 @@ H.requireBuilt("dashboard/reports/index.html");
       const c = await page.locator("#pro-composer").boundingBox(), p = await page.locator("#pro-preview").boundingBox();
       ok("1440: split view, preview beside the active draft", p.x > c.x + c.width - 1);
     }
+    await ctx.close();
+  }
+
+  // --- the document: whole words, tables that fit, as cards on a phone, everything on the page when printed ---
+  // Words cut inside a table cell. A run marked .long (a hash, an address) is not a word.
+  const cutWords = (frame) => frame.evaluate(() => {
+    const cut = [], range = document.createRange(), walk = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      if (!n.parentElement.closest("td,th") || n.parentElement.closest(".long")) continue;
+      for (const m of n.data.matchAll(/[\p{L}\p{N}_.,]+/gu)) {
+        range.setStart(n, m.index); range.setEnd(n, m.index + m[0].length);
+        if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) cut.push(m[0]);
+      }
+    }
+    return cut;
+  });
+  for (const [w, template] of [[320, "Personal risk review"], [390, "Personal risk review"], [390, "Lending stress"], [1440, "Personal risk review"], [1440, "Exceptions only"]]) {
+    const { ctx, page, errors } = await open({ width: w, height: 900, api: api("pro") });
+    await page.getByRole("button", { name: template }).click();
+    await page.getByRole("button", { name: "Preview report" }).click();
+    await page.waitForFunction(() => /Verification/.test(document.querySelector("#pr-doc")?.contentDocument?.body?.innerText || ""));
+    const frame = await (await page.$("#pr-doc")).contentFrame(), at = `${w}px ${template}`;
+    const cut = await cutWords(frame);
+    ok(`${at}: no word is broken inside a table cell`, cut.length === 0, cut);
+    const fit = await frame.evaluate(() => ({ doc: document.documentElement.scrollWidth - innerWidth, over: [...document.querySelectorAll("table")].filter((t) => t.getBoundingClientRect().right > innerWidth + 1).map((t) => t.caption?.textContent) }));
+    ok(`${at}: every table fits the page, and nothing scrolls sideways`, fit.doc <= 0 && fit.over.length === 0, fit);
+    ok(`${at}: no stored date or code in the page or the document`, !/\d{4}-\d{2}-\d{2}T|\b(no_price|deployment_not_admitted|excluded_by_owner|positions_not_assessed)\b/.test(await page.locator("#pro-preview").innerText() + await page.locator("#pro-composer").innerText() + await frameText(page)));
+    if (w === 1440) {
+      // The same document on paper: the text width of an A4 and of a Letter page at the print margins.
+      const html = await page.locator("#pr-doc").getAttribute("srcdoc"), paper = await ctx.newPage();
+      await paper.emulateMedia({ media: "print" });
+      for (const [size, mm] of [["A4", 210 - 28], ["Letter", 215.9 - 28]]) {
+        await paper.setViewportSize({ width: Math.floor((mm / 25.4) * 96), height: 1000 });
+        await paper.setContent(html);
+        const over = await paper.evaluate(() => [...document.querySelectorAll("table")].filter((t) => t.getBoundingClientRect().right > innerWidth + 1 || getComputedStyle(t.parentElement).overflowX !== "visible").map((t) => t.caption?.textContent));
+        ok(`${template} on ${size}: every table prints whole, with no word broken`, over.length === 0 && (await cutWords(paper)).length === 0, [over, await cutWords(paper)]);
+      }
+      await paper.close();
+    }
+    ok(`${at}: no console error`, errors.length === 0, errors);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open({ width: 390, height: 844, api: api("pro") });
+    const caps = page.locator("#pro-caps"), fold = caps.locator("details");
+    ok("what is switched off is folded under Not available yet, closed at first", /^Not available yet \(\d+\)$/.test((await fold.locator("summary").innerText()).trim()) && !(await fold.locator("li").first().isVisible()) && !/not enabled/i.test(await caps.innerText()));
+    await fold.locator("summary").focus(); await page.keyboard.press("Enter");
+    const n = Number(/\d+/.exec(await fold.locator("summary").innerText())[0]);
+    ok("the fold opens by keyboard and lists each one; what works stays above", (await fold.locator("li").count()) === n && await fold.locator("li").first().isVisible() && /Personal PDF\s*✓ Included/.test(await caps.locator("table").innerText()), await caps.innerText());
     await ctx.close();
   }
 
@@ -553,6 +608,43 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.locator("[data-open]").first().click();
     await page.waitForTimeout(300);
     ok("lapsed plan: a never-previewed draft is not previewed", (await page.locator("#pr-doc").count()) === 0 && (await page.locator('#pro-preview [role="alert"]').count()) === 1);
+    await ctx.close();
+  }
+
+  // --- offline packet (#870) ---
+  {
+    const { ctx, page, errors } = await open({ width: 390, height: 844, api: api("pro") });
+    const { readPacket } = await import("../assets/js/pro/offline-reader.js");
+    const pick = async (name, text) => { await page.setInputFiles("#pr-check-file", { name, mimeType: "application/json", buffer: Buffer.from(text) }); await page.waitForSelector("#pr-check-result [data-packet]"); return page.locator("#pr-check-result").innerText(); };
+    await page.getByRole("button", { name: "Lending stress" }).click();
+    await page.getByRole("button", { name: "Preview report" }).click();
+    await page.locator("#pr-packet summary").focus(); await page.keyboard.press("Enter");
+    ok("offline packet: the warning is read before the download", /cannot be recalled/.test(await page.locator("#pr-packet").innerText()));
+    await page.click("[data-export=packet]");
+    ok("offline packet: a layout without the assets says why there is no file", /needs the Exposure and Loans sections/.test(await page.locator("#pr-export-status").innerText()));
+    await page.click("#pr-close");
+    await page.click("#pr-drop");
+    await page.getByRole("button", { name: "Personal risk review" }).click();
+    await page.getByRole("button", { name: "Preview report" }).click();
+    await page.locator("#pr-packet summary").click();
+    calls.length = 0;
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-export=packet]")]);
+    const text = fs.readFileSync(await dl.path(), "utf8"), read = readPacket(text);
+    ok("offline packet: the reader recomputes the report's figures", /^defiscoring-offline-2026-12-01-[0-9a-f]{12}\.json$/.test(dl.suggestedFilename()) && read.matches_published && read.recomputed.subtotal_usd === "13750.00" && read.recomputed.loans[0].health_factor === "1.2500", read);
+    ok("offline packet: the sample is labelled as simulated", /imulated/.test(read.simulated || ""), read.simulated);
+    await page.locator("#pr-check summary").focus(); await page.keyboard.press("Enter");
+    const good = await pick("packet.json", text);
+    ok("packet check: the figures of a good file, its date, and that it may not be current", /13750\.00 USD/.test(good) && /1\.2500/.test(good) && /2026-12-01/.test(good) && /cannot tell whether they are still current/.test(good), good);
+    const bad = await pick("packet.json", text.replace('"12500"', '"12501"'));
+    ok("packet check: a changed file shows no figure", /checksum does not match/.test(bad) && !/13750|12501|1\.25/.test(bad), bad);
+    ok("offline packet: nothing is uploaded", calls.length === 0, calls);
+    for (const width of [320, 390, 1440]) { await page.setViewportSize({ width, height: 844 }); ok(`offline packet: no overflow at ${width}px`, (await H.horizontalOverflow(page)) <= 0); }
+    ok("offline packet: no page errors", errors.length === 0, errors);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open({ width: 390, height: 844, api: api("free") });
+    ok("packet check: works without a paid plan", await page.locator("#pr-check").count() === 1 && await page.locator("[data-export=packet]").count() === 0);
     await ctx.close();
   }
 

@@ -35,7 +35,7 @@
     quiet_period: "held for your quiet hours", rate_limited: "channel rate limit reached", no_verified_channel: "no confirmed channel",
     webhook_not_in_plan: "webhooks are not part of your plan",
     send_error: "send failed, will retry", max_attempts: "gave up after the last retry",
-    outcome_unknown: "delivery could not be confirmed; not resent automatically", already_delivered: "already delivered",
+    outcome_unknown: "it may have arrived; not resent automatically", already_delivered: "already delivered",
     confirmed_delivered: "confirmed by our support team", confirmed_not_delivered: "did not arrive",
     digest: "sent in a digest", digest_overflow: "counted in a digest summary (the digest was capped)", grouped: "sent with related alerts",
   };
@@ -62,6 +62,7 @@
   function deliveryView(d) {
     d = d || {};
     var v = DELIVERY_VIEW[d.status] || { tone: "warning", label: "Unknown status (" + words(d.status || "none") + ")" };
+    if (d.reason === "outcome_unknown") v = { tone: "warning", label: "Not confirmed" };
     var p = d.payload || {};
     var summary = String(d.summary || KIND_LABELS[p.kind] || "Alert");
     var reason = DELIVERY_REASON[d.reason] || DELIVERY_REASON[d.error_message] || (d.status === "failed" ? whyNotDelivered(d.error_message) : null);
@@ -791,7 +792,7 @@
       score_change:     { label: "Drop in points", placeholder: "30" },
       liquidation_risk: { label: "HF liquidation threshold", placeholder: "1.1" },
       price:            { label: "Token price USD (alert if below)", placeholder: "1800" },
-      protocol_event:   { label: "Protocol slug", placeholder: "aave-v3" },
+      protocol_event:   { label: "Protocol, written like aave-v3", placeholder: "aave-v3" },
     }[kind];
     // approval_change has no threshold — any new risky approval alerts.
     var thGroup = $("#rule-threshold-group");
@@ -995,7 +996,7 @@
       // its cooldown window. That is the state people read as "broken", so it
       // gets said outright rather than left to look like a rule not firing.
       var cooling = rl.is_cooling_down
-        ? '<div style="margin-top:4px;font-size:11px;color:var(--defi-warn)">Cooling down' +
+        ? '<div style="margin-top:4px;font-size:12px;color:var(--defi-warn)">Cooling down' +
           (rl.next_eligible_at ? " · next " + fmtDate(rl.next_eligible_at) : "") + "</div>"
         : "";
       var name = escapeHtml(ruleName(rl));
@@ -1015,7 +1016,7 @@
             // Separating "last fired" from "last reading" is the difference
             // between a rule that is quiet and a rule that is not running. The
             // time goes with the value, which stays when nothing could be read.
-            (reading && rl.last_value.at ? '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">last reading ' +
+            (reading && rl.last_value.at ? '<div style="font-size:12px;color:var(--defi-text-muted);margin-top:3px">last reading ' +
             fmtDate(rl.last_value.at) + "</div>" : "") + "</td>" +
           '<td role="cell">' + removeCell("rule", rl) + "</td>" +
         "</tr>"

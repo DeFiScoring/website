@@ -315,7 +315,7 @@ for (const m of ["eth_sendRawTransaction", "eth_sendTransaction", "eth_sign", "p
   e = await caught(() => rpc("E1B", m));
   check(`write/admin method ${m} rejected before any network call`, e instanceof EgressError && e.code === "method_not_allowed" && net.calls.length === n0, e && safeError(e));
 }
-check("every allowed method is a read (eth_/net_ getters, call, chainId)", READ_METHODS.every((m) => /^(eth_(get|call|chainId|blockNumber)|net_version)/.test(m)), READ_METHODS);
+check("every allowed method is a read (eth_/net_ getters, call, chainId, the two fee reads)", READ_METHODS.every((m) => /^(eth_(get|call$|chainId$|blockNumber$|gasPrice$|maxPriorityFeePerGas$)|net_version$)/.test(m)), READ_METHODS);
 check("assertReadOnlyMethod passes a read", assertReadOnlyMethod("eth_getLogs") === "eth_getLogs");
 
 const allowed = new Set(["rpc-a.fixture.example"]);

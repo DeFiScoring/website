@@ -20,9 +20,11 @@ data, never "100% of nothing".
 `worker/lib/reliability/coverage-reconcile.js`, `slo-budget.js`; suite
 `test/reliability-coverage.mjs`.
 
-- **Eligibility** is a set keyed by logical request id. The first-seen record
-  wins; later rows for the same id are `duplicate_instrumentation` and are
-  excluded. Synthetic checks, unsupported requests and deliberate skips are
+- **Eligibility** is a set keyed by logical request id. Later rows for the same
+  id are copies. They are counted in `duplicates`, never in `excluded`, so no
+  request is on both sides. Copies that disagree on the outcome, or on whether
+  the request was eligible, give an eligible request of unknown outcome,
+  whichever came first. Synthetic checks, unsupported requests and deliberate skips are
   excluded with typed reasons (`EXCLUSION`).
 - **Outcomes** are `good`, `bad`, `withheld` (valid withholding, e.g. an
   all-`real:false` row under #590) or `excluded`. A request whose outcome is
@@ -35,7 +37,10 @@ data, never "100% of nothing".
 - **Error-budget replay** (`replayBudget`) walks a synthetic 30-day window
   sequence — spikes, long burns, sparse demand, missing windows, recovery —
   and emits a transition only on a genuine state change. A window with
-  incomplete measurement is `unknown` and its service claim is withheld.
+  incomplete measurement is `unknown` and its service claim is withheld. So is
+  one with counts that cannot be right, or with any request of unknown outcome.
+  `finalState` is the state of the last window only. `periodClaim` is the claim
+  for the whole period, and it is null when any window was not measured.
 
 The blind spot, stated plainly: when the entire Cloudflare path is
 unavailable the evaluator cannot run at all, so no window is evaluated and no
@@ -48,9 +53,13 @@ Version 1.1.0 (2026-12-16) adds:
 - **Blind spot** (`BLIND_SPOT`). When the whole Cloudflare path is down, no in-platform evaluation runs, so nothing in-platform can report uncertainty. Only the external heartbeat (#573; owner decision: external service) covers it.
 - **Diagnostics.**
   - `diagnosticsFor(stream, fraction)` samples rows per request (FNV-1a of the logical id) but counts business totals from every request. The suite shows identical totals at 1, 0.1 and 0.01 over 10,000 requests.
-  - `scrubDiagnostic` keeps only `DIAGNOSTIC_ALLOWLIST` attributes and redacts values that look like a wallet, query, portfolio or private marker. The suite plants body, query, wallet and portfolio markers and finds none in the export.
+  - `scrubDiagnostic` keeps only `DIAGNOSTIC_ALLOWLIST` attributes, and of those only values in the attribute's own shape: a prefixed or UUID request id, a UTC time, a known outcome, a lower-case code, a number. Everything else reads `[redacted]`. (Until 2026-12-27 it searched for forbidden patterns, which let through a wallet of another chain, a name or a nested value.) A code of ordinary lower-case words cannot be told from free text, so a caller must pass codes there. The suite plants body, query, wallet and portfolio markers and finds none in the export.
   - `retainDiagnostics` drops rows past retention after a clock advance.
 - The 30-day budget suite now checks every transition (index, from, to) against an oracle that computes each window's state from cumulative totals, not with a copy of the state machine. It includes a recovery from `unknown` to `healthy`.
+
+A slot whose observation time is unreadable or in the future is not covered (`slotCoverage`).
+
+**No deployed code uses these three modules.** `job-lag.js` serves its own slot view.
 
 Not covered: the 48-slot disabled-versus-stalled ledger (draft PR #906, `job-lag.js`), wiring into the job-run and metric paths, and the Design frames.
 

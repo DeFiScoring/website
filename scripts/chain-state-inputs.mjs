@@ -19,7 +19,7 @@ const SIGNATURE = /^[A-Za-z_]\w*\([a-z0-9,()[\]]*\)$/;
 const readText = (f) => { const p = path.join(root, f); return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null; };
 // The manifest's source classes that can stand behind each kind of read.
 const CHAIN_CLASSES = ["node_rpc", "indexer"];
-const CLASSES_OF = { market_feed: ["market_feed"], issuer_disclosure: ["issuer_filing", "attestation"], curated_research: ["curated_research"] };
+const CLASSES_OF = { market_feed: ["market_feed"], marketplace: ["marketplace"], issuer_disclosure: ["issuer_filing", "attestation"], curated_research: ["curated_research"] };
 
 /** What the rows are checked against. */
 export const loadContext = () => ({
@@ -27,7 +27,9 @@ export const loadContext = () => ({
   source: readText,
 });
 
-const callOf = (read) => JSON.stringify([read.operation, read.functions ?? read.events ?? []]);
+const LISTS = [["callAt", "functions", SIGNATURE], ["getLogs", "events", SIGNATURE], ["getStorageAt", "slots", /^eip1967\.proxy\.\w+$/]];
+const listOf = (read) => read.functions ?? read.events ?? read.slots ?? [];
+const callOf = (read) => JSON.stringify([read.operation, listOf(read)]);
 
 function readProblems(read) {
   if (!read || typeof read !== "object") return ["has no read"];
@@ -37,9 +39,9 @@ function readProblems(read) {
   if (!Object.hasOwn(OPERATIONS, read.operation)) return [`operation ${read.operation} is not in worker/lib/chain/interface.js`];
   const out = [];
   if (!text(read.shared_read)) out.push("has no shared read name");
-  for (const [op, key] of [["callAt", "functions"], ["getLogs", "events"]]) {
+  for (const [op, key, form] of LISTS) {
     const list = read[key];
-    if (read.operation === op ? !(Array.isArray(list) && list.length && list.every((s) => SIGNATURE.test(s))) : list != null) out.push(`${read.operation} and its ${key} do not agree`);
+    if (read.operation === op ? !(Array.isArray(list) && list.length && list.every((s) => form.test(s))) : list != null) out.push(`${read.operation} and its ${key} do not agree`);
   }
   return out;
 }
@@ -93,7 +95,7 @@ export function checkInputs(data, { manifest, source }) {
 const code = (s) => "`" + s + "`";
 const row = (cells) => `| ${cells.map((c) => String(c).replaceAll("|", "\\|")).join(" | ")} |`;
 const table = (head, rows) => [row(head), row(head.map(() => "---")), ...rows.map(row)].join("\n");
-const calls = (read) => (read.functions ?? read.events ?? []).map(code).join(", ");
+const calls = (read) => listOf(read).map(code).join(", ");
 function readCell({ read }) {
   if (read.kind === "not_a_chain_read") return `Not a chain read: ${code(read.source_type)}`;
   if (read.kind === "no_operation") return `**No operation yet.** ${read.needs}`;
@@ -109,7 +111,7 @@ export function renderPage(data) {
     "# Chain facts that each rating engine needs",
     "<!-- Written by scripts/chain-state-inputs.mjs from chain-state-inputs.json. Do not edit by hand. -->",
     `Issue #1721. Read by the ingestion work (#144). Data: [chain-state-inputs.json](chain-state-inputs.json). Suite: ${code("test/chain-state-inputs.mjs")}.`,
-    `${data.note} It has ${data.rows.length} rows: ${chain.length} chain reads, ${count("not_a_chain_read")} facts that a node cannot give, and ${gaps.length} facts that no operation reads yet.`,
+    `${data.note} It has ${data.rows.length} rows: ${chain.length} chain reads, ${count("not_a_chain_read")} facts that a node cannot give${gaps.length ? `, and ${gaps.length} facts that no operation reads yet` : ""}.`,
     "## How to read a row",
     [
       `- **Read:** an operation of ${code("worker/lib/chain/interface.js")} with its contract function or event. An operation that starts with ${code("index")} needs an address index. A standard node does not have one.`,
@@ -118,9 +120,8 @@ export function renderPage(data) {
       `- **Finality:** ${code("published")} needs a finalized block and an approved finality rule. ${code("interactive")} is a private view, and never supports a published rating.`,
       "- **When missing:** what the engine does today, with the code or field in its source. A failed read must reach the engine as missing, never as 0.",
     ].join("\n"),
-    "## Facts that no operation reads yet",
-    `The egress list allows the two calls below, but ${code("interface.js")} has no operation for them. A new operation is a change to the chain interface, not to this list.`,
-    table(["Fact", "Needs", "Row"], gaps.map((r) => [r.fact, r.read.needs, code(r.id)])),
+    ...(gaps.length ? ["## Facts that no operation reads yet", "A new operation is a change to the chain interface, not to this list.",
+      table(["Fact", "Needs", "Row"], gaps.map((r) => [r.fact, r.read.needs, code(r.id)]))] : []),
   ];
   for (const e of data.engines) {
     const rows = data.rows.filter((r) => r.engine === e.id);

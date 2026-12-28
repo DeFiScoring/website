@@ -77,7 +77,7 @@ The time is recorded only when the client runs. A clock set back between two run
 
 `contextGeneration()` returns the live records as the `generation` that `assembleContext()` (INT-052, `docs/intel/context.md`) takes. It runs the same checks as every read just before it sets `verified`, so ask again for each assembly. Without revocation hooks it is refused as `stale`.
 
-A record names the passage it holds in its signed `data`: `text`, `path`, `commit`, `line_start` and `line_end`. A record without them is passed on without provenance and is excluded there as `provenance_invalid`. No producer on `main` writes these fields yet.
+A record names the passage it holds in its signed `data`: `text`, `path`, `commit`, `line_start` and `line_end`. A record without them is passed on without provenance and is excluded there as `provenance_invalid`. `tools/intel/local/passages.mjs` writes these fields, for commits with a collected CI run, see [context.md](context.md#where-a-passage-comes-from).
 
 ## Authentication and transport
 
@@ -139,6 +139,47 @@ The defaults and hard caps are in the contract:
 
 An unknown policy field, or a value outside its range, throws at construction.
 
+## The local command
+
+`tools/intel/local/sync.mjs` runs this client.
+
+```
+S="node tools/intel/local/sync.mjs"
+CLIENT="--root DIR --keyring RING.json --channel intel-knowledge"
+$S sync     $CLIENT --workspace W
+$S sync     $CLIENT --url https://HOST/releases/ --token-env INTEL_SYNC_TOKEN
+$S status   $CLIENT
+$S verify   $CLIENT
+$S context  $CLIENT --query "TEXT" --budget 2000 --out FILE [--repo DIR --trusted-ref refs/remotes/origin/main]
+$S rollback $CLIENT --workspace W --to 2
+$S recover  $CLIENT
+```
+
+- `--workspace` reads the workspace's releases bucket through `handleReleaseRead`, with a token made for that run.
+- `--url` accepts `https` only and refuses redirects.
+- `sync` ends with 1 when the channel is offline or refused. The report's `serving` says what the client still serves.
+- `verify` checks every stored generation from its bytes, not only the active one.
+- `context` writes the text to a new private file. The report has only citations and what was left out ([context.md](context.md)).
+- `recover` runs `recoverState()`. Nothing is served until the next `sync`.
+
+**Rollback is the publisher's decision.** The library goes back only when a signed notice revokes the active generation and names a generation this client still holds. `rollback --to N` fetches and applies that notice without taking a new release, and succeeds only if N is active afterwards. There is no way to choose an older generation on the client: that would bring back what a later release removed. If the notice revokes the active generation and names no other that is held, the notice still applies, and nothing is served until the next release.
+
+**A new channel.** If the publisher had to start a new channel ([releases.md](releases.md#when-the-state-is-lost)), use its name with a new `--root`. The old directory serves nothing once its last notice has expired.
+
+### Contract for the hosted channel
+
+Nothing of this is provisioned.
+
+| Part | Contract |
+|---|---|
+| Server | `tools/intel/worker/release.js` with the releases bucket as `INTEL_RELEASES`, read only, and `INTEL_ENVIRONMENT` |
+| Identity | `sync`: it reads releases and revocations, and nothing else |
+| Secret name | Client: `INTEL_SYNC_TOKEN`, in the environment for the run. Server: `INTEL_SYNC_TOKEN_HASHES`, only hashes. Rotated after 30 days, with 3 days of overlap |
+| Client input | The base URL ending in `/releases/`, the channel name and the keyring. The keyring must reach the client by another way than the channel |
+| Order | Notice, manifest, objects. A client that cannot get a valid notice takes nothing |
+
+The owner must provide the bucket binding and route, a token for each client, a way to hand out the keyring, and a request quota.
+
 ## Run the tests
 
 ```bash
@@ -149,6 +190,7 @@ The suite is offline apart from loopback HTTP servers. It is in the `deferred` l
 
 ## Limitations
 
+- **Requests.** Each record is one request. A record that a kept generation already holds is not downloaded again: its bytes are hashed, and go through the same checks as a download. The first sync fetches every record. The proposed quota of 120 requests an hour is too small for that above about 118 records, and no Worker applies it yet (D8 in [owner-readiness.md](owner-readiness.md)).
 - The manifest shape is proposed here until INT-027 lands. If INT-027 changes it, the contract and the client must follow, and the INT-027 suite should then drive the client directly.
 - The release-channel route is not wired into the intel Worker, and nothing is provisioned. Keys, tokens and the operator's token store are owner actions; the identities contract records this as open decision #1096.
 - Retrieval here is keyword matching for verification only. Ranking and context assembly belong to INT-036 and INT-052.

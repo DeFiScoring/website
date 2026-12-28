@@ -70,6 +70,13 @@ for (const f of FIXTURES) {
   check("a large gap withholds; a smaller one only lowers confidence", outcome.get("wash_pair").dec.state !== "rated" && outcome.get("minor_wash").dec.state === "rated" && outcome.get("minor_wash").ev.notes.includes("wash_gap_lowers_confidence"));
   const one = washFilter([{ t: AS_OF, token_id: 1, price: 2, buyer: "a", seller: "b", venue: "v", fee: 0.1 }, { t: AS_OF, token_id: 1, price: 2, buyer: "c", seller: "a", venue: "v", fee: 0.1 }], FIXTURE_PARAMS.wash);
   check("an ordinary resale (A→B, then A buys from C) is not circular", one.kept.length === 2);
+  // A circle through four addresses, then a genuine buyer: worked by hand, the four legs go and the last sale stays.
+  const day = (d) => new Date(Date.parse(AS_OF) - (20 - d) * 864e5).toISOString(), sale = (d, seller, buyer, price = 2) => ({ t: day(d), token_id: 9, price, buyer, seller, venue: "v", fee: 0.1 });
+  const ring = [sale(1, "a", "b"), sale(2, "b", "c"), sale(3, "c", "d"), sale(4, "d", "a"), sale(5, "a", "x", 7)], P4 = (n) => ({ ...FIXTURE_PARAMS.wash, circle_max_sales: n });
+  const four = washFilter(ring, P4(4));
+  check("a circle through four addresses is circular on every leg, in any record order", four.flagged.circular_flow === 4 && four.kept.length === 1 && four.kept[0].price === 7 && washFilter([...ring].reverse(), P4(4)).flagged.circular_flow === 4);
+  check("a circle longer than the limit is not flagged, and the limit has no default", washFilter(ring, P4(3)).flagged.circular_flow === 0 && unsetThresholds({ ...FIXTURE_PARAMS, wash: P4(null) }).join() === "wash.circle_max_sales");
+  check("a chain that never comes back is not circular", washFilter(ring.slice(0, 3), P4(4)).flagged.circular_flow === 0);
   const lowFee = washFilter([{ t: AS_OF, token_id: 1, price: 0.5, buyer: "a", seller: "b", venue: "v", fee: 0 }], FIXTURE_PARAMS.wash);
   check("a zero fee below the price floor of the rule is not flagged", lowFee.kept.length === 1);
 }
@@ -118,14 +125,14 @@ for (const f of FIXTURES) {
 
 // ── 5. thresholds and draft ─────────────────────────────────────────────────
 {
-  check("every threshold in the module is listed when absent", unsetThresholds({}).length === 24);
+  check("every threshold in the module is listed when absent", unsetThresholds({}).length === 25);
   check("fixture params set every threshold", unsetThresholds(FIXTURE_PARAMS).length === 0);
   check("fewer than three bid quantities is an unset threshold", unsetThresholds({ ...FIXTURE_PARAMS, bids: { ...FIXTURE_PARAMS.bids, quantities: [1, 5] } }).includes("bids.quantities"));
   const leaves = [];
   (function walk(o) { for (const v of Object.values(o)) { if (v && typeof v === "object") walk(v); else leaves.push(v); } })(DRAFT.params);
   check("draft params leave every threshold null", leaves.length > 0 && leaves.every((v) => v === null));
   const d = run(healthy("draft"), DRAFT.params);
-  check("draft params abstain with class_model_not_ready, listing every unset threshold", d.ev.subject_state === "withheld" && d.ev.reason === "class_model_not_ready" && d.ev.unset.length === 24 && d.dec === null);
+  check("draft params abstain with class_model_not_ready, listing every unset threshold", d.ev.subject_state === "withheld" && d.ev.reason === "class_model_not_ready" && d.ev.unset.length === 25 && d.dec === null);
   check("draft declares the dimensions of the module", JSON.stringify(DRAFT.dimensions) === JSON.stringify(DIMENSIONS));
   const g = decide(toDecideInput(outcome.get("healthy").ev, { as_of: AS_OF, gate_passed: false, model_state: "shadow", coverage: 1, sources: 3, history_days: 60 }), DECIDE_PARAMS);
   check("gate not passed → decide() withholds with class_model_not_ready", g.state !== "rated" && g.reasons.includes("class_model_not_ready"));

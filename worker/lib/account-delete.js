@@ -17,6 +17,7 @@
 // calls accountWallets(), eraseAccountRiskData() and eraseAccount().
 
 import { issuedObjectKey } from "./pro/issuance.js";
+import { memberTelemetryDeletes } from "./risk/review-telemetry-writer.js";
 
 const inUserRules = "rule_id IN (SELECT id FROM alert_rules WHERE user_id = ?)";
 const inUserPortfolios = "portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)";
@@ -98,8 +99,10 @@ async function eraseIssuedFiles(db, r2, userId) {
  * the session. Each migration is checked on its own, so an installation that
  * has one and still awaits another can delete accounts. Archived report files
  * go first: while one cannot be removed, the account stays so its owner can retry.
+ * Review telemetry (#802) is found through its key and goes in the same batch.
  */
-export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
+export async function eraseAccountRiskData(db, userId, { r2 = null, telemetryKey = null } = {}) {
+  const telemetry = await memberTelemetryDeletes(db, userId, telemetryKey);
   const present = [];
   for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES, REPORT_RECORD_DELETES, PRO_POLICY_DELETES, PRO_REPORT_DELETES]) {
     const schema = await db.prepare(
@@ -109,11 +112,11 @@ export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
     if (schema?.n !== group.length) throw new Error("Incomplete account risk schema");
     present.push(...group);
   }
-  if (!present.length) return {};
+  if (!present.length && !telemetry.length) return {};
   const marks = present.includes(PRO_REPORT_DELETES[0]) ? [db.prepare(MARK_ERASING).bind(userId)] : [];
   if (marks.length) await eraseIssuedFiles(db, r2, userId);
-  const results = (await db.batch([...marks, ...present.map(([, sql]) => db.prepare(sql).bind(userId))])).slice(marks.length);
-  return Object.fromEntries(present.map(([table], i) => [table, results[i].meta.changes]));
+  const results = (await db.batch([...marks, ...present.map(([, sql]) => db.prepare(sql).bind(userId)), ...telemetry.map(([, statement]) => statement)])).slice(marks.length);
+  return Object.fromEntries([...present, ...telemetry].map(([table], i) => [table, results[i].meta.changes]));
 }
 
 /** Leave the account and session in place so the caller can retry. */
@@ -156,6 +159,10 @@ export const USER_SCOPED = [
   ["step_up_consumptions", "DELETE FROM step_up_consumptions WHERE grant_id IN (SELECT id FROM step_up_grants WHERE principal_id = ?)"],
   ["step_up_grants", "DELETE FROM step_up_grants WHERE principal_id = ?"],
   ["subscriptions", "DELETE FROM subscriptions WHERE user_id = ?"],
+  // The address given to an advisor, only when it is the one the account signs
+  // in with: users.email and other addresses are typed, and prove nothing.
+  // Before the identities, which say which address that is.
+  ["chatbot_leads", "DELETE FROM chatbot_leads WHERE email IN (SELECT LOWER(subject) FROM account_identities WHERE user_id = ? AND provider = 'email')"],
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],

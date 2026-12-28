@@ -14,14 +14,13 @@ sitemap: false
   out). With one it is the public score of that address, read-only, for anybody
   (assets/js/score-lookup.js hides the first two blocks and fills the last one).
   GET /api/wallet-score takes any address with no session and no key, which is
-  what "0 accounts to scan" on the home page rests on.
+  what "0 sign-ups needed" on the home page rests on.
 {%- endcomment -%}
 <link rel="stylesheet" href="{{ '/assets/css/score-lookup.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <div id="score-empty" class="defi-empty defi-own-score">
-  Sign in with your wallet to see your own score here, or link a wallet to your
-  account. Either way it is one signed message — not a transaction, no gas, no email.
-  Scores themselves are public: check any address below, or use the
-  <a href="/api/">score API</a>.
+  {% include dashboard/signed-out.html sample=true title="See your own score" text="Your score from 300 to 850, the five parts it is built from, and every step from the points to the number." note="Sign in with your wallet: it is one signed message, not a transaction, and costs no gas." %}
+  <p class="defi-gate__note">Scores are public: <a href="#score-lookup-address">check any address below</a>, or use the
+  <a href="/api/">score API</a>.</p>
 </div>
 
 <div id="score-main" class="defi-own-score" style="display:none">
@@ -33,6 +32,7 @@ sitemap: false
       <div class="defi-cred__summary">
         <div class="defi-cred__band" id="score-band-pill"></div>
         <div class="defi-cred__headline" id="score-headline"></div>
+        <div class="defi-cred__miss" id="score-incomplete" role="status"></div>
         <div class="defi-cred__stamp" id="score-stamp"></div>
 
         <!-- Coverage as a weighted meter rather than a bare percentage: one

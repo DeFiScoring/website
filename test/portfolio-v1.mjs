@@ -18,6 +18,9 @@ import { D1PortfolioViewStore, MAX_PENDING_JOBS } from "../worker/lib/portfolio-
 import { D1SharedObservationStore } from "../worker/lib/shared-observation-store-d1.js";
 import { syncPlanMembership } from "../worker/lib/plan-membership-sync.js";
 import { CEILINGS } from "../worker/handlers/portfolio-v1.js";
+import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
+import { defaultLayout, previewModel } from "../assets/js/pro/composer.js";
+import { toCSV, toJSON, toPrintHTML } from "../assets/js/pro/export.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
 import { eraseAccountRiskData } from "../worker/lib/account-delete.js";
 import * as R from "../worker/lib/registry.js";
@@ -175,11 +178,20 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   const known = mintId("asset"), ev = { reason: "synthetic fixture" };
   await R.createAsset(w.db, { id: known, status: "active" }, prov(), ev);
   await R.addDeployment(w.db, { id: mintId("deployment"), assetId: known, chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: W("e2"), decimals: 6 }, prov(), ev);
+  await R.addName(w.db, { subjectId: known, nameKind: "display_name", value: "Synthetic Dollar" }, prov(), ev);
   const p3 = await w.call("POST", `/portfolios/${pf}/imports`, { format: "csv", text: `chain,contract,quantity\nethereum,${W("e2")},3\nbase,${W("e2")},4\n` });
   check("a contract resolves on the chain the file names, and nowhere else", eq(p3.body.preview?.positions.map((x) => x.asset_id), [known, null]), p3.body);
   const p4 = await w.call("POST", `/portfolios/${pf}/imports`, { format: "csv", text: `chain,contract,quantity\nethereum,${W("e2")},0.1\nethereum,${W("e2")},0.2\n` });
   const refusedDup = await w.call("POST", `/portfolios/${pf}/imports/${p4.body.run_id}/confirm`, {}), okDup = await w.call("POST", `/portfolios/${pf}/imports/${p4.body.run_id}/confirm`, { accept_duplicates: true });
   check("two rows for one asset are added only after a yes, exactly", refusedDup.body.error === "duplicates_unconfirmed" && okDup.body.merged === 1 && w.all("SELECT quantity FROM portfolio_positions WHERE asset_id = ?", known)[0].quantity === "0.3", [refusedDup.body, okDup.body]);
+  { // More checked files than may wait: the oldest one never imported makes room, an imported one never does.
+    const full = await w.create("Many checks"), one = (n) => (clock += 1000, w.call("POST", `/portfolios/${full}/imports`, { format: "csv", label: "File " + n, text: `chain,contract,quantity\nethereum,${W("e2")},${n}\n` }));
+    const first = await one(1); await w.call("POST", `/portfolios/${full}/imports/${first.body.run_id}/confirm`, {});
+    const all = []; for (let n = 2; n <= 30; n++) all.push(await one(n));
+    check("30 files checked in a row: none is refused, and the imported one is still there", all.every((r) => r.status === 201) && (await w.call("GET", `/portfolios/${full}/imports/${first.body.run_id}`)).body.status === "confirmed" &&
+      (await w.call("GET", `/portfolios/${full}/imports/${all[0].body.run_id}`)).status === 404 && (await w.call("GET", `/portfolios/${full}/imports/${all.at(-1).body.run_id}`)).status === 200, all.map((r) => r.status));
+    check("a preview names the assets it recognised", Array.isArray(first.body.assets) && eq(first.body.assets, [{ asset_id: known, label: "Synthetic Dollar" }]), first.body.assets);
+  }
   check("a run is found only through its own portfolio", (await w.call("GET", `/portfolios/${await w.create("Other")}/imports/${p1.body.run_id}`)).status === 404);
   check("a file over the row limit is refused before it is read", (await w.call("POST", `/portfolios/${pf}/imports`, { format: "csv", text: "asset_id,quantity\n" + `${ast},1\n`.repeat(201) })).body.error === "file_too_large");
 }
@@ -525,6 +537,71 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   const without = read(), again = [(await link()).status, (await handleWatchedWalletsAdd(req("/x", "POST", { wallet: W("d1") }), env)).status];
   check("a wallet unlinked or no longer watched stops being read, and is read again once it is back on the account",
     first.status === 200 && start === all && without === W("a1") && eq(again, [200, 200]) && read() === all, [first.status, start, without, again, read()]);
+}
+
+/* ---------- a report over several wallets, from one stored snapshot (#871) ---------- */
+{
+  const w = world({ linked: ["a1", "a2"], watched: ["d1", "d2"] }), pf = await w.create("Two wallets");
+  w.run("UPDATE wallet_connections SET label = 'Main' WHERE wallet_address = ?", W("a1"));
+  w.run("UPDATE watched_wallets SET label = ? WHERE wallet = ?", W("d2"), W("d2")); // an address used as a label
+  await w.join(pf, "a1", "linked", 0); await w.join(pf, "a2", "linked", 1); await w.join(pf, "d1", "watched", 2); await w.join(pf, "d2", "watched", 3);
+  clock += MIN;
+  await w.call("POST", `/portfolios/${pf}/members`, { op: "correct", chain: 1, address: W("d2"), source: "watched", include: false }, { v: 4 });
+  const [ONE, TWO, OLD, NIL] = ["1", "2", "3", "4"].map((c) => "ast_" + c.repeat(26));
+  w.run("INSERT INTO portfolio_sources (id, portfolio_id, type, ref, created_at) VALUES ('src_1', ?, 'file', 'f', 1)", pf);
+  w.run("INSERT INTO portfolio_import_runs (id, portfolio_id, source_id, status, preview_json, created_at) VALUES ('run_1', ?, 'src_1', 'confirmed', '{}', 1)", pf);
+  [ONE, TWO, OLD, NIL].forEach((a, i) => w.run("INSERT INTO portfolio_positions (position_id, portfolio_id, source_id, run_id, chain, asset_id, raw_ref, quantity, read, provenance_json, created_at) VALUES (?, ?, 'src_1', 'run_1', 'base', ?, 'x', '1', 'ok', '{}', 1)", "pos_" + i, pf, a));
+  clock += MIN;
+  const S = `/portfolios/${pf}/snapshots`, job = (await w.call("POST", S, {})).body.job, at = Date.parse(job.cutoff), R1 = `${S}/${job.job_id}/report`;
+  const early = await w.call("GET", R1);
+  check("no report from a snapshot nobody has read", early.status === 409 && early.body.error === "snapshot_pending", early);
+  const wallet = (h, rows, x = {}) => ({ kind: "wallet", key: acct(h), chain: "eip155:1", outcome: "ok", observed_at: at - 1000, input_hash: "in-" + h, rows, ...x });
+  const price = (a, p, seen = at - 1000) => [{ kind: "market", key: a, outcome: "ok", observed_at: seen, rows: [{ price: p }], input_hash: "m" + a[4] }, { kind: "token", key: a, outcome: "ok", observed_at: at, rows: [{ decimals: 18 }], input_hash: "t" + a[4] }];
+  const first = await w.views.sealJob(job.job_id, [wallet("a1", [{ asset_id: ONE, quantity: "100.5" }, { asset_id: TWO, quantity: "2" }]),
+    wallet("a2", [{ asset_id: ONE, quantity: "49.5" }, { asset_id: OLD, quantity: "7" }, { asset_id: NIL, quantity: "3" }]), ...price(ONE, "1.02"), ...price(TWO, "3000"), ...price(OLD, "5", at - 40 * DAY)]);
+  const before = JSON.stringify(w.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((t) => [t.name, w.n(t.name)]));
+  const got = await w.call("GET", R1), input = got.body.handoff?.input, rev = buildRevision(input ?? {}), r = rev.revision;
+  check("the snapshot becomes a report revision whose digest checks", got.status === 200 && rev.ok && verifyRevision(r).ok && got.body.handoff.view.book_id === input.book_id && got.body.view_status === "partial", [got.body.error, rev.error]);
+  const held = r.positions.filter((p) => p.kind === "holding"), of = (label, asset) => held.find((p) => p.account_label === label && p.asset === asset);
+  // 100.5 × 1.02 + 2 × 3000 + 49.5 × 1.02 = 6153
+  check("holdings of two wallets are valued once each and add up", r.consolidated_exposure.holdings === "6153" && of("Main", ONE).value === "102.51" && held.filter((p) => p.status === "assessed").length === 3, [r.consolidated_exposure, held]);
+  check("an old price and a missing price are gaps with their own reason, never a value", held.find((p) => p.asset === OLD).reason === "price_too_old" && held.find((p) => p.asset === NIL).reason === "no_price" && held.filter((p) => p.status === "missing").length === 3, held);
+  const scope = Object.fromEntries(r.wallet_scope.accounts.map((a) => [a.label, a.state]));
+  check("the wallet that was not read is unread, and the one left out of the totals is named as excluded", eq(Object.entries(r.wallet_scope.counts).sort(), [["excluded", 1], ["included", 2], ["unread", 1]]) && held.every((p) => p.chain === "ethereum") && scope.Main === "included", r.wallet_scope);
+  check("loans were not read, so no wallet is shown as free of debt", r.positions.filter((p) => p.reason === "loans_not_read").length === 2 && r.consolidated_exposure.debt === null && r.lending.baseline.length === 2 && r.lending.baseline.every((l) => l.status === "withheld" && l.health_factor === null), r.lending);
+  check("holdings from a file are counted as not in the report", got.body.left_out.recorded_holdings === 4 && got.body.left_out.wallets === 1 && !held.some((p) => p.chain === "base"), got.body.left_out);
+  check("no address, account, portfolio or person is in the answer, not even through a label", !/0x[0-9a-f]{40}|eip155:|usr_|prt_/i.test(JSON.stringify(got.body)), JSON.stringify(got.body).match(/.{30}(0x[0-9a-f]{40}|eip155|usr_|prt_).{10}/i)?.[0]);
+  check("making it stores nothing, charges nothing, and twice gives the same digest", JSON.stringify(w.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((t) => [t.name, w.n(t.name)])) === before
+    && buildRevision((await w.call("GET", R1)).body.handoff.input).revision.digest === r.digest);
+
+  const less = await w.call("GET", `${R1}?exclude=${TWO}`), lr = buildRevision(less.body.handoff.input).revision;
+  check("one excluded asset: named, not valued, in a different revision", lr.consolidated_exposure.holdings === "153" && lr.exclusions.some((x) => x.reason === "excluded_by_owner") && lr.digest !== r.digest && less.body.assets.find((a) => a.asset_id === TWO).excluded, lr.consolidated_exposure);
+  const m = previewModel(lr, defaultLayout(lr.sections)), files = [toJSON(m), toCSV(m), toPrintHTML(m)];
+  const why = ["excluded_by_owner", "loans_not_read"], print = ["Excluded: left out by the owner", "No value: loans not read"]; // the PDF says a stored code in words
+  check("PDF, CSV and JSON carry the same revision and total, the exclusion and the unread loans", files.every((f, i) => f.includes(lr.digest) && (i === 2 ? print : why).every((x) => f.includes(x))) && files.every((f) => /153(\.0+)?\b/.test(f)) && !files[2].includes("No lending positions"), files.map((f, i) => [f.includes(lr.digest), ...(i === 2 ? print : why).map((x) => f.includes(x)), /153(\.0+)?\b/.test(f)]));
+  check("an asset that is not held cannot be excluded", (await w.call("GET", `${R1}?exclude=ast_${"9".repeat(26)}`)).status === 400 && (await w.call("GET", `${R1}?${Array.from({ length: 51 }, (_, i) => "exclude=" + i).join("&")}`)).status === 400);
+  check("another account, another portfolio, no session or a write get nothing", (await w.call("GET", R1, undefined, { sid: "ses_b" })).status === 404 && (await w.call("GET", R1.replace(pf, await w.create("Other")))).status === 404
+    && (await w.call("GET", R1, undefined, { sid: null })).status === 401 && (await w.call("POST", R1, {})).status === 405 && (await w.call("GET", `${S}/${job.job_id}/other`)).status === 404);
+
+  const fix = await w.views.sealJob(job.job_id, [wallet("a1", [{ asset_id: ONE, quantity: "100.5" }]), wallet("a2", []), wallet("d1", []), ...price(ONE, "1"), ...price(TWO, "1"), ...price(OLD, "1"), ...price(NIL, "1")], { correction: true });
+  const fr = buildRevision((await w.call("GET", R1)).body.handoff.input).revision;
+  check("a corrected snapshot gives a distinct report on the corrected figures", fix.ok && fr.digest !== r.digest && fr.sources.view_hash !== first.view_hash && fr.consolidated_exposure.holdings === "100.5", fr.consolidated_exposure);
+  check("wallets that were read and hold nothing still say their loans were not read", fr.wallet_scope.counts.included === 3 && fr.positions.filter((p) => p.reason === "loans_not_read").length === 3, fr.wallet_scope);
+  // Registry names: a ticker that two assets share does not merge them.
+  let n = START - 2 * DAY;
+  const prov = () => ({ sourceRef: "steward", observedAt: START - 3 * DAY, recordedAt: ++n, recordedBy: "steward:test", evidenceLocator: "fixture:registry", evidenceHash: "a".repeat(64) });
+  const [X, Y, Z] = [["x", "SOLO"], ["y", "TWIN"], ["z", "TWIN"]].map(([, ticker]) => ({ id: mintId("asset"), ticker }));
+  for (const a of [X, Y, Z]) {
+    await R.createAsset(w.db, { id: a.id, status: "active" }, prov(), { reason: "synthetic fixture" });
+    await R.addName(w.db, { subjectId: a.id, nameKind: "ticker", value: a.ticker, validFrom: START - 3 * DAY }, prov(), { reason: "synthetic fixture" });
+  }
+  const named = await w.views.sealJob(job.job_id, [wallet("a1", [X, Y, Z].map((a) => ({ asset_id: a.id, quantity: "1" }))), ...price(ONE, "1")], { correction: true });
+  const nr = await w.call("GET", `${R1}?exclude=${Y.id}`), assets = nr.body.handoff?.input.positions.filter((p) => p.kind === "holding" && p.asset);
+  check("assets carry their registry ticker; two that share one keep their ids, and leaving out one leaves the other in", named.ok && eq(assets?.map((p) => [p.asset, p.status]).sort(), [["SOLO", "missing"], [`TWIN (${Y.id})`, "excluded"], [`TWIN (${Z.id})`, "missing"]].sort()), assets);
+  clock += MIN;
+  await w.call("POST", `/portfolios/${pf}/members`, { op: "remove", chain: 1, address: W("a2") }, { v: 5 });
+  const moved = await w.call("GET", R1);
+  check("once the wallets changed, the old snapshot makes no new report", moved.status === 409 && moved.body.error === "membership_changed" && !moved.body.handoff, moved);
 }
 
 const failed = results.filter((x) => !x).length;

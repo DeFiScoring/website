@@ -71,6 +71,17 @@
       "baseline_ref": null,
       "owner_issue": "#254"
     },
+    "dataset.provider_listing": {
+      "kind": "dataset",
+      "subject": "provider_listing",
+      "metric": "share of intervals in which the value is within its stale_after_ms budget",
+      "unit": "ratio",
+      "source": "worker/lib/freshness.js (DATASETS)",
+      "status": "not_yet_set",
+      "value": null,
+      "baseline_ref": null,
+      "owner_issue": "#254"
+    },
     "dataset.nft_floor": {
       "kind": "dataset",
       "subject": "nft_floor",

@@ -35,6 +35,7 @@ import { resolveCredential } from "./credentials.js";
 import { createBudget, rpcCall } from "./egress.js";
 import { createCompatAdapter } from "./adapters/https-rpc.js";
 import { publishable, targetPointer } from "./finality.js";
+import { traceInput, valueDigest } from "./input-trace.js";
 
 export const READER_LIMITS = Object.freeze({
   loadMs: 500,          // registry load, before the first read
@@ -48,7 +49,10 @@ export const READER_LIMITS = Object.freeze({
 // it has its own reader (strict-gateway.js).
 const DEFAULT_SOURCES = Object.freeze(["managed_provider", "external_rpc", "self_hosted_node"]);
 // From the weakest up. A row that mixes sources names the weakest one.
-const LEGACY_TIERS = Object.freeze(["legacy_public", "legacy_etherscan", "legacy_alchemy"]);
+const LEGACY_TIERS = Object.freeze(["legacy_public", "legacy_etherscan", "legacy_moralis"]);
+
+// Reads that are not made at the block of the chain's other reads.
+const OWN_BLOCK = new Set(["getHead", "getLogs", "getFeeData"]);
 
 // Per-isolate request budgets from the registry rows. Limits only, never an answer.
 const EGRESS_BUDGET = createBudget();
@@ -117,12 +121,19 @@ export async function shadowCompare(label, legacyFn, readerFn, { defer = null, b
   return value;
 }
 
+/** Where each named input came from, on the chains whose reads the reader serves (`on`): [{ input, chain, ...inputOf }]. */
+export function inputSources(reader, inputs, chains) {
+  return inputs.flatMap((input) => chains.map((c) => ({ input, chain: c.id, from: reader.input(input).inputOf(c.id) })))
+    .filter((r) => r.from).map(({ from, ...r }) => ({ ...r, ...from }));
+}
+
 /**
  * chainReader(env, { family, readClass, now }) → { mode: "off", reason } or
  *   { mode, reason, modeOf(chainId), read(chainId, op, request),
  *     callLatest(chainId, to, data), adapterFor(chainId, capability),
  *     call(chainId, to, data, legacy), callMany(chainId, calls, legacy),
- *     sourceOf(chainId), trace(), settle() }
+ *     logs(chainId, { address, topics }, pick, legacy),
+ *     sourceOf(chainId), input(name), logRange(chainId), trace(), settle() }
  *
  * One reader serves one request. `call` and `callMany` are what the rating
  * readers use: `legacy(served)` is the present path, which names its tier
@@ -131,7 +142,7 @@ export async function shadowCompare(label, legacyFn, readerFn, { defer = null, b
 export async function chainReader(env, {
   family, readClass = "interactive", now = () => Date.now(), record = RECORD, profile = "production",
   isHealthy = () => true, fetch = scoringFetch, buildAdapter = null, limits: limitsIn = {}, log: logIn = writeLog,
-  routingKey = crypto.randomUUID(), random = Math.random, finalityPolicies = NO_POLICIES,
+  routingKey: keyIn = null, random = Math.random, finalityPolicies = NO_POLICIES,
 } = {}) {
   const off = (reason) => Object.freeze({ mode: "off", reason });
   const asked = env && env.CHAIN_READER_MODE;
@@ -147,13 +158,15 @@ export async function chainReader(env, {
   if (!db) return off("no_database");
 
   const limits = { ...READER_LIMITS, ...limitsIn };
+  const routingKey = keyIn ?? crypto.randomUUID();
   const log = (line) => { try { logIn(line); } catch { /* a log that fails changes nothing */ } };
   const started = now();
   let registry;
   try {
     const loaded = await within(Promise.all([
       loadRegistry(db),
-      db.prepare("SELECT a.revision_id FROM routing_active a JOIN routing_revisions r ON r.id = a.revision_id LIMIT 1").first(),
+      // In a function of its own, so that a handle that throws at once leaves no promise behind that nobody waits for.
+      (async () => db.prepare("SELECT a.revision_id FROM routing_active a JOIN routing_revisions r ON r.id = a.revision_id LIMIT 1").first())(),
     ]), limits.loadMs);
     if (loaded === TIMED_OUT) return off("registry_timeout");
     registry = loaded[0];
@@ -164,11 +177,7 @@ export async function chainReader(env, {
   const capped = mode === "shadow" && asked === "on" ? [...plans.values()][0].reason : null;
   const policies = createPolicyCache({ db, clock: now });
   const adaptersByChain = new Map(), routes = new Map(), heads = new Map();
-  const down = new Map();       // chain → reason: no further routed read on it in this request
-  const served = new Map();     // chain → set of sources that answered
-  const reasons = new Map();    // chain → set of reasons for a legacy value
-  const blocks = new Map();     // chain → the block every routed answer was read at
-  const unanswered = new Set(); // chains with a read that neither path answered
+  const down = new Map();       // chain, or chain|capability → reason: no further such routed read in this request
   const deferred = [];
   let reads = 0;
 
@@ -211,14 +220,14 @@ export async function chainReader(env, {
   }
 
   /** Router for one chain and capability, or the reason there is none. */
-  async function resolveRoute(chainId, capability) {
-    const adapters = await adaptersOf(chainId);
-    if (!candidates(registry, chainId, [capability], {}, { profile }).some((e) => adapters[e.id] && isHealthy(e.id))) return { reason: "no_routable_endpoint" };
+  async function resolveRoute(chainId, capability, fits = () => true) {
+    const adapters = await adaptersOf(chainId), usable = (id) => isHealthy(id) && fits(id);
+    if (!candidates(registry, chainId, [capability], {}, { profile }).some((e) => adapters[e.id] && usable(e.id))) return { reason: "no_routable_endpoint" };
     const { revision } = await policies.get({ env: env.ENVIRONMENT, chainId, capability, workload: family });
     if (!revision) return { reason: "no_routing_revision" };
     const revocation = { asOf: started };
     const onWrongNetwork = (id) => log({ event: "chain_reader_wrong_network", family, chain: chainId, endpoint_id: id });
-    return { adapters, revision, revocation, router: createPolicyRouter({ registry, adapters, revision, revocation, now, profile, isHealthy, onWrongNetwork }) };
+    return { adapters, revision, revocation, router: createPolicyRouter({ registry, adapters, revision, revocation, now, profile, isHealthy: usable, onWrongNetwork }) };
   }
   function routeFor(chainId, capability) {
     const k = chainId + "|" + capability;
@@ -226,20 +235,22 @@ export async function chainReader(env, {
     return routes.get(k);
   }
 
-  async function read(chainId, op, request = {}) {
+  const read = (chainId, op, request = {}) => readBy(chainId, op, request, (capability) => routeFor(chainId, capability));
+  async function readBy(chainId, op, request, routeOf) {
     const plan = plans.get(chainId);
     if (!plan) return refused("not_permitted");
-    if (down.has(chainId)) return refused(down.get(chainId));
+    const capability = capabilityFor(op, request), part = chainId + "|" + capability;
+    const stopped = down.get(chainId) || down.get(part);
+    if (stopped) return refused(stopped);
     // Shadow reads have their own clock, in settle().
     const left = plan.mode === "on" ? limits.totalMs - (now() - started) : limits.shadowMs;
     if (left <= 0) return refused("time_limit");
     if (reads >= (plan.mode === "on" ? limits.maxReads : limits.maxShadowReads)) return refused("read_limit");
     reads++;
-    const capability = capabilityFor(op, request);
     let r;
     try {
       r = await within((async () => {
-        const route = await routeFor(chainId, capability);
+        const route = await routeOf(capability);
         return route.router ? route.router.read(op, request, { routingKey }) : refused(route.reason);
       })(), Math.min(limits.readMs, left));
     } catch { r = refused("reader_error"); }
@@ -248,8 +259,9 @@ export async function chainReader(env, {
     const status = r.routing && r.routing.effectiveStatus;
     const reason = r.reason || (status === "no_eligible_endpoint" || r.error.detail === "no_attempt" ? "no_routable_endpoint"
       : status === "fail_closed" ? "registry_state_stale" : r.error.code);
-    // These hold for the rest of the request, so the next reads do not wait for them again.
-    if (["timeout", "wrong_network", "no_routable_endpoint", "no_routing_revision", "registry_state_stale", "reader_error"].includes(reason)) down.set(chainId, reason);
+    // These hold for the rest of the request, so the next reads do not wait for them again. A chain without
+    // an index source can still read its contracts, so most of them stop one capability and not the chain.
+    if (["timeout", "wrong_network", "no_routable_endpoint", "no_routing_revision", "registry_state_stale", "reader_error"].includes(reason)) down.set(["wrong_network", "registry_state_stale"].includes(reason) ? chainId : part, reason);
     return { ...r, reason };
   }
 
@@ -270,76 +282,144 @@ export async function chainReader(env, {
     return p.ok ? { ok: true, value: { number: p.number, hash: p.hash }, finality: p.method } : failure || refused("finality_unavailable");
   }
 
-  /** One contract read at that block. */
-  async function callLatest(chainId, to, data) {
+  /** One state read at that block. */
+  async function atHead(chainId, op, params) {
     if (!heads.has(chainId)) heads.set(chainId, pointer(chainId));
     const head = await heads.get(chainId);
     if (!head.ok) return head;
-    const r = await read(chainId, "callAt", { to, data, block: head.value.number });
+    const r = await read(chainId, op, { ...params, block: head.value.number });
     // A block number is not a block. After a reorg, or from an endpoint on another
     // fork, the same number holds other state, so the answer may not join the rest.
     if (r.ok && String(r.block?.hash).toLowerCase() !== String(head.value.hash).toLowerCase()) {
       down.set(chainId, "block_replaced");
       return refused("block_replaced");
     }
+    return r;
+  }
+  async function callLatest(chainId, to, data) {
+    const r = await atHead(chainId, "callAt", { to, data });
     // No contract view the ratings read answers with nothing, so the present path is asked instead.
     return r.ok && r.value === "0x" ? refused("empty_answer") : r;
+  }
+  /**
+   * Every event of a contract that matches the topics, from the first block up
+   * to the block of the contract reads. A node without the old events answers
+   * with fewer, or with none, and that looks like a true answer. So only an
+   * endpoint is asked whose registry row declares events from block 0 and a
+   * range that is wide enough.
+   */
+  async function allLogs(chainId, { address, topics }) {
+    if (!heads.has(chainId)) heads.set(chainId, pointer(chainId));
+    const head = await heads.get(chainId);
+    if (!head.ok) return head;
+    const toBlock = head.value.number;
+    const whole = (id) => registry.capabilities.some((c) => c.endpoint_id === id && c.capability === "logs" && c.earliest_block != null && Number(c.earliest_block) === 0
+      && (c.max_log_range == null || Number(c.max_log_range) > toBlock));
+    if (!routes.has(chainId + "|all logs")) routes.set(chainId + "|all logs", resolveRoute(chainId, "logs", whole));
+    const r = await readBy(chainId, "getLogs", { fromBlock: 0, toBlock, address, topics }, () => routes.get(chainId + "|all logs"));
+    if (r.ok && String(r.block?.hash).toLowerCase() !== String(head.value.hash).toLowerCase()) {
+      down.set(chainId, "block_replaced");
+      return refused("block_replaced");
+    }
+    return r;
   }
   /** Every answer, or the first failure: a batch is never part routed and part legacy. */
   async function callAll(chainId, calls) {
     const rs = await Promise.all(calls.map((c) => callLatest(chainId, c.to, c.data)));
-    return rs.find((r) => !r.ok) || { ok: true, value: rs.map((r) => r.value), endpointId: rs[0]?.endpointId ?? null, endpointIds: rs.map((r) => r.endpointId) };
+    return rs.find((r) => !r.ok) || { ok: true, value: rs.map((r) => r.value), endpointId: rs[0]?.endpointId ?? null, endpointIds: rs.map((r) => r.endpointId), reads: rs };
+  }
+
+  /** A state read at that block, or an answer that names its own block: of an index, a head, a fee or logs. `adapt` gives the form the caller uses. */
+  async function readAs(chainId, op, params, adapt) {
+    const own = op.startsWith("index") || OWN_BLOCK.has(op), r = await (own ? read(chainId, op, params) : atHead(chainId, op, params));
+    if (!r.ok) return r;
+    const value = adapt(r.value);
+    return value === undefined ? refused("unusable_answer") : { ...r, value, reads: [r], ...(own ? { at: { ...r.block, finality: r.finality } } : {}) };
   }
 
   const add = (map, chainId, v) => { if (!map.has(chainId)) map.set(chainId, new Set()); map.get(chainId).add(v); };
-  async function serve(chainId, label, routed, legacy) {
-    const plan = plans.get(chainId);
-    if (!plan) return legacy(() => {});
-    if (plan.mode === "shadow") {
-      return shadowCompare(label, () => legacy(() => {}), routed, { defer: (compare) => deferred.push(compare), fields: { family, chain: chainId }, log, now });
-    }
-    const r = await routed();
-    if (r.ok) {
-      for (const id of r.endpointIds || [r.endpointId]) add(served, chainId, id);
-      if (heads.has(chainId)) blocks.set(chainId, await blockOf(chainId));
-      return r.value;
-    }
-    if (!reasons.get(chainId)?.has(r.reason)) {
-      add(reasons, chainId, r.reason);
-      log({ event: "chain_reader_fallback", family, chain: chainId, label, reason: r.reason });
-    }
-    let answered = false;
-    try {
-      const value = await legacy((tier) => { answered = true; add(served, chainId, tier); });
-      // A batch of the present path holds null for each call that failed.
-      if (Array.isArray(value) && value.some((v) => v == null)) answered = false;
-      return value;
-    } finally { if (!answered) unanswered.add(chainId); }
-  }
   const blockOf = async (chainId) => { const { value, finality } = await heads.get(chainId); return { number: value.number, hash: value.hash, finality }; };
 
-  /**
-   * What the contract reads of a chain in `on` amount to: `complete` (the reader
-   * answered all of them, at one block), `mixed` (some or all came from the
-   * present path, which names no block), `partial` or `failed` (some or none
-   * were answered), `not_read`.
-   */
-  function readStatus(chainId) {
-    const by = [...(served.get(chainId) || [])];
-    if (unanswered.has(chainId)) return by.length ? "partial" : "failed";
-    return !by.length ? "not_read" : by.some((t) => LEGACY_TIERS.includes(t)) ? "mixed" : "complete";
-  }
+  /** Who answered what. `name` is the score input the reads belong to, or null for a reader that has one use. */
+  function recorder(name) {
+    const served = new Map();     // chain → set of sources that answered
+    const reasons = new Map();    // chain → set of reasons for a legacy value
+    const blocks = new Map();     // chain → the block every routed answer was read at
+    const unanswered = new Set(); // chains with a read that neither path answered
+    const routedReads = new Map(); // chain → set of routed answers, for the trace of a named input
+    async function serve(chainId, label, routed, legacy) {
+      const plan = plans.get(chainId);
+      if (!plan) return legacy(() => {});
+      if (plan.mode === "shadow") {
+        return shadowCompare(label, () => legacy(() => {}), routed, { defer: (compare) => deferred.push(compare), fields: { family, chain: chainId, ...(name ? { input: name } : {}) }, log, now });
+      }
+      const r = await routed();
+      if (r.ok) {
+        for (const id of r.endpointIds || [r.endpointId]) add(served, chainId, id);
+        if (r.at || heads.has(chainId)) blocks.set(chainId, r.at || await blockOf(chainId));
+        if (name) for (const one of r.reads || [r]) add(routedReads, chainId, one);
+        return r.value;
+      }
+      if (!reasons.get(chainId)?.has(r.reason)) {
+        add(reasons, chainId, r.reason);
+        log({ event: "chain_reader_fallback", family, chain: chainId, ...(name ? { input: name } : {}), label, reason: r.reason });
+      }
+      let answered = false;
+      try {
+        const value = await legacy((tier) => { answered = true; add(served, chainId, tier); });
+        // A batch of the present path holds null for each call that failed.
+        if (Array.isArray(value) && value.some((v) => v == null)) answered = false;
+        return value;
+      } catch (e) { answered = false; throw e; } finally { if (!answered) unanswered.add(chainId); }
+    }
+    /**
+     * What the contract reads of a chain in `on` amount to: `complete` (the reader
+     * answered all of them, at one block), `mixed` (some or all came from the
+     * present path, which names no block), `partial` or `failed` (some or none
+     * were answered), `not_read`.
+     */
+    function readStatus(chainId) {
+      const by = [...(served.get(chainId) || [])];
+      if (unanswered.has(chainId)) return by.length ? "partial" : "failed";
+      return !by.length ? "not_read" : by.some((t) => LEGACY_TIERS.includes(t)) ? "mixed" : "complete";
+    }
 
-  /** Which source answered the contract reads of a chain in `on`; null for any other chain. */
-  function sourceOf(chainId) {
-    if (plans.get(chainId)?.mode !== "on") return null;
-    const by = [...(served.get(chainId) || [])], why = [...(reasons.get(chainId) || [])];
-    const effective = LEGACY_TIERS.find((t) => by.includes(t)) || by[0] || "none";
+    /** Which source answered the contract reads of a chain in `on`; null for any other chain. */
+    function sourceOf(chainId) {
+      if (plans.get(chainId)?.mode !== "on") return null;
+      const by = [...(served.get(chainId) || [])], why = [...(reasons.get(chainId) || [])];
+      const effective = LEGACY_TIERS.find((t) => by.includes(t)) || by[0] || "none";
+      return {
+        source: { requested: "chain_reader", effective, ...(by.length > 1 ? { mixed: true } : {}), ...(why.length ? { reason: why[0] } : {}) },
+        ...(by.includes("legacy_public") ? { unverified_source: true } : {}),
+      };
+    }
+
+    /**
+     * One input of a score on one chain in `on`: its source, read status, block and
+     * `trace`, a digest over the trace records (input-trace.js) of its routed reads.
+     * Null for any other chain. A digest only: a record holds the address that was read.
+     */
+    function inputOf(chainId) {
+      if (plans.get(chainId)?.mode !== "on") return null;
+      let records = [];
+      try { records = [...(routedReads.get(chainId) || [])].map((routed) => traceInput({ inputId: name, chainId, routed, readClass, registry })); } catch { /* a trace that cannot be built is null; the score stands */ }
+      return { ...sourceOf(chainId), read_status: readStatus(chainId), block: blocks.get(chainId) || null, trace: records.length ? valueDigest(records) : null };
+    }
+
     return {
-      source: { requested: "chain_reader", effective, ...(by.length > 1 ? { mixed: true } : {}), ...(why.length ? { reason: why[0] } : {}) },
-      ...(by.includes("legacy_public") ? { unverified_source: true } : {}),
+      sourceOf, readStatus, inputOf, reasonsOf: (chainId) => [...(reasons.get(chainId) || [])], blockOf: (chainId) => blocks.get(chainId) || null,
+      call: (chainId, to, data, legacy) => serve(chainId, "eth_call " + String(data).slice(0, 10), () => callLatest(chainId, to, data), legacy),
+      callMany: (chainId, calls, legacy) => serve(chainId, `eth_call batch ${calls.length} ${String(calls[0]?.data).slice(0, 10)}`, () => callAll(chainId, calls), legacy),
+      /** Every matching event since the first block. `pick` turns the events into what `legacy` answers, so that both can be compared. */
+      logs: (chainId, request, pick, legacy) => serve(chainId, "eth_getLogs " + String(request.topics[0]).slice(0, 10), async () => {
+        const r = await allLogs(chainId, request);
+        return r.ok ? { ...r, value: pick(r.value), reads: [r] } : r;
+      }, legacy),
+      readAs: (chainId, op, params, adapt, legacy) => serve(chainId, op, () => readAs(chainId, op, params, adapt), legacy),
     };
   }
+  const all = recorder(null), inputs = new Map();
 
   return Object.freeze({
     mode, reason: capped,
@@ -356,11 +436,22 @@ export async function chainReader(env, {
         return first ? adapters[first.endpoint_id] : null;
       } catch { return null; }
     },
-    call: (chainId, to, data, legacy) => serve(chainId, "eth_call " + String(data).slice(0, 10), () => callLatest(chainId, to, data), legacy),
-    callMany: (chainId, calls, legacy) => serve(chainId, `eth_call batch ${calls.length} ${String(calls[0]?.data).slice(0, 10)}`, () => callAll(chainId, calls), legacy),
-    sourceOf,
-    trace: () => Object.fromEntries([...plans].map(([c, p]) => [c, { mode: p.mode, mode_reason: p.reason, ...(sourceOf(c) || {}), reasons: [...(reasons.get(c) || [])],
-      ...(p.mode === "on" ? { read_status: readStatus(c), block: blocks.get(c) || null } : {}) }])),
+    /** The widest log range that every endpoint of the active revision is known to serve, or null when one has none on record. */
+    async logRange(chainId) {
+      try {
+        const { revision } = await routeFor(chainId, "logs");
+        const ranges = revision.content.allocations.map((a) => registry.capabilities.find((c) => c.endpoint_id === a.endpoint_id && c.capability === "logs")?.max_log_range);
+        return ranges.length && ranges.every((n) => Number.isSafeInteger(n) && n > 0) ? Math.min(...ranges) : null;
+      } catch { return null; }
+    },
+    call: all.call, callMany: all.callMany, logs: all.logs, sourceOf: all.sourceOf,
+    /** The same reader for one named input of a score: { modeOf, call, callMany, readAs, inputOf }. Blocks and limits are shared. */
+    input(name) {
+      if (!inputs.has(name)) inputs.set(name, Object.freeze({ modeOf: this.modeOf, ...recorder(name) }));
+      return inputs.get(name);
+    },
+    trace: () => Object.fromEntries([...plans].map(([c, p]) => [c, { mode: p.mode, mode_reason: p.reason, ...(all.sourceOf(c) || {}), reasons: all.reasonsOf(c),
+      ...(p.mode === "on" ? { read_status: all.readStatus(c), block: all.blockOf(c) } : {}) }])),
     /**
      * Run the deferred shadow reads, a few at a time, for at most limits.shadowMs
      * together. In random order: the limits leave most of them out, and a fixed

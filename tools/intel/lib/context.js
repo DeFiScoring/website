@@ -58,7 +58,7 @@ export const INJECTION_PATTERNS = Object.freeze([
  * state says: a restricted record is never released. Only formats with a fixed
  * shape, so ordinary code such as `token = readToken()` is not lost.
  */
-export const CREDENTIAL_DETECTORS = Object.freeze(['private_key', 'github_token', 'aws_access_key_id', 'slack_token', 'stripe_key', 'google_api_key', 'npm_token', 'jwt']);
+export const CREDENTIAL_DETECTORS = Object.freeze(['private_key', 'github_token', 'gitlab_token', 'aws_access_key_id', 'slack_token', 'stripe_key', 'google_api_key', 'npm_token', 'jwt']);
 const CREDENTIALS = DETECTORS.filter(({ id }) => CREDENTIAL_DETECTORS.includes(id))
   .map(({ re }) => new RegExp(re.source, re.flags.replace('g', '')));
 export const hasCredential = (text) => CREDENTIALS.some((re) => re.test(text));

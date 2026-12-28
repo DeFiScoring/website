@@ -22,7 +22,9 @@ import { AAVE_V3_POOLS } from "../lib/defi-protocols.js";
 import { ethCall, abiEncodeSingleAddr, abiHexWord, getLatestBlockNumber } from "../lib/providers.js";
 import { getCompoundV3Positions } from "../lib/defi.js";
 import { priceTokensWithFallback } from "../lib/prices.js";
-import { scanApprovalLogs } from "../lib/approvals.js";
+import { approvalTopics, readApprovalLogs, scanApprovalLogs } from "../lib/approvals.js";
+import { backTo, finalApprovals, finalHead, finalPolicy, headIsFresh, keepIds, readFinalRow, sameBlock, writeFinalRow } from "../lib/approval-final.js";
+import { chainReader } from "../lib/chain/reader.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../lib/email.js";
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../lib/telegram.js";
 import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
@@ -30,7 +32,7 @@ import { newId } from "../lib/auth.js";
 import { sha256Hex } from "../lib/audit.js";
 import { DEFAULT_POLICY } from "../lib/alert-delivery.js";
 import { onPlanSql } from "../lib/tiers.js";
-import { withScoringBudget } from "../lib/scoring-fetch.js";
+import { meteredFetch, withScoringBudget } from "../lib/scoring-fetch.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { walletRef, redactAddresses } from "../lib/log-redact.js";
 
@@ -43,6 +45,7 @@ const RULE_MIN_D1 = 2;     // channel lookup, reference/cooldown write
 const STATE_MAX_D1 = 1;    // stored score read
 const CURSOR_READ_D1 = 3;  // approval cursor of one chain: read, or taken over from KV
 const CURSOR_WRITE_D1 = 2; // its write, and one more read when another run was first
+const FINAL_ROW_D1 = 3;    // the second approval row of a chain read up to a final block (#1720): read, write, and the read after a lost race
 const CHANNEL_MAX_D1 = 3;  // claim insert, held-claim check, completion write
 
 /** Counts D1 calls made through the wrapped binding against a budget. */
@@ -121,6 +124,50 @@ function makeBudget(env) {
   };
 }
 
+// The chain reader asks a node about three times for each value: a wallet with loans on five chains took
+// 76 to 91 requests in test/chain-reader-alerts.mjs. With the usual allowance of 30, fewer wallets would be
+// looked at in a tick, so such a scan keeps its present path.
+export const READER_MIN_ALERT_BUDGET = 300;
+
+/**
+ * One chain reader for the tick (family `alerts`, #1720). Its requests come out
+ * of the tick's own allowance, and its D1 reads stop before the rules' reserve:
+ * then the reader fails, and the present path answers.
+ */
+async function addReader(env, shared, meter, options = {}) {
+  const log = options.log || ((line) => console.log(JSON.stringify(line)));
+  Object.assign(shared, { reader: null, finalHeads: new Map(), fallbacks: {}, log });
+  shared.fallback = (chain, reason) => {
+    const seen = shared.fallbacks[chain] ??= {};
+    seen[reason] = (seen[reason] || 0) + 1;
+    if (seen[reason] === 1) log({ event: "chain_reader_fallback", family: "alerts", chain, input: "approvals", label: "getLogs", reason });
+  };
+  const fresh = new Map();
+  shared.isFresh = async (chainId) => {
+    if (!fresh.has(chainId)) {
+      fresh.set(chainId, await headIsFresh(shared.reader, chainId));
+      if (fresh.get(chainId)) log({ event: "chain_reader_fallback", family: "alerts", chain: chainId, input: "lending_health", label: "getHead", reason: fresh.get(chainId) });
+    }
+    return !fresh.get(chainId);
+  };
+  if (env.CHAIN_READER_MODE !== "on" && env.CHAIN_READER_MODE !== "shadow") return;
+  if (env.CHAIN_READER_MODE === "on" && shared.budget.left < READER_MIN_ALERT_BUDGET) { log({ event: "chain_reader_skipped", family: "alerts", reason: "live_budget_too_small" }); return; }
+  const { budget } = shared, floor = D1_RESERVE + RULE_MIN_D1 + CHANNEL_MAX_D1 + STATE_MAX_D1 + CURSOR_READ_D1 + CURSOR_WRITE_D1 + FINAL_ROW_D1;
+  const db = env.HEALTH_DB;
+  const guarded = new Proxy(db, { get(t, k) {
+    if (k === "prepare" && meter.left() <= floor + 4) throw new Error("d1_budget");
+    const v = t[k];
+    return typeof v === "function" ? v.bind(t) : v;
+  } });
+  const metered = meteredFetch(() => {
+    if (budget.left < 1 + PRESENT_SCAN) throw new Error("live_budget");
+    budget.left -= 1;
+  });
+  const reader = await chainReader({ ...env, HEALTH_DB: guarded }, { family: "alerts", fetch: metered, ...options });
+  if (reader.mode !== "off") shared.reader = reader;
+}
+const PRESENT_SCAN = 2; // the newest block and one log request of the present path
+
 /**
  * Entry point for the 5-minute alerts cron.
  */
@@ -164,6 +211,9 @@ async function scanRules(rawEnv, opts) {
   // (prices are global, not per-wallet), one block-tip cache per chain.
   const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
   shared.waited = new Map(); // account, and account and host → how long its webhooks have kept this run waiting
+  await addReader(env, shared, meter, opts.readerOptions);
+  // What the approvals of one wallet can take from D1, all chains together.
+  const approvalsD1 = TIER1.reduce((n, c) => n + CURSOR_READ_D1 + CURSOR_WRITE_D1 + (finalPolicy(shared.reader, c.id) ? FINAL_ROW_D1 : 0), 0);
   shared.approvals = new Map(); // wallet → its new approvals, for every rule of this run
   // Alerts belong to the paid plans. Without one, like during a suspension,
   // rules are neither checked nor sent, and go on when there is a plan again.
@@ -214,7 +264,7 @@ async function scanRules(rawEnv, opts) {
         // The first rule of a run starts in any case: with a small budget it
         // reads the approvals of fewer chains (fetchNewApprovals).
         const need = RULE_MIN_D1 + CHANNEL_MAX_D1 + (stateByWallet.has(wallet) ? 0 : STATE_MAX_D1) +
-          (row.kind === "approval_change" && lastId !== start && !shared.approvals.has(wallet) ? TIER1.length * (CURSOR_READ_D1 + CURSOR_WRITE_D1) : 0);
+          (row.kind === "approval_change" && lastId !== start && !shared.approvals.has(wallet) ? approvalsD1 : 0);
         if (meter.left() < D1_RESERVE + need) { capped = true; budgetStop = true; break; }
         if (Date.now() - tickStart >= MAX_RUN_MS) { capped = true; timeStop = true; break; }
         lastId = row.id;
@@ -343,7 +393,7 @@ async function scanRules(rawEnv, opts) {
   }
   for (const [wallet, read] of shared.approvals) {
     if (missed.includes(wallet) && !read.full) read.hold = true;
-    meter.hold(-CURSOR_WRITE_D1 * read.commits.length);
+    meter.hold(-read.held);
     if (!read.hold) for (const commit of read.commits) await commit();
   }
 
@@ -361,6 +411,18 @@ async function scanRules(rawEnv, opts) {
           .bind(CURSOR_JOB, CURSOR_PARTITION, checkpoint.version).run()
           .catch((e) => console.warn("[cron] could not reset the rule cursor:", redactAddresses(e.message)));
       }
+    }
+  }
+
+  if (shared.reader) {
+    // Shadow comparisons, from what the tick left of its budget, after every alert was sent.
+    await shared.reader.settle();
+    if (shared.reader.mode === "on") {
+      const health = shared.reader.input("lending_health");
+      shared.log({ event: "chain_reader_alert_scan", chains: Object.fromEntries(TIER1.filter((c) => shared.reader.modeOf(c.id) === "on").map(({ id }) => [id, {
+        lending_health: { ...health.sourceOf(id), read_status: health.readStatus(id), block: health.blockOf(id) },
+        approvals: { final_block: shared.finalHeads.get(id) || null, fallbacks: shared.fallbacks[id] || {} },
+      }])) });
     }
   }
 
@@ -392,9 +454,11 @@ async function scanRules(rawEnv, opts) {
 // What is stored as the rule's last reading. `at` is when the value was read, so
 // that the Alerts page does not show an old one as new: a reading that is kept
 // because nothing answered keeps its time, and one taken from a stored score has
-// the time of that score. Without an answer about approvals there is no time.
+// the time of that score.
 function datedReading(rule, state, { snapshot, held }) {
   if (!snapshot || held) return snapshot || null;
+  // No chain was read: the approvals in it are the ones of the last reading.
+  if (rule.kind === "approval_change" && state.approvals === null) return { ...snapshot, at: safeJson(rule.last_value)?.at };
   const from = { score_change: state.score, health_factor: state.health, liquidation_risk: state.health, approval_change: state.approvals }[rule.kind];
   return { ...snapshot, at: from && "readAt" in from ? from.readAt : Date.now() };
 }
@@ -763,10 +827,10 @@ async function logDelivery(env, rule, channel, status, evalRes, error) {
  * scoring (coverage flags carry the doubt) but not for deciding whether a
  * liquidation alert should stay quiet.
  */
-async function readAaveHealth(chain, env, wallet) {
+async function readAaveHealth(chain, env, wallet, reader) {
   const pool = AAVE_V3_POOLS[chain.id];
   if (!pool) return { status: "none" };
-  const r = await ethCall(chain, env, pool, abiEncodeSingleAddr(SEL_GET_USER_ACCOUNT_DATA, wallet));
+  const r = await ethCall(chain, env, pool, abiEncodeSingleAddr(SEL_GET_USER_ACCOUNT_DATA, wallet), { reader });
   // An answer too short for its six words decodes to zeros, which would read as "no debt".
   if (typeof r !== "string" || r.length < 2 + 6 * 64) return { status: "unknown" };
   const collateral = abiHexWord(r, 0);
@@ -787,7 +851,7 @@ async function readAaveHealth(chain, env, wallet) {
  *                        caller should use the snapshot
  *   'budget_exhausted' — tick ran out of fetch allowance; ditto
  */
-async function liveLendingHealth(env, wallet, budget) {
+async function liveLendingHealth(env, wallet, { budget, reader: via, isFresh }) {
   const kv = env.DEFI_CACHE;
   const key = `hfpos:v1:${wallet.toLowerCase()}`;
   let cached = null;
@@ -810,12 +874,33 @@ async function liveLendingHealth(env, wallet, budget) {
   const cost = targets.reduce((n, t) => n + (t.protocol === "aave-v3" ? 1 : 4), 0);
   if (!budget.take(cost)) return { source: "budget_exhausted" };
 
+  // The present path is paid for before the reader asks anything, so a node that
+  // fails late cannot leave a loan unread. What the reader answered is given back.
+  let paid = 0;
+  const readers = new Map();
+  for (const t of targets) {
+    if (!via || via.modeOf(t.chain.id) === "off") continue;
+    if (via.modeOf(t.chain.id) === "shadow") { readers.set(t.chain.id, via); continue; }
+    if (!(await isFresh(t.chain.id))) continue;
+    paid += t.protocol === "aave-v3" ? 1 : 4;
+    const count = (legacy) => (served) => { paid--; return legacy(served); };
+    readers.set(t.chain.id, {
+      call: (chainId, to, data, legacy) => via.call(chainId, to, data, count(legacy)),
+      callMany: (chainId, calls, legacy) => via.callMany(chainId, calls, count(legacy)),
+    });
+  }
+  try { return await lowestHealth(env, wallet, { targets, cached, key, readers }); } finally { budget.left += Math.max(0, paid); }
+}
+
+async function lowestHealth(env, wallet, { targets, cached, key, readers }) {
+  const kv = env.DEFI_CACHE;
+
   let lowest = null;
   let sawUnknown = false;
   const found = [];
   for (const t of targets) {
     if (t.protocol === "aave-v3") {
-      const a = await readAaveHealth(t.chain, env, wallet);
+      const a = await readAaveHealth(t.chain, env, wallet, readers.get(t.chain.id));
       if (a.status === "unknown") sawUnknown = true;
       else if (a.status === "position") {
         found.push({ chain: t.chain.id, protocol: "aave-v3" });
@@ -823,7 +908,7 @@ async function liveLendingHealth(env, wallet, budget) {
       }
     } else {
       try {
-        const rows = await getCompoundV3Positions(t.chain, env, wallet);
+        const rows = await getCompoundV3Positions(t.chain, env, wallet, { reader: readers.get(t.chain.id) });
         for (const c of rows) {
           // A failed read comes back as a row without a position, and a debt whose collateral or
           // price was not read as a position without a factor. Neither says that nothing is at risk.
@@ -896,45 +981,126 @@ async function prefetchPrices(env, rows, shared) {
  * scans (cursor, tip] and advances the cursor only when the scan succeeded,
  * so a failed scan retries the same range instead of skipping it.
  *
- * Returns { list, revoked, commits, hold, refused, full }. The caller runs the `commits`,
- * which advance the cursors, once the rules have used the list. `readAt` on the
- * list is when it was read; undefined when no chain answered.
+ * On a chain that the chain reader serves with an approved finality rule, the
+ * scan goes up to the final block instead (scanFinal). When that cannot be read,
+ * the present path answers.
+ *
+ * Returns { list, revoked, commits, held, hold, refused, full }. The caller runs the `commits`,
+ * which advance the cursors, once the rules have used the list, and lets go of the `held`
+ * D1 calls. `readAt` on the list is when it was read; the list is null when no chain answered.
  */
 async function fetchNewApprovals(env, wallet, shared, meter) {
-  const out = { list: [], revoked: [], commits: [], hold: false, refused: false, full: false };
-  let answered = 0;
+  const out = { list: [], revoked: [], commits: [], held: 0, hold: false, refused: false, full: false, answered: 0 };
   shared.budget.refused = false;
   for (const chain of TIER1) {
-    if (meter.left() < D1_RESERVE + RULE_MIN_D1 + CHANNEL_MAX_D1 + CURSOR_READ_D1 + CURSOR_WRITE_D1) break;
-    let tip = shared.blockNums.get(chain.id);
-    if (tip === undefined) {
-      tip = shared.budget.take(1) ? await getLatestBlockNumber(chain, env) : null;
-      shared.blockNums.set(chain.id, tip);
-    }
-    if (!tip) { if (shared.budget.left < 1) shared.budget.refused = true; continue; }
-
-    const c = await readApprovalCursor(env, chain.id, wallet);
-    const cur = c.value;
-    if (!Number.isFinite(cur) || cur <= 0) {
-      await writeApprovalCursor(env, chain.id, wallet, tip, c);
-      answered++;
-      continue;
-    }
-    if (tip <= cur) { answered++; continue; }
-    if (!shared.budget.take(1)) continue;
-
-    const res = await scanApprovalLogs(chain, env, wallet, cur + 1, tip);
-    if (!res.ok) continue; // keep the cursor; retry this range next tick
-    answered++;
-    out.list.push(...res.approvals);
-    out.revoked.push(...res.revoked);
-    if (res.readTo < tip) out.full = true;
-    out.commits.push(() => writeApprovalCursor(env, chain.id, wallet, res.readTo, c));
-    meter.hold(CURSOR_WRITE_D1);
+    const policy = finalPolicy(shared.reader, chain.id);
+    const writes = CURSOR_WRITE_D1 + (policy ? FINAL_ROW_D1 - 1 : 0);
+    if (meter.left() < D1_RESERVE + RULE_MIN_D1 + CHANNEL_MAX_D1 + CURSOR_READ_D1 + writes + (policy ? 1 : 0)) break;
+    const ctx = { env, chain, wallet, shared, meter, policy, writes, out };
+    if (policy) {
+      const failed = await scanFinal(ctx);
+      if (!failed) continue;
+      shared.fallback(chain.id, failed);
+    } else if (shared.reader?.modeOf(chain.id) === "on") shared.fallback(chain.id, "no_approved_finality_rule");
+    await scanPresent(ctx);
   }
-  out.list.readAt = answered ? Date.now() : undefined;
+  // Nobody answered: null, never an empty list, which would read as "no approvals".
+  if (out.answered) out.list.readAt = Date.now(); else out.list = null;
   out.refused = shared.budget.refused;
   return out;
+}
+
+/** The cursor of a chain and, where approvals are read up to a final block, the second row beside it. Read once. */
+async function approvalStart(ctx) {
+  const { env, chain, wallet, policy } = ctx;
+  ctx.cursor ??= await readApprovalCursor(env, chain.id, wallet);
+  // Without a place for the second row, an approval that was sent could be sent again.
+  if (policy && ctx.cursor.durable) ctx.final ??= await readFinalRow(env, chain.id, wallet);
+  return ctx.cursor.value;
+}
+
+/** The first look at a wallet: only where the next scan starts. */
+async function firstLook(ctx, tip, row) {
+  const { env, chain, wallet, cursor, final, out } = ctx;
+  if (final && !(await writeFinalRow(env, chain.id, wallet, final, { block: tip, logs: [], ...row }))) return;
+  await writeApprovalCursor(env, chain.id, wallet, tip, cursor);
+  out.answered++;
+}
+
+/**
+ * What a scan up to `to` found, for the rules, and how it is kept once they had their
+ * turn. The second row goes first: a cursor that moves without it would forget which
+ * approvals were dealt with.
+ */
+function keepScan(ctx, to, res, row) {
+  const { env, chain, wallet, meter, cursor, final, writes, out } = ctx;
+  const known = new Set((final?.row?.logs || []).map((l) => l.id));
+  out.answered++;
+  out.list.push(...res.approvals.filter((_, i) => !known.has(res.ids[i])));
+  out.revoked.push(...res.revoked);
+  out.commits.push(async () => {
+    if (final && !(await writeFinalRow(env, chain.id, wallet, final, { block: to, ...row, logs: keepIds(final.row?.logs || [], res, to) }))) return;
+    await writeApprovalCursor(env, chain.id, wallet, to, cursor);
+  });
+  meter.hold(writes);
+  out.held += writes;
+}
+
+/** The present path: up to the newest block, from Etherscan. */
+async function scanPresent(ctx) {
+  const { env, chain, wallet, shared, out } = ctx;
+  let tip = shared.blockNums.get(chain.id);
+  if (tip === undefined) {
+    tip = shared.budget.take(1) ? await getLatestBlockNumber(chain, env) : null;
+    shared.blockNums.set(chain.id, tip);
+  }
+  if (!tip) { if (shared.budget.left < 1) shared.budget.refused = true; return; }
+
+  const cur = await approvalStart(ctx);
+  // It names no hash, so a scan up to a final block does not trust this cursor (sameBlock).
+  if (!Number.isFinite(cur) || cur <= 0) return firstLook(ctx, tip, { hash: null, final: null });
+  if (tip <= cur) { out.answered++; return; }
+  if (!shared.budget.take(1)) return;
+
+  let res = null;
+  const scan = async () => { res = await scanApprovalLogs(chain, env, wallet, cur + 1, tip); return res.ok ? res.approvals : null; };
+  if (shared.reader?.modeOf(chain.id) === "shadow") {
+    await shared.reader.input("approvals").readAs(chain.id, "getLogs", { fromBlock: cur + 1, toBlock: tip, topics: approvalTopics(wallet) },
+      (logs) => readApprovalLogs(chain, logs.filter((l) => l.blockNumber <= res.readTo)).approvals, scan);
+  } else await scan();
+  if (!res.ok) return; // keep the cursor; retry this range next tick
+  if (res.readTo < tip) out.full = true;
+  keepScan(ctx, res.readTo, res, { hash: null, final: ctx.final?.row?.final ?? null });
+}
+
+/**
+ * Through the chain reader, up to the final block. Returns why it could not, and
+ * then nothing was changed that the present path does not also change.
+ */
+async function scanFinal(ctx) {
+  const { chain, wallet, shared, policy, out } = ctx, { reader } = shared;
+  if (!shared.finalHeads.has(chain.id)) shared.finalHeads.set(chain.id, await finalHead(reader, chain.id, policy));
+  const { number: tip, hash, reason } = shared.finalHeads.get(chain.id);
+  if (reason) return reason;
+
+  const cur = await approvalStart(ctx), row = { hash, final: tip };
+  if (!ctx.final) return "no_second_row";
+  if (!Number.isFinite(cur) || cur <= 0) { await firstLook(ctx, tip, row); return null; }
+  if (tip <= cur) { out.answered++; return null; }
+
+  let from = cur;
+  const known = await sameBlock(reader, chain.id, ctx.final.row, cur);
+  if (known.reason) return known.reason;
+  if (!known.same) {
+    // The block at the cursor was replaced, or the present path set it.
+    const back = await backTo(reader, chain.id, ctx.final.row, cur, tip);
+    if (back.reason) return back.reason;
+    from = back.block;
+  }
+  const res = await finalApprovals(reader, chain, wallet, from + 1, tip);
+  if (res.reason) return res.reason;
+  keepScan(ctx, tip, res, row);
+  return null;
 }
 
 // The approval-scan cursor is durable in D1 (#145): job_checkpoints, job
@@ -993,7 +1159,7 @@ async function fetchWalletState(env, wallet, kinds, shared) {
   if (usable) state.score = { value: row.score, readAt: row.computed_at };
 
   if (kinds.has("health_factor") || kinds.has("liquidation_risk")) {
-    const live = await liveLendingHealth(env, wallet, shared.budget);
+    const live = await liveLendingHealth(env, wallet, { budget: shared.budget, reader: shared.reader?.input("lending_health"), isFresh: shared.isFresh });
     if (live.source === "budget_exhausted") { state.refused.add("health_factor"); state.refused.add("liquidation_risk"); }
     const snap = src.health_factor ?? src.healthFactor;
     if (live.partial && snap != null && Number(snap) < live.healthFactor) {

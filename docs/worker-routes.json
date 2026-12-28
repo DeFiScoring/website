@@ -1,7 +1,7 @@
 {
   "$comment": "Routes of the public Worker and the one module that owns each (#532, #200). Checked by test/worker-routes.mjs, which sends every sample through dispatch(). handler null: answered in the entry file. Add a row with a new route; update module when a handler moves.",
   "still_in_entry": [],
-  "not_routes": [{"path": "/api", "why": "the typed 404 for unowned /api paths"}, {"path": "/api/", "why": "the same 404; GET and HEAD go to the static site"}],
+  "not_routes": [{"path": "/api", "why": "the typed 404 for unowned /api paths"}, {"path": "/api/", "why": "the same 404; GET and HEAD go to the static site"}, {"path": "/api/migration/", "why": "the same 404; GET and HEAD go to the static site (the notes linked from /api/)"}],
   "routes": [
     {"method": "OPTIONS", "route": "any path", "sample": "/api/gas", "handler": null, "module": "worker/index.js", "note": "CORS preflight"},
     {"method": "GET", "route": "/health", "sample": "/health", "handler": null, "module": "worker/index.js"},
@@ -9,6 +9,7 @@
     {"method": "GET", "route": "/api/v1/*", "sample": "/api/v1/assets", "handler": "handleV1", "module": "worker/handlers/v1/index.js", "note": "routes: V1_ROUTES and docs/contract-index.json"},
     {"method": "GET", "route": "/api/v2/reports", "sample": "/api/v2/reports", "handler": "handleReportsV2", "module": "worker/handlers/reports-v2.js"},
     {"method": "GET", "route": "/api/v2/reports/*", "sample": "/api/v2/reports/capabilities", "handler": "handleReportsV2", "module": "worker/handlers/reports-v2.js", "note": "routes: docs/data-contracts/reports-v2.md"},
+    {"method": "GET", "route": "/v2/*", "sample": "/v2/ratings/asset/subj_2f530f42eca11375", "handler": "handleRatingsV2", "module": "worker/handlers/ratings-v2.js", "note": "off until RATINGS_V2_ENABLED is \"true\"; sandbox data; docs/api/v2/README.md"},
     {"method": "GET", "route": "/onchain/{wallet}", "sample": "/onchain/0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "handler": "handleOnchain", "module": "worker/handlers/onchain.js"},
     {"method": "GET", "route": "/api/portfolio", "sample": "/api/portfolio", "handler": "handlePortfolio", "module": "worker/handlers/portfolio.js"},
     {"method": "GET", "route": "/api/portfolio/_diag", "sample": "/api/portfolio/_diag?address=0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "handler": "handlePortfolio", "module": "worker/handlers/portfolio.js", "note": "the entry file reduces the answer to diagnostics"},

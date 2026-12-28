@@ -14,7 +14,7 @@
     },
     "credit_rating": {
       "pattern": "\\bcredit (?:score|rating|rated|bureau)s?\\b|\\bFICO\\b|\\bcreditworth\\w*",
-      "evidence_needed": "the wallet-score naming decision (#545); no new credit, lending or probability wording until then"
+      "evidence_needed": "the name 'credit score' only (#545, decided 2026-12-26); no comparison with a consumer score, no 'creditworthy' and no lending use until outcomes are validated"
     },
     "ai_quality": {
       "pattern": "\\bAI[- ](?:powered|driven|enhanced|based)\\b|\\bpowered by (?:AI|machine learning)\\b|\\bartificial intelligence\\b",
@@ -80,40 +80,22 @@
         16,
         16
       ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-003",
-      "class": "credit_rating",
-      "file": "_config.yml",
-      "match": "FICO",
-      "count": 2,
-      "lines_at_registration": [
-        16,
-        16
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
+      "disposition": "evidenced",
+      "reason": "The product name 'credit score', kept by the owner decision of 2026-12-26 (#545). No comparison with a consumer score and no lending use claim beside it.",
+      "review_by": "2027-03-31",
+      "evidence": "docs/decisions/wallet-score-naming.md"
     },
     {
       "id": "CR-004",
       "class": "immediacy",
       "file": "_data/nav.yml",
       "match": "live feeds",
-      "count": 2,
+      "count": 1,
       "lines_at_registration": [
-        8,
-        65
+        8
       ],
       "disposition": "descriptive",
-      "reason": "Negation: the RWA group is labelled 'not live feeds'.",
+      "reason": "Negation in a comment: the RWA group holds curated dossiers, not live feeds.",
       "review_by": "2027-06-15"
     },
     {
@@ -153,27 +135,10 @@
         15,
         239
       ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-008",
-      "class": "credit_rating",
-      "file": "api.md",
-      "match": "creditworthy",
-      "count": 2,
-      "lines_at_registration": [
-        15,
-        656
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
+      "disposition": "evidenced",
+      "reason": "The product name 'credit score', kept by the owner decision of 2026-12-26 (#545). No comparison with a consumer score and no lending use claim beside it.",
+      "review_by": "2027-03-31",
+      "evidence": "docs/decisions/wallet-score-naming.md"
     },
     {
       "id": "CR-009",
@@ -200,26 +165,10 @@
         35,
         46
       ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-011",
-      "class": "credit_rating",
-      "file": "api/migration.md",
-      "match": "creditworthy",
-      "count": 1,
-      "lines_at_registration": [
-        24
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
+      "disposition": "evidenced",
+      "reason": "The product name 'credit score', kept by the owner decision of 2026-12-26 (#545). No comparison with a consumer score and no lending use claim beside it.",
+      "review_by": "2027-03-31",
+      "evidence": "docs/decisions/wallet-score-naming.md"
     },
     {
       "id": "CR-012",
@@ -253,54 +202,6 @@
       "review_by": "2027-06-15"
     },
     {
-      "id": "CR-014",
-      "class": "grade_audit",
-      "file": "assets/js/issuer-due-diligence.js",
-      "match": "Institutional-grade",
-      "count": 1,
-      "lines_at_registration": [
-        26
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#128",
-      "reason": "'Institutional-grade SEC compliance' is a grade adjective plus a compliance determination about an issuer. RWA wording belongs to #128.",
-      "proposed": "Securitize transfer agent; SEC registration as the issuer states it, with source and date.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-015",
-      "class": "compliance",
-      "file": "assets/js/issuer-due-diligence.js",
-      "match": "MiCA compliant",
-      "count": 1,
-      "lines_at_registration": [
-        40
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#128",
-      "reason": "'MiCA compliant' is a compliance determination about an issuer, made by the site. RWA wording belongs to #128.",
-      "proposed": "MiCA authorisation as the issuer reports it, with source and date.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-016",
-      "class": "compliance",
-      "file": "assets/js/legal-compliance.js",
-      "match": "SEC-compliant",
-      "count": 1,
-      "lines_at_registration": [
-        40
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#128",
-      "reason": "'SEC-compliant' is a compliance determination about an offering. RWA wording belongs to #128.",
-      "proposed": "Offered under Reg D 506(c), per the issuer's filing (source and date) · MiCA review pending",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
       "id": "CR-017",
       "class": "immediacy",
       "file": "assets/js/liquidity-redemption.js",
@@ -326,24 +227,10 @@
         250,
         322
       ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-019",
-      "class": "coverage",
-      "file": "assets/js/research-index.js",
-      "match": "every asset",
-      "count": 1,
-      "lines_at_registration": [
-        117
-      ],
-      "disposition": "descriptive",
-      "reason": "Negation: 'Not every asset in this universe has an overall rating.'",
-      "review_by": "2027-06-15"
+      "disposition": "evidenced",
+      "reason": "The product name 'credit score', kept by the owner decision of 2026-12-26 (#545). No comparison with a consumer score and no lending use claim beside it.",
+      "review_by": "2027-03-31",
+      "evidence": "docs/decisions/wallet-score-naming.md"
     },
     {
       "id": "CR-020",
@@ -420,11 +307,10 @@
       "lines_at_registration": [
         101
       ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
+      "disposition": "evidenced",
+      "reason": "The product name 'credit score', kept by the owner decision of 2026-12-26 (#545). No comparison with a consumer score and no lending use claim beside it.",
+      "review_by": "2027-03-31",
+      "evidence": "docs/decisions/wallet-score-naming.md"
     },
     {
       "id": "CR-026",
@@ -479,37 +365,6 @@
       "review_by": "2027-06-15"
     },
     {
-      "id": "CR-030",
-      "class": "coverage",
-      "file": "audits/index.html",
-      "match": "Every protocol",
-      "count": 1,
-      "lines_at_registration": [
-        7
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#540",
-      "reason": "'Every protocol score linked to its real-world security audits' claims full coverage; not every scored protocol has an audit record.",
-      "proposed": "Protocol scores linked to their published security audits, where one exists.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-031",
-      "class": "credit_rating",
-      "file": "audits/index.html",
-      "match": "credit scores",
-      "count": 1,
-      "lines_at_registration": [
-        17
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
       "id": "CR-032",
       "class": "immediacy",
       "file": "dashboard/audits.html",
@@ -555,22 +410,6 @@
       "review_by": "2027-03-31"
     },
     {
-      "id": "CR-035",
-      "class": "coverage",
-      "file": "dashboard/scanner.html",
-      "match": "every protocol",
-      "count": 1,
-      "lines_at_registration": [
-        11
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#540",
-      "reason": "'Detect every protocol you've interacted with' claims full coverage; the scanner reads a fixed adapter list.",
-      "proposed": "Connect a wallet to find positions in the protocols we read on Ethereum, …",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
       "id": "CR-036",
       "class": "credit_rating",
       "file": "dashboard/score.html",
@@ -579,11 +418,10 @@
       "lines_at_registration": [
         7
       ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
+      "disposition": "evidenced",
+      "reason": "The product name 'credit score', kept by the owner decision of 2026-12-26 (#545). No comparison with a consumer score and no lending use claim beside it.",
+      "review_by": "2027-03-31",
+      "evidence": "docs/decisions/wallet-score-naming.md"
     },
     {
       "id": "CR-038",
@@ -623,45 +461,10 @@
         261,
         344
       ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-040",
-      "class": "credit_rating",
-      "file": "index.html",
-      "match": "FICO",
-      "count": 4,
-      "lines_at_registration": [
-        6,
-        6,
-        45,
-        345
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-041",
-      "class": "credit_rating",
-      "file": "index.html",
-      "match": "credit scores",
-      "count": 2,
-      "lines_at_registration": [
-        65,
-        490
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
+      "disposition": "evidenced",
+      "reason": "The product name 'credit score', kept by the owner decision of 2026-12-26 (#545). No comparison with a consumer score and no lending use claim beside it.",
+      "review_by": "2027-03-31",
+      "evidence": "docs/decisions/wallet-score-naming.md"
     },
     {
       "id": "CR-042",
@@ -675,36 +478,6 @@
       "disposition": "descriptive",
       "reason": "HTML comment naming a page element; not rendered.",
       "review_by": "2027-06-15"
-    },
-    {
-      "id": "CR-043",
-      "class": "credit_rating",
-      "file": "methodology.md",
-      "match": "creditworthy",
-      "count": 1,
-      "lines_at_registration": [
-        19
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-044",
-      "class": "credit_rating",
-      "file": "methodology.md",
-      "match": "FICO",
-      "count": 1,
-      "lines_at_registration": [
-        28
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
     },
     {
       "id": "CR-045",
@@ -731,21 +504,6 @@
       "disposition": "descriptive",
       "reason": "Table row for a failure state: every chain's lookup failed.",
       "review_by": "2027-06-15"
-    },
-    {
-      "id": "CR-047",
-      "class": "credit_rating",
-      "file": "methodology.md",
-      "match": "Credit bureaus",
-      "count": 1,
-      "lines_at_registration": [
-        238
-      ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
     },
     {
       "id": "CR-048",
@@ -785,11 +543,10 @@
         15,
         33
       ],
-      "disposition": "pending_decision",
-      "decision": "#545",
-      "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
+      "disposition": "evidenced",
+      "reason": "The product name 'credit score', kept by the owner decision of 2026-12-26 (#545). No comparison with a consumer score and no lending use claim beside it.",
+      "review_by": "2027-03-31",
+      "evidence": "docs/decisions/wallet-score-naming.md"
     },
     {
       "id": "CR-051",

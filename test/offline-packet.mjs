@@ -6,6 +6,12 @@ import { prepareOfflineJSON } from "../worker/lib/pro/offline-export.js";
 import { offlineExportFixture, offlineRights } from "./fixtures/portfolio/offline-export.mjs";
 import { buildPortfolioStore, POSITIONS, VALUATION, PERIODS, T0 } from "./fixtures/portfolio/book.mjs";
 import { DEFAULT_FLAGS } from "../assets/js/pro/capabilities.js";
+import { buildRevision } from "../assets/js/pro/revision.js";
+import { defaultLayout, previewModel } from "../assets/js/pro/composer.js";
+import { toJSON } from "../assets/js/pro/export.js";
+import { SAMPLE_INPUT, SAMPLE_LABEL } from "../assets/js/pro/sample.js";
+import { reportPacket } from "../assets/js/pro/report-packet.js";
+import { packetResultHTML } from "../assets/js/pro/packet-check.js";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -115,6 +121,74 @@ const mixedRead = readPacket(JSON.stringify(mixed.packet), { now: T0 });
 check("duplicate claims count once and isolated market inputs stay separate", mixed.packet.loan_inputs.length === 5
   && mixedRead.recomputed.loans.some((loan) => loan.scope === "lend_fixture|W1|market:test-market")
   && mixedRead.recomputed.loans.find((loan) => loan.scope === "lend_fixture|W1|account").health_factor === "1.2500", null);
+
+console.log("health factors near the liquidation line (#850)");
+{
+  const hf = (weighted, debt) => { const body = structuredClone(b.packet); delete body.digest;
+    body.loan_inputs = [{ scope: "p|W1|account", side: "collateral", asset: "A", value_usd: weighted, threshold: "1" }, { scope: "p|W1|account", side: "debt", asset: "B", value_usd: debt }];
+    return readPacket(seal(body), { now: T0 }).recomputed.loans[0]; };
+  check("a breached loan never shows 1.0000 in the reader", ["999960", "999999.99", "999999.999999999999999999"].every((w) => hf(w, "1000000").health_factor === "0.9999" && hf(w, "1000000").breached), hf("999960", "1000000"));
+  check("exactly at the line is 1.0000 and not breached", hf("1000000", "1000000").health_factor === "1.0000" && !hf("1000000", "1000000").breached, null);
+  check("an exact tie goes to the even digit, as in the report", hf("1000050", "1000000").health_factor === "1.0000" && hf("1000150", "1000000").health_factor === "1.0002", null);
+}
+
+console.log("packet of a Pro report, built in the browser");
+{
+  const NOW = Date.parse("2026-12-26T00:00:00Z"), COPY = (o) => structuredClone(o);
+  const make = (input = SAMPLE_INPUT, opts = {}, layout = defaultLayout()) => {
+    const revision = buildRevision(input).revision, model = previewModel(revision, layout, { mode: "historical", ...opts });
+    return { revision, model, json: model.status === "ready" ? JSON.parse(toJSON(model)) : null, out: reportPacket(model, revision, { now: NOW }) };
+  };
+  const base = make(SAMPLE_INPUT, { simulated: SAMPLE_LABEL }), read = readPacket(base.out.file.text, { now: NOW });
+  const groups = (j) => j.subtotals.filter((s) => s.kind !== "debt").reduce((t, s) => t + Number(s.value.value), 0).toFixed(2);
+  check("the reader gets the asset total and health factor that the report's JSON shows", read.matches_published && read.recomputed.subtotal_usd === groups(base.json) && read.recomputed.subtotal_usd === "13750.00"
+    && read.recomputed.loans[0].health_factor === base.json.scenarios[0].markets[0].health_factor_display, read);
+  check("the packet names the same revision and cutoff as the JSON export", base.out.packet.revision_digest === base.json.revision_digest && base.out.packet.cutoff === base.json.cutoff, null);
+  check("holdings without a price are named, never zero", read.recomputed.unsupported.join() === "h2,h3" && base.out.packet.holdings.filter((h) => !h.supported).every((h) => h.value_usd === null && h.reason), null);
+  check("no balances over time: profit is null with a reason, not 0", read.recomputed.pnl_usd === null && base.out.packet.valuation === null && base.out.packet.valuation_reason === "not_in_report", null);
+  check("a sample says so in the file and in the reader", read.simulated === SAMPLE_LABEL, read.simulated);
+  check("the notes stay out", SAMPLE_INPUT.notes.length > 0 && SAMPLE_INPUT.notes.every((n) => !base.out.file.text.includes(n.text)), null);
+  check("the browser cannot know of a newer report, and the file does not claim to be current", read.correction_at_export === "unconfirmed_at_export", null);
+  check("the command-line reader agrees", JSON.stringify(readBrowserPacket(base.out.file.text, { now: NOW })) === JSON.stringify(read), null);
+
+  // Two wallets in one market: one below the line, one above. Amounts with more decimals than the report prints.
+  const two = COPY(SAMPLE_INPUT), leg = (id, kind, account, value, more = {}) => ({ ...COPY(SAMPLE_INPUT.positions.find((p) => p.kind === kind)), id, account_id: account, account_label: account === "acc_1" ? "Main" : "Cold", value, ...more });
+  two.positions = [leg("a1", "collateral", "acc_1", "1000.004"), leg("a2", "debt", "acc_1", "800.0033"), leg("b1", "collateral", "acc_2", "1000.004"), leg("b2", "debt", "acc_2", "100.001"), leg("b3", "collateral", "acc_2", "0.0041")];
+  two.scenarios = [];
+  const split = make(two), sr = split.out.ok && readPacket(split.out.file.text, { now: NOW });
+  const line = sr && Object.fromEntries(sr.recomputed.loans.map((l) => [l.scope.split("|")[1], l]));
+  check("wallets are not netted: the loan below the line stays below it", sr.matches_published && line.Main.health_factor === "0.9999" && line.Main.breached && line.Cold.health_factor === "8.0000" && !line.Cold.breached, sr || split.out);
+  check("amounts keep every digit, so the total does not drift from rounding each row", sr.recomputed.subtotal_usd === "2000.01" && split.out.packet.holdings.some((h) => h.value_usd === "0.0041"), sr);
+  check("the packet carries wallet labels, not account ids", split.out.packet.scope_aliases.join() === "Main,Cold" && !split.out.file.text.includes("acc_1"), split.out.packet.scope_aliases);
+  const gap = COPY(two); delete gap.positions[0].liquidation_threshold;
+  const g = make(gap), gr = g.out.ok && readPacket(g.out.file.text, { now: NOW });
+  check("a missing liquidation threshold leaves the health factor unknown, not breached or safe", gr && gr.recomputed.loans.find((l) => l.scope.includes("|Main|")).health_factor === null && gr.matches_published, g.out);
+
+  check("restricted figures: no packet", make(SAMPLE_INPUT, { restricted_fields: ["quantity"] }).out.code === "fields_restricted", null);
+  const without = (id) => { const l = defaultLayout(); return { ...l, sections: l.sections.filter((s) => s !== id) }; };
+  check("a layout that hides the assets or the loans gives no packet instead of an empty one", make(SAMPLE_INPUT, {}, without("exposure")).out.code === "sections_hidden" && make(SAMPLE_INPUT, {}, without("loans")).out.code === "sections_hidden", null);
+  check("another currency is refused, not labelled as dollars", make(SAMPLE_INPUT, { currency: "EUR" }).out.code === "not_usd", null);
+  const euro = COPY(SAMPLE_INPUT); euro.currency = "EUR"; euro.fx = { EUR: { rate: "0.9", as_of: euro.cutoff, evidence_id: "ev_fx" }, USD: { rate: "1.1", as_of: euro.cutoff, evidence_id: "ev_fx" } };
+  const er = make(euro, { currency: "USD" });
+  check("a book kept in euros converts with its dated rate", er.out.ok && readPacket(er.out.file.text, { now: NOW }).recomputed.subtotal_usd === "15125.00", er.out);
+  const recalled = COPY(SAMPLE_INPUT); recalled.evidence[0].status = "retracted";
+  check("a withheld report, a client copy and another report's figures give no packet", make(recalled).out.code === "not_ready" && make(SAMPLE_INPUT, { audience: "recipient" }).out.code === "not_ready"
+    && reportPacket(base.model, split.revision, { now: NOW }).code === "not_ready", null);
+  check("every refusal has words for the page", ["not_ready", "sections_hidden", "not_usd"].every(() => make(SAMPLE_INPUT, { currency: "EUR" }).out.reason.length > 20), null);
+
+  const forge = (edit) => { const p = COPY(base.out.packet); delete p.digest; edit(p); return readPacket(seal(p), { now: NOW }); };
+  check("a resealed file with another health factor, a missing loan or a wrong total fails", [
+    (p) => { p.published.loans[0].health_factor = "2.5"; }, (p) => { p.published.loans = []; }, (p) => { delete p.published.loans; }, (p) => { p.published.loans = [null]; }, (p) => { p.published.loans.push({ ...p.published.loans[0], health_factor: "9" }); },
+    (p) => { p.published.subtotal_usd = "13750.01"; }, (p) => { p.published.pnl_usd = "0.00"; }].every((e) => forge(e).matches_published === false), null);
+  check("only a report packet may leave the balances out", forge((p) => { p.schema = "ds-offline-packet/2"; }).state === "invalid_packet", null);
+
+  const shown = (r) => packetResultHTML(r);
+  check("the page shows no figure for a changed, unknown or inconsistent file", [readPacket(base.out.file.text.replace('"12500"', '"12501"'), { now: NOW }), forge((p) => { p.schema = "ds-offline-packet/9"; }), forge((p) => { p.published.subtotal_usd = "1.00"; })]
+    .map(shown).every((h, i) => h.includes(`data-packet="${["invalid_digest", "unknown_version", "mismatch"][i]}"`) && !/<dl/.test(h)), null);
+  check("text from a file is escaped", !shown(forge((p) => { p.simulated = "<img src=x onerror=alert(1)>"; p.holdings[3].id = "<b>x</b>"; p.holdings[3].asset = "<b>x</b>"; p.published.unsupported[1] = "<b>x</b>"; })).match(/<img|<b>x/), null);
+  check("the page names the assets that were not counted, not their row ids", /SYN-B, SYN-C/.test(shown(read)) && !/h2, h3/.test(shown(read)), null);
+  check("an old file is called old", /Old data/.test(shown(readPacket(base.out.file.text, { now: NOW + 40 * DAY }))), null);
+}
 
 console.log("reader in isolation");
 const src = readFileSync(new URL("../scripts/offline-reader.mjs", import.meta.url), "utf8");
