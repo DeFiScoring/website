@@ -30,8 +30,8 @@
 // What it refuses, never guesses:
 //   - an artifact that INT-007 validation rejects (whole artifact);
 //   - a failure whose message looks like it still carries a credential
-//     (redaction is INT-015's job, #1083; this library does not redact, it
-//     refuses, and never hashes the text);
+//     (redaction is INT-015's job, #1083; this library asks its detectors and
+//     refuses, it does not redact, and never hashes the text);
 //   - a failure that cites an assertion whose outcome is not "failed";
 //   - a second occurrence with the same id but a different basis (a replayed
 //     or tampered artifact), and a fingerprint whose basis differs from the
@@ -44,14 +44,16 @@
 // docs/intel/failure-intelligence.md).
 import { createHash } from "node:crypto";
 import { validateArtifact, FAMILY } from "../ci/schema.mjs";
+import { classifyText } from "./redaction.js";
 
 export const ALGORITHM = "ffp/1";
 export const STATUS = "provisional";
 export const CONTRACT_ID = "intel.failure-fingerprint.v1";
 
-// Run-specific noise. These rules are the INT-010 `NOISE` list (PR #1161,
-// tools/intel/lib/failures.mjs) so that both fingerprints normalise a message
-// the same way; when that PR lands, both should import one list. Each rule is
+// Run-specific noise. These rules are the INT-010 `NOISE` list
+// (tools/intel/lib/failures.mjs), so that both fingerprints normalise a message
+// the same way. It is a copy on purpose: a change there must not change ffp/1
+// silently, and the suite fails when the two differ. Each rule is
 // narrow on purpose: plain numbers are kept, because "expected 3" and
 // "expected 4" are different failures.
 export const NOISE = Object.freeze([
@@ -73,6 +75,7 @@ export const CREDENTIAL_SHAPES = Object.freeze([
   ["github-token", /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/],
   ["jwt", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/],
   ["aws-key", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
+  ["gitlab-token", /\bgl(?:pat|dt|rt|cbt|ptt|ft|soat|oas|agent|imt)-[A-Za-z0-9_.-]{20,}/],
   ["slack-token", /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/],
   ["url-credentials", /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/i],
   ["bearer", /\b(?:Bearer|Basic)\s+(?!\[REDACTED:)[A-Za-z0-9._~+/=-]{12,}/i],
@@ -93,6 +96,31 @@ export function credentialShapes(message) {
   const s = String(message ?? "");
   return CREDENTIAL_SHAPES.filter(([, re]) => re.test(s)).map(([label]) => label);
 }
+
+// INT-015's entropy guess is waived: it takes ordinary names for secrets.
+const NOT_ENTROPY = [{ detector: "high_entropy", path: "text" }];
+/**
+ * What makes a new text unsafe to store: the shapes above, or anything
+ * INT-015's detectors would redact (Stripe, Google and npm keys, quoted
+ * passwords, public IP addresses). Text already in a ledger is judged by
+ * credentialShapes() only, so a new detector cannot make an old ledger unreadable.
+ */
+export function unsafeText(text) {
+  const found = classifyText(String(text ?? ""), { allow: NOT_ENTROPY }).findings.filter((f) => f.action === "redact").map((f) => f.detector);
+  return [...new Set([...credentialShapes(text), ...found])];
+}
+
+// Messages that do not say why something failed: none, an exit code, or a text
+// that the emitter withheld (../ci/safe-text.mjs).
+const NO_REASON = /^(?:exit code -?\d+|Process completed with exit code \d+\.?)?$/;
+const WITHHELD = /^\((?:text|name) withheld: /;
+/**
+ * True when equal bases are one failure. A failed assertion is named by its
+ * key. A suite-level failure has only its message, so when that says nothing,
+ * equal fingerprints group the runs but do not show one cause. The place of a
+ * withheld check in its suite is not a name either.
+ */
+export const identifiesFailure = (basis) => !WITHHELD.test(basis.message) && (basis.assertion_key !== null || !NO_REASON.test(basis.message));
 
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
@@ -129,7 +157,7 @@ export function readArtifact(text) {
     const prv = byId.get(r.provenance);
     const asr = r.assertion ? byId.get(r.assertion) : null;
     if (asr && asr.outcome !== "failed") { refused.push({ failure: r.id, code: "assertion_not_failed" }); continue; }
-    const labels = credentialShapes(r.message);
+    const labels = unsafeText(r.message);
     if (labels.length) { refused.push({ failure: r.id, code: "message_unsanitized", labels }); continue; }
     const basis = basisOf({ test_key: test.key, assertion_key: asr ? asr.key : null, kind: r.kind, message: r.message });
     occurrences.push({
@@ -248,6 +276,7 @@ export function describe() {
       message: "failure message after NOISE normalisation",
     },
     noise_rules: NOISE.map(([label, , to]) => ({ label, placeholder: to })),
+    identifies_failure: "false for a withheld text, and for a suite-level failure whose message is empty or only an exit code: such a fingerprint groups runs but cannot carry a cause (INT-038 failure_not_identified)",
     refused_codes: ["assertion_not_failed", "message_unsanitized"],
     conflict_codes: ["occurrence_conflict", "fingerprint_collision"],
     occurrence_id: "the INT-007 failure record id (derived from run, attempt, job, test, assertion, kind, ordinal)",

@@ -7,7 +7,7 @@
 // Run: node test/pro-attachments.mjs
 import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
 import { previewModel, defaultLayout, computedFacts } from "../assets/js/pro/composer.js";
-import { toJSON, toCSV, parseCSV, toPrintHTML, verifyExport } from "../assets/js/pro/export.js";
+import { attachedRowText, toJSON, toCSV, parseCSV, toPrintHTML, verifyExport } from "../assets/js/pro/export.js";
 import { createCaseBook } from "../assets/js/pro/alert-cases.js";
 import { buildDossier, evidenceSection } from "../assets/js/pro/dossier.js";
 import { classSection, comparePeers, CLASS_TEMPLATES } from "../assets/js/pro/asset-sections.js";
@@ -56,10 +56,10 @@ const inc = incidentAttachment(cb.reportSection(caseId), { book_id: BOOK });
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [inc] }));
   check("#811 incident: revision built and verifies", R.r.ok && verifyRevision(R.r.revision).ok, R.r);
   check("#811 incident: renders in the Incidents section", R.model.attachments.length === 1 && R.model.attachments[0].section === "incidents" && R.model.sections.some((s) => s.id === "incidents"));
-  check("#811 PDF: original fire time and its evidence id", R.html.includes("2026-12-10T10:00:00Z") && R.html.includes("ev_10_00"));
-  check("#811 PDF: the change explanation (replacement after reorg, original time kept)", /Evidence replaced \(original time kept\)/.test(R.html) && R.html.includes("reorg") && R.html.includes("ev_12_40"));
-  check("#811 PDF: the monitoring gap stays after recovery", /Monitoring gap — nothing checked/.test(R.html) && R.html.includes("stale_source") && /interrupted 1 time/.test(R.html));
-  check("#811 PDF: false recovery, reassignment and blocked delivery are listed", /false recovery/.test(R.html) && /analyst-2 \(by you\)/.test(R.html) && /Delivery to webhook/.test(R.html) && />blocked</.test(R.html));
+  check("#811 PDF: original fire time and its evidence id", R.html.includes("10 Dec 2026, 10:00 UTC") && R.html.includes("ev_10_00"));
+  check("#811 PDF: the change explanation (replacement after reorg, original time kept)", /Evidence replaced \(original time kept\)/.test(R.html) && R.html.includes("The network replaced the block it was in") && R.html.includes("ev_12_40"));
+  check("#811 PDF: the monitoring gap stays after recovery", /Monitoring gap — nothing checked/.test(R.html) && R.html.includes("The source was out of date") && !R.html.includes("stale_source") && /interrupted 1 time/.test(R.html));
+  check("#811 PDF: false recovery, reassignment and blocked delivery are listed", /false recovery/.test(R.html) && /analyst-2 \(by you\)/.test(R.html) && /Delivery to webhook/.test(R.html) && />Blocked</.test(R.html));
   check("#811 PDF: no stub line when a case is attached", !/Incidents recorded in this revision/.test(R.html));
   const rows = parseCSV(R.csv).filter((r) => r.record_type === "attachment_row");
   check("#811 CSV: one row per item with time, state, evidence and reason", rows.length === inc.rows.length && rows.some((r) => r.as_of === "2026-12-10T12:40:00Z" && r.reason === "reorg" && /evidence=ev_12_40/.test(r.detail)), rows.slice(0, 3));
@@ -92,11 +92,22 @@ const prot = protocolAttachment(evidenceSection(dossier, { cutoff: RESEARCH_AT }
 {
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [prot] }));
   check("#813 protocol evidence: revision built, dated at the dossier cutoff", R.r.ok && prot.as_of === "2026-12-10T00:00:00Z");
-  check("#813 renders in the appendix with its date and source route", R.model.attachments[0].section === "appendix" && /as of 2026-12-10T00:00:00Z · from \/dashboard\/dossiers\/#protocol/.test(R.html));
+  check("#813 renders in the appendix with its date and source route", R.model.attachments[0].section === "appendix" && /as of 10 Dec 2026, 00:00 UTC · from \/dashboard\/dossiers\/#protocol/.test(R.html));
   check("#813 stale assessment withheld; proposed threshold not in effect", prot.rows.some((r) => /Assessment as1/.test(r.label) && r.state === "withheld") && prot.rows.some((r) => r.state === "proposed" && r.reason === "Proposed — not in effect"));
   check("#813 TVL, available withdrawals, credit limits and debt are separate rows", ["TVL", "Available withdrawals", "Credit limits", "Debt outstanding"].every((l) => prot.rows.filter((r) => r.label === l).length === 1));
   check("#813 audit does not cover the current version; no safety claim", prot.rows.some((r) => r.state === "does_not_cover_current_version") && /not a general safety guarantee/.test(prot.notes.join(" ")) && !/\bsafe\b/i.test(JSON.stringify(prot.rows)));
   check("#813 conflicting TVL sources are listed", prot.rows.some((r) => r.state === "conflicting" && /100000000 vs 98000000/.test(r.value)));
+}
+
+{
+  const later = buildDossier({ ...DOSSIER_INPUT, incidents: [{ title: "Oracle paused", at: "2026-09-01" }], deployments: [...DOSSIER_INPUT.deployments, { implementation: "0ximplC", effective_from: "2027-01-15" }],
+    parameters: [...DOSSIER_INPUT.parameters, { name: "Liquidation threshold", value: "0.70", proposed_at: "2026-12-01", effective_at: "2027-01-01" }] }, { at: RESEARCH_AT });
+  const a = protocolAttachment(evidenceSection(later, { cutoff: RESEARCH_AT }), { book_id: BOOK });
+  const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [a] }));
+  check("#813 a scheduled upgrade or parameter does not stop the report; its start is written out and marked not in effect",
+    R.r.ok && /from 2027-01-15/.test(R.html) && /Scheduled — not in effect, starts 2027-01-01/.test(R.html) && a.rows.every((r) => r.at == null || r.at <= a.as_of), R.r.error);
+  check("#813 the section lists each version with its interval, and the incidents", ["from 2026-01-01 to 2026-11-01", "from 2026-11-01 to 2027-01-15", "Oracle paused"].every((x) => R.html.includes(x)));
+  check("#813 a figure whose sources disagree is withheld in the report too", a.rows.some((r) => r.label === "TVL" && r.value == null && r.state === "withheld"));
 }
 
 /* ---------------- #814 class sections ---------------- */
@@ -137,12 +148,34 @@ for (const k of Object.keys(CLASS_TEMPLATES)) {
   check("#815 CSV: units, path and kind are reconstructable row by row", csv.some((r) => /ETH · pending withdrawal/.test(r.detail) && r.value === "4000") && csv.some((r) => /Unresolved: pos → SYN/.test(r.detail)));
 }
 
+/* ---------------- what a recipient may see ---------------- */
+{
+  const lt = lookThroughClaims(LOOKTHROUGH.shared.holdings, LOOKTHROUGH.shared.wrappers, LOOKTHROUGH.assets);
+  const look = lookthroughAttachment(lt, { book_id: BOOK, at: RESEARCH_AT });
+  const flow = { id: "att_flow_x", kind: "flow_trace", book_id: BOOK, as_of: toIso(RESEARCH_AT), title: "Wallet flows traced to receipts", rows: [{ label: "2026-12-01 Swap: gave (AAA)", value: "731.25", state: "swap" }], notes: ["Amounts are token units."] };
+  const incident = { ...inc, rows: [...inc.rows, { label: "Event: note", value: "call the client on Monday", state: "event" }, { label: "Person: member-one", state: "acknowledged" }, { label: "Person: member-two", state: "assigned" }, { label: "Delivery to ops-room", state: "delivered" }] };
+  const input = attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [incident, look, flow] }), r = buildRevision(input);
+  const files = (opts) => { const m = previewModel(r.revision, defaultLayout(REVIEW), opts); return { m, all: toJSON(m) + toCSV(m) + toPrintHTML(m) }; };
+  const own = files({ audience: "owner" }), rec = files({ audience: "recipient" }), units = files({ audience: "recipient", restricted_fields: ["quantity"] }), none = files({ audience: "recipient", restricted_fields: ["value"] });
+  const inside = ["call the client on Monday", "member-one", "member-two", "ops-room"], amounts = look.rows.map((x) => /^(\S+) units via/.exec(x.state || "")?.[1]).filter(Boolean);
+  check("the owner's copy keeps the whole incident record and the look-through units", r.ok && inside.every((t) => own.all.includes(t)) && amounts.length > 0 && own.m.redactions.length === 0, [r, own.m?.redactions]);
+  check("a recipient's PDF, CSV and JSON have no internal note, person or delivery address, and say how much was left out", !inside.some((t) => rec.all.includes(t)) && rec.m.redactions.length >= 4 && /withheld from this audience/.test(toPrintHTML(rec.m)), rec.m.redactions);
+  check("the incident itself stays readable for the recipient", rec.m.attachments.find((x) => x.kind === "incident").rows.some((x) => /^Interruption/.test(x.label) || x.state === "event") && rec.m.attachments.length === 3);
+  const shownLook = units.m.attachments.find((x) => x.kind === "lookthrough"), shownFlow = units.m.attachments.find((x) => x.kind === "flow_trace");
+  check("withheld quantities are withheld in attached sections too: look-through units and flow amounts, paths kept", shownLook.rows.every((x) => !/^[\d.]+ units/.test(x.state || "")) && shownLook.rows.some((x) => /^units withheld, via \d+ path/.test(x.state || "")) && !units.all.includes("731.25") && shownFlow.rows[0].reason === "restricted", [shownLook.rows, shownFlow.rows]);
+  check("withheld values take every attached figure, unit and note with them", none.m.attachments.every((x) => x.rows.every((y) => y.value == null && !/^[\d.]+ units/.test(y.state || "")) && x.notes.length === 0) && !none.all.includes("731.25"), none.m.attachments);
+  check("the frozen revision is unchanged by what a reader may see", verifyRevision(r.revision).ok !== false && JSON.stringify(r.revision.attachments).includes("ops-room"));
+}
+
 /* ---------------- layout and hand-off ---------------- */
 {
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [prot] }), ["summary", "coverage", "methodology"]);
   check("a layout without the appendix leaves the section out and says so", R.model.attachments.length === 0 && R.model.omitted_sections.some((s) => s.id === "appendix"));
   const h = attachmentHandoff({ source: "research", route: "/dashboard/dossiers/", book_id: BOOK, cutoff: CUTOFF, attachments: [prot, inc] });
   check("hand-off is a valid report-handoff/1 for this book only", h.schema === "report-handoff/1" && h.view.book_id === h.input.book_id && Array.isArray(h.input.positions) && h.view.selected.length === 2);
+  const printed = (label, value) => attachedRowText({ label, value, state: "retracted" }).value;
+  check("printed rows: an id stays as stored, a rule and a known code are put in words", printed("Evidence retracted", "ev_10_00") === "ev_10_00" && printed("Contract", "aave_v3_ethereum") === "aave_v3_ethereum" &&
+    printed("Original event", "health_factor_below") === "Health factor below" && printed("Liquidity", "source_outage") === "The source did not answer", [printed("Evidence retracted", "ev_10_00"), printed("Original event", "health_factor_below")]);
   check("toIso reads a date as the start of that UTC day", toIso("2026-12-10") === "2026-12-10T00:00:00Z" && toIso("2026-12-10T01:02:03Z") === "2026-12-10T01:02:03Z");
   const twice = attachmentHandoff({ source: "research", route: "/", book_id: BOOK, cutoff: CUTOFF, attachments: [prot] });
   check("the same section added twice has the same id (a duplicate is refused, not doubled)", twice.input.attachments[0].id === prot.id);

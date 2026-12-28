@@ -151,7 +151,29 @@ function serve() {
   ok('P08: JSON totals agree and complete_assessment is false', js.totals.known_debt_usd === '8000.00' && js.assessed.count === 1 && js.complete_assessment === false, '');
   ok('P08: complete issue is disabled', await p.getByRole('button', { name: 'Issue as complete assessment' }).isDisabled(), '');
   await p.getByRole('button', { name: 'Move Exposure down' }).click(); ok('P08: reorder without drag keeps focus on the moved row', await p.evaluate(() => document.activeElement.id === 'dn-Exposure'), '');
-  // P09 / P13
+  // P09: two plans, a downgrade and a used-up allowance (#725). --shots <dir> keeps the frames.
+  const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
+  const shoot = async (name) => { if (shots) await p.screenshot({ path: path.join(shots, name + ".png"), fullPage: true }); };
+  for (const [f, w, h] of [["P09_320", 320, 568], ["P09", 360, 640], ["P09", 390, 844], ["P09_1440", 1440, 900]]) {
+    const at = `P09 at ${w}px`, fits = async () => (await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0;
+    await p.setViewportSize({ width: w, height: h }); await p.goto(U(f)); await p.waitForTimeout(60); await shoot(`P09_${w}`);
+    t = await txt(); ok(`${at}: renewal terms, no checkout, and client issue is a separate right`, /renews every month until you cancel/.test(t) && /no checkout in this prototype/.test(t) && /Client review|Advisor workspace/.test(t), t);
+    const second = p.locator("select").filter({ has: p.locator("option", { hasText: "Enterprise" }) }).nth(1);
+    await second.selectOption({ label: "Enterprise" }); t = await txt();
+    ok(`${at}: Pro beside Enterprise fits, with planned items marked`, /By contract \[NOT SET\]/.test(t) && /Planned · SSO/.test(t) && await fits(), t); await second.evaluate((e) => e.scrollIntoView({ block: "center" })); await shoot(`P09_${w}-enterprise`);
+    const show = p.getByRole("button", { name: "Show what would change" });
+    for (let i = 0; i < 80 && !(await show.evaluate((e) => e === document.activeElement)); i++) await p.keyboard.press("Tab");
+    const ring = await show.evaluate((e) => e === document.activeElement && getComputedStyle(e).outlineStyle !== "none");
+    await p.keyboard.press("Enter"); t = await txt();
+    ok(`${at}: the downgrade opens from the keyboard, removes nothing and keeps old reports`, ring && /None are removed/.test(t) && /hidden, not deleted/.test(t) && /already made stay readable and exportable/.test(t) && await fits(), t); await shoot(`P09_${w}-downgrade`);
+    await p.getByRole("button", { name: "Could not load" }).click(); const lost = await txt();
+    await p.getByRole("button", { name: "Retry loading usage" }).click(); const back = await txt();
+    ok(`${at}: a used-up allowance bills nothing; an unread one is unknown until the retry`, /1,000 of 1,000/.test(t) && /no overage is charged/.test(t) && /unknown, not 0 and not unlimited/.test(lost) && /Usage loaded at 12:03:40/.test(back), lost);
+    await p.goto(U(f, "?scenario=denied")); await p.waitForTimeout(60); t = await txt(); await shoot(`P09_${w}-denied`); await p.getByRole("button", { name: "Back to comparing" }).click();
+    ok(`${at}: someone who is not the owner is told so and returns to the comparison`, /Only the account owner can change the plan/.test(t) && /Compare two plans/.test(await txt()), t);
+  }
+  await p.setViewportSize({ width: 430, height: 964 });
+  // P13
   await p.goto(U('P13')); t = await txt(); ok('P13: missing supply prevents rank', /SA09\)[\s\S]{0,120}No rank: circulating supply not independently measured/.test(t), '');
   ok('P13: incompatible peer rejected', /Not compared: SA12 is on Base/.test(t), '');
   await p.getByRole('button', { name: /Synthetic asset 04/ }).first().click(); t = await txt(); ok('P13: record has a deep link', /\/research\/asset\/SA04\?cutoff=/.test(t), '');

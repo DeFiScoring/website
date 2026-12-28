@@ -56,7 +56,11 @@ export const REJECTIONS = Object.freeze([
 ]);
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const isTime = (t) => typeof t === 'string' && ISO.test(t) && !Number.isNaN(Date.parse(t));
+// A real instant: Date.parse rolls 30 February into March, which would lengthen a right.
+const isTime = (t) => typeof t === 'string' && ISO.test(t) && !Number.isNaN(Date.parse(t)) && new Date(Date.parse(t)).toISOString().slice(0, 19) === t.slice(0, 19);
+/** One licence under two spellings is one licence. */
+const sameLicence = (a, b) => typeof a === 'string' && typeof b === 'string' && plain(a) === plain(b);
+const plain = (s) => s.normalize('NFKC').replace(/[\s\p{Cf}]+/gu, ' ').trim().toLowerCase();
 const ms = (t) => Date.parse(t);
 const TEXT = (s, max = 512) => typeof s === 'string' && s.length > 0 && s.length <= max && !/[\u0000-\u001f]/.test(s);
 // Restrictiveness when events share an effective time: the stricter one is applied last and wins.
@@ -99,7 +103,7 @@ export function recordRight(ledger, xw, rec, { authorize = () => false } = {}) {
   if (rec.licence_ref != null && !TEXT(rec.licence_ref, 500)) return { ok: false, rejection: { code: 'invalid_field', field: 'licence_ref' } };
   if (!isTime(rec.valid_from) || !isTime(rec.recorded_at)) return { ok: false, rejection: { code: 'invalid_time' } };
   if (rec.valid_until != null && (!isTime(rec.valid_until) || ms(rec.valid_until) <= ms(rec.valid_from))) return { ok: false, rejection: { code: 'invalid_window' } };
-  if (!authorize(rec.recorded_by)) return { ok: false, rejection: { code: 'not_authorized' } };
+  if (authorize(rec.recorded_by) !== true) return { ok: false, rejection: { code: 'not_authorized' } };
   const who = identity(xw, rec.subject);
   if (who.code) return { ok: false, rejection: { code: who.code } };
   const subjects = namesOf(xw, who.id).canonical_ids;
@@ -116,7 +120,7 @@ export function recordRight(ledger, xw, rec, { authorize = () => false } = {}) {
       const last = { at: revs.reduce((m, e) => (ms(e.at) > ms(m.at) ? e : m)).at, seq: Math.max(...revs.map((e) => e.seq)) };
       if (ms(rec.valid_from) <= ms(last.at)) return { ok: false, rejection: { code: 'regrant_not_after_revocation' } };
       const before = ledger.log.filter((e) => e.type === 'right_recorded' && e.use === rec.use && e.state === 'granted' && covers(e) && e.seq < last.seq).map((e) => e.licence_ref);
-      if (before.includes(rec.licence_ref)) return { ok: false, rejection: { code: 'licence_ref_revoked' } };
+      if (before.some((ref) => sameLicence(ref, rec.licence_ref))) return { ok: false, rejection: { code: 'licence_ref_revoked' } };
     }
   }
   const ev = {
@@ -133,7 +137,7 @@ export function recordDerivation(ledger, xw, { child, parents, recorded_by, reco
   if (!Array.isArray(parents) || !parents.length) return { ok: false, rejection: { code: 'invalid_field', field: 'parents' } };
   if (!TEXT(recorded_by, 200)) return { ok: false, rejection: { code: 'invalid_field', field: 'recorded_by' } };
   if (!isTime(recorded_at)) return { ok: false, rejection: { code: 'invalid_time' } };
-  if (!authorize(recorded_by)) return { ok: false, rejection: { code: 'not_authorized' } };
+  if (authorize(recorded_by) !== true) return { ok: false, rejection: { code: 'not_authorized' } };
   const c = identity(xw, child);
   if (c.code) return { ok: false, rejection: { code: c.code, field: 'child' } };
   const ps = [];
@@ -163,7 +167,7 @@ export function revoke(ledger, xw, { subject, uses = USES, reason, revoked_by, a
   if (!TEXT(reason, 1000)) return { ok: false, rejection: { code: 'invalid_field', field: 'reason' } };
   if (!TEXT(revoked_by, 200)) return { ok: false, rejection: { code: 'invalid_field', field: 'revoked_by' } };
   if (!isTime(at)) return { ok: false, rejection: { code: 'invalid_time' } };
-  if (!authorize(revoked_by)) return { ok: false, rejection: { code: 'not_authorized' } };
+  if (authorize(revoked_by) !== true) return { ok: false, rejection: { code: 'not_authorized' } };
   // A revocation must land even on an ambiguous name: revoke every option it could mean.
   const r = xwResolve(xw, subject);
   if (r.status === 'unknown') return { ok: false, rejection: { code: 'identity_unknown' } };

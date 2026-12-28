@@ -7,6 +7,7 @@
 // model id — and the public badge displayed it. GET /api/wallet-score
 // answered the same inputs with scored:false. Now the legacy route runs the
 // same engine; these fixtures pin parity, persistence and the cache bump.
+import fs from "node:fs";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { SCORE_MODEL_VERSION } from "../worker/lib/score.js";
@@ -108,6 +109,7 @@ async function badge(wallet) {
   return res.text();
 }
 
+const MOVING = (fs.readFileSync("docs/api-migration.md", "utf8").split("## Moving off `POST /api/health-score`")[1] || "").split("\n## ")[0];
 const CASES = [
   ["empty wallet", "empty", false, "no_onchain_history"],
   ["every source failing", "down", false, "data_unavailable"],
@@ -122,6 +124,10 @@ for (const [name, m, scored, reason] of CASES) {
   const legacyPuts = puts.slice(putsBefore), legacySql = prepared.slice(prepBefore);
   const C = await current(b);
   check(`${name}: legacy route answers 200`, L.status === 200 && L.json.success === true, L);
+  // #180: the migration notes name every field that exists on one of the two routes only.
+  const only = (x, y) => Object.keys(x).filter((k) => !(k in y));
+  const undocumented = [...only(L.json, C.json), ...only(C.json, L.json)].filter((k) => !MOVING.includes("`" + k + "`"));
+  check(`${name}: the migration notes name every field the two routes do not share`, MOVING.length > 500 && undocumented.length === 0, undocumented);
   check(`${name}: legacy and /api/wallet-score agree on scored (${scored}) and reason (${reason})`,
     L.json.scored === C.json.scored && (L.json.reason || null) === (C.json.reason || null) &&
     (L.json.scored !== false) === scored && (L.json.reason || null) === reason,

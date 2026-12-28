@@ -15,14 +15,13 @@
  * These are ORACLES FOR CHECKING. They share no code with
  * validation/lib/liquidation-cascade.js, scripts/validation/stress-propagation.mjs
  * or worker/lib/model-compare.js, and replace none of them. The rational
- * helpers come from ./invariants.js (#1114), which shares no code with those
- * either. Outputs are exact scenario results for stated synthetic inputs and
+ * helpers are those of INT-044 (tools/intel/lib/numref.js, #1112) under the
+ * short names of ./invariants.js, and share no code with those either. Outputs are exact scenario results for stated synthetic inputs and
  * rules: not probabilities, forecasts or expected losses.
  *
- * The qualified numerical reference is PROVISIONAL UNTIL DeFiScoring/website#1112
- * (INT-044) and chain-state inputs PROVISIONAL UNTIL DeFiScoring/website#1113
- * (INT-045); see REFERENCE_INTERFACE in ./stress-scenarios.js. Only synthetic
- * inputs exist today.
+ * numref has no clearing vector and no fire sale, so those rules are stated
+ * here only. The INT-045 fixtures (#1113) describe tokens, a pool and a bridge,
+ * not a network of banks, so every network here is synthetic.
  *
  * Every oracle first takes a plain-data snapshot of its params
  * (JSON.parse(JSON.stringify(params)) inside try/catch), validates that

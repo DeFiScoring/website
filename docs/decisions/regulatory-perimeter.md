@@ -1,6 +1,6 @@
 # Decision card: regulatory perimeter, target jurisdictions and customer types (#544)
 
-**State:** undecided. Legal review has **not been commissioned**.
+**State:** decided on 2026-12-26: option A, control facts only. Legal review has **not been commissioned**.
 **Deciding role:** the designated owner. Legal advice and jurisdiction analysis stay private.
 **Prepared:** 2026-12-15, S10, from main `4f50091a`.
 **Related:** #128 and #129 (RWA legal module), #151, #188 and #190 (control facets), #540 (claims lint), #545 (naming; it carries the statutory texts the owner collected on 2026-12-14), #202.
@@ -40,9 +40,11 @@ This card is not legal advice. It makes no finding that any regime applies.
 
 | Field | Value |
 |---|---|
-| Option | |
-| Date | |
-| Customer types and jurisdictions (or "not decided") | |
-| Legal review: not commissioned / commissioned / received | |
-| Revisit trigger | |
-| Follow-up issue (option C) | |
+| Option | A. The site mentions no regulatory regime; it states control facts only |
+| Date | 2026-12-26 ([record](https://github.com/DeFiScoring/website/issues/200)) |
+| Customer types and jurisdictions (or "not decided") | **Not stated** with the answer |
+| Legal review: not commissioned / commissioned / received | Not commissioned |
+| Revisit trigger | **Not stated.** Proposed: the first paid customer in a named jurisdiction |
+| Follow-up issue (option C) | Not needed under option A |
+
+The RWA pages follow this since 2026-12-27: `/dashboard/legal-compliance/` shows where an issuer is registered, its identity checks and its transfer restrictions, without a regime, score or trend, and `test/rwa-dossier-modules.mjs` keeps regimes out. Two other places name one and are left for the owner: the privacy page (a reader's rights) and the pricing page (the name of a planned sanctions list product).

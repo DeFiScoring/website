@@ -78,6 +78,12 @@ export const DATASETS = Object.freeze({
     basis: "daily 03:17 cron; sanctions.js status reads this row (exactly 48 h is fresh; inclusive budget, #759)",
     consequence: "screening shows the list age; past withhold the seed floor is the only list",
   },
+  provider_listing: {
+    owner_job: "reconcile-registry", owner_issue: "#154",
+    cadence_ms: 1 * DAY, stale_after_ms: 2 * DAY, withhold_after_ms: 7 * DAY, approved: false,
+    basis: "daily 03:17 cron (worker/index.js); stale after two missed runs",
+    consequence: "an old listing is not compared with the registry; the crosswalk coverage names its age",
+  },
   nft_floor: {
     owner_job: "request-time (nft.js)", owner_issue: "#141",
     cadence_ms: 5 * MIN, stale_after_ms: 1 * HOUR, withhold_after_ms: 1 * DAY, approved: false,

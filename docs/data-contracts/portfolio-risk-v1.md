@@ -8,6 +8,7 @@ Status: **built, off by default.** `handleV1` serves these routes only when
 | `GET /api/v1/portfolios/{id}/lookthrough?as_of=&depth=` | signed in, owner | v1 envelope, [lookthrough.md](lookthrough.md) |
 | `GET /api/v1/portfolios/{id}/lookthrough/runs?limit=&after=` | signed in, owner | v1 envelope, `data.runs[]` |
 | `GET /api/v1/portfolios/{id}/concentration?by=&as_of=&depth=` | signed in, owner | v1 envelope |
+| `GET /api/v1/portfolios/{id}/analysis?as_of=&depth=&scenario=&asset_id=&discount=` | signed in, owner | `portfolio_analysis`, [portfolio-adapter.md](portfolio-adapter.md), plus `run` |
 | `GET /api/v1/scenarios/templates` | public | `{ templates[], not_runnable[], disclaimer }` |
 | `POST /api/v1/scenarios/run` | signed in, Pro or higher | `{ ok, run, input_run, already_stored }`, 201 when new, 200 when already stored |
 | `GET /api/v1/scenarios/runs/{run_id}` | signed in, owner | `{ ok, run, lookthrough_run_id }` |
@@ -33,6 +34,12 @@ accept prices, depth or reserve evidence from the request.
   `opened_by_id: true`. `limit` is 1 to 100, 50 if left out. `links.next` is the
   next page, or null. A portfolio with no stored run is `empty`.
   The portfolio page reads this list only when the reader opens it.
+- `/analysis` is the one read of `/research/portfolio/`: totals, positions, every
+  concentration and what is left out, from the latest stored run. It prices
+  nothing. Without a run it is `422 insufficient_inputs`. With `scenario=` it shows
+  a scenario of that run only if the member ran it before; reading runs nothing
+  and uses no quota. `scenario` is null otherwise. After a change in the holdings
+  it lists `positions_changed_since_run`.
 - Holdings with no run are `unavailable`, with no figure. A portfolio with no
   holdings is `empty`, with no sample rows.
 - A portfolio with a wallet that nobody has read yet is `unavailable`, not `empty`.
@@ -112,11 +119,21 @@ Unknown fields are refused.
 
 `/dashboard/stress-lab/?portfolio=prt_…` is built only when `stress_lab` is true
 in `_config.yml` (off by default). It runs one template at a time and prints the
-server's answer. `&run=scn_…` reopens a stored run. With no portfolio, or signed
-out, it shows a labelled sample on invented holdings. A refused run prints no
+server's answer. `&run=scn_…` reopens a stored run. A refused run prints no
 figure.
 
-There is no portfolio list route, so the page is opened from a link. Tests:
+The card at the top asks `GET /api/v1/portfolios` for the portfolios to choose
+from, and choosing one reloads the page with `?portfolio=`. Signed out, it links
+to sign-in and back. With no portfolio yet, it links to `/dashboard/portfolios/`
+where `portfolios_page` is true. That list needs `PORTFOLIO_API_ENABLED`; a 404
+is shown as "not available yet", and a link with `?portfolio=` still works. Until
+a portfolio is chosen, the settings are hidden and a labelled sample on invented
+holdings is shown. The portfolios page links here with its portfolio chosen.
+
+Shares (discount, depth, deviation, recovery) are entered and printed in percent.
+The request and the stored run keep them as fractions.
+
+Tests:
 `test/stress-lab.mjs` and `test/stress-lab-browser.mjs`.
 
 ## How long runs are kept

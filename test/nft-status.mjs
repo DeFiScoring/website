@@ -66,7 +66,7 @@ for (const [name, [fn, reason]] of Object.entries(TIER_FAILURES)) {
   const r = await getNftCollections(ETH, env, W);
   check(`${name}: unavailable, collections null (was [])`, r.status === "unavailable" && r.collections === null, r);
   check(`${name}: reservoir tier reason ${reason}; keyed tiers not_configured`,
-    JSON.stringify(r.tiers) === JSON.stringify([{ source: "alchemy", reason: "not_configured" }, { source: "moralis", reason: "not_configured" }, { source: "reservoir", reason }]), r.tiers);
+    JSON.stringify(r.tiers) === JSON.stringify([{ source: "moralis", reason: "not_configured" }, { source: "reservoir", reason }]), r.tiers);
   check(`${name}: nothing cached`, env.DEFI_CACHE.m.size === 0, [...env.DEFI_CACHE.m.keys()]);
 }
 // S02-066: a collection whose count is missing or unreadable stays listed with count null and is
@@ -113,24 +113,24 @@ for (const [name, [fn, reason]] of Object.entries(TIER_FAILURES)) {
 // --- combinations ---------------------------------------------------------------------
 {
   reset();
-  behaviour["alchemy.com"] = () => J({ error: "x" }, 500);
+  behaviour["moralis.io"] = () => J({ error: "x" }, 500);
   behaviour["api.reservoir.tools"] = () => J({ collections: [] });
-  const r = await getNftCollections(ETH, freshEnv({ ALCHEMY_KEY: "secret-alchemy-key" }), W);
-  check("tier 1 fails, tier 3 answers empty → observed_zero from reservoir", r.status === "observed_zero" && r.source === "reservoir", r);
+  const r = await getNftCollections(ETH, freshEnv({ MORALIS_KEY: "secret-moralis-key" }), W);
+  check("tier 1 fails, tier 2 answers empty → observed_zero from reservoir", r.status === "observed_zero" && r.source === "reservoir", r);
 }
 {
   reset();
-  behaviour["alchemy.com"] = () => J({ error: "x" }, 401);
+  behaviour["moralis.io"] = () => J({ error: "x" }, 401);
   behaviour["api.reservoir.tools"] = () => J({}, 503);
-  const r = await getNftCollections(ETH, freshEnv({ ALCHEMY_KEY: "secret-alchemy-key" }), W);
-  check("reasons carry no credential or URL", !JSON.stringify(r).includes("secret-alchemy-key") && !/https?:/.test(JSON.stringify(r)) &&
+  const r = await getNftCollections(ETH, freshEnv({ MORALIS_KEY: "secret-moralis-key" }), W);
+  check("reasons carry no credential or URL", !JSON.stringify(r).includes("secret-moralis-key") && !/https?:/.test(JSON.stringify(r)) &&
     r.reason === "all_providers_failed", r);
 }
 {
   reset();
   const r = await getNftCollections(AVAX, freshEnv(), W);
   check("no keys and chain unsupported by the keyless tier → unavailable, no_provider_for_chain",
-    r.status === "unavailable" && r.reason === "no_provider_for_chain" && r.tiers[2].reason === "unsupported_chain", r);
+    r.status === "unavailable" && r.reason === "no_provider_for_chain" && r.tiers[1].reason === "unsupported_chain", r);
 }
 {
   reset();

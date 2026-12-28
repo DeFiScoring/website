@@ -34,6 +34,19 @@ globalThis.fetch = async () => { netCalls++; throw new Error("no network in reco
       r.findings.every((f) => /^[0-9a-f]{64}$/.test(f.dedupe_key) && f.sides.length >= 1));
   }
 
+  // ---- a further chain of a known asset, and a retired contract -----------------
+  {
+    const known = REG.deployments[0], [chain, rest] = known.natural_key.split("/"), [, ref] = rest.split(":"), other = "0x" + "9".repeat(40);
+    const d = (chainReference, assetReference) => ({ chainNamespace: "eip155", chainReference, assetNamespace: "erc20", assetReference });
+    const own = { chainNamespace: chain.split(":")[0], chainReference: chain.split(":")[1], assetNamespace: rest.split(":")[0], assetReference: ref };
+    const list = (deployments) => [{ provider: "provider-z", observedAt: 1764000000000, run: { ok: true, pagesExpected: 1, pagesReceived: 1 }, items: [{ providerId: "z-1", providerIdKind: "asset", ticker: "Z", deployments }] }];
+    const r = reconcile(list([own, d("990077", other)]), REG), nc = ofType(r, "new-candidate");
+    check("a known asset listed with a contract the registry does not have → one finding that names both, and the mapping is still proposed", nc.length === 1 && nc[0].subject_key === `eip155:990077/erc20:${other}` && nc[0].sides[1].value === known.asset_id && r.proposals.length === 1 && r.proposals[0].subject_id === known.asset_id, r);
+    const retired = { ...REG, retired: [{ natural_key: `eip155:990077/erc20:${other}`, asset_id: known.asset_id, status: "deprecated" }] };
+    const o = reconcile(list([own, d("990077", other)]), retired), ad = ofType(o, "attribute-divergence");
+    check("a retired contract that is still listed is reported as retired, never as a new candidate", ofType(o, "new-candidate").length === 0 && ad.length === 1 && ad[0].sides[0].value === "deprecated" && ad[0].sides[0].attribute === "status" && o.blocked_subjects.length === 0, o.findings);
+  }
+
   // ---- a ticker listed twice -------------------------------------------------
   {
     const r = reconcile(fx.scenarios.tickerTwice, REG);
@@ -72,6 +85,10 @@ globalThis.fetch = async () => { netCalls++; throw new Error("no network in reco
     check("…the mapping is not closed by the diff, only flagged for steward acceptance",
       d[0].action.startsWith("steward-review") && !("closures" in r2));
     const back = reconcile(fx.scenarios.tickerTwice, REG, r2.next);
+    // The mapping was closed and made again between two runs: its absences are not the new one's.
+    const unmapped = { ...REG, mappings: REG.mappings.filter((m) => m.provider_id !== "a-3") };
+    const gone = reconcile(fx.scenarios.dropped, unmapped, r1.next), listedAgain = reconcile(fx.scenarios.tickerTwice, unmapped, r1.next);
+    check("a counter does not outlive its mapping, listed or not", !("provider-a|asset|a-3" in gone.next.missing) && !("provider-a|asset|a-3" in listedAgain.next.missing), [gone.next.missing, listedAgain.next.missing]);
     check("an item that reappears resets its missing streak", !("provider-a|asset|a-3" in back.next.missing), back.next.missing);
   }
 

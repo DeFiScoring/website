@@ -5,6 +5,8 @@
  * worker/handlers/ingest-market.js through the observation tables (#160) and
  * the job-state tables (#142).
  */
+import REGISTER from "../docs/data-contracts/source-licences.json" with { type: "json" };
+import { TERMS } from "./lib/test-licences.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,7 +58,22 @@ check("subject outcomes include the issue's states",
   check("a live source without a licence is refused", sourceGate(live).reason === "unlicensed" && !sourceGate(live).enabled);
   check("'unregistered' licence is refused", sourceGate({ ...live, licence_id: "unregistered", redistribution: "x" }).reason === "unlicensed");
   check("a licence without a redistribution class is refused", sourceGate({ ...live, licence_id: "lic-1" }).reason === "redistribution-unrecorded");
-  check("a licence with a redistribution class is enabled", sourceGate({ ...live, licence_id: "lic-1", redistribution: "recorded-class" }).enabled === true);
+  // Naming a licence is not having one: the register decides.
+  const at = Date.parse("2026-12-20T00:00:00Z"), src = { ...live, licence_id: "lic-1", redistribution: "api" };
+  const gate = (x = {}, s = src, now = at) => sourceGate(s, { now, register: { schema: "source-licences/1", licences: [{ licence_id: "lic-1", source: "src:vendor", state: "active", redistribution: "api", upstreams: ["src:vendor"], effective: "2026-01-01", expires: null, decision_ref: "fixture", terms: TERMS(), ...x }] } });
+  check("a registered source in force, whose terms let the response be stored, is enabled", gate().enabled === true && gate().reason === null, gate());
+  for (const [name, g, reason] of [
+    ["a licence id nobody registered", sourceGate(src, { now: at }), "licence-not-in-register"],
+    ["another source's licence", gate({ source: "src:other" }), "licence-of-another-source"],
+    ["a wider class than the register's", gate({ redistribution: "display_only" }), "redistribution-differs-from-register"],
+    ["a licence under review", gate({ state: "under_review" }), "licence_under_review"],
+    ["a licence that has ended", gate({ expires: "2026-12-20" }), "licence_expired"],
+    ["terms nobody read", gate({ terms: undefined }), "right_store_raw_not_read"],
+    ["terms that do not settle storage", gate({ terms: TERMS({ store_raw: "unclear" }) }), "right_store_raw_unclear"],
+    ["terms that refuse storage", gate({ terms: TERMS({ store_raw: "refused" }) }), "right_store_raw_refused"],
+    ["an invalid register", gate({ decision_ref: null }), "register-invalid"],
+  ]) check(`${name}: refused (${reason})`, g.enabled === false && g.state === "disabled" && g.reason === reason, g);
+  for (const l of REGISTER.licences) check(`${l.licence_id}: no live request today`, sourceGate({ source_id: l.source, licence_id: l.licence_id, redistribution: l.redistribution }).enabled === false);
   check("operator switch disables a licensed source", sourceGate({ ...live, licence_id: "lic-1", redistribution: "c", enabled: false }).state === "disabled");
   check("recorded sources are refused outside tests", sourceGate({ ...live, recorded: true }).reason === "recorded-source-outside-test");
 }

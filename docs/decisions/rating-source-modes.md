@@ -7,7 +7,7 @@ Record: [rating-source-modes.json](rating-source-modes.json), revision `2026-12-
 
 ## Words used
 
-- `managed_provider`: a third-party managed API that production already reads (Alchemy, Moralis, Etherscan)
+- `managed_provider`: a third-party managed API that production already reads (Moralis, Etherscan)
 - `external_rpc`: a third-party RPC URL held in a Worker binding, such as `RPC_URL_<chainId>` or `ETH_RPC_URL`; such a binding counts here only when its URL is not a node of the owner
 - `self_hosted_node`: a node run by the designated owner, over HTTPS or the outbound connector, whatever binding holds its URL; the registry says so by `owner_class` designated_owner or by `hosting` on_prem or private_vm
 - `strict_gateway`: the Cloudflare-native source of the strict mode (#712, #785)

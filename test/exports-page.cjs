@@ -91,7 +91,7 @@ const reportSources = {
   let down = true;
   const lost = await open("u-a", { down: () => down });
   await seen(lost.page, "could not be reached");
-  down = false; await lost.page.getByRole("button", { name: "Try again" }).click(); await seen(lost.page, "You have no saved exports");
+  down = false; await lost.page.locator("#ex-root").getByRole("button", { name: "Try again" }).click(); await seen(lost.page, "You have no saved exports");
   ok("offline: Try again recovers", true);
   await lost.ctx.close();
 

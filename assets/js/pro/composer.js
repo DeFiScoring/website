@@ -7,7 +7,7 @@
 //
 //   defaultLayout(template)                      → layout
 //   moveSection(layout, id, delta)               keyboard reorder (Alt+↑/↓ in the UI)
-//   setNotes(layout, on)  setSettings(layout, patch)
+//   setNotes(layout, on)  addNotesSection(layout)  setSettings(layout, patch)
 //   previewModel(revision, layout, opts)         → the one object preview, print, CSV and JSON render
 //   currencySwitch(revision, ccy)                → { ok } | { ok:false, reason:"fx_unknown" }
 //   staleEvidence(revision, { now, maxAgeHours })
@@ -15,8 +15,9 @@
 //   MANDATORY_DISCLOSURES
 // ----------------------------------------------------------------------------
 
-import { lendingMetrics, scopedLabel, SECTION_IDS, usableRate } from "./revision.js";
+import { holdsAddress, lendingMetrics, scopedLabel, SECTION_IDS, usableRate } from "./revision.js";
 import { dec, fixed, fixedHealth } from "./canon.js";
+import { attachmentFor } from "./attachments.js";
 
 export const PREVIEW_SCHEMA = "report-preview/1";
 
@@ -51,6 +52,13 @@ export function moveSection(layout, id, delta) {
   return { ...layout, sections: s, moved: true, announce: `${SECTION_LABELS[id]} moved to position ${j + 1} of ${s.length}` };
 }
 export const setNotes = (layout, on) => ({ ...layout, notes_enabled: !!on });
+/** A layout without a notes section gets one, before the methodology, so that notes have a place to show. */
+export function addNotesSection(layout) {
+  if (layout.sections.includes("notes")) return layout;
+  const s = layout.sections.slice(), at = s.indexOf("methodology");
+  s.splice(at < 0 ? s.length : at, 0, "notes");
+  return { ...layout, sections: s };
+}
 
 /** A saved or imported layout, reduced to known sections and validated settings. */
 export function normalizeLayout(layout = {}) {
@@ -76,8 +84,10 @@ export function currencySwitch(revision, ccy) {
 
 export function staleEvidence(revision, { now, maxAgeHours = 24 } = {}) {
   const limit = Date.parse(now) - maxAgeHours * 3600e3;
-  return revision.evidence.filter((e) => e.status === "stale" || !(Date.parse(e.observed_at) >= limit)).map((e) => e.id);
+  return datedRows(revision).filter((e) => e.status === "stale" || !(Date.parse(e.observed_at) >= limit)).map((e) => e.id);
 }
+// A book without evidence records is as old as its positions.
+const datedRows = (revision) => (revision.evidence.length ? revision.evidence : revision.positions);
 
 /**
  * Freshness of a saved revision's sources, checked when a draft is resumed.
@@ -86,13 +96,15 @@ export function staleEvidence(revision, { now, maxAgeHours = 24 } = {}) {
  */
 export function sourceFreshness(revision, { now, maxAgeHours = 24 } = {}) {
   if (!now || Number.isNaN(Date.parse(now))) return null;
-  const stale = staleEvidence(revision, { now, maxAgeHours });
-  const times = revision.evidence.map((e) => e.observed_at).filter(Boolean).sort();
+  // A report of attached sections only has neither: its cutoff is its date.
+  const rows = datedRows(revision).length ? datedRows(revision) : [{ id: "cutoff", observed_at: revision.cutoff }];
+  const stale = staleEvidence({ evidence: rows }, { now, maxAgeHours });
+  const times = rows.map((e) => e.observed_at).filter(Boolean).sort();
   return {
     checked_at: now, max_age_hours: maxAgeHours, status: stale.length ? "stale" : "current",
     stale_evidence: stale, oldest_observed_at: times[0] || null, cutoff: revision.cutoff || null,
     message: stale.length
-      ? `Source data is stale: ${stale.length} of ${revision.evidence.length} evidence items are older than ${maxAgeHours} hours (oldest ${times[0]}). This preview keeps the saved revision; refreshing starts a new one.`
+      ? `Source data is stale: ${stale.length} of ${rows.length} evidence items are older than ${maxAgeHours} hours (oldest ${times[0]}). This preview keeps the saved revision; refreshing starts a new one.`
       : `Source data is current as of ${now} (cutoff ${revision.cutoff}).`,
   };
 }
@@ -101,16 +113,24 @@ const UNIT_LABEL = { "1": "", "1000": " thousand", "1000000": " million" };
 const UNIT_FACTOR = { "1": "1", "1000": "0.001", "1000000": "0.000001" };
 // `v` is the exact amount in the revision's currency. Convert and scale exactly,
 // then round once, so the printed figure and the CSV/JSON value cannot disagree.
+// An amount that is not zero never reads as zero: `value` is then the exact amount
+// and the figure says which side of zero it is on ("<0.01 USD", ">-0.01 USD").
 function money(v, unit, ccy, rate = "1") {
   if (v == null) return null;
   const converted = dec.mul(v, rate);
   const scaled = dec.mul(converted, UNIT_FACTOR[unit]);
-  return { value: dec.round(converted, 2), display: `${fixed(scaled, unit === "1" ? 2 : 3)} ${ccy}${UNIT_LABEL[unit]}` };
+  const places = unit === "1" ? 2 : 3;
+  const rounded = dec.round(converted, 2);
+  const small = !dec.isZero(converted) && dec.isZero(dec.round(scaled, places));
+  const figure = small ? (dec.cmp(converted, "0") < 0 ? ">-" : "<") + `0.${"1".padStart(places, "0")}` : fixed(scaled, places);
+  return { value: dec.isZero(rounded) ? converted : rounded, display: `${figure} ${ccy}${UNIT_LABEL[unit]}` };
 }
 
 /**
  * Build the preview. opts = { audience: "owner"|"recipient", now, mode: "current"|"historical",
- *   currency?, output_mode?: "exceptions_only", restricted_fields?: [field names], maxAgeHours? }
+ *   currency?, output_mode?: "exceptions_only", restricted_fields?: [field names], maxAgeHours?,
+ *   notes?: [{ id, text, visibility }] the owner's own words, never part of the revision,
+ *   simulated?: text shown wherever a built-in sample is printed or exported }
  * Returns { status, ... } where status is:
  *   ready                       may render and export
  *   choose_historical_or_refresh stale evidence in current mode
@@ -120,9 +140,10 @@ export function previewModel(revision, layout, opts = {}) {
   const audience = opts.audience || "owner";
   const stale = opts.now ? staleEvidence(revision, opts) : revision.evidence.filter((e) => e.status === "stale").map((e) => e.id);
   const mode = opts.mode === "historical" || revision.mode === "historical" ? "historical" : "current";
-  if (stale.length && mode === "current") {
+  // A withheld revision shows no figure at any age, so there is nothing to date or refresh first.
+  if (stale.length && mode === "current" && revision.state !== "withheld") {
     return { schema: PREVIEW_SCHEMA, status: "choose_historical_or_refresh", stale_evidence: stale, revision_digest: revision.digest,
-      message: "Some evidence is older than the freshness limit. Preview it as a dated historical report, or refresh into a new revision." };
+      message: "Some of this report's data is out of date. Preview it as a dated historical report, or refresh it into a new revision." };
   }
   const ccy = opts.currency || revision.currency;
   const cs = currencySwitch(revision, ccy);
@@ -177,10 +198,11 @@ export function previewModel(revision, layout, opts = {}) {
     label: `${s.section} ${s.kind}: ${s.coverage.label}`,
   }));
 
+  const allNotes = [...revision.notes, ...ownNotes(opts.notes)];
   const notes = layout.notes_enabled && revision.state !== "withheld"
-    ? revision.notes.filter((n) => audience === "owner" || n.visibility === "recipient")
+    ? allNotes.filter((n) => audience === "owner" || n.visibility === "recipient")
     : [];
-  const hiddenNotes = revision.notes.length - notes.length;
+  const hiddenNotes = allNotes.length - notes.length;
 
   // Only known sections render. A layout or template that names anything else
   // (a field, another book's data) is refused and reported, never rendered.
@@ -244,6 +266,7 @@ export function previewModel(revision, layout, opts = {}) {
     output_mode,
     output_label,
     revision_id: revision.revision_id, revision_digest: revision.digest, parent_revision: revision.parent_revision,
+    ...(opts.simulated ? { simulated: String(opts.simulated) } : {}),
     audience, mode, currency: ccy, fx: cs.rate === "1" ? null : { rate: cs.rate, as_of: cs.as_of },
     cutoff: revision.cutoff, observed_at: revision.observed_at,
     refused_sections, omitted_sections,
@@ -255,13 +278,14 @@ export function previewModel(revision, layout, opts = {}) {
     sections, positions, subtotals, scenarios,
     exclusions: revision.exclusions.map((x) => { const a = positions.find((p) => p.id === x.position_id)?.account; return a ? { ...x, account: a } : x; }),
     account_subtotals, sources: revision.sources || null, flows, commentary, commentary_omitted,
+    ...(COMMENTARY_REFUSAL[commentary_omitted] ? { commentary_refusal: COMMENTARY_REFUSAL[commentary_omitted] } : {}),
     ...(wallet_scope ? { wallet_scope, consolidated_exposure: {
       holdings: total(revision.positions.filter((p) => p.kind !== "debt")),
       debt: total(revision.positions.filter((p) => p.kind === "debt")),
     } } : {}),
     // Attached sections render only inside a section this layout shows.
     attachments: (revision.attachments || []).filter((a) => sections.some((s) => s.id === a.section))
-      .map((a) => (restricted.has("value") ? { ...a, notes: [], rows: a.rows.map((r) => ({ ...r, value: null, reason: "restricted" })) } : a)),
+      .map((a) => attachmentFor(a, { audience, restricted, hideValues, redactions })),
     // Attached rows are frozen text: never converted or scaled. They keep the
     // revision's own currency at unit 1, whatever display currency or unit the
     // layout picked, and every output says so (#783, #784).
@@ -272,6 +296,10 @@ export function previewModel(revision, layout, opts = {}) {
 }
 
 const UNASSIGNED = "No wallet recorded";
+
+// Anything that is not marked for recipients stays with the owner.
+const ownNotes = (list) => (Array.isArray(list) ? list : []).filter((n) => typeof n?.text === "string" && n.text.trim())
+  .map((n) => ({ id: String(n.id), text: n.text.trim(), visibility: n.visibility === "recipient" ? "recipient" : "owner" }));
 
 /** Two wallets may carry the same alias; the report still has to tell them apart. */
 function distinctLabels(labels) {
@@ -293,6 +321,9 @@ function redactFlowAmounts(flows, redactions) {
   redactions.push(...flows.economic.map((e) => `${e.id}.amounts`), ...flows.costs.map((c) => `${c.ref}.amount`));
 }
 
+/** Shown in every output when an explanation is refused for what it says. The other reasons are not about its text. */
+const COMMENTARY_REFUSAL = Object.freeze({ wallet_address: "The AI explanation was left out because its text or details contain what looks like a wallet address. The figures are unchanged." });
+
 function acceptedCommentary(c, revision, { audience, enabled, stale }) {
   const omit = (reason) => ({ commentary: null, reason });
   if (!c) return omit(null);
@@ -303,7 +334,10 @@ function acceptedCommentary(c, revision, { audience, enabled, stale }) {
       || typeof c.accepted_receipt !== "string" || !c.accepted_receipt.trim() || !Array.isArray(c.evidence_ids) || !c.evidence_ids.length) return omit("incomplete");
   const allowed = new Set(revision.evidence.filter((e) => e.status === "current" && !stale.includes(e.id)).map((e) => e.id));
   if (!c.evidence_ids.every((id) => allowed.has(id))) return omit("evidence_unavailable");
-  return { reason: null, commentary: { id: String(c.id), text: c.text, method: c.method, evidence_ids: [...new Set(c.evidence_ids)].sort(),
+  // Every wallet in a report is an alias. Text that names an address is left out whole, never edited.
+  if ([c.id, c.text, c.method, c.accepted_receipt].some((s) => holdsAddress(String(s)))) return omit("wallet_address");
+  // The origin is set here, not read: an acceptance made before the field existed is AI text too.
+  return { reason: null, commentary: { id: String(c.id), origin: "ai_generated", text: c.text, method: c.method, evidence_ids: [...new Set(c.evidence_ids)].sort(),
     accepted_receipt: c.accepted_receipt, revision_digest: c.revision_digest } };
 }
 

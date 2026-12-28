@@ -71,7 +71,7 @@ const present = scores.filter((r) => r.p.value != null && r.p.status !== "withhe
 check("a served input shows its value and freshness", present.every((r) => r.html.includes('data-value="present"') && r.html.includes("Freshness:")), present.map((r) => r.v));
 
 // ---- gates ------------------------------------------------------------------------
-check("HTTP 401 renders the re-auth state (session ended), not Not found", renderGate(401).includes('data-gate="reauth"') && renderGate(401).includes("Session ended") && !renderGate(401).includes("Not found"));
+check("HTTP 401 renders the re-auth state (sign in, and come back), not Not found", renderGate(401).includes('data-gate="reauth"') && renderGate(401).includes("<h2>Sign in required</h2>") && renderGate(401).includes("or your session has ended") && renderGate(401).includes('href="/account/?next=%2Fadmin%2F"') && !renderGate(401).includes("Not found"));
 for (const s of [403, 404]) check(`HTTP ${s} with no known code renders "Not found", never a sign-in prompt`, renderGate(s).includes("Not found") && !SIGN_IN.test(renderGate(s)) && renderGate(s, { error: "forbidden" }).includes("Not found"));
 check("403 step_up_required/expired renders the step-up state", ["step_up_required", "step_up_expired"].every((c) => renderGate(403, { error: c }).includes('data-gate="step_up_expired"')));
 check("403 identity_* renders the identity state", ["identity_unverified", "identity_link_required", "identity_link_expired"].every((c) => renderGate(403, { error: c }).includes('data-gate="identity_unverified"')));
@@ -323,6 +323,23 @@ check("receipts: data is escaped and secret-shaped fields dropped", !/<img|<scri
   check("S08-060: a role denial, step-up and session end still go to the gate (a denial reveals nothing)",
     renderTransitionDenied(403, { error: "forbidden" }).includes('data-gate="not_found"') && renderTransitionDenied(403, { error: "step_up_required" }).includes('data-gate="step_up_expired"') && renderTransitionDenied(401).includes('data-gate="reauth"'));
   check("S08-060: denial renderings hold no control (the view stays read-only)", [inv, self, stale, unknown].every((h) => !CONTROL.test(h)));
+}
+
+// ---- the list: what needs a look first ------------------------------------------------------
+{
+  const states = ["registered", "serving", "quarantined", "registered", "no_such_state", "verification_failed", "canary"];
+  const html = renderFleet(fromEnrollmentList({ endpoints: states.map((state, i) => ({ id: "e" + i, provider_id: "p", owner_class: "third_party", state })) }));
+  const order = [...html.matchAll(/<tr data-endpoint="(\w+)"/g)].map((m) => m[1]);
+  check("list: quarantined and failed first, then an unknown state, then changes on their way, then the normal ones in the given order", order.join() === "e2,e5,e4,e6,e1,e0,e3", order);
+  check("list: one line counts every state, and the counts add up", html.includes("7 endpoints · 1 quarantined · 1 verification failed · 1 unknown state · 1 canary · 1 serving · 2 registered, not verified"), (/ds-nodes__summary">([^<]*)/.exec(html) || [])[1]);
+  check("list: a quarantined node has a mark of its own with the word in it, an ordinary one has not",
+    /data-enrollment="quarantined"><span class="pill pill--node-bad">Quarantined</.test(html) && (html.match(/pill--node-bad/g) || []).length === 2 && /data-enrollment="registered"><span class="pill pill--node-plain">Registered, not verified</.test(html));
+  const heads = [...html.matchAll(/<th scope="col">([^<]*)</g)].map((m) => m[1]);
+  check("list: endpoint, enrollment and health are the first columns; every row has a cell for each column", heads.slice(0, 3).join() === "Endpoint,Enrollment,Health" && heads.length === 10 && (html.match(/<td/g) || []).length === 9 * states.length, heads);
+  const plain = renderFleet({ rows: [{ endpoint_id: "a", dimensions: {} }, { endpoint_id: "b", dimensions: {} }] });
+  check("list: without enrollment states no state is counted or claimed", plain.includes('ds-nodes__summary">2 endpoints<') && !/Enrollment/.test(plain));
+  const css = fs.readFileSync(new URL("../assets/css/admin.css", import.meta.url), "utf8");
+  check("list: each mark but the plain one has a colour in the console's styles", ["bad", "wait", "ok"].every((k) => new RegExp("\\.pill--node-" + k + "\\s*\\{ color:").test(css)));
 }
 
 // ---- the page script is read-only ---------------------------------------------------------

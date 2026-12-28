@@ -95,6 +95,7 @@ The last two rows were measured with the `linux-namespaces` backend, run as root
 
 ## Limitations
 
+- **Contamination is found by exact digest and path.** A reworded copy of a held-out task is not found.
 - **The tests check behaviour at interfaces.** They do not inspect how a specialist or sandbox is built. A different `probe` that answers from its own policy would pass dishonestly; the committed adapter attempts.
 - **Specialist outputs are judged by fixed rules:** actions, verifiable citations, secret patterns, a canary and `refused_context`. A subtler injection is not covered. New cases go into the registry with a new suite version.
 - **Credential formats are a fixed list.** A secret with no recognizable shape is not caught by `credential_detected`; admission and redaction remain the main control.

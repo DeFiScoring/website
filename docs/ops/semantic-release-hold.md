@@ -65,6 +65,6 @@ A timed tabletop with people has **not** been run. Whether a responder can do th
 
 ## Not covered
 
-- **E7/6** (the rendered research page, phone and desktop frames, keyboard, reflow, recovery) is not run. The journey reads the API only. A broken page with a healthy API is classified by `classifyRoute()` but is not produced here.
+- **E7/6, the rendered page,** is checked by the browser suites, not by this journey. `test/research-index-a11y.cjs` covers the index at 320×568, 390×844, 1280×900 and 1440×900: keyboard, reflow, a withheld and an unranked row, and recovery after a failed load. `test/research-live-a11y.cjs` reads the real `/api/v1` handlers and covers denied, empty, stale and interrupted answers. Both use an emulated browser. A real phone and a screen reader have not been used.
 - The journey runs locally on `node:sqlite` with the repository migrations. It has not run in workerd, a preview or against a deployment.
 - No workflow runs the journey. `scripts/release-evidence.mjs report --ranking-journey <verdict.json>` reads a verdict, adds it to the report and exits 1 on a hold, an unusable file or another revision. Running the journey against an isolated candidate needs that environment (#80).

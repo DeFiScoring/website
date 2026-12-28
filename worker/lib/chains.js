@@ -3,7 +3,7 @@
 // Single source of truth for the 11 EVM chains the platform supports.
 //
 // Each chain entry intentionally lists IDs for every provider we may consult
-// (Alchemy, Moralis, Covalent, CoinGecko, DefiLlama, Etherscan v2). Provider
+// (Moralis, Covalent, CoinGecko, DefiLlama, Etherscan v2). Provider
 // selection lives in worker/lib/providers.js — adding a new chain here is the
 // only step needed to make every handler aware of it.
 //
@@ -15,7 +15,7 @@
 export const CHAINS = [
   {
     id: 'ethereum', name: 'Ethereum', chainId: 1, tier: 1,
-    alchemy: 'eth-mainnet', moralis: 'eth', covalent: 1,
+    moralis: 'eth', covalent: 1,
     coingecko: 'ethereum', defillama: 'ethereum',
     nativeSymbol: 'ETH', nativeCoingeckoId: 'ethereum',
     explorer: 'https://etherscan.io',
@@ -23,7 +23,7 @@ export const CHAINS = [
   },
   {
     id: 'optimism', name: 'Optimism', chainId: 10, tier: 1,
-    alchemy: 'opt-mainnet', moralis: 'optimism', covalent: 10,
+    moralis: 'optimism', covalent: 10,
     coingecko: 'optimistic-ethereum', defillama: 'optimism',
     nativeSymbol: 'ETH', nativeCoingeckoId: 'ethereum',
     explorer: 'https://optimistic.etherscan.io',
@@ -31,7 +31,7 @@ export const CHAINS = [
   },
   {
     id: 'arbitrum', name: 'Arbitrum One', chainId: 42161, tier: 1,
-    alchemy: 'arb-mainnet', moralis: 'arbitrum', covalent: 42161,
+    moralis: 'arbitrum', covalent: 42161,
     coingecko: 'arbitrum-one', defillama: 'arbitrum',
     nativeSymbol: 'ETH', nativeCoingeckoId: 'ethereum',
     explorer: 'https://arbiscan.io',
@@ -39,7 +39,7 @@ export const CHAINS = [
   },
   {
     id: 'base', name: 'Base', chainId: 8453, tier: 1,
-    alchemy: 'base-mainnet', moralis: 'base', covalent: 8453,
+    moralis: 'base', covalent: 8453,
     coingecko: 'base', defillama: 'base',
     nativeSymbol: 'ETH', nativeCoingeckoId: 'ethereum',
     explorer: 'https://basescan.org',
@@ -47,7 +47,7 @@ export const CHAINS = [
   },
   {
     id: 'polygon', name: 'Polygon', chainId: 137, tier: 1,
-    alchemy: 'polygon-mainnet', moralis: 'polygon', covalent: 137,
+    moralis: 'polygon', covalent: 137,
     coingecko: 'polygon-pos', defillama: 'polygon',
     nativeSymbol: 'POL', nativeCoingeckoId: 'polygon-ecosystem-token',
     explorer: 'https://polygonscan.com',
@@ -55,7 +55,7 @@ export const CHAINS = [
   },
   {
     id: 'bnb', name: 'BNB Chain', chainId: 56, tier: 2,
-    alchemy: 'bnb-mainnet', moralis: 'bsc', covalent: 56,
+    moralis: 'bsc', covalent: 56,
     coingecko: 'binance-smart-chain', defillama: 'bsc',
     nativeSymbol: 'BNB', nativeCoingeckoId: 'binancecoin',
     explorer: 'https://bscscan.com',
@@ -63,7 +63,7 @@ export const CHAINS = [
   },
   {
     id: 'avalanche', name: 'Avalanche', chainId: 43114, tier: 2,
-    alchemy: 'avax-mainnet', moralis: 'avalanche', covalent: 43114,
+    moralis: 'avalanche', covalent: 43114,
     coingecko: 'avalanche', defillama: 'avalanche',
     nativeSymbol: 'AVAX', nativeCoingeckoId: 'avalanche-2',
     explorer: 'https://snowtrace.io',
@@ -71,7 +71,7 @@ export const CHAINS = [
   },
   {
     id: 'gnosis', name: 'Gnosis', chainId: 100, tier: 2,
-    alchemy: null, moralis: 'gnosis', covalent: 100,
+    moralis: 'gnosis', covalent: 100,
     coingecko: 'xdai', defillama: 'xdai',
     nativeSymbol: 'xDAI', nativeCoingeckoId: 'xdai',
     explorer: 'https://gnosisscan.io',
@@ -79,7 +79,7 @@ export const CHAINS = [
   },
   {
     id: 'linea', name: 'Linea', chainId: 59144, tier: 2,
-    alchemy: 'linea-mainnet', moralis: 'linea', covalent: 59144,
+    moralis: 'linea', covalent: 59144,
     coingecko: 'linea', defillama: 'linea',
     nativeSymbol: 'ETH', nativeCoingeckoId: 'ethereum',
     explorer: 'https://lineascan.build',
@@ -87,7 +87,7 @@ export const CHAINS = [
   },
   {
     id: 'scroll', name: 'Scroll', chainId: 534352, tier: 2,
-    alchemy: 'scroll-mainnet', moralis: 'scroll', covalent: 534352,
+    moralis: 'scroll', covalent: 534352,
     coingecko: 'scroll', defillama: 'scroll',
     nativeSymbol: 'ETH', nativeCoingeckoId: 'ethereum',
     explorer: 'https://scrollscan.com',
@@ -95,7 +95,7 @@ export const CHAINS = [
   },
   {
     id: 'zksync', name: 'zkSync Era', chainId: 324, tier: 2,
-    alchemy: 'zksync-mainnet', moralis: 'zksync', covalent: 324,
+    moralis: 'zksync', covalent: 324,
     coingecko: 'zksync', defillama: 'era',
     nativeSymbol: 'ETH', nativeCoingeckoId: 'ethereum',
     explorer: 'https://explorer.zksync.io',

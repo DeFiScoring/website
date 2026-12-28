@@ -4,15 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Developer sandbox · DeFi Scoring</title>
-  <link rel="stylesheet" href="/sandbox.css">
-  <script defer src="/sandbox.js"></script>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="sandbox.css">
+  <script defer src="sandbox.js"></script>
 </head>
 <body>
   <main>
     <header>
       <span class="brand">DeFi Scoring</span>
       <h1>Developer sandbox</h1>
-      <p>Run the ratings API on synthetic data. Requests and temporary keys stay in this tab.</p>
+      <p class="notice"><strong>Sandbox.</strong> Every subject, holding and rating here is invented. Nothing on this page is a real rating.</p>
+      <p>Run the proposed ratings API (<!--VERSION-->) on synthetic data. Requests and temporary keys stay in this tab.</p>
     </header>
     <div class="layout">
       <section aria-labelledby="key-heading">
@@ -41,6 +43,7 @@
         <h3>Fixture usage</h3>
         <p id="usage">Issue a key to track requests.</p>
         <meter id="quota" min="0" max="6" value="0" aria-label="Fixture requests used" hidden></meter>
+        <ul id="days" aria-label="Requests by fixture day" hidden></ul>
       </section>
       <section aria-labelledby="request-heading">
         <h2 id="request-heading">Request and response</h2>
@@ -57,6 +60,34 @@
         <button id="run" class="primary">Run fixture request</button>
         <p id="result-status" role="status">Run a request to see its response.</p>
         <pre id="response" aria-label="JSON response" hidden></pre>
+      </section>
+      <section aria-labelledby="catalog-heading">
+        <h2 id="catalog-heading">Endpoints</h2>
+        <dl>
+          <!--CATALOG-->
+        </dl>
+      </section>
+      <section aria-labelledby="client-heading">
+        <h2 id="client-heading">Client to copy</h2>
+        <p>It shows a missing or stale value as its reason, never as a number. Read the key from your own secret store. Never put it in code, a URL or a chat.</p>
+        <button id="copy">Copy client</button>
+        <p id="copy-state" role="status"></p>
+        <details><summary>Show the client</summary><pre id="client" tabindex="0" aria-label="Client source"><!--CLIENT--></pre></details>
+      </section>
+      <section aria-labelledby="rights-heading">
+        <h2 id="rights-heading">Sandbox, production and data rights</h2>
+        <ul>
+          <li><strong>Sandbox keys</strong> start with <code>dfs_sbx_</code> and read invented data only.</li>
+          <li><strong>Production keys</strong> start with <code>dfs_prd_</code>. None can be issued without a recorded approval. This page cannot issue one.</li>
+          <li><strong>Reading a value does not give the right to pass it on.</strong> Internal use, showing it to your customers and redistributing it are separate rights.</li>
+          <li><strong>A field you may not receive</strong> is null with the reason <code>licence</code>.</li>
+        </ul>
+      </section>
+      <section aria-labelledby="changes-heading">
+        <h2 id="changes-heading">Changes</h2>
+        <ul>
+          <!--CHANGES-->
+        </ul>
       </section>
     </div>
   </main>

@@ -23,6 +23,7 @@ import { CHAINS, CHAINS_BY_ID, TIER1_IDS } from '../lib/chains.js';
 import { getNativeBalance, getErc20Balances } from '../lib/providers.js';
 import { priceTokensWithFallback, priceMultipleNatives } from '../lib/prices.js';
 import { getUsdFxRate, FIAT_RE } from '../lib/fx.js';
+import { chainReader, inputSources } from '../lib/chain/reader.js';
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
@@ -54,18 +55,40 @@ export function pricingSummary(chainRows) {
   return { unpricedCount, pricingStatus: unpricedCount ? 'partial' : 'complete' };
 }
 
-async function scanChain(chain, env, address, fiat, nativePxMap) {
+// The indexer lists every token of a wallet. The explorer finds only tokens that
+// moved recently, and reads the balance of a few of them. It is asked alone, so
+// the answer can say which list it is, also when no token was found.
+// The chain reader's own answer is the indexer's list. `list` follows whichever
+// path gave the tokens.
+async function readTokens(chain, env, address, reader) {
+  let list = 'complete';
+  const present = async (served) => {
+    let first;
+    try {
+      return await getErc20Balances(chain, { ...env, ETHERSCAN_API_KEY: '' }, address, { served });
+    } catch (e) { first = String(e.message || e).split(' | ').filter((m) => !m.startsWith('etherscan:')); }
+    try {
+      const recent = await getErc20Balances(chain, { ...env, MORALIS_KEY: '' }, address, { served });
+      list = 'recent_only';
+      return recent;
+    } catch (e) { throw new Error([...first, String(e.message || e)].join(' | ')); }
+  };
+  const tokens = await (reader ? getErc20Balances(chain, env, address, { reader, present }) : present());
+  return { tokens, list };
+}
+
+async function scanChain(chain, env, address, fiat, nativePxMap, reader) {
   // Capture per-source errors so we can surface "Polygon: rate limited" in
   // the UI instead of the user staring at $0 with no explanation.
   const errors = [];
-  const [native, tokens] = await Promise.all([
-    getNativeBalance(chain, env, address).catch((e) => {
+  const [native, { tokens, list }] = await Promise.all([
+    getNativeBalance(chain, env, address, { reader: reader?.input('native_balance') }).catch((e) => {
       errors.push({ source: 'native', message: String(e.message || e) });
       return 0;
     }),
-    getErc20Balances(chain, env, address).catch((e) => {
+    readTokens(chain, env, address, reader?.input('token_balances')).catch((e) => {
       errors.push({ source: 'erc20', message: String(e.message || e) });
-      return [];
+      return { tokens: [], list: null };
     }),
   ]);
 
@@ -115,7 +138,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
   }] : [];
 
   const allTokens = [...nativeRow, ...tokenRows];
-  // Pick the most informative source label for the chain: alchemy/moralis
+  // Pick the most informative source label for the chain: moralis
   // beats etherscan beats native-only. Useful for the diag UI so the user
   // can see "Polygon scanned via etherscan" when their plan limits us.
   const sources = new Set(allTokens.map((t) => t.source).filter(Boolean));
@@ -128,11 +151,15 @@ async function scanChain(chain, env, address, fiat, nativePxMap) {
     totalFiat: allTokens.reduce((s, t) => s + (t.valueFiat || 0), 0),
     unpricedCount: countUnpriced(allTokens),
     sources: Array.from(sources),
+    // 'complete', 'recent_only' (a token that is not listed may still be held) or null (not read).
+    token_list: list,
     errors: errors.length ? errors : null,
   };
 }
 
-export async function handlePortfolio(request, env, baseHeaders = {}) {
+// `reader` is the chain reader of the wallet score (lib/chain/reader.js), or null when it has none. The routes
+// pass nothing: then the portfolio makes its own (family `portfolio`, off by default). `readerOptions` is for tests.
+export async function handlePortfolio(request, env, baseHeaders = {}, { reader: given, readerOptions = {} } = {}) {
   const url = new URL(request.url);
   // Accept both `wallet` (legacy front-end) and `address` (new SPA + plan).
   const address = (url.searchParams.get('address') || url.searchParams.get('wallet') || '').toLowerCase();
@@ -162,6 +189,9 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
     chainsToScan = CHAINS.filter((c) => c.tier === 1);
   }
 
+  const made = given === undefined ? await chainReader(env, { ...readerOptions, family: 'portfolio' }) : null;
+  const own = made && made.mode !== 'off' ? made : null, reader = given || own;
+
   const fxProbe = await getUsdFxRate(env, requestedFiat);
   if (fxProbe.status !== 'observed') fiat = 'USD';
   const fx = { status: fxProbe.status, requested_fiat: requestedFiat, rate: fxProbe.rate,
@@ -173,7 +203,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   const nativePxMap = await priceMultipleNatives(env, fiat, nativeIds).catch(() => ({}));
 
   const perChain = await Promise.all(chainsToScan.map((c) =>
-    scanChain(c, env, address, fiat, nativePxMap).catch((err) => ({
+    scanChain(c, env, address, fiat, nativePxMap, reader).catch((err) => ({
       chain: c.id, chainName: c.name, chainId: c.chainId, tier: c.tier,
       tokens: [], totalFiat: 0, sources: [],
       errors: [{ source: 'scan', message: String(err.message || err) }],
@@ -231,6 +261,9 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
   }
   positions.sort((a, b) => (b.value_usd || 0) - (a.value_usd || 0));
 
+  const sources = own ? inputSources(own, ['native_balance', 'token_balances'], chainsToScan) : [];
+  if (own) await own.settle();
+
   return jsonRes({
     success: true,
 
@@ -245,7 +278,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
     unpricedCount,
     pricingStatus,
     chains: perChain,
-    providerHealth, // { alchemy: 5, etherscan: 6, native: 1, ... }
+    providerHealth, // { moralis: 5, etherscan: 6, native: 1, ... }
 
     // Legacy fields (kept until T7 SPA rewrite lands):
     wallet: address,
@@ -256,6 +289,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}) {
     updatedAt: new Date().toISOString(),
     requested_fiat: requestedFiat,
     fx,
+    ...(sources.length ? { input_sources: sources } : {}),
   }, 200, baseHeaders);
 }
 

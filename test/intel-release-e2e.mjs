@@ -43,7 +43,7 @@ const grant = (id, roles) => ({ id, roles, granted_by: "owner-designate", grante
 const gate = R.reviewerGate(json("tools/intel/contracts/reviewer-authz.v1.json"), { version: 1, grants: [grant("eng-1", ["engineering-reviewer"]), grant("rev-1", ["revocation-reviewer"])] },
   { identities: json("tools/intel/contracts/identities.v1.json"), environment: "intel-local", credentialFor: () => ({ name: "INTEL_REVIEWER_TOKEN", key_id: "rev-key", issued_at: iso(T0 - DAY) }), audit: R.createAuthzAudit() });
 const rightsPermit = () => ({ permitted: true });
-const DEPS = { resolveIdentity: () => ({ status: "resolved" }), rightsPermit, authorizeDecision: gate };
+const DEPS = { evidenceCollected: () => ({ collected: true }), resolveIdentity: () => ({ status: "resolved" }), rightsPermit, authorizeDecision: gate };
 const PROC = { role: "processor", id: "intel-processor" }, ENG = { role: "reviewer", id: "eng-1" }, REV = { role: "reviewer", id: "rev-1" };
 
 function world() {
@@ -89,6 +89,16 @@ try {
   /* ---------- contract ---------- */
   const contract = json("tools/intel/contracts/release-channel.v1.json");
   check("contract: name, version, candidate shape and reasons match the module", contract.contract === P.CHANNEL_CONTRACT && contract.version === P.CHANNEL_VERSION && contract.candidate.schema === P.CANDIDATE_SCHEMA && JSON.stringify(contract.candidate.fields) === JSON.stringify(P.CANDIDATE_FIELDS) && JSON.stringify(contract.reasons) === JSON.stringify(P.REASONS));
+
+  /* ---------- a cut-off log ---------- */
+  {
+    const cut = world();
+    await cut.approve("rec_fix_kept");
+    cut.revoke(await cut.approve("rec_fix_gone"));
+    const rel = await release(cut);
+    const shorter = cut.adm.log.slice(0, -1);
+    check("a log that no longer holds the entries the release was built from is refused at publication", A.verifyAudit(shorter).ok && (await publish(cut, rel)).ok && (await publish(cut, rel, { log: shorter })).reason === "admission-log-invalid");
+  }
 
   /* ---------- the whole path ---------- */
   const w = world();
@@ -139,7 +149,7 @@ try {
   check("the old release can no longer be published: its admission is revoked", (await publish(w, rel1, { acks })).detail === "unapproved-record");
 
   // Generation 2, first with the dependent still admitted, then after it is revoked too.
-  const link = { generation: 1, manifest_digest: await M.manifestDigest(rel1.manifest) };
+  const link = { generation: 1, manifest_digest: await M.manifestDigest(rel1.manifest), manifest: rel1.manifest };
   const at2 = { verify: { trustedKeys, current: link }, channel: { name: CHANNEL, previous: { generation: 1, manifest_sha256: pub1.manifest_sha256 } }, notice: n2, now: iso(clock.now) };
   const early = await publish(w, await release(w, { generation: 2, previous: link, at: clock.now }), at2);
   check("a release that still lists the dependent is blocked", early.reason === "candidate-blocked" && early.findings.some((f) => f.record_id === "rec_fix_dependent"), early);
