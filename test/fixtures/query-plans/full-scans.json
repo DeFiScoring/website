@@ -1,6 +1,6 @@
 {
  "about": "Statements of the deployed code that read a whole table. test/query-plans.mjs compares the counts. Remove an entry, or lower its count, when a statement is fixed.",
- "unjudged": 50,
+ "unjudged": 48,
  "tables": [
   {"table":"alert_deliveries","statements":6,"reason":"To fix: no index starts with fired_at, and none covers channel_id when a channel is deleted. Accepted: the insert that adds a channel. SQLite plans a scan for its foreign key and skips it while no key is broken.","issue":"#1732"},
   {"table":"alert_events","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
@@ -34,6 +34,8 @@
   {"table":"observation_dead_letters","statements":1,"reason":"To fix: the statement reads or groups the whole table and has no limit.","issue":"#1732"},
   {"table":"observations","statements":4,"reason":"To fix: the statement reads or groups the whole table and has no limit. One of them checks supersedes_id, which has no index.","issue":"#1732"},
   {"table":"owner_bootstrap","statements":2,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
+  {"table":"owner_recovery_notices","statements":3,"reason":"Accepted: rows are recovery requests by staff, a handful, read when staff ask for or read about a recovery and when an account is deleted.","issue":"#243"},
+  {"table":"owner_recovery_requests","statements":3,"reason":"Accepted: rows are recovery requests by staff, a handful, read when staff ask for or read about a recovery and when an account is deleted.","issue":"#243"},
   {"table":"portfolio_import_runs","statements":4,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses. To fix: no index on source_id.","issue":"#1732"},
   {"table":"portfolio_lookthrough_runs","statements":2,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
   {"table":"portfolio_membership_events","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
