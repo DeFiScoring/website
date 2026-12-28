@@ -366,6 +366,7 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   check("reasons render as human-readable text",
     userStatusView("suppressed", "rate_limited").reason === "channel rate limit reached" &&
     userStatusView("failed", "outcome_unknown").reason.includes("not resent"));
+  check("an unknown outcome is called neither sent, sending nor failed", ["sending", "failed"].every((st) => userStatusView(st, "outcome_unknown").label === "Not confirmed" && userStatusView(st, "outcome_unknown").tone === "warning"));
   let threw = false; try { userStatusView("delivered"); } catch { threw = true; }
   check("an unknown status (the old 'delivered' check) is refused, not shown as a warning", threw);
 
