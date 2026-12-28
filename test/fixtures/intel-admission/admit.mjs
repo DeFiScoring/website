@@ -37,12 +37,14 @@ export function admissionSystem(reviewers = []) {
       if (!sub.ok) return { step: "submit", reason: sub.reason };
       const item_id = sub.item.item_id, id = submission.subject.id;
       const right = (use) => ({ command: "record_right", subject: id, use, state: "granted", source: "internal_authored", licence_ref: "INTERNAL-SYN-1", grantor: "synthetic-owner", valid_from: day(-0.4) });
-      for (const e of [...submission.evidence, ...evidence]) collect(db, e);
+      // What it was proposed with, and cited again by the approval: admission refuses one that leaves any out.
+      const cited = submission.evidence.length ? submission.evidence : evidence;
+      for (const e of cited) collect(db, e);
       const steps = [
-        ["promote", () => k.submit("intel-processor", { command: "promote", item_id, evidence: submission.evidence.length ? submission.evidence : evidence })],
+        ["promote", () => k.submit("intel-processor", { command: "promote", item_id, evidence: cited })],
         ...["storage", "indexing", "rag"].map((use) => [`right ${use}`, () => k.decide(who("steward-s"), right(use))]),
         ["open_review", () => k.decide(who(reviewer), { command: "open_review", item_id })],
-        ["approve", () => k.decide(who(reviewer), { command: "approve", item_id, digest: submission.subject.digest, evidence, rationale: "Synthetic review." })],
+        ["approve", () => k.decide(who(reviewer), { command: "approve", item_id, digest: submission.subject.digest, evidence: cited, rationale: "Synthetic review." })],
       ];
       for (const [step, run] of steps) { const r = await run(); if (!r.ok) return { step, reason: r.reason, item_id, seen }; }
       return { item_id, seen };
