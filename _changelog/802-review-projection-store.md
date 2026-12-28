@@ -15,6 +15,8 @@
 - A decision counts as completed only when the reviewer's page states its outcome.
 - Weeks also show reviews that were started and not completed: failed, partial,
   unsupported, stale or unknown.
-- Deleting an account removes its figures. `expireReviewTelemetry` removes everything older
-  than 180 days; no job runs it yet.
+- Deleting an account removes its figures. The daily retention job removes everything older
+  than 180 days, also while recording is off.
   It deletes in blocks, with a limit for one run.
+- While recording is on, the review page asks the reviewer what the review led to. The answer is
+  optional. Opening the file of an approved report again is counted once per approval.

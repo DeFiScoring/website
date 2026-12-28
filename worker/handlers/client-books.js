@@ -33,11 +33,11 @@ const line = (v, max) => (typeof v === "string" && v.trim() && v.trim().length <
 
 /** Usage figures (#802), off by default. A failed write never changes the answer. */
 async function measure(c, rv, step, extra) {
-  if (!telemetryOn(c.env)) return;
+  if (!telemetryOn(c.env)) return false;
   try {
     const book = await c.db.prepare("SELECT owner_user_id FROM pro_books WHERE book_id = ?").bind(rv.book_id).first();
-    if (book) await recordReviewStep(c.env, { ...rv, owner_user_id: book.owner_user_id }, step, { now: c.now, ...extra });
-  } catch { /* counted as missing, never as zero */ }
+    return book ? (await recordReviewStep(c.env, { ...rv, owner_user_id: book.owner_user_id }, step, { now: c.now, ...extra })).recorded : false;
+  } catch { return false; /* counted as missing, never as zero */ }
 }
 
 /** c: { db, env, user, account, flags, now, grantsFor(book_id), quota } */
@@ -143,7 +143,16 @@ const ROUTES = {
   "GET reviews/:id": async (c) => {
     const rv = await B.getReview(c.db, c.ref);
     const a = rv ? await member(c, rv.book_id, "read") : null;
-    return a?.ok ? ok({ review: rv, history: await B.reviewHistory(c.db, c.ref) }) : refuse("not_found", 404);
+    return a?.ok ? ok({ review: rv, history: await B.reviewHistory(c.db, c.ref), usage_figures: telemetryOn(c.env) }) : refuse("not_found", 404);
+  },
+
+  // The page opened the file of an approved report and it matched. Counted once per approval (#802).
+  "POST reviews/:id/opened": async (c) => {
+    const rv = await B.getReview(c.db, c.ref);
+    const a = rv ? await member(c, rv.book_id, "read") : null;
+    if (!a?.ok) return refuse("not_found", 404);
+    if (c.body.revision_digest !== rv.revision_digest || c.body.manifest_digest !== rv.manifest_digest) return refuse("different_revision", 409);
+    return ok({ recorded: rv.state === "approved" && await measure(c, rv, "opened_again", { version: rv.version }) });
   },
 
   // The decision names the version and the exact revision the person was looking at.

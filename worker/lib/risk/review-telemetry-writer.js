@@ -1,7 +1,8 @@
 // worker/lib/risk/review-telemetry-writer.js
 // ----------------------------------------------------------------------------
 // Writes review telemetry (#802) when a client review is submitted, approved,
-// withdrawn or replaced. Off unless REVIEW_TELEMETRY_ENABLED is "true" and
+// withdrawn or replaced, or when an
+// approved report is opened again. Off unless REVIEW_TELEMETRY_ENABLED is "true" and
 // REVIEW_TELEMETRY_KEY holds at least 32 characters.
 //
 // Stored ids are keyed hashes, so the table does not name a member, a book or a
@@ -47,7 +48,8 @@ export function statedOutcome(body) {
 
 /**
  * review: { owner_user_id, book_id, review_id, manifest_digest }.
- * step: "submitted" | "approved" | "withdrawn" | "replaced" (then `successor` is the new review's id).
+ * step: "submitted" | "approved" | "withdrawn" | "replaced" (then `successor` is the new review's id)
+ * | "opened_again" (the approved report was opened and matched).
  * Every other step is not telemetry and writes nothing.
  */
 export async function recordReviewStep(env, review, step, { version, now, stated = null, successor = null }) {
@@ -69,6 +71,7 @@ export async function recordReviewStep(env, review, step, { version, now, stated
       ...(s.evidence_items !== null && { manifest_items: s.evidence_items }), ...(s.evidence_permitted !== null && { manifest_permitted: s.evidence_permitted }) }];
   } else if (step === "withdrawn") events = [{ ...base, type: "withdrawn", decision }];
   else if (step === "replaced" && successor) events = [{ ...base, type: "correction", decision: await id("dc", successor), revises: decision }];
+  else if (step === "opened_again") events = [{ ...base, type: "retrieval_verified", manifest }];
   if (!events.length) return { recorded: false, reason: "not_a_telemetry_step" };
   for (const e of events) e.event_id = await event_id(e.type);
   const store = new D1ReviewTelemetryStore(env.HEALTH_DB);
@@ -77,9 +80,18 @@ export async function recordReviewStep(env, review, step, { version, now, stated
   return { recorded: r.stored > 0, stored: r.stored, refused: r.refused };
 }
 
-/** The daily expiry over every member. It runs whether or not writing is on, so switching off does not keep old rows. */
-export async function expireReviewTelemetry(env, { now = Date.now(), days = REVIEW_TELEMETRY_RETENTION_DAYS } = {}) {
-  return new D1ReviewTelemetryStore(env.HEALTH_DB, { clock: () => now }).expireAll({ days });
+async function tablesExist(db) {
+  const has = await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('review_events', 'review_decisions')").first();
+  return Number(has?.n) === 2;
+}
+
+/**
+ * The daily expiry over every member. It runs whether or not writing is on, so switching off
+ * does not keep old rows. Null when the database does not have the tables yet.
+ */
+export async function expireReviewTelemetry(env, { now = Date.now(), days = REVIEW_TELEMETRY_RETENTION_DAYS, limits } = {}) {
+  if (!(await tablesExist(env.HEALTH_DB))) return null;
+  return new D1ReviewTelemetryStore(env.HEALTH_DB, { clock: () => now }).expireAll({ days, limits });
 }
 
 /**
@@ -88,8 +100,7 @@ export async function expireReviewTelemetry(env, { now = Date.now(), days = REVI
  * the account then stays, and the member can try again.
  */
 export async function memberTelemetryDeletes(db, userId, key) {
-  const has = await db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('review_events', 'review_decisions')").first();
-  if (Number(has?.n) !== 2) return [];
+  if (!(await tablesExist(db))) return [];
   if (!key) {
     if (await db.prepare("SELECT 1 AS x FROM review_events LIMIT 1").first()) throw new Error("Review telemetry key unavailable");
     return [];

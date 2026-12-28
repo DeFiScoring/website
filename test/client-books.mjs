@@ -326,10 +326,20 @@ check("after the plan returns it resumes, and cancel is final", (await act("resu
   check("a decision with its outcome stated counts once; one without, or with free text, is kept and does not count", [full, silent, odd].every((x) => x.answers[1].status === 200) && decisions.length === 3 && valid.length === 1, decisions);
   const raw = JSON.stringify([rows(), decisions]);
   check("no member, book, review, digest or free text is stored", !raw.includes("u-owner") && !raw.includes("u-reviewer") && !raw.includes(BOOK) && !raw.includes(full.id) && !raw.includes("sha256:") && !raw.includes("holds"), raw.slice(0, 300));
+  const opened = (uid, x, e = on, extra = {}) => call(uid, "POST", `/reviews/${x.id}/opened`, { revision_digest: x.digest, manifest_digest: D("b"), ...extra }, { e });
+  const found = async () => (await store.decisions(tenant)).filter((d) => d.retrievable === 1).length;
+  const says = async (e) => (await call("u-reviewer", "GET", `/reviews/${full.id}`, undefined, { e })).body.usage_figures;
+  check("the page is told whether figures are on, and asks only then", await says(on) === true && await says(env) === false);
+  const wrong = [await opened("u-stranger", full), await opened("u-reviewer", full, on, { revision_digest: D("9") }), await opened("u-reviewer", full, on, { manifest_digest: D("9") })];
+  check("a stranger, another report or another manifest is not counted as opened again", wrong.map((r) => r.status).join() === "404,409,409" && await found() === 0, wrong);
+  const off = await opened("u-reviewer", full, env), once = await opened("u-reviewer", full), twice = await opened("u-analyst", full);
+  check("an approved report opened again counts once per approval, and not while figures are off", off.body.recorded === false && once.body.recorded === true && twice.body.recorded === false && await found() === 1 &&
+    rows().filter((x) => x.type === "retrieval_verified").length === 1, [off.body, once.body, twice.body]);
   const next = await review("7", on, outcome, full.digest);
   const after = await store.decisions(tenant), first = after.find((d) => d.decision === valid[0].decision);
   check("a replaced report links the new decision to the first, which keeps its id", next.answers[1].status === 200 && first?.revision_count === 1 && after.length === 4, after);
   await call("u-analyst", "POST", `/reviews/${next.id}/state`, { to: "withdrawn", expected_version: 3, revision_digest: next.digest }, { e: on });
+  check("a report whose approval was withdrawn is not counted as opened again", (await opened("u-reviewer", next)).body.recorded === false && await found() === 1);
   check("a withdrawn decision stays in the history and is not counted", (await store.decisions(tenant)).filter((d) => d.withdrawn === 1).length === 1, null);
 
   const broken = new Proxy(db, { get(t, p) { if (p === "prepare") return (sql) => { if (/review_events/.test(sql) && !/pro_review_events/.test(sql)) throw new Error("telemetry down"); return t.prepare(sql); }; const v = t[p]; return typeof v === "function" ? v.bind(t) : v; } });

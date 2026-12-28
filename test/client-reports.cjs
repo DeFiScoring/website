@@ -233,6 +233,36 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const RV1 = sql("SELECT review_id, state FROM pro_reviews WHERE revision_digest = ?", A.revisions[0].digest)[0];
   ok("the keyboard approves the exact revision; focus moves to the review", RV1.state === "approved" && await rp.evaluate(() => document.activeElement.id) === "cr-review-h", RV1);
 
+  // ── usage figures: asked only while they are recorded (#802) ──────────────
+  {
+    ok("figures off: the reviewer is not asked what the review led to, and nothing about it is sent", !calls.some((c) => /outcome|\/opened/.test(`${c.body} ${c.path}`)) && sql("SELECT COUNT(*) AS n FROM review_events")[0].n === 0);
+    const { manifestDigest, reviewFile } = await load("assets/js/pro/client-work.js");
+    const U = saved("u-analyst", [["March review", input((x) => { x.cutoff = x.observed_at = "2027-03-01T00:00:00Z"; })]]).revisions[0];
+    const o = await openReview(db, { book_id: BOOK, revision_digest: U.digest, manifest_digest: manifestDigest(U), author: "u-analyst", now: iso(T0) });
+    await transition(db, { review_id: o.review_id, to: "submitted", actor: "u-analyst", expected_version: 1, now: iso(T0) });
+    const on = { REVIEW_TELEMETRY_ENABLED: "true", REVIEW_TELEMETRY_KEY: "fixture-key-".repeat(4) }, at = `/dashboard/client-reports/?book=${BOOK}`;
+    const u = await person("u-reviewer", at, { width: 320, height: 640, env: on });
+    const open = async (page) => { await page.click(`#cr-book [data-rv="${o.review_id}"]`); await page.waitForSelector("#cr-file"); await pick(page, "#cr-file", "march.json", Buffer.from(reviewFile(U))); await seen(page, "This file is the report under review"); };
+    await open(u.page);
+    ok("figures on: one optional question with four answers, none chosen, and what is kept", await u.page.locator("[name=cr-outcome]").count() === 4 && await u.page.locator("[name=cr-outcome]:checked").count() === 0 && /optional[\s\S]*No client name, holding or amount is stored[\s\S]*180 days/.test(await inner(u.page, "#cr-outcome")));
+    ok("320 px: the question fits the width", (await H.horizontalOverflow(u.page)) <= 0);
+    await u.page.locator("[name=cr-outcome]").first().focus();
+    await u.page.keyboard.press("ArrowDown");
+    await shot(u.page, "outcome-320");
+    await press(u.page, "Approve this revision");
+    await seen(u.page, "Approved", "#cr-state");
+    const say = JSON.parse(calls.filter((c) => /\/state$/.test(c.path)).at(-1).body).outcome;
+    ok("the keyboard chooses an answer; only the choice, a count and a yes or no are sent", JSON.stringify(say) === JSON.stringify({ disposition: "action_taken", evidence_items: U.evidence.length, evidence_permitted: true }), say);
+    const row = () => sql("SELECT valid, retrievable FROM review_decisions")[0];
+    ok("the review counts as completed and not yet as opened again", row()?.valid === 1 && row().retrievable === 0, row());
+    await u.page.reload();
+    await seen(u.page, "Your role: Reviewer");
+    const [answer] = await Promise.all([u.page.waitForResponse((r) => /\/opened$/.test(r.url())), open(u.page)]);
+    ok("opening the file of the approved report again is counted, and the question is gone", (await answer.json()).recorded === true && row().retrievable === 1 && await u.page.locator("#cr-outcome").count() === 0, row());
+    ok("no page error with the figures on", u.errors.length === 0, u.errors);
+    await u.ctx.close();
+  }
+
   // ── owner: permissions and issue ──────────────────────────────────────────
   await op.reload();
   await seen(op, "Your role: Owner");
