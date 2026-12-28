@@ -335,7 +335,7 @@ Indexes: `(dedupe_key, id)` for lookups and `(state, provider)` for the open que
 
 ### Coverage summary
 
-Served by `GET /api/v1/coverage?scope=crosswalk` (`as_of`, `known_at`): counts per provider and chain, the last run's status and times, and open findings by type. It gives no provider value, provider id or run id. A provider with no run has `last_run: null` with a reason. An unreadable registry, or counts that do not reconcile, is a 503.
+Served by `GET /api/v1/coverage?scope=crosswalk` (`as_of`, `known_at`): counts per provider and chain, the last run's status and times, and open findings by type. It gives no provider value, provider id or run id. `last_complete` is the newest listing that was compared, with its age against the `provider_listing` budget (`fresh`, `stale` or `expired`, [freshness.md](freshness.md)); it is `null` when none was. A provider with no run has `last_run: null` with a reason. An unreadable registry, or counts that do not reconcile, is a 503.
 
 `coverageSummary(db, { asOf, knownAt })` uses the bitemporal as-of rule of `registry.js`. For each provider that has a ledger row or a mapping by then, it counts every registry deployment valid at `asOf`:
 - **mapped:** a non-disputed mapping to the deployment or to its asset;
@@ -352,6 +352,7 @@ The summary also gives each provider's latest run as of then, and its open findi
 
 - **Off by default.** It runs only with `RECONCILE_ENABLED=1`. A live source also needs a recorded licence and redistribution class, by the same gate as market ingestion (#162).
 - **Failures.** A source that throws, times out or sends an item the job cannot read is recorded `unavailable`. A listing with missing pages is `partial`. Neither closes anything or counts toward a delisting, and the other sources still count.
+- **Old answers.** A complete listing that is past the `provider_listing` budget, dated ahead, or no newer than the last one compared is not compared. It is stored as `unavailable`, and the run names it as `stale` or `repeated` (`error_class` `stale_listing`). Otherwise one cached answer served twice would count as the two complete listings a delisting needs.
 - **No mapping changes.** Proposed mappings and delistings wait for a steward. The run's `job_runs.detail` says how many wait.
 - **Blocking.** `blockedSubjects(db)` lists the assets an open mapping conflict names. They may not be ranked until it closes. Accepting a conflict says it is real, so it keeps blocking until a mapping, a deployment, a merge or a split of one of those assets is recorded. Dismissing it says there was none.
 - **Further contracts of a known asset.** They are a `new-candidate` finding that also names the asset. Nothing is added to it.
@@ -361,7 +362,7 @@ The summary also gives each provider's latest run as of then, and its open findi
 
 - The summary counts registry deployments. It does not count provider items that have no registry deployment; those are `new-candidate` findings.
 - `reconcile()`'s own per-listing coverage assigns a multichain item to its first listed chain. That view is kept in `coverage_json` as reported, and is not used for the registry-reconciled summary.
-- The job is off and has no cron line and no source yet (see below).
+- The job is called daily, is switched off, and has no source yet (see below).
 
 ## Compatibility and rollback
 
