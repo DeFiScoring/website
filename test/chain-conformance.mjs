@@ -77,6 +77,12 @@ export async function runConformance({ name, adapter, fixture, failing = null })
     check("getLogs returns pinned logs with block identity", pinned(logs) && logs.value.length === fixture.logs.count, logs);
   }
 
+  if (adapter.supports("getFeeData")) {
+    const fee = await adapter.getFeeData({});
+    check("getFeeData gives decimal strings, or null for a priority fee the source does not have, and names the head",
+      pinned(fee) && fee.finality === "latest" && /^[0-9]+$/.test(fee.value.gasPrice) && (fee.value.maxPriorityFeePerGas === null || /^[0-9]+$/.test(fee.value.maxPriorityFeePerGas)) && fee.block.hash === fixture.head.hash, fee);
+  }
+
   // Unsupported operations answer `unsupported`, never an empty value.
   for (const op of Object.keys(OPERATIONS)) {
     if (adapter.supports(op)) continue;
@@ -92,7 +98,7 @@ export async function runConformance({ name, adapter, fixture, failing = null })
 
   // Every failure is a closed-set error with no value.
   if (failing) {
-    for (const [op, req] of [["identifyNetwork", {}], ["getHead", { tag: "latest" }], ["getBlock", { block: fixture.block.number }],
+    for (const [op, req] of [["identifyNetwork", {}], ["getHead", { tag: "latest" }], ["getBlock", { block: fixture.block.number }], ["getFeeData", {}],
       ...(fixture.account ? [["getBalanceAt", { address: fixture.account.address, block: fixture.account.atBlock }]] : [])]) {
       if (!failing.supports(op)) continue;
       const r = await failing[op](req);
@@ -123,6 +129,7 @@ if (isMain) {
     async getHead({ tag }) { transport(); const b = tag === "finalized" ? at(12) : at(20); return { value: b, block: b, finality: tag }; },
     async getBlock(r) { transport(); const n = r.block ?? Number(r.blockHash.slice(1)); return { value: { ...at(n), parentHash: H(n - 1), timestamp: 1000 + n }, block: at(n), finality: "at_block" }; },
     async getBalanceAt(r) { transport(); return { value: r.block === 7 ? "1000" : "0", block: at(r.block), finality: "at_block" }; },
+    async getFeeData() { transport(); return { value: { gasPrice: "12", maxPriorityFeePerGas: null }, block: at(20), finality: "latest" }; },
     async getNonceAt() { transport(); return { value: 3, block: at(7), finality: "at_block" }; },
   });
   const stub = defineAdapter({ id: "stub:ok", operations: stubOps(() => {}) });
@@ -145,6 +152,7 @@ if (isMain) {
     async getHead() { return { value: { number: 5, hash: "h5" } }; },            // not pinned
     async getBalanceAt() { return { value: 0, block: at(1) }; },                  // number, not decimal string
     async getNonceAt() { return { value: null, block: at(1) }; },                 // null
+    async getFeeData(r) { return { value: { gasPrice: r.as, maxPriorityFeePerGas: r.tip ?? null }, block: at(1) }; },
     async getLogs() { return { value: null, block: at(1) }; },                    // null instead of []
     async getBlock() { throw new Error("socket hang up"); },                       // raw throw
     async identifyNetwork() { return { value: { networkId: "", genesisHash: "x" } }; },
@@ -153,6 +161,10 @@ if (isMain) {
     ["unpinned head", await liar.getHead({ tag: "latest" }), "malformed"],
     ["numeric zero balance", await liar.getBalanceAt({ address: "a", block: 1 }), "malformed"],
     ["null nonce", await liar.getNonceAt({ address: "a", block: 1 }), "malformed"],
+    ["missing fee", await liar.getFeeData({}), "malformed"],
+    ["numeric zero fee", await liar.getFeeData({ as: 0 }), "malformed"],
+    ["hexadecimal fee", await liar.getFeeData({ as: "0x5" }), "malformed"],
+    ["numeric priority fee", await liar.getFeeData({ as: "5", tip: 1 }), "malformed"],
     ["null logs", await liar.getLogs({ fromBlock: 1, toBlock: 1 }), "malformed"],
     ["raw exception", await liar.getBlock({ block: 1 }), "unavailable"],
     ["empty network id", await liar.identifyNetwork({}), "malformed"],

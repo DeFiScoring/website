@@ -5,7 +5,7 @@
 // first transaction.
 //
 //   etherscan  identifyNetwork, getHead(latest), getBlock by number,
-//              indexFirstTransaction
+//              getFeeData (the gas price only), indexFirstTransaction
 //   moralis    indexTokenHoldings
 //
 // Everything else answers `unsupported`. That includes contract reads and
@@ -151,6 +151,11 @@ export function createManagedAdapter(env, { provider, chain, endpointId = `${pro
       await gate();
       const b = await blockAt(req.block);
       return { value: b, block: { number: b.number, hash: b.hash }, finality: "at_block" };
+    },
+    async getFeeData() {
+      const block = await headNow(), price = await explorer({ module: "proxy", action: "eth_gasPrice" });
+      if (typeof price !== "string" || !/^0x[0-9a-f]+$/i.test(price)) throw malformed("fee");
+      return { value: { gasPrice: BigInt(price).toString(), maxPriorityFeePerGas: null }, block, finality: "latest" };
     },
     async indexFirstTransaction(req) {
       const who = address(req), block = await headNow();

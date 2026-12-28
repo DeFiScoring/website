@@ -29,6 +29,7 @@ export const READ_METHODS = Object.freeze([
   "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
   "eth_getCode", "eth_getStorageAt",
   "eth_getTransactionReceipt",   // owner decision D08 (#787): receipts yes, eth_getProof no
+  "eth_gasPrice", "eth_maxPriorityFeePerGas", // getFeeData (#1722)
 ]);
 
 export const ENDPOINT_STATES = Object.freeze([
@@ -51,6 +52,11 @@ const num = (h) => {
 const dec = (h) => {
   if (typeof h !== "string" || !/^0x[0-9a-f]*$/i.test(h)) throw new ChainError("malformed", "quantity");
   return h === "0x" ? "0" : BigInt(h).toString();
+};
+/** A fee. Unlike `dec`, an empty answer is no zero. */
+const feeOf = (h) => {
+  if (typeof h !== "string" || !/^0x[0-9a-f]+$/i.test(h)) throw new ChainError("malformed", "fee");
+  return BigInt(h).toString();
 };
 const isHash = (s) => typeof s === "string" && /^0x[0-9a-f]{64}$/i.test(s);
 const isAddr = (s) => typeof s === "string" && /^0x[0-9a-f]{40}$/i.test(s);
@@ -297,6 +303,13 @@ export function createHttpsRpcAdapter({
       if (typeof v !== "string" || !/^0x[0-9a-f]*$/i.test(v)) throw new ChainError("malformed", "call_result");
       return { value: v, block, finality: "at_block" };
     },
+    async getFeeData() {
+      if (readClass === "published") throw new ChainError("unsupported", "latest_only"); // no final block holds a fee
+      await gate();
+      const b = await headOf("latest"), gasPrice = feeOf(await call("eth_gasPrice", []));
+      const tip = await call("eth_maxPriorityFeePerGas", []).then(feeOf, (e) => { if (e.code !== "unsupported") throw e; return null; });
+      return { value: { gasPrice, maxPriorityFeePerGas: tip }, block: pin(b), finality: "latest" };
+    },
     async getCodeAt(req) {
       await gate();
       if (!isAddr(req.address)) throw new ChainError("malformed", "address");
@@ -315,9 +328,10 @@ export function createHttpsRpcAdapter({
     async getLogs(req) {
       await gate();
       if (req.address != null && !isAddr(req.address)) throw new ChainError("malformed", "address");
+      if (req.topics && !req.topics.every((t) => t === null || isHash(t))) throw new ChainError("malformed", "topics");
       if (caps.max_log_range != null && req.toBlock - req.fromBlock + 1 > caps.max_log_range) throw new ChainError("range_too_large", "max_log_range=" + caps.max_log_range);
       const to = await resolve({ block: req.toBlock });
-      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}) }]);
+      const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}), ...(req.topics ? { topics: req.topics.map((t) => (t === null ? null : lower(t))) } : {}) }]);
       if (!Array.isArray(raw)) throw new ChainError("malformed", "logs");
       const value = raw.map((l) => {
         if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics)) throw new ChainError("malformed", "log");
@@ -329,6 +343,7 @@ export function createHttpsRpcAdapter({
         } else {
           Object.assign(out, { topics: l.topics.map(lower), data: l.data });
         }
+        if (isHash(l.transactionHash)) out.transactionHash = lower(l.transactionHash);
         return out;
       });
       return { value, block: pin(to), finality: "at_block" };

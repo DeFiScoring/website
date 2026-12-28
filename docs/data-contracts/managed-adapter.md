@@ -15,6 +15,7 @@ There is no adapter for Alchemy. The owner chose own nodes in its place
 | `identifyNetwork` | yes, by the genesis block | `unsupported` |
 | `getHead` | `latest` only | `unsupported` |
 | `getBlock` | by number only | `unsupported` |
+| `getFeeData` | the gas price only | `unsupported` |
 | `indexFirstTransaction` | yes | `unsupported` |
 | `indexTokenHoldings` | `unsupported` | yes |
 | `callAt`, `getBalanceAt`, `getNonceAt`, `getCodeAt`, `getStorageAt`, `getLogs`, `indexTransfers` | `unsupported` | `unsupported` |
@@ -58,8 +59,8 @@ is `etherscan` or `moralis`, when the endpoint takes traffic, the source record
 allows `managed_provider`, and the credential enrolled for the endpoint is the
 key the request would be sent with. A read of class `published` never gets one.
 
-Nothing uses it today: the reader is off by default, and no rating calls an
-index operation through it.
+The wallet score calls both index reads through the reader (#1719). The reader is
+off by default.
 
 ## Open before it can serve
 
