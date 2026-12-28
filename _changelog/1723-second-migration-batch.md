@@ -5,3 +5,4 @@
 - `scripts/migration-candidates.mjs --write-dir` keeps the last newline of each file, so checksums match.
 - A pull request that adds a migration now needs its slot on `main` first, with its own number (#1726). The check runs inside `CI verdict`.
 - The plan has #1809, the new pull request of migration 0087, and lists the conflicts between the pull requests of the batch.
+- `docs/ops/migration-batch-2.md`: rehearsed again with the changed file 0087 of #1809; two new conflicts are listed.
