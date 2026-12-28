@@ -31,6 +31,8 @@ export const VIEWS = Object.freeze(["direct", "verified", "scenario", "unresolve
 export const VALUE_KINDS = Object.freeze(["backing", "conversion", "bridge"]);
 // Kinds that create a dependency only: they never create or move an asset.
 export const DEPENDENCY_KINDS = Object.freeze(["custody", "oracle", "bridge_operator", "administrator"]);
+// A chain of claims is followed this far; what lies beyond is unresolved, never shown as final.
+const MAX_DEPTH = 8;
 export const CLAIM_STATES = Object.freeze(["verified", "scenario", "disputed", "masked"]);
 export const REVIEW_STATUS = Object.freeze(["not_reviewed", "single_review", "independent_review"]);
 
@@ -74,6 +76,7 @@ export function validateRevision(rev) {
     need(typeof c.evidence === "string" && c.evidence.length > 0, `claim ${c.id}: evidence is required`);
     if (VALUE_KINDS.includes(c.kind)) {
       need(D.isDecimal(c.rate ?? "1") && !String(c.rate ?? "1").startsWith("-"), `claim ${c.id}: rate must be a non-negative decimal`);
+      need(c.share == null || (D.isDecimal(c.share) && D.cmp(c.share, "0") >= 0 && D.cmp(c.share, "1") <= 0), `claim ${c.id}: share in [0, 1]`);
       need(c.fee_rate == null || (D.isDecimal(c.fee_rate) && D.cmp(c.fee_rate, "0") >= 0 && D.cmp(c.fee_rate, "1") < 0), `claim ${c.id}: fee_rate in [0, 1)`);
       need(c.decimals == null || (Number.isInteger(c.decimals) && c.decimals >= 0 && c.decimals <= 18), `claim ${c.id}: decimals is an integer 0–18`);
     }
@@ -145,12 +148,29 @@ export function evaluate(rev, view, { scenario = null } = {}) {
     // direct in the direct view, and is unresolved in the others when a
     // disputed or masked claim exists for it.
     const blocked = outs.filter((c) => c.state === "disputed" || c.state === "masked");
-    if (view === "direct" || (!taken.length && !blocked.length) || depth > 8) {
+    if (view === "direct" || (!taken.length && !blocked.length) ) {
       legs.push(leg(h, assetId, qty, value, path, "direct" === view || !outs.length ? "held" : "terminal"));
       return;
     }
     if (!taken.length) {
       unresolved.push({ holding: h.id, at: assetId, value, reason: blocked.map((c) => `${c.id}:${c.state}`).join(","), path });
+      return;
+    }
+    // Without a stated share, a disputed or masked claim beside a followed one leaves the split unknown.
+    // A followed claim to the same target covers it.
+    const open = blocked.filter((c) => !taken.some((x) => x.to === c.to));
+    if (taken.some((c) => c.share == null) && open.length) {
+      unresolved.push({ holding: h.id, at: assetId, value, reason: `share_not_stated:${open.map((c) => `${c.id}:${c.state}`).join(",")}`, path });
+      return;
+    }
+    // Nobody stated what one unit converts to: that is not one to one.
+    const unrated = taken.filter((c) => c.rate == null);
+    if (unrated.length) {
+      unresolved.push({ holding: h.id, at: assetId, value, reason: `rate_not_stated:${unrated.map((c) => c.id).join(",")}`, path });
+      return;
+    }
+    if (depth > MAX_DEPTH) {
+      unresolved.push({ holding: h.id, at: assetId, value, reason: "depth_limit", path });
       return;
     }
     // Each followed claim takes a share of the holding's quantity: the claims
@@ -164,12 +184,12 @@ export function evaluate(rev, view, { scenario = null } = {}) {
       const inValue = D.mul(value, share);
       // Conversion at the common state: out = in × rate − fee, rounded down to
       // the claim's decimals; the rounding residual is kept, never lost.
-      const gross = D.mul(inQty, c.rate ?? "1");
+      const gross = D.mul(inQty, c.rate);
       const fee = c.fee_rate ? D.mul(gross, c.fee_rate) : "0";
       const net = D.sub(gross, fee);
       const outQty = c.decimals == null ? net : floorTo(net, c.decimals);
       const residualQty = D.sub(net, outQty);
-      const targetUnit = unitValueOf(rev, c.to, assetId, c.rate ?? "1", h);
+      const targetUnit = unitValueOf(rev, c.to, assetId, c.rate, h);
       const outValue = D.mul(D.mul(outQty, targetUnit), h.kind === "debt" ? "-1" : "1");
       const feeValue = D.mul(D.mul(fee, targetUnit), h.kind === "debt" ? "-1" : "1");
       const residualValue = D.mul(D.mul(residualQty, targetUnit), h.kind === "debt" ? "-1" : "1");

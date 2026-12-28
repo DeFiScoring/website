@@ -8,7 +8,8 @@
  */
 import { send as sendEmail, isConfigured as emailConfigured } from "./email.js";
 import { send as sendTelegram, isConfigured as telegramConfigured, escapeHtml } from "./telegram.js";
-import { send as sendWebhook, validateWebhookUrl } from "./webhook.js";
+import { send as sendWebhook, validateWebhookUrl, NO_ANSWER_BEHIND } from "./webhook.js";
+import { onPlanSql } from "./tiers.js";
 
 const SITE = "https://defiscoring.com";
 const NOT_ADVICE = "This is a notice about published data. It is not investment advice.";
@@ -95,6 +96,7 @@ export function settle(res) {
   // Nothing left for the receiver: the request was never made.
   if (/^gmail_token_failed/.test(error)) throw sendError(error);
   if (/^(unsafe_url|missing_|signing_failed|telegram_api_error|[a-z]+_not_configured)/.test(error)) throw sendError(error, "rejected");
+  if (NO_ANSWER_BEHIND.has(status)) throw sendError(error, "unknown");
   if (status === 408 || status === 429 || status >= 500) throw sendError(error);
   if (status >= 300) throw sendError(error, "rejected");
   throw sendError(error, "unknown");
@@ -103,14 +105,17 @@ export function settle(res) {
 /**
  * The sender for one user's messages. The address is read when sending, and
  * only for a channel that is still the user's and still verified, so a removed
- * or unverified channel, or an account suspended meanwhile, receives nothing.
+ * or unverified channel, or an account suspended or without its plan
+ * meanwhile, receives nothing. A webhook needs Plus, as in handlers/cron.js.
  */
 export function alertSender(env, db, userId, transports = {}) {
   const t = { email: sendEmail, telegram: sendTelegram, webhook: sendWebhook, ...transports };
   return {
     async send(m) {
-      const ch = await db.prepare("SELECT kind, destination, secret FROM alert_channels WHERE id = ? AND user_id = ? AND is_verified = 1 AND EXISTS (SELECT 1 FROM users u WHERE u.id = user_id AND u.suspended_at IS NULL)").bind(m.channel_id, userId).first();
+      const ch = await db.prepare(`SELECT kind, destination, secret, (kind <> 'webhook' OR ${onPlanSql("alert_channels.user_id", "plus")}) AS in_plan FROM alert_channels
+        WHERE id = ? AND user_id = ? AND is_verified = 1 AND EXISTS (SELECT 1 FROM users u WHERE u.id = user_id AND u.suspended_at IS NULL) AND ${onPlanSql("alert_channels.user_id", "pro")}`).bind(m.channel_id, userId).first();
       if (!ch) throw sendError("channel_removed_or_unverified", "rejected");
+      if (!ch.in_plan) throw sendError("webhook_not_in_plan", "rejected");
       const r = render(m);
       const call = async (f) => { let res; try { res = await f(); } catch (e) { throw sendError(String(e?.message || e), "unknown"); } settle(res); };
       if (ch.kind === "email") {

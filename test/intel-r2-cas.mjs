@@ -1,8 +1,9 @@
 /* INT-020 (#1088): content-addressed R2 artifact storage, tools/intel/lib/cas.mjs.
  *
- * Every storage scenario runs twice: against the in-memory double
- * (tools/intel/lib/r2-memory.mjs) and against Miniflare's local R2
- * (workerd; no network, no account). The double must not be kinder than R2.
+ * Every storage scenario runs three times: against the in-memory double
+ * (tools/intel/lib/r2-memory.mjs), against the local workspace's bucket
+ * (tools/intel/local/workspace.mjs) and against Miniflare's local R2
+ * (workerd; no network, no account). The first two must not be kinder than R2.
  * Covered: SHA-256 keys; deduplication of identical bytes; R2 checksum
  * rejection of a bad upload; no overwrite, including under a race; readback
  * verification; corruption detected and never served; adversarial digests and
@@ -14,12 +15,14 @@
  * Offline, synthetic bytes only. Standalone: node test/intel-r2-cas.mjs
  */
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import * as CAS from "../tools/intel/lib/cas.mjs";
 import { createCas, storeArtifact, recordArtifact, reconcile, sha256Hex, keyFor, parseKey, CasError } from "../tools/intel/lib/cas.mjs";
 import { MemoryR2 } from "../tools/intel/lib/r2-memory.mjs";
+import { r2Over } from "../tools/intel/local/workspace.mjs";
 
 process.env.CLOUDFLARE_CF_FETCH_ENABLED = "false";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -66,6 +69,13 @@ const memory = {
   fresh: async () => new MemoryR2(),
   tamper: async (b, key, bytes) => b.tamper(key, bytes),
   count: async (b) => b.objects.size,
+  dispose: async () => {},
+};
+const workspace = {
+  label: "workspace",
+  fresh: async () => r2Over(new DatabaseSync(":memory:")),
+  tamper: async (b, key, bytes) => { await b.put(key, bytes); },
+  count: async (b) => (await b.list({ limit: 1000 })).objects.length,
   dispose: async () => {},
 };
 
@@ -137,7 +147,7 @@ async function scenarios(be) {
   }
 }
 
-for (const be of [memory, await miniflare().catch((e) => { check("Miniflare R2 starts locally", false, e.message); return null; })].filter(Boolean)) {
+for (const be of [memory, workspace, await miniflare().catch((e) => { check("Miniflare R2 starts locally", false, e.message); return null; })].filter(Boolean)) {
   try { await scenarios(be); } finally { await be.dispose(); }
 }
 
@@ -297,6 +307,14 @@ async function intelDb() {
     CONTRACT.operations.every((o) => typeof CAS[o] === "function" || ["put", "get", "has", "verify"].includes(o)));
 }
 
+{
+  const e = new D1(path.join(root, "tools/intel/infra/migrations")), m = new MemoryR2(), x = createCas({ bucket: m, bucketName: "evidence" });
+  await storeArtifact({ cas: x, db: e, bytes: "first", mediaType: "text/plain" });
+  const list = m.list.bind(m); let late = false;
+  m.list = async (o) => { const r = await list(o); if (!late) { late = true; await storeArtifact({ cas: x, db: e, bytes: "stored during the listing", mediaType: "text/plain" }); } return r; };
+  const rep = await reconcile({ bucket: m, bucketName: "evidence", db: e });
+  check("reconcile: an artifact stored while the bucket was listed is not called missing", late && rep.ok, rep.findings);
+}
 const nfail = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
 process.exit(nfail ? 1 : 0);

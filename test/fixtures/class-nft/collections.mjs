@@ -12,7 +12,7 @@ export const daysFrom = (d) => new Date(T + d * DAY).toISOString();
 /** Thresholds for the fixtures only. The draft params document leaves every one null. */
 export const FIXTURE_PARAMS = {
   window: { days: 30 }, activity: { min_trades: 10 },
-  wash: { lower_confidence_gap: 0.1, withhold_gap: 0.5, zero_fee_min_price: 1, reward_venues: ["venue_rewards"] },
+  wash: { lower_confidence_gap: 0.1, withhold_gap: 0.5, zero_fee_min_price: 1, circle_max_sales: 5, reward_venues: ["venue_rewards"] },
   sales: { healthy_supply_share: 0.05, no_sales_severity: 80, max_days_since_sale: 14, stale_sale_severity: 60, max_source_disagreement: 0.2, max_age_days: 3 },
   concentration: { full_severity_top_share: 0.5, max_age_days: 7 },
   bids: { quantities: [1, 5, 20], reference_quantity: 5, full_severity_discount: 0.5, no_bids_severity: 80, max_age_days: 2 },

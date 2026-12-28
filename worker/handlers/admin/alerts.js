@@ -22,7 +22,7 @@
  * records it with "reconcile" (#757), which sends nothing.
  */
 
-import { requirePermission, recordAudited, readReason } from "../../lib/admin.js";
+import { requirePermission, checkActions, recordAudited, readReason } from "../../lib/admin.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 import { newId } from "../../lib/auth.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../../lib/email.js";
@@ -31,6 +31,7 @@ import { send as sendWebhook } from "../../lib/webhook.js";
 import { formatAlertHtml, formatAlertText, formatAlertTelegram, titleFor } from "../../lib/alerts.js";
 import { knownRejection } from "../cron.js";
 import { DEFAULT_POLICY } from "../../lib/alert-delivery.js";
+import { allWithOptionalColumns } from "../../lib/schema-window.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -66,6 +67,7 @@ export function scrubErrorText(text) {
 }
 
 const REPLAYABLE = ["sent", "failed", "suppressed"];
+const LATER = ["reason", "claimed_at", "message_id"];
 const LISTED = ["id", "rule_id", "channel_id", "user_id", "fired_at", "status", "reason", "claimed_at", "message_id", "delivered_at", "primary_wallet", "channel_kind"];
 
 export async function handleAdminAlertDeliveries(request, env, url) {
@@ -79,27 +81,31 @@ export async function handleAdminAlertDeliveries(request, env, url) {
 
   const where = []; const binds = [];
   if (status) { where.push("d.status = ?"); binds.push(status); }
-  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const condition = where.join(" AND ") || "1";
 
   if (subject && !(await hasSubjectAlerts(env.HEALTH_DB))) return json({ success: false, error: "subject_alerts_not_installed" }, 503);
   binds.push(limit, offset);
-  const rows = await env.HEALTH_DB.prepare(
-    // d.*: a database without migration 0040 has fewer columns. Only LISTED fields are answered, never the alert content.
-    `SELECT d.*,
+  // These columns arrive with migration 0040; before it, no delivery has them (#82). The alert content is not read.
+  const { result: rows } = await allWithOptionalColumns((col) => env.HEALTH_DB.prepare(fromSource(subject,
+    `SELECT d.id, d.rule_id, d.channel_id, d.user_id, d.fired_at, d.status, d.error_message, d.delivered_at,
+            ${LATER.map(col).join(", ")},
             u.primary_wallet, u.suspended_at, c.kind AS channel_kind, c.destination, c.is_verified
-     FROM ${subject ? "subject_alert_deliveries" : "alert_deliveries"} d
+     FROM alert_deliveries d
      LEFT JOIN users u ON u.id = d.user_id
      LEFT JOIN alert_channels c ON c.id = d.channel_id
-     ${whereSql}
+     WHERE ${condition}
      ORDER BY d.fired_at DESC LIMIT ? OFFSET ?`
-  ).bind(...binds).all();
+  )).bind(...binds).all(), LATER);
 
+  // Who may only read is offered no action: it would be refused.
+  const mayAct = checkActions(auth, "alerts.replay") === null;
   const deliveries = (rows.results || []).map((r) => ({
     ...Object.fromEntries(LISTED.map((k) => [k, r[k] ?? null])),
     destination: maskDestination(r.channel_kind, r.destination),
     error_message: scrubErrorText(r.error_message),
-    can_reconcile: uncertain(r),
-    can_replay: !subject && REPLAYABLE.includes(r.status) && !!r.is_verified && r.suspended_at == null,
+    outcome_unknown: uncertain(r),
+    can_reconcile: mayAct && uncertain(r),
+    can_replay: mayAct && !subject && REPLAYABLE.includes(r.status) && r.reason !== "outcome_unknown" && !!r.is_verified && r.suspended_at == null,
   }));
   return json({ success: true, deliveries, limit, offset });
 }
@@ -110,6 +116,8 @@ const uncertain = (row, now = Date.now()) => (row.status === "failed" && row.rea
   (row.status === "sending" && now - (row.claimed_at ?? row.fired_at) >= DEFAULT_POLICY.sending_lease_ms);
 // Migration 0071 may not be applied yet.
 const hasSubjectAlerts = async (db) => !!(await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'subject_alert_deliveries'").first());
+// The two delivery tables have the same columns. A statement names the wallet table, so that it can be planned (test/query-plans.mjs).
+const fromSource = (subject, sql) => (subject ? sql.replace(/\balert_deliveries\b/g, "subject_alert_deliveries") : sql);
 const OUTCOMES = Object.freeze({ delivered: "sent", not_delivered: "failed" });
 
 /** Records what became of a send with no known outcome. Never sends. */
@@ -122,27 +130,27 @@ export async function handleAdminAlertReconcile(request, env, deliveryId) {
 
   const db = env.HEALTH_DB;
   const COLUMNS = "id, event_id, user_id, channel_id, status, reason, fired_at, claimed_at, message_id";
-  const find = (table) => db.prepare(`SELECT ${COLUMNS} FROM ${table} WHERE id = ?`).bind(deliveryId).first();
-  let table = "alert_deliveries", row = await find(table);
-  if (!row && (await hasSubjectAlerts(db))) row = await find(table = "subject_alert_deliveries");
+  const find = (subject) => db.prepare(fromSource(subject, `SELECT ${COLUMNS} FROM alert_deliveries WHERE id = ?`)).bind(deliveryId).first();
+  let subject = false, row = await find(subject);
+  if (!row && (await hasSubjectAlerts(db))) row = await find(subject = true);
   if (!row) return json({ success: false, error: "delivery_not_found" }, 404);
   if (!uncertain(row)) return json({ success: false, ...(row.status === "sending" ? { error: "still_sending" } : { error: "outcome_already_known", status: row.status }) }, 409);
 
   // One message can carry several alerts (a digest or a group). It arrived for
   // all of them or for none, so each gets the outcome, in one batch.
   const { results } = row.message_id == null ? { results: [row] }
-    : await db.prepare(`SELECT ${COLUMNS} FROM ${table} WHERE message_id = ? AND user_id = ? AND channel_id IS ?`).bind(row.message_id, row.user_id, row.channel_id).all();
+    : await db.prepare(fromSource(subject, `SELECT ${COLUMNS} FROM alert_deliveries WHERE message_id = ? AND user_id = ? AND channel_id IS ?`)).bind(row.message_id, row.user_id, row.channel_id).all();
   const ids = results.filter((r) => uncertain(r)).map((r) => r.id);
-  const status = OUTCOMES[outcome], reason = `confirmed_${outcome}`, subject = table !== "alert_deliveries";
+  const status = OUTCOMES[outcome], reason = `confirmed_${outcome}`;
   try {
     await recordAudited(env, request, auth, {
       action: "alert.reconcile", targetId: row.id, before: { status: row.status },
       after: { status, event_id: row.event_id, source: subject ? "subject" : "wallet", alerts: ids.length }, reason: readReason(request, body),
     }, [
       // delivered_at stays empty: when it arrived is not known. row_json is the stored copy of a row (alert-store-d1.js).
-      db.prepare(`${subject ? "UPDATE subject_alert_deliveries" : "UPDATE alert_deliveries"} SET status = ?, reason = ?, error_message = NULL,
+      db.prepare(fromSource(subject, `UPDATE alert_deliveries SET status = ?, reason = ?, error_message = NULL,
           row_json = CASE WHEN row_json IS NULL THEN NULL ELSE json_set(row_json, '$.status', ?, '$.reason', ?) END
-        WHERE id IN (SELECT value FROM json_each(?)) AND (status = 'sending' OR (status = 'failed' AND reason = 'outcome_unknown'))`).bind(status, reason, status, reason, JSON.stringify(ids)),
+        WHERE id IN (SELECT value FROM json_each(?)) AND (status = 'sending' OR (status = 'failed' AND reason = 'outcome_unknown'))`)).bind(status, reason, status, reason, JSON.stringify(ids)),
       db.prepare("INSERT INTO batch_guards (ok) SELECT changes() = ?").bind(ids.length),
     ]);
   } catch (e) {
@@ -157,7 +165,7 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
   if (auth instanceof Response) return auth;
 
   const orig = await env.HEALTH_DB.prepare(
-    `SELECT d.id, d.rule_id, d.channel_id, d.user_id, d.payload_json, d.status,
+    `SELECT d.id, d.rule_id, d.channel_id, d.user_id, d.payload_json, d.status, d.error_message,
             c.kind AS channel_kind, c.destination, c.is_verified, c.secret,
             u.suspended_at, r.kind AS rule_kind, r.wallet_address
      FROM alert_deliveries d
@@ -168,7 +176,7 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
   ).bind(deliveryId).first();
   if (!orig) return json({ success: false, error: "delivery_not_found" }, 404);
   // It may have arrived: sending again could deliver it twice (#757).
-  if (orig.status === "sending") return json({ success: false, error: "outcome_unknown" }, 409);
+  if (orig.status === "sending" || (orig.status === "failed" && /^outcome_unknown/.test(orig.error_message || ""))) return json({ success: false, error: "outcome_unknown" }, 409);
   if (!orig.channel_kind) return json({ success: false, error: "channel_no_longer_exists" }, 400);
   // Held or queued: the scan sends it, so a replay would make two.
   if (!REPLAYABLE.includes(orig.status)) return json({ success: false, error: "not_finished" }, 409);

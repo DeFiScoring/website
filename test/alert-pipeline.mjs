@@ -6,7 +6,7 @@
 // wallet and channel is invented; nothing is sent anywhere.
 import { MemoryAlertStore, checkRepositoryContract } from "../worker/lib/alert-store.js";
 import { runTick, sweep, verifyReplay, pruneObservations, deliveryEvent, normalizeRule, OBSERVATION_RETENTION_DAYS } from "../worker/lib/alert-pipeline.js";
-import { STATUS, REASON, deliveryId } from "../worker/lib/alert-delivery.js";
+import { STATUS, REASON, deliveryId, DEFAULT_POLICY } from "../worker/lib/alert-delivery.js";
 import { eventId, EVENT, STATE, COVERAGE } from "../worker/lib/alert-state.js";
 
 const results = [];
@@ -209,6 +209,52 @@ const tick = (store, i, status, value, extra = {}) =>
   check("a stale sending claim becomes failed: outcome_unknown",
     s.reconciled.includes(id) && store.get(id).reason === REASON.OUTCOME_UNKNOWN, store.get(id));
   check("…and is not resent", sender.sent.length === 1);
+}
+
+/* ---------- a sweep with little room for storage calls (#757) ---------- */
+{
+  const store = new MemoryAlertStore();
+  const sender = new FakeSender();
+  const rules = [0, 1, 2].map((i) => ({ ...HF_RULE, id: `rul_test_room${i}` }));
+  const at = (i) => T0 + (i + 1) * MIN;
+  sender.failNext = 3;
+  const id = [];
+  for (const [i, rule] of rules.entries()) {
+    await runTick(store, { rule, observation: { at: T0, status: "observed", value: 2 }, now: T0, channels: MAIL, sender });
+    const b = await runTick(store, { rule, observation: { at: at(i), status: "observed", value: 1 }, now: at(i), channels: MAIL, sender });
+    id.push(deliveryId(b.events[0], "chn_mail"));
+  }
+  const run = (now, d1_budget) => sweep(store, { user_id: HF_RULE.user_id, channels: MAIL, now, sender, d1_budget });
+  const later = T0 + 5 * 3600_000, states = () => id.map((x) => store.get(x).status).join();
+  const next = id.map((x) => store.get(x).next_at), first = next.indexOf(Math.min(...next));
+  const none = await run(later, 3);
+  check("no room for the reads: nothing is written and what waits is unknown, not zero",
+    none.waiting === null && sender.sent.length === 0 && states() === Array(3).fill(STATUS.RETRY_SCHEDULED).join(), none);
+  const one = await run(later, 8);
+  check("room for one retry: the one due first is sent, two wait and keep their state",
+    one.retried.length === 1 && store.get(id[first]).status === STATUS.SENT && one.waiting === 2
+    && id.filter((x) => store.get(x).status === STATUS.RETRY_SCHEDULED).length === 2, one);
+  check("the oldest waiting time is the next one's", one.oldest_waiting_at === [...next].sort((a, b) => a - b)[1], one);
+  store.hooks.failFinish = () => true;
+  await run(later, 16);                       // both sent, neither recorded
+  store.hooks.failFinish = null;
+  const lost = await run(later + 11 * MIN, 6);
+  check("room for one lost send: one is settled as unknown, the other still waits",
+    lost.reconciled.length === 1 && lost.waiting === 1 && lost.oldest_waiting_at === later + DEFAULT_POLICY.sending_lease_ms, lost);
+  const rest = await run(later + 12 * MIN, 6);
+  check("the next run settles it; three sends in all, none repeated", rest.reconciled.length === 1 && rest.waiting === 0 && sender.sent.length === 3, rest);
+  // Retries that fall into quiet hours are held within the same limit.
+  const held = new MemoryAlertStore(), mail = new FakeSender();
+  mail.failNext = 3;
+  for (const [i, rule] of rules.entries()) {
+    await runTick(held, { rule, observation: { at: T0, status: "observed", value: 2 }, now: T0, channels: MAIL, sender: mail });
+    await runTick(held, { rule, observation: { at: at(i), status: "observed", value: 1 }, now: at(i), channels: MAIL, sender: mail });
+  }
+  const hhmm = (t) => new Date(t).toISOString().slice(11, 16), prefs = { timezone: "UTC", quiet_start: hhmm(later - 3600_000), quiet_end: hhmm(later + 3600_000) };
+  const quiet = await sweep(held, { user_id: HF_RULE.user_id, channels: MAIL, prefs, now: later, sender: mail, d1_budget: 8 });
+  check("room for two rows: two retries are held for quiet hours, one waits unchanged, nothing is sent",
+    quiet.held.length === 2 && quiet.waiting === 1 && mail.sent.length === 0 && id.filter((x) => held.get(x).status === STATUS.DEFERRED).length === 2, quiet);
+  check("a budget that is not a number is refused", await run(later, "60").then(() => false, (e) => e instanceof TypeError));
 }
 
 /* ---------- quiet hours across the spring DST change ---------- */

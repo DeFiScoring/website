@@ -104,9 +104,18 @@ async function probes(db) {
   return out;
 }
 
+/** The same database, counting each call that reaches it. */
+function counting(db) {
+  const c = { calls: 0 };
+  const wrap = (st) => ({ st, bind: (...a) => wrap(st.bind(...a)),
+    ...Object.fromEntries(["run", "all", "first"].map((k) => [k, (...a) => { c.calls++; return st[k](...a); }])) });
+  return Object.assign(c, { prepare: (sql) => wrap(db.prepare(sql)), batch: (list) => { c.calls += list.length; return db.batch(list.map((x) => x.st)); } });
+}
+
 /** End to end: 120 rules breach in one quiet night; the digest sweep sends each once. */
 const BIG_RULES = Array.from({ length: 120 }, (_, i) => `rul_test_q${pad(i)}`);
-async function pipelineProbe(db, digestMax) {
+async function pipelineProbe(real, digestMax, budget) {
+  const db = counting(real);
   for (const id of BIG_RULES) await db.prepare(`INSERT OR IGNORE INTO alert_rules (id, user_id, wallet_address, kind, params_json, created_at, updated_at)
     VALUES (?, 'usr_test_1', '0x000000000000000000000000000000000000beef', 'health_factor', '{}', 1, 1)`).bind(id).run();
   let tokN = 0;
@@ -126,7 +135,17 @@ async function pipelineProbe(db, digestMax) {
     }
   }
   const before = sent.length;
-  const rep = await attempt(() => sweep(store, { user_id: "usr_test_1", channels: MAIL, prefs: NY, now: Date.parse("2026-03-08T11:00:00Z"), sender, policy }));
+  const end = Date.parse("2026-03-08T11:00:00Z");
+  const run = (now) => attempt(() => sweep(store, { user_id: "usr_test_1", channels: MAIL, prefs: NY, now, sender, policy, d1_budget: budget }));
+  const runs = [];
+  let rep;
+  for (let k = 0; k < (budget ? 20 : 1); k++) {
+    const from = sent.length;
+    db.calls = 0;
+    rep = await run(end + k * 60_000);
+    runs.push({ calls: db.calls, waiting: rep.value?.waiting, oldest: rep.value?.oldest_waiting_at, times: sent.slice(from).flatMap((m) => m.items.map((it) => it.occurred_at)) });
+    if (!rep.ok || !rep.value.waiting) break;
+  }
   const rows = (await db.prepare("SELECT status, COUNT(*) AS n FROM alert_deliveries WHERE rule_id LIKE 'rul_test_q%' GROUP BY status").all()).results;
   const items = sent.flatMap((m) => m.items.map((it) => it.event_id));
   return {
@@ -134,6 +153,11 @@ async function pipelineProbe(db, digestMax) {
     largest_message: Math.max(0, ...sent.map((m) => m.items.length)),
     items_sent: items.length, distinct_items: new Set(items).size,
     statuses: Object.fromEntries(rows.map((r) => [r.status, r.n])),
+    ...(budget ? {
+      runs: runs.length, within_budget: runs.every((r) => r.calls <= budget), waiting: runs.map((r) => r.waiting),
+      oldest_waiting_said: runs.every((r) => (r.waiting ? r.oldest === end : r.oldest === null)),
+      oldest_first: runs.every((r, i) => !i || Math.max(...runs[i - 1].times) <= Math.min(...r.times)),
+    } : {}),
   };
 }
 
@@ -191,6 +215,12 @@ const PIPE_EXPECT = {
   // the default cap: three digests
   50: { sent_during_quiet: 0, sweep: "ok", messages: 3, largest_message: 50, items_sent: 120, distinct_items: 120, statuses: { [STATUS.SENT]: 120 } },
 };
+// The same night with room for only some of it in each run (#757): 60 calls, digests of at most 10.
+PIPE_EXPECT.budget_60 = { sent_during_quiet: 0, sweep: "ok", messages: 16, largest_message: 10, items_sent: 120, distinct_items: 120, statuses: { [STATUS.SENT]: 120 },
+  runs: 6, within_budget: true, waiting: [98, 76, 54, 32, 10, 0], oldest_waiting_said: true, oldest_first: true };
+// Room for the reads and not for one alert: nothing is sent or written, and all of it is still said to wait.
+PIPE_EXPECT.budget_9 = { sent_during_quiet: 0, sweep: "ok", messages: 0, largest_message: 0, items_sent: 0, distinct_items: 0, statuses: { [STATUS.DEFERRED]: 120 },
+  runs: 20, within_budget: true, waiting: Array(20).fill(120), oldest_waiting_said: true, oldest_first: true };
 async function all(db) {
   const out = await probes(db);
   for (const cap of Object.keys(PIPE_EXPECT)) {
@@ -198,7 +228,7 @@ async function all(db) {
     await db.prepare("DELETE FROM alert_events WHERE rule_id LIKE 'rul_test_q%'").run();
     await db.prepare("DELETE FROM alert_observations WHERE rule_id LIKE 'rul_test_q%'").run();
     await db.prepare("DELETE FROM alert_rule_state WHERE rule_id LIKE 'rul_test_q%'").run();
-    out[`pipeline_digest_cap_${cap}`] = await pipelineProbe(db, Number(cap));
+    out[`pipeline_digest_cap_${cap}`] = await (cap.startsWith("budget_") ? pipelineProbe(db, 10, Number(cap.slice(7))) : pipelineProbe(db, Number(cap)));
   }
   return out;
 }

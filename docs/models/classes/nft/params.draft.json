@@ -27,6 +27,7 @@
       "lower_confidence_gap": null,
       "withhold_gap": null,
       "zero_fee_min_price": null,
+      "circle_max_sales": null,
       "reward_venues": null
     },
     "sales": {

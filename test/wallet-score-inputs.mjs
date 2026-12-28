@@ -2,7 +2,7 @@
 // and is not stored, so the cron's score_change rule never fires on an outage.
 //
 // Before: with Etherscan and the price feeds down (account age served from its
-// 7-day cache), failed reads became neutral "nothing found" pillars. The wallet
+// 30-day cache), failed reads became neutral "nothing found" pillars. The wallet
 // scored 593 instead of 543, the row was persisted, and score_change fired
 // (+50), then again on recovery (−50).
 //
@@ -16,7 +16,7 @@ import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { evaluateRule } from "../worker/lib/alerts.js";
 import { failedInputs, markFailedInputs, hasFailedInputs, unreadInputs } from "../worker/lib/score-inputs.js";
-import { pillarLoanReliability, pillarPortfolioHealth } from "../worker/lib/score.js";
+import { PILLAR_INPUTS, pillarAccountAge, pillarGovernance, pillarLiquidityProvision, pillarLoanReliability, pillarPortfolioHealth } from "../worker/lib/score.js";
 import { findVocabularyViolations } from "../worker/lib/data-status.js";
 
 const results = [];
@@ -33,7 +33,7 @@ function check(name, cond, detail) {
   const some = failedInputs({
     portfolio: { success: true, chains: [{ chain: "ethereum", errors: [{ source: "native", message: "https://key.example/secret" }] }] },
     defiByChain: [{ chain: "base", error: "boom" }, { chain: "ethereum", protocols: [{ protocol: "spark", error: "rpc 503" }, { protocol: "spark", error: "again" }] }],
-    pillars: { governance: { real: false, error: "x" }, account_age: { real: false, rationale: "First-tx lookup failed on every Tier-1 chain — neutral score." } },
+    pillars: { governance: { real: false, error: "x" }, account_age: { real: false, value: 50, chainsQueried: 5, rationale: "No chain gave this wallet's transaction history. The age is unknown — neutral score." } },
   });
   check("every recorded failure class is listed once", JSON.stringify(some.map((x) => x.input + ":" + (x.chain || "") + ":" + x.source)) ===
     JSON.stringify(["portfolio:ethereum:native", "defi:base:scan", "defi:ethereum:spark", "governance::snapshot", "account_age::first_tx"]), some);
@@ -89,7 +89,8 @@ class TtlKV {
 }
 const W = "0x00000000000000000000000000000000000000c2";
 const down = new Set();
-let lending = "empty";   // how the lending pools answer: "empty" (no position), "error", "short" (one word where six belong),
+let lending = "empty";   // how the lending pools answer: "empty" (no position), "error", "refused" (the explorer's refusal, a text longer
+// than one word of an answer), "short" (one word where six belong),
 // "morpho" (only Morpho's discovery fails), "many" (nine Morpho markets, all repaid) or "bare" (a Compound debt with no collateral)
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (input) => {
@@ -103,6 +104,7 @@ globalThis.fetch = async (input) => {
     if (a === "balance" && addr === W) return J({ status: "1", message: "OK", result: "1000000000000000000" });
     // The lending pools answer, with no position. An unanswered call is a failed input, not an empty one.
     if (a === "eth_call" && lending === "error") return J({ jsonrpc: "2.0", id: 1, error: { message: "rate limited" } });
+    if (a === "eth_call" && lending === "refused") return J({ status: "0", message: "NOTOK", result: "Free API access is not supported for this chain. Please upgrade your api plan for full chain coverage." });
     if (a === "getLogs" && lending === "morpho") return J({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
     if (a === "getLogs" && lending === "many" && q.get("chainid") === "1") return J({ status: "1", message: "OK", result: Array.from({ length: 9 }, (_, i) => ({ topics: [q.get("topic0"), "0x" + String(i + 1).repeat(64), q.get("topic2")] })) });
     if (a === "eth_call" && lending === "short") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64) });
@@ -120,13 +122,14 @@ globalThis.fetch = async (input) => {
     return J(Object.fromEntries(ids.filter((id) => id === "ethereum").map((id) => [id, { [vs]: 3000 }])));
   }
   if (host === "hub.snapshot.org") return J({ data: { votes: [] } });
+  if (host === "node.test.invalid") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
   return J({});
 };
 const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new TtlKV(), ETHERSCAN_API_KEY: "stub",
   ALLOWED_ORIGINS: "https://defiscoring.com", SESSION_HMAC_KEY: "k" };
 let ip = 0;
 async function score() {
-  for (const k of [...env.DEFI_CACHE.m.keys()]) if (!k.startsWith("age:")) env.DEFI_CACHE.m.delete(k);   // keep only the 7-day age cache
+  for (const k of [...env.DEFI_CACHE.m.keys()]) if (!k.startsWith("age:")) env.DEFI_CACHE.m.delete(k);   // keep only the 30-day age cache
   // #760: only a default-scope scan (no ?chains= filter) is written to health_scores.
   const req = new Request(`https://defiscoring.com/api/wallet-score?wallet=${W}`);
   req.headers.set("CF-Connecting-IP", "192.0.2." + (++ip % 250));
@@ -183,12 +186,19 @@ const defi = async () => (await worker.fetch(new Request(`https://defiscoring.co
 {
   const before = (await rows()).length, h0 = (await defi()).healthSummary;
   check("lending answered: band no-debt, complete", h0?.band === "no-debt" && h0.complete === true, h0);
-  for (const [mode, want] of [["morpho", ["morpho-blue:read"]], ["error", ["aave-v3:read", "spark:read", "compound-v3:read"]], ["short", ["aave-v3:read", "spark:read"]]]) {
+  for (const [mode, want] of [["morpho", ["morpho-blue:read"]], ["error", ["aave-v3:read", "spark:read", "compound-v3:read"]],
+    ["refused", ["aave-v3:read", "spark:read", "compound-v3:read"]], ["short", ["aave-v3:read", "spark:read"]]]) {
     lending = mode; clock += 60e3;
     const s = await score(), h = (await defi()).healthSummary, got = (s.inputs_failed || []).filter((x) => x.input === "defi" && x.chain === "ethereum").map((x) => x.source);
     check(`lending ${mode}: the score is partial, names the read and is not stored`, s.status === "partial" && want.every((x) => got.includes(x)) && (await rows()).length === before, { status: s.status, got });
     check(`lending ${mode}: /api/defi says unknown, never no-debt`, h?.band === "unknown" && h.complete === false, h);
   }
+  // The explorer still refuses, but every chain has a node of the operator's.
+  const nodes = Object.fromEntries([1, 10, 42161, 8453, 137].map((id) => [`RPC_URL_${id}`, "https://node.test.invalid"]));
+  lending = "refused"; clock += 60e3; Object.assign(env, nodes);
+  const sn = await score();
+  check("lending refused by the explorer, answered by the operator's nodes: observed and stored", sn.status === "observed" && !sn.inputs_failed && (await rows()).length === before + 1, { status: sn.status, f: sn.inputs_failed });
+  for (const k of Object.keys(nodes)) delete env[k];
   lending = "many"; clock += 60e3;
   const many = (await defi()).healthSummary;
   check("more Morpho markets than one scan reads: not complete", many?.complete === false, many);
@@ -196,7 +206,7 @@ const defi = async () => (await worker.fetch(new Request(`https://defiscoring.co
   const bare = (await defi()).healthSummary;
   check("a debt with no health factor is unknown, never no-debt, though every read answered", bare?.band === "unknown" && bare.complete === true, bare);
   lending = "empty"; clock += 60e3;
-  check("lending recovered: observed and stored again", (await score()).status === "observed" && (await rows()).length === before + 1);
+  check("lending recovered: observed and stored again", (await score()).status === "observed" && (await rows()).length === before + 2);
 }
 
 Date.now = realNow;
@@ -259,7 +269,7 @@ const quiet = await page(s3);
 check("no failed read: a pillar without activity says so, and nothing is called unread or estimated",
   quiet.states === [NONE, READ, NONE, READ, READ].join(" | ") && !/could not be read|estimated/i.test(quiet.legend + quiet.cards + quiet.data.notice), quiet);
 check("no failed read: the reader is told the neutral 50 and what would move it",
-  quiet.loan.value === 50 && /held at a neutral 50/.test(quiet.cards) && /^Borrow against collateral/.test(quiet.loan.next) && /^Provide liquidity/.test(quiet.liquidity.next) &&
+  quiet.loan.value === 50 && /held at a neutral 50/.test(quiet.cards) && /^Without a loan or lending on one of these protocols/.test(quiet.loan.next) && /^Without a live Uniswap V3 position/.test(quiet.liquidity.next) &&
   /No activity found: loan reliability and liquidity provision\. Held at a neutral 50/.test(quiet.data.notice) && /3 of 5 pillars on live data · no activity found in loan reliability and liquidity provision/.test(quiet.legend), quiet);
 check("the engine's sentence follows the note without repeating the neutral score", /No Uniswap V3 LP positions found; Base is not checked yet\.$/.test(quiet.liquidity.detail) && !/neutral score/.test(quiet.cards), quiet.cards);
 
@@ -344,10 +354,51 @@ check("the breakdown and the first-run step name nothing that no scan reads",
 const hf = (healthFactor) => loanPillar("ethereum", { protocol: "aave-v3", collateralUsd: 9000, debtUsd: 1000, healthFactor }).value;
 const spread = (total, chains, ...shares) => pillarPortfolioHealth({ success: true, portfolioFiat: total, activeChains: chains, chains: [{ tokens: shares.map((share) => ({ valueFiat: share * total })) }] }).value;
 const best = spread(10000, 2, 0.4, 0.3, 0.3), near = [spread(10000, 2, 0.41, 0.3, 0.29), spread(9999, 2, 0.4, 0.3, 0.3), spread(10000, 1, 0.4, 0.3, 0.3)];
-check("the limits it names are the engine's", /above 2\.0/.test(advice["Loan reliability"].good) && hf(2) > hf(1.99) && /Below 1\.0 .* drops to 0/.test(advice["Loan reliability"].bad) && hf(0.99) === 0 && hf(1) > 0 && supplier.value > hf(1.99) &&
+check("the limits it names are the engine's", /2\.0 or more .* again at 3\.0\. .* counts 80/.test(advice["Loan reliability"].good) && hf(2) > hf(1.99) && hf(3) > hf(2.99) && supplier.value === 80 && /Below 1\.0 .* drops to 0/.test(advice["Loan reliability"].bad) && hf(0.99) === 0 && hf(1) > 0 && supplier.value > hf(1.99) &&
   /above 40% .* \$10,000 .* more than one chain/.test(advice["Portfolio health"].good) && best === 100 && Math.max(...near) < 100 &&
   /above 80% .* less than \$50/.test(advice["Portfolio health"].bad) && spread(10000, 1, 0.8, 0.2) > spread(10000, 1, 0.81, 0.19) && spread(50, 1, 0.4, 0.3, 0.3) > spread(49, 1, 0.4, 0.3, 0.3),
   { hf: [0.99, 1, 1.99, 2].map(hf), best, near, worst: [spread(10000, 1, 0.8, 0.2), spread(10000, 1, 0.81, 0.19), spread(50, 1, 0.4, 0.3, 0.3), spread(49, 1, 0.4, 0.3, 0.3)] });
+
+// Each pillar's inputs stand once, next to the functions that read them. The dialog prints that
+// list, and its sentences use no other pillar's words and nothing that no pillar reads.
+const PILLARS = { "Loan reliability": ["loan_reliability", pillarLoanReliability], "Portfolio health": ["portfolio_health", pillarPortfolioHealth],
+  "Liquidity provision": ["liquidity_provision", pillarLiquidityProvision], "Governance": ["governance", pillarGovernance], "Account age": ["account_age", pillarAccountAge] };
+const allWords = Object.values(PILLAR_INPUTS).flatMap((p) => Object.values(p)).flatMap((i) => i.words);
+const NOBODY_READS = /liquidations|repay|bad debt|utili[sz]ation|stable-?coin|protocols active|number of protocols|delegat|tally|monthly|activity|\bgaps?\b|\bnfts?\b|\bincome\b|\bprofit/i;
+const strangers = (name, templates) => {
+  const own = Object.values(PILLAR_INPUTS[PILLARS[name][0]]), { inputs, ...prose } = templates[name], text = Object.values(prose).join(" ").toLowerCase();
+  const has = (word) => new RegExp("\\b" + word + "s?\\b").test(text), mine = own.flatMap((i) => i.words);
+  return [...inputs.filter((line) => !own.some((i) => i.line === line)), ...own.filter((i) => !inputs.includes(i.line)).map((i) => "missing: " + i.line),
+    ...allWords.filter((word) => !mine.includes(word) && has(word)), ...(text.match(NOBODY_READS) || [])];
+};
+check("every listed input is a field that the pillar's own function works with", Object.keys(PILLAR_INPUTS).sort().join() === Object.values(PILLARS).map(([key]) => key).sort().join() &&
+  Object.values(PILLARS).every(([key, fn]) => Object.keys(PILLAR_INPUTS[key]).every((field) => fn.toString().includes(field))));
+const named = Object.keys(PILLARS).map((name) => [name, strangers(name, advice)]);
+check("the dialog names every input of its pillar and no other", Object.keys(advice).sort().join() === Object.keys(PILLARS).sort().join() && named.every(([, s]) => !s.length), named);
+const spoilt = (name, field, text) => strangers(name, { ...advice, [name]: { ...advice[name], [field]: field === "inputs" ? [...advice[name].inputs, text] : advice[name][field] + " " + text } });
+check("control: an input of another pillar, or of none, is noticed in the list and in a sentence", spoilt("Governance", "inputs", "Number of delegations").length === 1 &&
+  spoilt("Governance", "good", "A high health factor.").length > 0 && spoilt("Account age", "improve", "Monthly activity counts.").length > 0 && spoilt("Loan reliability", "good", "Many Snapshot votes.").length > 0);
+check("nobody is told to borrow, invest or vote", Object.values(advice).every((t) => [t.improve, t.improveAbsent].every((s) => !/^(borrow|hold|provide|add|vote|keep|bring|buy|deposit)\b/i.test(s))) && !/by adding|or lend there/i.test(told));
+
+// One line beside the number says what a score was made without, or why there is none.
+const lineOf = async (answer) => { const { data } = await page(answer), box = scripts(); return { data, html: box.DefiCredential.incompleteHtml(data), notes: box.DefiCredential.notesOf(data).join(" ") }; };
+const plainText = (html) => html.replace(/<[^>]*>/g, "");
+const cut = await lineOf({ ...s3, status: "partial", inputs_failed: [...failedRead("aave-v3:read"), ...failedRead("spark"), { input: "pricing", chain: null, source: "all_unpriced" }], inputs_unread: [{ input: "defi", chain: "base", source: "uniswap-v3-lp" }] });
+check("incomplete score: what is missing in plain words, once, with a way to try again",
+  plainText(cut.html) === "\u25d0 Incomplete. Aave V3 and Spark loans on Arbitrum One; token prices; and Uniswap V3 positions on Base could not be read in full, so the real score can differ. Try again" && !/not be read|Partly read/.test(cut.notes), cut);
+check("inputs_unread alone is enough for the line", /Morpho Blue loans on Ethereum could not be read/.test((await lineOf({ ...s3, inputs_unread: [{ input: "defi", chain: "ethereum", source: "morpho-blue" }] })).html));
+check("a pillar that was not read is named even when no entry names it", /Governance could not be read/.test((await lineOf({ ...s3, pillars: govDown })).html));
+check("a complete score has no such line", (await lineOf(s3)).html === "");
+check("what an answer sends is escaped", !/<img/.test((await lineOf({ ...s3, inputs_failed: [{ input: "defi", chain: "<img src=x>", source: "spark" }] })).html));
+
+// Without a score there is no pillar value: neither the neutral 50 nor a reading.
+for (const reason of ["no_onchain_history", "data_unavailable"]) {
+  const u = await lineOf({ ...unscored, reason, explanation: "Why there is no score." }), box = scripts();
+  const rows = box.DefiCredential.contributionHtml(u.data.factors, u.data);
+  check(`${reason}: every pillar is "Not scored", with what was found and no number`, (rows.match(/Not scored/g) || []).length === 5 && (rows.match(/data-factor-value=""/g) || []).length === 5 &&
+    !/neutral 50| pts|Weighted pillar score|width:/.test(rows) && (reason === "no_onchain_history" ? /No activity found\./ : /Could not be read\./).test(rows), rows);
+  check(`${reason}: the line says why, and offers to try again only when that can help`, /Why there is no score\./.test(u.html) && /data-score-again/.test(u.html) === (reason === "data_unavailable") && !/Why there is no score/.test(u.notes), u);
+}
 
 // ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
 // The same route through score-lookup.js: what the public view gets to show, and every
@@ -364,7 +415,7 @@ check("public score: the number, its date and model, and each pillar's value, we
   pub.state === "scored" && pub.score === gov.data.score && pub.coverage === gov.data.coverage && pub.model === s3.model && pub.updated_at === s3.timestamp &&
   JSON.stringify(pub.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])) === JSON.stringify(gov.data.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])), pub);
 check("public score: nothing that quotes the wallet's holdings is handed on (engine sentences, bonuses, notices)",
-  Object.keys(pub).sort().join() === "asked,coverage,factors,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "failed,name,partly,real,short,value,weight") &&
+  Object.keys(pub).sort().join() === "asked,coverage,factors,missing,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "bound,failed,name,partly,real,short,value,weight") &&
   !Object.values(partial.pillars).some((p) => JSON.stringify(pub).includes(p.rationale)) && !/2\.41/.test(JSON.stringify(pub)), pub);
 check("public score: one request to the public route, with no session of its own", pub.asked.length === 1 && pub.asked[0].url === "/api/wallet-score?wallet=" + W && pub.asked[0].credentials === undefined && pub.asked[0].cache === "default", pub.asked);
 check("public score: asking again skips the copy the browser keeps", (await publicScore(says(s3), { fresh: true })).asked[0].cache === "reload");

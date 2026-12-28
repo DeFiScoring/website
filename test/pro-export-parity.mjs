@@ -13,7 +13,8 @@ import { sha256Hex } from "../assets/js/pro/canon.js";
 import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
 import { comparePeriods } from "../assets/js/pro/compare.js";
 import { defaultLayout, previewModel, setSettings } from "../assets/js/pro/composer.js";
-import { toCSV, toJSON, toPrintHTML } from "../assets/js/pro/export.js";
+import { toCSV, toJSON, toPrintHTML, stateText } from "../assets/js/pro/export.js";
+import { codeText, dateText, uncapital } from "../assets/js/pro/readable.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -97,7 +98,7 @@ everyCase("currency and unit: the same in JSON, every CSV row and print; FX rate
   if (!c.html.includes(`Currency ${ccy}`)) return "html currency";
   if (c.model.fx) {
     const fx = rows.find((r) => r.id === "fx");
-    if (!j.fx || j.fx.rate !== c.model.fx.rate || fx?.detail !== c.model.fx.rate || !c.html.includes(`FX ${c.model.fx.rate} as of ${c.model.fx.as_of}`)) return "fx";
+    if (!j.fx || j.fx.rate !== c.model.fx.rate || fx?.detail !== c.model.fx.rate || !c.html.includes(`FX ${c.model.fx.rate} as of ${dateText(c.model.fx.as_of)}`)) return "fx";
   } else if (j.fx !== null || rows.some((r) => r.id === "fx")) return "unexpected fx";
   return true;
 });
@@ -124,7 +125,7 @@ everyCase("positions: same ids, states, reasons and values in JSON, CSV and the 
     if (r.status !== p.status || (r.reason ?? null) !== (p.reason ?? null)) return `${p.id} state`;
     if ((r.value ?? null) !== (p.value ? p.value.value : null)) return `${p.id} csv value`;
     if (h[5] !== (p.value ? p.value.display : "not valued")) return `${p.id} print value ${h[5]}`;
-    if (!h[4].startsWith(p.status)) return `${p.id} print state`;
+    if (h[4] !== stateText(p.status) + (p.reason ? `: ${uncapital(codeText(p.reason))}` : "") || h[6] !== dateText(p.observed_at)) return `${p.id} print state`;
   }
   return true;
 });
@@ -152,9 +153,10 @@ everyCase("scenarios: every market row, buffer and breach state in JSON, CSV and
 });
 everyCase("coverage exceptions: the same excluded and missing rows in JSON, CSV and print", ready, (c) => {
   const j = jsonOf(c), csv = csvOf(c).filter((r) => r.record_type === "exclusion");
-  const html = tableRows(c.html, "Coverage exceptions").filter((r) => r.length === 3);
+  const html = tableRows(c.html, "Coverage exceptions").filter((r) => r.length === 4);
   const ids = j.exclusions.map((x) => `${x.position_id}|${x.status}|${x.reason}`);
-  return (eq(ids, csv.map((r) => `${r.id}|${r.status}|${r.reason}`)) && eq(ids, html.map((r) => r.join("|")))) || { ids, csv: csv.length, html };
+  const words = j.exclusions.map((x) => `${x.position_id}|${c.model.positions.find((p) => p.id === x.position_id).asset || "—"}|${stateText(x.status)}|${codeText(x.reason)}`);
+  return (eq(ids, csv.map((r) => `${r.id}|${r.status}|${r.reason}`)) && eq(words, html.map((r) => r.join("|")))) || { ids, csv: csv.length, html };
 });
 everyCase("no zero-fill: the unpriced holding is empty in CSV, null in JSON and 'not valued' in print wherever it is shown", ready, (c) => {
   const j = jsonOf(c); const p = j.positions.find((x) => x.id === "h2");

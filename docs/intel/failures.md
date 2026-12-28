@@ -1,8 +1,30 @@
 # Failure records (INT-010, #1078)
 
-Status: **provisional**. Contract `intel.failure-records/1.1.0` in `tools/intel/contracts/failure-records.v1.json`. Library `tools/intel/lib/failures.mjs`. Test `test/intel-failures.mjs`.
+Status: **provisional**. Contract `intel.failure-records/1.2.0` in `tools/intel/contracts/failure-records.v1.json`. Library `tools/intel/lib/failures.mjs`. Tests `test/intel-failures.mjs` and, for the command, `test/intel-local-failures.mjs`.
 
-This is part of the internal engineering intelligence system (architecture: `docs/intel/architecture.md`, #1069). Nothing here is customer-facing, and nothing here changes CI. The library reads what the GitHub Actions API already says about a run and turns it into records. It does not call the API itself. INT-011 (collector) and INT-012 (backfill) supply the inputs.
+This is part of the internal engineering intelligence system (architecture: `docs/intel/architecture.md`, #1069). Nothing here is customer-facing, and nothing here changes CI. The library reads what the GitHub Actions API already says about a run and turns it into records. It does not call the API itself: [the capture command](#the-capture-command) supplies the inputs.
+
+## The capture command
+
+```bash
+node --no-warnings tools/intel/local/failures.mjs --repo OWNER/NAME --run RUN_ID \
+  --artifact 'ci-intel-{attempt}' --out DIR
+```
+
+It captures one completed run. It reads the run, every attempt, their jobs and the artifact list, and writes the records to `DIR/failures.jsonl`. `--artifact` names what the workflow should have uploaded, as for [the collector command](collector.md#the-collector-command).
+
+- **Refused**, as in the collector: a workflow that is not listed, a run that is not trusted (pull requests, forks, other branches) or has not completed. In GitHub Actions the collector's context is checked first. The token is read from `GH_TOKEN` and goes to `api.github.com` only.
+- **Not captured, therefore:** failures of pull request runs.
+- **Job logs are not read.** Every failure is `conclusion-only`: no message and no fingerprint.
+- **Interrupted.** `DIR` must be new or empty, and is made once everything was read. Run the same command again. Only if the write itself broke off can `DIR` hold a `failures.jsonl.part`; then name another one.
+- **Repeated.** The same run gives the same records, apart from `fetched_at`. A later attempt gives a new capture, in another directory.
+- **The report** has codes and counts, no names from the run. The records hold redacted names, so keep the file private.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | captured |
+| 1 | refused or failed, with a `reason` and nothing captured. Or `incomplete`: captured, but `problems` counts what is unknown, such as an attempt GitHub no longer has |
+| 2 | wrong usage |
 
 ## What is recorded
 
@@ -18,9 +40,9 @@ This is part of the internal engineering intelligence system (architecture: `doc
 One line of the JSONL output, taken from the `retry` fixture and wrapped here for reading:
 
 ```json
-{"kind":"ci.failure","schema_version":"intel.failure-records/1.0.0",
+{"kind":"ci.failure","schema_version":"intel.failure-records/1.2.0",
  "id":"ci.failure:example-org/example-repo:9001:1:501:0",
- "repo":"example-org/example-repo","run_id":9001,"attempt":1,
+ "repo":"example-org/example-repo","run_id":9001,"ci_attempt":"att_…","attempt":1,
  "job_id":501,"job_name":"Worker integration suite",
  "step_name":"Run npm test","conclusion":"failed",
  "failure_kind":"test-suite","suite":"changelog",
@@ -63,7 +85,7 @@ The last attempt decides the outcome:
 - `passed` on a later attempt is `passed_after_retry`;
 - otherwise the outcome is the last attempt's conclusion.
 
-An attempt the input does not supply is recorded `unknown` and listed in `problems`. "Passed after retry" is a fact about the attempts, not a flakiness verdict.
+An attempt the input does not supply is recorded `unknown` and listed in `problems`. So is an attempt whose jobs are not supplied: its `jobs_total` is `null`, not 0. "Passed after retry" is a fact about the attempts, not a flakiness verdict.
 
 ## Missing artifacts
 
@@ -80,7 +102,7 @@ An artifact that is present is not listed.
 ## Messages and root causes
 
 A failure's message comes only from the job log, in this order:
-1. **Run-summary block:** each `FAILED <suite> n/m` block of the run summary (`test/lib/run-summary.mjs`), with its `first failing check:` line. Each failing suite becomes its own record.
+1. **Run-summary block:** each `FAILED` or `INCOMPLETE` line of the run summary (`test/lib/run-summary.mjs`), with or without a count, a signal or a timeout, and the `first failing check:` or `reason:` line after it. Each failing suite becomes its own record.
 2. **Error annotation:** otherwise, the first specific `##[error]` line. The generic `Process completed with exit code N.` is used only when it is the only error, and it is kept as written.
 3. **Nothing:** otherwise the record is `conclusion-only`, with `message: null` and `message_source: "none"`.
 
@@ -88,15 +110,17 @@ A failure's message comes only from the job log, in this order:
 
 ## Redaction
 
-Messages are redacted before they are stored or fingerprinted. The following are each replaced with `[REDACTED:<label>]`:
+Messages, and suite, job, step and branch names, are redacted before they are stored or fingerprinted. The following are each replaced with `[REDACTED:<label>]`:
 - private keys;
 - GitHub tokens;
 - JWTs;
-- AWS, Slack, Stripe, Google and npm keys;
+- AWS, Slack, Stripe, Google and npm keys, and `sk-` keys;
+- a long key in the path of a URL, as RPC providers use it;
 - credentials in URLs;
 - `Bearer`, `Basic` and `token` values;
-- `password`/`secret`/`token`/`api_key`… assignments;
-- e-mail addresses.
+- `password`/`secret`/`token`/`api_key`… assignments, including quoted values with spaces;
+- e-mail addresses;
+- anything else INT-015's detectors know (`tools/intel/lib/redaction.js`), such as public IP addresses. Only its entropy guess is left out, because it would take ordinary branch and file names.
 
 The record keeps only the number of redactions. The message is then cut to 500 characters.
 
@@ -118,7 +142,9 @@ It keeps:
 - words;
 - the suite, job, step and workflow.
 
-The same failure in another run therefore gets the same fingerprint, and unrelated failures do not merge. `fingerprint_basis` stores the normalised inputs so a reviewer can see why two failures match.
+The same failure in another run therefore gets the same fingerprint, and unrelated failures do not merge.
+
+`fingerprint` is `null` when the message does not say why the job failed: there is none, or it is only an exit code, or only a suite's name and counts. Two such failures are not known to be the same. `fingerprint_basis` stores the normalised inputs so a reviewer can see why two failures match.
 
 ## Validation
 
@@ -128,7 +154,7 @@ The same failure in another run therefore gets the same fingerprint, and unrelat
 - a missing provenance block, or one that lacks `source`, `repo` or an ISO-8601 UTC `fetched_at`;
 - a provenance source other than `github-actions-api`, or an unknown provenance field;
 - a non-null `root_cause`;
-- a malformed fingerprint;
+- a malformed fingerprint, one on a message that does not say why, or none on a message that does;
 - a message over 500 characters;
 - a message whose source is `none`;
 - a present artifact listed as missing.

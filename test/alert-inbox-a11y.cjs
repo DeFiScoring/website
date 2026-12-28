@@ -82,7 +82,7 @@ async function world() {
       ok(n("four separate times on an alert"), /2026-12-10 12:00 UTC/.test(await t("ev:1", "observed")) && /12:05/.test(await t("ev:1", "detected")) && /12:06/.test(await t("ev:1", "sent")) && /Not yet/.test(await t("ev:1", "acknowledged")));
       ok(n("missing data is an interrupted check, never fine or cleared"), /Check interrupted/.test(await li("ev:3")) && /does not mean that the figure is fine/.test(await li("ev:3")) && !/within your level/.test(await li("ev:3")));
       ok(n("rules without data come first"), await page.$eval("#ai-body section", (s) => s.dataset.section) === "interrupted");
-      ok(n("a delivery that is not confirmed is not called sent"), /Failed.*could not be confirmed/s.test(await t("ev:2", "sent")) && !(await page.$('[id="ev-ev:2"] [data-delivery="sent"]')), await t("ev:2", "sent"));
+      ok(n("a delivery that is not confirmed is not called sent"), /Not confirmed.*may have arrived; not resent/s.test(await t("ev:2", "sent")) && !(await page.$('[id="ev-ev:2"] [data-delivery="sent"]')), await t("ev:2", "sent"));
       ok(n("the page promises no lead time"), /can arrive late or not at all/.test(await page.textContent(".rs-lede")));
       ok(n("no sideways scroll"), await H.horizontalOverflow(page) <= 0, await H.horizontalOverflow(page));
       const small = await page.$$eval("#ai-body button, #ai-body select, #ai-body input:not([type=checkbox]), #ai-body .ai-days label", (l) => l.filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.id || e.textContent.trim()));

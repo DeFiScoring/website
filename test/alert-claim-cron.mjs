@@ -379,7 +379,7 @@ function failing(db, match) {
     const u = String(url);
     if (u.includes("oauth2")) return Response.json({ access_token: "t", expires_in: 3600 });
     if (u.startsWith(HOOK)) said.webhook = JSON.parse(init.body);
-    else if (u.includes("telegram.org")) said.telegram = JSON.parse(init.body).text;
+    else if (new URL(u).hostname === "api.telegram.org") said.telegram = JSON.parse(init.body).text;
     else said.email = Buffer.from(JSON.parse(init.body).raw, "base64url").toString("utf8");
     return answer();
   } });
@@ -543,7 +543,7 @@ function failing(db, match) {
     VALUES ('r1', 'u1', ?, 'price', ?, '["telegram"]', ?, ?)`).bind(WALLET, JSON.stringify({ token, threshold: 2 }), NOW, NOW).run();
   const prepare = db.prepare.bind(db), chats = [];
   const t = { fetch: async (url, init) => {
-    if (String(url).includes("telegram.org")) { chats.push(JSON.parse(init.body).chat_id); return answer(); }
+    if (new URL(url).hostname === "api.telegram.org") { chats.push(JSON.parse(init.body).chat_id); return answer(); }
     if (!String(url).includes("llama.fi") || price.price == null) throw new Error("no network in this test");
     return Response.json({ coins: { ["ethereum:" + token]: { price: price.price } } });
   } };
@@ -892,8 +892,9 @@ const HOUR = 3600_000;
 // 27. The scan itself must not lose an alert. A simulated chain: `chain.hf`
 // gives each wallet's Aave health factor per chain, `chain.logs` its approvals.
 const hex = (n) => BigInt(n).toString(16).padStart(64, "0");
+const NODES = Object.fromEntries([1, 10, 42161, 8453, 137].map((id) => [`RPC_URL_${id}`, `https://node-${id}.invalid/`]));
 function onChain(t, chain) {
-  const at = (u) => (/arb/.test(u) ? "arbitrum" : /eth-mainnet/.test(u) ? "ethereum" : "other");
+  const at = (u) => (/node-42161\./.test(u) ? "arbitrum" : /node-1\./.test(u) ? "ethereum" : "other");
   chain.reads = [];
   return { sent: t.sent, fetch: async (url, init) => {
     const u = String(url);
@@ -920,7 +921,7 @@ const setRules = (db, kind, params) => db.prepare("UPDATE alert_rules SET kind =
 const last = (db, id = "r1") => db.prepare("SELECT last_value FROM alert_rules WHERE id = ?").bind(id).first().then((r) => JSON.parse(r.last_value));
 const live = async (opts) => {
   const w = await world({ channels: ["webhook"], ...opts });
-  Object.assign(w.env, { ALCHEMY_KEY: "k", ETHERSCAN_API_KEY: "k", ALERT_LIVE_BUDGET: "1000" });
+  Object.assign(w.env, { ...NODES, ETHERSCAN_API_KEY: "k", ALERT_LIVE_BUDGET: "1000" });
   await w.db.prepare("DELETE FROM health_scores").run();
   return w;
 };
@@ -992,7 +993,7 @@ const grant = (block, { spender = "22", amount = "f".repeat(64) } = {}) => ({ ad
 {
   const { db, env } = await world({ channels: ["webhook", "telegram"] });
   await setRules(db, "health_factor", { threshold: 1.5, direction: "below" });
-  Object.assign(env, { ALCHEMY_KEY: "k", ALERT_LIVE_BUDGET: "1000" });
+  Object.assign(env, { ...NODES, ALERT_LIVE_BUDGET: "1000" });
   const chain = { hf: { ethereum: 1.4 } }, base = transports(), oc = onChain(base, chain);
   const t = { sent: base.sent, fetch: (u, i) => (/telegram/.test(String(u)) ? base.fetch(u, i) : oc.fetch(u, i)) };
   db.db.exec("CREATE TRIGGER no_tg BEFORE INSERT ON alert_deliveries WHEN NEW.channel_id = 'ch_telegram' BEGIN SELECT RAISE(ABORT, 'd1'); END");

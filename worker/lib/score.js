@@ -1,6 +1,6 @@
 // worker/lib/score.js
 // ----------------------------------------------------------------------------
-// Multi-chain wallet credit score (300–850, FICO-style).
+// Multi-chain wallet credit score (300–850).
 //
 // Composes the outputs of T3 (portfolio) + T4 (defi, nfts) into 5 named
 // pillars, each tagged `real: true/false` so the dashboard can be honest
@@ -29,11 +29,12 @@
 import { scoringFetch } from "./scoring-fetch.js";
 import { CHAINS } from './chains.js';
 import { getAllDeFiPositions } from './defi.js';
-import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamp } from './providers.js';
+import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamps, isTxTime } from './providers.js';
 // Circular with score-freshness.js (it imports coverageOf from here). Both
 // sides only call each other's hoisted functions at run time, never while the
 // modules load, so the cycle is safe.
 import { excludeExpiredInputs } from './score-freshness.js';
+import { failedInputs } from './score-inputs.js';
 import { healthText } from './health-text.js';
 
 // =============================================================================
@@ -137,6 +138,39 @@ export const PILLAR_WEIGHTS = {
 };
 
 /**
+ * What each pillar below reads: the field its function works with, the line the breakdown
+ * dialog (assets/js/score-breakdown.js) prints for it, and the words that stand
+ * for it in a sentence. The dialog may name nothing else for a pillar:
+ * test/wallet-score-inputs.mjs compares this with the functions and the dialog.
+ */
+export const PILLAR_INPUTS = {
+  loan_reliability: {
+    lowestHealthFactor: { line: 'Lowest health factor across every protocol and chain read', words: ['health factor'] },
+    totalCollateralUsd: { line: 'Collateral supplied', words: ['collateral', 'lending'] },
+    totalDebtUsd:       { line: 'Debt owed', words: ['debt', 'loan', 'borrow'] },
+  },
+  portfolio_health: {
+    topPositionShare: { line: 'Share of the largest position', words: ['largest position', 'position above'] },
+    totalUsd:         { line: 'Total value (USD)', words: ['in total', 'balances'] },
+    activeChains:     { line: 'Number of chains with a balance', words: ['chain'] },
+  },
+  liquidity_provision: {
+    lpValueUsd:   { line: 'Value of the live positions (USD)', words: ['uniswap', 'liquidity'] },
+    lpCount:      { line: 'Number of live positions, scored only when no value is known', words: ['number of positions', 'closed position'] },
+    chainsWithLp: { line: 'Number of chains with a live position', words: ['chain'] },
+  },
+  governance: {
+    voteCount:  { line: 'Number of Snapshot votes, up to 1,000', words: ['vote', 'snapshot'] },
+    uniqueDaos: { line: 'Number of distinct DAOs, which is shown but not scored', words: ['dao'] },
+  },
+  account_age: {
+    firstTxAt:      { line: 'Date of the earliest first transaction found on any scored chain', words: ['first transaction', 'age'] },
+    firstTxChain:   { line: 'Which chain that transaction was on', words: ['chain'] },
+    chainsAnswered: { line: 'How many chains answered the lookup', words: [] },
+  },
+};
+
+/**
  * How much of a score rests on data we actually observed: the summed weight
  * of the pillars backed by real data. 1.0 means every pillar was answered;
  * 0.5 means half the score is a neutral placeholder.
@@ -170,6 +204,11 @@ export function bandForScore(score) {
 // =============================================================================
 // Pillar 1: Loan reliability — Aave V3 health factor + debt utilization.
 // =============================================================================
+
+// Chain names in a sentence: "Base", "Base and Polygon", "Optimism, Base and Polygon".
+const chainList = (names) => [...new Set(names.filter(Boolean))].join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+const LENDERS = new Set(['aave-v3', 'spark', 'compound-v3', 'morpho-blue']);
 
 export function pillarLoanReliability(defiByChain) {
   // Score the riskiest lending position the wallet holds anywhere, across
@@ -249,11 +288,18 @@ export function pillarLoanReliability(defiByChain) {
 
   const protocols = [...seen];
   const named = protocols.length ? protocols.join(' + ') : 'Aave V3, Spark, Compound V3 or Morpho Blue';
+  // "None found" is only said of reads that answered.
+  const lenders = defiByChain.flatMap((c) => (c.protocols || []).filter((p) => LENDERS.has(p.protocol)));
+  const noAnswer = (p) => Boolean(p.error || p.readFailed);
+  const unread = chainList(defiByChain.filter((c) => c.error || (c.protocols || []).some((p) => LENDERS.has(p.protocol) && noAnswer(p))).map((c) => c.chainName || c.chain));
 
   if (!hasAnyPosition) {
     return { real: false, value: 50, lowestHealthFactor: null, totalCollateralUsd: 0, totalDebtUsd: 0,
              protocols: [],
-             rationale: 'No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score.' };
+             rationale: !unread ? 'No Aave V3, Spark, Compound V3 or Morpho Blue positions found across any chain — neutral score.'
+               : lenders.some((p) => !noAnswer(p) && !p.unknown && p.deployed !== false)
+                 ? `No Aave V3, Spark, Compound V3 or Morpho Blue positions found where they could be read; not every position on ${unread} could be read — neutral score.`
+                 : `Aave V3, Spark, Compound V3 and Morpho Blue positions on ${unread} could not be read — neutral score.` };
   }
   // No debt? Wallet is supplying as a saver — that's a positive signal but
   // not as informative as a successfully managed leveraged position.
@@ -268,7 +314,8 @@ export function pillarLoanReliability(defiByChain) {
   if (totalDebt === 0 && lowestHf == null && unpricedDebtPositions === 0 && unassessedMorpho === 0) {
     return { real: true, value: 80, lowestHealthFactor: null, totalCollateralUsd: totalCollateral,
              totalDebtUsd: 0, protocols,
-             rationale: `${named} supplier with no outstanding debt.` };
+             rationale: unread ? `${named} supplier; no debt found where it could be read. Not every position on ${unread} could be read.`
+               : `${named} supplier with no outstanding debt.` };
   }
 
   const utilization = totalCollateral > 0 ? totalDebt / totalCollateral : null;
@@ -322,10 +369,21 @@ export function pillarLoanReliability(defiByChain) {
 
 const EXACT_TOP_BP = Symbol('topPositionShareBp');
 
+// Why there is no value to score: nothing held, nothing read, or nothing priced.
+function emptyPortfolioText(portfolio) {
+  if (!portfolio || !portfolio.success) return 'Token balances could not be read — neutral score.';
+  const chains = portfolio.chains || [], failed = chains.filter((c) => c.errors && c.errors.length), unread = chainList(failed.map((c) => c.chainName || c.chain));
+  const unpriced = chains.some((c) => (c.tokens || []).some((t) => t.priceStatus === 'unpriced'));
+  if (unpriced) return `Tokens found, but no price for them could be read${unread && `; not every balance on ${unread} could be read`} — neutral score.`;
+  if (!unread) return 'No portfolio value detected — neutral score.';
+  return failed.length === chains.length ? `Token balances on ${unread} could not be read in full — neutral score.`
+    : `No portfolio value detected where balances could be read; not every balance on ${unread} could be read — neutral score.`;
+}
+
 export function pillarPortfolioHealth(portfolio) {
   if (!portfolio || !portfolio.success || (portfolio.portfolioFiat || 0) === 0) {
     return { real: false, value: 50, totalUsd: 0, activeChains: 0,
-             rationale: 'No portfolio value detected — neutral score.' };
+             rationale: emptyPortfolioText(portfolio) };
   }
   const total = portfolio.portfolioFiat;
   const activeChains = portfolio.activeChains || 0;
@@ -410,11 +468,16 @@ export function pillarLiquidityProvision(defiByChain) {
   let valuedPositions = 0;
   let unvaluedPositions = 0;
   const notChecked = [];     // chains whose Uniswap contracts the reader leaves out
+  const notRead = [];        // chains that gave no answer about the number of positions
+  let answered = false;
 
   for (const c of defiByChain) {
+    if (c.error) notRead.push(c.chainName || c.chain);
     for (const p of c.protocols || []) {
       if (p.protocol !== 'uniswap-v3-lp') continue;
       if (p.reason === 'chain_not_scanned') { notChecked.push(c.chainName || c.chain || p.chain); continue; }
+      if (p.error || p.lpCountFailed || p.lpCountUnread) notRead.push(c.chainName || c.chain || p.chain);
+      else if (p.deployed !== false) answered = true;
       const resolved = p.activeLpCount != null;
       if (resolved) verified = true;
       const n = resolved ? p.activeLpCount : (p.lpCount || 0);
@@ -439,13 +502,17 @@ export function pillarLiquidityProvision(defiByChain) {
 
   // "None found" must not be read as an answer about a chain nobody looked at.
   const limit = notChecked.length ? `${notChecked.join(' and ')} ${notChecked.length > 1 ? 'are' : 'is'} not checked yet` : '';
+  // Nor about a chain that gave no answer.
+  const unread = notRead.filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
 
   if (totalLpCount === 0) {
     // Distinguish "holds NFTs but every one is closed" from "never provided
     // liquidity" — the first is an observation about a former LP.
     const rationale = verified && heldNfts > 0
-      ? `${heldNfts} Uniswap V3 position NFT(s) held, but none currently hold liquidity${limit && '; ' + limit} — neutral score.`
-      : `No Uniswap V3 LP positions found${limit && '; ' + limit} — neutral score.`;
+      ? `${heldNfts} Uniswap V3 position NFT(s) held, but none ${truncated ? 'of those checked (the first 20 per chain) hold' : 'currently hold'} liquidity${unread && `; positions on ${unread} could not be read`}${limit && '; ' + limit} — neutral score.`
+      : unread && !answered
+        ? `Uniswap V3 LP positions on ${unread} could not be read${limit && '; ' + limit} — neutral score.`
+        : `No Uniswap V3 LP positions found${unread && ` where they could be read; positions on ${unread} could not be read`}${limit && '; ' + limit} — neutral score.`;
     return { real: false, value: 50, lpCount: 0, activeLpCount: verified ? 0 : null,
              heldNftCount: heldNfts, chainsWithLp: 0, rationale };
   }
@@ -489,11 +556,12 @@ export function pillarLiquidityProvision(defiByChain) {
   }
   if (unverified) {
     // Say so rather than implying the count is live positions.
-    rationale += ' Counts on some chains are position NFTs held, which may include closed positions (no Alchemy key).';
+    rationale += ' Counts on some chains are position NFTs held, which may include closed positions (no node to check them on).';
   }
   if (truncated) {
     rationale += ` Only the first ${20} positions per chain are checked, so this is a floor.`;
   }
+  if (unread) rationale += ` Positions on ${unread} could not be read, so they are not counted.`;
   if (limit) rationale += ` ${limit}, so positions there are not counted.`;
 
   return { real: true, value, lpCount: totalLpCount,
@@ -569,88 +637,200 @@ export async function pillarGovernance(env, wallet) {
 // composite. Now every Tier-1 chain is queried in parallel (5 subrequests)
 // and the oldest answer wins, so bridging to Ethereum later never resets a
 // wallet's age.
+//
+// A chain that was not read may hold an older transaction. The date found on
+// the others is then a lower bound, and without any date the age is unknown.
+// The pillar says so and names those chains (`chainsUnread`).
 // =============================================================================
 
-export async function pillarAccountAge(env, wallet) {
+function ageValue(ageDays) {
+  if (ageDays < 30) return 25;
+  if (ageDays < 180) return 50;
+  if (ageDays < 365) return 70;
+  if (ageDays < 1095) return 85;
+  return 100;
+}
+
+// Display names in a sentence: "Base", "Base and Polygon", "Optimism, Base and Polygon".
+function nameChains(ids) {
+  const names = ids.map((id) => CHAINS.find((c) => c.id === id)?.name || id);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+}
+
+// What was not read, as sentences to follow another one.
+function unreadNote(chainsUnread) {
+  const ids = (reason) => chainsUnread.filter((u) => u.reason === reason).map((u) => u.chain);
+  const failed = ids('read_failed'), leftOut = ids('chain_not_scanned');
+  return (failed.length ? ` No answer from ${nameChains(failed)}.` : '') +
+    (leftOut.length ? ` ${nameChains(leftOut)} ${leftOut.length > 1 ? 'are' : 'is'} not checked.` : '');
+}
+
+// What one scan did not read, as "its balances on Base", and which of the four
+// kinds are missing altogether. The sentence about an empty wallet may only
+// say "no balances" where balances were read.
+function unreadParts({ portfolio, defiByChain, governance, accountAge }) {
+  const failed = failedInputs({ portfolio, defiByChain });
+  const part = (input, scanned, words) => {
+    const lost = [...new Set(failed.filter((f) => f.input === input).map((f) => f.chain))];
+    if (!lost.length) return null;
+    const all = lost.includes(null) || (scanned || []).every((c) => lost.includes(c.chain));
+    return { all, text: all ? words : `${words} on ${nameChains(lost)}` };
+  };
+  const unread = (accountAge.chainsUnread || []).map((u) => u.chain);
+  return {
+    history: !accountAge.real && !accountAge.chainsAnswered ? { all: true, text: 'its transaction history' }
+      : unread.length ? { all: false, text: `its transaction history on ${nameChains(unread)}` } : null,
+    balances: part('portfolio', portfolio?.chains, 'its balances'),
+    positions: part('defi', defiByChain, 'its DeFi positions'),
+    votes: governance.real === false && governance.error ? { all: true, text: 'its governance votes' } : null,
+  };
+}
+
+function withheldExplanation(reason, unread, accountAge) {
+  const parts = Object.values(unread).filter(Boolean);
+  const notRead = `Not read: ${parts.map((p) => p.text).join('; ')}.`;
+  if (reason === 'data_unavailable') {
+    return parts.length === 4 && parts.every((p) => p.all)
+      ? 'None of our data sources responded for this wallet, so no score can ' +
+        'be computed right now. Try again shortly.'
+      : `Too little could be read for this wallet, so no score can be computed right now. ${notRead} Try again shortly.`;
+  }
+  if (!parts.length) {
+    return 'This wallet has no on-chain footprint yet — no transactions, balances, ' +
+      'DeFi positions, or governance votes were found on any scanned chain. ' +
+      'A score would be meaningless; use the wallet and re-scan.';
+  }
+  const none = [['history', 'transactions'], ['balances', 'balances'], ['positions', 'DeFi positions'], ['votes', 'governance votes']]
+    .filter(([key]) => !unread[key]?.all).map(([, words]) => words);
+  const list = none.length > 2 ? `${none.slice(0, -1).join(', ')}, or ${none.at(-1)}` : none.join(' or ');
+  // A chain that the explorer's plan leaves out is not read by a later scan either.
+  const later = parts.length > 1 || !unread.history || accountAge.chainsUnread?.some((u) => u.reason === 'read_failed');
+  return `No on-chain footprint was found for this wallet — no ${list}. ${notRead} ` +
+    'So the wallet may have been used all the same. A score would be meaningless; ' +
+    (later ? 're-scan later, or after using the wallet.' : 'use the wallet and re-scan.');
+}
+
+/**
+ * getFirstTxTimestamps through the chain reader. The chains whose routed read gives no
+ * answer are asked together in one present lookup, which keeps its pauses. In
+ * `shadow` that is all of them, before any routed read.
+ */
+async function firstTxThroughReader(reader, chains, env, address) {
+  const waiting = [];
+  let open = chains.length;
+  const decided = () => {
+    if (--open || !waiting.length) return;
+    getFirstTxTimestamps(waiting.map((w) => w.chain), env, address)
+      .then((rs) => waiting.forEach((w, i) => w.go(rs[i])), (e) => waiting.forEach((w) => w.fail(e)));
+  };
+  return Promise.all(chains.map(async (chain) => {
+    let asked = false;
+    const found = await reader.readAs(chain.id, 'indexFirstTransaction', { address },
+      (v) => (v.none ? { ok: true, firstTxAt: null } : isTxTime(v.timestamp * 1000) ? { ok: true, firstTxAt: v.timestamp * 1000 } : undefined),
+      async (note) => {
+        asked = true;
+        const { chain: _, ...r } = await new Promise((go, fail) => { waiting.push({ chain, go, fail }); decided(); });
+        if (r.ok) note('legacy_etherscan');
+        return r;
+      });
+    if (!asked) decided();
+    return { chain, ...found };
+  }));
+}
+
+/** `reader`: the chain reader for this input (`reader.input(name)`, lib/chain/reader.js), or nothing. */
+export async function pillarAccountAge(env, wallet, { reader = null } = {}) {
   if (!env.ETHERSCAN_API_KEY) {
     return { real: false, value: 50, rationale: 'No Etherscan key — neutral score.' };
   }
   const addr = String(wallet).toLowerCase();
-  const cacheKey = `age:v1:${addr}`;
+  const cacheKey = `age:v2:${addr}`;
+  const tier1 = CHAINS.filter((c) => c.tier === 1);
 
-  let firstTxAt = null;
-  let firstTxChain = null;
-  let fromCache = false;
-
-  // A wallet's first transaction never moves, so a hit is good indefinitely;
-  // the 7-day TTL just bounds the blast radius of a bad write. Note we cache
+  // Kept: the oldest date so far, its chain, and the chains that have answered.
+  // Those are not asked again. A wallet's first transaction never moves, and a
+  // chain that had none when it answered cannot get one older than the date.
+  // The 30-day TTL just bounds the blast radius of a bad write. Note we cache
   // the timestamp, never the derived age — ageDays has to be recomputed on
-  // read or a cached wallet would stop ageing for a week.
-  if (env.DEFI_CACHE) {
-    const hit = await env.DEFI_CACHE.get(cacheKey, 'json').catch(() => null);
-    if (hit && typeof hit.firstTxAt === 'number' && hit.firstTxAt > 0) {
-      firstTxAt = hit.firstTxAt;
-      firstTxChain = hit.chain || null;
-      fromCache = true;
-    }
+  // read or a cached wallet would stop ageing for a month. A record without
+  // the list of chains is complete.
+  let kept = env.DEFI_CACHE ? await env.DEFI_CACHE.get(cacheKey, 'json').catch(() => null) : null;
+  if (!kept || typeof kept.firstTxAt !== 'number' || !isTxTime(kept.firstTxAt)) kept = null;
+  const missing = !kept ? tier1
+    : Array.isArray(kept.chains) ? tier1.filter((c) => !kept.chains.includes(c.id)) : [];
+
+  // A chain the plan leaves out is the same for every wallet, so for a day no
+  // scan asks for it again: the call would only take the place of another one.
+  const leftOutKey = 'age:left-out:v1';
+  const known = missing.length && env.DEFI_CACHE ? await env.DEFI_CACHE.get(leftOutKey, 'json').catch(() => null) : null;
+  const leftOut = new Set(Array.isArray(known) ? known : []);
+  const toAsk = missing.filter((c) => !leftOut.has(c.id));
+
+  // One call per chain, all in flight together. Only a refused one costs more.
+  const results = !toAsk.length ? []
+    : reader ? await firstTxThroughReader(reader, toAsk, env, addr) : await getFirstTxTimestamps(toAsk, env, addr);
+  const answered = results.filter((r) => r.ok);
+  const refusedByPlan = results.filter((r) => r.refusal === 'plan').map((r) => r.chain.id);
+  if (refusedByPlan.length) {
+    refusedByPlan.forEach((id) => leftOut.add(id));
+    await env.DEFI_CACHE?.put(leftOutKey, JSON.stringify([...leftOut]), { expirationTtl: 86400 }).catch(() => {});
   }
+  const chainsUnread = missing.filter((c) => !answered.some((r) => r.chain === c))
+    .map((c) => ({ chain: c.id, reason: leftOut.has(c.id) ? 'chain_not_scanned' : 'read_failed' }));
+  const counts = {
+    chainsQueried: results.length, chainsAnswered: answered.length,
+    ...(chainsUnread.length ? { chainsUnread } : {}),
+  };
 
-  let chainsAnswered = 0;
-  let chainsQueried = 0;
-
-  if (!fromCache) {
-    // One call per Tier-1 chain, all in flight together — 5 subrequests.
-    const tier1 = CHAINS.filter((c) => c.tier === 1);
-    chainsQueried = tier1.length;
-    const results = await Promise.all(
-      tier1.map(async (c) => ({ chain: c, res: await getFirstTxTimestamp(c, env, addr) })),
-    );
-    for (const { chain, res } of results) {
-      if (!res || !res.ok) continue;
-      chainsAnswered += 1;
-      // Oldest wins: an L2-native wallet's age lives on the L2, and a wallet
-      // that later bridged to Ethereum should keep its original age.
-      if (res.firstTxAt != null && (firstTxAt == null || res.firstTxAt < firstTxAt)) {
-        firstTxAt = res.firstTxAt;
-        firstTxChain = chain.name;
-      }
-    }
-    // Every chain errored — that grades our infrastructure, not the wallet.
-    if (chainsAnswered === 0) {
-      return { real: false, value: 50, chainsQueried,
-               rationale: 'First-tx lookup failed on every Tier-1 chain — neutral score.' };
-    }
-    // Only a positive result is cached. Caching "no history yet" would pin a
-    // freshly-funded wallet at age zero for a week after it starts using it.
-    if (env.DEFI_CACHE && firstTxAt != null) {
-      await env.DEFI_CACHE
-        .put(cacheKey, JSON.stringify({ firstTxAt, chain: firstTxChain }), { expirationTtl: 604800 })
-        .catch(() => {});
+  let firstTxAt = kept ? kept.firstTxAt : null;
+  let firstTxChain = (kept && kept.chain) || null;
+  let fromCache = !!kept;
+  for (const { chain, firstTxAt: at } of answered) {
+    // Oldest wins: an L2-native wallet's age lives on the L2, and a wallet
+    // that later bridged to Ethereum should keep its original age.
+    if (at != null && (firstTxAt == null || at < firstTxAt)) {
+      firstTxAt = at;
+      firstTxChain = chain.name;
+      fromCache = false;
     }
   }
 
   if (firstTxAt == null) {
-    return { real: true, value: 20, ageDays: 0, firstTxAt: null,
-             chainsQueried, chainsAnswered,
+    // Every chain errored — that grades our infrastructure, not the wallet.
+    if (!answered.length) {
+      return { real: false, value: 50, chainsQueried: results.length,
+               rationale: 'No chain gave this wallet\'s transaction history. The age is unknown — neutral score.' };
+    }
+    // "No history" needs every chain: the wallet may live on the one that did
+    // not answer. Neither is kept. Caching "no history yet" would pin a
+    // freshly-funded wallet at age zero for a month after it starts using it.
+    if (chainsUnread.length) {
+      return { real: false, value: 50, ...counts,
+               rationale: `No transactions found on ${nameChains(answered.map((r) => r.chain.id))}.` +
+                 `${unreadNote(chainsUnread)} The age is unknown — neutral score.` };
+    }
+    return { real: true, value: 20, ageDays: 0, firstTxAt: null, ...counts,
              rationale: 'No transaction history found on any Tier-1 chain.' };
   }
 
-  const ageDays = Math.floor((Date.now() - firstTxAt) / 86400000);
-  let value;
-  if (ageDays < 30)        value = 25;
-  else if (ageDays < 180)  value = 50;
-  else if (ageDays < 365)  value = 70;
-  else if (ageDays < 1095) value = 85;
-  else                      value = 100;
+  if (env.DEFI_CACHE && answered.length) {
+    const chains = tier1.map((c) => c.id).filter((id) => !chainsUnread.some((u) => u.chain === id));
+    await env.DEFI_CACHE
+      .put(cacheKey, JSON.stringify({ firstTxAt, chain: firstTxChain, chains }), { expirationTtl: 2592000 })
+      .catch(() => {});
+  }
 
+  const ageDays = Math.max(0, Math.floor((Date.now() - firstTxAt) / 86400000));
+  const since = 'since first transaction' + (firstTxChain ? ` (oldest on ${firstTxChain}).` : '.');
   return {
-    real: true, value, ageDays,
+    real: true, value: ageValue(ageDays), ageDays,
     firstTxAt: new Date(firstTxAt).toISOString(),
     firstTxChain,
     cached: fromCache,
-    chainsQueried, chainsAnswered,
-    rationale: `${ageDays} days since first transaction` +
-      (firstTxChain ? ` (oldest on ${firstTxChain}).` : '.'),
+    ...counts,
+    rationale: chainsUnread.length
+      ? `At least ${ageDays} ${ageDays === 1 ? 'day' : 'days'} ${since}${unreadNote(chainsUnread)}`
+      : `${ageDays} days ${since}`,
   };
 }
 
@@ -658,16 +838,17 @@ export async function pillarAccountAge(env, wallet) {
 // Main entry: compute everything in parallel, fold into one score payload.
 // =============================================================================
 
-export async function computeWalletScore(env, wallet, { portfolio, defiByChain } = {}, { model = SCORE_MODEL_VERSION, inputs = [], now = Date.now() } = {}) {
+export async function computeWalletScore(env, wallet, { portfolio, defiByChain, accountAge } = {}, { model = SCORE_MODEL_VERSION, inputs = [], now = Date.now() } = {}) {
   if (!EVALUABLE_MODEL_VERSIONS.includes(model)) throw new TypeError(`unknown wallet model version ${model}`);
   // Pillars 1, 2, 3 work off T3/T4 outputs that the caller passed in.
-  // Pillars 4, 5 fan out their own HTTP calls (Snapshot + Etherscan).
+  // Pillars 4, 5 fan out their own HTTP calls (Snapshot + Etherscan). A caller
+  // that started the age lookup with its scans passes the result as accountAge.
   let [Lr, Ph, Lp, Gv, Ag] = await Promise.all([
     Promise.resolve(pillarLoanReliability(defiByChain || [])),
     Promise.resolve(pillarPortfolioHealth(portfolio || {})),
     Promise.resolve(pillarLiquidityProvision(defiByChain || [])),
     pillarGovernance(env, wallet),
-    pillarAccountAge(env, wallet),
+    accountAge || pillarAccountAge(env, wallet),
   ]);
 
   // Expired-input exclusion (2026.12 only; see EXCLUDES_EXPIRED_INPUTS).
@@ -700,12 +881,12 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
   // emit for them is fabricated:
   //
   //   1. `no_onchain_history` — the wallet has no footprint at all: zero
-  //      portfolio value, zero DeFi positions, zero governance votes, zero
-  //      Ethereum transactions. A fresh address used to come out around
-  //      the low 500s here (every empty pillar defaults to a neutral 50),
-  //      and the client-side fallback famously minted "322 · Poor" from
-  //      nothing but a `hasBalance ? 70 : 20` floor. Credit bureaus solved
-  //      this decades ago: a thin file is "unscorable", not "poor".
+  //      portfolio value, zero DeFi positions, zero governance votes, no
+  //      transaction on a chain that answered. A fresh address used to come
+  //      out around the low 500s here (every empty pillar defaults to a
+  //      neutral 50), and the client-side fallback famously minted "322 ·
+  //      Poor" from nothing but a `hasBalance ? 70 : 20` floor. Credit bureaus
+  //      solved this decades ago: a thin file is "unscorable", not "poor".
   //
   //   2. `data_unavailable` — every data source failed (RPC outage, rate
   //      limits, missing keys). Scoring on zero real signals would grade
@@ -714,12 +895,14 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
   // Callers get `scored:false` + a machine-readable reason and the pillar
   // detail so the UI can explain exactly what was checked.
   //
-  // A first-transaction time replayed from the cache (`Ag.cached`) is a
-  // remembered fact, not a source answering now. On its own it does not make
-  // an outage scoreable: a wallet scanned last week would otherwise come out
-  // of a total outage with a number built from four neutral placeholders,
-  // stored and shown on its badge (#551).
-  const anyLiveSignal = [Lr, Ph, Lp, Gv].some((p) => p.real) || (Ag.real && !Ag.cached);
+  // A first-transaction time replayed from the cache is a remembered fact, not
+  // a source answering now, so what counts is that a chain answered in this
+  // scan. On its own a replayed time does not make an outage scoreable: a
+  // wallet scanned last week would otherwise come out of a total outage with a
+  // number built from four neutral placeholders, stored and shown on its badge
+  // (#551).
+  const ageAnswered = (Ag.chainsAnswered || 0) > 0;
+  const anyLiveSignal = [Lr, Ph, Lp, Gv].some((p) => p.real) || ageAnswered;
   const hasFootprint =
     (Ph.real && (Ph.totalUsd || 0) > 0) ||
     // Tokens found but none priced (every price tier down) is still a real
@@ -736,10 +919,12 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
   // answered. Snapshot alone answering "zero votes" while the explorer and
   // every portfolio tier were down is an outage, not an empty wallet (#119,
   // #124): it used to be withheld as no_onchain_history.
-  const chainAnswered = Ph.real || Lr.real || Lp.real || (Ag.real && !Ag.cached);
+  // And it needs the balances: a wallet can hold tokens that it never sent.
+  const chainAnswered = Ph.real || Lr.real || Lp.real || ageAnswered;
 
   if (!anyLiveSignal || !hasFootprint) {
-    const reason = anyLiveSignal && chainAnswered ? "no_onchain_history" : "data_unavailable";
+    const unread = unreadParts({ portfolio, defiByChain, governance: Gv, accountAge: Ag });
+    const reason = anyLiveSignal && chainAnswered && !unread.balances?.all ? "no_onchain_history" : "data_unavailable";
     return {
       success: true,
       wallet,
@@ -749,12 +934,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
       model,
       ...(input_freshness ? { input_freshness } : {}),
       reason,
-      explanation: reason === "no_onchain_history"
-        ? "This wallet has no on-chain footprint yet — no transactions, balances, " +
-          "DeFi positions, or governance votes were found on any scanned chain. " +
-          "A score would be meaningless; use the wallet and re-scan."
-        : "None of our data sources responded for this wallet, so no score can " +
-          "be computed right now. Try again shortly.",
+      explanation: withheldExplanation(reason, unread, Ag),
       pillars: {
         loan_reliability:    { weight: 0.35, ...Lr },
         portfolio_health:    { weight: 0.25, ...Ph },
@@ -797,7 +977,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
     adjustments.push({ name: 'over_concentrated', delta: -50, reason: `${Math.round(Ph.topPositionShare*100)}% in single position` });
   }
 
-  // Clamp to FICO range.
+  // Clamp to 300–850.
   const score = Math.max(300, Math.min(850, baseScore));
   const score_band = bandForScore(score);
 

@@ -301,8 +301,8 @@ export function alertRulesService(deps) {
       // The subject is fixed for a rule's life; every other field revalidates.
       const merged = { ...cur, ...body, subject_type: cur.subject_type, subject_id: cur.subject_id };
       const channels = await deps.channels(user.id);
-      // A channel the rule already named and that has since been removed is dropped, or the rule could not even be paused.
-      if (Array.isArray(merged.channels)) merged.channels = merged.channels.filter((c) => channels.some((x) => x.id === c) || !(cur.channels || []).includes(c));
+      // A channel removed since must not stop a change that names none.
+      if (body?.channels === undefined) merged.channels = (cur.channels || []).filter((c) => channels.some((x) => x.id === c));
       const v = validateRule(merged, { catalogue: await catalogueFor(cur.subject_type), channels });
       if (!v.ok) return { status: v.status, body: v };
       const patch = { ...v.rule, version: cur.version + 1, updated_at: deps.now() };

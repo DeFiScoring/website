@@ -336,8 +336,12 @@ export async function overrideHistory(db, { subject_type, subject_id }, now) {
 
 /**
  * Apply overrides to evaluated dimensions before the band decision.
- * Returns { dims, decisionOverride, markers }. A cap only ever raises severity
- * (less favourable); withholding is passed to decide() as its override input.
+ * Returns { dims, decisionOverride, floor, markers }. A cap only ever raises
+ * severity (less favourable); withholding is passed to decide() as its override
+ * input. `floor` is the highest cap in force, or null. decide() holds the
+ * overall rating to it, because a cap on a dimension that is not assessed, that
+ * the version does not declare, or that a weighted mean compensates would
+ * otherwise leave no trace in the rating (#525).
  */
 export function applyOverrides(dims, overrides) {
   // A marker gains condition keys only when the override names a condition, so
@@ -352,7 +356,8 @@ export function applyOverrides(dims, overrides) {
     return floor > d.severity ? { ...d, severity: floor, capped_by_override: true } : d;
   });
   const w = overrides.filter((o) => o.kind === 'withhold').sort((a, b) => ms(b.expires_at) - ms(a.expires_at))[0];
-  return { dims: out, decisionOverride: w ? { withhold: true, reason: w.reason_code, expires_at: w.expires_at } : null, markers };
+  const allCaps = overrides.filter((o) => o.kind === 'cap_dimension').map((o) => o.min_severity);
+  return { dims: out, floor: allCaps.length ? Math.max(...allCaps) : null, decisionOverride: w ? { withhold: true, reason: w.reason_code, expires_at: w.expires_at } : null, markers };
 }
 
 /**

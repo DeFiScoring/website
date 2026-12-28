@@ -167,7 +167,7 @@ and an endpoint that logs its requests and answers 200.
 
 ## 8. Chrome
 
-Sidebar shows `Curated dossiers · not live feeds` on the RWA group and
+Sidebar shows `Curated dossiers · records under review` on the RWA group and
 `Scores read 5 chains`. Footer tagline names the chains.
 
 ## 9. Dashboard home
@@ -295,22 +295,40 @@ errored**. That is no longer true, which means the Plus "100 API requests/day"
 claim is now enforceable and can go on the pricing page once smoke item 12
 passes against a real key.
 
-## C. Set `ALCHEMY_KEY`
+## C. Set our nodes and `MORALIS_KEY`
 
 ```bash
-wrangler secret put ALCHEMY_KEY
+wrangler secret put RPC_URL_1
+wrangler secret put RPC_URL_10
+wrangler secret put RPC_URL_42161
+wrangler secret put RPC_URL_8453
+wrangler secret put RPC_URL_137
+wrangler secret put MORALIS_KEY
 ```
 
-Paste the value **at the interactive prompt**. Never as a command argument, an
+Paste each value **at the interactive prompt**. Never as a command argument, an
 environment variable, or into any agent prompt — prompts are stored in history.
 
-`SECRETS.md` lists it as a required server-only secret, used by
-`worker/lib/providers.js` for token balances and RPC. It is last because it
-improves data quality on paths that already degrade gracefully, whereas A and
-B change what can be deployed and what the database can store.
+The first five are the JSON-RPC addresses of our own nodes (Ethereum, Optimism,
+Arbitrum One, Base, Polygon). `MORALIS_KEY` gives the token lists, which a node
+does not have. No wallet score is stored without the last five; Ethereum falls
+back to the public address in `wrangler.jsonc` (`SECRETS.md`).
 
-Then publish once through `.github/workflows/deploy.yml` (Actions → "Deploy to Cloudflare" → Run workflow; `npm run deploy` is disabled, #548) so the worker picks up the secret, and
-run this checklist top to bottom.
+**Deploy first, then set them.** Merge or start `.github/workflows/deploy.yml`
+(Actions → "Deploy to Cloudflare" → Run workflow; `npm run deploy` is disabled,
+#548), and run the commands above as soon as its `upload` job has finished.
+`wrangler secret put` changes the version that is serving, at once: no further
+deploy is needed.
+
+Then check, in this order:
+
+1. `/api/portfolio/_diag?address=<any public address>` shows each name as
+   `true` under `keys_present`.
+2. `/health` names the same release as before.
+3. Actions → "Deploy to Cloudflare" → Run workflow with `verify_only` checked
+   passes for that release (`docs/publishers.json`, `owner-worker-secrets`).
+
+Then run this checklist top to bottom.
 
 ## D. Evidence manifest orphan check (#196)
 

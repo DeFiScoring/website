@@ -50,7 +50,7 @@ async function world() {
   await recordGateEvent(db, "stablecoin", "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
   db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES
       ('usr_a', '0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 1, 1), ('usr_b', '0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', 1, 1);
-    INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('usr_a', 'pro', 'active', 1, 1), ('usr_b', 'pro', 'active', 1, 1);
+    INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('usr_a', 'plus', 'active', 1, 1), ('usr_b', 'pro', 'active', 1, 1);
     INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES
       ('ses_a', 'usr_a', '0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', ${Date.now()}, ${Date.now() + DAY}, ${Date.now()}),
       ('ses_b', 'usr_b', '0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', ${Date.now()}, ${Date.now() + DAY}, ${Date.now()});
@@ -468,6 +468,7 @@ const secretFree = (t) => !/secret-|SECRET|hooks\.example/.test(t);
   await w.publish(0, { [X]: 0.5 });
   for (let i = 0; i < 9; i++) {
     w.db.db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, 1, 1)").run(`usr_m${i}`, "0x" + String(i).padStart(40, "d"));
+    w.db.db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'pro', 'active', 1, 1)").run(`usr_m${i}`);
     w.db.db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at, verified_at) VALUES (?, ?, 'email', ?, 1, 1, 2)").run(`ch_m${i}`, `usr_m${i}`, `m${i}@example.invalid`);
     await w.rule({ user_id: `usr_m${i}`, channels: [`ch_m${i}`] });
   }
@@ -524,10 +525,48 @@ const secretFree = (t) => !/secret-|SECRET|hooks\.example/.test(t);
   const model = render({ items: [item({ coincides_with_model_change: true })], digest: false });
   check("a change of model version is named as a possible cause", /model version changed/.test(model.text));
   const out = (r) => { try { settle(r); return "sent"; } catch (e) { return e.outcome ?? "retry"; } };
-  const cases = [[{ ok: true }, "sent"], [{ ok: false, status: 500, error: "http_500" }, "retry"], [{ ok: false, status: 429, error: "http_429" }, "retry"], [{ ok: false, status: 404, error: "http_404" }, "rejected"],
+  const cases = [[{ ok: true }, "sent"], [{ ok: false, status: 500, error: "http_500" }, "retry"], [{ ok: false, status: 429, error: "http_429" }, "retry"], [{ ok: false, status: 504, error: "http_504" }, "unknown"],
+    [{ ok: false, status: 502, error: "telegram_send_failed: 502 x" }, "unknown"], [{ ok: false, error: "gmail_send_failed: 502 x" }, "unknown"], [{ ok: false, status: 404, error: "http_404" }, "rejected"],
     [{ ok: false, status: 302, error: "redirect_not_followed" }, "rejected"], [{ ok: false, error: "timeout" }, "unknown"], [{ ok: false, error: "gmail_token_failed: 500 x" }, "retry"],
     [{ ok: false, error: "gmail_send_failed: 400 x" }, "rejected"], [{ ok: false, error: "telegram_send_failed: 429 x" }, "retry"], [{ ok: false, error: "unsafe_url:private" }, "rejected"], [undefined, "unknown"]];
   check("each transport answer is final, retried or unknown as intended", cases.every(([r, want]) => out(r) === want), cases.map(([r, want]) => [r, want, out(r)]));
+}
+
+/* ---------- the plan at the time of sending, as for wallet alerts (tiers.js, #757) ---------- */
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  await w.rule({ channels: ["ch_mail", "ch_hook"] });
+  w.db.db.exec("UPDATE subscriptions SET status = 'canceled' WHERE user_id = 'usr_a'");
+  await w.scan(at(0));
+  check("an account without a paid plan is neither evaluated nor sent anything", events(w).length === 0 && w.outbox.length === 0);
+  w.db.db.exec("UPDATE subscriptions SET status = 'active', tier = 'pro' WHERE user_id = 'usr_a'");
+  await w.scan(at(0, 13, 5));
+  const by = (id) => deliveries(w).find((d) => d.channel_id === id);
+  check("with a plan again its rules go on; a webhook needs Plus and is recorded as not sent, with the reason", w.outbox.length === 1 && w.outbox[0].kind === "email" && by("ch_mail").status === "sent"
+    && by("ch_hook").status === "suppressed" && by("ch_hook").reason === "webhook_not_in_plan", deliveries(w));
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  await w.rule({ channels: ["ch_hook"] });
+  w.fail = () => ({ ok: false, status: 503, error: "http_503" });
+  await w.scan(at(0));
+  w.fail = null;
+  w.db.db.exec("UPDATE subscriptions SET tier = 'pro' WHERE user_id = 'usr_a'");
+  const before = w.outbox.length;
+  await w.scan(at(0, 13, 15));
+  check("a webhook waiting for another try gets nothing once the plan has none", w.outbox.length === before && deliveries(w)[0].status === "failed" && deliveries(w)[0].reason === "rejected", deliveries(w));
+}
+{
+  // A gateway that got no answer in time: the endpoint behind it may have the alert.
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  await w.rule({ channels: ["ch_hook"] });
+  let tries = 0;
+  w.fail = () => (++tries, { ok: false, status: 504, error: "http_504" });
+  for (let k = 0; k < 4; k++) await w.scan(at(0, 13, 15 * k));
+  check("a 504 is recorded as unknown and never sent again", tries === 1 && deliveries(w)[0].status === "failed" && deliveries(w)[0].reason === "outcome_unknown", { tries, d: deliveries(w) });
 }
 
 /* ---------- acknowledgement and corrections as the account sees them (#721, migration 0075) ---------- */

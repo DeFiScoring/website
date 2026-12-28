@@ -312,8 +312,8 @@ for (const flag of [undefined, "0"]) {
   const runsRows = (await env.HEALTH_DB.prepare("SELECT job, outcome FROM job_runs").all()).results;
   const logs = lines.filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).filter((o) => o.evt === "job_run");
   const lag = await jobLag(env, "ingest", { now: T0 + 1000, queue: (e, t) => ingestLagQueue(e, t, src("p1")) });
-  check(`INGEST_ENABLED ${flag === undefined ? "unset" : '"0"'}: the */30 trigger records one skipped run and one log line for ingest and for build-snapshot, makes no request, and job-lag no longer reads "no runs yet"`,
-    [runsRows, logs].every((l) => l.map((r) => r.job).sort().join() === "build-snapshot,ingest" && l.every((r) => r.outcome === "skipped"))
+  check(`INGEST_ENABLED ${flag === undefined ? "unset" : '"0"'}: the */30 trigger records one skipped run and one log line for ingest, build-snapshot and control-events, makes no request, and job-lag no longer reads "no runs yet"`,
+    [runsRows, logs].every((l) => l.map((r) => r.job).sort().join() === "build-snapshot,control-events,ingest" && l.every((r) => r.outcome === "skipped"))
       && requested.length === before && lag.state !== "unknown" && lag.last_invocation_at != null,
     { runsRows, logs, requests: requested.length - before, lag: { state: lag.state, last: lag.last_invocation_at } });
 }

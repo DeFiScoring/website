@@ -189,7 +189,7 @@ export function quietState(prefs, channelId, at) {
 
 /**
  * events:   [{ id, rule_id, user_id, subject, severity, occurred_at, type, payload }]
- * channels: [{ id, kind, verified }] for the user
+ * channels: [{ id, kind, verified, in_plan? }] for the user; in_plan false: a webhook the plan does not include
  * rows:     existing delivery rows (the ledger), keyed by `id`
  * Returns { rows: [new or updated rows], messages: [{ id, channel_id, kind, items[], digest, delivery_ids[] }] }.
  * Every (event, channel) outcome is a row: nothing is silent.
@@ -227,6 +227,10 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
         // Overlapping tick or replayed log: the unique row is reused, and the
         // repeat is counted on it rather than sent.
         put({ ...existing, duplicates: (existing.duplicates || 0) + 1, last_duplicate_at: now });
+        continue;
+      }
+      if (ch.in_plan === false) {
+        put(row(ev, ch, id, STATUS.SUPPRESSED, REASON.WEBHOOK_NOT_IN_PLAN, now));
         continue;
       }
       const q = quietState(prefs, ch.id, now);
@@ -455,7 +459,7 @@ const REASON_TEXT = {
   webhook_not_in_plan: "webhooks are not part of your plan",
   send_error: "send failed, will retry",
   max_attempts: "gave up after the last retry",
-  outcome_unknown: "delivery could not be confirmed; not resent automatically",
+  outcome_unknown: "it may have arrived; not resent automatically",
   rejected: "the channel refused it",
   already_delivered: "already delivered",
   confirmed_delivered: "confirmed by our support team",
@@ -471,6 +475,8 @@ const REASON_TEXT = {
 export function userStatusView(status, reason = null) {
   const v = VIEW[status];
   if (!v) throw new TypeError("unknown delivery status " + JSON.stringify(status));
+  // Neither sent nor failed: nobody knows whether it arrived (#757).
+  if (reason === REASON.OUTCOME_UNKNOWN) return { tone: "warning", label: "Not confirmed", reason: REASON_TEXT[reason] };
   return { ...v, reason: reason ? (REASON_TEXT[reason] ?? reason) : null };
 }
 

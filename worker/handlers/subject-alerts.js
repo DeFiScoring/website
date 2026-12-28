@@ -20,6 +20,7 @@ import { toEvaluatorRule, observe, notificationContent } from "../lib/alert-rule
 import { D1RuleRepo } from "../lib/alert-rules-store-d1.js";
 import { PublishedSubjects } from "../lib/subject-alert-source.js";
 import { alertSender } from "../lib/subject-alert-message.js";
+import { onPlanSql } from "../lib/tiers.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { redactAddresses } from "../lib/log-redact.js";
 import { d1Meter } from "./cron.js";
@@ -176,12 +177,12 @@ async function deliver(db, store, ctx, now, policy, more) {
 async function userContext(env, db, id, opts) {
   const [rules, channels, prefs] = await Promise.all([
     new D1RuleRepo(db).list(id),
-    db.prepare("SELECT id, kind, is_verified FROM alert_channels WHERE user_id = ?").bind(id).all(),
+    db.prepare(`SELECT id, kind, is_verified, (kind <> 'webhook' OR ${onPlanSql("alert_channels.user_id", "plus")}) AS in_plan FROM alert_channels WHERE user_id = ?`).bind(id).all(),
     db.prepare("SELECT prefs_json FROM alert_preferences WHERE user_id = ?").bind(id).first(),
   ]);
   return {
     id, rules: new Map(rules.map((r) => [r.id, r])),
-    channels: (channels.results || []).map((c) => ({ id: c.id, kind: c.kind, verified: c.is_verified === 1 })),
+    channels: (channels.results || []).map((c) => ({ id: c.id, kind: c.kind, verified: c.is_verified === 1, in_plan: c.in_plan === 1 })),
     prefs: prefs ? JSON.parse(prefs.prefs_json) : {},
     sender: opts.sender ? opts.sender(id) : alertSender(env, db, id, opts.transports),
   };
@@ -206,10 +207,10 @@ export async function scanSubjectAlerts(rawEnv, _ctx, opts = {}) {
 
   const cp = await readCheckpoint(env, JOB, PARTITION).catch(() => ({ available: false }));
   const start = cp.available && cp.state === "present" ? cp.cursor : "";
-  // A suspended account is neither evaluated nor sent anything.
+  // An account that is suspended or without a paid plan is neither evaluated nor sent anything.
   const { results } = await db.prepare(
     `SELECT u.id, (SELECT COUNT(*) FROM subject_alert_rules r WHERE r.user_id = u.id AND r.status = 'active') AS rules FROM users u
-      WHERE u.suspended_at IS NULL AND (
+      WHERE u.suspended_at IS NULL AND ${onPlanSql("u.id", "pro")} AND (
         EXISTS (SELECT 1 FROM subject_alert_rules r WHERE r.user_id = u.id AND r.status = 'active')
         OR EXISTS (SELECT 1 FROM subject_alert_deliveries d WHERE d.user_id = u.id AND d.status IN ('queued', 'sending', 'deferred', 'retry_scheduled')))
       ORDER BY (u.id <= ?), u.id LIMIT ?`,

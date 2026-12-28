@@ -287,6 +287,9 @@ function wellFormed(r, action, outcome) {
     check("replay writes the alert again from its stored figures", good.json.success === true && /1\.23/.test(texts[0]) && !/no body/.test(texts[0]), [good.json, texts[0]]);
     check("replay: a refusal is recorded as failed, a lost answer as unknown", bad.json.success === false && (await stored(bad)).status === "failed" && (await stored(bad)).delivered_at == null &&
       lost.json.success === false && (await stored(lost)).reason === "outcome_unknown", [bad.json, lost.json]);
+    const n = external.length, second = await replay(lost.json.delivery_id);
+    check("replay: a lost answer is settled first, never sent again blindly", second.status === 409 && second.json.error === "outcome_unknown" && external.length === n &&
+      (await call("/api/admin/alerts/deliveries", A)).json.deliveries.some((d) => d.id === lost.json.delivery_id && d.can_reconcile && !d.can_replay), second);
     await q("DELETE FROM alert_deliveries WHERE rule_id = 'r_fx' AND id <> 'd_fx'").run();
   }
   await expectRows("POST alert replay (routine, external)", () => call("/api/admin/alerts/deliveries/d_fx/replay", { ...A, method: "POST", body: {} }),
@@ -300,6 +303,7 @@ function wellFormed(r, action, outcome) {
     const x = external.length, post = (id, body, act = "reconcile") => call(path(id, act), { ...A, method: "POST", body });
     const list = (await call("/api/admin/alerts/deliveries?status=sending", A)).json.deliveries;
     check("uncertain send: the list offers reconciling only once the live send's lease is over", list.length === 3 && list.every((d) => d.can_reconcile === (d.id !== "d_live")), list);
+    check("uncertain send: the list calls its outcome unknown and offers no replay", list.every((d) => d.outcome_unknown === (d.id !== "d_live") && d.can_replay === false), list);
     const blind = await post("d_open", { reason: "fixture" }, "replay");
     check("uncertain send: replay is refused", blind.status === 409 && blind.json.error === "outcome_unknown", blind);
     const h = await head();
@@ -330,6 +334,11 @@ function wellFormed(r, action, outcome) {
   }
   await expectRows("PATCH lead opt-out (routine)", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "PATCH", body: { optOut: true } }),
     { status: 200, action: "lead.opt_out", outcomes: ["succeeded"] });
+  // The advisors' start form takes any address without proving who owns it.
+  const again = [await call("/api/chatbot/consent", { method: "POST", body: { email: "lead@example.test", marketing: true } }),
+    await call("/api/chatbot/consent", { method: "POST", body: { email: "lead@example.test", consent: true } })];
+  check("lead opt-out: the public form cannot undo it, and does not say so",
+    again.every((r) => r.status === 200) && again[0].text === again[1].text && (await first("SELECT marketing_opt_out FROM chatbot_leads WHERE email='lead@example.test'")).marketing_opt_out === 1, again.map((r) => [r.status, r.text]));
   await expectRows("DELETE lead", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "DELETE", body: { reason: "fixture: erasure request" } }),
     { status: 200, action: "lead.delete", outcomes: ["succeeded"], reason: "fixture: erasure request" });
   check("DELETE lead: the lead is gone", !(await first("SELECT 1 AS x FROM chatbot_leads WHERE email='lead@example.test'")), null);

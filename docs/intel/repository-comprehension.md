@@ -73,6 +73,16 @@ record quotes the source lines at the snapshot's commit. Held-out paths give no
 record. Every record is a `candidate`. The producer admits nothing; INT-025
 admission and an INT-027 release still decide what may be read.
 
+A released record holds only flat values, so the fact travels in its `data`:
+
+- `factRecordData(record)` gives that `data`: text, repository, commit, path, lines, and `fact_kind`, `fact_subject`, `fact_relation`, `fact_target_path`. Excerpts over 4000 characters are refused by the release.
+- `releasedFacts(client, hits)` gives the verified generation of an INT-028 sync client with the facts of the hit records back in place. A fact is attached only when it comes from the same signed object. Ask again for each question.
+
+The suite takes facts through real admission, a signed release, the sync client
+and a revocation. **No reviewer role covers a knowledge kind for repository
+facts** (`tools/intel/contracts/reviewer-authz.v1.json`), so the test uses
+another kind. Until the owner adds one, nobody can admit these facts.
+
 ## Verification and limits
 
 ```bash
@@ -93,8 +103,8 @@ producer, on one repository, with every record admitted by the test. It shows
 that the pipeline is correct on these questions. It is not a held-out or
 independent evaluation and qualifies nothing.
 
-Production integration needs admitted releases of these facts and the
-retrieval adapter. The producer reads JavaScript only and does not see computed
+Production integration needs admitted releases of these facts and a reviewer
+role for them. The producer reads JavaScript only and does not see computed
 imports. The specialist does not fetch or parse repositories and
 does not infer transitive, dynamic or behavioral impact. The context budget
 uses INT-052's default estimate.

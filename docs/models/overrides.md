@@ -6,9 +6,17 @@ Code: `worker/lib/overrides.js`. Schema: `migrations/0034_risk_overrides.sql`. T
 | Kind | Effect at publication |
 |---|---|
 | `withhold` | The item is withheld with reason `override_withholding`. The `decide()` input already defined in #178 is used. |
-| `cap_dimension` | The named dimension's severity becomes `max(model severity, min_severity)`. If the model is already worse, nothing changes, but the item is still marked. |
+| `cap_dimension` | The named dimension's severity becomes `max(model severity, min_severity)`. If the model is already worse, nothing changes, but the item is still marked. The overall rating is held to `min_severity` too (below). |
 
 No other kind can be stored, so no override can make a rating more favourable. The test checks this over a grid of severities and caps.
+
+**The floor binds the overall rating (#525).** While a cap is in force, the overall severity is never below its `min_severity`, and the band never below the band of that value. This holds when:
+
+- the named dimension is not assessed, or the model version does not declare it;
+- the version averages its dimensions and this one is not among the non-compensating ones;
+- hysteresis would keep the previous, more favourable band.
+
+The highest floor in force is stored as `override_floor` in the item's decision inputs. Items published before it existed have no such key and reconstruct as published. A floor never creates a rating: a subject with a required dimension missing stays withheld.
 
 Excluding an observation or a source needs features to be recomputed without it (#175). That is a later slice.
 

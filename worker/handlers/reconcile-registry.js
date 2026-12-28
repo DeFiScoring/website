@@ -7,26 +7,26 @@
 // It never changes a mapping. A proposed mapping waits for a steward
 // (crosswalk-apply.js), and so does closing one. A source that fails, times out
 // or answers in part is recorded as such: it closes nothing and is never read
-// as a mass delisting.
+// as a mass delisting. The same holds for a listing that is out of date, or no
+// newer than the last one compared.
 //
 // Off unless RECONCILE_ENABLED is "1", and no source is registered here: a live
-// one needs a recorded licence (#114, #195). Its cron line in worker/index.js
-// goes through the integrator (#200):
-//   track("reconcile-registry", (run) => runRegistryReconciliation(env, { run }));
-import { reconcile, RUN_STATUS } from '../lib/reconcile.js';
-import { recordRun, priorFor, storeAvailable } from '../lib/crosswalk-store.js';
+// one needs a recorded licence (#114, #195). Called daily from worker/index.js.
+import { reconcile, runStatus, RUN_STATUS } from '../lib/reconcile.js';
+import { recordRun, priorFor, storeAvailable, lastCompleteAt, listingAge } from '../lib/crosswalk-store.js';
 import { registryAvailable } from '../lib/registry.js';
 import { sourceGate } from '../lib/sources/contract.js';
 
 export const DEFAULT_LISTING_TIMEOUT_MS = 20_000;
 
-/** The registry state reconcile() compares against: published and provisional deployments, and mappings in force. */
+/** The registry state reconcile() compares against: published and provisional deployments, those that ended, and mappings in force. */
 export async function registryView(db) {
   const [deployments, mappings] = await Promise.all([
-    db.prepare("SELECT id, natural_key, asset_id, decimals FROM registry_deployments WHERE valid_to IS NULL AND status <> 'withdrawn' ORDER BY id").all(),
+    db.prepare('SELECT id, natural_key, asset_id, decimals, status, valid_to FROM registry_deployments ORDER BY id').all(),
     db.prepare("SELECT provider, provider_id_kind, provider_id, subject_id, state FROM registry_identifier_mappings WHERE state <> 'closed' ORDER BY id").all(),
   ]);
-  return { deployments: deployments.results, mappings: mappings.results };
+  const inForce = (d) => d.valid_to == null && d.status !== 'withdrawn';
+  return { deployments: deployments.results.filter(inForce), retired: deployments.results.filter((d) => !inForce(d)), mappings: mappings.results };
 }
 
 /** One source's listing. Whatever goes wrong becomes a run status, never an empty listing. */
@@ -74,6 +74,14 @@ export async function runRegistryReconciliation(env, opts = {}) {
 
   const listings = await Promise.all(sources.map((s) => listingOf(s, now, opts.timeoutMs ?? DEFAULT_LISTING_TIMEOUT_MS)));
   const providers = listings.map((l) => l.provider);
+  // An old answer is not a new observation. The ledger has no state of its own
+  // for it (0058), so it is stored as unavailable and named in the run.
+  const last = await lastCompleteAt(db, providers), aged = {};
+  for (const l of listings) {
+    if (runStatus({ ...l.run, items: l.items }) !== RUN_STATUS.complete) continue;
+    const why = listingAge(l.observedAt, last[l.provider], now);
+    if (why) { aged[l.provider] = why; l.run = { ...l.run, ok: false }; }
+  }
   // The registry and the ledger are read after the listings, so a slow provider
   // is compared with the registry as it is now.
   const result = reconcile(listings, await registryView(db), await priorFor(db, providers));
@@ -88,8 +96,8 @@ export async function runRegistryReconciliation(env, opts = {}) {
   const outcome = complete === providers.length ? 'ok' : complete ? 'partial' : 'failed';
   return {
     ok: outcome !== 'failed', outcome, attempted: providers.length, succeeded: complete, failed: providers.length - complete,
-    errorClass: outcome === 'ok' ? null : 'incomplete_listing', refused, runs: statuses,
-    detail: JSON.stringify({ opened: stored.opened ?? 0, cleared: stored.cleared ?? 0, awaiting_steward: result.proposals.length, blocked: result.blocked_subjects.length }),
+    errorClass: outcome === 'ok' ? null : Object.keys(aged).length ? 'stale_listing' : 'incomplete_listing', refused, runs: statuses, aged,
+    detail: JSON.stringify({ opened: stored.opened ?? 0, cleared: stored.cleared ?? 0, awaiting_steward: result.proposals.length, blocked: result.blocked_subjects.length, ...(Object.keys(aged).length ? { aged } : {}) }),
     proposals: result.proposals, blocked_subjects: result.blocked_subjects,
   };
 }

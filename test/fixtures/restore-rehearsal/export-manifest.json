@@ -3,7 +3,7 @@
   "schema_version": "restore-fixture-2",
   "ledger_head": "0002_identity_links",
   "restore_point": "2026-12-01T00:00:00Z",
-  "dump_sha256": "9e3eabb6982b98b309447943639b72d2f75f7217078c280a14d7c4dc806132ae",
+  "dump_sha256": "ead03924900fad3b339b67228d4a0a66d40c20452cbb33554c91163cabf166df",
   "tables": {
     "account_identities": {
       "rows": 3,

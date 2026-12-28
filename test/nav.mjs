@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as yaml from "js-yaml";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -24,6 +25,21 @@ const parseItems = (text) =>
     .map((m) => ({ id: m[1], path: m[2], match: m[3], flag: (m[0].match(/\bflag:\s*([\w-]+)/) || [])[1] || null }));
 const items = parseItems(nav);
 check("nav parses into items", items.length >= 20, items.length);
+
+// The same file as the build reads it. In a `{ … }` line a comma ends the
+// value, so an unquoted label with a comma in it is cut there and its tail
+// becomes a key of its own: "Wallets, Billing & API" showed as "Wallets".
+const ITEM_KEYS = new Set(["id", "label", "path", "icon", "flag", "match"]);
+const strayKeys = (text) => yaml.load(text).groups.flatMap((g) => g.items.flatMap((it) =>
+  Object.keys(it).filter((k) => !ITEM_KEYS.has(k)).map((k) => `${it.id}: ${k}`)));
+const parsed = yaml.load(nav).groups.flatMap((g) => g.items);
+check("every nav item has only the keys the sidebar reads", strayKeys(nav).length === 0, strayKeys(nav));
+check("every nav item has a label, a path and an icon in words",
+  parsed.length === items.length && parsed.every((it) => ["label", "path", "icon"].every((k) => typeof it[k] === "string" && it[k].trim())),
+  parsed.filter((it) => !["label", "path", "icon"].every((k) => typeof it[k] === "string" && it[k].trim())));
+check("the stray-key check catches a label cut at its comma",
+  JSON.stringify(strayKeys("groups: [{ items: [{ id: x, label: Wallets, Billing & API, path: /x/, icon: wallet, match: x }] }]")) === '["x: Billing & API"]' &&
+  strayKeys('groups: [{ items: [{ id: x, label: "Wallets, Billing & API", path: /x/, icon: wallet, match: x }] }]').length === 0, null);
 
 // Build the set of permalinks the site actually serves.
 const dashDir = path.join(root, "dashboard");
@@ -124,7 +140,7 @@ check("the telemetry page is titled Usage telemetry, not market data",
   const secrets = fs.readFileSync(path.join(root, "SECRETS.md"), "utf8");
   const line = secrets.split("\n").find((l) => l.includes("dashboard/market-intel.html")) || "";
   check("SECRETS.md and the telemetry page agree the token is kept in sessionStorage",
-    telemetry.includes("sessionStorage.setItem") && /sessionStorage/.test(line) && !/localStorage/.test(line), line);
+    fs.readFileSync(path.join(root, "assets/js/market-intel.js"), "utf8").includes("sessionStorage.setItem") && /sessionStorage/.test(line) && !/localStorage/.test(line), line);
 }
 
 // Section tags must line up, or the active item never highlights.
@@ -166,7 +182,7 @@ for (const f of fs.readdirSync(dashDir)) {
 // it must render inside `.defi-sidebar__group-items` rather than in the summary
 // row, where it would become a third flex child between label and chevron.
 check("RWA group carries the curated-dossier caption",
-  /^\s*caption:\s*Curated dossiers · not live feeds\s*$/m.test(rwaGroup), null);
+  /^\s*caption:\s*Curated dossiers · records under review\s*$/m.test(rwaGroup), null);
 
 const sidebar = fs.readFileSync(path.join(root, "_includes/dashboard/sidebar.html"), "utf8");
 const iCaption = sidebar.indexOf("defi-sidebar__group-caption");
@@ -175,12 +191,56 @@ check("caption renders inside .defi-sidebar__group-items, not the summary row",
   iCaption > sidebar.indexOf('class="defi-sidebar__group-items"') &&
   iCaption > sidebar.indexOf("</summary>"), { iCaption });
 
-// The chain selector shows three buttons; the score reads every Tier-1 chain.
-// Both the count and the tooltip come from _config.yml, never typed here.
-check("sidebar footer states the scored-chain count from site.defi.scored_chains",
-  /defi-sidebar__scope/.test(sidebar) &&
-  /site\.defi\.scored_chains \| size/.test(sidebar) &&
-  !/Scores read \d+ chain/.test(sidebar), null);
+// The footer names the chains a score reads. The names come from _config.yml,
+// never typed here, and nothing beside them looks like a choice of chain.
+{
+  const footer = sidebar.slice(sidebar.indexOf('class="defi-sidebar__footer"')).replace(/\{%-?\s*comment[\s\S]*?endcomment\s*-?%\}/g, "");
+  const typed = yaml.load(config).defi.scored_chains.filter((name) => footer.includes(name));
+  check("sidebar footer names the scored chains from site.defi.scored_chains",
+    /class="defi-sidebar__scope">Scores read \{% for chain in site\.defi\.scored_chains %\}.*\{\{ chain \}\}\{% endfor %\}\.<\/p>/.test(footer) &&
+    typed.length === 0 && !/Scores read \d+ chain/.test(footer), typed);
+  check("sidebar footer has no chain buttons", !/<button|data-defi-chain/.test(footer), null);
+}
+
+// The open page is marked for a screen reader too, in both item loops: "page"
+// on its own item, "true" on the section of a page below it.
+check("sidebar sets aria-current on the open page in every item loop",
+  (sidebar.match(/\{% if item\.path == page\.url %\} aria-current="page"\{% elsif item\.match == sec %\} aria-current="true"\{% endif %\}>/g) || []).length === 2, null);
+
+// A page has one name: the same in the sidebar, the browser tab and the
+// heading. Where the sidebar is too narrow for the heading, its short form is
+// listed here, so that a second name is a decision and not an accident.
+const SHORT_LABELS = {
+  "/dashboard/approvals/": ["Token Approvals", "Token Approvals Checker"],
+  "/dashboard/portfolio-rwa-exposure/": ["Portfolio RWA Exposure", "Portfolio RWA Exposure Aggregator"],
+  "/dashboard/issuer-due-diligence/": ["Issuer Due Diligence", "Issuer & Protocol Due Diligence"],
+  "/dashboard/custody-por/": ["Custody & PoR", "Custody & Proof-of-Reserves"],
+  "/dashboard/legal-compliance/": ["Issuer Structure", "Issuer Structure and Transfer Rules"],
+  "/dashboard/liquidity-redemption/": ["Liquidity & Redemption", "Liquidity & Redemption Risk"],
+  "/dashboard/yield-risk-adjusted/": ["Yield & Risk-Adjusted", "Yield & Risk-Adjusted Performance"],
+};
+{
+  const names = (s) => {
+    const fm = yaml.load(frontMatter(s));
+    return { heading: fm.dashboard_title, tab: String(fm.title || "").replace(/ [–—] DeFi Scoring$/, "") };
+  };
+  const wrong = (it, page, short) => {
+    const { heading, tab } = names(page);
+    const out = [];
+    if (tab !== heading) out.push(`tab "${tab}", heading "${heading}"`);
+    if (it.label !== heading && !(short && short[0] === it.label && short[1] === heading)) out.push(`sidebar "${it.label}", heading "${heading}"`);
+    return out;
+  };
+  const inDash = new Map(fs.readdirSync(dashDir).filter((f) => f.endsWith(".html")).map((f) => fs.readFileSync(path.join(dashDir, f), "utf8")).map((s) => [yaml.load(frontMatter(s)).permalink, s]));
+  const named = parsed.filter((it) => inDash.has(it.path));
+  const bad = named.flatMap((it) => wrong(it, inDash.get(it.path), SHORT_LABELS[it.path]).map((w) => it.path + ": " + w));
+  check("each dashboard page has one name in the sidebar, the tab and the heading, or a listed short label", named.length >= 25 && bad.length === 0, { named: named.length, bad });
+  const idle = Object.entries(SHORT_LABELS).filter(([p, [label, heading]]) => label === heading || !named.some((it) => it.path === p && it.label === label && names(inDash.get(p)).heading === heading)).map(([p]) => p);
+  check("the list of short labels names only labels in use", idle.length === 0, idle);
+  const sample = "---\ntitle: Overview\ndashboard_title: Overview\n---\n";
+  check("the name check catches a page with two names",
+    wrong({ label: "Dashboard" }, sample).length === 1 && wrong({ label: "Overview" }, sample).length === 0 && wrong({ label: "Overview" }, sample.replace("title: Overview", "title: Home")).length === 1, null);
+}
 
 // Report an Issue is a support affordance, not a daily destination.
 const accountGroup = nav.slice(nav.indexOf("id: account\n    label: Account"));
@@ -221,13 +281,13 @@ const UNLINKED = {
   "/dashboard/exports/": { reason: "saved exports: its routes answer only once REPORT_RECORDS_ENABLED is set, so nothing links to it until then (#234)", from: [] },
   "/dashboard/market-intel/": { reason: "usage telemetry, linked from the wallet bar's operator entry, not a reader task", from: ["_includes/dashboard/wallet-bar.html"] },
   "/dashboard/states-gallery/": { reason: "design review gallery of #138 states; noindex, never in the sidebar", from: [] },
-  "/research/asset/": { reason: "subject page: needs an asset, so it is opened from the subject search, the asset index, a comparison, a watchlist or a portfolio", from: ["assets/js/subject-search.js", "assets/js/research-index.js", "assets/js/research-compare.js", "assets/js/asset-watchlist.js", "assets/js/portfolio-analysis.js"] },
-  "/research/compare/": { reason: "opened from the asset index's compare tray or an asset page", from: ["assets/js/research-index.js", "assets/js/research-asset.js"] },
+  "/research/asset/": { reason: "subject page: needs an asset, so it is opened from the subject search, the asset index, a comparison, a watchlist or a portfolio", from: ["assets/js/subject-search.js", "assets/js/research-index.js", "assets/js/research-compare.js", "assets/js/asset-watchlist-page.js", "assets/js/portfolio-analysis.js"] },
+  "/research/compare/": { reason: "needs assets to compare: opened from the asset index's compare tray, an asset page, or the section nav while two or more are picked", from: ["assets/js/research-index.js", "assets/js/research-asset.js", "_includes/research-nav.html"] },
   "/research/rating/": { reason: "rating permalink: opened from a rating citation", from: ["assets/js/rating-citation.js"] },
   "/research/alerts/": { reason: "alert inbox: off with the alert service; opened from the threshold rule page", from: ["assets/js/threshold-rule.js"] },
-  "/research/alerts/rule/": { reason: "threshold rule setup: opened from a watchlist item or a portfolio row", from: ["assets/js/asset-watchlist.js", "assets/js/portfolio-analysis.js"] },
-  "/research/portfolio/": { reason: "needs a portfolio id and has no portfolio list yet, so a sidebar entry would open an empty page; opened from a saved view or an alert set on it", from: ["assets/js/view-state.js", "assets/js/threshold-rule.js"] },
-  "/research/portfolio/import/": { reason: "import preview: needs a portfolio id, opened from that portfolio", from: ["research/portfolio/index.html"] },
+  "/research/alerts/rule/": { reason: "threshold rule setup: opened from a watchlist item or a portfolio row", from: ["assets/js/asset-watchlist-page.js", "assets/js/portfolio-analysis.js"] },
+  "/research/portfolio/": { reason: "needs a portfolio id, so a sidebar entry would open an empty page; opened from a saved view or an alert set on it", from: ["assets/js/view-state.js", "assets/js/threshold-rule.js"] },
+  "/research/portfolio/import/": { reason: "import preview: needs a portfolio id, opened from that portfolio", from: ["research/portfolio/index.html", "dashboard/portfolios.html"] },
   "/research/review/incident/": { reason: "reviewer view: needs an incident id and the reviewer role; reached by a shared link until an incident queue page exists (#232)", from: [] },
   "/research/review/report/": { reason: "report record: needs a report id; reached by a shared link until a report list or review queue page exists (#234, #235)", from: [] },
   "/research/dependencies/": { reason: "recorded-dependency explorer: noindex, its API routes are not served yet, so nothing links to it until they are (#518)", from: [] },
@@ -257,9 +317,30 @@ const UNLINKED = {
   // One breadcrumb component on every research page (#536).
   const noCrumbs = researchRoutes.filter((p) => (pageByPermalink.get(p).match(/\{% include research-crumbs\.html /g) || []).length !== 1 || /class="rs-crumbs"/.test(pageByPermalink.get(p)));
   check("every research page renders the shared breadcrumb and no hand-written one", researchRoutes.length >= 14 && noCrumbs.length === 0, noCrumbs);
+  // One section nav right under it, marking the page the reader is on (#536).
+  const NAV_OF = { "/research/": "index", "/research/changelog/": "changelog", "/research/compare/": "compare" };
+  const noNav = researchRoutes.filter((p) => {
+    const cur = NAV_OF[p] ? ` current="${NAV_OF[p]}"` : "", src = pageByPermalink.get(p);
+    return (src.match(/research-nav\.html/g) || []).length !== 1 || !new RegExp(`\\{% include research-crumbs\\.html [^\\n]*%\\}\\n *\\{% include research-nav\\.html${cur} %\\}\\n`).test(src);
+  });
+  check("every research page renders the shared section nav once, under the breadcrumb, and only a listed page is marked current", noNav.length === 0, noNav);
+  // It lists pages that have something to show without choosing a subject; the map says when others join.
+  const section = fs.readFileSync(path.join(root, "_includes/research-nav.html"), "utf8");
+  const listed = [...section.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
+  check("the section nav lists the asset index and the changelog, and the comparison only hidden until there is one", listed.join() === Object.keys(NAV_OF).join() && (section.match(/<a [^>]*>/g) || []).filter((a) => /\shidden>/.test(a)).join() === '<a href="/research/compare/" data-nav="compare" hidden>', listed);
+  const said = (map.match(/^## Section nav\n[\s\S]*?(?=^## )/m) || [""])[0];
+  check("docs/navigation-map.md describes the section nav with the same pages", said !== "" && [...said.matchAll(/^\| `(\/research\/[^`]*)` \|/gm)].map((m) => m[1]).join() === listed.join(), said);
+  // The portfolio pages point to the list of portfolios only when it is built.
+  const toList = ["/research/portfolio/", "/research/portfolio/import/"].filter((p) => (pageByPermalink.get(p).match(/\/dashboard\/portfolios\//g) || []).length !== 1 ||
+    !pageByPermalink.get(p).includes('{% if site.portfolios_page %} data-portfolios="/dashboard/portfolios/"{% endif %}>'));
+  check("the portfolio and import pages name the list of portfolios only behind portfolios_page", permalinks.has("/dashboard/portfolios/") && toList.length === 0, toList);
   const layouts = ["_layouts/default.html", "_layouts/dashboard.html"].filter((f) => (fs.readFileSync(path.join(root, f), "utf8").match(/include subject-search\.html/g) || []).length !== 1);
   check("both layouts include the subject search once, and it renders only behind research_entry",
     layouts.length === 0 && /\{%-? if site\.research_entry %\}[\s\S]*<form[\s\S]*\{%-? endif %\}\s*$/.test(fs.readFileSync(path.join(root, "_includes/subject-search.html"), "utf8")), layouts);
+  // One search on a page: only the index leaves the bar out, because it has a field of its own.
+  const withoutBar = [...pageByPermalink].filter(([, t]) => /^subject_search: false$/m.test(t)), index = pageByPermalink.get("/research/");
+  check("only the asset index leaves the subject search out, and it has its own search field", withoutBar.map(([p]) => p).join() === "/research/" && (index.match(/<input[^>]*type="search"/g) || []).length === 1 &&
+    /unless page\.subject_search == false/.test(fs.readFileSync(path.join(root, "_includes/subject-search.html"), "utf8")), withoutBar.map(([p]) => p));
   const unflagged = items.filter((it) => it.path.startsWith("/research/") && it.flag !== "research_entry");
   check("research sidebar entries are hidden while their screens are on demo data", unflagged.length === 0, unflagged);
   const directOnly = Object.entries(UNLINKED).filter(([, e]) => !e.from.length).map(([p]) => p);

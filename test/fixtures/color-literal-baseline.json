@@ -7,19 +7,19 @@
     "colour": 12
   },
   "assets/css/admin.css": {
-    "colour": 46,
+    "colour": 45,
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 109,
+    "colour": 98,
     "font": 4,
-    "numeric": 7
+    "numeric": 6
   },
   "assets/css/footer.css": {
-    "colour": 24
+    "colour": 22
   },
   "assets/css/landing.css": {
-    "colour": 77
+    "colour": 76
   },
   "assets/css/onboarding.css": {
     "colour": 22
@@ -28,12 +28,12 @@
     "colour": 39
   },
   "assets/css/research.css": {
-    "colour": 31,
-    "font": 3,
-    "numeric": 7
+    "colour": 5,
+    "font": 1,
+    "numeric": 4
   },
   "assets/css/score-breakdown.css": {
-    "colour": 27
+    "colour": 19
   },
   "assets/css/states.css": {
     "font": 1,
@@ -57,9 +57,6 @@
     "colour": 1,
     "font": 3
   },
-  "assets/js/billing-return.js": {
-    "colour": 6
-  },
   "assets/js/charts-forms.js": {
     "colour": 1
   },
@@ -69,16 +66,13 @@
     "numeric": 1
   },
   "assets/js/custody-por.js": {
-    "colour": 19
+    "colour": 18
   },
   "assets/js/dashboard-home.js": {
-    "colour": 6,
+    "colour": 2,
     "numeric": 3
   },
   "assets/js/dashboard-portfolio.js": {
-    "colour": 2
-  },
-  "assets/js/dashboard-risk.js": {
     "colour": 1
   },
   "assets/js/dashboard-score.js": {
@@ -92,9 +86,6 @@
     "font": 2,
     "numeric": 1
   },
-  "assets/js/fiat-pref.js": {
-    "colour": 3
-  },
   "assets/js/gas-tracker.js": {
     "colour": 10,
     "numeric": 1
@@ -105,49 +96,35 @@
     "numeric": 1
   },
   "assets/js/issuer-due-diligence.js": {
-    "colour": 18
+    "colour": 17
   },
   "assets/js/legal-compliance.js": {
-    "colour": 19
+    "colour": 1
   },
   "assets/js/liquidity-redemption.js": {
-    "colour": 18
+    "colour": 17
   },
   "assets/js/onboarding.js": {
     "colour": 5
   },
   "assets/js/oracle-integrity.js": {
-    "colour": 22
+    "colour": 21
   },
   "assets/js/portfolio-rwa-exposure.js": {
-    "colour": 40
+    "colour": 30
   },
   "assets/js/quota-widget.js": {
     "colour": 3
-  },
-  "assets/js/report-issue.js": {
-    "colour": 8
   },
   "assets/js/risk-badge.js": {
     "colour": 21,
     "numeric": 1
   },
-  "assets/js/risk-chatbot.js": {
-    "colour": 2
-  },
   "assets/js/risk-scanner.js": {
-    "colour": 46,
-    "font": 1,
     "numeric": 1
   },
   "assets/js/rwa-asset-score.js": {
-    "colour": 15
-  },
-  "assets/js/rwa-audit-toolkit.js": {
-    "colour": 5
-  },
-  "assets/js/rwa-chatbot.js": {
-    "colour": 25
+    "colour": 9
   },
   "assets/js/rwa-research-record.js": {
     "colour": 1
@@ -169,16 +146,16 @@
     "font": 1
   },
   "assets/js/watchlist.js": {
-    "colour": 26
+    "colour": 25
   },
   "assets/js/yield-risk-adjusted.js": {
-    "colour": 14
+    "colour": 13
   },
   "_includes/dashboard/pro-shell.html": {
     "colour": 6
   },
   "_includes/dashboard/pro-styles.html": {
-    "colour": 32
+    "colour": 31
   },
   "assets/css/methodology-hub.css": {
     "colour": 17
@@ -201,6 +178,6 @@
     "colour": 5
   },
   "assets/css/account.css": {
-    "colour": 4
+    "colour": 3
   }
 }

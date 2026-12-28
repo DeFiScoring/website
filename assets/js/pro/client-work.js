@@ -9,6 +9,7 @@
 // that the file is the exact revision under review before anyone can decide.
 //
 //   reviewActions(role, state, { is_author })   next steps, mirroring the Worker's TRANSITIONS
+//   outcomeOf(disposition, revision)            what the reviewer states about a review, for the usage figures
 //   revisionFromDraft(draft)                    a saved report as its frozen revision
 //   reviewFile(revision) / openReviewFile(text, digest)
 //   revisionChanges(previous, next)
@@ -32,7 +33,7 @@ export const STATE_LABELS = Object.freeze({
   draft: "Draft", submitted: "Waiting for review", changes_requested: "Changes requested", rejected: "Rejected",
   approved: "Approved", withdrawn: "Withdrawn", invalidated: "Approval no longer applies",
 });
-export const COPY_LABELS = Object.freeze({ issued: "Current", superseded: "Replaced by a newer copy", withdrawn: "Withdrawn" });
+export const COPY_LABELS = Object.freeze({ issued: "Current", superseded: "Replaced by another copy", withdrawn: "Withdrawn" });
 export const EVENT_REASONS = Object.freeze({ revision_changed: "The report was edited", report_corrected: "The issued copy was corrected" });
 
 // from > to: [label, needs a reason, needs the checked file, roles]. Kept equal to TRANSITIONS in worker/lib/pro/books.js by test/client-work.mjs.
@@ -55,6 +56,16 @@ export function reviewActions(role, state, { is_author = false } = {}) {
     // The author never decides on their own report.
     .filter((s) => !(is_author && s.to === "approved"));
 }
+
+/**
+ * What a review led to, for the usage figures (#802). Asked only when the Worker says it
+ * records them. Kept equal to DISPOSITIONS in review-telemetry-writer.js by test/client-work.mjs.
+ */
+export const OUTCOMES = Object.freeze({ no_change: "No change is needed", action_taken: "The client's position was changed", escalated: "Passed on to someone else", deferred: "Decided later" });
+
+/** The stated outcome with two facts about the opened file: how many evidence records it lists, and that none is withheld. No figures. */
+export const outcomeOf = (disposition, revision) => (Object.hasOwn(OUTCOMES, disposition) && revision ? { disposition, evidence_items: revision.evidence.length,
+  evidence_permitted: revision.state !== "withheld" && revision.evidence.every((e) => e.status !== "retracted") } : null);
 
 /* ---------------- saved report → revision → review file ---------------- */
 
@@ -150,6 +161,7 @@ export function comparisonCSV(cmp, { made_at }) {
     ["meta", "made_at", null, null, null, made_at],
     ["period", "cutoff", cmp.pinned.from.cutoff, cmp.pinned.to.cutoff, null, null],
     ["period", "revision_digest", cmp.pinned.from.digest, cmp.pinned.to.digest, null, null],
+    ["period", "currency", cmp.totals.from.currency, cmp.totals.to.currency, null, null],
     ["total", "assessed_value", cmp.totals.from.assessed_value, cmp.totals.to.assessed_value, null, `${cmp.totals.from.coverage}; ${cmp.totals.to.coverage}`]];
   if (cmp.totals.from.debt_value != null) rows.push(["total", "debt_value", cmp.totals.from.debt_value, cmp.totals.to.debt_value, null, null]);
   rows.push(["trend", cmp.trend.shown ? "percent" : "not_shown", null, null, cmp.trend.shown ? cmp.trend.pct : null, cmp.trend.shown ? null : cmp.trend.reasons.join("; ")]);
@@ -183,8 +195,10 @@ const ERRORS = Object.freeze({
   grant_missing: "This needs a permission that has not been given.",
   quota_unknown: "No allowance is set for this yet, so it cannot start.",
   quota_exhausted: "The allowance for this period is used up.",
+  plan_required: "This needs a Pro plan.",
   plan_expired: "Your plan has ended, so new work cannot start.", plan_unknown: "Your plan could not be confirmed, so new work is paused.",
   permission_unknown: "Your permission could not be checked, so this is paused. Try again later.",
+  already_scheduled: "You already have this schedule. It is in the list, and nothing was added.",
   limit_reached: "You have reached the limit. Remove one first.",
   invalid_alias: "Enter a label of 1 to 80 characters.",
   member_not_found: "No account has this member ID. Ask the person to copy it from this page.",
@@ -192,8 +206,9 @@ const ERRORS = Object.freeze({
   invalid_expiry: "Choose an end date in the future.", expiry_not_in_future: "Choose an end date in the future.", expiry_too_far: "Choose an end date within 90 days.",
   stale_version: "Someone else acted first. The review was loaded again.", transition_not_allowed: "This step is no longer possible. The review was loaded again.",
   different_revision: "The report under review has changed. The review was loaded again.",
-  self_approval: "You wrote this report, so someone else has to approve it.",
+  self_approval: "You wrote this report or sent it for approval, so someone else has to approve it.",
   reason_required: "Write a reason first.", invalid_reason: "Write a reason of up to 500 characters on one line.",
+  replaced_report_not_found: "The report this one replaces is not in this client's list. Open the client again and choose it.",
   manifest_differs: "This revision is already open with other contents.",
   approval_required: "This report needs an approval before a copy can be issued.",
   issuance_unavailable: "Issuing copies is not available right now. Nothing was issued.",
@@ -203,7 +218,8 @@ const ERRORS = Object.freeze({
   already_withdrawn: "This copy is already withdrawn.", already_replaced: "This copy already has a replacement.",
   consent_wording_changed: "The wording has changed. Read it again before you agree.",
   sync_consent_required: "Schedules on our servers need the saved-drafts permission first. A reminder on this device does not.",
-  unknown_template: "Choose a template.", invalid_tz: "This time zone is not recognised.", cancelled: "This schedule was cancelled.",
+  unknown_template: "Choose a template.", invalid_layout: "This layout cannot be used in a schedule. Choose another one.",
+  already_prepared: "The draft for this period is already there, so it cannot be skipped.", invalid_tz: "This time zone is not recognised.", cancelled: "This schedule was cancelled.",
   sample_report: "This report uses sample data, so it cannot be sent for review.",
   not_previewed: "Open this report and preview it first.", not_rebuilt: "This saved report no longer gives the figures you previewed. Open it, preview it again and save it.",
   file_unreadable: "This file cannot be read. Ask the author for it again.",

@@ -90,6 +90,12 @@ Each refusal returns a typed `error` and renders distinctly through
 | `billing_unavailable` | 503 | — | "Plan check unavailable", paid paused, public unaffected |
 | `not_permitted` | 403 | — | "Not permitted": signed in, but this account may not use the feature; says retrying will not help, public unaffected. The worker's `forbidden` and `role_required` read as this reason |
 
+A free account is not enough everywhere. Three pages replace that sentence with
+what they need: `/research/alerts/rule/` (a paid plan, because the Free plan has
+no alert rules), `/research/review/incident/` (a reviewer) and
+`/research/review/report/` (the account that made the report, or a reviewer of
+its subject).
+
 ### What the Worker sends today, and how DefiAccess reads it
 The Worker's own words are unchanged, so older clients keep working.
 `assets/js/access-state.js` maps each one to a typed reason.
@@ -128,13 +134,17 @@ Still open:
 
 ## Pricing page against the tier table
 `test/access-classes.mjs` checks the rows that both state: linked wallets,
-score history, and email alerts from Pro. Open discrepancies for product,
+score history, and email alerts from Pro. `test/claims.mjs` checks that every
+line of a card is answered in the table, and the watchlist and API key figures.
+Open discrepancies for product,
 listed but not resolved here:
 - AI: the pricing table shows the AI Risk Profiler from Plus;
   `ai.explain.day` is 20 on Pro. These may be different features; product to
   confirm.
 - Watchlists: the Plus card lists "Custom watchlists & tags";
-  `watchlist.size` is 5 on Free and 50 on Pro.
+  `watchlist.size` is 5 on Free and 50 on Pro, and every plan can tag its
+  linked wallets. The comparison table states these figures; the card is
+  unchanged.
 - API key budget: the FAQ says a key swaps the shared limit for "your
   account's own metered daily allowance"; `bulk_api.requests.day` is 0 on Free
   and Pro, so a key on those plans has no allowance.

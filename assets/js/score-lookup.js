@@ -65,11 +65,12 @@
       state: score.scored && Number.isFinite(score.score) ? "scored" : "unscored",
       score: score.score,
       coverage: score.coverage,
+      missing: score.missing,
       reason: score.reason,
       model: score.model,
       updated_at: data.timestamp || null, // never the time of this visit
       factors: score.factors.map(function (f) {
-        return { name: f.name, short: f.short, value: f.value, weight: f.weight, real: f.real, failed: f.failed, partly: f.partly };
+        return { name: f.name, short: f.short, value: f.value, weight: f.weight, real: f.real, failed: f.failed, partly: f.partly, bound: f.bound };
       }),
     };
   }
@@ -276,6 +277,7 @@
         '<div class="defi-cred__band ' + (scored ? B.className(answer.score) + '">' : '" style="color:' + B.UNKNOWN.color + '">') +
           meta.glyph + " " + esc(meta.label) + (scored ? " · " + B.rangeFor(meta.key) : "") + '</div>' +
         (scored ? "" : '<div class="defi-cred__headline">' + esc(C.unscoredHeadline(answer)) + '</div>') +
+        (scored && answer.missing ? '<div class="defi-cred__miss">' + C.incompleteHtml(answer).replace("data-score-again", "data-score-retry") + '</div>' : "") +
         '<div class="defi-public__address">' + esc(address) + '</div>' +
         stampHtml(answer, scored) +
         '<div class="defi-cred__cov">' + C.coverageHtml(answer.factors, answer.coverage, scored) + '</div>' +
@@ -294,7 +296,8 @@
   // wallet's own positions. Every state is said in words, live data included.
   function pillarHtml(f) {
     var src = B.sourceFor(f.real, f.value != null, f.failed);
-    var words = src.note || (f.partly ? "Partly read: some sources did not answer, so the real value can differ."
+    var words = f.bound ? "Read from live data on some chains. The wallet may be older."
+      : src.note || (f.partly ? "Partly read: some sources did not answer, so the real value can differ."
       : src.key === "observed" ? "Read from live data." : "Nothing was read for this pillar.");
     return '<li class="defi-factor' + (src.key === "observed" ? "" : " is-" + src.key) + '">' +
       '<div class="defi-factor__row">' +

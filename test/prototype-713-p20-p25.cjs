@@ -302,6 +302,36 @@ const VIEWS = [
     ok("error → retry → registry", /Registry loaded at/.test(await r.text()) && /Active: hf-demo\.1/.test(await r.text()));
     await r.ctx.close();
 
+    console.log("\n#740 masked support case, denied view and time-limited grant (M25Phone)");
+    {
+      r = await open("M25Phone");
+      const go = async (name) => { await r.page.getByRole("button", { name }).first().click(); return r.text(); };
+      t = await r.text();
+      ok("support is offered its own views, masked, and no access to billing or models", /Users\s+Masked/.test(t) && /Subscriptions\s+No access/.test(t) && /Model registry\s+No access/.test(t), t.slice(0, 600));
+      t = await go(/^Users/);
+      ok("the support case is masked: account and contact are references, and the full contact is never shown", /Member 58 · acct_••••a310/.test(t) && /SUP-208/.test(t) && /contact ref CT-••••19/.test(t) && /Full contact values are never shown/.test(t) && !/[\w.]+@[\w.]+/.test(t));
+      await go("All views"); t = await go(/^Subscriptions/);
+      ok("a view outside the role is refused, logged, and loads nothing", /403 · No access to Subscriptions/.test(t) && /logged as AUD-5521/.test(t) && !/Member 58|Book North workspace/.test(t));
+      t = await go("Request a 30-minute grant");
+      ok("a request shows nothing until a second person approves", /waiting for a second person/.test(t) && /you cannot approve your own request/.test(t) && !/Past due/.test(t));
+      t = await go("Withdraw request");
+      ok("a withdrawn request leaves the view refused", /403 · No access/.test(t) && !/Past due/.test(t));
+      await go("Request a 30-minute grant"); t = await go("Simulate: Reviewer 1 approves");
+      const [, from, until] = /approved by Reviewer 1 at ([\d:]+) · read-only until ([\d:]+) UTC/.exec(t) || [];
+      const sec = (x) => String(x).split(":").reduce((n, v) => n * 60 + Number(v), 0);
+      ok("the grant is read-only, lasts 30 minutes and names its approver", sec(until) - sec(from) === 1800 && /every view is logged/.test(t), [from, until]);
+      ok("it opens one record only", /Member 58 · Pro/.test(t) && !/Book North workspace/.test(t));
+      t = await go(/^Simulate: clock passes/);
+      ok("when it expires the record is gone", /expired at/.test(t) && !/Member 58 · Pro|Past due/.test(t));
+      await go("Auditor"); t = await go(/^Audit log/);
+      const steps = ["requested TG-31", "withdrew request TG-31", "requested TG-32", "approved TG-32", "opened Subscriptions", "TG-32 expired"];
+      const at = steps.map((x) => t.indexOf(x)), refs = t.match(/AUD-555\d/g) || [];
+      ok("the auditor sees every step, newest first, each with its own reference", at.every((n) => n >= 0) && at.every((n, i) => !i || n < at[i - 1]) && refs.length === steps.length && new Set(refs).size === refs.length && /Entries cannot be edited/.test(t), { at, refs });
+      await go("All views"); await go("Financial admin"); t = await r.text();
+      ok("the grant belongs to Support: another role gains nothing from it", /Audit log\s+No access/.test(t) && !/TG-32/.test(t));
+      await r.ctx.close();
+    }
+
     console.log("\n#740 queue growth and unquoted cost (M25Usage)");
     r = await open("M25Usage");
     t = await r.text();

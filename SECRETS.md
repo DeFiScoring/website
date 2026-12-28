@@ -25,7 +25,7 @@ Single source of truth for every credential the project uses, where it lives, an
 ✅ Every Worker consumer reads `env.X`. No fallback string literals.
 ✅ `.gitignore` blocks `.env`, `.env.*`, `*.env`, `secrets.*`, `*.pem`, `*.key`.
 ✅ Frontend never imports secrets. `STRIPE_PUBLISHABLE_KEY` is delivered via `/api/billing/config` server-side at request time.
-✅ `dashboard/market-intel.html` (usage telemetry, operator-only) accepts `ADMIN_TOKEN` as a user-typed password and keeps it in `sessionStorage` for that tab only. No embedded value.
+✅ `dashboard/market-intel.html` with `assets/js/market-intel.js` (usage telemetry, operator-only) accepts `ADMIN_TOKEN` as a user-typed password and keeps it in `sessionStorage` for that tab only. No embedded value.
 
 **No rotation required.** Nothing is exposed.
 
@@ -44,11 +44,12 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `SESSION_HMAC_KEY` | `lib/auth.js` cookie signing | 32+ random hex chars | Rotating logs out everyone |
 | `IP_HASH_PEPPER` | rate-limit hashing | 32+ random hex chars | |
 | `INTEL_SALT` | `/api/intel/event` wallet hashing + DSAR | 32+ random hex chars | |
+| `REVIEW_TELEMETRY_KEY` | Review usage figures and account deletion (#802). Used only with `REVIEW_TELEMETRY_ENABLED=true`. Do not replace it while rows exist | 32+ random hex chars | |
 | `ADMIN_TOKEN` | `/api/intel/{summary,export}` (the shared-secret retention route is retired; use `POST /api/admin/retention/run`) | 32+ random chars | Bearer auth |
 | `GITHUB_TOKEN` | `/api/report-issue` (runtime, not CI) | `ghp_…`, `repo` scope | Distinct from `CLOUDFLARE_API_TOKEN` in GHA |
-| `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |
-| `ETHERSCAN_API_KEY` | `lib/providers.js` v2 multichain | 34 chars | |
-| `MORALIS_KEY` *(optional)* | Tier 2 token-balance fallback | JWT-ish | |
+| `RPC_URL_<chainId>` | `lib/providers.js`: contract reads, native balances and transaction counts from our own node | `https://…` | One per chain. An address can contain a key, so it is a secret. See [below](#what-a-complete-wallet-scan-needs). An endpoint enrolled through the registry stores a reference id only (#210). |
+| `ETHERSCAN_API_KEY` | `lib/providers.js` v2 multichain | 34 chars | A free key is not enough for a wallet scan on its own: see [below](#what-a-complete-wallet-scan-needs) |
+| `MORALIS_KEY` | Token lists and NFTs: a node has no index of the tokens an address holds | JWT-ish | Needed for a whole score: see [below](#what-a-complete-wallet-scan-needs) |
 | `RESERVOIR_KEY` *(optional)* | NFT enrichment | UUID | |
 | `COINGECKO_KEY` *(optional)* | Pro pricing tier | `CG-…` | Free tier works without |
 | `GOOGLE_SA_EMAIL` | Gmail SA for outbound alerts | `*@*.iam.gserviceaccount.com` | |
@@ -58,9 +59,51 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `TURNSTILE_SECRET` | Cloudflare Turnstile server verify | `0x…` | |
 | `OFAC_LIST_URL` | Sanctions overlay refresh (`lib/sanctions.js`, daily cron) | `https://…` | Pre-signed URL — treat as secret. Returns `{"addresses":["0x…"],"source":"…"}` or a bare JSON array. Optional: without it, screening enforces the built-in seed list only. `SANCTIONS_FEED_URL` is accepted as an alias. |
 
+#### What a complete wallet scan needs
+
+A wallet score is stored only when no input failed to read, and the history,
+the badge and score alerts use stored scores only. One scan asks for balances,
+lending positions and the first transaction on five chains, nearly all at once.
+
+A **free Etherscan key** allows 3 calls a second for all chains together and
+100,000 a day, and it leaves out Optimism and Base (Etherscan's documentation,
+December 2026). So something has to be set beside it. The table was checked
+against stand-ins for the providers that keep to these limits, not against the
+live services:
+
+| Set beside `ETHERSCAN_API_KEY` | Balances | Lending | Account age | Score stored |
+|---|---|---|---|---|
+| `MORALIS_KEY` and our four nodes | yes | yes | yes, without Optimism and Base | **yes** |
+| `MORALIS_KEY` only | yes | Ethereum only | as above | **no** |
+| the four nodes only | no | yes | as above | **no** |
+
+- **The four nodes** are our own: `RPC_URL_10` (Optimism), `RPC_URL_42161` (Arbitrum
+  One), `RPC_URL_8453` (Base) and `RPC_URL_137` (Polygon). Each is the address
+  of a JSON-RPC endpoint. Set it with `wrangler secret put`, because such an
+  address can contain a key. For Ethereum, set
+  `RPC_URL_1`. Until then the public address in `ETH_RPC_URL` (`wrangler.jsonc`)
+  is asked. Without them the explorer has to answer the lending reads
+  of these chains, and it refuses that many at once.
+- **`ETHERSCAN_API_KEY` stays necessary:** without it the account age is not read
+  and counts as neutral. A node keeps no list of the transactions of an address,
+  so on Optimism and Base the age needs a paid Etherscan plan.
+- **A scan sends many requests:** about 45 for a usual wallet and up to about 80
+  for one with many tokens and loans, in the same check. Cloudflare's free plan
+  allows 50 per call of the Worker, so it is not enough. The scheduled rescore
+  keeps its own limit (`RESCORE_SUBREQUEST_BUDGET`, 80 unless set).
+- **To see which provider keys the live site has**, open
+  `/api/portfolio/_diag?address=<any public address>` and look at
+  `MORALIS_KEY` and the `RPC_URL_…` names under `keys_present`.
+- **To have that checked against the table above**, give the names to a script. It reads and prints names only,
+  never a value, and changes nothing:
+
+  ```bash
+  npx wrangler secret list --format json | node scripts/provider-config-check.mjs
+  ```
+
 ### 1c. Chain-source credentials for enrolled endpoints (#210)
 
-The account-wide provider keys above (`ALCHEMY_KEY`, `ETHERSCAN_API_KEY`, `MORALIS_KEY`, …) are the **legacy path** of `lib/providers.js`. They keep working until that code moves onto the registry adapters (#205/#212). An endpoint enrolled through the registry (#204/#214) never uses them. It uses a **credential reference** instead:
+The account-wide provider keys above (`ETHERSCAN_API_KEY`, `MORALIS_KEY`, …) are the **legacy path** of `lib/providers.js`. They keep working until that code moves onto the registry adapters (#205/#212). An endpoint enrolled through the registry (#204/#214) never uses them. It uses a **credential reference** instead:
 
 - **One secret per provider-chain endpoint**, wherever the provider allows. Each one has its own Worker secret, named in upper snake case (for example `RPC_ETH_MAINNET_PROVIDERX_V2`). The value is set only with `wrangler secret put` or the dashboard. No API accepts it, and the admin API refuses any body that carries a value.
 - **The reference** (`cred:<name>`) and the secret's name are stored in `chain_credentials` (migration `0033`). The control plane sees only a fingerprint, `fp:<8 hex>` (a SHA-256 prefix) recorded at verification. No value and no URL is ever stored, returned or logged.
@@ -109,7 +152,7 @@ Visible in the deployed bundle. Not secret. Edit `wrangler.jsonc` and redeploy.
 
 ### Enrolled chain endpoints (#210)
 
-Managed-provider keys in §1 (`ALCHEMY_KEY`, `ETHERSCAN_API_KEY`, `MORALIS_KEY`)
+Managed-provider keys in §1 (`ETHERSCAN_API_KEY`, `MORALIS_KEY`)
 stay account-wide for the providers already in `worker/lib/providers.js`.
 An enrolled owner endpoint does not add another account-wide key. The
 registry stores a credential **reference** (`worker/lib/provider-registry.js`,

@@ -9,8 +9,10 @@
 export const CADENCES = Object.freeze(["weekly", "monthly", "quarterly"]);
 export const PERIOD_KEY = /^\d{4}-(?:W\d{2}|Q[1-4]|\d{2})$/;
 
+const formats = new Map();   // making a formatter is slow, and a long history asks for many periods
 function localParts(ms, tz) {
-  const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  if (!formats.has(tz)) formats.set(tz, new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }));
+  const f = formats.get(tz);
   const p = Object.fromEntries(f.formatToParts(new Date(ms)).filter((x) => x.type !== "literal").map((x) => [x.type, Number(x.value)]));
   return p;
 }
@@ -59,6 +61,13 @@ export function periodOf(now, cadence, tz) {
   } else throw new RangeError(`unknown cadence ${cadence}`);
   const cutoff = new Date(localMidnight(cur[0], cur[1], cur[2], tz)).toISOString();
   return { key: prevKey, cutoff };
+}
+
+/** The periods that closed after `since` and not after `now`, newest first; at most ten years of weeks. */
+export function closedPeriods(since, now, cadence, tz) {
+  const out = [], from = Date.parse(since);
+  for (let p = periodOf(now, cadence, tz); Date.parse(p.cutoff) > from && out.length < 530; p = periodOf(Date.parse(p.cutoff) - 1, cadence, tz)) out.push(p);
+  return out;
 }
 
 /** The period after the one that has just closed: still running, so it can be skipped before it is due. */

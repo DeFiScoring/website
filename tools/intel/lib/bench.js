@@ -8,7 +8,7 @@
  *   loadDataset(tasksDoc, answersDoc)   held-out dataset loader. It refuses a dataset
  *                                        without split "heldout" and may_train /
  *                                        may_index / may_retrieve all false (INT-062,
- *                                        #1130, not built yet), and refuses leakage.
+ *                                        #1130), and refuses leakage.
  *   runBenchmark({...})                  fixed protocol: task order as in the file,
  *                                        warm-up excluded, N repetitions, params
  *                                        recorded as given, timeouts and output
@@ -36,7 +36,8 @@
  * The request holds exactly those keys. Answers are never among them.
  */
 import { createHash } from 'node:crypto';
-import os from 'node:os';
+import { buildProfile } from '../runtime/hardware.mjs';
+import { collectProbe } from '../runtime/hardware-node.mjs';
 import { validateTask, RISKS } from './routing.js';
 
 export const BENCH_VERSION = 'intel-bench/1';
@@ -326,12 +327,15 @@ export function percentile(values, p) {
 
 /* ───────────────────────── environment metadata ───────────────────────── */
 
-/** Hardware metadata. No hostname, username, network interface or path, since those identify a person or host. */
-export function hardwareInfo() {
-  const cpus = os.cpus() ?? [];
+/**
+ * Hardware metadata, from the INT-050 discovery: the memory and CPUs this process may use,
+ * which in a container are not the host's. No hostname, username, network interface or path.
+ */
+export function hardwareInfo(probe = collectProbe()) {
+  const { platform, arch, cpu, memory } = buildProfile(probe);
   return {
-    platform: os.platform(), arch: os.arch(), cpu_model: String(cpus[0]?.model ?? 'unknown').trim(), cpu_count: cpus.length,
-    total_memory_mb: Math.round(os.totalmem() / 1048576), node_version: process.version,
+    platform, arch, cpu_model: cpu.model ?? 'unknown', cpu_count: cpu.logical_cores,
+    total_memory_mb: memory.total_bytes === null ? null : Math.round(memory.total_bytes / 1048576), node_version: process.version,
   };
 }
 
@@ -521,6 +525,24 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
 }
 
 function pick(o, keys) { return Object.fromEntries(keys.map((k) => [k, o[k] ?? null])); }
+
+/**
+ * The `evidence` of an INT-051 "qualify" event for a result record, or a refusal. It checks that
+ * the record is whole and measured the model named, and copies whether the run may count: a mock or
+ * unmeasured run is `synthetic`, which the registry never selects in operational mode. Whether the
+ * scores are good enough is the reviewer's decision and is not made here.
+ */
+export function evaluationEvidence(record, { model_id, digest } = {}) {
+  const { result_id, ...body } = record ?? {};
+  const id = `${RESULT_RECORD}:${sha256(canonical(body))}`;
+  if (body.record !== RESULT_RECORD || result_id !== id) return { ok: false, code: 'record_altered' };
+  if (typeof digest !== 'string' || !digest || body.model?.model_id !== model_id || body.model?.digest !== digest) return { ok: false, code: 'wrong_model' };
+  const p = body.provenance;
+  return { ok: true, evidence: {
+    kind: 'evaluation-run', digest: id.slice(id.lastIndexOf(':') + 1), suite: body.dataset.dataset_id, measured_at: p.generated_at,
+    synthetic: !(p.measured === true && p.qualification_eligible === true && body.dataset.synthetic === false),
+  } };
+}
 
 /** Canonical, newline-terminated serialisation of a result record (what --out writes). */
 export const serializeRecord = (record) => `${canonical(record)}\n`;

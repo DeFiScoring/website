@@ -13,6 +13,7 @@ import { validateArtifact } from "../tools/intel/ci/schema.mjs";
 import { gitSnapshot, memorySnapshot, makeScope } from "../tools/intel/code/snapshot.mjs";
 import { build as buildIndex, build, update } from "../tools/intel/code/index.mjs";
 import { mapTests, invalidated, symbolTokens, requirementRefs, suiteMetaFromRepo, requirementsFromInterfaces, CONFIDENCE, SCHEMA } from "../tools/intel/code/test-map.mjs";
+import { openStore } from "../tools/intel/code/store.mjs";
 import { main as cli } from "../tools/intel/code/cli.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -207,6 +208,20 @@ check("deterministic: the same inputs give the same map", eq(mapTests({ index, r
   const code = cli(["map", "--repo", repo, "--store", path.join(tmp, "st"), "--artifact", art, "--include", "src/,test/", "--suites", "none"], { out: (s) => out.push(s) });
   const res = JSON.parse(out[0] || "{}");
   check("cli: map indexes the artifact's commit and prints the summary", code === 0 && res.commit === g("rev-parse", "HEAD") && res.summary.assertions === 9, out);
+  {
+    // The published revision is a later commit; mapping the older one must not change that, nor use an index that lacks the suites.
+    const st = path.join(tmp, "st2"), quiet = { out: () => {} }, at = res.commit;
+    cli(["index", "--repo", repo, "--store", st, "--rev", at, "--include", "src/"], quiet);
+    g("commit", "-q", "--allow-empty", "-m", "later"); const later = g("rev-parse", "HEAD");
+    cli(["index", "--repo", repo, "--store", st, "--include", "src/"], quiet);
+    const lines = []; cli(["map", "--repo", repo, "--store", st, "--artifact", art, "--include", "src/,test/", "--suites", "none"], { out: (s) => lines.push(s) });
+    check("cli: map builds again when the stored index has a narrower scope, and leaves the published revision alone", eq(JSON.parse(lines[0]).summary, res.summary) && res.summary.with_file > 0 && openStore(st).current().commit === later, lines);
+  }
+  check("only code can be a symbol an assertion names: a table does not change the map", (() => {
+    const with_ = (sql) => build(memorySnapshot("syn-sql", { ...files, "migrations/0001.sql": sql }, makeScope())), prov = records.map((r) => (r.commit ? { ...r, commit: "syn-sql" } : r.name === "build works" ? { ...r, name: "fee_rows are kept" } : r));
+    const m = (sql) => mapTests({ index: with_(sql), records: prov, suites, requirements }).assertions;
+    return eq(m("CREATE TABLE fee_rows (x);\n"), m("SELECT 1;\n"));
+  })());
   check("cli: map refuses an artifact that does not validate", throws(() => cli(["map", "--repo", repo, "--store", path.join(tmp, "st"), "--artifact", path.join(repo, "src/math.js")], { out: () => {} }), "invalid_artifact"));
 }
 

@@ -20,3 +20,11 @@ changes. Nothing is enrolled or activated.
   (#210): the revoked endpoint is refused before it is contacted, other chains
   are unchanged, and a credential revoked mid-request has its result
   discarded.
+
+- Added: `test/node-failure-acceptance.mjs` runs wrong chain identity, stale revocation,
+  missing registry tables, disagreeing nodes, incomplete batches, rate limits, missing index
+  data, reorgs and duplicate events through the chain reader and the event follower.
+- It shows one known limit: while the reader is on, one node that is wrong about a value is
+  believed. Only the comparison mode finds it.
+- Simulated nodes only. No network, endpoint or source is admitted by it.
+- `npm test` now runs `test/node-failure-acceptance.mjs`.

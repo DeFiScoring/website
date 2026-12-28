@@ -335,7 +335,7 @@ for (const field of ["score", "score_band", "model", "coverage", "scored", "reas
   check(`migration notes describe legacy field \`${field}\``, new RegExp("`" + field + "`").test(notes));
 }
 check("migration notes state direction and non-comparability for both scales",
-  /higher (is|means) (more creditworthy|better)/i.test(notes) && /higher (is|means) safer/i.test(notes) && /not comparable/i.test(notes));
+  /higher (is|means) (more creditworthy|a stronger on-chain record|better)/i.test(notes) && /higher (is|means) safer/i.test(notes) && /not comparable/i.test(notes));
 const prose = notes.replace(/`[^`]*`/g, "");
 check("migration notes contain no conversion formula", !/[=×*÷]\s*\d|\bconvert(ed|s)? (it|them|the score)? ?(to|into)\b(?![^.]*\bno\b)/i.test(prose.replace(/\bno conversion\b[^.]*\./gi, "")));
 check("migration notes make no accuracy claim", !/\b(accurate|accuracy|predicts?|guarantee[sd]?)\b/i.test(prose.replace(/\bno (accuracy|guarantee)[^.]*\./gi, "")));

@@ -87,6 +87,9 @@ For each event and each confirmed channel (`verified: true`):
    `suppressed: rate_limited`.
 4. Otherwise the row is `queued`.
 
+A webhook that the plan does not include (`in_plan: false`) gets a `suppressed:
+webhook_not_in_plan` row instead.
+
 With no confirmed channel, the event gets one `suppressed:
 no_verified_channel` row. Deferred rows whose `until` has passed go out as
 **digests per channel**, each item keeping its original `occurred_at`. A digest

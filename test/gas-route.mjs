@@ -48,6 +48,14 @@ try {
     assert.deepEqual(calls, urls.map(url => ({ url, method: "POST", body: { jsonrpc: "2.0", id: 1, method: "eth_gasPrice", params: [] } })));
   });
 
+  Object.assign(env, { CHAIN_READER_MODE: "on", CHAIN_READER_FAMILIES: "gas", CHAIN_READER_CHAINS: "ethereum,arbitrum,polygon", ENVIRONMENT: "production" });
+  const flagged = await (await read()).text();
+  for (const k of ["CHAIN_READER_MODE", "CHAIN_READER_FAMILIES", "CHAIN_READER_CHAINS", "ENVIRONMENT"]) delete env[k];
+  check("chain reader flags on, but no source approved for gas: the same bytes and requests", () => {
+    assert.equal(flagged, expected);
+    assert.deepEqual(calls.splice(3).map((c) => c.url), urls);
+  });
+
   mode = "failure";
   const down = await read();
   const downText = await down.text();

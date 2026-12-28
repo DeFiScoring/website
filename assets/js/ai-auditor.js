@@ -25,27 +25,27 @@
     .defi-audit__title{margin:0;font-size:14px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--defi-text-dim,#94a3b8)}
     .defi-audit__addr{font:500 12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--defi-text-dim,#94a3b8);word-break:break-all;margin-top:4px}
     .defi-audit__score{font-size:32px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
-    .defi-audit__score-band{font-size:11px;text-transform:uppercase;letter-spacing:.1em;display:block;margin-top:4px;font-weight:700}
+    .defi-audit__score-band{font-size:12px;text-transform:uppercase;letter-spacing:.1em;display:block;margin-top:4px;font-weight:700}
     .defi-audit__score--green{color:#4ade80}
     .defi-audit__score--yellow{color:#facc15}
     .defi-audit__score--red{color:#fca5a5}
     .defi-audit__score--unknown{color:#94a3b8;font-size:14px;font-weight:600}
     .defi-audit__summary{font-size:14px;line-height:1.55;margin:0 0 12px;color:var(--defi-text,#e6ebff)}
     .defi-audit__tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
-    .defi-audit__tag{font:600 11px/1 inherit;padding:4px 10px;border-radius:999px;border:1px solid currentColor;background:rgba(148,163,184,.06)}
+    .defi-audit__tag{font:600 12px/1 inherit;padding:4px 10px;border-radius:999px;border:1px solid currentColor;background:rgba(148,163,184,.06)}
     .defi-audit__tag--bad{color:#fca5a5;background:rgba(239,68,68,.08)}
     .defi-audit__tag--good{color:#4ade80;background:rgba(34,197,94,.08)}
     .defi-audit__tag--neutral{color:#93c5fd;background:rgba(91,140,255,.08)}
     .defi-audit__pillars{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px}
     .defi-audit__pillar{padding:10px 12px;border-radius:8px;background:rgba(148,163,184,.06);border:1px solid var(--defi-border,rgba(148,163,184,.18))}
-    .defi-audit__pillar-title{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim,#94a3b8);font-weight:700;margin-bottom:4px}
+    .defi-audit__pillar-title{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim,#94a3b8);font-weight:700;margin-bottom:4px}
     .defi-audit__pillar-score{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;margin-bottom:4px}
     .defi-audit__pillar-finding{font-size:12px;line-height:1.45;color:var(--defi-text-dim,#cbd5e1)}
     .defi-audit__why{margin-top:8px}
     .defi-audit__why summary{cursor:pointer;font-size:12px;color:var(--defi-text-dim,#94a3b8);font-weight:600;user-select:none}
     .defi-audit__why summary:hover{color:var(--defi-text,#e6ebff)}
     .defi-audit__why-content{margin-top:8px;font-size:12px;line-height:1.5;color:var(--defi-text-dim,#cbd5e1)}
-    .defi-audit__meta{font-size:11px;color:var(--defi-text-dim,#94a3b8);margin-top:10px;display:flex;flex-wrap:wrap;gap:10px}
+    .defi-audit__meta{font-size:12px;color:var(--defi-text-dim,#94a3b8);margin-top:10px;display:flex;flex-wrap:wrap;gap:10px}
     .defi-audit--loading,.defi-audit--error{font-size:13px;color:var(--defi-text-dim,#94a3b8)}
     .defi-audit--error{color:#fca5a5}
   `;
@@ -87,7 +87,8 @@
 
   function setError(el, address, msg) {
     el.className = "defi-audit defi-audit--error";
-    el.innerHTML = "AI audit unavailable for " + escapeHtml(address.slice(0, 10) + "…") + ": " + escapeHtml(msg);
+    el.innerHTML = "The AI audit of " + escapeHtml(address.slice(0, 10) + "…") + " could not be loaded. This says nothing about the contract. Reload the page to try again.";
+    console.warn("[ai-auditor] " + address + " not read:", msg);
   }
 
   function render(el, data) {

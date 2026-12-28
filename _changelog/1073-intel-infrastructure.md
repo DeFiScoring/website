@@ -21,3 +21,8 @@
   - The account-level token's reach into production is documented as a risk accepted with the decision.
   - `deployment_hold` stays `true`.
 - Release bucket dropped (owner decision of 2026-12-22): the intel config, its binding inventory, the Worker's health check and the ingest environment allowlist no longer include `INTEL_RELEASES` → `intel-release-channel`, in production or staging, because nothing publishes releases yet. The storage and signing contracts keep the name for INT-027. The shipped config now binds exactly the five provisioned resources, so for a correctly confirmed dispatch the deployment hold is the only refusal left in the repository; binding the bucket again is refused (`resources-not-provisioned`).
+- An environment file at the repository root could rename the Worker, or pick another environment, after every deploy check had passed. The checks now refuse any such file, on disk or in git.
+- A signing key could be given a window of many years. A key may now live only as long as its rotation period plus the overlap; one longer entry makes the whole key list refused.
+- The Worker's log and compatibility settings must have exactly their one approved value, so logs cannot be sent elsewhere by a config change.
+- Tests that fail when a deploy check in the workflow is told to ignore its own failure.
+- The owner's instructions now say that stopping needs both Workers, how a key is really revoked, that nothing expires while stopped, and what no code enforces.

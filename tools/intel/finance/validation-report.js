@@ -41,13 +41,12 @@
  *   REFUSED_WORDS                           ← worker/lib/model-monitoring.js
  *   BANNED_PATTERNS                         ← scripts/validation/walk-forward.mjs BANNED_PHRASES
  *
- * Provisional interfaces (dependencies not merged; accepted as injected,
- * already-measured evidence records, never computed here):
- *   invariant_suite       until DeFiScoring/website#1114 (INT-046)
- *   stress_benchmark      until DeFiScoring/website#1115 (INT-047)
- *   reference_comparison  until DeFiScoring/website#1111 (INT-043)
- *   release_signature     until DeFiScoring/website#1086 (signed releases;
- *                         Ed25519 via node:crypto here, trust root injected)
+ * Finance evidence is an already-measured record. EVIDENCE_SOURCES names the
+ * module that measures each kind, and evidenceFromRun turns that module's
+ * output into a record. Nothing is measured here.
+ *   release_signature: Ed25519 via node:crypto, with an injected trust root.
+ *   tools/intel/lib/signed-envelope.mjs (#1086) has no payload type for a
+ *   validation report, so this record is not one of its envelopes.
  *
  * Pure functions; node:crypto only.
  */
@@ -59,7 +58,7 @@ import {
 import { verifyLeakage, foldText, stripAccents, LEAKAGE_SCHEMA, DEFAULT_MIN_ANSWER_CHARS } from "./leakage.js";
 import { verifyDrift, driftRecordProblems, DRIFT_SCHEMA, DEFAULT_EPSILON } from "./drift.js";
 
-export const REPORT_SCHEMA = "intel.validation-report/2";
+export const REPORT_SCHEMA = "intel.validation-report/3";
 export const GATE_SCHEMA = "intel.qualification-gate/2";
 export const RECOMMENDATION_SCHEMA = "intel.promotion-recommendation/2";
 export const SIGNING_CONTEXT = "intel.validation-report-release/1";
@@ -107,11 +106,11 @@ export const NEGATION_CUES = Object.freeze(["not", "no", "nothing", "never", "no
 export const FINANCE_EVIDENCE_KINDS = Object.freeze(["invariant_suite", "stress_benchmark", "reference_comparison"]);
 export const EVIDENCE_KINDS = Object.freeze([...FINANCE_EVIDENCE_KINDS, ...REGISTRY_EVIDENCE_KINDS]);
 export const EVIDENCE_STATUS = Object.freeze(["executed", "proposed"]);
-export const PROVISIONAL_UNTIL = Object.freeze({
-  invariant_suite: "DeFiScoring/website#1114",
-  stress_benchmark: "DeFiScoring/website#1115",
-  reference_comparison: "DeFiScoring/website#1111",
-  release_signature: "DeFiScoring/website#1086",
+/** The module and function whose output each finance evidence kind records. */
+export const EVIDENCE_SOURCES = Object.freeze({
+  invariant_suite: "tools/intel/finance/invariants.js runInvariants",
+  stress_benchmark: "tools/intel/finance/stress-scenarios.js checkScenario",
+  reference_comparison: "tools/intel/finance/finmath-vectors.mjs compareFinmath",
 });
 export const ADMISSION_DECISIONS = Object.freeze(["admitted", "pending", "refused"]);
 export const SIGNATURE_ALGORITHMS = Object.freeze(["ed25519"]);
@@ -162,9 +161,9 @@ export const BLOCKERS = Object.freeze([
 
 export const REPORT_LIMITATIONS = Object.freeze([
   "This report records evidence supplied to it; it re-runs no experiment and measures nothing itself.",
-  "Evidence kinds invariant_suite, stress_benchmark and reference_comparison are provisional interfaces until DeFiScoring/website#1114, #1115 and #1111 merge.",
+  "The gate cannot tell whether a recorded run took place. The independent reviewer of the evidence checks the run behind artifact_hash.",
   "A passing gate is a recommendation to open change control (#185). It serves, registers and promotes nothing.",
-  "The release signature trust root is injected and provisional until DeFiScoring/website#1086.",
+  "The release signature trust root is injected. No release trust root exists for validation reports.",
 ]);
 
 const rank = (l) => INDEPENDENCE_LEVELS.indexOf(l);
@@ -304,6 +303,33 @@ export function evidenceProblems(e) {
   return [...new Set(p)];
 }
 
+/**
+ * An executed evidence record from the output of a finance module: `run` holds
+ * results: [{ id, ok }], and artifact_hash is the digest of all of `run`.
+ * expected_ids lists what the complete run contains. One that is absent from
+ * the results counts as skipped, which the gate refuses. The record has no
+ * review: a person adds that. Throws TypeError on output it cannot count.
+ */
+export function evidenceFromRun({ kind, ref, statement, subject, executed_at, executor_role, run, expected_ids } = {}) {
+  const bad = (why) => { throw new TypeError(`evidenceFromRun: ${why}`); };
+  if (!FINANCE_EVIDENCE_KINDS.includes(kind)) bad("kind has no finance module");
+  const s = trySnapshot({ run, expected_ids }, { maxNodes: MAX_REPORT_NODES });
+  if (!s.ok || !isObj(s.value.run)) bad("run must be plain data");
+  const { run: r, expected_ids: ids } = s.value;
+  if (!Array.isArray(ids) || !ids.length || ids.some((x) => typeof x !== "string") || new Set(ids).size !== ids.length) bad("expected_ids must be distinct names");
+  if (!Array.isArray(r.results) || r.results.some((x) => !isObj(x) || typeof x.ok !== "boolean" || !ids.includes(x.id))) bad("every result needs a known id and a boolean ok");
+  if (new Set(r.results.map((x) => x.id)).size !== r.results.length) bad("a result id is repeated");
+  const passed = r.results.filter((x) => x.ok).length;
+  const record = {
+    kind, ref, status: "executed", statement, subject, artifact_hash: digest(r),
+    measured: { total: ids.length, passed, failed: r.results.length - passed, skipped: ids.length - r.results.length },
+    executed_at, executor_role,
+  };
+  const problems = evidenceProblems(record);
+  if (problems.length) bad(problems.join(", "));
+  return Object.freeze(record);
+}
+
 /** Problems with a knowledge-admission record (empty = well-formed). */
 export function admissionProblems(a) {
   if (!isObj(a)) return ["admission_missing"];
@@ -392,7 +418,7 @@ export function buildValidationReport(params = {}) {
     if (isObj(e) && refCount.get(e.ref) > 1) problems.push("ref_duplicated");
     return {
       kind: isObj(e) && typeof e.kind === "string" ? e.kind : null, ref: isObj(e) && typeof e.ref === "string" ? e.ref : null, status: isObj(e) && typeof e.status === "string" ? e.status : null,
-      ...(isObj(e) && PROVISIONAL_UNTIL[e.kind] ? { provisional_until: PROVISIONAL_UNTIL[e.kind] } : {}),
+      ...(isObj(e) && Object.hasOwn(EVIDENCE_SOURCES, e.kind) ? { source: EVIDENCE_SOURCES[e.kind] } : {}),
       problems,
     };
   });
@@ -421,7 +447,7 @@ export function buildValidationReport(params = {}) {
     claims: claimsOut,
     lint: lintAll(inputs),
     limitations: [...REPORT_LIMITATIONS, ...(synthetic === true ? ["Synthetic fixture: no real model, dataset or measurement is described."] : [])],
-    provisional_until: PROVISIONAL_UNTIL,
+    evidence_sources: EVIDENCE_SOURCES,
   };
   const frozen = plainSnapshot(body, { maxNodes: MAX_REPORT_NODES });
   return Object.freeze({ ...frozen, report_hash: digest(frozen) });

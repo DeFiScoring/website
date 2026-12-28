@@ -17,7 +17,7 @@ is not set in any environment. To turn it on, the owner:
 
 | Step | Rule |
 |---|---|
-| Accounts | Not suspended, with an active rule or an open delivery. Taken in id order from where the last run stopped. An account that needs more than a whole D1 budget is taken first in its run, longest unchecked rules first, and finished over later runs. |
+| Accounts | Not suspended, on a paid plan now (`onPlanSql`, as for wallet alerts), with an active rule or an open delivery. Taken in id order from where the last run stopped. An account that needs more than a whole D1 budget is taken first in its run, longest unchecked rules first, and finished over later runs. |
 | Observe | The current published item (`worker/lib/subject-alert-source.js`). A snapshot that fails its integrity check, a withdrawn model, an asset in no current snapshot and a list the user does not own are gaps, never values. |
 | Commit | New state, observation and events in one batch, with compare-and-set on the state version. |
 | Plan | Every committed event with no delivery row, for all of the account's rules together. |
@@ -49,17 +49,20 @@ means no limit, so set it before switching the job on. The suite uses 100. Below
 | Answer | Recorded | Sent again |
 |---|---|---|
 | Accepted | `sent` | no |
-| 408, 429, 5xx, mail token failure | `retry_scheduled` | yes, up to 4 attempts, same idempotency key |
+| 408, 429, 5xx except the next row, mail token failure | `retry_scheduled` | yes, up to 4 attempts, same idempotency key |
 | Other 3xx or 4xx, unsafe address, channel removed or unverified | `failed: rejected` | no |
-| Timeout, connection lost, anything unclear | `failed: outcome_unknown` | no: the receiver may have it |
+| Timeout, connection lost, a gateway without an answer (502, 504, 520, 522, 524), anything unclear | `failed: outcome_unknown` | no: the receiver may have it |
 
 A retry that falls into quiet hours waits until they end. A group or digest is
 retried as one message with the same key.
 
 A held or waiting alert is not sent to a channel that its rule no longer names
 (`suppressed: recipient_removed`). The channel and the account are read again
-at each send, so a removed or unverified channel, or an account suspended in
-the middle of a run, receives nothing more.
+at each send, so a removed or unverified channel, or an account suspended or
+without its plan in the middle of a run, receives nothing more.
+
+A webhook needs Plus. Below it the channel gets a `suppressed:
+webhook_not_in_plan` row and no request.
 
 ## Missing data
 

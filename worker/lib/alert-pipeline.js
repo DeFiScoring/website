@@ -37,6 +37,11 @@ export const OBSERVATION_RETENTION_DAYS = 30;
 // Window of delivery rows read back for the rate ceiling and digests.
 const LOOKBACK_MS = 3600_000;
 
+// Most storage calls of a sweep, as D1AlertStore makes them: four lists; an
+// update per row and a read-back per step, counted as two for each row; a claim
+// and an outcome, each read back, per message.
+const SWEEP_READS = 4, ROW_CALLS = 2, MESSAGE_CALLS = 4;
+
 const DEFAULT_BREACH_SEVERITY = Object.freeze({
   liquidation_risk: "critical",
   health_factor: "warning",
@@ -145,12 +150,24 @@ export async function runTick(repo, opts) {
  * sending) is sent too. Retries and such rows wait for the end of a quiet
  * period that has started since.
  *
- * `more` (optional) says whether there is budget for another send. A message
- * that is not started keeps its rows, and a later sweep sends it.
+ * `d1_budget` is the most storage calls this run may make (none: no limit).
+ * Work is taken oldest first, and only when every call it needs up to its
+ * recorded outcome still fits, so a run never sends what it cannot record.
+ * The rest waits, unchanged, for the next run: `waiting` counts it and
+ * `oldest_waiting_at` says since when the oldest has been due.
+ *
+ * `more` (optional) is for a caller that shares one budget between several
+ * steps: it says before each send whether there is room for another. A message
+ * that is not started is reported as `waiting` in its list and keeps its rows,
+ * and a later sweep sends it.
  */
-export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sender, policy = DEFAULT_POLICY, more }) {
+export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sender, policy = DEFAULT_POLICY, d1_budget = Infinity, more }) {
   if (!Number.isFinite(now)) throw new TypeError("now (epoch ms) required");
-  const report = { reconciled: [], digest: [], retried: [], held: [], lost_race: [] };
+  if (typeof d1_budget !== "number" || Number.isNaN(d1_budget)) throw new TypeError("d1_budget must be a number");
+  const report = { reconciled: [], digest: [], retried: [], held: [], lost_race: [], waiting: 0, oldest_waiting_at: null };
+  const wait = (since) => { report.waiting++; report.oldest_waiting_at = Math.min(report.oldest_waiting_at ?? since, since); };
+  let left = d1_budget - SWEEP_READS;
+  if (left < 0) return { ...report, waiting: null }; // not even the reads fit: what waits is unknown
   const open = await repo.listDeliveries({ user_id, statuses: [STATUS.SENDING, STATUS.DEFERRED, STATUS.RETRY_SCHEDULED] });
 
   // Each step writes its rows in one call, so the cost does not grow with the backlog.
@@ -158,11 +175,28 @@ export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sen
     const ok = new Set(changes.length ? await repo.updateDeliveries(changes) : []);
     for (const c of changes) (ok.has(c.id) ? done : report.lost_race).push(c.id);
   };
-  await update(reconcile(open, now, policy).map((r) => ({ id: r.id, expected: STATUS.SENDING, patch: { status: r.status, reason: r.reason } })), report.reconciled);
+  const settled = [];
+  for (const r of reconcile(open, now, policy).sort((a, b) => a.claimed_at - b.claimed_at)) {
+    if (left < ROW_CALLS) { wait(r.claimed_at + policy.sending_lease_ms); continue; }
+    left -= ROW_CALLS;
+    settled.push({ id: r.id, expected: STATUS.SENDING, patch: { status: r.status, reason: r.reason } });
+  }
+  await update(settled, report.reconciled);
 
   const recent = await repo.listDeliveries({ user_id, since: now - LOOKBACK_MS });
   const deferred = await repo.listDeliveries({ user_id, statuses: [STATUS.DEFERRED] });
-  const rows = mergeById(recent, deferred);
+  // A digest holds `cap` rows; each further one costs a claim and an outcome.
+  const rawCap = policy.digest_max_items === undefined ? DEFAULT_POLICY.digest_max_items : policy.digest_max_items;
+  const cap = rawCap == null ? Infinity : Math.max(1, Math.floor(rawCap));
+  const held = new Set(), taken = new Map();
+  for (const r of deferred.filter((d) => d.until <= now).sort((a, b) => a.until - b.until || a.occurred_at - b.occurred_at || (a.id < b.id ? -1 : 1))) {
+    const n = taken.get(r.channel_id) || 0;
+    const cost = ROW_CALLS + (n % cap === 0 ? MESSAGE_CALLS : 0);
+    if (cost > left) { held.add(r.id); wait(r.until); continue; }
+    left -= cost;
+    taken.set(r.channel_id, n + 1);
+  }
+  const rows = mergeById(recent, deferred).filter((r) => !held.has(r.id));
   const planned = plan({ events: [], channels, prefs, rows, now, policy });
   const bucket = { inserted: [], updated: [], lost_race: report.lost_race };
   const persisted = await persistPlan(repo, planned, rows, bucket);
@@ -172,16 +206,25 @@ export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sen
 
   const due = await repo.listDeliveries({ user_id, statuses: [STATUS.RETRY_SCHEDULED, STATUS.QUEUED] });
   const bypass = SEVERITY[prefs.bypass_severity] ?? Infinity;
+  const dueAt = new Map(due.map((r) => [r.id, r.status === STATUS.RETRY_SCHEDULED ? r.next_at : r.fired_at + policy.sending_lease_ms]));
   const ready = [], hold = [];
-  for (const r of due) {
+  for (const r of due.sort((a, b) => dueAt.get(a.id) - dueAt.get(b.id))) {
     if (r.legacy) continue;   // written before #228: its outcome is not known here
-    if (r.status === STATUS.RETRY_SCHEDULED ? r.next_at > now : now - r.fired_at < policy.sending_lease_ms) continue;
+    if (dueAt.get(r.id) > now) continue;
     const q = quietState(prefs, r.channel_id, now);
     if (!q.quiet || (SEVERITY[r.severity] ?? 0) >= bypass) { ready.push(r); continue; }
+    if (left < ROW_CALLS) { wait(dueAt.get(r.id)); continue; }
+    left -= ROW_CALLS;
     hold.push({ id: r.id, expected: r.status, patch: { status: STATUS.DEFERRED, reason: REASON.QUIET_PERIOD, until: q.until } });
   }
   await update(hold, report.held);
-  const retries = retryMessages(ready.map((r) => ({ ...r, status: STATUS.RETRY_SCHEDULED, next_at: now })), now);
+  const since = (m) => Math.min(...m.delivery_ids.map((id) => dueAt.get(id)));
+  const retries = [];
+  for (const m of retryMessages(ready.map((r) => ({ ...r, status: STATUS.RETRY_SCHEDULED, next_at: now })), now).sort((a, b) => since(a) - since(b))) {
+    if (left < MESSAGE_CALLS) { wait(since(m)); continue; }
+    left -= MESSAGE_CALLS;
+    retries.push(m);
+  }
   if (sender && retries.length) report.retried = await dispatch(retries, { ledger: repo, sender, now, policy, more });
   return report;
 }
