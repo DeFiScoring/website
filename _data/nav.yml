@@ -85,7 +85,7 @@ groups:
       - { id: rwa-portfolio, label: Portfolio RWA Exposure,  path: /dashboard/portfolio-rwa-exposure/, icon: layers,    match: rwa-portfolio }
       - { id: issuer,        label: Issuer Due Diligence,    path: /dashboard/issuer-due-diligence/,   icon: search,    match: rwa-issuer }
       - { id: custody,       label: Custody & PoR,           path: /dashboard/custody-por/,            icon: lock,      match: rwa-custody }
-      - { id: legal,         label: Legal & Regulatory,      path: /dashboard/legal-compliance/,       icon: scale,     match: rwa-legal }
+      - { id: legal,         label: Issuer structure,       path: /dashboard/legal-compliance/,       icon: scale,     match: rwa-legal }
       - { id: liquidity,     label: Liquidity & Redemption,  path: /dashboard/liquidity-redemption/,   icon: droplets,  match: rwa-liquidity }
       - { id: oracle,        label: Oracle & Data Integrity, path: /dashboard/oracle-integrity/,       icon: database,  match: rwa-oracle }
       # Sits here rather than under Risk Tools: it scores the detected RWA

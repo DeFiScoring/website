@@ -38,7 +38,7 @@
   const MODULES = [
     ["assetRisk",           "Module 1 · Asset & Protocol Risk",             "RWA Asset Risk Score"],
     ["issuerDueDiligence",  "Module 2 · Issuer & Protocol Due Diligence",   "Issuer Due Diligence"],
-    ["legalCompliance",     "Module 3 · Legal & Regulatory Compliance",     "Legal & Regulatory"],
+    ["legalCompliance",     "Module 3 · Issuer Structure & Transfer Rules", "Issuer structure"],
     ["custodyPor",          "Module 4 · Custody & Proof-of-Reserves",       "Custody & PoR"],
     ["oracleIntegrity",     "Module 5 · Oracle & Data Integrity",           "Oracle & Data Integrity"],
     ["liquidityRedemption", "Module 6 · Liquidity & Redemption Risk",       "Liquidity & Redemption"],
@@ -294,6 +294,7 @@
     no_rwa_holdings: "No tracked token found", all_holdings_unpriced: "No token has a price",
     coverage_below_minimum: "Too few tokens can be rated", scan_incomplete: "Wallet partly read",
     render_failed: "Unavailable",
+    facts_only: "Facts, no score",
   };
   function moduleStatusText(m) {
     if (m.status !== "observed" && REASON_TEXT[m.reason]) return REASON_TEXT[m.reason];

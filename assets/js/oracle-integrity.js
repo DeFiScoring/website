@@ -79,7 +79,7 @@
     },
     "Franklin": {
       oracleProvider: "Franklin Templeton internal NAV",
-      navSource: "Daily SEC-registered fund NAV",
+      navSource: "Daily fund NAV",
       riskScoreBase: 810,
       latencyMs: 450,
       redemptionRisk: "Low",
