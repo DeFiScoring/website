@@ -92,9 +92,9 @@ The result line carries a per-run nonce that is passed on stdin and never shown 
 | `regressed_at_head` | Fixed once, wrong again at the checked revision | no |
 | `invalid` | Malformed or forged record, probe changed since it was recorded, missing revision, or no genuine output at `failing` or the head (crash, timeout, network attempt, missing tree path, failed extraction). Also when the fixing commit changes nothing under `subject.paths` or `subject.tree_paths` apart from tests, documents, and comments or layout in JavaScript files (`fix_changes_no_subject_code`): that moves the expectation, not the defect | no |
 
-## Fixtures at the audited commit
+## The committed fixtures
 
-These are actual results from `node tools/intel/regression/replay.mjs` on 2026-12-19, with HEAD = `681edb54` plus this branch.
+These are actual results from `node tools/intel/regression/replay.mjs` on 2026-12-27, with HEAD = `79c4a56f` plus this branch.
 
 | Slug | Failing → fixing | Observed at failing | Observed at fixing / HEAD | Verdict |
 |---|---|---|---|---|
@@ -102,10 +102,12 @@ These are actual results from `node tools/intel/regression/replay.mjs` on 2026-1
 | `erc1271-unsupported-chain-mainnet-fallback` | `580e24bb` → `51ea9133` | `verified: true`, 1 outbound call | `verified: false`, 0 calls | `reproduced` |
 | `freshness-stale-after-inclusive` | `9a3165dc` → `ebde3183` | exactly at `stale_after` → `stale` | → `fresh` | `reproduced` |
 | `scenario-sole-zero-exposure-throws` | `8a7fa0bb` → `22ff9ef6` | `RangeError` | structured result, null share with a reason | `reproduced` |
-| `quota-concurrent-overadmission` | `681edb54` → none | 40 admitted, limit 20 | (head) 40 admitted | `open` |
+| `quota-concurrent-overadmission` | `681edb54` → `d5937017` | 40 admitted, limit 20 | 20 admitted | `reproduced` |
 | `workers-builds-second-publisher` | `580e24bb` → none | not run | not run | `pending` (`requires_external_service`) |
 
 The EIP-1271 probe stubs `fetch`. The stub answers with the EIP-1271 magic value and nothing leaves the process. At the failing commit, a proof that names chain 999999 is therefore reported as verified from "mainnet" state. That is the impact of the defect, not only the call.
+
+The quota fixture was recorded as `open` on 2026-12-19. The replay then reported `fixed_at_head_without_recorded_fix`, and the fixing commit was added on 2026-12-27. An `open` fixture that gives this reason needs its fixing revision recorded.
 
 ### Adding a fixture
 
@@ -117,16 +119,15 @@ The EIP-1271 probe stubs `fetch`. The stub answers with the EIP-1271 magic value
 
 ## Dependencies
 
-At the audited commit, none of the issues this work consumes has a claim or a merged PR. Their interfaces are used provisionally, as named fields:
+The code of these issues is on `main`, but their contracts are not accepted, so the interfaces stay provisional:
 
 | Issue | Interface | How it is used here |
 |---|---|---|
-| INT-010 (#1078) | `fp1:` failure fingerprint (PR #1161, open) | `failure.fingerprint`. Every current fixture has `null` plus a note, because none of these failures has a CI failure record |
+| INT-010 (#1078) | `fp1:` failure fingerprint | `failure.fingerprint`. Every current fixture has `null` plus a note, because none of these failures has a CI failure record |
 | INT-034 (#1102) | test-to-source map | `subject.paths` names the exercised source by hand |
-| INT-038 (#1106) | confirmed root cause → repair commit | `revisions.failing` / `revisions.fixing`, chosen by hand from the fix commits |
+| INT-038 (#1106) | confirmed root cause → repair commit | `revisions.failing` / `revisions.fixing`, chosen by hand from the fix commits. No cause in this repository is confirmed yet, so no fixture links to one |
 | INT-025 (#1093) | admission state machine | `knowledge_state` stays `knowledge-candidate`; nothing is admitted |
 
-When those land, the fields keep their names; only the source of their values changes.
 
 ## Failure modes
 

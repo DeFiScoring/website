@@ -27,5 +27,7 @@ Licensed: cannot be collected for publication until a licence record exists (#19
 | stablecoin | `stb.prices` | `stb.attestations`, `stb.redemption` | `stb.collateral`, `stb.freeze`, `stb.oracle` | `stb.reference` |
 | native_crypto | `nat.ladder_depth`, `nat.drawdown` | | `nat.consensus`, `nat.operator_shares`, `nat.client_shares`, `nat.liveness`, `nat.custody` | |
 | rwa | | `rwa.legal_claim`, `rwa.issuer_custodian`, `rwa.nav_valuation`, `rwa.reserve_attestation`, `rwa.settlement`, `rwa.gates_recourse` (each with licence or access terms per document, #195) | `rwa.gate_events` | `rwa.review_cadence` |
+| nft_collection | `nft.sales`, `nft.bids` | | `nft.supply`, `nft.holders`, `nft.metadata` | `nft.identity` |
+| derivative_position | `drv.discount_series` | `drv.counterparty`, `drv.leverage` (each public or issuer-published) | `drv.pool_state`, `drv.validator_set`, `drv.bridge_security` | `drv.relationship`, `drv.underlying_ratings` |
 
-Every class needs at least one licensed or access-controlled input before it can rate a real subject: market liquidity for protocol tokens and native assets, venue prices for stablecoins, and document access terms for RWA. Until those records exist, every real subject is withheld; no claim of coverage is made.
+Every class needs at least one licensed or access-controlled input before it can rate a real subject: market liquidity for protocol tokens and native assets, venue prices for stablecoins, marketplace sales and bids for NFT collections, venue prices for receipt, LST and bridged positions, and document access terms for RWA. A pool position has no licensed input of its own, but it needs the rating of every asset in the pool. Until those records exist, every real subject is withheld; no claim of coverage is made.

@@ -20,3 +20,4 @@
 - The release evidence report can take a ranking journey verdict
   (`--ranking-journey`). A held, unusable or wrong-revision verdict fails the
   report even when every route answered 200. No workflow passes one yet.
+- The browser check of the public asset index now also runs at 320×568 and 1440×900. No page changed.

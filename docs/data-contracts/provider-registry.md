@@ -141,9 +141,10 @@ claim for a real non-EVM network.
 ## Seed
 
 The migration seeds the 11 chains of `worker/lib/chains.js` (`eip155:<chainId>`,
-native symbol) and the three managed providers of `worker/lib/providers.js`
-(Alchemy priority 10, except Gnosis, which has no Alchemy network; Moralis 20;
-Etherscan v2 30). Their capabilities are the ones current code uses, marked
+native symbol) and three managed providers: Moralis (priority 20), Etherscan v2
+(30) and Alchemy (10, except on Gnosis). No code calls Alchemy any more: the
+operator's own nodes take its place. Its ten seeded endpoints get no traffic, and
+a later migration retires the rows. Their capabilities are the ones current code uses, marked
 `declared`. No genesis hash is seeded, so nothing seeded is routable until an
 operator records and #205 verifies identity. The facts test pins the seed to
 `chains.js`.

@@ -5,19 +5,22 @@
  * generation that later sessions retrieve from, and INT-072 promotes or rolls
  * back.
  *
- * Inputs (each a provisional interface until its owner's PR lands):
+ * Inputs (knowledge-adapter.mjs reads the first three from the real logs):
  *   lessons     intel.lesson/1 records (below): repair patterns (INT-039),
  *               rejected solutions (INT-041) or reviewed guidance, each with
  *               scope, provenance and a claim with polarity
  *   admissions  intel.admission-state.v1 (INT-025) records, as admissionRecord()
  *               returns them: a lesson enters only when a record of kind
  *               `lesson` for its id and digest is `admitted` and the reviewer
- *               is neither its submitter nor its recorder
+ *               is neither its submitter nor its recorder. Its optional
+ *               record_ids are the crosswalk ids (INT-022) of the lesson and
+ *               its sources, which a notice may name instead of the lesson id
  *   rights      intel-rights/1 decisions (INT-023): use `rag` must be granted;
  *               unresolved is denied
  *   notice      intel.revocation-notice.v1 (INT-029): the verified payload as
  *               published, or { schema, sequence, issued_at, revoked[] }. It
  *               revokes lesson ids and source ids, with a monotonic sequence
+ *   revoked     ids already revoked in the admission log, notice or not
  *
  * Guarantees:
  *   - Contradictions stay visible. Two included lessons about the same subject
@@ -142,7 +145,7 @@ export function pathsOverlap(a, b) {
 }
 const timeOverlap = (a, b) => (a.valid_until == null || a.valid_until > b.valid_from) && (b.valid_until == null || b.valid_until > a.valid_from);
 
-/* The flat record INT-025's admissionRecord() returns (PR #1307): { contract, id,
+/* The flat record INT-025's admissionRecord() returns: { contract, id,
  * kind, digest, state, submitter, reviewer, ... }. Its state machine says
  * `approved`; the record says `admitted`. Only that exact word admits. */
 export const ADMISSION_CONTRACT = "intel.admission-state.v1";
@@ -152,8 +155,10 @@ function admissionOk(l, adm) {
   if (adm.digest !== l.digest) return "admission_digest_mismatch";
   if (!str(adm.reviewer, 80) || !str(adm.submitter, 80) || !adm.reviewer.trim() || !adm.submitter.trim()
     || sameIdentity(adm.reviewer, adm.submitter) || sameIdentity(adm.reviewer, l.provenance.recorded_by)) return "reviewer_not_independent";
+  if (adm.record_ids !== undefined && !recordIdsOk(adm.record_ids)) return "not_admitted";
   return null;
 }
+const recordIdsOk = (ids) => Array.isArray(ids) && ids.every((id) => str(id, 200)) && new Set(ids).size === ids.length;
 
 function findConflicts(included) {
   const conflicts = [];
@@ -168,33 +173,33 @@ function findConflicts(included) {
   return { conflicts, contested };
 }
 
-function entryFrom(l, status) {
-  return { id: l.id, digest: l.digest, kind: l.kind, subject: l.claim.subject, polarity: l.claim.polarity,
+function entryFrom(l, status, record_ids) {
+  return { id: l.id, record_ids, digest: l.digest, kind: l.kind, subject: l.claim.subject, polarity: l.claim.polarity,
     status, scope: l.scope, depends_on: l.depends_on, sources: l.provenance.sources, lesson: l };
 }
 
 /**
- * build({ lessons, admissions, rights, notice, parent, built_at, built_by })
- * rights: (lessonId, use, at) -> "granted" | "denied" | "unresolved"   (INT-023 decision, provisional)
+ * build({ lessons, admissions, rights, notice, revoked, parent, built_at, built_by })
+ * rights: (lessonId, use, at) -> "granted" | "denied" | "unresolved"   (INT-023 decision)
  * parent: the previous generation (or null for the first)
  * Returns { ok: true, generation } or { ok: false, refusal }.
  */
-export function build({ lessons = [], admissions = [], rights = () => "unresolved", notice: suppliedNotice = null, parent = null, built_at, built_by = "unset" } = {}) {
+export function build({ lessons = [], admissions = [], rights = () => "unresolved", notice: suppliedNotice = null, revoked: known = [], parent = null, built_at, built_by = "unset" } = {}) {
   if (typeof built_at !== "string" || !ISO.test(built_at)) return { ok: false, refusal: "built_at_invalid" };
   const notice = adaptNotice(suppliedNotice);
-  if (validateNotice(notice).length || noticeExpired(notice, built_at)) return { ok: false, refusal: "notice_invalid" };
+  if (validateNotice(notice).length || noticeExpired(notice, built_at) || !Array.isArray(known) || !known.every((id) => str(id, 200))) return { ok: false, refusal: "notice_invalid" };
   if (parent) {
     if (verifyGeneration(parent).length) return { ok: false, refusal: "parent_invalid" };
     if (parent.built_at > built_at) return { ok: false, refusal: "parent_after_build" };
     if (notice && notice.sequence < parent.revocation_sequence) return { ok: false, refusal: "notice_sequence_regressed" };
     if (!notice && parent.revocation_sequence > 0) return { ok: false, refusal: "notice_sequence_regressed" };
   }
-  const revoked = new Set([...(parent?.revoked ?? []), ...(notice?.revoked ?? [])]);
+  const revoked = new Set([...(parent?.revoked ?? []), ...(notice?.revoked ?? []), ...known]);
   for (const admission of admissions) if (isRevocation(admission)) revoked.add(admission.id);
   const excluded = [];
   const exclude = (id, reason) => excluded.push({ id, reason });
   // 1. validate, admit, rights, time
-  const pool = new Map();
+  const pool = new Map(), recordIds = new Map();
   for (const raw of lessons) {
     const l = snapshot(raw);
     const id = plain(l) && typeof l.id === "string" ? l.id : "(unidentified)";
@@ -205,10 +210,13 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
     const mine = admissions.filter((a) => plain(a) && a.id === l.id);
     const results = mine.map((a) => admissionOk(l, a));
     if (!results.includes(null)) { exclude(l.id, results.find((r) => r !== "not_admitted") || "not_admitted"); continue; }
+    const record_ids = [...(mine[results.indexOf(null)].record_ids ?? [])].sort();
+    if (record_ids.some((id) => revoked.has(id))) { exclude(l.id, "revoked"); continue; }
     if (rights(l.id, "rag", built_at) !== "granted") { exclude(l.id, "rights_not_granted"); continue; }
     if (l.scope.valid_from > built_at) { exclude(l.id, "not_yet_valid"); continue; }
     if (l.scope.valid_until != null && l.scope.valid_until <= built_at) { exclude(l.id, "expired"); continue; }
     pool.set(l.id, l);
+    recordIds.set(l.id, record_ids);
   }
   // 2. dependency closure: a lesson whose dependency is revoked, missing or excluded is excluded too
   let changed = true;
@@ -222,7 +230,7 @@ export function build({ lessons = [], admissions = [], rights = () => "unresolve
   // 3. conflicts: same subject, overlapping scope in paths and time
   const included = [...pool.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
   const { conflicts, contested } = findConflicts(included);
-  const entries = included.map((l) => entryFrom(l, contested.has(l.id) ? "contested" : "consolidated"));
+  const entries = included.map((l) => entryFrom(l, contested.has(l.id) ? "contested" : "consolidated", recordIds.get(l.id)));
   excluded.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.reason < b.reason ? -1 : 1));
   const gen = {
     schema: GENERATION_SCHEMA, generation: parent ? parent.generation + 1 : 1, parent: parent ? parent.digest : null,
@@ -250,13 +258,15 @@ export function verifyGeneration(gen, suppliedNotice = null) {
   } catch {
     return ["generation: content cannot be digested"];
   }
-  const lessons = new Map();
+  const lessons = new Map(), named = new Map();
   for (const entry of gen.lessons) {
     if (!plain(entry) || validateLesson(entry.lesson).length) { p.push("lesson: invalid entry"); continue; }
     const l = entry.lesson;
     if (lessons.has(l.id)) p.push("lesson: duplicate entry");
     lessons.set(l.id, l);
-    if (canonicalJson(entry) !== canonicalJson(entryFrom(l, entry.status))) {
+    named.set(l.id, Array.isArray(entry.record_ids) ? entry.record_ids : []);
+    if (!recordIdsOk(entry.record_ids)) p.push("lesson: invalid record ids");
+    else if (canonicalJson(entry) !== canonicalJson(entryFrom(l, entry.status, entry.record_ids))) {
       p.push(`lesson ${l.id.slice(0, 12)}: entry does not match its lesson`);
     }
   }
@@ -280,7 +290,7 @@ export function verifyGeneration(gen, suppliedNotice = null) {
   const revoked = new Set([...gen.revoked, ...(notice?.revoked ?? [])]);
   const bad = new Set();
   for (const l of included) {
-    if (revoked.has(l.id) || l.provenance.sources.some((s) => revoked.has(s))) {
+    if (revoked.has(l.id) || l.provenance.sources.some((s) => revoked.has(s)) || named.get(l.id).some((id) => revoked.has(id))) {
       bad.add(l.id);
       p.push(`lesson ${l.id.slice(0, 12)}: revoked`);
     }

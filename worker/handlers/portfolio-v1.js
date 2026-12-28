@@ -39,6 +39,7 @@ import { applyPlanToPortfolios } from "../lib/plan-membership-sync.js";
 import { accountWallets, walletOf } from "../lib/wallet-capacity.js";
 import { prefetchAssetResolver } from "../lib/asset-registry-resolver.js";
 import { parseImportFile } from "../lib/portfolio-import.js";
+import { MAX_EXCLUDED, snapshotReport } from "../lib/pro/snapshot-report.js";
 
 const P = "/api/v1/portfolios";
 export const CAPACITY_PATH = "/api/v1/portfolio-capacity";
@@ -57,6 +58,7 @@ export const PORTFOLIO_ROUTES = Object.freeze([
   { method: "GET", path: `${P}/{id}/snapshots`, issue: 847 },
   { method: "POST", path: `${P}/{id}/snapshots`, issue: 847 },
   { method: "GET", path: `${P}/{id}/snapshots/{job_id}`, issue: 847 },
+  { method: "GET", path: `${P}/{id}/snapshots/{job_id}/report`, issue: 871 },
   { method: "GET", path: CAPACITY_PATH, issue: 1024 },
   { method: "POST", path: CAPACITY_PATH, issue: 1024 },
 ]);
@@ -130,7 +132,7 @@ export function matchPortfolioRoute(pathname) {
     if (!tail) return { ...at, route: "import", run_id: sub, methods: ["GET", "DELETE"] };
     return tail === "confirm" ? { ...at, route: "confirm", run_id: sub, methods: ["POST"] } : null;
   }
-  if (tail) return null;
+  if (tail) return tail === "report" ? { ...at, route: "snapshot_report", job_id: sub, methods: ["GET"] } : null;
   return sub ? { ...at, route: "snapshot", job_id: sub, methods: ["GET"] } : { ...at, route: "snapshots", methods: ["GET", "POST"] };
 }
 
@@ -279,7 +281,10 @@ async function preview(c) {
   if (b.source_id !== undefined && b.label !== undefined) return bad("label", { reason: "the source already has one" });
   if (!(await c.ports.getPortfolio(c.user, c.id))) return refuse("not_found", 404);
 
-  const sources = await c.ports.fileSources(c.user, c.id);
+  let sources = await c.ports.fileSources(c.user, c.id);
+  const waiting = () => sources.reduce((n, s) => n + s.open_previews, 0) >= CEILINGS.open_previews, full = () => b.source_id === undefined && sources.length >= CEILINGS.file_sources;
+  // A file that was checked and never imported makes room for the next one.
+  if ((waiting() || full()) && await c.ports.dropUnimported(c.user, c.id, b.source_id)) sources = await c.ports.fileSources(c.user, c.id);
   if (b.source_id !== undefined && !sources.some((s) => s.source_id === b.source_id)) return refuse("not_found", 404);
   if (sources.reduce((n, s) => n + s.open_previews, 0) >= CEILINGS.open_previews) return refuse("too_many_open_previews", 409, { max: CEILINGS.open_previews });
   if (b.source_id === undefined && sources.length >= CEILINGS.file_sources) return refuse("too_many_sources", 409, { max: CEILINGS.file_sources });
@@ -306,7 +311,9 @@ async function preview(c) {
     if (b.source_id === undefined) await c.ports.dropUnusedSource(c.user, source_id);
     return refused(r);
   }
-  return json({ ok: true, run_id: r.run_id, source_id, status: "preview", preview: r.preview }, 201);
+  // Names for the reader; the stored preview keeps the ids only.
+  const assets = [...new Set(r.preview.positions.map((p) => p.asset_id).filter(Boolean))].map((id) => ({ asset_id: id, label: resolver.byId(id)?.name ?? resolver.byId(id)?.symbol ?? null }));
+  return json({ ok: true, run_id: r.run_id, source_id, status: "preview", preview: r.preview, assets }, 201);
 }
 
 async function importRun(c) {
@@ -376,6 +383,14 @@ async function snapshot(c) {
   return r.ok ? json(r) : refused(r);
 }
 
+/** The snapshot as the start of a personal report (#871). Read only: nothing is stored. */
+async function snapshotReportRoute(c) {
+  const exclude = [...new Set(c.url.searchParams.getAll("exclude"))];
+  if (exclude.length > MAX_EXCLUDED) return refuse("invalid_request", 400, { field: "exclude", max: MAX_EXCLUDED });
+  const r = await snapshotReport(c, { exclude });
+  return r.ok ? json(r) : refused(r);
+}
+
 /* ---------- plan capacity ---------- */
 
 async function capacity(c) {
@@ -411,5 +426,6 @@ const HANDLE = {
   confirm: { POST: confirm },
   snapshots: { GET: snapshots, POST: requestSnapshot },
   snapshot: { GET: snapshot },
+  snapshot_report: { GET: snapshotReportRoute },
   capacity: { GET: capacity, POST: selectCapacity },
 };

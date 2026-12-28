@@ -41,6 +41,7 @@ export const REASON = Object.freeze({
   QUIET_PERIOD: "quiet_period",
   RATE_LIMITED: "rate_limited",
   NO_VERIFIED_CHANNEL: "no_verified_channel",
+  WEBHOOK_NOT_IN_PLAN: "webhook_not_in_plan", // the account went to a plan without webhooks
   SEND_ERROR: "send_error",
   MAX_ATTEMPTS: "max_attempts",
   OUTCOME_UNKNOWN: "outcome_unknown",       // sent? bookkeeping failed; never auto-resent
@@ -412,10 +413,11 @@ const VIEW = {
 const REASON_TEXT = {
   quiet_period: "held for your quiet hours",
   rate_limited: "channel rate limit reached",
-  no_verified_channel: "no verified channel",
+  no_verified_channel: "no confirmed channel",
+  webhook_not_in_plan: "webhooks are not part of your plan",
   send_error: "send failed, will retry",
   max_attempts: "gave up after the last retry",
-  outcome_unknown: "delivery could not be confirmed; not resent automatically",
+  outcome_unknown: "it may have arrived; not resent automatically",
   already_delivered: "already delivered",
   confirmed_delivered: "confirmed by our support team",
   confirmed_not_delivered: "did not arrive",
@@ -428,6 +430,8 @@ const REASON_TEXT = {
 export function userStatusView(status, reason = null) {
   const v = VIEW[status];
   if (!v) throw new TypeError("unknown delivery status " + JSON.stringify(status));
+  // Neither sent nor failed: nobody knows whether it arrived (#757).
+  if (reason === REASON.OUTCOME_UNKNOWN) return { tone: "warning", label: "Not confirmed", reason: REASON_TEXT[reason] };
   return { ...v, reason: reason ? (REASON_TEXT[reason] ?? reason) : null };
 }
 

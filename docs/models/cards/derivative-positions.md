@@ -18,11 +18,11 @@ This card covers positions whose risk is the risk of something they claim on, pl
 | `lp` | Two-leg liquidity positions valued from observed pool state. |
 | `bridged` | Bridged or wrapped representations of an asset on another chain. |
 
-The registry class label is `derivative_position` and the registry version is `derivative-position-risk@0.1.0-draft`. The subject type is `asset`; whether LP positions become their own registry subject type is a #110 decision.
+The registry class label is `derivative_position` and the registry version is `derivative-position-risk@0.1.0-draft`. The subject type is `asset`; whether LP positions become a subject type of their own is not decided yet.
 
-This version is a draft. Every threshold is null in `docs/models/classes/derivative/params.draft.json`, so the version abstains with `class_model_not_ready` until the thresholds are measured and the #186 gate passes.
+This version is a draft. No threshold is set, so the version abstains with `class_model_not_ready` until the thresholds are measured and the [readiness review](/methodology/#readiness-review) has passed.
 
-The in-repo yield-token list in `worker/lib/defi-protocols.js` names underlyings by ticker string. It is not an input: a ticker is never resolved to a subject.
+A ticker is never resolved to a subject, so a list that names underlyings by ticker is not an input.
 
 ## Question and quantity
 How severe is the evidence that a holder of this position is exposed to loss? The exposure can come through what the position ultimately claims, or through the wrapper, counterparty, leverage, validator set, discount or bridge in between, over the horizon.
@@ -32,16 +32,16 @@ The quantity is `risk_severity`, from 0 to 100.
 ## Direction, horizon and bands
 - **Direction:** `higher_is_more_risk`.
 - **Horizon:** `P90D`.
-- **Bands:** the #178 `REFERENCE_BANDS`: severe ≥ 80, high ≥ 60, elevated ≥ 40, moderate ≥ 20 and low ≥ 0.
+- **Bands:** the shared reference bands: severe ≥ 80, high ≥ 60, elevated ≥ 40, moderate ≥ 20 and low ≥ 0.
 - **Aggregation:** worst-of over the six dimensions.
 
 Cut-offs and hysteresis have no effective date until they are measured.
 
 ## Dimensions and features
-**Look-through.** A position resolves to its underlying subjects through #110 relationship edges of four kinds: `wraps`, `bridged_from`, `receipt_of` and `underlying_of`.
+**Look-through.** A position resolves to its underlying subjects through recorded relationships of four kinds: `wraps`, `bridged_from`, `receipt_of` and `underlying_of`.
 - For the first three kinds, `from_id` is the derivative, `to_id` is the underlying, and the ratio is the number of underlying units per derivative unit.
 - `underlying_of` is read in reverse, with the inverse ratio.
-- These directions are an assumption, recorded as a question on #110 until it is confirmed. The registry has no `stakes` or `pools` kinds: an LST uses `receipt_of`, and an LP uses observed pool state.
+- These directions are an assumption, which the registry has not confirmed yet. The registry has no `stakes` or `pools` kinds: an LST uses `receipt_of`, and an LP uses observed pool state.
 
 Each edge must meet these conditions:
 - It is valid at the as-of time.
@@ -49,7 +49,7 @@ Each edge must meet these conditions:
 - It carries an exact ratio. A missing ratio is never read as 1.
 - It has a source and an observation time no older than the maximum edge age. An older edge gives `input_stale`.
 
-Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 1.15. LP legs come from the existing `univ3-math.js` `positionAmounts` function, not from a copy of it. They carry `valuation` (method, source and as-of of the pool state). A pool state without a source and date lowers confidence (`lp_pool_state_unsourced`). One observed after the evaluation time is not used (`pool_state_after_evaluation_time`).
+Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 1.15. LP legs use the same calculation as the wallet score. They carry `valuation` (method, source and as-of of the pool state). A pool state without a source and date lowers confidence (`lp_pool_state_unsourced`). One observed after the evaluation time is not used (`pool_state_after_evaluation_time`).
 
 **Traversal bounds.** Traversal has a published maximum depth and a maximum number of edge visits.
 - A cycle gives `unresolved_loop`, listing the cycle's edges.
@@ -73,9 +73,9 @@ Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 
 | `lp` | yes | n/a | n/a | n/a | n/a |
 | `bridged` | yes | n/a | n/a | yes | yes |
 
-**Exposure attribution.** `attributeExposure` spreads each holding over its underlyings exactly. One observation key counts once: a token read both as a raw balance and as a classified position is reported as de-duplicated. An unresolvable holding is reported, not dropped or guessed.
+**Exposure attribution.** The model spreads each holding over its underlyings exactly. One observation key counts once: a token read both as a raw balance and as a classified position is reported as de-duplicated. An unresolvable holding is reported, not dropped or guessed.
 
-**Cohort supply.** `cohortSupply` treats a representation's supply as a claim on its *immediate* underlying. The claim is never added to the canonical supply, and never counted again one layer down: wstETH is a claim on stETH, which is itself a claim on ETH. Claims above the underlying's own supply are a #111 divergence.
+**Cohort supply.** The model treats a representation's supply as a claim on its *immediate* underlying. The claim is never added to the canonical supply, and never counted again one layer down: wstETH is a claim on stETH, which is itself a claim on ETH. Claims above the underlying's own supply are reported as a divergence.
 
 - **Incomplete records:** a bridge incident without a date or source, an operator without a readable stake, or a discount point without a value makes the factor `insufficient`; it is never dropped. If nobody stated whether a single key can upgrade the wrapper, confidence is one step lower and the note `upgrade_control_unstated` is shown.
 
@@ -115,13 +115,13 @@ Weights carry their path of edges and the snapshot of the underlying ratings. Co
 - `no_lookthrough_edge`: a base asset routed here; it belongs to its own class model.
 
 ## Known limitations and failure modes
-- Edge direction and the missing `stakes`/`pools` kinds wait on #110. A different convention changes the reading of `wraps`, `bridged_from` and `receipt_of`, and is caught by the reverse-edge fixture.
+- Edge direction and the missing `stakes`/`pools` kinds are open questions of the registry. A different convention changes the reading of `wraps`, `bridged_from` and `receipt_of`, and is caught by the reverse-edge fixture.
 - LP legs use floating-point pool math. They match the hand-computed legs within a relative tolerance of 1e-12. Attribution needs exact decimal leg amounts, so LP legs enter a portfolio as observed decimal strings.
 - Leverage reads a stated figure or a simple geometric loop. Liquidation cascades and correlated collateral are not modelled.
-- Depeg reads the discount series as given. Choosing executable quotes over last trades is the collector's job (#182).
+- Depeg reads the discount series as given. Choosing executable quotes over last trades is the job of the data collection.
 - Confidence is inherited from the underlyings and lowered for multi-hop look-through. It does not yet weigh edge age.
 - Thresholds are unmeasured. Every number in the fixtures is synthetic.
-- Redelivery and duplicates (#621; policy reviewed by the designated owner, 2026-12-19): an identical record delivered twice counts once. Two different records under one edge id make that edge disputed, and the position is not resolved through it. Two different supply rows for one subject leave that subject's supply unresolved; they are never summed.
+- Redelivery and duplicates: an identical record delivered twice counts once. Two different records under one edge id make that edge disputed, and the position is not resolved through it. Two different supply rows for one subject leave that subject's supply unresolved; they are never summed.
 
 ## Fixture summary
 The fixtures are synthetic positions, edges and ratings in `test/fixtures/class-derivative/positions.mjs`; none describes a real subject. Results come from `test/class-derivative.mjs`. `behaviour` covers the issue's own cases (loop, over-depth, bridge incident, sustained discount, validator concentration, withheld underlying, recursive loop) and is not part of the #186 tally.
@@ -142,12 +142,21 @@ The portfolio and cohort double-count fixtures equal the hand-computed exposure 
 - cohort: claims on ETH of 500 against 1000, with wstETH counted once, on stETH.
 
 ## Validation status
-Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until #118 reports measured results.
+Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until outcome validation reports measured results.
 
-Implementation check, not validation: look-through attribution, `cohortSupply`, `loopLeverage`, `operatorConcentration` and `depegFeature` are recomputed by an independent oracle written from their definitions in `docs/models/oracles.md` (`scripts/oracle/class_oracle.py`, `test/class-oracle.mjs`). The record of results, including any registered divergence, is `docs/validation/models/2026-12-18-s13-class-oracles.md`.
+Implementation check, not validation: look-through attribution, cohort supply, loop leverage, operator concentration and the depeg feature are recomputed by an independent second implementation, written from the same definitions.
 
 ## Change history
-- 0.1.0-draft (2026-12-10): first slice. Look-through, traversal bounds, exact attribution, cohort supply, applicability matrix, inherited abstention and gate artifacts. Thresholds null. No reviewer sign-off.
-- 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).
-- 2026-12-23 (0.1.0-draft, behaviour fix, #191): leverage, slashing, bridge and LP results name what they were read from; an unsourced pool state lowers confidence and one observed after the evaluation time is not used. Thresholds stay null; no output was published.
-- 2026-12-24 (0.1.0-draft, defect fix, #191): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.
+- 0.1.0-draft (2026-12-10): first slice. Look-through, traversal bounds, exact attribution, cohort supply, applicability matrix, inherited abstention and the documents for the readiness review. No threshold set. No reviewer sign-off.
+- 2026-12-18 (documentation only, version unchanged): validation status names the second implementation of the calculations.
+- 2026-12-23 (0.1.0-draft, behaviour fix): leverage, slashing, bridge and LP results name what they were read from; an unsourced pool state lowers confidence and one observed after the evaluation time is not used. Thresholds stay unset; no output was published.
+- 2026-12-24 (0.1.0-draft, defect fix): missing or unreadable records no longer lower a severity. Thresholds stay unset; no output was published.
+
+## For maintainers
+- Class issue #191. The readiness review is the class gate of #186, and the reference bands are `REFERENCE_BANDS` (#178). Dimension keys are defined in #177.
+- Every threshold is null in `docs/models/classes/derivative/params.draft.json`.
+- The subject type of LP positions, the edge direction and the missing `stakes` and `pools` kinds are questions on #110. Supply divergence is #111, collectors #182.
+- LP legs come from `positionAmounts` in `univ3-math.js`, not from a copy. The yield-token list in `worker/lib/defi-protocols.js` names underlyings by ticker and is not an input. `attributeExposure` and `cohortSupply` are the functions behind the two sections of those names.
+- The second implementation is `scripts/oracle/class_oracle.py`, written from `docs/models/oracles.md` and run by `test/class-oracle.mjs`. It covers look-through attribution, `cohortSupply`, `loopLeverage`, `operatorConcentration` and `depegFeature`. Its results, including any registered divergence, are in `docs/validation/models/2026-12-18-s13-class-oracles.md`.
+- The rule for redelivery and duplicates is #621, reviewed by the designated owner on 2026-12-19.
+- Outcome validation is #118 and baseline measurement #247. The changes of 2026-12-18 are recorded as DFS-20261218-S13.

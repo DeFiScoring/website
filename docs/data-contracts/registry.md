@@ -229,8 +229,18 @@ An empty registry (fresh database) is a valid state: reads return `ok` with empt
 | `redenominate` | adds a successor asset, closes the old one as `redenominated`, and adds a `redenominated_to` edge with an exact ratio. Observations are never rescaled in place. |
 | `delist` | sets the status to `delisted` (the asset stays open and resolvable) and closes its current provider mappings |
 | `merge` / `split` | closes the old asset with `successor_id` and `merged_into` / `split_into` edges |
+| `relist` | undoes a delisting from `effectiveAt` on. The mappings the delisting closed stay closed; they return when a steward accepts them from a newer listing. |
+| `finalize-deployment` | a `provisional` deployment becomes `active` and may be published. Needs `finalizedRef`, the final block or slot; it is kept in the event because the row's own reference cannot change. A read as known before it still finds a provisional one. |
 | `withdraw-deployment` | for a reorganization: the deployment is `withdrawn` and ended |
+| `correct-mapping` | closes the open mapping of a provider id and, with `subjectId`, opens one to the right subject. Its event leaves out the provider's id. |
+| `correct-class` | closes every open label `from` and asserts `to`. Refused when another label would still decide the class. `to: null` only removes. |
+| `correct-supply` | appends a supply observation that `supersedes` the wrong one, for the same subject and definition. The event names the two observations and no amount: a figure is read where its licence is checked. |
+| `correct-relationship` | closes a wrong edge and, with `newToId`, opens the right one. Not for lineage edges (`merged_into`, `migrated_to`, `redenominated_to`, `split_into`). |
 | `repoint-relationship` | `issued_by` / `custodied_by` only. It closes the current edge to `oldToId` at `effectiveAt` and opens one to `newToId`, as one event whose before/after are the old and new targets. That event is what a #158 issuer correction applies. It is refused unless the old edge is current and the new entity is registered. |
+
+`correct-mapping`, `correct-class` and `correct-relationship` take an optional `effectiveAt`. Without it the row was wrong from the start: it gets a zero-length interval and its replacement covers the same time. With it, the row held until then.
+
+**What cannot be undone.** A merge, split, redenomination or withdrawal ends a row, and the schema never reopens an ended row or reuses an id. Undoing one means registering a new asset or deployment, and the natural key of a contract can be registered only once. Changing that needs a migration.
 
 Resolution results:
 
@@ -253,7 +263,8 @@ Asset status at a time is rebuilt from the `effective_at` of its events. The rep
   - `recorded_by`: the steward;
   - `evidence_locator`: `provider-listing:<provider>@<iso>#<provider_id>`;
   - `evidence_hash`: sha256 of the canonical listing as received.
-- The event key is `xw:<provider>|<kind>|<id>-><subject>`, so a replay writes nothing.
+- The event key is `xw:<provider>|<kind>|<id>-><subject>@<observed_at>`, so a replay writes nothing.
+- After a steward closed the mapping, only a listing newer than the closing can open it again. An older one is `rejected-stale`.
 - A proposal is refused (`rejected-blocked`) when its subject is blocked by a conflict.
 - A proposal is refused (`rejected-stale`) when another current mapping now holds the provider id.
 
@@ -324,7 +335,7 @@ Indexes: `(dedupe_key, id)` for lookups and `(state, provider)` for the open que
 
 ### Coverage summary
 
-Served by `GET /api/v1/coverage?scope=crosswalk` (`as_of`, `known_at`): counts per provider and chain, the last run's status and times, and open findings by type. It gives no provider value, provider id or run id. A provider with no run has `last_run: null` with a reason. An unreadable registry, or counts that do not reconcile, is a 503.
+Served by `GET /api/v1/coverage?scope=crosswalk` (`as_of`, `known_at`): counts per provider and chain, the last run's status and times, and open findings by type. It gives no provider value, provider id or run id. `last_complete` is the newest listing that was compared, with its age against the `provider_listing` budget (`fresh`, `stale` or `expired`, [freshness.md](freshness.md)); it is `null` when none was. A provider with no run has `last_run: null` with a reason. An unreadable registry, or counts that do not reconcile, is a 503.
 
 `coverageSummary(db, { asOf, knownAt })` uses the bitemporal as-of rule of `registry.js`. For each provider that has a ledger row or a mapping by then, it counts every registry deployment valid at `asOf`:
 - **mapped:** a non-disputed mapping to the deployment or to its asset;
@@ -341,14 +352,17 @@ The summary also gives each provider's latest run as of then, and its open findi
 
 - **Off by default.** It runs only with `RECONCILE_ENABLED=1`. A live source also needs a recorded licence and redistribution class, by the same gate as market ingestion (#162).
 - **Failures.** A source that throws, times out or sends an item the job cannot read is recorded `unavailable`. A listing with missing pages is `partial`. Neither closes anything or counts toward a delisting, and the other sources still count.
+- **Old answers.** A complete listing that is past the `provider_listing` budget, dated ahead, or no newer than the last one compared is not compared. It is stored as `unavailable`, and the run names it as `stale` or `repeated` (`error_class` `stale_listing`). Otherwise one cached answer served twice would count as the two complete listings a delisting needs.
 - **No mapping changes.** Proposed mappings and delistings wait for a steward. The run's `job_runs.detail` says how many wait.
-- **Blocking.** `blockedSubjects(db)` lists the assets an open mapping conflict names. They may not be ranked until it closes.
+- **Blocking.** `blockedSubjects(db)` lists the assets an open mapping conflict names. They may not be ranked until it closes. Accepting a conflict says it is real, so it keeps blocking until a mapping, a deployment, a merge or a split of one of those assets is recorded. Dismissing it says there was none.
+- **Further contracts of a known asset.** They are a `new-candidate` finding that also names the asset. Nothing is added to it.
+- **A retired contract that is still listed.** It is an `attribute-divergence` on `status`, not a new candidate.
 
 ### Limitations
 
 - The summary counts registry deployments. It does not count provider items that have no registry deployment; those are `new-candidate` findings.
 - `reconcile()`'s own per-listing coverage assigns a multichain item to its first listed chain. That view is kept in `coverage_json` as reported, and is not used for the registry-reconciled summary.
-- The job is off and has no cron line and no source yet (see below).
+- The job is called daily, is switched off, and has no source yet (see below).
 
 ## Compatibility and rollback
 

@@ -28,7 +28,7 @@ const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
 
 // --- parse the table ---------------------------------------------------------
 const page = read("dashboard/audits.html");
-const table = (page.match(/<table class="recent-audits">([\s\S]*?)<\/table>/) || [])[1] || "";
+const table = (page.match(/<table class="recent-audits defi-cards"[^>]*>([\s\S]*?)<\/table>/) || [])[1] || "";
 // Tags may carry attributes (<tr class="...">, <td class="...">). Matching only
 // the bare forms would drop such a row from every check below, so a rating
 // could be published beside any link at all as long as its <tr> had a class.
@@ -48,6 +48,8 @@ const rows = [...tbody.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => {
     href: link[1] || "",
     linkText: text(link[2] || ""),
     severity: badge ? badge[1].trim() : null,
+    links: [...m[1].matchAll(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map((a) => ({ href: a[1], text: text(a[2]) })),
+    labels: [...m[1].matchAll(/<td role="cell" data-label="([^"]+)"/g)].map((l) => l[1]),
   };
 });
 const isArchiveLabelled = (r) => /audit archive/i.test(r.linkText);
@@ -141,6 +143,30 @@ for (const a of audits) {
   check(`${f}: row's severity matches its severity_breakdown`,
     (row.severity || "").toLowerCase() === highest(a.severity_breakdown),
     { table: row.severity, breakdown: a.severity_breakdown });
+}
+
+// --- our own summaries ---------------------------------------------------------
+// The directory is the page the navigation opens, so each write-up is linked
+// from the row of its report, after the report itself, and from no other row.
+for (const a of audits) {
+  const own = `/audits/${a.file.replace(/\.md$/, "")}/`;
+  const at = rows.filter((r) => r.links.some((l) => l.href === own));
+  check(`${a.file}: "Our summary" is the second link of its report's row, and of no other`,
+    at.length === 1 && at[0].href === a.report_url && at[0].links.length === 2 && at[0].links[1].href === own && at[0].links[1].text === "Our summary",
+    at.map((r) => r.links));
+}
+check("a row without a write-up offers no summary",
+  rows.every((r) => r.links.length === 1 || audits.some((a) => a.report_url === r.href)), rows.map((r) => r.links.length));
+const heads = [...table.matchAll(/<th\b[^>]*>([^<]*)</g)].map((m) => m[1]);
+check("on a phone every cell is named by its column", heads.length === 6 && rows.every((r) => r.labels.join() === heads.join()), rows.map((r) => r.labels));
+check("the tracked protocols come before the firm cards and can be linked to",
+  page.indexOf('id="tracked"') > 0 && page.indexOf('id="tracked"') < page.indexOf('<table class="recent-audits') && page.indexOf("</table>") < page.indexOf('class="audit-grid"'));
+{
+  const list = read("audits/index.html"), report = read("_layouts/audit.html");
+  check("/audits/ has a name of its own and leads to the directory",
+    /^title: Audit summaries$/m.test(list) && /^dashboard_title: Audit summaries$/m.test(list) && list.includes('href="/dashboard/audits/#tracked"'));
+  check("a write-up leads back to the page that lists the write-ups, by its name",
+    /<a href="\/audits\/"[^>]*>← Back to audit summaries<\/a>/.test(report));
 }
 
 const failed = results.filter((r) => !r.ok).length;

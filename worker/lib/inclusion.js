@@ -159,7 +159,9 @@ async function currentRow(db, subject) {
 function sameDecision(row, d) {
   return row && row.policy_version === d.policy_version && row.decision === d.decision
     && row.reasons === json(d.reasons) && !!row.under_review === !!d.under_review
-    && !!row.risk_rating_eligible === !!d.risk_rating_eligible && row.decided_by_kind === d.decided_by_kind;
+    && !!row.risk_rating_eligible === !!d.risk_rating_eligible && row.decided_by_kind === d.decided_by_kind
+    // A steward decision is also who made it, why and until when: renewing one is a new decision.
+    && (d.decided_by_kind !== 'steward' || (row.decided_by === d.decided_by && row.override_reason === d.override_reason && row.override_expires_at === d.override_expires_at));
 }
 
 /**
@@ -249,7 +251,17 @@ export async function decisionCount(db, subject) {
   return r ? r.n : 0;
 }
 
-function rowOut(r) {
+// Once a steward override runs out the policy applies again (policies/inclusion.md).
+// Until the job has applied it, nothing has been decided: the subject is pending.
+const EXPIRED_SQL = "(decided_by_kind = 'steward' AND override_expires_at <= ?)";
+const expired = (r, t) => r.decided_by_kind === 'steward' && r.override_expires_at <= t;
+
+/** A stored decision as it stands at time t. */
+function rowOut(r, t) {
+  const out = decisionOut(r);
+  return expired(r, t) ? { ...out, decision: 'pending', reasons: [REASONS.notEvaluated], under_review: false, risk_rating_eligible: false, override_expired: true } : out;
+}
+function decisionOut(r) {
   return {
     decision_id: r.decision_id, subject_type: r.subject_type, subject_id: r.subject_id, decision: r.decision,
     reasons: JSON.parse(r.reasons), policy_version: r.policy_version, decided_at: r.decided_at,
@@ -261,25 +273,29 @@ function rowOut(r) {
 
 /**
  * The decision in force at time t for every subject, in one statement
- * (#157 list reads). Same rule as decisionAt: latest decided_at <= t and not
- * superseded by t. Returns Map "subject_type|subject_id" -> decision.
+ * (#157 list reads), as known at `knownAt`. Same rule as decisionAt: latest
+ * decided_at <= t and not superseded by t. A decision is recorded when it is
+ * made, so one made after `knownAt` was not known then. Returns Map
+ * "subject_type|subject_id" -> decision.
  */
-export async function decisionsAt(db, t) {
+export async function decisionsAt(db, t, knownAt = t) {
+  const by = Math.min(t, knownAt);
   const { results } = await db.prepare(
     `SELECT * FROM inclusion_decisions
       WHERE decided_at <= ? AND (superseded_at IS NULL OR superseded_at > ?)
       ORDER BY subject_type, subject_id, decided_at DESC`,
-  ).bind(t, t).all();
+  ).bind(by, by).all();
   const out = new Map();
   for (const r of results) {
     const k = `${r.subject_type}|${r.subject_id}`;
-    if (!out.has(k)) out.set(k, rowOut(r));
+    if (!out.has(k)) out.set(k, rowOut(r, t));
   }
   return out;
 }
 
-/** The decision in force for a subject at time t (default: current). */
-export async function decisionAt(db, subject, t) {
+/** The decision in force for a subject at time t (default: current), as known at `knownAt`. */
+export async function decisionAt(db, subject, t, knownAt = t) {
+  const by = Math.min(t, knownAt);
   const r = t === undefined
     ? await currentRow(db, subject)
     : await db.prepare(
@@ -287,8 +303,8 @@ export async function decisionAt(db, subject, t) {
         WHERE subject_type = ? AND subject_id = ? AND decided_at <= ?
           AND (superseded_at IS NULL OR superseded_at > ?)
         ORDER BY decided_at DESC LIMIT 1`,
-    ).bind(subject.subject_type, subject.subject_id, t, t).first();
-  return r ? rowOut(r) : null;
+    ).bind(subject.subject_type, subject.subject_id, by, by).first();
+  return r ? rowOut(r, t ?? Date.now()) : null;
 }
 
 /**
@@ -301,18 +317,18 @@ export async function decisionAt(db, subject, t) {
  * `asOf` and `knownAt` read the queue as it was: the decisions made by the
  * earlier of the two, counted over the subjects catalogued then.
  */
-export async function inclusionQueue(db, { reason, class: cls, chain, asOf, knownAt = asOf } = {}) {
+export async function inclusionQueue(db, { reason, class: cls, chain, asOf, knownAt = asOf, now = Date.now() } = {}) {
   try {
-    const past = asOf === undefined ? null : await decisionsAt(db, Math.min(asOf, knownAt));
+    const past = asOf === undefined ? null : await decisionsAt(db, asOf, knownAt);
     const queued = past ? [...past.values()].filter((r) => ['excluded', 'unranked'].includes(r.decision)).sort((a, b) => b.decided_at - a.decided_at)
       : (await db.prepare(
         `SELECT * FROM inclusion_decisions
-          WHERE superseded_at IS NULL AND decision IN ('excluded', 'unranked')
+          WHERE superseded_at IS NULL AND decision IN ('excluded', 'unranked') AND NOT ${EXPIRED_SQL}
           ORDER BY decided_at DESC, subject_type, subject_id`,
-      ).all()).results.map(rowOut);
+      ).bind(now).all()).results.map((r) => rowOut(r, now));
     const rows = queued.filter((r) => (!reason || r.reasons.includes(reason))
       && (!cls || r.class === cls) && (!chain || r.chains.includes(chain)));
-    const counts = past ? await countsAt(db, past, asOf, knownAt) : await inclusionCounts(db);
+    const counts = past ? await countsAt(db, past, asOf, knownAt) : await inclusionCounts(db, now);
     return { status: rows.length ? 'populated' : 'empty', policy_url: POLICY_URL, rows, counts };
   } catch (e) {
     return { status: 'unavailable', policy_url: POLICY_URL, rows: null, counts: null, reason: 'registry read failed' };
@@ -332,13 +348,13 @@ async function countsAt(db, decisions, asOf, knownAt) {
 }
 
 /** Decision counts over the catalogue (registry_assets) plus decided subjects. */
-export async function inclusionCounts(db) {
+export async function inclusionCounts(db, now = Date.now()) {
   const { results } = await db.prepare(
-    `SELECT decision, COUNT(*) AS n FROM inclusion_decisions
-      WHERE superseded_at IS NULL GROUP BY decision`,
-  ).all();
+    `SELECT CASE WHEN ${EXPIRED_SQL} THEN 'pending' ELSE decision END AS state, COUNT(*) AS n FROM inclusion_decisions
+      WHERE superseded_at IS NULL GROUP BY state`,
+  ).bind(now).all();
   const counts = { included: 0, unranked: 0, excluded: 0, pending: 0 };
-  for (const r of results) counts[r.decision] = r.n;
+  for (const r of results) counts[r.state] = r.n;
   const undecided = await db.prepare(
     `SELECT COUNT(*) AS n FROM registry_assets a
       WHERE NOT EXISTS (SELECT 1 FROM inclusion_decisions d

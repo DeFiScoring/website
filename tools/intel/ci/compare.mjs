@@ -54,13 +54,16 @@ function index(records) {
 /** Compares two validated record lists. */
 export function compareRecords(before, after) {
   const A = index(before), B = index(after);
-  const out = { tests: { unchanged: 0, added: [], removed: [], rename_candidates: [] }, assertions: { unchanged: 0, added: 0, removed: 0, rename_candidates: [] }, limited: false };
+  const out = { tests: { unchanged: 0, added: [], removed: [], rename_candidates: [] }, assertions: { unchanged: 0, added: 0, removed: 0, rename_candidates: [], not_compared: [] }, limited: false };
   let pairs = 0;
   for (const [k, b] of B) if (!A.has(k)) out.tests.added.push({ key: k, suite: b.test.suite, source_path: b.test.source_path });
   for (const [k, a] of A) {
     if (!B.has(k)) { out.tests.removed.push({ key: k, suite: a.test.suite, source_path: a.test.source_path }); continue; }
     out.tests.unchanged++;
     const b = B.get(k);
+    // Check records can be left out for size (emit.mjs fitBytes). That is no removal and no addition.
+    // Two runs without any are equal: many suites print their checks in a form that is not recorded.
+    if (!a.assertions.size !== !b.assertions.size && [a, b].some((x) => !x.assertions.size && x.test.checks_total > 0)) { out.assertions.not_compared.push(a.test.suite); continue; }
     const gone = [...a.assertions.values()].filter((x) => !b.assertions.has(x.key));
     const fresh = [...b.assertions.values()].filter((x) => !a.assertions.has(x.key));
     out.assertions.unchanged += a.assertions.size - gone.length;

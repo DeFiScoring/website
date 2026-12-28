@@ -1,0 +1,6 @@
+[
+  { "date": "2026-12-26", "text": "The daily limit counts per customer. A second key or a rotation brings no more reads." },
+  { "date": "2026-12-26", "text": "Customer data also needs a recorded purpose: 403 purpose_denied, or 503 purpose_unavailable when it cannot be decided." },
+  { "date": "2026-12-23", "text": "A withheld field is null with reason licence, on every channel. The evidence digest is withheld with it." },
+  { "date": "2026-12-16", "text": "First proposal: ratings, evidence and stress on synthetic data." }
+]

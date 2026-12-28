@@ -17,6 +17,7 @@ export const licenceDate = (date) => (typeof date === 'string' && DAY.test(date)
 export function effectiveState(licence, now) {
   if (!licence) return 'unknown';
   if (licence.state === 'rejected' || licence.state === 'terminated' || licence.state === 'proposed' || licence.state === 'under_review') return licence.state;
+  if (!Number.isFinite(Number(now))) return 'unknown'; // no readable time: whether it has ended cannot be known, so it clears nothing
   const exp = licenceDate(licence.expires);
   if (exp !== null && now >= exp) return 'expired';
   const eff = licenceDate(licence.effective);

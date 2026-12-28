@@ -16,11 +16,12 @@ Code: `worker/handlers/portfolio-v1.js`. Test: `test/portfolio-v1.mjs`.
 | `GET /api/v1/portfolios/{id}/members?at=` | members now, or at an earlier time. `ETag` is the version |
 | `POST /api/v1/portfolios/{id}/members` | `join`, `remove`, `relink` or `correct` one wallet. Needs `If-Match` |
 | `POST /api/v1/portfolios/{id}/members/revert` | `{ seq }`: undo one change with a new one. Needs `If-Match` |
-| `POST /api/v1/portfolios/{id}/imports` | a preview of a CSV or JSON file (201). Writes no holding |
+| `POST /api/v1/portfolios/{id}/imports` | a preview of a CSV or JSON file (201), with the names of the assets it recognised in `assets`. Writes no holding. When 10 previews or 20 files wait, the oldest file that was never imported is removed to make room |
 | `GET`, `DELETE …/imports/{run_id}` | review or discard the preview |
 | `POST …/imports/{run_id}/confirm` | `{ choices, accept_duplicates }`: write the holdings once |
 | `GET`, `POST …/snapshots` | list; request one at a cutoff (202 with a job id) |
 | `GET …/snapshots/{job_id}?view=&audience=` | the job, its versions and the sealed view |
+| `GET …/snapshots/{job_id}/report?exclude=` | the snapshot as the starting figures of a personal Pro report (below) |
 | `GET`, `POST /api/v1/portfolio-capacity` | the plan's wallet limits; choose which linked wallets to keep |
 
 ## Rules for every route
@@ -98,6 +99,24 @@ A sealed snapshot becomes a stored look-through run through
 
 Account export (`portfolio_snapshots`) and deletion cover both tables.
 
+### A report from a snapshot (#871)
+
+`GET …/snapshots/{job_id}/report` returns `{ handoff, assets, left_out, view_status }`. `handoff` is the
+`report-handoff/1` record that the Reports page reads once. The report is built, saved and exported on
+the person's device. The route stores and charges nothing. Repeat `exclude=<asset id>` (at most 50) to
+leave assets out; one that the snapshot does not hold answers 400.
+
+- Only the newest version of the snapshot is used. `409 membership_changed` when the wallets changed
+  since, `409 snapshot_pending` before it was read, `409 mixed_branch_inputs` when it was rejected.
+- A holding is `missing` with `no_price`, `price_too_old` (older than the look-through limit) or
+  `holding_not_readable`. A wallet that was not read is `missing` with `unread_<reason>`.
+- A snapshot holds no loans. Each wallet that was read has one `loans_not_read` row, so the Loans table
+  is withheld and no report can say there is no debt.
+- Wallets left out of the totals appear as excluded accounts without figures. Holdings recorded from a
+  file are counted in `left_out.recorded_holdings` and are not in the report.
+- The answer has no wallet address, account id or portfolio id. A label that is an address is replaced
+  by `Account N`.
+
 ## The page (#845)
 
 `/dashboard/portfolios/` is built only when `portfolios_page` is `true` in
@@ -114,6 +133,7 @@ Account export (`portfolio_snapshots`) and deletion cover both tables.
   the portfolio changed meanwhile.
 - Files are imported on `/research/portfolio/import/?id=prt_…`, which the page
   links to. It previews, asks for every choice, and confirms the run it
-  previewed. Checking a corrected file replaces the earlier preview.
+  previewed. Checking a corrected file replaces the earlier preview. It states
+  the 200 rows and 128 KB one import takes, and refuses more before sending it.
 - Not on the page yet: control proof (#846).
 - Not tested: a real phone, a real wallet app, a screen reader.

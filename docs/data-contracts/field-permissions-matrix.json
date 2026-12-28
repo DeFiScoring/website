@@ -19,11 +19,6 @@
    "status": "pending_owner_review"
   },
   {
-   "licence_id": "lic-alchemy-nft",
-   "state": "under_review",
-   "status": "pending_owner_review"
-  },
-  {
    "licence_id": "lic-moralis",
    "state": "under_review",
    "status": "pending_owner_review"

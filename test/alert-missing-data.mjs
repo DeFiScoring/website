@@ -22,6 +22,7 @@ async function scenario(rows, lastValue = { score: 700 }) {
   const db = new D1(path.join(root, "migrations"));
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV() };
   await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind("u1", WALLET, NOW, NOW).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'pro', 'active', ?, ?)").bind(NOW, NOW).run();
   await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, last_value, created_at, updated_at)
     VALUES (?, ?, ?, 'score_change', ?, '[]', 60, ?, ?, ?)`).bind("r1", "u1", WALLET, JSON.stringify({ delta: 50, direction: "either" }),
     lastValue == null ? null : JSON.stringify(lastValue), NOW, NOW).run();
@@ -42,12 +43,14 @@ const versioned700 = { score: 700, source_json: JSON.stringify({ model: "2026.12
   const { scan, rule } = await scenario([versioned700]);
   check("outage after the fix: the scan sees the last real 700 and does not fire", scan.ok && scan.fired === 0 && rule.last_fired_at === null, { scan, rule });
   check("…and the rule's reference stays 700", JSON.parse(rule.last_value).score === 700, rule.last_value);
+  check("…with the time of that score, not of this pass", JSON.parse(rule.last_value).at === versioned700.computed_at, rule.last_value);
 }
 // 2. no row at all
 {
-  const { scan, rule } = await scenario([]);
+  const { scan, rule } = await scenario([], { score: 700, at: 1765000000000 });
   check("no stored score: the rule does not fire", scan.ok && scan.fired === 0, scan);
   check("…and the last real reading (700) is kept, not replaced by null", JSON.parse(rule.last_value)?.score === 700, rule.last_value);
+  check("…with its own time", JSON.parse(rule.last_value)?.at === 1765000000000, rule.last_value);
 }
 // 3. carried legacy outage row as the newest row
 {

@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { evaluateNetwork, inheritNetworkDependency, resolveFact, FACTORS } from "../worker/lib/network-profile.js";
+import { readNetworkFacts, haltsFromRecords, valueProblems, CONTROL_SHARE } from "../worker/lib/network-facts.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SEED = Number(process.env.ORACLE_SEED || 20261223), N = Number(process.env.ORACLE_RANDOM || 600);
@@ -142,6 +143,50 @@ check("draft: what states no value is insufficient", Object.values(UNSTATED).eve
 const own = [draft(ob("x", 1), ob("x", 2)), draft(ob("x", 2), ob("x", 1))];
 check("draft: one source with two values for one date is conflicting with no value, in either order", own.every((r) => r.state === "conflicting" && r.value === null && r.reason === "source_disagrees_with_itself") && JSON.stringify(own[0]) === JSON.stringify(own[1]), own);
 check("draft: nested differences conflict, nested key order does not, a newer value replaces an older one", draft(ob("x", V[0]), ob("x", V[2], "doc-b")).state === "conflicting" && draft(ob("x", V[0]), ob("x", V[1], "doc-b")).state === "assessed" && draft(ob("x", 1, "doc-a", 5), ob("x", 2)).value === 2);
+
+// ── typed facts (docs/models/network-facts.md) ──────────────────────────────
+{
+  const GRID = 120, typed = [], mine = [], int = (n) => Math.floor(rnd() * (n + 1));
+  const read = (net, facts) => readNetworkFacts(net, Object.entries(facts).filter(([, v]) => v !== null).map(([k, v]) => ob(k, v)), { as_of: AS_OF, params: { max_age_days: MAX_AGE } });
+  for (let i = 0; i < 500; i++) {
+    // Even sums, so that an equal split of a pair is on the grid too.
+    const top1 = 2 * int(GRID / 2), top3 = Math.min(GRID, top1 + 2 * int(Math.min(top1, 30))), top5 = Math.min(GRID, top3 + 2 * int(20)), unattributed = int(GRID - top5);
+    const mechanism = pick(["pos", "pow"]), value = { top1: top1 / GRID, top3: top3 / GRID, top5: top5 / GRID, unattributed: unattributed / GRID };
+    typed.push({ kind: "producers", tops: [top1, top3, top5], unattributed, limit: CONTROL_SHARE[mechanism], grid: GRID });
+    const m = read({ chain: "n", mechanism, parent: null }, { producer_concentration: value }).measures.producers_to_control;
+    mine.push(top1 === 0 || valueProblems("producer_concentration", value).length ? null : { at_least: m.at_least, at_most: m.at_most });
+  }
+  const HOUR = 3600e3, t0 = Date.parse("2026-01-01T00:00:00Z"), iso = (h) => new Date(t0 + h * HOUR).toISOString();
+  for (let i = 0; i < 300; i++) {
+    const span = () => { const a = int(110) - 10; return [a, a + 1 + int(25)]; };
+    const halts = Array.from({ length: int(4) }, span), gaps = Array.from({ length: int(3) }, span);
+    if (halts.length && chance(0.2)) halts[0][1] = null;
+    typed.push({ kind: "halts", halts, gaps, start: 0, end: 96 });
+    const at = ([a, b]) => ({ from: iso(a), to: b === null ? null : iso(b) }), v = haltsFromRecords(halts.map(at), gaps.map(at), { from: iso(0), to: iso(96) });
+    mine.push({ count: v.count, halted: v.seconds / 3600, observed: Math.round(v.observed_days * 24e6) / 1e6 });
+  }
+  for (let i = 0; i < 1500; i++) {
+    const some = (f) => (chance(0.12) ? null : f()), open = chance(0.75);
+    const facts = { proof_system: some(() => pick(["fraud", "validity", "none"])), proof_system_maturity: some(() => pick(["not_live", "permissioned", "permissionless", "permissionless"])),
+      challenge_window: some(() => pick([0, 3600, 604800])), data_availability: some(() => pick(["parent_chain", "parent_chain", "external_committee", "none"])),
+      upgrade_control: some(() => ({ holder: pick(["eoa", "multisig", "timelock"]), delay_s: pick([0, 3600, 608400, 608401, 1209600]), ...pick([{}, { bypass: [] }, { bypass: ["council"] }]) })),
+      forced_exit: some(() => (open ? { available: true, delay_s: pick([0, 3600, 86400]) } : { available: false })), transaction_ordering: some(() => ({ operators: pick([1, 1, 5]), rule: "fixture" })),
+      recorded_halts: some(() => ({ ...pick([{ count: 0, seconds: 0 }, { count: 2, seconds: 60 }]), window_days: 30, ...pick([{}, { observed_days: 30 }, { observed_days: 29 }]) })) };
+    typed.push({ kind: "layer", facts });
+    const r = read({ chain: "n", mechanism: "settles_elsewhere", parent: "p" }, facts), m = r.measures.exit_margin;
+    mine.push({ margin: m.state === "computed" ? { seconds: m.seconds } : null, critical: Object.fromEntries(r.critical.filter((c) => c.state !== "not_applicable").map((c) => [c.code, c.state])) });
+  }
+  const run = spawnSync("python3", ["-I", path.join(ROOT, "scripts/oracle/network_oracle.py")], { input: JSON.stringify({ typed }), encoding: "utf8", maxBuffer: 1 << 28 });
+  const theirs = run.status === 0 ? JSON.parse(run.stdout) : [];
+  check("typed facts: the oracle runs, one answer per case", theirs.length === typed.length, run.stderr);
+  for (const kind of ["producers", "halts", "layer"]) {
+    const at = typed.map((c, i) => i).filter((i) => typed[i].kind === kind), bad = at.filter((i) => sorted(mine[i]) !== sorted(theirs[i]));
+    check(`typed facts, ${kind}: the library equals the oracle on ${at.length - bad.length}/${at.length}`, bad.length === 0, bad.slice(0, 2).map((i) => ({ c: typed[i], library: mine[i], oracle: theirs[i] })));
+  }
+  const states = (code) => new Set(theirs.filter((x) => x?.critical).map((x) => x.critical[code]));
+  check("typed facts: the cases reach present, absent and not known for every critical fact, and refused share lists",
+    ["invalid_state_not_rejected", "upgrade_before_users_can_leave", "one_operator_and_no_forced_exit", "data_not_on_parent", "halt_recorded"].every((c) => states(c).size === 3) && theirs.some((x) => x === null) && theirs.some((x) => x?.at_least > 1));
+}
 
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

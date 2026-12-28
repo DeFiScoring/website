@@ -146,6 +146,7 @@
     "required-blank": "warning",
     "blank-id": "warning",
     "duplicate-id": "warning",
+    "id-whitespace": "warning",
     "ragged-row": "warning",
     "formula-cell": "warning",
     "secret-like-value": "blocking",
@@ -156,7 +157,8 @@
   },
   "row_policy": {
     "blank-id": "row rejected (not imported), counted",
-    "duplicate-id": "every row sharing the id rejected, counted",
+    "duplicate-id": "every row sharing the id rejected, counted; a row refused for another fault still counts as sharing it",
+    "id-whitespace": "row rejected: an id is imported exactly as written, never trimmed",
     "ragged-row": "row rejected",
     "type-mismatch": "row imported as exported, deviation recorded",
     "formula-cell": "row imported as text, deviation recorded; values are never evaluated",

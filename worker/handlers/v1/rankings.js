@@ -224,6 +224,18 @@ function sourcesOf(inputs, cited) {
   return out.length ? out : [null];
 }
 
+// The bridged legs left out of the counted supply (#164). Each amount is its
+// source's own figure, so it follows that source's licence (#195): withheld
+// when the source is not cleared, or is not on record. The leg stays listed.
+function nettedLegs(ctx, inputs, cited) {
+  return (Array.isArray(inputs.netted) ? inputs.netted : []).map((e) => {
+    if (e?.amount_base == null) return e;
+    const source_id = cited.supply.get(e.supply_obs_id)?.source_id ?? null;
+    if (!ctx.withheld.has('supply') && ctx.permitted(source_id)) return e;
+    return { ...e, amount_base: null, amount_reason: 'licence', source_id };
+  });
+}
+
 /** Is the value of this row withheld? A row that has none is not: it keeps its own reason. */
 function valueHeld(ctx, cohort, r, cited) {
   if (r.cap_value == null) return false;
@@ -313,12 +325,11 @@ async function citedObservations(db, rows) {
 const DISPLAY_FIELDS = Object.freeze(['ticker', 'display_name', 'class', 'chains']);
 // The chains a subject is deployed on, by the rule of the ?chain= filter below,
 // so a filter built from the rows selects what the parameter selects.
-const DEPLOYED = `provisional = 0 AND status <> 'withdrawn'`;
 async function chainsOf(db, h) {
   const { results } = await db.prepare(
     `SELECT DISTINCT asset_id, chain_namespace || ':' || chain_reference AS chain FROM registry_deployments
-      WHERE asset_id IN (SELECT subject_id FROM rank_snapshot_rows WHERE snapshot_id = ?) AND ${DEPLOYED} AND ${R.AS_OF_SQL} ORDER BY asset_id, chain`,
-  ).bind(h.snapshot_id, ...R.asOfBinds(ms(h.snapshot_at), ms(h.published_at))).all();
+      WHERE asset_id IN (SELECT subject_id FROM rank_snapshot_rows WHERE snapshot_id = ?) AND ${R.PUBLISHED_SQL} AND ${R.AS_OF_SQL} ORDER BY asset_id, chain`,
+  ).bind(h.snapshot_id, ms(h.published_at), ...R.asOfBinds(ms(h.snapshot_at), ms(h.published_at))).all();
   const by = new Map();
   for (const x of results) { if (!by.has(x.asset_id)) by.set(x.asset_id, []); by.get(x.asset_id).push(x.chain); }
   return by;
@@ -445,7 +456,7 @@ async function filteredSubjects(db, h, f) {
   }
   if (f.chain) {
     const { results } = await db.prepare(`SELECT DISTINCT asset_id FROM registry_deployments
-      WHERE ${DEPLOYED} AND chain_namespace || ':' || chain_reference = ? AND ${R.AS_OF_SQL}`).bind(f.chain, ...b).all();
+      WHERE ${R.PUBLISHED_SQL} AND chain_namespace || ':' || chain_reference = ? AND ${R.AS_OF_SQL}`).bind(b[1], f.chain, ...b).all();
     and(new Set(results.map((r) => r.asset_id)));
   }
   return keep;
@@ -698,7 +709,8 @@ async function capitalization(ctx, raw) {
   ]);
   const atMs = ms(r.snapshot_at);
   const div = licensedDivergence(ctx, await divergence(ctx.db, p.id, atMs, ms(r.published_at)), lic.supply);
-  const held = valueHeld(ctx, cohort, r, await citedObservations(ctx.db, [r]));
+  const cited = await citedObservations(ctx.db, [r]);
+  const held = valueHeld(ctx, cohort, r, cited);
   const { [measureKeyFor(cohort)]: cap } = licensed(cohort, { [measureKeyFor(cohort)]: capFields(r, cohort) }, held);
   const detailStatus = r.row_status !== 'ranked' || held ? 'withheld'
     : r.cap_status === 'observed-zero' ? 'observed-zero'
@@ -722,7 +734,7 @@ async function capitalization(ctx, raw) {
     },
     source_verdict: inputs.source_verdict ?? null, source_policy_version: r.source_policy_version,
     divergent_definitions: div,
-    representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
+    representations_netted: nettedLegs(ctx, inputs, cited),
     // The asset this one is a wrapper, receipt or bridged form of, and is counted through (#164).
     represents: inputs.represents?.of ? { kind: inputs.represents.kind ?? null, of: inputs.represents.of } : null,
     netting_status: inputs.netting_status ?? null, netting_reason: inputs.netting_reason ?? null,

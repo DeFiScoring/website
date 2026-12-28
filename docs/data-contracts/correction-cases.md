@@ -44,9 +44,10 @@ Collateral is 125,000 at a liquidation threshold of 0.8.
 
 ## Sealed review (`ReviewPanel`)
 
-- **Sealing.** Two independent assessments are sealed. Before both are in, only commitments (hashes) are visible.
+- **Sealing.** At least two independent assessments are sealed. Until every assigned reviewer has answered, only commitments (hashes) are visible. Each covers a random `nonce`, which is revealed with the assessment, so a commitment can be checked afterwards but not guessed before.
 - **Recusal and pending.** A conflicted reviewer recuses. A missing review leaves the result `pending`. A sealed assessment cannot be changed.
-- **Disagreement.** Agreement gives `approved`. Substantive disagreement gives `withheld` until an independent adjudicator (not on the panel) decides.
+- **No judgment.** Reviewers who agree on `no_judgment` or `insufficient_evidence` approve nothing: the result is `withheld` with that reason until it is adjudicated. An adjudication must name one of the eight classes and comes after every assessment.
+- **Disagreement.** Agreement of all assigned reviewers gives `approved`. Substantive disagreement gives `withheld` until an independent adjudicator (not on the panel) decides.
 - **Digests.** Approvals and adjudications are bound to the evidence and artifact digests. Changing either gives `invalidated`.
 
 ## Reviewer study (`reviewerStudy`)

@@ -57,7 +57,7 @@ const stable = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.ma
 export function unsetThresholds(P) {
   const need = [
     ['window', 'days'], ['activity', 'min_trades'],
-    ['wash', 'lower_confidence_gap'], ['wash', 'withhold_gap'], ['wash', 'zero_fee_min_price'],
+    ['wash', 'lower_confidence_gap'], ['wash', 'withhold_gap'], ['wash', 'zero_fee_min_price'], ['wash', 'circle_max_sales'],
     ['sales', 'healthy_supply_share'], ['sales', 'no_sales_severity'], ['sales', 'max_days_since_sale'], ['sales', 'stale_sale_severity'], ['sales', 'max_source_disagreement'], ['sales', 'max_age_days'],
     ['concentration', 'full_severity_top_share'], ['concentration', 'max_age_days'],
     ['bids', 'reference_quantity'], ['bids', 'full_severity_discount'], ['bids', 'no_bids_severity'], ['bids', 'max_age_days'],
@@ -75,12 +75,18 @@ export function unsetThresholds(P) {
 
 // ── features ─────────────────────────────────────────────────────────────────
 
+/** Order of two sales: time, then buyer, then price. */
+const bySale = (a, b) => ms(a.t) - ms(b.t) || (String(a.buyer) < String(b.buyer) ? -1 : String(a.buyer) > String(b.buyer) ? 1 : a.price - b.price);
+
 /**
  * Wash filters over executed trades. trades: [{ t, token_id, price, buyer, seller, venue, fee }].
  * A circular flow is a token that goes A → B and later B → A inside the window; both legs are flagged.
+ * It is also a chain of at most circle_max_sales sales of one token, each by the previous buyer, that
+ * brings the token back to its first seller; every leg is flagged. The next leg is that buyer's earliest
+ * sale not before the purchase, so the order of the records does not matter.
  * Returns { kept, flagged: { filter: count }, flags: Map(trade index → [filters]) }.
  */
-export function washFilter(trades, { reward_venues, zero_fee_min_price }) {
+export function washFilter(trades, { reward_venues, zero_fee_min_price, circle_max_sales }) {
   const flags = new Map();
   const flag = (i, k) => { if (!flags.has(i)) flags.set(i, []); if (!flags.get(i).includes(k)) flags.get(i).push(k); };
   trades.forEach((tr, i) => {
@@ -95,6 +101,18 @@ export function washFilter(trades, { reward_venues, zero_fee_min_price }) {
     for (let x = 0; x < idx.length; x++) for (let y = x + 1; y < idx.length; y++) {
       const a = trades[idx[x]], b = trades[idx[y]];
       if (a.seller === b.buyer && a.buyer === b.seller) { flag(idx[x], 'circular_flow'); flag(idx[y], 'circular_flow'); }
+    }
+    for (const first of idx) {
+      const chain = [first];
+      while (chain.length < circle_max_sales) {
+        const last = trades[chain.at(-1)];
+        if (!last.buyer || last.buyer === last.seller) break;
+        const next = idx.filter((i) => !chain.includes(i) && trades[i].seller === last.buyer && trades[i].buyer !== trades[i].seller && ms(trades[i].t) >= ms(last.t))
+          .reduce((best, i) => (best === null || bySale(trades[i], trades[best]) < 0 ? i : best), null);
+        if (next === null) break;
+        chain.push(next);
+        if (trades[next].buyer === trades[first].seller) { chain.forEach((i) => flag(i, 'circular_flow')); break; }
+      }
     }
   }
   const flagged = Object.fromEntries(WASH_FILTERS.map((k) => [k, [...flags.values()].filter((f) => f.includes(k)).length]));
@@ -262,7 +280,7 @@ export function evaluateNftCollection(d, P, { as_of }) {
     // de-duplicated records; the filtered one is derived from it by named filters and parameters.
     raw.provenance = { kind: 'source_records', source: S.source, as_of: S.as_of, records: inWindow.length, duplicate_records_removed: deduped.duplicates };
     filtered.provenance = { kind: 'derived', derived_from: 'raw', filters: [...WASH_FILTERS],
-      parameters: { reward_venues: [...P.wash.reward_venues], zero_fee_min_price: P.wash.zero_fee_min_price }, removed: inWindow.length - w.kept.length };
+      parameters: { reward_venues: [...P.wash.reward_venues], zero_fee_min_price: P.wash.zero_fee_min_price, circle_max_sales: P.wash.circle_max_sales }, removed: inWindow.length - w.kept.length };
     const wash = { raw, filtered, gap, flagged: w.flagged, duplicate_records_removed: deduped.duplicates };
     // A second source that was supplied but cannot be read has not agreed with anything.
     if (S.cross_check != null && !(known(S.cross_check) && fin(S.cross_check.trade_count))) { lower++; notes.push('sales_cross_check_unreadable'); }

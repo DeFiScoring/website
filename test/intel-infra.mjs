@@ -160,9 +160,9 @@ const MIGS = fs.readdirSync(migDir).filter((f) => f.endsWith(".sql")).map((name)
 const PROD_MIGS = fs.readdirSync(path.join(root, "migrations")).filter((f) => f.endsWith(".sql")).map((name) => ({ name, sql: read(`migrations/${name}`) }));
 const PROD_OBJECTS = createdObjects(PROD_MIGS);
 const mig = checkMigrations(MIGS, { productionObjects: PROD_OBJECTS, prefix: D1SCHEMA.table_prefix });
-check("migrations: the canonical ei_ schema (INT-019/021) passes, with its abort-only triggers", mig.ok && mig.count === 5 && D1SCHEMA.table_prefix === "ei_", mig.errors);
-check("migrations: the schema's triggers are all abort-only guards (61 of them)",
-  MIGS.reduce((n, m) => n + (m.sql.match(/CREATE TRIGGER/g) || []).length, 0) === 61 && MIGS.every((m) => !/AFTER\s+(INSERT|UPDATE|DELETE)/i.test(m.sql)));
+check("migrations: the canonical ei_ schema (INT-019/021) passes, with its abort-only triggers", mig.ok && mig.count === 6 && D1SCHEMA.table_prefix === "ei_", mig.errors);
+check("migrations: the schema's triggers are all abort-only guards (93 of them)",
+  MIGS.reduce((n, m) => n + (m.sql.match(/CREATE TRIGGER/g) || []).length, 0) === 93 && MIGS.every((m) => !/AFTER\s+(INSERT|UPDATE|DELETE)/i.test(m.sql)));
 check("migrations: non-SQL files in the directory (README.md) are ignored by the check, not migrated",
   fs.readdirSync(migDir).some((f) => !f.endsWith(".sql")) && runCheck(root).migrations === MIGS.length);
 const migRefuses = (files, rule) => checkMigrations(files).errors.some((e) => e.rule === rule);
@@ -294,8 +294,8 @@ try {
       db.exec("PRAGMA foreign_keys = ON");
       const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'").all().map((r) => r.name);
       check("local D1: 30 tables, all ei_", tables.length === 30 && tables.every((t) => t.startsWith("ei_")), tables);
-      check("local D1: 61 triggers, all trg_ei_", db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().every((r) => r.name.startsWith("trg_ei_")) && db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get().n === 61);
-      check("local D1: five schema versions recorded", db.prepare("SELECT COUNT(*) AS n FROM ei_schema_versions").get().n === 5);
+      check("local D1: 93 triggers, all trg_ei_", db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().every((r) => r.name.startsWith("trg_ei_")) && db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='trigger'").get().n === 93);
+      check("local D1: six schema versions recorded", db.prepare("SELECT COUNT(*) AS n FROM ei_schema_versions").get().n === 6);
       const refused = (sql) => { try { db.exec(sql); return false; } catch { return true; } };
       const digest = "ab".repeat(32);
       const row = `INSERT INTO ei_artifacts (digest, bucket, object_key, size_bytes, media_type, stored_at) VALUES ('${digest}', 'evidence', 'sha256/${digest}', 3, 'text/plain', 1)`;
@@ -527,6 +527,12 @@ check("intel-infra-check: an unknown argument is a usage error (2)", node(["scri
     put("tools/intel/infra/.dev.vars", "INTEL_X=1\n");
     check("runCheck: a .dev.vars beside the config is refused", runCheck(tmp).configErrors.some((e) => e.rule === "env-file-beside-config"));
     fs.rmSync(path.join(tmp, "tools/intel/infra/.dev.vars"));
+    for (const [f, rule] of [[".env", "env-file-at-root"], [".env.local", "env-file-at-root"], [".dev.vars.x", "env-file-at-root"], ["tools/intel/infra/.env", "env-file-beside-config"], ["tools/intel/infra/.env.local", "env-file-beside-config"]]) {
+      put(f, "WRANGLER_CI_OVERRIDE_NAME=defiscoring\n");
+      const r = runCheck(tmp);
+      check(`runCheck: ${f} is refused (${rule})`, !r.ok && r.configErrors.some((e) => e.rule === rule && e.detail === f), r.errors);
+      fs.rmSync(path.join(tmp, f));
+    }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 // Network tripwire: any socket, DNS lookup or fetch during the gate is
@@ -554,7 +560,7 @@ check("intel-deploy-gate: neither the credential nor either account id is ever p
   // rule then refuses the production account and not another one.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-gate-"));
   try {
-    for (const rel of ["scripts/intel-deploy-gate.mjs", "scripts/intel-infra-check.mjs", "tools/intel/lib/infra.mjs", "tools/intel/isolation.mjs",
+    for (const rel of ["scripts/intel-deploy-gate.mjs", "scripts/intel-infra-check.mjs", "tools/intel/lib/infra.mjs", "tools/intel/lib/env-files.mjs", "tools/intel/isolation.mjs",
       "tools/intel/contracts/identities.v1.json", "tools/intel/contracts/d1-schema.v1.json", DEPLOY.inventory, "tools/intel/infra/deploy.v1.json", DEPLOY.config, "tools/intel/infra/wrangler.ingest.jsonc", "wrangler.jsonc",
       ...MIGS.map((m) => `${DEPLOY.migrations_dir}/${m.name}`)]) {
       fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true }); fs.copyFileSync(path.join(root, rel), path.join(tmp, rel));
@@ -614,6 +620,18 @@ check("gate and check sources load no network module",
       ["INTEL_DB", "INTEL_QUARANTINE", "INTEL_EVIDENCE", "INTEL_PROCESSING", 'INTEL_INGEST_ENABLED ("0")', 'INTEL_INGEST_STATE ("stopped")'].every((b) => text.includes(b))
       && !/INTEL_RELEASES|HEALTH_DB|PROFILE_CACHE|DEFI_CACHE|ASSETS|defi_health/.test(text), text.slice(-1200));
     check("dry-run: wrote a bundle", fs.readdirSync(out).some((f) => f.endsWith(".js")));
+    // Why env-files.mjs refuses them: Wrangler itself reads these from the directory it runs in.
+    const dir = path.join(out, "cwd"); fs.mkdirSync(dir);
+    const planted = (file, text) => {
+      fs.writeFileSync(path.join(dir, file), text);
+      const p = spawnSync(WRANGLER, ["deploy", "--dry-run", "--config", path.join(root, DEPLOY.config), "--outdir", path.join(out, "planted")], { cwd: dir, encoding: "utf8", timeout: 120000, env: wenv });
+      fs.rmSync(path.join(dir, file));
+      return `${p.stdout}${p.stderr}`;
+    };
+    check("wrangler: a .env in the directory it runs in renames the Worker", /Overriding using the CI provided Worker name/.test(planted(".env", "WRANGLER_CI_OVERRIDE_NAME=synthetic-other\n")));
+    check("wrangler: a .env.local there selects another environment", /intel-metadata-db-staging/.test(planted(".env.local", "CLOUDFLARE_ENV=intel-staging\n")));
+    const toml = planted("wrangler.toml", 'name = "synthetic-other"\n[vars]\nSYNTHETIC = "1"\n');
+    check("wrangler: with --config, a wrangler.toml there takes no part", /--dry-run: exiting now/.test(toml) && toml.includes("intel-metadata-db") && !/SYNTHETIC|synthetic-other/.test(toml), toml.slice(-600));
     // Not a deploy path: this only shows that Wrangler can build the ingest Worker.
     const i = spawnSync(WRANGLER, ["deploy", "--dry-run", "--config", "tools/intel/infra/wrangler.ingest.jsonc", "--outdir", path.join(out, "ingest")], { cwd: root, encoding: "utf8", timeout: 120000, env: wenv });
     const itext = `${i.stdout}${i.stderr}`;
@@ -682,6 +700,43 @@ check("workflow: INT-003's isolation preflight runs after the gate and before th
   && steps[preIdx].env?.CLOUDFLARE_ACCOUNT_ID === `\${{ vars.${DEPLOY.variables[0].name} }}`
   && steps[preIdx].run.split(" -- ")[1].trim() === deployRun.trim().replace(/^npx --no-install wrangler /, ""),
   { pre: steps[preIdx]?.run, dep: deployRun });
+// A step whose failure is ignored is no gate. The deploy job's steps are held
+// to their exact commands and keys, and nothing may soften or skip one.
+const softened = (wf) => {
+  const out = [], v = wf.jobs.validate, d = wf.jobs[DEPLOY.deploy_job];
+  const only = (o, keys, at) => { for (const k of Object.keys(o || {})) if (!keys.includes(k)) out.push(`${at}: ${k}`); };
+  only(wf, ["name", "on", "permissions", "concurrency", "jobs"], "workflow");
+  only(d, ["name", "needs", "if", "runs-on", "timeout-minutes", "environment", "permissions", "env", "steps"], "deploy");
+  only(v, ["name", "runs-on", "timeout-minutes", "env", "steps"], "validate");
+  for (const [at, j] of [["deploy", d], ["validate", v]]) for (const s of j.steps) only(s, s.uses ? ["uses", "with", "name"] : ["name", "env", "run"], `${at} step ${s.name ?? s.uses}`);
+  const runs = ["npm ci", "node scripts/intel-deploy-gate.mjs", 'node scripts/intel-isolation-check.mjs --preflight --account-from-env -- deploy --config "$INTEL_DEPLOY_CONFIG"', 'npx --no-install wrangler deploy --config "$INTEL_DEPLOY_CONFIG"'];
+  if (JSON.stringify(d.steps.filter((s) => s.run).map((s) => s.run.trim())) !== JSON.stringify(runs)) out.push("deploy: other commands");
+  for (const s of v.steps) if (/\|\||;|&(?!&)|\bset \+e\b|\bif\b|\btrue\b/.test(s.run || "")) out.push(`validate step ${s.name}: ignores a failure`);
+  return out;
+};
+check("workflow: no gate, check or test may fail without stopping the deploy", softened(WF).length === 0, softened(WF));
+{
+  const step = (wf, job, re) => wf.jobs[job].steps.find((s) => re.test(s.run || ""));
+  const GATE = /intel-deploy-gate/, PRE = /--preflight/;
+  const MUTANTS = [
+    ["the gate followed by || true", (w) => { step(w, "deploy", GATE).run += " || true"; }],
+    ["the gate followed by ; true", (w) => { step(w, "deploy", GATE).run += "; true"; }],
+    ["the gate piped", (w) => { step(w, "deploy", GATE).run += " | cat"; }],
+    ["set +e before the gate", (w) => { step(w, "deploy", GATE).run = `set +e\n${step(w, "deploy", GATE).run}\ntrue`; }],
+    ["continue-on-error on the gate", (w) => { step(w, "deploy", GATE)["continue-on-error"] = true; }],
+    ["the gate skipped by a condition", (w) => { step(w, "deploy", GATE).if = "false"; }],
+    ["another shell for the gate", (w) => { step(w, "deploy", GATE).shell = "bash {0} || true"; }],
+    ["the preflight followed by || true", (w) => { step(w, "deploy", PRE).run += " || true"; }],
+    ["continue-on-error on the preflight", (w) => { step(w, "deploy", PRE)["continue-on-error"] = true; }],
+    ["if: always() on the deploy step", (w) => { step(w, "deploy", /wrangler deploy/).if = "always()"; }],
+    ["if: failure() on the deploy step", (w) => { step(w, "deploy", /wrangler deploy/).if = "failure()"; }],
+    ["a step that writes the environment after the preflight", (w) => { const s = w.jobs.deploy.steps; s.splice(s.length - 1, 0, { run: 'echo CLOUDFLARE_ENV=x >> "$GITHUB_ENV"' }); }],
+    ["continue-on-error on validate", (w) => { w.jobs.validate["continue-on-error"] = true; }],
+    ["a validate step that ignores its failure", (w) => { step(w, "validate", /intel-infra-check/).run += " || true"; }],
+    ["a default shell for every step", (w) => { w.defaults = { run: { shell: "bash {0} || true" } }; }],
+  ];
+  for (const [name, change] of MUTANTS) { const w = yaml.load(WF_TEXT); change(w); check(`workflow: ${name} is noticed`, softened(w).length > 0); }
+}
 check("workflow: validate runs INT-003's isolation check and the isolation and resource tests",
   ["scripts/intel-isolation-check.mjs", "test/intel-isolation.mjs", "test/intel-resources.mjs"].every((f) => V.steps.some((s) => (s.run || "").includes(f))));
 check("workflow: secrets appear only in step env, never in job env, `with:` or run text",

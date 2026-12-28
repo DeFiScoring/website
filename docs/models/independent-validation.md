@@ -2,6 +2,8 @@
 
 **Status:** decided 2026-12-19 by the designated owner (package proposed 2026-12-15).
 
+> **Superseded on 2026-12-23** by [`validation-decision-527.md`](validation-decision-527.md): the same rule for every tier, 365 days, and no publication while no separate person is available. The interim rule below (option 1, a second role) no longer applies. A second role can be the same person, so it is no validation. This page stays as the record of the options. How the checks work today: [`roles-and-people.md`](roles-and-people.md).
+
 **Decision:** option 2, a separate person, for every tier: validation only by a person who wrote neither the model nor its parameters. Until the role model (#239) and audit (#236) can enforce that, option 1 applies as the interim rule, and the card says publicly "Reviewed internally by a second role". A model with no eligible validator stays unpublished. Option 3 (external review) is not adopted; it is reconsidered for the highest tier only once external quotes exist. No register row is needed, since the decision needs no spend or outside party. The card template ([`cards/_template.md`](cards/_template.md)) now quotes the definition below.
 
 No reviewer identity appears here or on any public page (#237).

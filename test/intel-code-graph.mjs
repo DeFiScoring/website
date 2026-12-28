@@ -13,7 +13,6 @@ import { buildGraph, validateGraph, structuralExtractor, parseLiquid, cycles, ma
 import { memorySnapshot as memory } from "../tools/intel/code/snapshot.mjs";
 import { pinnedSnapshot } from "../tools/intel/code/repo-index.mjs";
 import { build, update, digest, validateIndex, canonical, sha256 } from "../tools/intel/code/index.mjs";
-import { referenceExtractor as reference } from "../tools/intel/code/extract.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -170,7 +169,8 @@ const g = buildGraph(memorySnapshot(FIXTURE, "a".repeat(40)));
   const ia = build(A, opt);
   check("INT-035 integration: structuralExtractor builds a valid code index", validateIndex(ia).length === 0 && ia.extractor.name === PARSER.name, validateIndex(ia));
   check("INT-035 integration: incremental update equals a clean rebuild", digest(update(ia, B, opt)) === digest(build(B, opt)));
-  check("INT-035 integration: replacing the reference extractor rebuilds the whole index", digest(update(build(A, { extractor: reference }), B, opt)) === digest(build(B, opt)));
+  check("INT-035 integration: another version of the extractor rebuilds the whole index", digest(update(build(A, { extractor: { ...structuralExtractor, version: "0" } }), B, opt)) === digest(build(B, opt)));
+  check("INT-035 integration: the index uses this extractor without being told", digest(build(B)) === digest(build(B, opt)));
 }
 
 // ---------------- this repository, checked against esbuild ----------------
