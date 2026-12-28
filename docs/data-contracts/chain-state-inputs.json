@@ -1959,7 +1959,13 @@
     "shared_read": "control.upgrade_events",
     "events": [
      "Upgraded(address)",
-     "BeaconUpgraded(address)"
+     "BeaconUpgraded(address)",
+     "PoolUpdated(address,address)",
+     "PoolConfiguratorUpdated(address,address)",
+     "AddressSet(bytes32,address,address)",
+     "AddressSetAsProxy(bytes32,address,address,address)",
+     "ATokenUpgraded(address,address,address)",
+     "VariableDebtTokenUpgraded(address,address,address)"
     ]
    },
    "dataset": "missing",
@@ -1984,7 +1990,9 @@
     "operation": "getLogs",
     "shared_read": "control.admin_events",
     "events": [
-     "AdminChanged(address,address)"
+     "AdminChanged(address,address)",
+     "ACLAdminUpdated(address,address)",
+     "ACLManagerUpdated(address,address)"
     ]
    },
    "dataset": "missing",
@@ -2009,7 +2017,8 @@
     "operation": "getLogs",
     "shared_read": "control.owner_events",
     "events": [
-     "OwnershipTransferred(address,address)"
+     "OwnershipTransferred(address,address)",
+     "SetOwner(address)"
     ]
    },
    "dataset": "missing",
@@ -2061,7 +2070,8 @@
     "shared_read": "control.pause_events",
     "events": [
      "Paused(address)",
-     "Unpaused(address)"
+     "Unpaused(address)",
+     "ReservePaused(address,bool)"
     ]
    },
    "dataset": "missing",
@@ -2113,7 +2123,10 @@
     "shared_read": "control.oracle_events",
     "events": [
      "AssetSourceUpdated(address,address)",
-     "PriceOracleUpdated(address)"
+     "PriceOracleUpdated(address)",
+     "PriceOracleUpdated(address,address)",
+     "PriceOracleSentinelUpdated(address,address)",
+     "FallbackOracleUpdated(address)"
     ]
    },
    "dataset": "missing",
