@@ -111,6 +111,7 @@ Pass criteria:
 - **M1**: Same sources; the operator override RPC_URL_<chainId> may point at any provider endpoint.
 - **M2**: Same sources plus licensed sources the register (#195) admits.
 - **Later attachment:** #115: owner-operated or cloud full nodes attach later through the RPC_URL_<chainId> override and the node bindings owned by session 08. No M0-M2 row depends on them.
+- **Which source may feed which rating:** [rating-source-modes](../decisions/rating-source-modes.md). Proposed; nothing in it is approved.
 
 ## Rejected alternatives
 
