@@ -194,7 +194,7 @@ export const SECTIONS = {
       const mine = "book_id IN (SELECT book_id FROM pro_books WHERE owner_user_id = ?)";
       const revisions = await all(db, `SELECT * FROM pro_policy_revisions WHERE ${mine} ORDER BY book_id, policy_id, version`, u);
       const exceptions = await all(db, `SELECT * FROM pro_policy_exceptions WHERE ${mine} ORDER BY created_at, exception_id`, u);
-      const events = await all(db, `SELECT v.* FROM pro_policy_exception_events v JOIN pro_policy_exceptions e ON e.exception_id = v.exception_id WHERE e.${mine} ORDER BY v.exception_id, v.row_version`, u);
+      const events = await all(db, `SELECT v.* FROM pro_policy_exception_events v JOIN pro_policy_exceptions e ON e.exception_id = v.exception_id WHERE e.book_id IN (SELECT book_id FROM pro_books WHERE owner_user_id = ?) ORDER BY v.exception_id, v.row_version`, u);
       return revisions.map((r) => {
         const { owner, ...policy } = parse(r.policy_json);
         return { book_id: r.book_id, policy: { ...policy, owner: who(owner) }, policy_digest: r.policy_digest, proposed_by: who(r.proposed_by), proposed_at: r.proposed_at, accepted_by: who(r.accepted_by), accepted_at: r.accepted_at,
