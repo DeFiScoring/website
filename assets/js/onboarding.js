@@ -333,19 +333,15 @@
           return;
         }
         btn.textContent = "Signing…";
-        // Use the picked provider's signer (falls back to window.ethereum
-        // if the modal wasn't used, e.g. in-app browser auto-connect).
-        var signFn = (window.DefiWallet && window.DefiWallet.signMessage) ||
-                     window.DefiAuth.metamaskSign;
-        await window.DefiAuth.signIn(addr, signFn);
+        var signer = await window.DefiWallet.signingContext();
+        await window.DefiAuth.signIn(addr, signer.signMessage, signer);
         renderStep(2);
       } catch (e) {
         btn.disabled = false; btn.textContent = "Connect wallet →";
-        var msg = (e && e.message) || "Sign-in failed";
-        // Filter out the noisy user-rejected case — modal already showed
-        // the error inline if relevant.
-        if (!/user_rejected|user denied|cancel/i.test(msg)) {
-          alert("Couldn't sign in: " + msg);
+        var why = window.DefiWallet && window.DefiWallet.problem(e);
+        // Nothing to add when the person declined it themselves.
+        if (!e || (e.code !== "wallet_declined" && e.message !== "user_rejected_signature")) {
+          alert(why || "Couldn't sign in: " + ((e && e.message) || "Sign-in failed"));
         }
       }
     });

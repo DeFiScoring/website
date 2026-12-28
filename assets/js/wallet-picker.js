@@ -214,13 +214,13 @@
     try {
       var addr = await window.DefiWallet.connect();
       if (!addr) return;
-      addr = addr.toLowerCase();
       var snap = window.DefiAuth.snapshot();
-      if (snap.wallets.some(function (w) { return w.wallet_address === addr; })) {
+      if (snap.wallets.some(function (w) { return w.wallet_address === addr.toLowerCase(); })) {
         toast("That wallet is already linked.", "warn");
         return;
       }
-      await window.DefiAuth.linkWallet(addr, window.DefiWallet.signMessage);
+      var signer = await window.DefiWallet.signingContext();
+      await window.DefiAuth.linkWallet(addr, signer.signMessage, null, signer);
       toast("Linked " + fmtAddr(addr) + ".", "ok");
     } catch (e) {
       var d = (e && e.detail) || {};
@@ -229,10 +229,10 @@
           " and you have " + d.current + ", so nothing was linked. " +
           (d.current_tier === "free" ? "Choose a larger plan to link more."
           : "Unlink " + (d.current > d.limit ? d.current - d.limit + 1 : "one") + " to make room" + (d.current_tier === "pro" ? ", or choose a larger plan." : ".")), "warn");
-      } else if (e && (typeof e.code === "number" || e.code === "user_rejected_signature")) {
-        // Wallets refuse with a number: declined, or another request is open.
-        console.warn("[dashboard] not signed:", e);
+      } else if (e && (e.code === "wallet_declined" || e.code === "user_rejected_signature")) {
         toast("Your wallet did not sign the request, so nothing was linked. Try again and approve it there.", "warn");
+      } else if (window.DefiWallet.problem(e)) {
+        toast(window.DefiWallet.problem(e) + " Nothing was linked.", "warn");
       } else if (d.__status === 401 && d.error !== "unauthorized") {
         // Not an ended session, although auth.js takes every 401 of this route
         // for one: the menu comes back when the page is loaded again.

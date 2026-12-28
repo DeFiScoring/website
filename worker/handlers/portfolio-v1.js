@@ -39,6 +39,7 @@ import { applyPlanToPortfolios } from "../lib/plan-membership-sync.js";
 import { accountWallets, walletOf } from "../lib/wallet-capacity.js";
 import { prefetchAssetResolver } from "../lib/asset-registry-resolver.js";
 import { parseImportFile } from "../lib/portfolio-import.js";
+import { MAX_EXCLUDED, snapshotReport } from "../lib/pro/snapshot-report.js";
 
 const P = "/api/v1/portfolios";
 export const CAPACITY_PATH = "/api/v1/portfolio-capacity";
@@ -57,6 +58,7 @@ export const PORTFOLIO_ROUTES = Object.freeze([
   { method: "GET", path: `${P}/{id}/snapshots`, issue: 847 },
   { method: "POST", path: `${P}/{id}/snapshots`, issue: 847 },
   { method: "GET", path: `${P}/{id}/snapshots/{job_id}`, issue: 847 },
+  { method: "GET", path: `${P}/{id}/snapshots/{job_id}/report`, issue: 871 },
   { method: "GET", path: CAPACITY_PATH, issue: 1024 },
   { method: "POST", path: CAPACITY_PATH, issue: 1024 },
 ]);
@@ -130,7 +132,7 @@ export function matchPortfolioRoute(pathname) {
     if (!tail) return { ...at, route: "import", run_id: sub, methods: ["GET", "DELETE"] };
     return tail === "confirm" ? { ...at, route: "confirm", run_id: sub, methods: ["POST"] } : null;
   }
-  if (tail) return null;
+  if (tail) return tail === "report" ? { ...at, route: "snapshot_report", job_id: sub, methods: ["GET"] } : null;
   return sub ? { ...at, route: "snapshot", job_id: sub, methods: ["GET"] } : { ...at, route: "snapshots", methods: ["GET", "POST"] };
 }
 
@@ -381,6 +383,14 @@ async function snapshot(c) {
   return r.ok ? json(r) : refused(r);
 }
 
+/** The snapshot as the start of a personal report (#871). Read only: nothing is stored. */
+async function snapshotReportRoute(c) {
+  const exclude = [...new Set(c.url.searchParams.getAll("exclude"))];
+  if (exclude.length > MAX_EXCLUDED) return refuse("invalid_request", 400, { field: "exclude", max: MAX_EXCLUDED });
+  const r = await snapshotReport(c, { exclude });
+  return r.ok ? json(r) : refused(r);
+}
+
 /* ---------- plan capacity ---------- */
 
 async function capacity(c) {
@@ -416,5 +426,6 @@ const HANDLE = {
   confirm: { POST: confirm },
   snapshots: { GET: snapshots, POST: requestSnapshot },
   snapshot: { GET: snapshot },
+  snapshot_report: { GET: snapshotReportRoute },
   capacity: { GET: capacity, POST: selectCapacity },
 };
