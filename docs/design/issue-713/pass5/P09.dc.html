@@ -89,6 +89,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             </ul>
           </div>
           <button type="button" disabled="{{ true }}" aria-describedby="no-co" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; opacity: 0.6; align-self: flex-start">Choose a plan</button>
+          <p id="renewal-terms" style="margin: 0; font-size: 14px; color: #A3A3B2">A paid plan renews every month until you cancel. After you cancel, it runs to the end of the month you paid for.</p>
           <p id="no-co" style="margin: 0; font-size: 14px; color: #A3A3B2">Checkout is not part of this prototype. No price here is approved.</p>
         </section>
 
@@ -106,7 +107,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
                 <li>Linked wallets 10 → 3. You choose which 3 stay active; the other 7 become read-only. None are removed.</li>
                 <li>History older than 30 days is hidden, not deleted, for [RETENTION NOT SET]. It returns if you upgrade again in that time.</li>
                 <li>Reports you already made stay readable and exportable on your device.</li>
-                <li>PDF export after downgrade: [DECISION D2 · pricing page and boards disagree].</li>
+                <li>You can still make reports and export them as PDF, CSV or JSON on your device. The separate “PDF report export” is part of Plus and stops.</li>
                 <li>Nothing changes until the end of the billing period. You get a list of what changes before you confirm.</li>
               </ul>
               </sc-if>
@@ -115,7 +116,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
               <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px">
                 <li>No history is older than 30 days, so none would be hidden.</li>
                 <li>Reports you already made stay readable and exportable on your device.</li>
-                <li>PDF export after downgrade: [DECISION D2 · pricing page and boards disagree].</li>
+                <li>You can still make reports and export them as PDF, CSV or JSON on your device. The separate “PDF report export” is part of Plus and stops.</li>
                 <li>Nothing changes until the end of the billing period.</li>
               </ul>
               </sc-if>

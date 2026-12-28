@@ -15,8 +15,14 @@ One integrator at a time coordinates these files (#200). Everyone else asks on
 
 1. Run the queue report below and read `next free migration slot`.
 2. Ask for that slot on #200, and wait until nobody has asked for it before you.
-3. In your pull request, add the migration, and its index entry with status
-   `main` and the file's sha256.
+3. The integrator adds a `planned` entry with your pull request's number to the
+   index on `main`. `CI verdict` fails for a new migration without one, or with
+   one that names another pull request (`scripts/contract-index.mjs`).
+4. In your pull request, add the migration, and set its index entry to `main`
+   with the file's sha256.
+
+A pull request stacked on another one with the same migration stays red until
+the lower one has merged.
 
 A migration on `main` is never edited, renamed or removed. Fix it with a new
 one.
@@ -49,6 +55,18 @@ owner's evidence incomplete, so the deploy is refused.
 3. The integrator adds the line once the suite is on `main` and passes in a
    one-commit checkout, which is what CI uses. A suite that needs git history
    (`git-history`) or a browser cannot run there.
+
+## Add a Worker module
+
+`test/wiring-report.mjs` fails when nothing deployed imports a file under
+`worker/`. Import the file, or add one line to
+`test/fixtures/wiring/unwired.json`: its path, the issue that owns it, and why
+nothing imports it yet. Remove the line when the file is imported or deleted.
+Do not put security remarks in the reason. This shows the current state:
+
+```bash
+node scripts/wiring-report.mjs
+```
 
 ## Queue report
 

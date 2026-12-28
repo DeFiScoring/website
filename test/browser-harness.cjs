@@ -77,6 +77,29 @@ async function newPage(browser, base, { width = 1280, height = 800, api, deviceS
   return { ctx, page, errors };
 }
 
+// A touch screen, so that (pointer: coarse) applies: pass it to newPage in place of the browser.
+const touchScreen = (browser) => ({ newContext: (o) => browser.newContext({ ...o, hasTouch: true, isMobile: true }) });
+
+// How high the area is that opens each link, tested by pressing down its first letters: the
+// link's own box plus what a style adds around it, less what another control covers.
+const reach = (page, selector) => page.$$eval(selector, (links) => links.map((a) => {
+  a.scrollIntoView({ block: "center", behavior: "instant" });
+  const r = a.getBoundingClientRect();
+  let n = 0;
+  for (let y = r.top - 40; y <= r.bottom + 40; y++) if (((document.elementFromPoint(r.left + 8, y) || {}).closest?.("a") || null) === a) n++;
+  return n;
+}));
+
+// What moves by itself on a page (layout shifts, #537): recordMoves is an init script, and
+// moves(page) reads and forgets what it saw. The browser leaves out what moves right after a
+// visitor's click, page.click() included, but not after a click by script.
+const recordMoves = () => {
+  window.__moves = [];
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__moves.push([Math.round(e.value * 1e4) / 1e4, e.sources.map((s) => s.node && (s.node.id || s.node.nodeName)).join("+")])))
+    .observe({ type: "layout-shift", buffered: true });
+};
+const moves = async (page) => { await page.waitForTimeout(300); return page.evaluate(() => window.__moves.splice(0)); };
+
 // Which build a run tested (#597): the directory and a digest of every file
 // in it (path and bytes, in path order). Two runs with the same digest
 // served the same files; the default build and a rehearsal copy differ.
@@ -170,9 +193,10 @@ function counter() {
   return c;
 }
 
-// The page scrolls sideways? (390px / 200% zoom reflow check.)
+// The page is wider than the screen? (390px / 200% zoom reflow check.) <body>
+// clips on a phone, so what is lost shows in its own width and not in <html>'s.
 const horizontalOverflow = (page) => page.evaluate(() =>
-  document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth);
 
 // The announcement a view makes. state.js clears the view's live region and writes it on the next
 // animation frame, so it can arrive just after the content: wait for it. False if it never comes.
@@ -180,4 +204,4 @@ const heard = (page, view, re, timeout = 3000) => page.waitForFunction(([v, src]
   new RegExp(src).test((document.querySelector(`#${v} [data-defi-live]`) || {}).textContent || ""), [view, re.source], { timeout }).then(() => true, () => false);
 
 module.exports = {
-  heard, captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, emptySortBars, counter, horizontalOverflow };
+  heard, captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, touchScreen, reach, recordMoves, moves, emptySortBars, counter, horizontalOverflow };

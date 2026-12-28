@@ -1,7 +1,7 @@
 // #802: D1 store for qualified-review telemetry over migration 0055. Synthetic events, node:sqlite D1 shim.
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
-import { D1ReviewTelemetryStore } from "../worker/lib/risk/review-telemetry-d1.js";
+import { D1ReviewTelemetryStore, REVIEW_TELEMETRY_RETENTION_DAYS } from "../worker/lib/risk/review-telemetry-d1.js";
 import { project } from "../worker/lib/risk/review-telemetry.js";
 
 const results = [];
@@ -89,9 +89,22 @@ const fresh = (clockMs = Date.parse(T(12))) => { const db = new D1(MIGRATIONS); 
     r.deleted === 6 && left.every((e) => e.at >= T(8)) && left.length === 7, { r, left: left.map((e) => e.event_id) });
   const d = await store.decisions("ten_AAAA");
   check("…the decision whose disposition expired is no longer counted", !d.some((x) => x.decision === "dc_0001") && d.some((x) => x.decision === "dc_0004"));
-  let threw = false;
-  try { await store.applyRetention("ten_AAAA", { days: 0 }); } catch { threw = true; }
-  check("retention period must be given (owner decision): no default", threw);
+  const refused = [];
+  for (const days of [0, -1, 1.5, "180", null, NaN]) { try { await store.applyRetention("ten_AAAA", { days }); refused.push(days); } catch { /* expected */ } }
+  check("a period that is not a whole number of days is refused, and nothing is deleted", refused.length === 0 && (await store.events("ten_AAAA")).length === 7, refused);
+}
+{ // The owner's answer of 26 December 2026: 180 days.
+  const DAY = 864e5, now = Date.parse(T(12)), { store } = fresh(now);
+  const at = (days) => new Date(now - days * DAY).toISOString();
+  const event = (n, days, tenant) => ({ ...A[3], event_id: "r" + n, decision: "dc_090" + n, at: at(days), ...(tenant ? { tenant } : {}) });
+  const ours = await store.record("ten_AAAA", [event(1, 181), event(2, 180), event(3, 179)]);
+  const theirs = await store.record("ten_BBBB", [event(4, 400, "ten_BBBB")]);
+  const r = await store.applyRetention("ten_AAAA");
+  const left = (await store.events("ten_AAAA")).map((e) => e.event_id).join();
+  check("without a period given, 180 days apply: day 181 goes, days 180 and 179 stay", REVIEW_TELEMETRY_RETENTION_DAYS === 180 && ours.stored === 3 && r.deleted === 1 && left === "r2,r3", { ours, r, left });
+  check("…and the projection keeps only what is left", (await store.decisions("ten_AAAA")).map((d) => d.decision).join() === "dc_0902,dc_0903");
+  check("…and another tenant's older events are untouched", theirs.stored === 1 && (await store.events("ten_BBBB")).length === 1, theirs);
+  check("a second run deletes nothing", (await store.applyRetention("ten_AAAA")).deleted === 0);
 }
 {
   const { db, store } = fresh();
@@ -113,6 +126,32 @@ const fresh = (clockMs = Date.parse(T(12))) => { const db = new D1(MIGRATIONS); 
   try { await store.events("Acme Corp"); } catch { bad = true; }
   check("a tenant that is not an opaque id is refused", bad);
   check("record is bounded at 50 events per call", (await store.record("ten_AAAA", Array.from({ length: 51 }, (_, i) => ({ ...A[0], event_id: "z" + i })))).error === "batch_size");
+}
+
+{
+  const now = Date.parse(T(12)), { store } = fresh(now), old = new Date(now - 181 * 864e5).toISOString();
+  for (const [tenant, e] of [["ten_AAAA", A[3]], ["ten_BBBB", B[0]]]) {
+    await store.record(tenant, [e, { ...e, event_id: "old1", decision: "dc_0999", at: old }]);
+    await store.rebuild(tenant);
+  }
+  const r = await store.expireAll();
+  check("the daily expiry covers every tenant and removes the decision with its event", r.deleted === 2 && (await store.decisions("ten_AAAA")).length === 1 && (await store.decisions("ten_BBBB")).length === 1, r);
+  const before = JSON.stringify(await store.decisions("ten_AAAA"));
+  await store.rebuild("ten_AAAA");
+  check("…which is what a rebuild gives", JSON.stringify(await store.decisions("ten_AAAA")) === before);
+  const w = (await store.workspaceWeeks("ten_AAAA", [{ workspace: "ws_AAAA1", week: "2026-W50", observed: true }]))[0];
+  check("the stored weeks carry the unfinished reviews too", w.completed === 1 && w.unfinished && w.completed_rate === 1, w);
+}
+
+{
+  const now = Date.parse(T(12)), { store, db } = fresh(now), old = new Date(now - 181 * 864e5).toISOString();
+  await store.record("ten_AAAA", [1, 2, 3].map((n) => ({ ...A[3], event_id: "old" + n, decision: "dc_099" + n, at: old })));
+  await store.rebuild("ten_AAAA");
+  const first = await store.expireAll({ limits: { block: 1, cap: 2 } }), second = await store.expireAll({ limits: { block: 1, cap: 2 } });
+  check("an expiry that reaches its limit says so, and the next run finishes", first.deleted === 2 && first.more === true && second.deleted === 1 && second.more === false &&
+    (await store.events("ten_AAAA")).length === 0 && (await store.decisions("ten_AAAA")).length === 0, [first, second]);
+  const broken = new D1ReviewTelemetryStore({ prepare() { throw new Error("database down"); } }, { clock: () => now });
+  check("an expiry that fails is not reported as done", await broken.expireAll().then(() => "", (e) => e.message) === "database down");
 }
 
 const failed = results.filter((r) => !r.ok).length;

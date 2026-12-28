@@ -266,6 +266,7 @@ function wellFormed(r, action, outcome) {
     const x = external.length, post = (id, body, act = "reconcile") => call(path(id, act), { ...A, method: "POST", body });
     const list = (await call("/api/admin/alerts/deliveries?status=sending", A)).json.deliveries;
     check("uncertain send: the list offers reconciling only once the live send's lease is over", list.length === 3 && list.every((d) => d.can_reconcile === (d.id !== "d_live")), list);
+    check("uncertain send: the list calls its outcome unknown and offers no replay", list.every((d) => d.outcome_unknown === (d.id !== "d_live") && d.can_replay === false), list);
     const blind = await post("d_open", { reason: "fixture" }, "replay");
     check("uncertain send: replay is refused", blind.status === 409 && blind.json.error === "outcome_unknown", blind);
     const h = await head();
@@ -291,6 +292,11 @@ function wellFormed(r, action, outcome) {
   }
   await expectRows("PATCH lead opt-out (routine)", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "PATCH", body: { optOut: true } }),
     { status: 200, action: "lead.opt_out", outcomes: ["succeeded"] });
+  // The advisors' start form takes any address without proving who owns it.
+  const again = [await call("/api/chatbot/consent", { method: "POST", body: { email: "lead@example.test", marketing: true } }),
+    await call("/api/chatbot/consent", { method: "POST", body: { email: "lead@example.test", consent: true } })];
+  check("lead opt-out: the public form cannot undo it, and does not say so",
+    again.every((r) => r.status === 200) && again[0].text === again[1].text && (await first("SELECT marketing_opt_out FROM chatbot_leads WHERE email='lead@example.test'")).marketing_opt_out === 1, again.map((r) => [r.status, r.text]));
   await expectRows("DELETE lead", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "DELETE", body: { reason: "fixture: erasure request" } }),
     { status: 200, action: "lead.delete", outcomes: ["succeeded"], reason: "fixture: erasure request" });
   check("DELETE lead: the lead is gone", !(await first("SELECT 1 AS x FROM chatbot_leads WHERE email='lead@example.test'")), null);

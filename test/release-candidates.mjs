@@ -188,7 +188,7 @@ const PRODUCERS = [
       const okChain = { chain: "ethereum", success: true, tokens, errors: [] };
       // 1. One chain's portfolio read failed, governance and first-tx lookups time out.
       const partial = await run(
-        { success: true, portfolioFiat: 2000, activeChains: 1, totalTokens: 2, chains: [okChain, { chain: "base", success: false, tokens: [], errors: [{ source: "alchemy" }] }] },
+        { success: true, portfolioFiat: 2000, activeChains: 1, totalTokens: 2, chains: [okChain, { chain: "base", success: false, tokens: [], errors: [{ source: "moralis" }] }] },
         [{ chain: "ethereum", protocols: [] }, { chain: "base", error: "timeout", protocols: [] }], timeout);
       // 2. Every source unreadable.
       const down = await run({ success: false, chains: [], totalTokens: 0 }, [{ chain: "ethereum", error: "timeout", protocols: [] }], timeout);
@@ -221,7 +221,7 @@ const PRODUCERS = [
       const chain = CHAINS.find((c) => c.id === "ethereum");
       const route = `GET /api/nfts/${WALLET.slice(0, 6)}… (ethereum)`;
       const key = `nft:v2:${chain.id}:${WALLET}`;
-      const envKeys = { ALCHEMY_KEY: "test-placeholder", MORALIS_KEY: "test-placeholder" };
+      const envKeys = { MORALIS_KEY: "test-placeholder" };
       const produced = [], extra = [];
       // a) every tier times out, nothing cached
       const a = await withFetch(timeout, () => nft.getNftCollections(chain, { CACHE: kv(), ...envKeys }, WALLET));

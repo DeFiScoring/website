@@ -348,6 +348,14 @@ check("other paths fall through (null)", (await call("GET", "/api/v1/assets")) =
   check("published policy: lists every correctable field", FIELDS.every((x) => t.includes(`\`${x}\``)), FIELDS.filter((x) => !t.includes(`\`${x}\``)));
   check("published policy: lists every request state", STATES.every((x) => t.includes(`\`${x}\``)), STATES.filter((x) => !t.includes(`\`${x}\``)));
   check("published policy: says contact details are never published and history is not edited", /contact details[^.]*never published/.test(t) && /never edited/.test(t));
+  // The request a reader copies: a real one once the id and the link are filled in,
+  // and refused as it stands, so that nobody records the sample.
+  const sent = /```bash[^\n]*\ncurl https:\/\/defiscoring\.com\/api\/v1\/corrections [\s\S]*?-d '(\{[\s\S]*?\})'\n```/.exec(t);
+  const sample = sent ? JSON.parse(sent[1]) : {};
+  check("published policy: the request to copy is valid with an id and a source, and refused without them",
+    validateRequest({ ...sample, subject_id: "ast_5nq739atpdgetmqt0shkh58pwb", evidence_links: ["https://issuer.example/notice"] }).ok && validateRequest(sample).ok === false, sample);
+  check("published policy: sending a request comes before the evidence and the states, and links the API reference",
+    t.indexOf("## Sending a request") > 0 && t.indexOf("## Sending a request") < t.indexOf("## Evidence") && t.includes("](/api/#submitting-a-correction)"));
   const meth = resolvePublished(root, "/methodology/#corrections");
   check("methodology: a #corrections section links the published policy", !!meth && meth.anchorOk && meth.text.includes(`](${POLICY_URL})`));
   const doc = fs.readFileSync(path.join(root, "docs/methodology/corrections.md"), "utf8");

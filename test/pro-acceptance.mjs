@@ -247,6 +247,28 @@ check("staking, LP fees, pending exits and synthetic margin keep their own kinds
 const cyc = reportInputFromPortfolio({ book, snapshot, view, wrapped: { basis, holdings: [{ id: "h_cyc", account_id: acct("A"), wrapper: "w1", units: "1", observed_at: OBS }], wrappers: { w1: { total_units: "1", legs: [{ to: "w2", units: "1" }] }, w2: { total_units: "1", legs: [{ to: "w1", units: "1" }] } }, assets: {} } });
 check("a wrapper cycle is unresolved value shown as missing, never counted", cyc.ok && cyc.input.positions.length === 1 && cyc.input.positions[0].reason === "unresolved_cycle");
 
+{
+  const rev = (over) => { const r = bridge({ holdings: [], wrapped: undefined, loans: undefined, flows: undefined, ...over }); const v = r.ok && buildRevision(r.input); return { r, v: v?.revision, dup: r.duplicates?.length }; };
+  const L = (claim_id, side, value_usd, extra = {}) => ({ claim_id, account_id: acct("A"), protocol: "lend-z", scope: "account", side, asset_id: side === "debt" ? "ast_usdc" : "ast_eth", value_usd, threshold: side === "debt" ? undefined : "0.8", observed_at: OBS, ...extra });
+  const loans = (...positions) => ({ loans: { basis, positions } });
+  const two = [L("c", "collateral", "1000"), L("d", "debt", "100"), L("d", "debt", "2000")], base = (x) => x.v.lending.baseline;
+  for (const [name, rows] of [["first", two], ["last", [two[0], two[2], two[1]]]]) {
+    const x = rev(loans(...rows));
+    check(`one debt reported with two amounts withholds the loan, the smaller one ${name}`, base(x).length === 1 && base(x)[0].status === "withheld" && base(x)[0].health_factor === null && x.v.positions.filter((p) => p.reason === "conflicting_claim" && p.status === "missing").length === 2, base(x));
+  }
+  const chains = rev(loans(L("e", "collateral", "10000", { chain: "eip155:1" }), L("f", "collateral", "50", { chain: "eip155:42161" }), L("g", "debt", "1000", { chain: "eip155:42161" })));
+  check("one protocol on two chains is two loans in the report, and the breached one is shown", base(chains).length === 2 && base(chains).some((m) => m.breach && m.health_factor === "0.04"), base(chains));
+  const vault = (o = {}) => ({ wrapped: { basis, holdings: [{ id: "claim_v", account_id: acct("A"), wrapper: "vw", units: "10", observed_at: OBS }], wrappers: { vw: { total_units: "100", legs: o.legs || [{ to: "ast_eth", units: "120", kind: "principal" }] } }, assets: { ast_eth: { price: "100" } } } });
+  const held = (value, extra = {}) => ({ claim_id: "claim_v", account_id: acct("A"), asset: "vw", quantity: "10", value, observed_at: OBS, basis, ...extra });
+  const worth = (x) => dec.sum(x.v.positions.filter((p) => p.status === "assessed" && p.kind !== "debt").map((p) => p.value));
+  const once = rev({ holdings: [held("1200")], ...vault() }), posted = rev({ ...loans(L("claim_v", "collateral", "1200"), L("d", "debt", "100")), ...vault() });
+  check("a claim given as a holding or as collateral and again as a wrapper counts once", worth(once) === "1200" && once.dup === 1 && worth(posted) === "1200" && posted.dup === 1, [worth(once), worth(posted)]);
+  const split = rev(vault({ legs: [{ to: "ast_eth", units: "60", kind: "principal" }, { to: "ast_eth", units: "60", kind: "principal" }] }));
+  check("a wrapper with two legs into one asset is reported with both", split.v && worth(split) === "1200" && split.v.positions.length === 2, split.r.error);
+  const odd = rev({ holdings: [held("1200"), held("900"), held("-500", { claim_id: "neg" })] });
+  check("a holding with two answers or a negative value has no value", odd.v.positions.length === 2 && odd.v.positions.every((p) => p.status === "missing") && odd.v.positions.some((p) => p.reason === "conflicting_claim"), odd.v.positions);
+}
+
 /* ================= §1 #743–#778 ================= */
 section("§1 #743–#778: create, save, reopen, preview and export locally");
 const caps = resolveCapabilities({ account: { id: "u_solo", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } });
@@ -458,6 +480,52 @@ check("AC3 a missing acceptance receipt or a citation outside the frozen revisio
   previewModel(REV, layout, { commentary: commentary(REV, { accepted_receipt: "" }) }).commentary_omitted === "incomplete"
   && previewModel(REV, layout, { commentary: commentary(REV, { evidence_ids: ["ev_outside"] }) }).commentary_omitted === "evidence_unavailable"
   && !previewModel(REV, layout, { audience: "recipient", commentary: commentary(REV) }).commentary);
+const tagOf = (html) => /<p class="tag">(AI-generated text[^<]*)<\/p>/.exec(html)?.[1] ?? "";
+check("AC3 the print, CSV and JSON all say the explanation is AI text, and the owner's own notes are not marked so",
+  /^AI-generated text, not written by the author of this report$/.test(tagOf(OUT.pdf)) && J.commentary.origin === "ai_generated"
+  && C.filter((r) => /(^|;)origin=ai_generated(;|$)/.test(r.reason || "")).map((r) => r.record_type).join() === "commentary"
+  && J.notes.length > 0 && J.notes.every((n) => n.kind === "commentary" && !("origin" in n)) && OUT.pdf.split("AI-generated").length === 2, { tag: tagOf(OUT.pdf), json: J.commentary });
+{
+  const claimed = previewModel(REV, layout, { commentary: commentary(REV, { origin: "author" }) });
+  const { origin, ...before } = owner.commentary;
+  const old = outputs({ ...owner, commentary: before });
+  check("AC3 a stated origin cannot hide AI text, and a preview saved without the field still exports with the label",
+    claimed.commentary.origin === "ai_generated" && origin === "ai_generated" && JSON.parse(old.json).commentary.origin === "ai_generated" && old.csv === OUT.csv && old.pdf === OUT.pdf && verifyExport(old.json).ok, null);
+}
+{
+  // Synthetic: EVM with and without 0x, base58 alone, in Markdown emphasis and after a prefix, and bech32.
+  const bad = ["0x" + "11".repeat(20), "0X" + "Ab".repeat(20), "4".repeat(44), `_${"4".repeat(44)}_`, "sol_" + "4".repeat(44), "a0".repeat(20), "bc1q" + "0q".repeat(19), "addr_test1" + "0q".repeat(49)].map((address) => {
+    const m = previewModel(REV, layout, { commentary: commentary(REV, { text: `Wallet ${address}, is below its threshold.` }) });
+    return { address, m, out: outputs(m) };
+  });
+  const said = "left out because its text or details contain what looks like a wallet address";
+  check("AC3 an explanation that contains a wallet address is refused, no file holds it, and every file says why",
+    bad.every(({ address, m, out }) => m.status === "ready" && m.commentary === null && m.commentary_omitted === "wallet_address"
+      && Object.values(out).every((t) => !t.includes(address)) && out.pdf.includes(said) && JSON.parse(out.json).commentary_omitted === "wallet_address"
+      && parseCSV(out.csv).some((r) => r.id === "commentary_omitted" && r.reason === "wallet_address" && r.detail.includes(said))), bad.map((b) => b.m.commentary_omitted));
+  check("AC3 an address in the id, method or receipt is refused in the same way", ["id", "method", "accepted_receipt"].every((field) => {
+    const address = "0x" + "11".repeat(20), m = previewModel(REV, layout, { commentary: commentary(REV, { [field]: `ref ${address}` }) });
+    return m.commentary === null && m.commentary_omitted === "wallet_address" && Object.values(outputs(m)).every((t) => !t.includes(address)) && outputs(m).pdf.includes(said);
+  }));
+  check("AC3 a digest, a UUID or an opaque reference is not taken for an address", [REV.digest, "0a1b2c3d-1111-4222-8333-444455556666", "note_1a2b3c4d5e6f7a8b"].every((ref) =>
+    previewModel(REV, layout, { commentary: commentary(REV, { text: `See ${ref}.` }) }).commentary?.text.includes(ref)));
+  check("AC3 a wallet alias that holds an address in one of these forms is replaced", [`sol_${"4".repeat(44)}`, "a0".repeat(20), "bc1q" + "0q".repeat(19)].every((label) => {
+    const built = buildRevision({ ...input, wallet_scope: input.wallet_scope.map((w, i) => (i ? w : { ...w, label })) });
+    return built.ok && !JSON.stringify(built.revision.wallet_scope).includes(label);
+  }));
+  check("AC3 refusing it changes no figure and no digest", bad.every(({ m }) => computedFacts(m) === computedFacts(owner) && m.revision_digest === owner.revision_digest));
+  check("AC3 the reason is not given for an explanation that was only turned off", !Object.values(outputs(previewModel(REV, layout, { commentary: commentary(REV), include_commentary: false }))).some((t) => t.includes("left out because") || t.includes("commentary_omitted")));
+}
+{
+  const table = (html, title) => new RegExp(`<h2>${title}</h2>[\\s\\S]*?</section>`).exec(html)[0];
+  const plain = (over) => { const r = buildRevision({ ...input, ...over }).revision; return toPrintHTML(previewModel(r, defaultLayout(r.sections), {})); };
+  const noStress = plain({ scenarios: [] });
+  const noLoans = plain({ positions: input.positions.filter((p) => p.kind !== "collateral" && p.kind !== "debt") });
+  check("a report with loans but no stress scenarios says so, and keeps its loans",
+    table(noStress, "Scenario comparison").includes("This report has no stress scenarios") && !noStress.includes("No lending positions") && /Cold storage/.test(table(noStress, "Loans")), table(noStress, "Scenario comparison"));
+  check("a report with stress scenarios but no loans still says that there are no lending positions",
+    input.scenarios.length > 0 && ["Loans", "Scenario comparison"].every((t) => table(noLoans, t).includes("No lending positions")), table(noLoans, "Loans"));
+}
 check("AC3 opening and printing call no charge hook (preview and export have no billing path)", (() => { let charged = 0; const m = previewModel(REV, layout, { commentary: commentary(REV), charge: () => charged++ }); toPrintHTML(m); toJSON(m); return charged === 0; })());
 check("AC4 new membership → visibly distinct revision (printed digest and membership version differ)",
   (() => { const p3 = toPrintHTML(previewModel(REV3, defaultLayout(REV3.sections), {})); return p3.includes(REV3.digest) && !p3.includes(REV.digest) && p3.includes(`Membership version</th><td>${book.version + 1}`); })());

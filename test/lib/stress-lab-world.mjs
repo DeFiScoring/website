@@ -18,6 +18,8 @@ const GRAPH = {
 };
 const VALUE = { p1: "1000", p2: "510", p4: "30", p5: null };
 
+export const RISK_ONLY = { PORTFOLIO_RISK_API_ENABLED: "true" };
+
 export async function world({ saved = true } = {}) {
   const db = new D1(fileURLToPath(new URL("../../migrations", import.meta.url)));
   const sql = (q, ...v) => db.db.prepare(q).run(...v);
@@ -28,8 +30,8 @@ export async function world({ saved = true } = {}) {
     if (tier) sql("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, ?, 'active', 1, 1)", u, tier);
   }
   const FREE = id("prt", "f");
-  for (const [p, u] of [[PF, "usr_a"], [BARE, "usr_a"], [THEIRS, "usr_b"], [FREE, "usr_f"]]) {
-    sql("INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at) VALUES (?, ?, 'Fixture', 'USD', 1, 1)", p, u);
+  for (const [p, u, name] of [[PF, "usr_a", "Main <b>book</b>"], [BARE, "usr_a", "No look-through"], [THEIRS, "usr_b", "Fixture"], [FREE, "usr_f", "Fixture"]]) {
+    sql("INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at) VALUES (?, ?, ?, 'USD', 1, 1)", p, u, name);
     sql("INSERT INTO portfolio_sources (id, portfolio_id, type, ref, label, created_at) VALUES (?, ?, 'file', 'test-file', 'x', 1)", "src_" + p, p);
     sql("INSERT INTO portfolio_import_runs (id, portfolio_id, source_id, status, preview_json, created_at) VALUES (?, ?, ?, 'confirmed', '{}', 1)", "run_" + p, p, "src_" + p);
   }
@@ -42,8 +44,8 @@ export async function world({ saved = true } = {}) {
     graph: { registry_version: "reg_1", graph: GRAPH }, price_snapshot_id: "snap_1", as_of: "2026-06-01T23:00:00.000Z" });
   if (saved) for (const r of [await save("usr_a", PF, (p) => VALUE[p.position_id]), await save("usr_f", FREE, () => "5")]) if (!r.ok) throw new Error(JSON.stringify(r));
 
-  /** The API as the page sees it. sid null is signed out; env {} is the flag off. */
-  async function api(method, path, body, { sid = "ses_a", env = { PORTFOLIO_RISK_API_ENABLED: "true" } } = {}) {
+  /** The API as the page sees it. sid null is signed out; env {} is both flags off, RISK_ONLY the portfolio list off. */
+  async function api(method, path, body, { sid = "ses_a", env = { ...RISK_ONLY, PORTFOLIO_API_ENABLED: "true" } } = {}) {
     const res = await handleV1(new Request("https://defiscoring.test" + path, { method, body: body ?? undefined, headers: sid ? { cookie: "ds_session=" + signSessionToken(sid, KEY) } : {} }),
       { HEALTH_DB: db, SESSION_HMAC_KEY: KEY, ...env }, {});
     return { status: res.status, body: JSON.parse(await res.text()) };

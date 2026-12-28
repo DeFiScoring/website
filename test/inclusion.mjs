@@ -6,7 +6,7 @@ import { D1 } from "./d1.mjs";
 import { resolvePublished } from "./lib/published-url.mjs";
 import {
   POLICY_V1, POLICIES, POLICY_URL, REASONS, EXCLUSION_REASONS, UNRANKED_REASONS, DECISIONS,
-  evaluate, policyAt, impersonationSignals, recordDecision, decisionAt, inclusionQueue, inclusionCounts,
+  evaluate, policyAt, impersonationSignals, recordDecision, decisionAt, decisionsAt, inclusionQueue, inclusionCounts,
 } from "../worker/lib/inclusion.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -139,6 +139,29 @@ const subj = (n, t = "asset") => ({ subject_type: t, subject_id: a(n) });
   check("override: a job decision does not replace an unexpired override", job.result === "rejected-conflict");
   const after = await recordDecision(db, { subject: subj(2), result: evaluate(good()), decided_at: T1 + 31 * DAY });
   check("override: after expiry the job decision applies", after.result === "applied");
+}
+
+// ---- 5b. an override that ran out, and one that is renewed ------------------------------
+{
+  const odb = new D1(path.join(root, "migrations")), s = subj(2), END = T1 + 30 * DAY;
+  const steward = (over = {}, at = T1) => recordDecision(odb, { subject: s, decided_at: at, class: "protocol_token", chains: ["eip155:1"], override: { decision: "included", actor: "steward:alice", reason: "reviewed", expires_at: END, ...over } });
+  await steward();
+  const last = await decisionAt(odb, s, END - 1), out = await decisionAt(odb, s, END), all = await decisionsAt(odb, END);
+  check("expired override: in force until its last millisecond, then pending with reason not-evaluated", last.decision === "included" && !last.override_expired && out.decision === "pending" && out.reasons.join() === REASONS.notEvaluated && out.override_expired === true, [last, out]);
+  check("expired override: the set read says the same", JSON.stringify(all.get(`asset|${a(2)}`)) === JSON.stringify(out));
+  const c1 = await inclusionCounts(odb, END - 1), c2 = await inclusionCounts(odb, END);
+  check("expired override: counted as pending from then on, and the counts still add up", c1.included === 1 && c1.pending === 0 && c2.included === 0 && c2.pending === 1 && c2.catalogued === 1, [c1, c2]);
+  check("expired override: known earlier, it is still judged at the date asked for", (await decisionAt(odb, s, END + DAY, T1)).decision === "pending" && (await decisionAt(odb, s, END - 1, T1)).decision === "included" && (await decisionAt(odb, s, END - 1, T1 - 1)) === null);
+  const same = await steward({}, T1 + DAY);
+  check("renewal: the same override recorded again is a no-op", same.result === "no-op", same);
+  for (const [what, over, t] of [["a later expiry", { expires_at: END + 30 * DAY }, 1], ["another reason", { expires_at: END + 30 * DAY, reason: "second review" }, 2], ["another steward", { expires_at: END + 30 * DAY, reason: "second review", actor: "steward:bob" }, 3]]) {
+    const r = await steward(over, T1 + t * DAY + 1), row = await odb.prepare("SELECT decided_by, override_reason, override_expires_at FROM inclusion_decisions WHERE superseded_at IS NULL").first();
+    check(`renewal: ${what} is a new decision, and it is stored`, r.result === "applied" && r.superseded && row.override_expires_at === over.expires_at && row.override_reason === (over.reason ?? "reviewed") && row.decided_by === (over.actor ?? "steward:alice"), [r, row]);
+  }
+  check("renewal: the renewed override holds past the first expiry", (await decisionAt(odb, s, END + DAY)).decision === "included");
+  const q = async (now) => (await inclusionQueue(odb, { now })).rows.length;
+  await steward({ decision: "excluded", expires_at: END + 30 * DAY, reason: "clone" }, T1 + 5 * DAY);
+  check("queue: an expired exclusion leaves the public queue; the counts name it pending", await q(END + 30 * DAY - 1) === 1 && await q(END + 30 * DAY) === 0 && (await inclusionQueue(odb, { now: END + 30 * DAY })).counts.pending === 1);
 }
 
 // ---- 6. policy v2 tightens a criterion -------------------------------------------------

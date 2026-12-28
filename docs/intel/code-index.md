@@ -17,29 +17,24 @@ The index describes the repository at one commit: its files, the symbols and imp
 
 The index runs locally on an engineer's machine or in a sandbox. It reads a local clone with git plumbing (`ls-tree`, `cat-file`, `diff`) and never runs code from the commit. Nothing is uploaded and nothing is provisioned.
 
-## Dependencies and what stands in for them
+## What it takes from other parts
 
-| Dependency | State at audit | What this PR does |
-|---|---|---|
-| INT-031 (#1099), commit-pinned indexing | unclaimed, no PR | It consumes a snapshot interface: `commit`, `paths()`, `blob(path)` and `read(path)`. `gitSnapshot` (a local clone) and `memorySnapshot` (fixtures) implement it. INT-031 now provides `pinnedSnapshot`, the same interface with an exclusion policy and a verifiable manifest: [repo-index.md](./repo-index.md). |
-| INT-032 (#1100), symbols and dependency graphs | [code-graph.md](./code-graph.md) | It consumes an extractor interface, `extract(path, text)`. `ref-js-regex` is a small **stand-in** that ships with the index (see below). INT-032 provides `structuralExtractor`; pass it as `extractor` to use it. The command (below) uses it. The library default is still the stand-in. |
-| INT-029 (#1097), revocation | unclaimed | Not needed to build an index. Revocation is enforced at retrieval (INT-036). |
+| From | What |
+|---|---|
+| INT-031 (#1099), commit-pinned indexing | A snapshot: `commit`, `paths()`, `blob(path)` and `read(path)`. `pinnedSnapshot` lists a real commit under the exclusion policy ([repo-index.md](./repo-index.md)). `gitSnapshot` (no policy) and `memorySnapshot` (fixtures) have the same interface. |
+| INT-032 (#1100), symbols and dependency graphs | An extractor, `extract(path, text)`. `structuralExtractor` (`extract.mjs`) is the default of the library and of the command. It uses the parsers of [code-graph.md](./code-graph.md). |
+| INT-029 (#1097), revocation | Nothing at build time. Revocation is applied at retrieval ([retrieval.md](./retrieval.md)). |
 
-The extractor's name and version are part of the index identity. Switching to the INT-032 extractor therefore triggers one full rebuild (`full_rebuild: true`); stale extracts are never mixed with new ones.
+The extractor's name and version are part of the index identity. A new version triggers one full rebuild (`full_rebuild: true`); old extracts are never mixed with new ones.
 
-### The stand-in extractor (`ref-js-regex` v2)
+### What the extractor reads
 
-This is not a parser. It runs regular expressions over a copy of the source in which comments and template-literal text are blanked, keeping offsets and line numbers. It extracts:
-
-- **Imports** of four kinds: `static` (including side-effect and multi-line imports), `reexport` (`export … from`), `dynamic` (`import("…")` with a literal) and `require` (`require("…")` with a literal).
-- **Symbols**: unindented `function`, `class`, `const`, `let` and `var` declarations, with an `exported` flag. That flag also covers names listed in `export { … }`. A symbol runs to the line before the next one, trailing blank lines trimmed.
+- **JavaScript:** module-level declarations with their exact lines and an `exported` flag, and imports of the kinds `static`, `reexport`, `dynamic` and `require`. An import's line is the first line of its statement.
+- **SQL:** each `CREATE TABLE`, `INDEX`, `UNIQUE INDEX`, `TRIGGER` and `VIEW`, by lower-case name, with the lines of the statement. `ALTER` and data statements are not symbols; [api-surface.md](./api-surface.md) reads those.
+- **Pages:** a `layout` edge from the front matter and an `include` edge from each include tag. An edited layout therefore affects every page on it.
 - **Markdown** headings outside code fences. JSON and other text files get no symbols.
 
-It does not handle the following; INT-032 owns them:
-- regular-expression literals that contain quotes or `//`;
-- destructured declarations, object methods and class members;
-- `export default` expressions without a name;
-- computed specifiers.
+Imports with a computed name are not edges here. The INT-032 graph lists them as unresolved.
 
 ## Interfaces
 
@@ -81,13 +76,15 @@ A blob id is git's own: SHA-1 of `blob <bytes>\0<content>`. A memory snapshot an
 |---|---|
 | `schema` | `intel.code-index.v1` |
 | `commit` | The snapshot's commit |
+| `policy_sha256` | The INT-031 exclusion policy the files were chosen under; `null` without one |
+| `scope` | The `--include` list the files were chosen under; `null` for a snapshot without one. `map` builds again when the stored scope does not hold what it needs. |
 | `extractor` | `{ name, version }` |
 | `files[path]` | `blob`, `language`, `symbols[]`, `imports[]` (each with `resolved`: an indexed path or `null`), `chunks[]` |
 | `edges` | Sorted, de-duplicated `[from, to]` pairs of resolved imports |
 
 **Resolution.** Only relative or root-relative specifiers resolve. A specifier is tried as written, then with `.js`, `.mjs`, `.cjs`, `/index.js` and `/index.mjs`, against the snapshot's paths. Package specifiers (`node:fs`, `lodash`) and targets outside the scope stay `null`, and a specifier that climbs above the root never resolves.
 
-**Chunks** split a file at each symbol's first line, and at most every 60 lines; files with no symbols are split every 40 lines. Each chunk carries:
+**Chunks** split a JavaScript, Markdown or SQL file at each symbol's first line, and at most every 60 lines. Other files are split every 40 lines. Each chunk carries:
 - `start_line` and `end_line`;
 - `digest`, the SHA-256 of its text;
 - the `symbol` it starts;
@@ -138,6 +135,7 @@ The CLI's `--verify-clean` checks it on any local history.
 
 `publish(index)` validates the index first. It then writes the object, the revision pointer and `CURRENT`, in that order. Each file goes to a temporary name in the same directory and is renamed into place, so:
 - a reader sees either the previous revision or the new one, never a mixture;
+- `publish(index, { current: false })` stores a revision without publishing it. `map` and `search` use this for an older commit, so looking back never changes what is published;
 - if any step fails, `CURRENT` still names the previous revision and its temporary file is removed.
 
 The test injects a failure at the `CURRENT` rename and watches readers during a publish. `load()` re-hashes each object and checks that it belongs to the commit asked for. `gc()` removes objects that no revision names. `drop(commit)` forgets a revision, but never the current one.
@@ -154,6 +152,7 @@ The test injects a failure at the `CURRENT` rename and watches readers during a 
 | `revision_commit_mismatch`, `current_commit_mismatch` | A pointer names an object that belongs to another commit |
 | `cannot_drop_current` | `drop` on the published revision |
 | `index_policy_outdated` | `symbol` on an index made under another exclusion policy. Run `index` again; `index` and `map` rebuild by themselves |
+| `commit_not_indexed` | `symbol --commit` on a commit the store does not hold |
 | `store_inside_repository` | The CLI was pointed at a store inside the clone it indexes |
 | `bad_revision` | A revision argument that starts with `-` or does not name a commit |
 
@@ -172,14 +171,15 @@ node --import ./test/lib/net-guard.mjs test/intel-code-index.mjs
 node tools/intel/code/cli.mjs index --store /tmp/code-index --rev HEAD~40 --include tools/intel/,worker/ --verify-clean
 node tools/intel/code/cli.mjs index --store /tmp/code-index --rev HEAD --include tools/intel/,worker/ --verify-clean
 node tools/intel/code/cli.mjs symbol --store /tmp/code-index provenanceFromEnv
+node tools/intel/code/cli.mjs symbol --store /tmp/code-index --commit <40-hex commit> provenanceFromEnv
 ```
 
-The command lists the commit with INT-031's `pinnedSnapshot` and parses with INT-032's `structuralExtractor`. It prints `git_agrees`, which compares the changed paths with `git diff`; after a full rebuild there is no such check. The results measured for these commands are in the pull request.
+The command lists the commit with INT-031's `pinnedSnapshot` and parses with INT-032's `structuralExtractor`. It prints `git_agrees`, which compares the changed paths with `git diff`; after a full rebuild, or under another `--include`, there is no such check. The results measured for these commands are in the pull request.
 
 ## Limitations
 
-- The library default extractor is a stand-in (above). Symbols from it are only as good as it is.
+- The store keeps one index per commit. Indexing a commit again with another `--include` replaces it; the older object goes at the next `gc()`.
 - The index holds chunk text, so a stored index is as sensitive as the files in scope. It is a local working copy, not knowledge. Nothing in it is admitted (INT-025) or released (INT-027).
 - `affected` is reverse-import reachability. It does not see dependencies the extractor cannot see: computed imports, configuration files and HTML.
 - Concurrent writers to one store are not coordinated. One process publishes at a time; readers may be concurrent.
-- Not wired into `test/run.mjs` or any workflow: the suite is a manifest `deferred` entry.
+- The suite runs in the `runner` lane of `test/manifest.json`.

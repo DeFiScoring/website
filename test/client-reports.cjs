@@ -18,6 +18,8 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const worker = (await load("worker/index.js")).default;
   const { createSession, signSessionToken } = await load("worker/lib/auth.js");
   const { approvalRecheck, createIssueJob, ed25519Signer, processIssueJob } = await load("worker/lib/pro/issuance.js");
+  const { correct, createGrant, revokeGrant } = await load("worker/lib/pro/distribution.js");
+  const { openReview, transition } = await load("worker/lib/pro/books.js");
   const { runSchedules } = await load("worker/handlers/reports-v2.js");
   const { buildRevision } = await load("assets/js/pro/revision.js");
   const { createLibrary, memoryStorage } = await load("assets/js/pro/library.js");
@@ -74,10 +76,10 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const saved = (uid, list = [["December review", input()], ["January review", input(change)]], sections) => {
     const st = memoryStorage(), keys = new Map();
     const lib = createLibrary({ storage: { getItem: (k) => st.getItem(k), setItem: (k, v) => { st.setItem(k, v); keys.set(k, v); }, removeItem: (k) => st.removeItem(k) }, accountId: uid });
-    const out = list.map(([name, x], i) => {
-      const r = buildRevision(sections ? { ...x, sections } : x);
+    const out = list.map(([name, x, parent_revision = null], i) => {
+      const r = buildRevision({ ...x, ...(sections && { sections }), parent_revision });
       if (!r.ok) throw new Error(r.error);
-      lib.save({ id: `dr_fix${i}`, name, input: x, layout: { sections: sections || x.sections || r.revision.sections }, scenarios: [], scope: { cutoff: x.cutoff, subjects: [] }, status: "previewed", revision_digest: r.revision.digest });
+      lib.save({ id: `dr_fix${i}`, name, input: x, layout: { sections: sections || x.sections || r.revision.sections }, scenarios: [], scope: { cutoff: x.cutoff, subjects: [] }, status: "previewed", revision_digest: r.revision.digest, ...(parent_revision && { parent_revision }) });
       return r.revision;
     });
     return { rows: [...keys], revisions: out };
@@ -180,6 +182,14 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await ap.reload();
   await seen(ap, "Your role: Analyst");
   await ap.selectOption("#cr-draft", "dr_fix1");
+  ok("a report that names no earlier one is not said to replace any", await ap.locator("#cr-replaces").inputValue() === "");
+  {
+    const x = input((y) => { change(y); y.cutoff = y.observed_at = "2027-02-01T00:00:00Z"; });
+    const only = await person("u-analyst", `/dashboard/client-reports/?book=${BOOK}`, { storage: saved("u-analyst", [["February review", x, A.revisions[0].digest]]).rows });
+    await only.page.waitForSelector("#cr-replaces");
+    ok("a report made from an earlier one proposes to replace that one, by its digest", await only.page.locator("#cr-replaces").inputValue() === A.revisions[0].digest, await only.page.locator("#cr-replaces").innerHTML());
+    await only.ctx.close();
+  }
   await ap.selectOption("#cr-replaces", A.revisions[0].digest);
   await press(ap, "Start review");
   await seen(ap, "This file is the report under review", "#cr-review");
@@ -223,6 +233,36 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const RV1 = sql("SELECT review_id, state FROM pro_reviews WHERE revision_digest = ?", A.revisions[0].digest)[0];
   ok("the keyboard approves the exact revision; focus moves to the review", RV1.state === "approved" && await rp.evaluate(() => document.activeElement.id) === "cr-review-h", RV1);
 
+  // ── usage figures: asked only while they are recorded (#802) ──────────────
+  {
+    ok("figures off: the reviewer is not asked what the review led to, and nothing about it is sent", !calls.some((c) => /outcome|\/opened/.test(`${c.body} ${c.path}`)) && sql("SELECT COUNT(*) AS n FROM review_events")[0].n === 0);
+    const { manifestDigest, reviewFile } = await load("assets/js/pro/client-work.js");
+    const U = saved("u-analyst", [["March review", input((x) => { x.cutoff = x.observed_at = "2027-03-01T00:00:00Z"; })]]).revisions[0];
+    const o = await openReview(db, { book_id: BOOK, revision_digest: U.digest, manifest_digest: manifestDigest(U), author: "u-analyst", now: iso(T0) });
+    await transition(db, { review_id: o.review_id, to: "submitted", actor: "u-analyst", expected_version: 1, now: iso(T0) });
+    const on = { REVIEW_TELEMETRY_ENABLED: "true", REVIEW_TELEMETRY_KEY: "fixture-key-".repeat(4) }, at = `/dashboard/client-reports/?book=${BOOK}`;
+    const u = await person("u-reviewer", at, { width: 320, height: 640, env: on });
+    const open = async (page) => { await page.click(`#cr-book [data-rv="${o.review_id}"]`); await page.waitForSelector("#cr-file"); await pick(page, "#cr-file", "march.json", Buffer.from(reviewFile(U))); await seen(page, "This file is the report under review"); };
+    await open(u.page);
+    ok("figures on: one optional question with four answers, none chosen, and what is kept", await u.page.locator("[name=cr-outcome]").count() === 4 && await u.page.locator("[name=cr-outcome]:checked").count() === 0 && /optional[\s\S]*No client name, holding or amount is stored[\s\S]*180 days/.test(await inner(u.page, "#cr-outcome")));
+    ok("320 px: the question fits the width", (await H.horizontalOverflow(u.page)) <= 0);
+    await u.page.locator("[name=cr-outcome]").first().focus();
+    await u.page.keyboard.press("ArrowDown");
+    await shot(u.page, "outcome-320");
+    await press(u.page, "Approve this revision");
+    await seen(u.page, "Approved", "#cr-state");
+    const say = JSON.parse(calls.filter((c) => /\/state$/.test(c.path)).at(-1).body).outcome;
+    ok("the keyboard chooses an answer; only the choice, a count and a yes or no are sent", JSON.stringify(say) === JSON.stringify({ disposition: "action_taken", evidence_items: U.evidence.length, evidence_permitted: true }), say);
+    const row = () => sql("SELECT valid, retrievable FROM review_decisions")[0];
+    ok("the review counts as completed and not yet as opened again", row()?.valid === 1 && row().retrievable === 0, row());
+    await u.page.reload();
+    await seen(u.page, "Your role: Reviewer");
+    const [answer] = await Promise.all([u.page.waitForResponse((r) => /\/opened$/.test(r.url())), open(u.page)]);
+    ok("opening the file of the approved report again is counted, and the question is gone", (await answer.json()).recorded === true && row().retrievable === 1 && await u.page.locator("#cr-outcome").count() === 0, row());
+    ok("no page error with the figures on", u.errors.length === 0, u.errors);
+    await u.ctx.close();
+  }
+
   // ── owner: permissions and issue ──────────────────────────────────────────
   await op.reload();
   await seen(op, "Your role: Owner");
@@ -237,8 +277,8 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await seen(op, "Withdraw: share issued copies");
   // No allowance or renderer is approved, so the copies are made by the same job code the queue runs.
   const signer = ed25519Signer(SECRET, "key_fixture");
-  const issue = async (n) => {
-    const j = await createIssueJob(db, { org_id: "u-owner", idempotency_key: `job-000${n}`, book_id: BOOK, review_id: RV1.review_id, revision_digest: A.revisions[0].digest, formats: ["json"], archive: true, now: iso(T0 + n * 1000) });
+  const issue = async (n, review_id = RV1.review_id, revision_digest = A.revisions[0].digest) => {
+    const j = await createIssueJob(db, { org_id: "u-owner", idempotency_key: `job-000${n}`, book_id: BOOK, review_id, revision_digest, formats: ["json"], archive: true, now: iso(T0 + n * 1000) });
     await processIssueJob(db, j.job.id, { now: iso(T0 + n * 1000), recheck: approvalRecheck(db), render: async () => new TextEncoder().encode(`{"copy":${n}}`), r2, signer, charge: async () => {} });
     return sql("SELECT * FROM pro_issued WHERE job_id = ?", j.job.id)[0];
   };
@@ -283,8 +323,41 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await seen(wrong.page, "This link does not open a report");
   ok("another link opened in the same tab replaces the first; a wrong one shows nothing", !(await wrong.page.content()).includes(C1.sha256));
   await wrong.ctx.close();
-  // The stored object was changed behind the server.
+  // Keyboard focus: the connection lost and back, a damaged stored file, a stopped link.
   const key = C1.object_key, real = objects.get(key);
+  const linkTo = (c) => createGrant(db, { artifact_id: c.artifact_id, book_id: BOOK, recipient_ref: "rcp_fixture", expires_at: iso(T0 + 7 * DAY), now: iso(Date.now()), random: () => require("node:crypto").randomBytes(32).toString("base64url") });
+  for (const width of [320, 390, 1440]) {
+    let down = true;
+    const mine = await linkTo(C1);
+    const f = await person(null, mine.link_path, { width, down: () => down }), q = f.page, focus = () => q.evaluate(() => document.activeElement.id || document.activeElement.tagName);
+    await seen(q, "could not be reached");
+    await q.locator("#sr-retry").focus(); await q.keyboard.press("Enter");
+    await q.waitForFunction(() => document.activeElement.id === "sr-status");
+    down = false;
+    await q.locator("#sr-retry").focus(); await q.keyboard.press("Enter");
+    await seen(q, "This is the current version");
+    const opened = await focus(), spoken = await q.waitForFunction(() => document.querySelector("#pro-live").textContent).then((x) => x.jsonValue());
+    ok(`${width} px: after Try again the report opens, is announced and has focus`, opened === "sr-status" && /current version/.test(spoken), { opened, spoken });
+    await q.keyboard.press("Tab");
+    const reached = await focus();
+    await saveFile(q, () => q.keyboard.press("Enter"));
+    await seen(q, "Downloaded.");
+    ok(`${width} px: Download is the next stop by keyboard and keeps focus after the download`, reached === "sr-get" && await focus() === "sr-get", { reached, after: await focus() });
+    down = true;
+    await q.keyboard.press("Enter"); await seen(q, "Nothing was downloaded");
+    ok(`${width} px: a failed download keeps focus on Download, ready for another try`, await focus() === "sr-get" && await q.locator("#sr-get[aria-disabled]").count() === 0, await focus());
+    down = false;
+    objects.set(key, new TextEncoder().encode("tampered"));
+    let handed = 0; q.on("download", () => { handed++; });
+    await q.keyboard.press("Enter"); await seen(q, "could not be read just now");
+    objects.set(key, real);
+    ok(`${width} px: a damaged stored file is not handed over by keyboard, and focus stays on Download`, handed === 0 && await focus() === "sr-get", { handed, at: await focus() });
+    await revokeGrant(db, { grant_id: mine.grant_id, now: iso(Date.now()) });
+    await q.keyboard.press("Enter"); await seen(q, "This link does not open a report");
+    ok(`${width} px: a stopped link closes the open page by keyboard; focus moves to the message and no details stay`, handed === 0 && await focus() === "sr-status" && await q.locator("#sr-check").isHidden() && !(await q.content()).includes(C1.sha256), await focus());
+    await f.ctx.close();
+  }
+  // The stored object was changed behind the server.
   objects.set(key, new TextEncoder().encode("tampered"));
   await press(cp, "Download JSON");
   await seen(cp, "nothing was downloaded");
@@ -294,20 +367,59 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   // ── correction, then stop the link ────────────────────────────────────────
   await op.getByText("Correct or withdraw this copy").first().click();
   await op.selectOption(`${panel(C1)} #cr-kind`, C2.artifact_id);
+  const hint = await op.locator(`${panel(C1)} #cr-why`).evaluate((x) => document.getElementById(x.getAttribute("aria-describedby"))?.innerText);
+  ok("the reason field says who sees it, and that it is kept and must name nobody", /Readers of a replaced copy see it/.test(hint) && /Do not name a person/.test(hint) && /kept after the account is deleted/.test(hint) && !/readers can see it/i.test(await inner(op, panel(C1))), hint);
   await op.fill(`${panel(C1)} #cr-why`, "Price source corrected");
   await press(op, "Confirm", panel(C1));
   await seen(op, "The copy is marked as replaced");
   ok("a correction counts the link holders to tell and does not claim a recall", /1 link holder still to tell/.test(await inner(op, "#cr-book-msg")) && /cannot be recalled/.test(await inner(op, "#cr-book-msg")));
   await cp.reload();
   await seen(cp, "This version was replaced");
-  ok("the recipient sees the original date, the reason and that a newer copy exists", /Price source corrected/.test(await inner(cp, "#sr-history")) && /Issued/.test(await inner(cp, "#sr-history")) && /newer copy/i.test(await inner(cp, "#sr-status")));
+  ok("the recipient sees the original date, the reason and that another copy replaced it", /Price source corrected/.test(await inner(cp, "#sr-history")) && /Issued/.test(await inner(cp, "#sr-history")) && /Another copy replaced it. Ask the sender for a link/.test(await inner(cp, "#sr-status")));
+  const nextCopy = () => inner(cp, "#sr-next");
+  ok("…and which copy replaces it: its fingerprint, date and state, and nothing that opens it", (await nextCopy()).includes(C2.sha256) && (await nextCopy()).includes(C2.issued_at.slice(0, 16).replace("T", " ")) && /Current/.test(await nextCopy()) && await cp.locator("#sr-next a, #sr-next button").count() === 0, await nextCopy());
+  ok("…and the Download button says that it gives the replaced copy", (await inner(cp, "#sr-get")).trim() === "Download this replaced copy, JSON", await inner(cp, "#sr-get"));
+  ok("390 px: the corrected copy fits the width", (await H.horizontalOverflow(cp)) <= 0);
+  await shot(cp, "recipient-corrected-390");
+  for (const width of [320, 1440]) {
+    await cp.setViewportSize({ width, height: 900 });
+    ok(`${width} px: the corrected copy fits the width`, (await H.horizontalOverflow(cp)) <= 0);
+    if (width === 1440) await shot(cp, "recipient-corrected-1440");
+  }
+  // The replacement is itself replaced, then withdrawn.
+  const C3 = await issue(3), after = async (o) => { const x = await correct(db, { artifact_id: C2.artifact_id, now: iso(Date.now()), ...o }); if (!x.ok) throw new Error(x.reason); await cp.reload(); await seen(cp, "This version was replaced"); return inner(cp, "#sr-root"); };
+  const again = await after({ correction_id: "co_next", replacement_id: C3.artifact_id, kind: "correction", reason: "Second change" });
+  ok("a replacement that was replaced too is not offered as the current one, and the one after it is not shown", /has been replaced too/.test(again) && !/Another copy replaced it|newer/i.test(again) && !again.includes("Second change") && !(await cp.content()).includes(C3.sha256), again);
+  const ended = await after({ correction_id: "co_end", kind: "withdrawal", reason: "Issued in error" });
+  await cp.setInputFiles("#sr-file", { name: "y.json", mimeType: "application/json", buffer: got.bytes });
+  await seen(cp, "match", "#sr-result");
+  ok("a replacement that was withdrawn: the page says so and does not offer it", /was withdrawn. Do not rely on either/.test(ended) && /Withdrawn/.test(await nextCopy()) && !/Another copy replaced it|newer|Issued in error/i.test(await inner(cp, "#sr-root")), await inner(cp, "#sr-root"));
   await openPanel(C1);
   await press(op, "Stop this link", panel(C1));
   await op.waitForFunction((s) => /Stopped/.test(document.querySelector(s)?.innerText || ""), panel(C1));
-  await press(cp, "Download JSON");
+  await press(cp, "Download this replaced copy, JSON");
   await seen(cp, "This link does not open a report");
   ok("a stopped link closes an open page: no details stay", await cp.locator("#sr-check").isHidden() && !(await cp.content()).includes(C1.sha256));
   await rc.ctx.close();
+  {
+    // The replacement was issued before the copy it replaces and has a review of its own, whose approval is then withdrawn.
+    const dig = "sha256:" + "cd".repeat(32), now = iso(T0), rv = await openReview(db, { book_id: BOOK, revision_digest: dig, manifest_digest: dig, author: "u-analyst", now });
+    await transition(db, { review_id: rv.review_id, to: "submitted", actor: "u-analyst", now });
+    await transition(db, { review_id: rv.review_id, to: "approved", actor: "u-reviewer", now });
+    const older = await issue(4, rv.review_id, dig), wrong = await issue(5);
+    const open = async (c) => { const p = await person(null, (await linkTo(c)).link_path, { width: 390 }); await p.page.waitForSelector("#sr-get"); return p; };
+    const fixed = await linkTo(wrong), x = await correct(db, { correction_id: "co_older", artifact_id: wrong.artifact_id, replacement_id: older.artifact_id, kind: "correction", reason: "Wrong period", now: iso(Date.now()) });
+    const w = await person(null, fixed.link_path, { width: 390 });
+    await seen(w.page, "This version was replaced");
+    const before = await inner(w.page, "#sr-root"), o = await open(older), other = await inner(o.page, "#sr-root");
+    ok("a replacement issued before the copy it replaces: neither page calls a copy newer or earlier", x.ok && older.issued_at < wrong.issued_at && /Another copy replaced it/.test(before) && /Replaced another copy/.test(other) && !/newer|earlier/i.test(before + other), { before, other });
+    await transition(db, { review_id: rv.review_id, to: "withdrawn", actor: "u-reviewer", now: iso(Date.now()) });
+    await w.page.reload(); await seen(w.page, "This version was replaced");
+    const text = await inner(w.page, "#sr-root"), state = await inner(w.page, "#sr-next");
+    ok("a replacement that no link can open: the page says it is not available now, not that it is current, and gives no reason", /is not available now. Ask the sender/.test(text) && /Not available now/.test(state) && !/Current/.test(text) && !/withdrawn|for a link to it/i.test(text), text);
+    ok("390 px: that page fits the width", (await H.horizontalOverflow(w.page)) <= 0);
+    await o.ctx.close(); await w.ctx.close();
+  }
 
   // ── client viewer, stranger, switching clients ────────────────────────────
   const cl = await person("u-client", `/dashboard/client-reports/?book=${BOOK}`);
@@ -364,6 +476,8 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   ok("both files hold the same exclusions as the page", excl.length > 0 && excl.length === doc.exclusions.from.length + doc.exclusions.to.length && excl.length === (csv.bytes.toString().match(/^exclusion,/gm) || []).length && [...doc.exclusions.from, ...doc.exclusions.to].every((x) => excl.some((t) => t.startsWith(x.position_id) && t.includes(x.reason.replaceAll("_", " ")))), { excl, ex: doc.exclusions });
   ok("390 px: the comparison fits the width", (await H.horizontalOverflow(pp)) <= 0);
   await shot(pp, "compare-390");
+  const wide = async (page, name) => { const v = page.viewportSize(); await page.setViewportSize({ width: 1440, height: 900 }); const over = await H.horizontalOverflow(page); await shot(page, name); await page.setViewportSize(v); return over; };
+  ok("1440 px: the comparison fits the width", (await wide(pp, "compare-1440")) <= 0);
   await press(pp, "Set reminder");
   await press(pp, "Pause", "#rp-remind");
   await press(pp, "Resume", "#rp-remind");
@@ -461,6 +575,10 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
     await t.page.waitForSelector("#rp-tpl");
     const got = await t.page.$$eval("#rp-tpl option", (l) => l.map((o) => [o.value, o.textContent]).filter(([v]) => v.startsWith("layout/")));
     ok("a template saved on this device can be chosen for a schedule, by its name, with only its sections as the value", JSON.stringify(got) === JSON.stringify([[`layout/1:${own.join(",")}`, "Your template “My <b>stress</b> view”"]]), got);
+    await t.page.selectOption("#rp-tpl", got[0][0]); await press(t.page, "Add schedule"); await seen(t.page, "Your own section order: Summary, Scenario", "#rp-schedules");
+    const kept = sql("SELECT * FROM pro_schedules WHERE owner_user_id = ?", PERSON);
+    ok("…the schedule holds that section order and neither the template's name nor its settings", kept.length === 1 && kept[0].template_id === got[0][0] && !/stress|EUR/.test(JSON.stringify(kept)), kept);
+    db.db.prepare("DELETE FROM pro_schedules WHERE owner_user_id = ?").run(PERSON);
     if (await t.page.locator("#rp-revoke").count()) { await t.page.click("#rp-revoke"); await seen(t.page, "Permission withdrawn", "#pro-live, [role=status], #rp-server"); }
     await t.ctx.close();
   }
@@ -520,6 +638,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   ok("older missed periods are listed, the rest counted, with no claim about the time between", /Not prepared for (\d{4}-\d{2}, ){5}\d{4}-\d{2} and [1-4] earlier/.test(list) && /Nothing is watched in between/.test(await inner(kp, "#rp-server")), list);
   ok("390 px: the schedule with its draft fits the width", (await H.horizontalOverflow(kp)) <= 0);
   await shot(kp, "schedule-390");
+  ok("1440 px: the schedule with its draft fits the width", (await wide(kp, "schedule-1440")) <= 0);
   const mark = calls.length;
   await tabTo(kp, `a[href$="${DR}"]`); await kp.keyboard.press("Enter");
   await kp.waitForSelector("#pr-freshness, #pr-doc");
@@ -550,9 +669,14 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await seen(two.page, "more than one book");
   ok("two books in the period: the person chooses", await two.page.locator("[data-figures]").count() === 2 && (await lib(two.page)).length === 2);
   await two.ctx.close();
-  // The sample page's own button, then the draft: a sample is never the member's figures.
-  const demo = await person(PERSON, "/dashboard/inbox/#cases");
-  await demo.page.locator("[data-case]").first().click(); await demo.page.locator("#pc-to-report").click();
+  // The hand-over of a sample page's own button, then the draft: a sample is never the member's figures. The sample
+  // pages open with pro_shell only (test/pro-shell.cjs presses the button there), so the hand-over is made here,
+  // on a page that never reads it: the reports page clears it when it starts, which can be after this.
+  const { attachmentHandoff } = await load("assets/js/pro/attachments.js");
+  const { INBOX_BOOK } = await load("assets/js/pro/screen-samples.js");
+  const demo = await person(PERSON, "/pricing/");
+  await demo.page.evaluate((h) => sessionStorage.setItem("defiscoring.pro.handoff", JSON.stringify(h)), attachmentHandoff({ source: "inbox", route: "/dashboard/inbox/#cases", book_id: INBOX_BOOK.book_id, cutoff: INBOX_BOOK.cutoff, attachments: [] }));
+  await demo.page.goto(base + "/dashboard/reports/?from=inbox&template=personal_risk_review");
   await demo.page.locator("#pr-preview-btn").click(); await demo.page.locator("#pr-save").click();
   await seen(demo.page, "Saved on this device", "#pr-save-status");
   // The sample has a fixed date; it is put inside the period that the draft is for.

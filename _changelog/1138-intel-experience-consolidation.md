@@ -11,3 +11,4 @@
 - Internal tooling only; nothing is deployed or published.
 - Reads the published INT-029 notice. An expired notice is refused as `notice_invalid`.
 - Lessons that contradict each other are found also when one scope is a pattern such as `worker/*.js`.
+- Consolidation reads the real identity, rights, admission and revocation records. Before, no admitted lesson could enter it, and a real revocation notice would have missed one.

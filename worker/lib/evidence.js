@@ -256,20 +256,17 @@ export function independent(a, b) {
 // A site whose type depends on the request names the rule in `by`.
 // ---------------------------------------------------------------------------
 export const CALL_SITES = Object.freeze({
-  "worker/lib/providers.js#alchemyRpc": { type: "chain_state", by: "method: alchemy_* → chain_index (token_discovery); eth_* → chain_state" },
-  "worker/lib/providers.js#alchemyRpcBatch": { type: "chain_state", by: "method: alchemy_* → chain_index (token_discovery); eth_* → chain_state" },
   "worker/lib/providers.js#moralisGet": { type: "chain_index", sub_kind: "token_discovery" },
   "worker/lib/providers.js#etherscanCall": { type: "chain_state", by: "module=proxy or action=balance → chain_state; tokentx/txlist/getLogs → chain_index (transfer_history, event_logs)" },
-  "worker/lib/providers.js#ethCall": { type: "chain_state", sub_kind: "contract_call" },
+  "worker/lib/providers.js#nodePost": { type: "chain_state", by: "method: eth_getLogs → chain_index (event_logs); eth_getBalance, eth_call, eth_getTransactionCount → chain_state" },
   "worker/lib/prices.js#priceTokens": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceNative": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceByLlama": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#nativesByLlama": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceMultipleNatives": { type: "market_feed", sub_kind: "spot_price" },
-  "worker/lib/nft.js#alchemyNftCollections": { type: "chain_index", sub_kind: "nft_ownership", mixed: "floorEth is a marketplace listed_ask riding in an ownership row" },
   "worker/lib/nft.js#moralisNftCollections": { type: "chain_index", sub_kind: "nft_ownership" },
   "worker/lib/nft.js#reservoirNftCollections": { type: "marketplace", sub_kind: "listed_ask", mixed: "ownership counts ride in a marketplace row" },
-  "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the three NFT tiers above; each tier is a call site of its own" },
+  "worker/lib/nft.js#tierFetch": { type: "chain_index", sub_kind: "nft_ownership", by: "timeout wrapper for the two NFT tiers above; each tier is a call site of its own" },
   "worker/lib/fx.js#getUsdFxRate": { type: "market_feed", sub_kind: "fx_rate" },
   "worker/lib/ingest-adapters.js#fetchObservations": { type: "market_feed", sub_kind: "spot_price", by: "per adapter (#144); the fixture adapter serves synthetic spot prices" },
   "worker/lib/ingest-market-sink.js#fetchTransport": { type: "market_feed", by: "per #162 dataset: price → spot_price; supply:* → supply" },
@@ -444,6 +441,36 @@ export function applyContradictions(dims, markers) {
 export function redistributable(register, source_id) {
   const e = register?.sources?.[source_id];
   return !!e && e.redistribution === "allowed";
+}
+
+/** The status shown beside a withheld value. `observed_zero` would state the value (#222). */
+export const withheldStatus = (status) => (status === "observed_zero" ? "observed" : status);
+
+/**
+ * A lineage chain (lineage.js lineageChain) as a public read may show it: the
+ * value of an observation goes only when its source is cleared now, and a
+ * feature's value only when every source behind it is. Ids, times, statuses
+ * and hashes stay, so the withheld value can still be named and checked by
+ * someone who may hold it. Returns { chain, withheld }.
+ */
+export function licensedChain(chain, register) {
+  if (!chain) return { chain, withheld: false };
+  let withheld = false;
+  const hide = (x, source_id) => {
+    withheld = true;
+    const e = register?.sources?.[source_id];
+    return { ...x, status: withheldStatus(x.status), value_text: null, ...("disagreement" in x ? { disagreement: null } : {}), ...("raw_pointer" in x ? { raw_pointer: null } : {}),
+      withheld_under_licence: true, licence: e ? e.licence : "not in the licence register" };
+  };
+  const features = chain.features.map((f) => {
+    const observations = f.observations.map((o) => (o.value_text == null || redistributable(register, o.source_id) ? o : hide(o, o.source_id)));
+    const out = { ...f, observations };
+    if (f.value_text == null && f.disagreement == null) return out; // a conflicting feature has no value, but repeats its sources'
+    const sources = f.observations.length ? f.observations.map((o) => o.source_id) : [null];
+    const held = sources.find((s) => !redistributable(register, s));
+    return held === undefined ? out : hide(out, held);
+  });
+  return { chain: { ...chain, features }, withheld };
 }
 
 /** One item as the public sees it: roles only, no storage key, licence-restricted text removed and named. */

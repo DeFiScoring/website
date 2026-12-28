@@ -14,6 +14,7 @@
 // from worker/. The secret patterns below are adapted from
 // worker/lib/evidence.js containsCredential (#196) plus key and token shapes
 // that a CI system can leak.
+import { DETECTORS } from "./redaction.js";
 
 export const IDENTITIES_CONTRACT_VERSION = 1;
 
@@ -191,18 +192,20 @@ export function permissionMatrixMarkdown(contract) {
 }
 
 // Secret shapes. Synthetic test values are built at run time, never committed.
+// The formats with a fixed shape are INT-015's own (redaction.js), so the
+// repository scan knows every token that ingestion knows. Its rule for
+// NAME=value is not used here: in source code it matches ordinary assignments.
+const FIXED_SHAPES = new Set(["private_key", "github_token", "gitlab_token", "aws_access_key_id", "slack_token", "stripe_key", "google_api_key", "npm_token", "jwt"]);
 const SECRET_PATTERNS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\b(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b/,
-  /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/,
-  /\b[sr]k_(live|test)_[A-Za-z0-9]{16,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bxox[abpr]-[A-Za-z0-9-]{10,}/,
+  // Without the g flag: test() must not remember a position.
+  ...DETECTORS.filter((d) => FIXED_SHAPES.has(d.id)).map((d) => new RegExp(d.re.source, d.re.flags.replace("g", ""))),
   /\bbearer\s+[A-Za-z0-9._~+/-]{16,}=*/i,
   /\/\/[^/\s:@]+:[^/\s@]+@/,
   /[?&;][\w-]*?(api[-_]?key|apikey|access[-_]?token|token|secret|password|signature|sig)=[^&\s]{8,}/i,
   /\b[A-Z][A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PRIVATE_KEY|SIGNING_KEY|API_KEY)\s*[:=]\s*["']?[A-Za-z0-9+/=_-]{16,}/,
   /"[\w-]*?(api[-_]?key|access[-_]?token|client[-_]?secret|secret[-_]?key|private[-_]?key|signing[-_]?key|password)"\s*:\s*"(?!<redacted>")[^"]{8,}"/i,
+  // A quoted password may hold spaces.
+  /(password|passwd|passphrase)(?:(?!passw|passphrase)[\w-])*["']?\s*[:=]\s*("(?!<redacted>")[^"]{12,}"|'(?!<redacted>')[^']{12,}')/i,
 ];
 
 export function containsSecretMaterial(s) {

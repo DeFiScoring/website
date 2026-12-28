@@ -49,6 +49,22 @@ const c = H.counter(), ok = c.check;
       ok(n("no page error, nothing kept in the browser"), !errors.length && await page.evaluate(() => localStorage.length + sessionStorage.length) === 0, errors);
       await ctx.close();
     }
+    {
+      // Going back by keyboard in a low window: the sticky bar covers nothing.
+      who = "auditor";
+      const { ctx, page } = await open(1280, "nodes");
+      await page.setViewportSize({ width: 1280, height: 400 });
+      await page.evaluate(() => { const all = document.querySelectorAll("main a, main button, main [tabindex='0']"); all[all.length - 1].focus(); scrollTo(0, document.documentElement.scrollHeight); });
+      const under = []; let back = 0;
+      for (; back < 60; back++) {
+        await page.keyboard.press("Shift+Tab");
+        const at = await page.evaluate(() => { const e = document.activeElement; return e.closest("main") && { name: e.textContent.trim().slice(0, 40), top: e.getBoundingClientRect().top, bar: document.querySelector(".ds-admin__topbar").getBoundingClientRect().bottom, high: e.offsetHeight }; });
+        if (!at) break;
+        if (at.high < 200 && at.top < at.bar - 1) under.push(at);
+      }
+      ok("Shift+Tab: no control ends up under the bar", back > 3 && !under.length, { back, under });
+      await ctx.close();
+    }
     for (const role of Object.keys(ROLES)) {
       const wrong = [];
       for (const [p, action] of Object.entries(PAGES)) {
@@ -60,12 +76,21 @@ const c = H.counter(), ok = c.check;
       ok(`${role}: sees exactly the sections the permission matrix allows`, !wrong.length, wrong);
     }
     who = "infra_operator";
-    let x = await open(390, "nodes", "?id=ep_fx_eth");
+    let x = await open(390, "nodes");
+    ok("390px list: the quarantined node is first, its state in view without scrolling, and one line counts the states",
+      await x.page.$eval("tbody tr", (r) => r.dataset.endpoint === "ep_fx_eth" && r.children[1].textContent === "Quarantined" && r.children[1].getBoundingClientRect().right <= innerWidth)
+      && await x.page.$$eval("tbody tr", (l) => l.length).then(async (n) => await x.page.textContent(".ds-nodes__summary") === `${n} endpoints · 1 quarantined · ${n - 1} registered, not verified`), await x.page.textContent(".ds-nodes__summary"));
+    await x.ctx.close();
+    x = await open(390, "nodes", "?id=ep_fx_eth");
     ok("390px: one node shows its quarantine and reason, without a control", /lag over budget/.test(await x.page.textContent("main")) && !(await x.page.$("main button")) && await H.horizontalOverflow(x.page) <= 0, await x.page.textContent("main"));
     await x.ctx.close();
     who = null;
     x = await open(390, "models");
-    ok("signed out: the session has ended, no data", await x.page.getAttribute("main [data-gate]", "data-gate") === "reauth");
+    ok("signed out: asked to sign in, no data", await x.page.getAttribute("main [data-gate]", "data-gate") === "reauth" && /^Sign in required/.test((await x.page.textContent("main")).trim()));
+    ok("signed out: signing in leads back to this page", await x.page.getAttribute("main [data-gate] a", "href") === "/account/?next=%2Fadmin%2Fmodels%2F");
+    await x.ctx.close();
+    x = await open(390, "nodes", "?id=ep_fx_eth");
+    ok("signed out on one node: signing in leads back to that node", await x.page.getAttribute("main [data-gate] a", "href") === "/account/?next=" + encodeURIComponent("/admin/nodes/?id=ep_fx_eth"));
     await x.ctx.close();
     w.env.ADMIN_CONSOLE_READS_ENABLED = undefined; who = "owner";
     x = await open(390, "incidents");

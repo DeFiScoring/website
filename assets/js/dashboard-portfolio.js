@@ -1,6 +1,5 @@
 (function () {
   function colorForRisk(r) {
-    if (r == null) return "hsl(220, 15%, 35%)";
     const t = Math.max(0, Math.min(1, r / 100));
     const hue = (1 - t) * 130;
     return "hsl(" + hue + ", 70%, 65%)";
@@ -54,7 +53,7 @@
         heat.innerHTML = '<div class="defi-empty">No native balances detected on Phase 1 chains.</div>';
       } else {
         heat.innerHTML = data.positions.map((p) =>
-          '<div class="defi-heat-cell" style="background:' + colorForRisk(p.risk) + '">' +
+          (p.risk == null ? '<div class="defi-heat-cell defi-heat-cell--unrated">' : '<div class="defi-heat-cell" style="background:' + colorForRisk(p.risk) + '">') +
             '<div class="defi-heat-cell__name">' + p.name + '</div>' +
             '<div class="defi-heat-cell__val">' + p.chain + ' · ' + fmtFiat(p.value_usd, fiat) + '</div>' +
             '<div class="defi-heat-cell__val">' + fmtAmt(p.amount, p.symbol) + '</div>' +

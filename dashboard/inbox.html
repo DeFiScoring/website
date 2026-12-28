@@ -9,6 +9,7 @@ description: "Risk inbox, alert cases and wallet coverage (Pro preview)."
 sitemap: false
 noindex: true
 ---
+{% if site.pro_shell %}
 <!-- Pro risk inbox (#810), alert cases (#811) and coverage ledger (#812).
      Behind the `pro_shell` flag: linked only from the Pro shell. It runs on
      synthetic sample data until the inbox service exists, and says so. -->
@@ -18,6 +19,7 @@ noindex: true
   <section class="pr-card" aria-labelledby="pi-h">
     <h2 class="pr-h" id="pi-h">Risk inbox <span class="pr-sample">Sample</span></h2>
     <p class="pr-muted" id="pi-notice"></p>
+    {% if site.analysis_studio %}<p><a class="pr-btn" style="display:inline-flex;align-items:center;text-decoration:none" href="{{ '/dashboard/analysis/?from=event' | relative_url }}">Analyze</a></p>{% endif %}
     <div class="pr-tabs" role="tablist" aria-label="Inbox views">
       <button class="pr-btn pr-tab" role="tab" id="tab-risk" aria-controls="panel-risk" aria-selected="true">Loans and holdings</button>
       <button class="pr-btn pr-tab" role="tab" id="tab-cases" aria-controls="panel-cases" aria-selected="false" tabindex="-1">Alert cases</button>
@@ -30,3 +32,9 @@ noindex: true
 </div>
 <noscript><p>The inbox is built in your browser and needs JavaScript.</p></noscript>
 <script type="module" src="{{ '/assets/js/pro/inbox-app.js' | relative_url }}"></script>
+{% else %}
+<section aria-labelledby="pi-off">
+  <h2 id="pi-off">Risk inbox is not available yet</h2>
+  <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
+</section>
+{% endif %}

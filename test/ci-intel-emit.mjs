@@ -16,8 +16,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { validateArtifact, testKey } from "../tools/intel/ci/schema.mjs";
-import { buildRecords, provenanceFromEnv, writeArtifact, emitFromRunner, toJsonl, PRODUCER, clip, redactPaths, ASSERTION_BUDGET } from "../tools/intel/ci/emit.mjs";
-import { safeNames, withheldBy, dropCutTail } from "../tools/intel/ci/safe-text.mjs";
+import { buildRecords, provenanceFromEnv, writeArtifact, emitFromRunner, plainNames, toJsonl, PRODUCER, clip, redactPaths, ASSERTION_BUDGET, BYTE_BUDGET, fitBytes } from "../tools/intel/ci/emit.mjs";
+import { compareRecords } from "../tools/intel/ci/compare.mjs";
+import UPLOAD from "../tools/intel/contracts/collector-upload.v1.json" with { type: "json" };
+import { safeNames, withheldBy, dropCutTail, cutToFit } from "../tools/intel/ci/safe-text.mjs";
 import { DETECTORS, classifyRecord } from "../tools/intel/lib/redaction.js";
 import { toEnvelope, CI_ALLOW } from "../tools/intel/lib/ci-envelope.js";
 import { createScanner, ASSERTION_CAP, checkName } from "./lib/run-summary.mjs";
@@ -188,6 +190,23 @@ const big = buildRecords({ results: [{ name: "x", code: 1, status: "failed", pas
 const kept = big.filter((r) => r.schema === "ci-intel/assertion/1" || (r.schema === "ci-intel/failure/1" && r.assertion));
 check("the record budget counts failure records too, stops at the first check that does not fit, and the artifact still validates",
   big.filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.name).join() === "c0,c1,c2" && kept.length === 4 && big.dropped === 7 && validateArtifact(toJsonl(big)).ok, { names: big.filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.name), dropped: big.dropped });
+{
+  const suite = (name, n, failed = false) => ({ name, code: failed ? 1 : 0, status: failed ? "failed" : "passed", passed: failed ? n - 1 : n, total: n, ms: 1, assertions: Array.from({ length: n }, (_, i) => ({ outcome: failed && i === 0 ? "failed" : "passed", name: `${name} check ${i}` })) });
+  const recs = buildRecords({ results: [suite("small", 5), suite("big", 60), suite("mid", 30), suite("red", 80, true)], provenance: prov, startedAt: 0, finishedAt: 1, exitCode: 1 });
+  const bytes = Buffer.byteLength(toJsonl(recs)), of = (f, name) => { const t = f.records.find((r) => r.suite === name); return f.records.filter((r) => r.test === t.id && r.schema === "ci-intel/assertion/1").length; };
+  const all = fitBytes(recs, bytes), one = fitBytes(recs, bytes - 1), min = fitBytes(recs, 1);
+  check("size: records that fit are untouched, to the byte", all.records === recs && all.fits && all.checks === 0);
+  check("size: one byte too many leaves out the largest passed suite, whole", one.fits && one.suites === 1 && one.checks === 60 && of(one, "big") === 0 && of(one, "mid") === 30 && Buffer.byteLength(toJsonl(one.records)) <= bytes, one.checks);
+  check("size: a suite that failed keeps every record, and every suite keeps its counts", !min.fits && of(min, "red") === 80 && min.records.some((r) => r.schema === "ci-intel/failure/1") && min.records.filter((r) => r.schema === "ci-intel/test/1").map((r) => r.checks_total).join() === "5,60,30,80");
+  check("size: what is left is a valid artifact", validateArtifact(toJsonl(one.records)).ok && validateArtifact(toJsonl(min.records)).ok);
+  const diff = compareRecords(recs, one.records).assertions;
+  check("size: a comparison says so, and calls nothing removed", diff.removed === 0 && diff.not_compared.join() === "big", diff);
+  check("size: a suite without check records in both runs is not reported", compareRecords(one.records, one.records).assertions.not_compared.length === 0);
+  const said = [], file = path.join(os.tmpdir(), `ci-intel-size-${process.pid}.jsonl`);
+  emitFromRunner({ file, results: [suite("big", 60)], startedAt: 0, finishedAt: 1, exitCode: 0, byteBudget: 5000, log: (l) => said.push(l) });
+  check("size: the runner's line says how much was left out", /60 passed check\(s\) of the 1 largest suite\(s\) left out/.test(said[0]) && fs.statSync(file).size <= 5000, said); fs.rmSync(file, { force: true });
+  check("size: the budget is below what the collector takes", BYTE_BUDGET < UPLOAD.ingest.max_artifact_bytes);
+}
 check("the default budget leaves room under the schema's record limit", ASSERTION_BUDGET <= LIMITS.records - 10000);
 
 // ---- names that look like credentials or customer data never leave the runner (#1083)
@@ -196,7 +215,7 @@ check("the default budget leaves room under the schema's record limit", ASSERTIO
   const X = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb3dEf6h", J = (...p) => p.join("");
   const CANARIES = {
     private_key: J("-----BEGIN ", "PRIVATE KEY----- ", X), github_token: J("gh", "p_", X), aws_access_key_id: J("AK", "IA", "ABCDEFGH12345678"),
-    slack_token: J("xo", "xb-", "1234567890-abcdef"), stripe_key: J("sk", "_live_", X.slice(0, 24)), google_api_key: J("AI", "za", X.slice(0, 35)),
+    gitlab_token: J("gl", "pat-", X.slice(0, 20)), slack_token: J("xo", "xb-", "1234567890-abcdef"), stripe_key: J("sk", "_live_", X.slice(0, 24)), google_api_key: J("AI", "za", X.slice(0, 35)),
     npm_token: J("np", "m_", X.slice(0, 36)), jwt: J("ey", "JhbGciOiJI", ".", "eyJzdWIiOiIx", ".", "c2lnbmF0dXJl"), url_credentials: J("https://user", ":", "hunter22", "@", "host.invalid/x"),
     authorization_header: J("Authorization: ", "Bearer ", X), secret_assignment: J("pass", "word: ", "correct-horse"), email: J("someone", "@", "customer-mail.com"),
     ipv4_public: J("8.8", ".8.8"), high_entropy: X,
@@ -248,6 +267,24 @@ check("the default budget leaves room under the schema's record limit", ASSERTIO
     { status: real.status, printed: real.stdout.includes(CANARIES.github_token), valid: validateArtifact(body).errors, clean: !body.includes(X.slice(0, 8)), err: real.stderr.slice(-300) });
   // Defence in depth: ingestion does not rely on this. No waiver covers a name, a message or a reason.
   check("#1083 ingestion has no waiver for names, messages or reasons", !CI_ALLOW.some((r) => ["name", "message", "reason"].includes(r.path)));
+}
+
+// ---- text that does not fit, counts that contradict, paths in names, directories that cannot be made
+{
+  const at = (name, o = {}) => buildRecords({ results: [{ name: "x", code: 0, status: "passed", passed: 1, total: 1, ms: 1, assertions: [{ name, outcome: "passed" }], ...o }], provenance: provenanceFromEnv(ACTIONS, { cwd: box }), startedAt: 0, finishedAt: 1, exitCode: 0, root: box });
+  const cut = "word ".repeat(199) + "end A", names = (recs) => recs.filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.name);
+  check("a cut name stays within the schema's 1000 characters", cut.length === 1000 && dropCutTail(cut, 1000).length <= 1000 && dropCutTail(cut, 1000).endsWith(" (cut)") && validateArtifact(toJsonl(at(cut))).ok, validateArtifact(toJsonl(at(cut))).errors);
+  check("cutToFit never leaves half a word", cutToFit("one two three", 11, " (x)") === "one two (x)");
+  const over = at("a", { passed: 3, total: 2 }), t = over.find((r) => r.schema === "ci-intel/test/1");
+  check("counts that contradict each other are left out, and the artifact stays valid", t.checks_passed === null && t.checks_total === null && t.status !== "passed" && validateArtifact(toJsonl(over)).ok, t);
+  const [one, two, plain] = plainNames(["reads /home/someone/a.txt", "reads /home/another/a.txt", "GET /api/v1/users"]);
+  check("absolute paths leave check names, and two such names stay apart", !/someone|another/.test(one + two) && one !== two && plain === "GET /api/v1/users", [one, two, plain]);
+  check("a check name in a record has no control character and no absolute path", names(at("a\u0007b\tc /home/someone/x")).every((n) => !/[\u0000-\u001f]|someone/.test(n)), names(at("a\u0007b\tc /home/someone/x")));
+  // The module and the environment are arguments, never part of the code that runs.
+  const stuck = spawnSync(process.execPath, ["-e", `const [module, env] = process.argv.slice(1);
+    import(module).then((m) => console.log(m.emitFromRunner({ file: "/proc/nope/deep/x.jsonl", results: [], startedAt: 0, exitCode: 0, env: JSON.parse(env), log: () => {} }).errors?.[0]?.code ?? "?"))`,
+    new URL("../tools/intel/ci/emit.mjs", import.meta.url).href, JSON.stringify(ACTIONS)], { encoding: "utf8", timeout: 10000 });
+  check("a directory that cannot be made is a refusal, not a hang", stuck.status === 0 && /^E|write/.test(stuck.stdout.trim()), stuck);
 }
 
 // ---- workflow: the artifact is uploaded without changing the gate

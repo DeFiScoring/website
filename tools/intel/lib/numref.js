@@ -209,7 +209,7 @@ export function fpi(D) { return 16n * fatanInv(5, D) - 4n * fatanInv(239, D); }
 // that the cancellation still leaves `sig` correct digits; Phi(-37) ~ 5.7e-300
 // is computed at about 330 digits.
 export function normCdfRef(x, sig = 40) {
-  const xr = typeof x === "number" ? ratOfNumber(x) : x;
+  const xr = asRat(x);
   const xf = ratToNumber(xr);
   if (!Number.isFinite(xf) || Math.abs(xf) > 1e4) fail("out_of_range", "|x| must be <= 1e4");
   // phi(x) ~ 10^-extra must itself carry sig+extra correct digits, and the
@@ -230,7 +230,7 @@ export function normCdfRef(x, sig = 40) {
 // phi(x) with `sig` correct significant digits: the working precision is
 // raised by the x^2/(2 ln 10) leading zeros of e^{-x^2/2}.
 export function normPdfRef(x, sig = 60) {
-  const xr = typeof x === "number" ? ratOfNumber(x) : x;
+  const xr = asRat(x);
   const xf = ratToNumber(xr);
   const D = sig + Math.ceil((xf * xf) / 2 / Math.LN10) + 10;
   const X = toFixed(xr, D);
@@ -240,7 +240,7 @@ export function normPdfRef(x, sig = 60) {
 // Inverse normal: Newton on normCdfRef from the A&S 26.2.22 estimate. p is a
 // rational (or a double, taken at its exact binary value), 0 < p < 1.
 export function normInvRef(p, sig = 40) {
-  const pr = typeof p === "number" ? ratOfNumber(p) : p;
+  const pr = asRat(p);
   if (rcmp(pr, R0) <= 0 || rcmp(pr, R1) >= 0) fail("out_of_range", "p must be in (0, 1)");
   const half = rat(1n, 2n);
   const c = rcmp(pr, half);
@@ -265,7 +265,13 @@ export function normInvRef(p, sig = 40) {
 
 /* -------------------------------------------------------------- exact statistics */
 
-const asRats = (xs) => xs.map((x) => ratOfNumber(x));
+// Every reference below takes a number, read as its exact binary value, or a
+// rational, so that "0.02" can also mean 1/50 (ratOfDecimalText).
+const isRat = (x) => x !== null && typeof x === "object" && typeof x.n === "bigint" && typeof x.d === "bigint";
+const asRat = (x) => (isRat(x) ? rat(x.n, x.d) : ratOfNumber(x));
+const isZero = (x) => asRat(x).n === 0n;
+const printed = (p) => (isRat(p) ? asRat(p) : ratOfPrinted(p)); // a number read as its printed decimal
+const asRats = (xs) => xs.map(asRat);
 
 export function sumRef(xs) { return asRats(xs).reduce(radd, R0); }
 export function meanRef(xs) { return rdiv(sumRef(xs), rint(xs.length)); }
@@ -280,7 +286,7 @@ const sortRats = (rs) => rs.slice().sort(rcmp);
 // type1 with p read as its printed decimal: k = ceil(n p), clamped to [1, n].
 export function quantileType1Ref(xs, p) {
   const v = sortRats(asRats(xs));
-  const np = rmul(rint(v.length), ratOfPrinted(p));
+  const np = rmul(rint(v.length), printed(p));
   let k = Number(-floorDiv(-np.n, np.d)); // ceil
   k = Math.min(v.length, Math.max(1, k));
   return v[k - 1];
@@ -289,7 +295,7 @@ export function quantileType1Ref(xs, p) {
 // type7 with p at its exact binary value: h = (n-1) p, exact interpolation.
 export function quantileType7Ref(xs, p) {
   const v = sortRats(asRats(xs));
-  const h = rmul(rint(v.length - 1), ratOfNumber(p));
+  const h = rmul(rint(v.length - 1), asRat(p));
   const lo = Number(floorDiv(h.n, h.d));
   if (lo >= v.length - 1) return v[v.length - 1];
   const g = rsub(h, rint(lo));
@@ -297,15 +303,15 @@ export function quantileType7Ref(xs, p) {
 }
 
 export function historicalVarRef(pnl, alpha) {
-  return quantileType1Ref(pnl.map((x) => -x), alpha);
+  return quantileType1Ref(pnl.map((x) => rneg(asRat(x))), alpha);
 }
 
 // Acerbi-Tasche ES: (1/(1-alpha)) * integral_alpha^1 of the empirical loss
 // quantile function, computed as an exact integral over the n steps of the
 // type1 quantile (each order statistic x_(k) covers u in ((k-1)/n, k/n]).
 export function historicalEsRef(pnl, alpha) {
-  const L = sortRats(pnl.map((x) => ratOfNumber(-x)));
-  const a = ratOfPrinted(alpha);
+  const L = sortRats(pnl.map((x) => rneg(asRat(x))));
+  const a = printed(alpha);
   const n = L.length;
   let integral = R0;
   for (let k = 1; k <= n; k++) {
@@ -320,28 +326,30 @@ export function historicalEsRef(pnl, alpha) {
 /* -------------------------------------------------------------- PD, ECL, VaR (reference) */
 
 const D_DEFAULT = 60;
-const fixedOf = (x, D) => toFixed(typeof x === "number" ? ratOfNumber(x) : x, D);
+const fixedOf = (x, D) => toFixed(asRat(x), D);
 
-// (1 + r)^(-y) for rationals r > -1, y, as a rational at D digits.
+// (1 + r)^(-y) for rationals r > -1, y: exact for a whole y from 0 to 400,
+// otherwise a rational at D digits.
 function powNeg(r, y, D) {
+  if (y.d === 1n && y.n >= 0n && y.n <= 400n) { const b = radd(R1, r); return rdiv(R1, rat(b.n ** y.n, b.d ** y.n)); }
   const base = fixedOf(radd(R1, r), D);
   return fromFixed(fexpRaw(-fmul(fixedOf(y, D), fln(base, D), D), D), D);
 }
 
 // Fixed point keeps D places after the point. Small inputs need more of them
 // for the same number of significant digits.
-const places = (D, ...xs) => xs.reduce((n, x) => { const v = Math.abs(typeof x === "number" ? x : ratToNumber(x)); return v > 0 && v < 1 ? n + Math.ceil(-Math.log10(v)) : n; }, D);
+const places = (D, ...xs) => xs.reduce((n, x) => { const v = Math.abs(isRat(x) ? ratToNumber(x) : x); if (v === 0 && !isZero(x)) fail("out_of_range", "nonzero but below the smallest double"); return v > 0 && v < 1 ? n + Math.ceil(-Math.log10(v)) : n; }, D);
 
 export function pdHorizonRef(pd1, t, D0 = D_DEFAULT) {
   const D = places(D0, pd1, t);
   const one = P(D);
   const q = one - fixedOf(pd1, D);
-  if (q === 0n) return t === 0 ? R0 : R1;
+  if (q === 0n) return isZero(t) ? R0 : R1;
   return fromFixed(one - fexpRaw(fmul(fixedOf(t, D), fln(q, D), D), D), D);
 }
 export function hazardFromPdRef(pd, t, D0 = D_DEFAULT) {
   const D = places(D0, pd);
-  return rdiv(fromFixed(-fln(P(D) - fixedOf(pd, D), D), D), ratOfNumber(t));
+  return rdiv(fromFixed(-fln(P(D) - fixedOf(pd, D), D), D), asRat(t));
 }
 export function pdFromHazardRef(lambda, t, D0 = D_DEFAULT) {
   const D = places(D0, lambda, t);
@@ -349,39 +357,39 @@ export function pdFromHazardRef(lambda, t, D0 = D_DEFAULT) {
 }
 
 export function vasicekRef(pd, rho, q, sig = 40) {
-  if (pd === 0 || pd === 1) return ratOfNumber(pd);
+  if (isZero(pd) || rcmp(asRat(pd), R1) === 0) return asRat(pd);
   const D = sig + 20;
   const a = normInvRef(pd, sig + 5), b = normInvRef(q, sig + 5);
   const sr = fromFixed(fsqrt(fixedOf(rho, D), D), D);
-  const s1 = fromFixed(fsqrt(fixedOf(rsub(R1, ratOfNumber(rho)), D), D), D);
+  const s1 = fromFixed(fsqrt(fixedOf(rsub(R1, asRat(rho)), D), D), D);
   const z = rdiv(radd(a, rmul(sr, b)), s1);
   return normCdfRef(rat(ratRound(z, D, "half_even"), P(D)), sig);
 }
 
 export function ecl12mRef({ pd12, lgd, ead, eir = 0, timing = 1 }, D = D_DEFAULT) {
-  const base = rmul(rmul(ratOfNumber(pd12), ratOfNumber(lgd)), ratOfNumber(ead));
-  if (eir === 0 || timing === 0) return base;
-  return rmul(base, powNeg(ratOfNumber(eir), ratOfNumber(timing), D));
+  const base = rmul(rmul(asRat(pd12), asRat(lgd)), asRat(ead));
+  if (isZero(eir) || isZero(timing)) return base;
+  return rmul(base, powNeg(asRat(eir), asRat(timing), D));
 }
 
 export function eclLifetimeRef({ marginalPd, lgd, ead, eir = 0, periodYears = 1 }, D = D_DEFAULT) {
   let s = R0;
   marginalPd.forEach((m, i) => {
     const L = Array.isArray(lgd) ? lgd[i] : lgd;
-    let term = rmul(rmul(ratOfNumber(m), ratOfNumber(L)), ratOfNumber(ead[i]));
-    if (eir !== 0) term = rmul(term, powNeg(ratOfNumber(eir), rmul(rint(i + 1), ratOfNumber(periodYears)), D));
+    let term = rmul(rmul(asRat(m), asRat(L)), asRat(ead[i]));
+    if (!isZero(eir)) term = rmul(term, powNeg(asRat(eir), rmul(rint(i + 1), asRat(periodYears)), D));
     s = radd(s, term);
   });
   return s;
 }
 
 export function normalVarRef({ mu, sigma, alpha }, sig = 40) {
-  return radd(rneg(ratOfNumber(mu)), rmul(ratOfNumber(sigma), normInvRef(alpha, sig)));
+  return radd(rneg(asRat(mu)), rmul(asRat(sigma), normInvRef(alpha, sig)));
 }
 export function normalEsRef({ mu, sigma, alpha }, sig = 40) {
   const z = normInvRef(alpha, sig);
   const phi = normPdfRef(z, sig + 20);
-  return radd(rneg(ratOfNumber(mu)), rdiv(rmul(ratOfNumber(sigma), phi), rsub(R1, ratOfNumber(alpha))));
+  return radd(rneg(asRat(mu)), rdiv(rmul(asRat(sigma), phi), rsub(R1, asRat(alpha))));
 }
 
 // Self-check constants used by the harness to qualify this module first.

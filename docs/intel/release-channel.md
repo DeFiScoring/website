@@ -28,7 +28,7 @@ The record's `candidate_id` is `cnd_` plus the first 24 hex characters of the `a
 
 In order, and refusing the whole release on the first failure:
 
-1. Replays the admission log. State never comes from a caller's item map.
+1. Replays the admission log. State never comes from a caller's item map. The log must still hold the entries the release was built from.
 2. Verifies the INT-027 release: signature, window, generation chain, live admission and object bytes. A key revoked by publish time is refused, whatever `created_at` says.
 3. Validates the current revocation notice. It refuses a revoked generation, and a notice issued before the release, because clients refuse that pair. Issue a notice with every release.
 4. Asks the INT-023 rights check again for every item, now and for the release's uses. A right withdrawn since the build refuses the release.
@@ -84,8 +84,9 @@ Compares every published record with the admission log. A record whose item is n
 
 ## Limits
 
-- Library only. The bucket binding, scheduling, the release key and the Worker route are not part of this. `channelReader()` is the `getObject` that `handleReleaseRead()` expects.
+- Library only. `tools/intel/local/release.mjs` uses it for a local workspace ([releases.md](releases.md#releasing-from-a-local-workspace)). The hosted bucket binding, scheduling, the release key and the Worker route are not part of this. `channelReader()` is the `getObject` that `handleReleaseRead()` expects.
 - Nothing is deleted from the bucket. Clients stop using a revoked record at once, but its bytes stay readable to a holder of the sync token. A leaked secret or withdrawn licence also needs its object deleted by the bucket's owner.
+- The first release has no earlier one to compare with, and entries removed from the end that are newer than the last release are not noticed here. Record the log's head elsewhere and pass it to `createKnowledge({ recorded })`.
 - The admission log is hash-chained, not signed. Whoever can rewrite the whole log can forge an approval; protecting the stored log belongs to the persistence work.
 - The caller stores the previous channel manifest's sha256 next to the previous INT-027 manifest digest.
 

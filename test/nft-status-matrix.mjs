@@ -162,7 +162,7 @@ for (const [name, entry] of Object.entries(HAND)) {
     body.status === "unavailable" && body.totalNfts === null, body);
 }
 check("a labelled entry inside the window is replayable",
-  isReplayableNftEntry({ status: "observed_zero", collections: [], as_of: new Date(clock - 10e3).toISOString(), source: "alchemy" }, clock));
+  isReplayableNftEntry({ status: "observed_zero", collections: [], as_of: new Date(clock - 10e3).toISOString(), source: "moralis" }, clock));
 
 // --- genuine zero after a nonzero reading (S02-084) -----------------------------------------
 // docs/data-status.md: observed_zero is a real answer, usable as 0. After the

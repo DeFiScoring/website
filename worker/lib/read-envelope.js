@@ -96,6 +96,9 @@ export function envelope({ data, status, asOf, knownAt, now, policyVersion = nul
   };
 }
 
+/** How long a cache may keep a body pinned to the past, in seconds. */
+export const REVOCABLE_MAX_AGE_S = 300;
+
 /** A JSON Response with ETag and as-of cache semantics.
  *
  * `authority` (optional, #754): the publication-authority verdict for the
@@ -103,14 +106,18 @@ export function envelope({ data, status, asOf, knownAt, now, policyVersion = nul
  * answer, the response is never a 304 and never shared-cacheable, so a
  * conditional read cannot endorse a withdrawn or superseded package. Callers
  * that pass nothing keep the previous behaviour.
- * `noStore` (optional): a write's answer, such as a corrections receipt that
- * names one reporter's request_id, is never stored by any cache.
+ * `noStore` (optional): an answer no cache may store or confirm with a 304: a
+ * write's answer, such as a corrections receipt that names one reporter's
+ * request_id, or a body that carries a withdrawn model's rating (#754).
  */
 export async function respond(body, { httpStatus = 200, explicitAsOf = false, request, authority = null, noStore = false } = {}) {
   const { generated_at, ...metaRest } = body.meta;
   const etag = `"${(await sha256Hex(canonicalJson({ ...body, meta: metaRest }))).slice(0, 32)}"`;
   const endorses = authority == null || authority.verdict === 'serve_current' || authority.verdict === 'revalidate';
-  // A past as-of with a pinned known-at never changes: cache it long.
+  // A read pinned to the past keeps its data, but not for ever its permission:
+  // a source licence can end and a model can be withdrawn (#754, #195). It is
+  // cached for REVOCABLE_MAX_AGE_S, which is therefore the longest a cache can
+  // go on answering with a value that was withdrawn at the source.
   // A current read is a hot read: short, revalidated by ETag.
   // A private (per-tenant) variant never goes to a shared cache.
   // Never stored by any cache: a server error, a rate-limit refusal (it says
@@ -118,10 +125,10 @@ export async function respond(body, { httpStatus = 200, explicitAsOf = false, re
   // not endorse the current package.
   const cache = httpStatus >= 500 || httpStatus === 429 || noStore || !endorses ? 'no-store'
     : authority?.private === true ? 'private, max-age=0, must-revalidate'
-    : explicitAsOf ? 'public, max-age=86400' : 'public, max-age=60, must-revalidate';
+    : explicitAsOf ? `public, max-age=${REVOCABLE_MAX_AGE_S}, must-revalidate` : 'public, max-age=60, must-revalidate';
   const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, etag, 'x-content-type-options': 'nosniff' };
   if (authority?.private === true) headers.vary = 'Authorization, Cookie';
-  if (request && httpStatus === 200 && endorses && request.headers.get('if-none-match') === etag) {
+  if (request && httpStatus === 200 && endorses && !noStore && request.headers.get('if-none-match') === etag) {
     return new Response(null, { status: 304, headers });
   }
   return new Response(JSON.stringify(body), { status: httpStatus, headers });

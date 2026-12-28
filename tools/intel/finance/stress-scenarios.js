@@ -19,10 +19,9 @@
  * they plug into checkProperty (./property.js) unchanged.
  *
  * The numerical reference is injected (REFERENCE_INTERFACE): the default is
- * ./stress-oracles.js, PROVISIONAL UNTIL DeFiScoring/website#1112 (INT-044)
- * supplies the qualified one. Chain-state scenario sources are injected
- * (FIXTURE_INTERFACE), PROVISIONAL UNTIL DeFiScoring/website#1113 (INT-045);
- * only synthetic sources exist today, and a non-synthetic one is refused.
+ * ./stress-oracles.js, which computes with the exact rationals of INT-044
+ * (#1112). Scenario sources are injected (FIXTURE_INTERFACE); a non-synthetic
+ * one is refused, because no chain state has been admitted (#1093).
  *
  * Synthetic benchmarks with no predictive claim: nothing here is a
  * probability, a forecast or an expected loss.
@@ -30,6 +29,7 @@
 import { createHash } from "node:crypto";
 import { G, mulberry32, caseSeed, formatScaled } from "./prng.js";
 import { FAMILIES, BOUNDS, PARAM_FIELDS, ORACLES_VERSION, validateParams, runOracle, ORACLES } from "./stress-oracles.js";
+import { CONTRACT_VERSION as NUMREF_VERSION } from "../lib/numref.js";
 
 export const SCENARIOS_VERSION = "stress-scenarios/1";
 export const SCENARIO_SCHEMA = "intel.stress-scenario/1";
@@ -73,11 +73,10 @@ export const RESULT_FIELDS = Object.freeze({
   solvency: Object.freeze(["assets_after", "capital", "breach_set", "insolvent_set", "capital_shortfall", "insolvency_shortfall"]),
 });
 
-export const PROVISIONAL = Object.freeze({ reference: "DeFiScoring/website#1112", fixtures: "DeFiScoring/website#1113" });
-export const REFERENCE_INTERFACE = Object.freeze({ id: "string", provisional_until: "array", contagion: "function", liquidity: "function", solvency: "function" });
-export const FIXTURE_INTERFACE = Object.freeze({ id: "string", provisional_until: "array", synthetic: "boolean", scenarios: "function" });
-/** The default numerical reference: the exact oracles, provisional until #1112. */
-export const defaultReference = Object.freeze({ id: ORACLES_VERSION, provisional_until: [PROVISIONAL.reference], ...ORACLES });
+export const REFERENCE_INTERFACE = Object.freeze({ id: "string", arithmetic: "string", contagion: "function", liquidity: "function", solvency: "function" });
+export const FIXTURE_INTERFACE = Object.freeze({ id: "string", synthetic: "boolean", scenarios: "function" });
+/** The default numerical reference: the exact oracles, over the rationals of INT-044. */
+export const defaultReference = Object.freeze({ id: ORACLES_VERSION, arithmetic: NUMREF_VERSION, ...ORACLES });
 
 function shapeProblems(obj, iface, at) {
   if (!obj || typeof obj !== "object") return [`${at} must be an object`];
@@ -85,15 +84,14 @@ function shapeProblems(obj, iface, at) {
 }
 export function validateReference(ref) {
   const p = shapeProblems(ref, REFERENCE_INTERFACE, "reference");
-  if (!p.length && !ref.provisional_until.includes(PROVISIONAL.reference) && ref.id === ORACLES_VERSION) p.push(`reference: the built-in oracles are provisional until ${PROVISIONAL.reference}`);
+  if (!p.length && ref.arithmetic !== NUMREF_VERSION) p.push(`reference.arithmetic must be ${NUMREF_VERSION}`);
   return p;
 }
-/** A scenario source (chain-state fixtures, #1113). Only synthetic sources are accepted until #1113 qualifies one. */
+/** A scenario source. Only synthetic ones are accepted: no chain state has been admitted (#1093). */
 export function validateFixtureSource(src) {
   const p = shapeProblems(src, FIXTURE_INTERFACE, "fixtures");
   if (p.length) return p;
-  if (src.synthetic !== true) p.push(`fixtures: only synthetic sources are accepted until ${PROVISIONAL.fixtures}`);
-  if (!src.provisional_until.includes(PROVISIONAL.fixtures)) p.push(`fixtures: must be marked provisional until ${PROVISIONAL.fixtures}`);
+  if (src.synthetic !== true) p.push("fixtures: only synthetic sources are accepted; no chain state has been admitted (#1093)");
   return p;
 }
 
@@ -189,7 +187,7 @@ export function generateScenario(family, seed, { id = null, reference = defaultR
     expected_sha256: scenarioHash({ family, params, expected }),
     provenance: {
       derivation: "oracle", generator: SCENARIOS_VERSION, oracle: reference.id, prng: "mulberry32 (tools/intel/finance/prng.js, #1114)",
-      replay: `generateScenario("${family}", ${seed})`, reference_provisional_until: PROVISIONAL.reference, fixtures_provisional_until: PROVISIONAL.fixtures,
+      replay: `generateScenario("${family}", ${seed})`, arithmetic: reference.arithmetic,
     },
     status: "synthetic",
   };

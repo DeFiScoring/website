@@ -1,7 +1,7 @@
 {
-  "$comment": "INT-011 (#1079): trusted artifact collector. Provides intel.collector-upload.v1 (tools/intel/contracts/interfaces.v1.json, #1141). The collector runs in a trusted workflow_run job, reads provenance from the GitHub API (never from the artifact), downloads one Actions artifact with bounded size and manual redirects, verifies its SHA-256 digest and its run, attempt, commit and name, inspects the archive within limits, never executes or writes artifact content, and builds an upload envelope for the ingest Worker (INT-013). It does not send it. Checked by test/intel-collector.mjs. Since 1.1.0 the ingest request follows INT-013 (#1081), INT-014 (#1082), INT-018 (#1086, Ed25519) and INT-007 (#1075) records; the provisional HMAC signature of 1.0.0 is gone. Since 1.2.0 INT-007 records are sent in the INT-014 envelope, and an artifact over one batch is split. Since 1.3.0 the coverage workflow (INT-009, #1077) is a listed source.",
+  "$comment": "INT-011 (#1079): trusted artifact collector. Provides intel.collector-upload.v1 (tools/intel/contracts/interfaces.v1.json, #1141). The collector runs in a trusted workflow_run job, reads provenance from the GitHub API (never from the artifact), downloads one Actions artifact with bounded size and manual redirects, verifies its SHA-256 digest and its run, attempt, commit and name, inspects the archive within limits, never executes or writes artifact content, and builds an upload envelope for the ingest Worker (INT-013). It does not send it. Checked by test/intel-collector.mjs. Since 1.1.0 the ingest request follows INT-013 (#1081), INT-014 (#1082), INT-018 (#1086, Ed25519) and INT-007 (#1075) records; the provisional HMAC signature of 1.0.0 is gone. Since 1.2.0 INT-007 records are sent in the INT-014 envelope, and an artifact over one batch is split. Since 1.3.0 the coverage workflow (INT-009, #1077) is a listed source. Since 1.4.0 merge_group is no longer a listed event: its branch is never main, so such a run was always untrusted; unaccounted-data is a refusal, and branch and entry names are redacted.",
   "schema": "intel.collector-upload",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "status": "provisional",
   "issue": 1079,
   "collector_context": {
@@ -16,7 +16,7 @@
   "trusted_source": {
     "workflow_paths": [".github/workflows/ci.yml", ".github/workflows/tests.yml", ".github/workflows/intel-coverage.yml"],
     "branches": ["main"],
-    "events": ["push", "schedule", "workflow_dispatch", "merge_group"]
+    "events": ["push", "schedule", "workflow_dispatch"]
   },
   "limits": {
     "max_zip_bytes": 52428800,
@@ -59,6 +59,7 @@
     "size-mismatch": "an entry inflates to another size than it declares",
     "crc-mismatch": "an entry's CRC-32 differs from the one it declares",
     "overlap": "two entries' data ranges overlap, or an entry's data lies outside the archive",
+    "unaccounted-data": "the archive holds bytes that belong to no entry, or a central directory entry it does not count",
     "header-mismatch": "an entry's local header disagrees with its central directory record",
     "rate-limited": "the GitHub API or storage answered with a rate limit",
     "permission-denied": "401, or 403 without a rate-limit signal",

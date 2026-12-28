@@ -8,6 +8,8 @@ import { PROTOCOL_SCORE_KEY, handleProtocolScore } from "./protocol-score.js";
 
 /* ------------------------- Wallet exposure scanner ------------------------- */
 
+const HISTORY_LIMIT = 100; // newest transactions, and newest token transfers, read on each chain
+
 async function loadProtocolCatalog(env) {
   const url = env.PROTOCOL_CATALOG_URL;
   if (!url) throw new Error("PROTOCOL_CATALOG_URL not configured");
@@ -104,16 +106,18 @@ export async function handleExposure(request, env) {
     return json(errorBody("exposure", e, "Catalog unavailable"), 502);
   }
 
-  // Pull last 100 native txs + 100 token txs per chain. Match `to` and `contractAddress`
+  // Pull the last HISTORY_LIMIT native txs and token txs per chain. A full page may have older ones behind it,
+  // so that chain is listed in limited_chains and the scan is partial. Match `to` and `contractAddress`
   // against the catalog index.
   const interactions = new Map(); // key: chain_id|addr  -> { ...meta, lastSeen }
-  const chainErrors = {};
+  const chainErrors = {}, limitedChains = [];
   await Promise.all(Object.entries(CHAIN_IDS).map(async ([_, chainId]) => {
     try {
       const [txs, tokenTxs] = await Promise.all([
-        etherscanCall(env, chainId, { module: "account", action: "txlist", address: wallet, page: 1, offset: 100, sort: "desc" }),
-        etherscanCall(env, chainId, { module: "account", action: "tokentx", address: wallet, page: 1, offset: 100, sort: "desc" }),
+        etherscanCall(env, chainId, { module: "account", action: "txlist", address: wallet, page: 1, offset: HISTORY_LIMIT, sort: "desc" }),
+        etherscanCall(env, chainId, { module: "account", action: "tokentx", address: wallet, page: 1, offset: HISTORY_LIMIT, sort: "desc" }),
       ]);
+      if ([txs, tokenTxs].some((list) => Array.isArray(list) && list.length >= HISTORY_LIMIT)) limitedChains.push(chainId);
       const idx = index[chainId];
       if (!idx) return;
       const consider = (addr, tsSec) => {
@@ -190,6 +194,7 @@ export async function handleExposure(request, env) {
     by_status: exposures.reduce((m, e) => { m[e.status] = (m[e.status] || 0) + 1; return m; }, {}),
     catalog_size: catalog.protocols.length,
     chain_errors: Object.keys(chainErrors).length ? chainErrors : null,
+    ...(limitedChains.length ? { history_limit: HISTORY_LIMIT, limited_chains: limitedChains.sort((a, b) => a - b) } : {}),
   };
   const now = new Date().toISOString();
   const payload = {
@@ -197,10 +202,10 @@ export async function handleExposure(request, env) {
     wallet: walletLower,
     exposures,
     summary,
-    ...exposureScanStatus(Object.values(CHAIN_IDS), chainErrors, now),
+    ...exposureScanStatus(Object.values(CHAIN_IDS), chainErrors, now, limitedChains),
     cached: false, timestamp: now,
   };
-  if (env.DEFI_CACHE && payload.status === STATUS.OBSERVED) { // #124: a scan with a failed chain is not replayed
+  if (env.DEFI_CACHE && (payload.status === STATUS.OBSERVED || payload.reason === "history_limit_reached")) { // #124: a scan with a failed chain is not replayed
     const ttl = Number(env.EXPOSURE_CACHE_TTL_SECONDS || "600");
     await env.DEFI_CACHE.put(exposureKey, JSON.stringify(payload), { expirationTtl: ttl });
   }

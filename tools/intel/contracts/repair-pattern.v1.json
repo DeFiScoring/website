@@ -27,7 +27,7 @@
   "admitted": "always false here; admission is INT-025's",
   "qualification_rules": [
     "the ledger replays (each entry under the rules it was written by)",
-    "every link is confirmed now and its stored evidence still passes the current rules (rc/2)",
+    "every link is confirmed now and its stored evidence still passes the current rules (rc/4)",
     "the repair passes the review gate (independent approval on head, no changes requested)",
     "trusted reproduction before the fix and trusted pass after it (no passing-only claim)",
     "the change is not test-only",
@@ -77,7 +77,7 @@
   "admission": {
     "contract": "intel.admission-state.v1",
     "initial_state": "quarantine",
-    "status": "matches INT-025 PR #1307; provisional until it lands (#1093)",
+    "status": "every submission is checked by INT-025's validateSubmission (tools/intel/lib/admission.mjs)",
     "submission_fields": [
       "contract",
       "subject",
@@ -86,6 +86,7 @@
       "evidence",
       "reviewer_must_not_be"
     ],
+    "subject_id": "the INT-022 identity int:knowledge:<32 hex> of (schema, candidate id); INT-025 cannot promote any other id",
     "submitter": "{ role, id }, supplied by the caller; never derived from the candidate",
     "digests": "sha256:<64 hex>",
     "evidence": "one entry per distinct digest"

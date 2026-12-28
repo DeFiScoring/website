@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import {
   MEASURE, COHORT_STATUS, ROW_STATUS, COHORT_TRANSFORMS_VERSION,
-  rankCohort, rwaCohorts, rwaRow, nftIndicativeCohort, nftRow,
+  rankCohort, rwaCohorts, rwaRow, nftIndicativeCohort, nftRow, nftEvidence,
 } from "../worker/lib/cohort-transforms.js";
 import { fid } from "./fixtures/cap/netting-universe.mjs";
 
@@ -110,7 +110,7 @@ check("unknown cohort throws, including the retired rwa-nav", throwsType(() => r
 check("non-USD NAV per token with FX for the valuation date converts exactly (1,000,000 × 1 EUR × 1.08)", find(rep, rwa.eurf).value.value === "1080000.000000");
 check("non-USD NAV with FX for another date → withheld, not converted at the wrong rate", find(rep, rwa.eurx).reason === "nav:fx-not-for-valuation-date");
 {
-  const noFx = rwaRow(T(rwa.eurf, "represented"), rwaObs.filter((x) => x.subject_id === rwa.eurf).map((x) => (x.kind === "nav" ? { ...x, fx: undefined } : x)), { asOf: AS_OF });
+  const noFx = rwaRow(T(rwa.eurf, "represented"), rwaObs.filter((x) => x.subject_id === rwa.eurf).map((x) => (x.kind === "nav" ? { ...x, fx: undefined } : x)), { asOf: AS_OF, navBudgetMs: NAV_BUDGET });
   check("non-USD NAV without FX → withheld (no 1:1 fallback)", noFx.status === ROW_STATUS.withheld && noFx.reason === "value:missing-fx", noFx);
 }
 check("empty successful NAV feed → unavailable, never $0", find(dist, rwa.empty).status === ROW_STATUS.unavailable && find(dist, rwa.empty).reason === "nav:empty-feed" && !find(dist, rwa.empty).value);
@@ -119,7 +119,7 @@ check("empty successful NAV feed → unavailable, never $0", find(dist, rwa.empt
   check("curated NAV per token with steward role, document and review date → ranked as curated, with those shown",
     c.status === ROW_STATUS.curated && c.nav.curated.stewardRole === "rwa-steward" && c.nav.curated.documentRef.startsWith("fixture://"));
   check("curated NAV without a document → withheld, its value never shown", find(dist, rwa.bad).reason === "nav:curated-without-document" && !find(dist, rwa.bad).value);
-  const person = rwaRow(T(rwa.cur, "distributed"), rwaObs.filter((x) => x.subject_id === rwa.cur).map((x) => (x.kind === "nav" ? { ...x, curated: { ...steward, steward_role: "Jane Doe" } } : x)), { asOf: AS_OF });
+  const person = rwaRow(T(rwa.cur, "distributed"), rwaObs.filter((x) => x.subject_id === rwa.cur).map((x) => (x.kind === "nav" ? { ...x, curated: { ...steward, steward_role: "Jane Doe" } } : x)), { asOf: AS_OF, navBudgetMs: NAV_BUDGET });
   check("a personal name in place of a steward role is rejected", person.reason === "nav:curated-without-steward-role");
 }
 check("a distributed asset's supply must be chain-observed; a platform-reported (curated) supply is refused",
@@ -133,14 +133,14 @@ check("a type without steward evidence → unclassified type-without-evidence", 
   // Reconstruction as of a snapshot (#167): evidence reviewed after it is not read.
   const late = { ...typeEv, review_date: AS_OF + DAY };
   check("type evidence reviewed after the snapshot → type-reviewed-after-snapshot, not placed",
-    rwaRow({ id: rwa.fund, tokenizationType: "distributed", typeEvidence: late }, rwaObs, { asOf: AS_OF }).reason === "type-reviewed-after-snapshot");
+    rwaRow({ id: rwa.fund, tokenizationType: "distributed", typeEvidence: late }, rwaObs, { asOf: AS_OF, navBudgetMs: NAV_BUDGET }).reason === "type-reviewed-after-snapshot");
   const lateObs = rwaObs.map((o) => (o.curated ? { ...o, curated: { ...o.curated, review_date: AS_OF + DAY } } : o));
   check("steward evidence on an observation reviewed after the snapshot is not read",
     rwaCohorts(rwaAssets, lateObs, { asOf: AS_OF, navBudgetMs: NAV_BUDGET }).cohorts["rwa-represented"].withheld.some((r) => /curated-reviewed-after-snapshot/.test(r.reason)));
 }
 check("a type outside distributed/represented → type-unknown", rwaRow({ id: rwa.noev, tokenizationType: "native", typeEvidence: typeEv }, [], {}).reason === "type-unknown");
 check("missing evidence on a supply observation → withheld supply:no-evidence",
-  rwaRow(T(rwa.fund, "distributed"), [{ ...rwaObs[0], evidence: undefined }, rwaObs[1]], { asOf: AS_OF }).reason === "supply:no-evidence");
+  rwaRow(T(rwa.fund, "distributed"), [{ ...rwaObs[0], evidence: undefined }, rwaObs[1]], { asOf: AS_OF, navBudgetMs: NAV_BUDGET }).reason === "supply:no-evidence");
 check("coverage: distributed 2 ranked of 6 eligible (0.333333), catalogued 7 with the stablecoin; represented reference 1,830,000 / 3,660,000 = 0.500000",
   dist.coverage.denominator === 6 && dist.coverage.catalogued === 7 && dist.coverage.ratio === "0.333333"
   && rep.coverage.reference.status === "computed" && rep.coverage.reference.ratio === "0.500000", [dist.coverage, rep.coverage.reference]);
@@ -206,7 +206,7 @@ check("spam collection → excluded with reason; absent from ranking and total; 
   nf(nft.spam).status === ROW_STATUS.excludedSpam && N.excluded.some((r) => r.id === nft.spam) && !N.ranked.some((r) => r.id === nft.spam));
 check("an excluded collection keeps its review state; none recorded → unreviewed, never confirmed", nf(nft.spam).review?.state === "unreviewed" && nf(nft.spam).review.reviewedAt === null);
 {
-  const ex = (inc) => nftRow({ id: "nft_x", inclusion: { status: "excluded", reason: "spam", ...inc } }, [], { asOf: AS_OF }).review;
+  const ex = (inc) => nftRow({ id: "nft_x", inclusion: { status: "excluded", reason: "spam", ...inc } }, [], { asOf: AS_OF, floorBudgetMs: FLOOR_BUDGET }).review;
   check("a dated review of an exclusion is kept; an undated one, or one after the snapshot, reads unreviewed",
     ex({ review_state: "confirmed", reviewed_at: AS_OF - DAY }).state === "confirmed" && ex({ review_state: "confirmed" }).state === "unreviewed" && ex({ review_state: "confirmed", reviewed_at: AS_OF + DAY }).state === "unreviewed",
     ex({ review_state: "confirmed", reviewed_at: AS_OF + DAY }));
@@ -235,7 +235,7 @@ check("two collections sharing one contract are two subjects with distinct eligi
     c.value.value === "1200000.000000" && c.floor.quotePrice.amount === "1200", c.floor);
   const before = nftIndicativeCohort(collections, nftObs.map((x) => (x.subject_id === nft.crypto ? { ...x, observed_at: AS_OF - 2 * DAY } : x)), { asOf: AS_OF - 2 * DAY + 1, floorBudgetMs: FLOOR_BUDGET });
   check("…and before the shock it used the earlier price (0.5 × 2000 × 2000)", before.ranked.find((r) => r.id === nft.crypto).value.value === "2000000.000000");
-  const noQuote = nftRow(collections.find((x) => x.id === nft.crypto), nftObs.filter((x) => x.subject_id !== QUOTE), { asOf: AS_OF });
+  const noQuote = nftRow(collections.find((x) => x.id === nft.crypto), nftObs.filter((x) => x.subject_id !== QUOTE), { asOf: AS_OF, floorBudgetMs: FLOOR_BUDGET });
   check("crypto-quoted floor without a quote price → withheld, not valued at 1:1", noQuote.status === ROW_STATUS.withheld && noQuote.reason === "no-quote-price");
 }
 check("sales unavailable → partial: indicative shown, missing part labelled", nf(nft.nosales).status === ROW_STATUS.partial && nf(nft.nosales).missing.includes("sales") && nf(nft.nosales).rank > 0);
@@ -306,6 +306,39 @@ check("NFT cohort is partial (some withheld) with ranks 1..n by exact value",
       && throwsType(() => rankCohort(k, [{ ...fdvRow, measure: "circulating_market_cap" }]))));
   check("no cohort here is measured as FDV or circulating market cap (those stay with the fungible snapshot, #165)",
     !Object.values(MEASURE).some((m) => m === "fully_diluted_valuation" || m === "circulating_market_cap"));
+}
+
+// ---- contradictions, missing limits, future dates (rules 2.2.0) ----------------------
+{
+  const id = rwa.fund, asset = T(id, "distributed"), opt = { asOf: AS_OF, navBudgetMs: NAV_BUDGET }, both = (a, b) => [[a, b], [b, a]];
+  const S0 = sup(id, "1000", 0), N0 = nv(id, "100", "USD", AS_OF - 2 * DAY), rw = (obs, o = opt) => rwaRow(asset, obs, o);
+  const why = (r) => [r.status, r.reason, r.value === undefined].join();
+  check("RWA: two NAVs of the same time that differ → withheld, in either order", both(N0, { ...N0, navPerToken: usd("200") }).every((p) => why(rw([S0, ...p])) === "withheld,nav:conflicting-observations,true"));
+  check("RWA: two supplies of the same time that differ → withheld", both(S0, sup(id, "2000", 0)).every((p) => why(rw([N0, ...p])) === "withheld,supply:conflicting-observations,true"));
+  const twins = both(N0, { ...N0, source: "another-feed" }).map((p) => JSON.stringify(rw([S0, ...p])));
+  check("RWA: two sources that agree → ranked, and the source shown does not depend on the order", twins[0] === twins[1] && JSON.parse(twins[0]).value.value === "100000.000000", twins);
+  check("RWA: a source that failed beside one that answered is no contradiction", both(N0, { ...N0, status: "unavailable" }).every((p) => rw([S0, ...p]).status === ROW_STATUS.computed));
+  check("RWA: without a limit on the NAV's age nothing is ranked", [undefined, null, NaN, -1, "10"].every((b) => why(rw([S0, N0], { asOf: AS_OF, navBudgetMs: b })) === "withheld,nav:budget-not-set,true"));
+  check("RWA: without a snapshot time nothing is ranked", why(rw([S0, N0], { navBudgetMs: NAV_BUDGET })) === "withheld,as-of-not-set,true");
+  check("RWA: a NAV dated after the snapshot → withheld", why(rw([S0, nv(id, "100", "USD", AS_OF + 1)])) === "withheld,nav:valuation-after-snapshot,true" && rw([S0, nv(id, "100", "USD", AS_OF)]).status === ROW_STATUS.computed);
+  const aged = (ms, o) => rw([sup(id, "1000", 0, AS_OF - ms), N0], { ...opt, ...o });
+  check("RWA: a supply older than its limit → withheld; the limit is the NAV's unless one is given", why(aged(NAV_BUDGET + 1)) === "withheld,supply:older-than-budget,true" && aged(NAV_BUDGET).status === ROW_STATUS.computed && aged(DAY + 1, { supplyBudgetMs: DAY }).reason === "supply:older-than-budget" && aged(NAV_BUDGET + 1, { supplyBudgetMs: 2 * NAV_BUDGET }).status === ROW_STATUS.computed);
+  const late = o(id, "fund_nav", AS_OF - DAY, { amount: { value: "5200000", currency: "USD" }, valuation_date: AS_OF + DAY });
+  check("RWA: a fund NAV dated after the snapshot is not compared either", !rwaCohorts([asset], [S0, N0, late], opt).comparisons.some((c) => c.fundNav));
+
+  const C0 = { id: "nft_c", contract: "0x01", identity: "resolved" }, at = AS_OF - 3600_000, n = (kind, x, t = at) => ({ subject_id: C0.id, kind, observed_at: t, source: "s", ...x });
+  const F0 = n("floor", { amount: "50", currency: "USD" }), E0 = n("eligible", { base: "1000" }), SL = n("sales", { window: "30d", count: "2", volume: { amount: "80", currency: "USD" } }), B0 = n("bids", { levels: [{ price: "50", quantity: "1" }] });
+  const nr = (obs, x = {}) => nftRow(C0, obs, { asOf: AS_OF, floorBudgetMs: FLOOR_BUDGET, ...x });
+  check("NFT: two floors, or two eligible counts, of the same time that differ → withheld", both(F0, { ...F0, amount: "60" }).every((p) => why(nr([E0, ...p])) === "withheld,floor:conflicting-observations,true") && both(E0, { ...E0, base: "9" }).every((p) => why(nr([F0, ...p])) === "withheld,eligible-supply:conflicting-observations,true"));
+  const q = [n("floor", { amount: "1", quoteAssetId: "q" }), E0, { subject_id: "q", kind: "price", observed_at: at, amount: "10" }, { subject_id: "q", kind: "price", observed_at: at, amount: "11" }];
+  check("NFT: two prices of the quote asset that differ → withheld", why(nr(q)) === "withheld,quote-price-conflicting,true");
+  const p = nr([F0, E0, SL, { ...SL, count: "3" }, B0, { ...B0, levels: [] }]);
+  check("NFT: contradictory sales or bids are left out and named; the value stays", p.status === ROW_STATUS.partial && p.sales.status === "conflicting" && p.bids.status === "conflicting" && p.missing.join() === "sales,bids" && p.value.value === "50000.000000" && nftEvidence(p).executed_sales.source_id === null, p);
+  check("NFT: without a limit on the floor's age, or a snapshot time, nothing is ranked", why(nftRow(C0, [F0, E0], { asOf: AS_OF })) === "withheld,floor:budget-not-set,true" && why(nftRow(C0, [F0, E0], { floorBudgetMs: 1 })) === "withheld,as-of-not-set,true");
+  const oldE = n("eligible", { base: "1000" }, AS_OF - FLOOR_BUDGET - 1);
+  check("NFT: an eligible count older than its limit → no value", nr([F0, oldE]).status === ROW_STATUS.noEligibleSupply && nr([F0, oldE]).value === undefined && nr([F0, oldE], { eligibleBudgetMs: 2 * FLOOR_BUDGET }).value.value === "50000.000000");
+  const zero = nr([F0, E0, { ...SL, count: 0 }]), num = nr([F0, E0, { ...SL, count: 2 }]);
+  check("NFT: a sales count sent as a number: zero is an observed zero and never a division, two is two", zero.sales.status === "observed-zero" && zero.sales.averageToFloor === undefined && num.sales.count === "2" && num.sales.averageToFloor === "0.800000", [zero.sales, num.sales]);
 }
 
 // ---- determinism, purity -----------------------------------------------------------------

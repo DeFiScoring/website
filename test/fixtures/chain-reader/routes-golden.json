@@ -1,0 +1,144 @@
+{
+ "portfolio:all_up": {
+  "status": 200,
+  "type": "application/json; charset=utf-8",
+  "body": "{\"success\":true,\"address\":\"0xabababababababababababababababababababab\",\"fiat\":\"USD\",\"portfolioFiat\":12537.037036703703,\"activeChains\":5,\"totalTokens\":10,\"unpricedCount\":0,\"pricingStatus\":\"complete\",\"chains\":[{\"chain\":\"ethereum\",\"chainName\":\"Ethereum\",\"chainId\":1,\"tier\":1,\"tokens\":[{\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"symbol\":\"SYN\",\"name\":\"Synthetic\",\"logo\":null,\"decimals\":6,\"chain\":\"ethereum\",\"amount\":2500,\"priceFiat\":1,\"valueFiat\":2500,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"contract\":\"native\",\"symbol\":\"ETH\",\"name\":\"Ethereum ETH\",\"logo\":null,\"decimals\":18,\"chain\":\"ethereum\",\"amount\":1.2345678901234567,\"priceFiat\":2,\"valueFiat\":2.4691357802469134,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"native\",\"evidence_type\":\"chain_state\"}],\"totalFiat\":2502.4691357802467,\"unpricedCount\":0,\"sources\":[\"native\",\"moralis\"],\"token_list\":\"complete\",\"errors\":null},{\"chain\":\"optimism\",\"chainName\":\"Optimism\",\"chainId\":10,\"tier\":1,\"tokens\":[{\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"symbol\":\"SYN\",\"name\":\"Synthetic\",\"logo\":null,\"decimals\":6,\"chain\":\"optimism\",\"amount\":2500,\"priceFiat\":1,\"valueFiat\":2500,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"contract\":\"native\",\"symbol\":\"ETH\",\"name\":\"Optimism ETH\",\"logo\":null,\"decimals\":18,\"chain\":\"optimism\",\"amount\":2.4691357802469134,\"priceFiat\":2,\"valueFiat\":4.938271560493827,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"native\",\"evidence_type\":\"chain_state\"}],\"totalFiat\":2504.938271560494,\"unpricedCount\":0,\"sources\":[\"native\",\"moralis\"],\"token_list\":\"complete\",\"errors\":null},{\"chain\":\"arbitrum\",\"chainName\":\"Arbitrum One\",\"chainId\":42161,\"tier\":1,\"tokens\":[{\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"symbol\":\"SYN\",\"name\":\"Synthetic\",\"logo\":null,\"decimals\":6,\"chain\":\"arbitrum\",\"amount\":2500,\"priceFiat\":1,\"valueFiat\":2500,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"contract\":\"native\",\"symbol\":\"ETH\",\"name\":\"Arbitrum One ETH\",\"logo\":null,\"decimals\":18,\"chain\":\"arbitrum\",\"amount\":3.7037036703703707,\"priceFiat\":2,\"valueFiat\":7.4074073407407415,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"native\",\"evidence_type\":\"chain_state\"}],\"totalFiat\":2507.4074073407405,\"unpricedCount\":0,\"sources\":[\"native\",\"moralis\"],\"token_list\":\"complete\",\"errors\":null},{\"chain\":\"base\",\"chainName\":\"Base\",\"chainId\":8453,\"tier\":1,\"tokens\":[{\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"symbol\":\"SYN\",\"name\":\"Synthetic\",\"logo\":null,\"decimals\":6,\"chain\":\"base\",\"amount\":2500,\"priceFiat\":1,\"valueFiat\":2500,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"contract\":\"native\",\"symbol\":\"ETH\",\"name\":\"Base ETH\",\"logo\":null,\"decimals\":18,\"chain\":\"base\",\"amount\":4.938271560493827,\"priceFiat\":2,\"valueFiat\":9.876543120987654,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"native\",\"evidence_type\":\"chain_state\"}],\"totalFiat\":2509.8765431209877,\"unpricedCount\":0,\"sources\":[\"native\",\"moralis\"],\"token_list\":\"complete\",\"errors\":null},{\"chain\":\"polygon\",\"chainName\":\"Polygon\",\"chainId\":137,\"tier\":1,\"tokens\":[{\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"symbol\":\"SYN\",\"name\":\"Synthetic\",\"logo\":null,\"decimals\":6,\"chain\":\"polygon\",\"amount\":2500,\"priceFiat\":1,\"valueFiat\":2500,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"contract\":\"native\",\"symbol\":\"POL\",\"name\":\"Polygon POL\",\"logo\":null,\"decimals\":18,\"chain\":\"polygon\",\"amount\":6.172839450617284,\"priceFiat\":2,\"valueFiat\":12.345678901234567,\"priceStatus\":\"priced\",\"unpricedReason\":null,\"source\":\"native\",\"evidence_type\":\"chain_state\"}],\"totalFiat\":2512.3456789012344,\"unpricedCount\":0,\"sources\":[\"native\",\"moralis\"],\"token_list\":\"complete\",\"errors\":null}],\"providerHealth\":{\"native\":5,\"moralis\":5},\"wallet\":\"0xabababababababababababababababababababab\",\"total_value_usd\":12537.037036703703,\"positions\":[{\"name\":\"SYN\",\"chain\":\"Ethereum\",\"chainId\":\"ethereum\",\"amount\":2500,\"symbol\":\"SYN\",\"price_usd\":1,\"value_usd\":2500,\"price_status\":\"priced\",\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"name\":\"SYN\",\"chain\":\"Optimism\",\"chainId\":\"optimism\",\"amount\":2500,\"symbol\":\"SYN\",\"price_usd\":1,\"value_usd\":2500,\"price_status\":\"priced\",\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"name\":\"SYN\",\"chain\":\"Arbitrum One\",\"chainId\":\"arbitrum\",\"amount\":2500,\"symbol\":\"SYN\",\"price_usd\":1,\"value_usd\":2500,\"price_status\":\"priced\",\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"name\":\"SYN\",\"chain\":\"Base\",\"chainId\":\"base\",\"amount\":2500,\"symbol\":\"SYN\",\"price_usd\":1,\"value_usd\":2500,\"price_status\":\"priced\",\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"name\":\"SYN\",\"chain\":\"Polygon\",\"chainId\":\"polygon\",\"amount\":2500,\"symbol\":\"SYN\",\"price_usd\":1,\"value_usd\":2500,\"price_status\":\"priced\",\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"source\":\"moralis\",\"evidence_type\":\"chain_index\"},{\"name\":\"Native POL\",\"chain\":\"Polygon\",\"chainId\":\"polygon\",\"amount\":6.172839450617284,\"symbol\":\"POL\",\"price_usd\":2,\"value_usd\":12.345678901234567,\"price_status\":\"priced\",\"contract\":\"native\",\"source\":\"native\",\"evidence_type\":\"chain_state\"},{\"name\":\"Native ETH\",\"chain\":\"Base\",\"chainId\":\"base\",\"amount\":4.938271560493827,\"symbol\":\"ETH\",\"price_usd\":2,\"value_usd\":9.876543120987654,\"price_status\":\"priced\",\"contract\":\"native\",\"source\":\"native\",\"evidence_type\":\"chain_state\"},{\"name\":\"Native ETH\",\"chain\":\"Arbitrum One\",\"chainId\":\"arbitrum\",\"amount\":3.7037036703703707,\"symbol\":\"ETH\",\"price_usd\":2,\"value_usd\":7.4074073407407415,\"price_status\":\"priced\",\"contract\":\"native\",\"source\":\"native\",\"evidence_type\":\"chain_state\"},{\"name\":\"Native ETH\",\"chain\":\"Optimism\",\"chainId\":\"optimism\",\"amount\":2.4691357802469134,\"symbol\":\"ETH\",\"price_usd\":2,\"value_usd\":4.938271560493827,\"price_status\":\"priced\",\"contract\":\"native\",\"source\":\"native\",\"evidence_type\":\"chain_state\"},{\"name\":\"Native ETH\",\"chain\":\"Ethereum\",\"chainId\":\"ethereum\",\"amount\":1.2345678901234567,\"symbol\":\"ETH\",\"price_usd\":2,\"value_usd\":2.4691357802469134,\"price_status\":\"priced\",\"contract\":\"native\",\"source\":\"native\",\"evidence_type\":\"chain_state\"}],\"chainSummaries\":[{\"chain\":\"ethereum\",\"chainName\":\"Ethereum\",\"chainId\":1,\"tier\":1,\"total_value_usd\":2502.4691357802467,\"token_count\":2,\"error\":null},{\"chain\":\"optimism\",\"chainName\":\"Optimism\",\"chainId\":10,\"tier\":1,\"total_value_usd\":2504.938271560494,\"token_count\":2,\"error\":null},{\"chain\":\"arbitrum\",\"chainName\":\"Arbitrum One\",\"chainId\":42161,\"tier\":1,\"total_value_usd\":2507.4074073407405,\"token_count\":2,\"error\":null},{\"chain\":\"base\",\"chainName\":\"Base\",\"chainId\":8453,\"tier\":1,\"total_value_usd\":2509.8765431209877,\"token_count\":2,\"error\":null},{\"chain\":\"polygon\",\"chainName\":\"Polygon\",\"chainId\":137,\"tier\":1,\"total_value_usd\":2512.3456789012344,\"token_count\":2,\"error\":null}],\"updatedAt\":\"2026-09-21T14:13:20.000Z\",\"requested_fiat\":\"USD\",\"fx\":{\"status\":\"observed\",\"requested_fiat\":\"USD\",\"rate\":1,\"as_of\":null,\"source\":\"identity\",\"evidence_type\":null}}",
+  "requests": [
+   "api.coingecko.com price",
+   "ethereum.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "optimism.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "arbitrum.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "base.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "polygon.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "api.coingecko.com price",
+   "api.coingecko.com price",
+   "api.coingecko.com price",
+   "api.coingecko.com price",
+   "api.coingecko.com price"
+  ]
+ },
+ "snapshot:all_up": {
+  "status": 200,
+  "type": "application/json; charset=utf-8",
+  "body": "{\"success\":true,\"wallet\":\"0xabababababababababababababababababababab\",\"chains_requested\":3,\"chains_read\":3,\"partial\":false,\"snapshots\":[{\"chain\":\"ethereum\",\"chainName\":\"Ethereum\",\"symbol\":\"ETH\",\"explorer\":\"https://etherscan.io\",\"nativeAmount\":1.2345678901234567,\"txCount\":42,\"latestBlock\":20},{\"chain\":\"base\",\"chainName\":\"Base\",\"symbol\":\"ETH\",\"explorer\":\"https://basescan.org\",\"nativeAmount\":4.938271560493827,\"txCount\":42,\"latestBlock\":20},{\"chain\":\"polygon\",\"chainName\":\"Polygon\",\"symbol\":\"POL\",\"explorer\":\"https://polygonscan.com\",\"nativeAmount\":6.172839450617284,\"txCount\":42,\"latestBlock\":20}],\"positions\":[{\"name\":\"Native ETH\",\"chain\":\"Ethereum\",\"chainId\":\"ethereum\",\"amount\":1.2345678901234567,\"symbol\":\"ETH\",\"price_status\":\"priced\",\"price_usd\":2,\"value_usd\":2.4691357802469134,\"price\":2,\"value\":2.4691357802469134,\"source\":\"rpc\",\"evidence_type\":\"chain_state\"},{\"name\":\"Native ETH\",\"chain\":\"Base\",\"chainId\":\"base\",\"amount\":4.938271560493827,\"symbol\":\"ETH\",\"price_status\":\"priced\",\"price_usd\":2,\"value_usd\":9.876543120987654,\"price\":2,\"value\":9.876543120987654,\"source\":\"rpc\",\"evidence_type\":\"chain_state\"},{\"name\":\"Native POL\",\"chain\":\"Polygon\",\"chainId\":\"polygon\",\"amount\":6.172839450617284,\"symbol\":\"POL\",\"price_status\":\"priced\",\"price_usd\":2,\"value_usd\":12.345678901234567,\"price\":2,\"value\":12.345678901234567,\"source\":\"rpc\",\"evidence_type\":\"chain_state\"}],\"priced\":true,\"fiat\":\"USD\",\"requested_fiat\":\"USD\",\"fx\":{\"status\":\"observed\",\"requested_fiat\":\"USD\",\"rate\":1,\"as_of\":null,\"source\":\"identity\",\"evidence_type\":null},\"fetched_at\":1790000000000}",
+  "requests": [
+   "ethereum.public.test.invalid eth_getBalance",
+   "base.public.test.invalid eth_getBalance",
+   "polygon.public.test.invalid eth_getBalance",
+   "ethereum.public.test.invalid eth_getTransactionCount",
+   "api.etherscan.io eth_blockNumber",
+   "base.public.test.invalid eth_getTransactionCount",
+   "api.etherscan.io eth_blockNumber",
+   "polygon.public.test.invalid eth_getTransactionCount",
+   "api.etherscan.io eth_blockNumber"
+  ]
+ },
+ "history:all_up": {
+  "status": 200,
+  "type": "application/json",
+  "body": "{\"success\":true,\"data\":{\"wallet\":\"0xabababababababababababababababababababab\",\"chains\":{\"ethereum\":{\"chain_id\":1,\"tx_count\":1,\"token_tx_count\":2,\"unique_contracts\":1,\"unique_tokens\":2,\"first_tx_at\":1782224000000,\"last_tx_at\":1782224000000,\"wallet_age_days\":90,\"tokens_unread\":0,\"tokens\":[{\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"symbol\":\"SYN\",\"name\":\"Synthetic\",\"decimals\":6,\"balance_raw\":\"7000000\",\"balance\":7,\"price_usd\":1,\"value_usd\":7}]},\"arbitrum\":{\"chain_id\":42161,\"tx_count\":1,\"token_tx_count\":2,\"unique_contracts\":1,\"unique_tokens\":2,\"first_tx_at\":1782224000000,\"last_tx_at\":1782224000000,\"wallet_age_days\":90,\"tokens_unread\":0,\"tokens\":[{\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"symbol\":\"SYN\",\"name\":\"Synthetic\",\"decimals\":6,\"balance_raw\":\"7000000\",\"balance\":7,\"price_usd\":1,\"value_usd\":7}]},\"polygon\":{\"chain_id\":137,\"tx_count\":1,\"token_tx_count\":2,\"unique_contracts\":1,\"unique_tokens\":2,\"first_tx_at\":1782224000000,\"last_tx_at\":1782224000000,\"wallet_age_days\":90,\"tokens_unread\":0,\"tokens\":[{\"contract\":\"0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1\",\"symbol\":\"SYN\",\"name\":\"Synthetic\",\"decimals\":6,\"balance_raw\":\"7000000\",\"balance\":7,\"price_usd\":1,\"value_usd\":7}]}}},\"timestamp\":\"2026-09-21T14:13:20.000Z\"}",
+  "requests": [
+   "api.etherscan.io txlist",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io eth_call",
+   "api.etherscan.io eth_call",
+   "api.coingecko.com price",
+   "api.etherscan.io txlist",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io eth_call",
+   "api.etherscan.io eth_call",
+   "api.coingecko.com price",
+   "api.etherscan.io txlist",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io eth_call",
+   "api.etherscan.io eth_call",
+   "api.coingecko.com price"
+  ]
+ },
+ "gas:all_up": {
+  "status": 200,
+  "type": "application/json",
+  "body": "{\"success\":true,\"chains\":[{\"chain\":\"ethereum\",\"gwei\":1.51,\"real\":true},{\"chain\":\"arbitrum\",\"gwei\":4.53,\"real\":true},{\"chain\":\"polygon\",\"gwei\":7.55,\"real\":true}],\"timestamp\":\"2026-09-21T14:13:20.000Z\"}",
+  "requests": [
+   "ethereum.public.test.invalid eth_gasPrice",
+   "arbitrum.public.test.invalid eth_gasPrice",
+   "polygon.public.test.invalid eth_gasPrice"
+  ]
+ },
+ "portfolio:outage": {
+  "status": 200,
+  "type": "application/json; charset=utf-8",
+  "body": "{\"success\":true,\"address\":\"0xabababababababababababababababababababab\",\"fiat\":\"USD\",\"portfolioFiat\":0,\"activeChains\":0,\"totalTokens\":0,\"unpricedCount\":0,\"pricingStatus\":\"complete\",\"chains\":[{\"chain\":\"ethereum\",\"chainName\":\"Ethereum\",\"chainId\":1,\"tier\":1,\"tokens\":[],\"totalFiat\":0,\"unpricedCount\":0,\"sources\":[],\"token_list\":null,\"errors\":[{\"source\":\"native\",\"message\":\"node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"source\":\"erc20\",\"message\":\"moralis: moralis http 503 | etherscan: etherscan http 503\"}]},{\"chain\":\"optimism\",\"chainName\":\"Optimism\",\"chainId\":10,\"tier\":1,\"tokens\":[],\"totalFiat\":0,\"unpricedCount\":0,\"sources\":[],\"token_list\":null,\"errors\":[{\"source\":\"native\",\"message\":\"node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"source\":\"erc20\",\"message\":\"moralis: moralis http 503 | etherscan: etherscan http 503\"}]},{\"chain\":\"arbitrum\",\"chainName\":\"Arbitrum One\",\"chainId\":42161,\"tier\":1,\"tokens\":[],\"totalFiat\":0,\"unpricedCount\":0,\"sources\":[],\"token_list\":null,\"errors\":[{\"source\":\"native\",\"message\":\"node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"source\":\"erc20\",\"message\":\"moralis: moralis http 503 | etherscan: etherscan http 503\"}]},{\"chain\":\"base\",\"chainName\":\"Base\",\"chainId\":8453,\"tier\":1,\"tokens\":[],\"totalFiat\":0,\"unpricedCount\":0,\"sources\":[],\"token_list\":null,\"errors\":[{\"source\":\"native\",\"message\":\"node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"source\":\"erc20\",\"message\":\"moralis: moralis http 503 | etherscan: etherscan http 503\"}]},{\"chain\":\"polygon\",\"chainName\":\"Polygon\",\"chainId\":137,\"tier\":1,\"tokens\":[],\"totalFiat\":0,\"unpricedCount\":0,\"sources\":[],\"token_list\":null,\"errors\":[{\"source\":\"native\",\"message\":\"node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"source\":\"erc20\",\"message\":\"moralis: moralis http 503 | etherscan: etherscan http 503\"}]}],\"providerHealth\":{},\"wallet\":\"0xabababababababababababababababababababab\",\"total_value_usd\":0,\"positions\":[],\"chainSummaries\":[{\"chain\":\"ethereum\",\"chainName\":\"Ethereum\",\"chainId\":1,\"tier\":1,\"total_value_usd\":0,\"token_count\":0,\"error\":\"native: node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"chain\":\"optimism\",\"chainName\":\"Optimism\",\"chainId\":10,\"tier\":1,\"total_value_usd\":0,\"token_count\":0,\"error\":\"native: node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"chain\":\"arbitrum\",\"chainName\":\"Arbitrum One\",\"chainId\":42161,\"tier\":1,\"total_value_usd\":0,\"token_count\":0,\"error\":\"native: node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"chain\":\"base\",\"chainName\":\"Base\",\"chainId\":8453,\"tier\":1,\"total_value_usd\":0,\"token_count\":0,\"error\":\"native: node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"},{\"chain\":\"polygon\",\"chainName\":\"Polygon\",\"chainId\":137,\"tier\":1,\"total_value_usd\":0,\"token_count\":0,\"error\":\"native: node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\"}],\"updatedAt\":\"2026-09-21T14:13:20.000Z\",\"requested_fiat\":\"USD\",\"fx\":{\"status\":\"observed\",\"requested_fiat\":\"USD\",\"rate\":1,\"as_of\":null,\"source\":\"identity\",\"evidence_type\":null}}",
+  "requests": [
+   "ethereum.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "optimism.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "arbitrum.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "base.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "polygon.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io erc20",
+   "deep-index.moralis.io balance",
+   "deep-index.moralis.io balance",
+   "deep-index.moralis.io balance",
+   "deep-index.moralis.io balance",
+   "deep-index.moralis.io balance",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io balance",
+   "api.etherscan.io balance",
+   "api.etherscan.io balance",
+   "api.etherscan.io balance",
+   "api.etherscan.io balance"
+  ]
+ },
+ "snapshot:outage": {
+  "status": 200,
+  "type": "application/json; charset=utf-8",
+  "body": "{\"success\":true,\"wallet\":\"0xabababababababababababababababababababab\",\"chains_requested\":3,\"chains_read\":0,\"partial\":true,\"snapshots\":[{\"chain\":\"ethereum\",\"chainName\":\"Ethereum\",\"symbol\":\"ETH\",\"explorer\":\"https://etherscan.io\",\"error\":\"node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\",\"nativeAmount\":null},{\"chain\":\"base\",\"chainName\":\"Base\",\"symbol\":\"ETH\",\"explorer\":\"https://basescan.org\",\"error\":\"node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\",\"nativeAmount\":null},{\"chain\":\"polygon\",\"chainName\":\"Polygon\",\"symbol\":\"POL\",\"explorer\":\"https://polygonscan.com\",\"error\":\"node: node http 503 | moralis: moralis http 503 | etherscan: etherscan http 503\",\"nativeAmount\":null}],\"positions\":[],\"priced\":true,\"fiat\":\"USD\",\"requested_fiat\":\"USD\",\"fx\":{\"status\":\"observed\",\"requested_fiat\":\"USD\",\"rate\":1,\"as_of\":null,\"source\":\"identity\",\"evidence_type\":null},\"fetched_at\":1790000000000}",
+  "requests": [
+   "ethereum.public.test.invalid eth_getBalance",
+   "base.public.test.invalid eth_getBalance",
+   "polygon.public.test.invalid eth_getBalance",
+   "deep-index.moralis.io balance",
+   "deep-index.moralis.io balance",
+   "deep-index.moralis.io balance",
+   "api.etherscan.io balance",
+   "api.etherscan.io balance",
+   "api.etherscan.io balance"
+  ]
+ },
+ "history:outage": {
+  "status": 200,
+  "type": "application/json",
+  "body": "{\"success\":true,\"data\":{\"wallet\":\"0xabababababababababababababababababababab\",\"chains\":{\"ethereum\":{\"chain_id\":1,\"error\":\"Etherscan HTTP 503\"},\"arbitrum\":{\"chain_id\":42161,\"error\":\"Etherscan HTTP 503\"},\"polygon\":{\"chain_id\":137,\"error\":\"Etherscan HTTP 503\"}}},\"timestamp\":\"2026-09-21T14:13:20.000Z\"}",
+  "requests": [
+   "api.etherscan.io txlist",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io txlist",
+   "api.etherscan.io tokentx",
+   "api.etherscan.io txlist",
+   "api.etherscan.io tokentx"
+  ]
+ },
+ "gas:outage": {
+  "status": 200,
+  "type": "application/json",
+  "body": "{\"success\":true,\"chains\":[{\"chain\":\"ethereum\",\"gwei\":null,\"real\":false,\"error\":\"HTTP 503\"},{\"chain\":\"arbitrum\",\"gwei\":null,\"real\":false,\"error\":\"HTTP 503\"},{\"chain\":\"polygon\",\"gwei\":null,\"real\":false,\"error\":\"HTTP 503\"}],\"timestamp\":\"2026-09-21T14:13:20.000Z\"}",
+  "requests": [
+   "ethereum.public.test.invalid eth_gasPrice",
+   "arbitrum.public.test.invalid eth_gasPrice",
+   "polygon.public.test.invalid eth_gasPrice"
+  ]
+ }
+}

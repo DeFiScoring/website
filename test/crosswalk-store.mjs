@@ -254,8 +254,10 @@ check("a disputed mapping counts as disputed, never as mapped, and still reconci
   const h = await read(`scope=crosswalk&as_of=${t8 + 2000}&known_at=${t8 + 2000}`);
   check("HTTP: every provider with its own totals, per chain, reconciling to the registry", h.status === 200 && h.body.data.length === 3 && h.body.meta.coverage.registry.deployments === 5
     && h.body.data.every((p) => p.totals.mapped + p.totals.disputed + p.totals.unmapped === 5 && p.by_chain.reduce((n, c) => n + c.registry, 0) === 5), h.body);
-  check("HTTP: states its as-of time; pinned on both times it is cached long", h.body.meta.as_of === new Date(t8 + 2000).toISOString() && h.cc.includes("86400"), h.body.meta);
-  const c = h.body.data.find((p) => p.provider === "provider-c");
+  check("HTTP: states its as-of time; pinned on both times it is cached for five minutes", h.body.meta.as_of === new Date(t8 + 2000).toISOString() && h.cc.includes("max-age=300"), h.body.meta);
+  const c = h.body.data.find((p) => p.provider === "provider-c"), a = h.body.data.find((p) => p.provider === "provider-a");
+  check("HTTP: the newest compared listing carries its age and the kind of budget; a provider never compared has none",
+    /^\d{4}-.*Z$/.test(a.last_complete.observed_at) && ["fresh", "stale", "expired"].includes(a.last_complete.freshness) && a.last_complete.budget === "provisional" && c.last_complete === null, { a, c });
   check("HTTP: a provider never run has last_run null with a reason", c.last_run === null && c.reason === "no-run-recorded", c);
   check("HTTP: no provider id, run id or finding detail is served", !/pb-c|pc-d|run-\d/.test(JSON.stringify(h.body)));
   const none = await read(`scope=crosswalk&as_of=${T0 + DAY / 2}`);
@@ -328,6 +330,27 @@ check("no network access in this suite", net === 0, net);
   await tick([src("feed-a", [it("fa-y", "Y")])]);
   check("job: only a second complete listing without X opens a delisting finding, and the mapping stays", once === 0 && (await openFindings(jdb)).findings.filter((f) => f.type === "delisted-at-provider").length === 1 && (await maps()) === m0);
 
+  // An answer that is not a new observation (#154). Each case leaves out X.
+  const xMissing = async () => (await priorFor(jdb, ["feed-a"])).missing["feed-a|asset|fa-x"];
+  const at = (observedAt) => src("feed-a", () => ({ run: ok, observedAt, items: [it("fa-y", "Y")] }));
+  await tick([src("feed-a", [it("fa-x", "X"), it("fa-y", "Y")])]);
+  const cachedAt = T0 + (day + 1) * DAY;
+  const first = await tick([at(cachedAt)]), earlier = await tick([at(cachedAt - 1)]), again = await tick([at(cachedAt)]);
+  check("job: the same cached listing served twice counts once toward a delisting", first.outcome === "ok" && again.outcome === "failed" && again.errorClass === "stale_listing" && again.aged["feed-a"] === "repeated" && (await xMissing()) === 1, { first, again, m: await xMissing() });
+  const ahead = await tick([at(T0 + (day + 30) * DAY)]);
+  check("job: a listing older than the last one, or dated ahead, is not compared", earlier.aged["feed-a"] === "repeated" && ahead.aged["feed-a"] === "stale" && (await xMissing()) === 1, { earlier, ahead });
+  check("job: the last run is unavailable, and the coverage still names the age of the last listing compared", await (async () => {
+    const c = async (d) => (await coverageSummary(jdb, { asOf: cachedAt + d })).providers["feed-a"];
+    const [fresh, stale, expired] = [await c(DAY), await c(2 * DAY + 1), await c(7 * DAY)];
+    return (await c(3 * DAY)).last_run.status === "unavailable" && fresh.last_complete.observed_at === cachedAt && fresh.last_complete.freshness === "fresh" && stale.last_complete.freshness === "stale" && expired.last_complete.freshness === "expired" && fresh.last_complete.budget === "provisional";
+  })());
+  day += 9;
+  const old = await tick([at(T0 + (day + 1 - 3) * DAY)]);
+  check("job: a listing past its budget is stale even when it is the newest one", old.aged["feed-a"] === "stale" && (await xMissing()) === 1 && (await maps()) === m0, old);
+  check("job: a refused answer does not become the newest listing compared", (await coverageSummary(jdb, { asOf: T0 + day * DAY })).providers["feed-a"].last_complete.observed_at === cachedAt);
+  const back = await tick([src("feed-a", [it("fa-x", "X"), it("fa-y", "Y")])]);
+  check("job: a refused answer, even one dated weeks ahead, does not hold back the next real listing", back.outcome === "ok" && Object.keys(back.aged).length === 0 && (await xMissing()) === undefined, back);
+
   check("job: nothing is blocked while there is no conflict", JSON.stringify(await blockedSubjects(jdb)) === '{"status":"ok","subjects":[]}');
   const before = T0 + day * DAY;
   await tick([src("feed-a", [it("fa-x", "X", "Y")])]);
@@ -335,6 +358,20 @@ check("no network access in this suite", net === 0, net);
     JSON.stringify((await blockedSubjects(jdb)).subjects) === JSON.stringify([X, Y].sort()) && (await maps()) === m0 && (await blockedSubjects(jdb, { knownAt: before })).subjects.length === 0);
   await tick([src("feed-a", [it("fa-x", "X"), it("fa-y", "Y")])]);
   check("job: a later complete listing without the conflict lifts the block", (await blockedSubjects(jdb)).subjects.length === 0);
+
+  // A steward's answer to a conflict: dismissing says there is none; accepting says it is real, which settles nothing yet.
+  const settle = async (state) => { const f = (await openFindings(jdb)).findings.find((x) => x.type === "mapping-conflict"); return closeFinding(jdb, { id: f.id, state, steward: "steward:s1", reason: "fixture", at: T0 + day * DAY + 1 }); };
+  const blockedNow = async (o) => (await blockedSubjects(jdb, o)).subjects.join() === [X, Y].sort().join();
+  await tick([src("feed-a", [it("fa-x", "X", "Y")])]);
+  await settle("accepted");
+  await tick([src("feed-a", [it("fa-x", "X", "Y")])]);
+  const held = await blockedNow(), openThen = (await openFindings(jdb)).findings.filter((f) => f.type === "mapping-conflict").length, settledAt = T0 + day * DAY + 10;
+  await closeRow(jdb, "registry_identifier_mappings", (await jdb.prepare("SELECT id FROM registry_identifier_mappings WHERE provider_id = 'fa-x' AND valid_to IS NULL").first()).id, { validTo: settledAt }, { ...prov(settledAt, "fix"), recordedAt: settledAt }, { reason: "conflict settled", eventKey: "job:fix" });
+  check("job: an accepted conflict keeps blocking until a mapping of one of its assets changes, and an earlier date still shows the block", held && openThen === 0 && (await blockedSubjects(jdb)).subjects.length === 0 && await blockedNow({ knownAt: settledAt - 1 }), { held, openThen, now: await blockedSubjects(jdb) });
+  await tick([src("feed-a", [it("fa-w", "Y", "Z")])]);
+  const other = (await blockedSubjects(jdb)).subjects.length;
+  await settle("dismissed");
+  check("job: a dismissed conflict blocks nothing", other === 2 && (await blockedSubjects(jdb)).subjects.length === 0, other);
 
   const noStore = new D1(MIGRATIONS); noStore.db.exec("PRAGMA foreign_keys = OFF; DROP TABLE crosswalk_findings");
   asked = 0;

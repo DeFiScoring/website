@@ -124,7 +124,7 @@ The results measured for these commands are in the pull request.
 
 ## Limitations
 
-- **Top-level symbols only.** The command parses with INT-032, but methods and members are not mapped. The measurements above used the earlier stand-in extractor.
+- **Top-level symbols only.** The command parses with INT-032, but methods and members are not mapped. The measurements above are from 2026-12-19 and used an earlier extractor.
 - **Static imports only.** A suite that spawns a Worker with Wrangler, reads files at run time or builds imports dynamically has no file links for those targets. Per-suite coverage would add them, but CI does not record it yet.
 - **Names written with `${…}` are not mapped.** INT-009 already records them as `not_found` for their line; their symbol tokens are taken from the emitted name, which is the runtime text.
 - **The catalogue is not fetched.** No issue list is read from GitHub. Pass `ids` from a reviewed export, or links stay `verified: false`.

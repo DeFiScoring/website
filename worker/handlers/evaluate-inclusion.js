@@ -12,9 +12,8 @@
 // publish "excluded" or "unranked" for an outage.
 //
 // Off unless INCLUSION_JOB_ENABLED is "1", and it needs the source register
-// (opts.sources): without one, every asset would look unsourced. The cron line
-// goes through the integrator (#200):
-//   track("evaluate-inclusion", (run) => runInclusionEvaluation(env, { run }));
+// (opts.sources): without one, every asset would look unsourced. Called
+// daily from worker/index.js, which passes none yet (#195).
 import { readUniverse } from '../lib/cohort-assembly.js';
 import { classify } from '../lib/classification.js';
 import { evaluate, policyAt, recordDecision } from '../lib/inclusion.js';
