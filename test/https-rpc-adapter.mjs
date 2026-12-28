@@ -119,7 +119,7 @@ try {
 
   // ------------------------------------------------------------- method allowlist
   {
-    check("the allowlist holds read methods only", READ_METHODS.every((m) => /^eth_(chainId|blockNumber|get|call)/.test(m)) && !READ_METHODS.some((m) => /send|sign|debug|admin|personal|subscribe/.test(m)), READ_METHODS);
+    check("the allowlist holds read methods only", READ_METHODS.every((m) => /^eth_(chainId$|blockNumber$|get|call$|gasPrice$|maxPriorityFeePerGas$)/.test(m)) && !READ_METHODS.some((m) => /send|sign|debug|admin|personal|subscribe/.test(m)), READ_METHODS);
     const seen = [];
     const { srv } = await shimFor({ id: "allow" });
     const inner = loopback(srv.url);
@@ -328,6 +328,17 @@ try {
     }
     const moved = await on("interactive", { reorg: true }).getBalanceAt({ address: to, block: 5 });
     check("an interactive read whose block is replaced while it runs is refused", !moved.ok && moved.error.detail === "reorged_during_read", moved);
+    const fees = (gasPrice, tip, readClass = "interactive") => { const n = node(), asked = [], answer = { eth_gasPrice: gasPrice, eth_maxPriorityFeePerGas: tip }, send = n.send.bind(n);
+      n.send = async (r) => { if (!Array.isArray(r)) asked.push(r.method); return answer[r.method] ? { jsonrpc: "2.0", id: r.id, ...answer[r.method] } : send(r); };
+      return createHttpsRpcAdapter({ endpointId: "fx", expected: { networkId: "eip155:1", genesisHash: h("a") }, transport: n, readClass }).adapter.getFeeData({}).then((r) => ({ ...r, asked })); };
+    const fee = await fees({ result: "0x59682f00" }, { result: "0x0" }), noTip = await fees({ result: "0x59682f00" }, { error: { code: -32601 } });
+    check("a fee: decimal strings at the head read before it; a node without a priority fee gives null for it, and 0 stays 0",
+      fee.ok && fee.value.gasPrice === "1500000000" && fee.value.maxPriorityFeePerGas === "0" && fee.block.number === 9 && fee.finality === "latest" && noTip.ok && noTip.value.maxPriorityFeePerGas === null, { fee, noTip });
+    const odd = await Promise.all([{ result: "0x" }, { result: null }, { result: 5 }, { result: "1500000000" }, { result: "0xzz" }].flatMap((x) => [fees(x, { result: "0x1" }), fees({ result: "0x1" }, x)]));
+    const down = await fees({ error: { code: -32000 } }, { result: "0x1" }), without = await fees({ error: { code: -32601 } }, { result: "0x1" }), published = await fees({ result: "0x1" }, { result: "0x1" }, "published");
+    check("a fee that is empty, null, a number, decimal or no number is malformed, never 0; a failed one keeps its code",
+      odd.every((r) => !r.ok && r.error.code === "malformed" && !("value" in r)) && down.error.code === "unavailable" && without.error.code === "unsupported", { odd, down, without });
+    check("a published adapter gives no fee, and asks nothing: no final block holds one", !published.ok && published.error.code === "unsupported" && published.asked.length === 0, published);
     const hit = { blockNumber: "0x5", blockHash: h("b"), logIndex: "0x0", address: to, topics: [h("1")], data: "0x", transactionHash: h("f") };
     const [named, unnamed] = await Promise.all([hit, { ...hit, transactionHash: "0x1" }].map((l) => on("interactive", { logs: [l] }).getLogs({ fromBlock: 5, toBlock: 5 })));
     check("a log names its transaction when the node gives a whole hash", named.ok && named.value[0].transactionHash === h("f") && unnamed.ok && !("transactionHash" in unnamed.value[0]), { named, unnamed });

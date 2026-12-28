@@ -202,7 +202,7 @@ export async function lendingChecks(check) {
     const noReader = async (kv) => { globalThis.fetch = createWorld({ chains }).fetch; try { return JSON.stringify(await getAllDeFiPositions(withKv(kv), WALLET, TIER1)); } finally { globalThis.fetch = realFetch; } };
     // A node that is on the right network and reports a tenth of the liquidation factor.
     const lowFactor = (_p, id) => ({ callAnswer: ({ params: [{ to, data }] }) => {
-      const v = contractAnswer({ id, tier1Index: IDS.indexOf(id) }, to, data);
+      const v = contractAnswer({ id, index: IDS.indexOf(id) }, to, data);
       return data.startsWith("0xc8c7fe6b") ? v.slice(0, 2 + 5 * 64) + (85n * 10n ** 15n).toString(16).padStart(64, "0") + v.slice(2 + 6 * 64) : v;
     } });
 

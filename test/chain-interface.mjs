@@ -8,8 +8,7 @@
 // and every attempt; and never serves a simulator in production.
 //
 // Also a ratchet for "no module outside worker/lib/chain/ constructs a
-// provider URL": today's offender (worker/lib/providers.js, to become the
-// compatibility layer) is listed; any new one fails.
+// provider URL": the modules that still do are listed; any new one fails.
 import fs from "node:fs";
 import path from "node:path";
 import { D1 } from "./d1.mjs";
@@ -18,6 +17,7 @@ import { defineAdapter, ChainError } from "../worker/lib/chain/interface.js";
 import { createRouter } from "../worker/lib/chain/router.js";
 import { healthGate } from "../worker/lib/chain/health.js";
 import { runConformance } from "./chain-conformance.mjs";
+import { explorerUrl, moralisUrl } from "../worker/lib/chain/managed-urls.js";
 import { ownNodeChecks } from "./lib/own-node-checks.mjs";
 
 const results = [];
@@ -156,13 +156,10 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   let threw = false; try { await router.read("fixture-evm", "sendRawTransaction", {}); } catch { threw = true; }
   check("router refuses a non-read operation", threw, null);
 
-  // Ratchet: provider URLs are constructed only under worker/lib/chain/ (and
-  // in the legacy providers.js until the compatibility layer lands).
-  // Today's builders (see #109 read-path inventory / #263): providers.js
-  // becomes the compatibility layer; chains.js holds explorer API constants;
-  // etherscan-legacy.js (moved out of index.js, #532) and nft.js call Etherscan/Moralis
-  // directly. The list may only shrink.
-  const KNOWN = new Set(["worker/lib/providers.js", "worker/lib/chains.js", "worker/lib/etherscan-legacy.js", "worker/lib/nft.js"]);
+  // Ratchet: provider URLs are built only under worker/lib/chain/. providers.js left the list with #1722.
+  // The three that remain: chains.js holds explorer API constants; etherscan-legacy.js (moved out of index.js,
+  // #532) and nft.js call Etherscan and Moralis directly. The list may only shrink.
+  const KNOWN = new Set(["worker/lib/chains.js", "worker/lib/etherscan-legacy.js", "worker/lib/nft.js"]);
   const offenders = [];
   const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (p.endsWith(".js")) {
     const s = fs.readFileSync(p, "utf8");
@@ -172,6 +169,14 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   const unexpected = offenders.filter((p) => !KNOWN.has(p));
   check("ratchet: no new module outside worker/lib/chain/ builds a provider URL", unexpected.length === 0, offenders);
   console.log(`  (known legacy URL builders pending the compatibility layer: ${offenders.filter((p) => KNOWN.has(p)).join(", ") || "none"})`);
+
+  {
+    // The addresses as providers.js built them before they moved (#1722).
+    const eth = { chainId: 1, moralis: "eth" };
+    check("managed URLs: the same bytes as before, with and without a query, and with a value that needs escaping",
+      moralisUrl(eth, "/0xab/erc20") === "https://deep-index.moralis.io/api/v2.2/0xab/erc20?chain=eth" && moralisUrl(eth, "/0xab/erc20?limit=5") === "https://deep-index.moralis.io/api/v2.2/0xab/erc20?limit=5&chain=eth"
+      && explorerUrl({ chainId: 8453 }, "k&y", { module: "account", page: 1, tag: "a b" }) === "https://api.etherscan.io/v2/api?chainid=8453&apikey=k%26y&module=account&page=1&tag=a+b", null);
+  }
 
   await ownNodeChecks(check);
 

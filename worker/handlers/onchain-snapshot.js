@@ -35,6 +35,7 @@ import { priceMultipleNatives } from "../lib/prices.js";
 import { getUsdFxRate, FIAT_RE } from "../lib/fx.js";
 import { STATUS } from "../lib/data-status.js";
 import { UNPRICED_NO_NATIVE_PRICE } from "./portfolio.js";
+import { chainReader, inputSources } from "../lib/chain/reader.js";
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -50,7 +51,8 @@ const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
 const DEFAULT_CHAIN_IDS = ["ethereum", "arbitrum", "polygon"];
 const MAX_CHAINS = 5;
 
-export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
+/** `readerOptions` is for tests; the route passes none. */
+export async function handleOnchainSnapshot(request, env, corsHeaders = {}, readerOptions = {}) {
   const url = new URL(request.url);
   const wallet = (url.searchParams.get("wallet") || url.searchParams.get("address") || "").trim();
   if (!ADDR_RE.test(wallet)) {
@@ -68,6 +70,10 @@ export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
     return json({ success: false, error: "no_supported_chains_requested" }, 400, corsHeaders);
   }
 
+  // Off by default (lib/chain/reader.js). Off, nothing below differs.
+  const made = await chainReader(env, { ...readerOptions, family: "portfolio" }), reader = made.mode === "off" ? null : made;
+  const via = (input) => ({ reader: reader?.input(input) });
+
   const snapshots = await Promise.all(chains.map(async (chain) => {
     const base = {
       chain: chain.id,
@@ -79,10 +85,10 @@ export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
       // Balance is the only read we treat as load-bearing. A failed nonce or
       // block number degrades a detail; a failed balance means we do not know
       // the answer and must not imply zero.
-      const nativeAmount = await getNativeBalance(chain, env, wallet);
+      const nativeAmount = await getNativeBalance(chain, env, wallet, via("native_balance"));
       const [txCount, latestBlock] = await Promise.all([
-        getTransactionCount(chain, env, wallet).catch(() => null),
-        getLatestBlockNumber(chain, env).catch(() => null),
+        getTransactionCount(chain, env, wallet, via("transaction_count")).catch(() => null),
+        getLatestBlockNumber(chain, env, via("latest_block")).catch(() => null),
       ]);
       return { ...base, nativeAmount, txCount, latestBlock };
     } catch (e) {
@@ -132,6 +138,9 @@ export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
     });
   }
 
+  const sources = reader ? inputSources(reader, ["native_balance", "transaction_count", "latest_block"], chains) : [];
+  if (reader) await reader.settle();
+
   const readable = snapshots.filter((s) => !s.error).length;
   return json({
     success: true,
@@ -148,5 +157,6 @@ export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
     requested_fiat: requestedFiat,
     fx,
     fetched_at: Date.now(),
+    ...(sources.length ? { input_sources: sources } : {}),
   }, 200, corsHeaders);
 }

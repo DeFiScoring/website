@@ -16,6 +16,7 @@ Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
 | `getCodeAt` | `{ address, block \| blockHash }` | `{ code }` or `{ none: true }` | `state_at_block` |
 | `getStorageAt` | `{ address, slot, block \| blockHash }` | opaque string: one whole word | `state_at_block` |
 | `getLogs` | `{ fromBlock, toBlock, address?, topics? }` | `[{ blockNumber, blockHash, logIndex, transactionHash?, … }]` | `logs` |
+| `getFeeData` | `{}` | `{ gasPrice, maxPriorityFeePerGas }`, decimal strings; the second is null when the source does not have it | `latest_block` |
 | `indexTokenHoldings` | `{ address }` | `[{ token, amount }]` | `index_token_discovery` |
 | `indexTransfers` | `{ address }` | `[…]` | `index_transfer_history` |
 | `indexFirstTransaction` | `{ address }` | `{ blockNumber, timestamp }` or `{ none: true }` | `index_first_tx` |
@@ -68,4 +69,4 @@ connector (#213).
 The [managed-provider adapter](managed-adapter.md) has no contract read at a block
 until a recorded answer (#199) shows that the provider respects the block.
 Ratings reach these adapters through the [chain reader](chain-reader.md), which
-is off by default; so far only the lending reads of `GET /api/defi` are handed to it.
+is off by default.

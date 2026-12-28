@@ -17,8 +17,8 @@
 
 import { scoringFetch, scoringBudgetExhausted } from "./scoring-fetch.js";
 import { dropSpamTokens } from './spam-filter.js';
+import { explorerUrl, moralisUrl } from './chain/managed-urls.js';
 
-const ETHERSCAN_V2 = 'https://api.etherscan.io/v2/api';
 const ERC20_BALANCE_OF_SELECTOR = '0x70a08231';
 const ERC20_DECIMALS_SELECTOR = '0x313ce567'; // decimals()
 
@@ -149,8 +149,7 @@ async function nodeBatch(chain, env, calls) {
 
 async function moralisGet(chain, env, path) {
   if (!chain.moralis || !env.MORALIS_KEY) throw new Error('moralis unavailable');
-  const url = `https://deep-index.moralis.io/api/v2.2${path}${path.includes('?') ? '&' : '?'}chain=${chain.moralis}`;
-  const r = await scoringFetch(url, { headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' } });
+  const r = await scoringFetch(moralisUrl(chain, path), { headers: { 'X-API-Key': env.MORALIS_KEY, accept: 'application/json' } });
   if (!r.ok) throw new Error(`moralis http ${r.status}`);
   return r.json();
 }
@@ -173,11 +172,7 @@ export async function moralisTokens(chain, env, address) {
 // just re-implement this function's error handling.
 export async function etherscanCall(chain, env, params, signal) {
   if (!env.ETHERSCAN_API_KEY) throw new Error('ETHERSCAN_API_KEY not configured');
-  const url = new URL(ETHERSCAN_V2);
-  url.searchParams.set('chainid', String(chain.chainId));
-  url.searchParams.set('apikey', env.ETHERSCAN_API_KEY);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
-  const res = await scoringFetch(url.toString(), { signal });
+  const res = await scoringFetch(explorerUrl(chain, env.ETHERSCAN_API_KEY, params), { signal });
   if (!res.ok) throw new Error(`etherscan http ${res.status}`);
   const data = await res.json();
   // The `proxy` module speaks raw JSON-RPC ({jsonrpc, id, result|error}).
@@ -632,10 +627,12 @@ export async function getFirstTxTimestamps(chains, env, address) {
 // Latest block number for a chain, or null when it can't be had. The alerts
 // cron uses this as the upper bound of incremental log scans; null means
 // "skip the scan this tick", never "scan from zero".
-export async function getLatestBlockNumber(chain, env) {
+export async function getLatestBlockNumber(chain, env, { reader, served = () => {} } = {}) {
+  if (reader) return reader.readAs(chain.id, 'getHead', { tag: 'latest' }, (head) => head.number, (note) => getLatestBlockNumber(chain, env, { served: note }));
   try {
     const r = await etherscanCall(chain, env, { module: 'proxy', action: 'eth_blockNumber' });
     const n = Number(BigInt(r));
+    if (n > 0) served('legacy_etherscan');
     return Number.isFinite(n) && n > 0 ? n : null;
   } catch {
     return null;
@@ -643,10 +640,12 @@ export async function getLatestBlockNumber(chain, env) {
 }
 
 // Tx count (for activity-factor scoring). Cheap — single eth_getTransactionCount.
-export async function getTransactionCount(chain, env, address) {
+export async function getTransactionCount(chain, env, address, { reader, served = () => {} } = {}) {
+  if (reader) return reader.readAs(chain.id, 'getNonceAt', { address }, (n) => n, (note) => getTransactionCount(chain, env, address, { served: note }));
   if (hasNode(chain, env)) {
     try {
       const hex = await nodeRpc(chain, env, 'eth_getTransactionCount', [address, 'latest']);
+      served('legacy_public');
       return Number(hexToBigIntSafe(hex));
     } catch { /* fall through */ }
   }
@@ -655,6 +654,7 @@ export async function getTransactionCount(chain, env, address) {
       module: 'proxy', action: 'eth_getTransactionCount',
       address, tag: 'latest',
     });
+    served('legacy_etherscan');
     return Number(hexToBigIntSafe(hex));
   } catch {
     return 0;

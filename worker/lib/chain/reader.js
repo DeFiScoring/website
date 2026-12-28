@@ -51,6 +51,9 @@ const DEFAULT_SOURCES = Object.freeze(["managed_provider", "external_rpc", "self
 // From the weakest up. A row that mixes sources names the weakest one.
 const LEGACY_TIERS = Object.freeze(["legacy_public", "legacy_etherscan", "legacy_moralis"]);
 
+// Reads that are not made at the block of the chain's other reads.
+const OWN_BLOCK = new Set(["getHead", "getLogs", "getFeeData"]);
+
 // Per-isolate request budgets from the registry rows. Limits only, never an answer.
 const EGRESS_BUDGET = createBudget();
 
@@ -116,6 +119,12 @@ export async function shadowCompare(label, legacyFn, readerFn, { defer = null, b
   };
   if (defer) defer(compare); else await compare(boundMs);
   return value;
+}
+
+/** Where each named input came from, on the chains whose reads the reader serves (`on`): [{ input, chain, ...inputOf }]. */
+export function inputSources(reader, inputs, chains) {
+  return inputs.flatMap((input) => chains.map((c) => ({ input, chain: c.id, from: reader.input(input).inputOf(c.id) })))
+    .filter((r) => r.from).map(({ from, ...r }) => ({ ...r, ...from }));
 }
 
 /**
@@ -320,12 +329,12 @@ export async function chainReader(env, {
     return rs.find((r) => !r.ok) || { ok: true, value: rs.map((r) => r.value), endpointId: rs[0]?.endpointId ?? null, endpointIds: rs.map((r) => r.endpointId), reads: rs };
   }
 
-  /** A balance at that block, or an answer of an index, which names its own block. `adapt` gives the form the caller uses. */
+  /** A state read at that block, or an answer that names its own block: of an index, a head, a fee or logs. `adapt` gives the form the caller uses. */
   async function readAs(chainId, op, params, adapt) {
-    const index = op.startsWith("index") || op === "getLogs", r = await (index ? read(chainId, op, params) : atHead(chainId, op, params));
+    const own = op.startsWith("index") || OWN_BLOCK.has(op), r = await (own ? read(chainId, op, params) : atHead(chainId, op, params));
     if (!r.ok) return r;
     const value = adapt(r.value);
-    return value === undefined ? refused("unusable_answer") : { ...r, value, reads: [r], ...(index ? { at: { ...r.block, finality: r.finality } } : {}) };
+    return value === undefined ? refused("unusable_answer") : { ...r, value, reads: [r], ...(own ? { at: { ...r.block, finality: r.finality } } : {}) };
   }
 
   const add = (map, chainId, v) => { if (!map.has(chainId)) map.set(chainId, new Set()); map.get(chainId).add(v); };

@@ -33,7 +33,7 @@ export async function scoringFetch(url, init) {
   return fetch(url, init);
 }
 
-/** scoringFetch for a caller with an allowance of its own: `take` runs before each request and throws to refuse it. */
-export function meteredFetch(take) {
-  return (...args) => { take(); return scoringFetch(...args); };
+/** scoringFetch for a caller with an allowance of its own: `take` runs before each request and throws to refuse it. `via` is the fetch it was handed. */
+export function meteredFetch(take, via = scoringFetch) {
+  return (...args) => { take(); return via(...args); };
 }

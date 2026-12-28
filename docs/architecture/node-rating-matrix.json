@@ -39,8 +39,8 @@
       "fallback": "The present path answers. A chain that nobody could read is named as missing.",
       "issues": [1722],
       "reads": [
-        {"what": "native balance", "op": "getBalanceAt", "caller": "worker/handlers/portfolio.js#getNativeBalance", "path": "present"},
-        {"what": "token list with amounts", "op": "indexTokenHoldings", "caller": "worker/handlers/portfolio.js#getErc20Balances", "path": "present"},
+        {"what": "native balance", "op": "getBalanceAt", "caller": "worker/handlers/portfolio.js#getNativeBalance", "path": "reader"},
+        {"what": "token list with amounts", "op": "indexTokenHoldings", "caller": "worker/handlers/portfolio.js#getErc20Balances", "path": "reader"},
         {"what": "NFT collections", "op": null, "kind": "index", "caller": "worker/handlers/nfts.js#getAllNftCollections", "path": "present"}
       ]
     },
@@ -58,7 +58,13 @@
       "read_class": "published",
       "fallback": "None. A failed read is unavailable, and nothing is stored.",
       "issues": [144, 1721],
-      "specified_for": ["stablecoin", "rwa", "native", "derivative", "nft", "protocol_token", "protocol"], "reads": []
+      "specified_for": ["stablecoin", "rwa", "native", "derivative", "nft", "protocol_token", "protocol"],
+      "reads": [
+        {"what": "state of registered contracts at a final block", "op": "callAt", "caller": "worker/lib/ingest-chain-state.js#callAt", "path": "reader", "needs_final_rule": true,
+         "shared_reads": ["erc20.total_supply", "erc20.balance_of", "nft.total_supply", "vault.share_rate", "feed.latest_answer", "pool.v3_state", "morpho.oracle_price", "multisig.threshold", "timelock.delay", "proxy.beacon_implementation", "control.paused"]},
+        {"what": "native balance of a named address at a final block", "op": "getBalanceAt", "caller": "worker/lib/ingest-chain-state.js#getBalanceAt", "path": "reader", "needs_final_rule": true, "shared_reads": ["native.balance"]},
+        {"what": "the reads that are only specified, listed below", "op": null, "kind": "node", "caller": null, "path": "not_built"}
+      ]
     },
     "look_through": {
       "read_class": null,
@@ -86,7 +92,7 @@
       "fallback": "A missing fee is null with an error, never zero.",
       "issues": [1722],
       "reads": [
-        {"what": "gas price", "op": null, "kind": "node", "caller": "worker/handlers/gas.js#eth_gasPrice", "path": "present"}
+        {"what": "gas price", "op": "getFeeData", "caller": "worker/handlers/gas.js#eth_gasPrice", "path": "reader"}
       ]
     },
     "lending_pilot": {
@@ -102,14 +108,15 @@
   "paths": {
     "present": "production reads it without the chain reader",
     "reader": "production can read it through the chain reader, which is off by default",
+    "not_built": "no code reads it yet",
     "unscheduled": "the code reads through an adapter, and no job calls it",
     "offline": "only tests and the pilot tools use it"
   },
   "outside_ratings": {
     "worker/handlers/contract-review.js": "contract source code from an explorer; not a rating input",
     "worker/handlers/exposure.js": "transfer history of an address, for the approvals page (#1722)",
-    "worker/handlers/onchain.js": "older wallet page: native balance, token contracts and transfer history (#1722)",
-    "worker/handlers/onchain-snapshot.js": "older wallet page: native balance, transaction count and newest block (#1722)",
+    "worker/handlers/onchain.js": "older wallet page: transfer history from an explorer; its token balances can use the reader, as family portfolio (#1722)",
+    "worker/handlers/onchain-snapshot.js": "older wallet page: native balance, transaction count and newest block; all can use the reader, as family portfolio (#1722)",
     "worker/lib/auth.js": "sign-in with a contract wallet"
   },
   "simulator_evidence": [
@@ -150,7 +157,8 @@
       "steps": [
         "Answer the five questions in docs/decisions/rating-source-modes.md.",
         "Question 1 asks about managed providers. Alchemy was removed (#1753), so the answer now covers Moralis and Etherscan only.",
-        "Approve rows one family at a time. On the tier-1 chains, lending, wallet score and alerts have a reader."
+        "Approve rows one family at a time. On the tier-1 chains, wallet score, lending, alerts and portfolio have a reader.",
+        "Gas also has a reader, but the record gives it no source on any chain. Say whether it may have one."
       ],
       "after": "Nothing. It can be decided now.",
       "issues": [1715, 1753]
@@ -188,7 +196,7 @@
         "Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.",
         "Hand the result to somebody who did not build the reader, and record the review in this file."
       ],
-      "after": "The first five actions.",
+      "after": "The first two actions. Comparing serves nothing, so it does not wait for the decisions.",
       "issues": [1718, 215]
     }
   ]
