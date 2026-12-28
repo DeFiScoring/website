@@ -19,7 +19,7 @@ const SIGNATURE = /^[A-Za-z_]\w*\([a-z0-9,()[\]]*\)$/;
 const readText = (f) => { const p = path.join(root, f); return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null; };
 // The manifest's source classes that can stand behind each kind of read.
 const CHAIN_CLASSES = ["node_rpc", "indexer"];
-const CLASSES_OF = { market_feed: ["market_feed"], issuer_disclosure: ["issuer_filing", "attestation"], curated_research: ["curated_research"] };
+const CLASSES_OF = { market_feed: ["market_feed"], marketplace: ["marketplace"], issuer_disclosure: ["issuer_filing", "attestation"], curated_research: ["curated_research"] };
 
 /** What the rows are checked against. */
 export const loadContext = () => ({

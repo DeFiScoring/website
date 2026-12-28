@@ -1,7 +1,7 @@
 {
   "schema": "evidence-manifest/1",
   "issue": 182,
-  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; licences are per source, so a record for one source never covers another source of the same input, and an observation that does not name its source on a multi-source input is licence_missing (S05-N32); an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049). RWA entries list exactly the source classes class-rwa.js reads for that factor (SOURCES_BY_FACTOR) and name the fields the evaluator reads, including the disclosed NAV frequency and the effective period of settlement and redemption terms (S05-032). Stablecoin reserve, peg-series and redemption entries name the fields class-stablecoin.js reads (S05-031). Protocol-token entries carry a `collection` block (#182, S08): the features computed from the entry (worker/lib/risk-features.js FEATURE_CONTRACTS), the observation datasets (metric_keys) a collector must deliver, and the synthetic fixture pages that exercise them through the #197 contract. A collection block is a contract, not a running collector: collector.status stays not_built until a real adapter, a #195 licence record and a #146 budget exist.",
+  "note": "Which observation feeds which feature, for each required input of each M1 class card. No collector exists yet; every entry records what blocks it. Licence records (#195), source hierarchy (#161) and freshness budgets (#146) are referenced, not assumed: null means not yet available. Each entry also names the draft parameter that will hold its freshness limit (freshness_param), its lawful availability and its effect on confidence. A publisher reads coverageRecord: an input whose source has no licence record is licence_missing and never counts, checked before freshness; licences are per source, so a record for one source never covers another source of the same input, and an observation that does not name its source on a multi-source input is licence_missing (S05-N32); an unset budget is budget_unset and never fresh. A chain read (source class node_rpc or indexer) counts only for a chain family whose read capability is published for the run; otherwise, or with the family unknown, the input is read_unpublished and never counts (S05-049). RWA entries list exactly the source classes class-rwa.js reads for that factor (SOURCES_BY_FACTOR) and name the fields the evaluator reads, including the disclosed NAV frequency and the effective period of settlement and redemption terms (S05-032). Stablecoin reserve, peg-series and redemption entries name the fields class-stablecoin.js reads (S05-031). Protocol-token entries carry a `collection` block (#182, S08): the features computed from the entry (worker/lib/risk-features.js FEATURE_CONTRACTS), the observation datasets (metric_keys) a collector must deliver, and the synthetic fixture pages that exercise them through the #197 contract. A collection block is a contract, not a running collector: collector.status stays not_built until a real adapter, a #195 licence record and a #146 budget exist. A derivative entry with `applies_to` is required only for those position types (class-derivative.js APPLICABILITY); when the position type is not given, every entry is required.",
   "classes": {
     "protocol_token": {
       "issue": 188,
@@ -26,6 +26,16 @@
         "docs/models/cards/stablecoin-algorithmic.md"
       ],
       "card_status": "draft (#379)"
+    },
+    "derivative_position": {
+      "issue": 191,
+      "card": "docs/models/cards/derivative-positions.md",
+      "card_status": "draft (#433)"
+    },
+    "nft_collection": {
+      "issue": 192,
+      "card": "docs/models/cards/nft-collection.md",
+      "card_status": "draft (#437)"
     }
   },
   "entries": [
@@ -1036,6 +1046,436 @@
         "sink": "session 07 evidenceSink, pending #351/#377"
       },
       "fixture": "test/fixtures/class-native/networks.mjs#pos_distributed"
+    },
+    {
+      "id": "nft.identity",
+      "class_label": "nft_collection",
+      "card": "docs/models/cards/nft-collection.md",
+      "factor": "identity",
+      "dossier_path": "identity",
+      "observation_type": "registry_label",
+      "feature": "class-nft exclusion (canonical contract, standard, lookalike)",
+      "unit": "record",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "registry record (#110)",
+      "confidence_effect": "not canonical or not stated → excluded (identity_unresolved)",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-nft/collections.mjs#verified_but_unresolved",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "nft.supply",
+      "class_label": "nft_collection",
+      "card": "docs/models/cards/nft-collection.md",
+      "factor": "sales_activity",
+      "dossier_path": "supply",
+      "observation_type": "supply_observation",
+      "feature": "class-nft share of supply traded, holder coverage",
+      "unit": "items",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "public_onchain",
+      "confidence_effect": "unknown → the share of supply traded cannot be computed (withhold)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-nft/collections.mjs#healthy"
+    },
+    {
+      "id": "nft.sales",
+      "class_label": "nft_collection",
+      "card": "docs/models/cards/nft-collection.md",
+      "factor": "sales_activity",
+      "dossier_path": "sales",
+      "observation_type": "executed_sale_series",
+      "feature": "class-nft sales_activity, raw and after the wash filters (buyer, seller, venue, fee, price and time of each sale)",
+      "unit": "sales; price units",
+      "window_param": "window.days",
+      "source_classes": [
+        "marketplace",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "sales.max_age_days",
+      "licence_record_ref": null,
+      "availability": "licence_required for marketplace feeds (#195)",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold; gap above the limit → withhold (wash_sensitive)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-nft/collections.mjs#wash_pair"
+    },
+    {
+      "id": "nft.holders",
+      "class_label": "nft_collection",
+      "card": "docs/models/cards/nft-collection.md",
+      "factor": "ownership_concentration",
+      "dossier_path": "holders",
+      "observation_type": "holder_distribution",
+      "feature": "class-nft ownership_concentration (escrow, staking and bridge holders excluded)",
+      "unit": "items per holder",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "concentration.max_age_days",
+      "licence_record_ref": null,
+      "availability": "public_onchain",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold; sample or partial coverage → lowers confidence",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-nft/collections.mjs#holders_stale"
+    },
+    {
+      "id": "nft.bids",
+      "class_label": "nft_collection",
+      "card": "docs/models/cards/nft-collection.md",
+      "factor": "bid_depth",
+      "dossier_path": "bids",
+      "observation_type": "collection_bid_book",
+      "feature": "class-nft bid_depth at the reference item count",
+      "unit": "price units; items",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "marketplace"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "bids.max_age_days",
+      "licence_record_ref": null,
+      "availability": "licence_required for marketplace feeds (#195)",
+      "confidence_effect": "unknown → insufficient (withhold); the ask floor is never used in its place",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-nft/collections.mjs#bids_unavailable"
+    },
+    {
+      "id": "nft.metadata",
+      "class_label": "nft_collection",
+      "card": "docs/models/cards/nft-collection.md",
+      "factor": "metadata_mutability",
+      "dossier_path": "metadata",
+      "observation_type": "metadata_control_fact",
+      "feature": "class-nft metadata_mutability (storage, controller, upgrade right)",
+      "unit": "record",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "metadata.max_age_days",
+      "licence_record_ref": null,
+      "availability": "public_onchain",
+      "confidence_effect": "unknown → insufficient (withhold)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-nft/collections.mjs#metadata_unknown"
+    },
+    {
+      "id": "drv.relationship",
+      "class_label": "derivative_position",
+      "card": "docs/models/cards/derivative-positions.md",
+      "factor": "underlying",
+      "dossier_path": "edges",
+      "observation_type": "registry_relationship",
+      "feature": "class-derivative look-through (edge kind, ratio, time the rate was observed)",
+      "unit": "underlying units per unit",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "traversal.max_edge_age_days",
+      "licence_record_ref": null,
+      "availability": "registry record (#110); rate public_onchain",
+      "confidence_effect": "no edge → excluded; no ratio, disputed or stale → withhold",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-derivative/positions.mjs#exchange_rate_missing",
+      "applies_to": [
+        "receipt",
+        "lst",
+        "bridged"
+      ]
+    },
+    {
+      "id": "drv.pool_state",
+      "class_label": "derivative_position",
+      "card": "docs/models/cards/derivative-positions.md",
+      "factor": "underlying",
+      "dossier_path": "pool",
+      "observation_type": "pool_state",
+      "feature": "class-derivative LP legs (liquidity, price and range from one block)",
+      "unit": "token units",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "indexer"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "public_onchain",
+      "confidence_effect": "LP positions only; unusable → unresolved_underlying (withhold)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-derivative/positions.mjs#lp_two_leg",
+      "applies_to": [
+        "lp"
+      ]
+    },
+    {
+      "id": "drv.underlying_ratings",
+      "class_label": "derivative_position",
+      "card": "docs/models/cards/derivative-positions.md",
+      "factor": "underlying",
+      "dossier_path": "ratings",
+      "observation_type": "rating_snapshot",
+      "feature": "class-derivative underlying (worst dimension of every underlying, one snapshot)",
+      "unit": "severity 0–100",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "internal record",
+      "confidence_effect": "absent → unresolved; withheld underlying → position withheld with the same reason",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-derivative/positions.mjs#underlying_withheld",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "drv.counterparty",
+      "class_label": "derivative_position",
+      "card": "docs/models/cards/derivative-positions.md",
+      "factor": "counterparty",
+      "dossier_path": "factors.counterparty",
+      "observation_type": "redemption_terms",
+      "feature": "class-derivative counterparty (redemption path, queue length, upgrade control)",
+      "unit": "days; record",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "issuer_filing",
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "public_onchain or issuer_published",
+      "confidence_effect": "unknown → insufficient (withhold); upgrade control not stated → lowers confidence",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-derivative/positions.mjs#bridged_canonical",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ]
+    },
+    {
+      "id": "drv.leverage",
+      "class_label": "derivative_position",
+      "card": "docs/models/cards/derivative-positions.md",
+      "factor": "leverage",
+      "dossier_path": "factors.leverage",
+      "observation_type": "leverage_terms",
+      "feature": "class-derivative leverage (stated, or loan-to-value and loops)",
+      "unit": "×",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "issuer_filing",
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "public_onchain or issuer_published",
+      "confidence_effect": "receipt positions only; unknown → insufficient (withhold)",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-derivative/positions.mjs#recursive_lending_loop",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ],
+      "applies_to": [
+        "receipt"
+      ]
+    },
+    {
+      "id": "drv.validator_set",
+      "class_label": "derivative_position",
+      "card": "docs/models/cards/derivative-positions.md",
+      "factor": "slashing",
+      "dossier_path": "factors.slashing",
+      "observation_type": "operator_distribution",
+      "feature": "class-derivative slashing (stake by operator, slashing history, insurance)",
+      "unit": "stake; dated events",
+      "window_param": "point_in_time",
+      "source_classes": [
+        "node_rpc",
+        "indexer",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "public; later-first-party",
+      "confidence_effect": "LST positions only; unknown → insufficient (withhold)",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-derivative/positions.mjs#lst_no_validator_data",
+      "applies_to": [
+        "lst"
+      ]
+    },
+    {
+      "id": "drv.discount_series",
+      "class_label": "derivative_position",
+      "card": "docs/models/cards/derivative-positions.md",
+      "factor": "depeg",
+      "dossier_path": "factors.depeg",
+      "observation_type": "price_series",
+      "feature": "class-derivative depeg (largest discount to redemption value, longest run beyond the limit)",
+      "unit": "fraction; days",
+      "window_param": "full series delivered",
+      "source_classes": [
+        "market_feed"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": "depeg.max_age_days",
+      "licence_record_ref": null,
+      "availability": "licence_required for venue feeds (#195)",
+      "confidence_effect": "unknown → insufficient (withhold); stale → withhold",
+      "collector": {
+        "kind": "scheduled",
+        "status": "not_built",
+        "owner": "session 05 (adapter list)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-derivative/positions.mjs#depeg_series_stale",
+      "applies_to": [
+        "receipt",
+        "lst",
+        "bridged"
+      ]
+    },
+    {
+      "id": "drv.bridge_security",
+      "class_label": "derivative_position",
+      "card": "docs/models/cards/derivative-positions.md",
+      "factor": "bridge",
+      "dossier_path": "factors.bridge",
+      "observation_type": "bridge_record",
+      "feature": "class-derivative bridge (security model, signers, reviewed incidents)",
+      "unit": "record; dated events",
+      "window_param": "bridge.incident_lookback_days",
+      "source_classes": [
+        "node_rpc",
+        "curated_research"
+      ],
+      "freshness_budget_ref": null,
+      "freshness_param": null,
+      "licence_record_ref": null,
+      "availability": "public",
+      "confidence_effect": "bridged positions only; unknown → insufficient (withhold); no incident review date → withhold",
+      "collector": {
+        "kind": "curated_record",
+        "status": "not_built",
+        "owner": "risk research (curated record)",
+        "sink": "session 07 evidenceSink, pending #351/#377"
+      },
+      "fixture": "test/fixtures/class-derivative/positions.mjs#bridge_incident",
+      "curated_record_fields": [
+        "as_of",
+        "review_by",
+        "source",
+        "author_role"
+      ],
+      "applies_to": [
+        "bridged"
+      ]
     }
   ]
 }

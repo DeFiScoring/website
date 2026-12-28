@@ -87,9 +87,9 @@ Inputs: points `{ts, venue, price, currency}`; reference currency and value; win
 8. **State:** `depegged_in_window` if the last episode is unrecovered, else `deviating` if any episode, else `within_tolerance`. `max_deviation` is the largest deviation, rounded to 10 dp. `recovery_seconds` (top level) is the longest recovered episode.
 9. **Window.** Every result from step 4 on, including an abstention, repeats the input window as `window: {start, end}`. The step 1 abstentions do not.
 
-### RWA (#190): `worker/lib/class-rwa.js`, NAV valuation age only
+### RWA (#190): `worker/lib/class-rwa.js`
 
-The oracle covers the arithmetic in the NAV factor: which NAV is current, its age, and the age limits. The other RWA factors (legal claim kind, custody, redemption terms, source hierarchy) are documentary rules and stay with `test/class-rwa.mjs`.
+The oracle covers the arithmetic in the NAV factor: which NAV is current, its age, and the age limits. The other figures follow under `rwa_figures`. The documentary rules (legal claim kind, source hierarchy, counterevidence, second reviewer) stay with `test/class-rwa.mjs`.
 
 Inputs: NAV items `{id, document_date, finding: {nav_total, valuation_at?, valuation_frequency_days?, publication_lag_days?}}`; limits `confidence_age_days`, `abstain_age_days`; as-of. Unit: days.
 
@@ -106,6 +106,17 @@ Owner decisions of 2026-12-23 (#190):
 
 9. A `valuation_at` after as-of is `insufficient` (`nav_valued_after_evaluation_time`): no age is shown and `nav_total` is withheld. Exactly at as-of the age is 0.
 10. A conflicting NAV withholds `nav_total` (`nav_conflicting`). If the NAV is also stale or later-dated, that reason is the one shown.
+
+#### `rwa_figures`
+
+Inputs: the latest attestation `{document_date, finding}`, settlement and gate findings, gate events, issuer and custodians, the review record; the class limits; as-of. Severities are 0–100, rounded half up and capped.
+
+1. **Attestation age** = as-of − `period_end`, or − `document_date` if no period end is given. Negative: `insufficient`, with no age. Above `lapse_days`: `stale`. Both comparisons use the exact age. Severity is the one set for its type; an unlisted type is 100.
+2. **Settlement** severity = days × `severity_per_day`, plus `restricted_severity` if transfers are restricted. Unstated or negative days, or an unstated restriction, is `insufficient`.
+3. **Gates** severity = the largest of the right to gate, a gate used in [as-of − window, as-of], and no recourse, each only where it applies; otherwise 0. An unstated right, an unlisted recourse, no event list, or an event without a time is `insufficient`.
+4. **Roles** severity is the same-entity one if the issuer is among the custodians. No custodian is `insufficient`.
+5. **Review:** `review_pending` if it has no date, next date or reviewer, or was recorded after as-of. Past the next date by more than `expiry_grace_days`: `review_expired`.
+6. **Confidence** starts at high and loses one step for each of: attestation age above `confidence_age_days` (not when stale), attestation scope other than `holdings`, and a review past its date but within the grace period. It stops at low. NAV steps are defined above.
 
 ### Protocol tokens (#188): `worker/lib/class-protocol-token.js`
 
@@ -139,7 +150,7 @@ The library differs from this definition of `outageHours` on main. That divergen
 |---|---|---|
 | `bidDepth` | Collection-scope bids only (item, trait and token bids never count). An `order_id` counts once. Value of selling q items into the best bids, and the average price. If q > fillable items, `insufficient_depth`. | price units; items |
 | `holderConcentration` | Escrow, staking and bridge holders are excluded. Identical whole holder records are counted once irrespective of field order; distinct holder identifiers with equal counts remain distinct. One holder with two different counts, or reported as both excluded and countable, is a conflict and gives no share (owner decision 2026-12-23, #192). Largest holder's count ÷ counted items. | fraction |
-| `washFilter` | Flags: self trade (buyer = seller); reward venue; zero fee at or above the minimum price; circular flow (the same token A → B and later B → A, both legs flagged). Kept = unflagged trades; kept volume = sum of their prices. | count; price units |
+| `washFilter` | Flags: self trade (buyer = seller); reward venue; zero fee at or above the minimum price; circular flow (the same token A → B and later B → A, both legs flagged; or a chain of at most `circle_max_sales` sales of one token that returns it to its first seller, every leg flagged). In a chain each leg is sold by the previous buyer: it is that buyer's earliest sale of the token that is not before the purchase, not already in the chain and not a self trade, with ties decided by buyer, then price. A chain ends at the first return. Kept = unflagged trades; kept volume = sum of their prices. | count; price units |
 
 ### Synthetic margin and PT leverage (#771): `worker/lib/risk/synthetic-leverage.js`
 
@@ -181,7 +192,7 @@ S07 removed the stale outage overlap register entry after reproducing #704 on ma
 
 ## Not covered (proposed, not executed)
 
-- RWA factors other than NAV age (#190): documentary-evidence rules (legal claim kind, custody, redemption terms, source hierarchy), not arithmetic. `test/class-rwa.mjs` covers them.
+- RWA documentary rules (#190): legal claim kind, source hierarchy, counterevidence and the second reviewer, not arithmetic. `test/class-rwa.mjs` covers them.
 - The stablecoin evaluation (`evaluateStablecoin`) beyond its feature functions: how features become dimension states and scores. `test/class-stablecoin.mjs` covers it.
 - Network profiles (#514) have their own oracle and definitions: [`oracles-network.md`](oracles-network.md).
 - `tracePtLoop` (#771): its edge-walk rules are covered by `test/risk-synthetic-leverage.mjs`.

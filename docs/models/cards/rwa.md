@@ -70,7 +70,7 @@ Synthetic dossiers in `test/fixtures/class-rwa/dossiers.mjs`; none describes a r
 ## Validation status
 Not yet validated against outcomes. No calibration, coverage or accuracy is claimed until outcome validation reports measured results, including the redemption-suspension outcome.
 
-Implementation check, not validation: the age of the net asset value is recomputed by an independent second implementation, written from the same definition: which document is current, its age, the disclosed frequency, the confidence and abstention limits, and when `nav_total` is withheld. The other factors are rules about documents, not arithmetic, and are covered by test cases.
+Implementation check, not validation: the age of the net asset value is recomputed by an independent second implementation, written from the same definition: which document is current, its age, the disclosed frequency, the confidence and abstention limits, and when `nav_total` is withheld. The attestation, settlement, gate, role, review and confidence figures are recomputed the same way. The rules about documents are covered by test cases.
 
 ## Change history
 - 0.1.0-draft (2026-12-10): first draft. No limit set, readiness review not passed, no reviewer sign-off.
@@ -80,11 +80,12 @@ Implementation check, not validation: the age of the net asset value is recomput
 - 2026-12-23 (0.1.0-draft, behaviour fix): the legal dimension names position, instrument and structure; an unstated instrument or custodian is `insufficient`; an instrument that differs from the structure is `conflicting`; a finding with no reviewer is not read; the attestation type is shown and an unstated period is noted. Limits stay unset; no output was published.
 - 2026-12-23 (0.1.0-draft, owner decision): a NAV valued after the evaluation time is `insufficient`, and a conflicting NAV withholds `nav_total`. A valuation time that is not a date is also `insufficient`. Limits stay unset; no output was published.
 - 2026-12-24 (0.1.0-draft, defect fix): missing or unreadable records no longer lower a severity. Thresholds stay unset; no output was published.
+- 2026-12-27 (documentation only, version unchanged): the second implementation covers the figures other than NAV age. No difference was found.
 
 ## For maintainers
 - Class issue #190. The readiness review is the class gate of #186, and the reference bands are `REFERENCE_BANDS` (#178). Dimension keys are defined in #177.
 - Every limit and severity is null in `docs/models/classes/rwa/params.draft.json`.
 - The interim browser rule `rwa-asset-2` is #121 and is not migrated. Entity ids come from #110, size measures from #111. Importing `assets/data/rwa-provenance.json` as curated-review evidence (#184) is not part of this slice.
-- The second implementation is `scripts/oracle/class_oracle.py`, written from `docs/models/oracles.md` and run by `test/class-oracle.mjs`. It covers the NAV valuation age. The difference registered on #190, age rounded to 2 dp before the limit check, is fixed: the exact age is compared, and `nav_age_days` stays rounded for display. The other factors are covered by `test/class-rwa.mjs`.
+- The second implementation is `scripts/oracle/class_oracle.py`, written from `docs/models/oracles.md` and run by `test/class-oracle.mjs`. It covers the NAV valuation age and, as `rwa_figures`, the attestation, settlement, gate, role, review and confidence figures. The difference registered on #190, age rounded to 2 dp before the limit check, is fixed: the exact age is compared, and `nav_age_days` stays rounded for display. The documentary rules are covered by `test/class-rwa.mjs`.
 - Stablecoins filed under RWA go to #189.
 - Outcome validation is #118 and baseline measurement #247. The changes of 2026-12-18 are recorded as DFS-20261218-S13.
