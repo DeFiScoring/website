@@ -390,7 +390,8 @@ module.exports = async function accountLoginCases(browser, base) {
     await chooseCoinbase();
     await page.getByRole("alert").filter({ hasText: "The signature was declined" }).waitFor();
     assert.equal(coinbaseVerified, 0);
-    assert.equal(await page.locator("#account-status").innerText(), "");
+    // What to do next is back; "confirm the message" does not stand beside the error.
+    assert.match(await page.locator("#account-status").innerText(), /^Choose a sign-in method\./);
 
     await page.evaluate(() => { coinbaseFixture.decline = false; });
     await chooseCoinbase(/Auto-detect — Coinbase Wallet/);
@@ -427,6 +428,7 @@ async function dataAndFailures(browser, base) {
   await context.addInitScript((address) => {
     const provider = { async request({ method }) {
       if (method === "eth_requestAccounts") return [address];
+      if (method === "eth_chainId") return "0x1";
       if (window.fixtureSigns) return "fixture-signature";
       throw Object.assign(new Error("User rejected the request."), { code: 4001 });
     } };
@@ -499,8 +501,8 @@ async function dataAndFailures(browser, base) {
     await open({ signedIn: false });
     await button("Sign in with a crypto wallet").click();
     await page.getByRole("button", { name: /Fixture Wallet Detected/ }).click();
-    await said("Wallet sign-in did not finish.");
-    assert.equal(await page.getByText("Confirm the sign-in message").count(), 0);
+    await said("The signature was declined. Try again and confirm it in your wallet.");
+    assert.equal(await page.getByText("Confirm the message").count(), 0);
     assert.match(await status.innerText(), /^Choose a sign-in method\./);
     await focused("account-wallet");
     assert.equal(await page.evaluate(() => document.getElementById("account-wallet").nextElementSibling.id), "account-error");

@@ -492,13 +492,15 @@ async function caseSignInFails(browser, base, vp) {
   await waitOpen(page);
   await page.waitForLoadState("load");
   for (const [how, thrown, want] of [
-    ["declined", 'Object.assign(new Error("User denied message signature."), { code: 4001 })', /^Your wallet did not sign the request, so you are not signed in\./],
+    ["declined", 'Object.assign(new Error("wallet_declined"), { code: "wallet_declined" })', /^Your wallet did not sign the request, so you are not signed in\./],
+    ["on another network", 'new Error("nonce_failed:unsupported_chain")', /^Switch to Ethereum or Base in your wallet/],
     ["refused by us", 'new Error("verify_failed:nonce_expired")', /^The signature was not accepted, so you are not signed in\./],
     ["no answer", 'new TypeError("Failed to fetch")', /^No answer from DeFi Scoring, so you are not signed in\./],
     ["anything else", 'new Error("nonce_failed:internal_error")', /^The sign-in did not finish, so you are not signed in\./],
   ]) {
     await page.evaluate(([w, code]) => {
       window.DefiWallet.connect = async () => w;
+      window.DefiWallet.signingContext = async () => ({ chainId: 1, signMessage: async () => "0x" });
       window.DefiAuth.signIn = async () => { throw (0, eval)("(" + code + ")"); };
     }, [WALLET, thrown]);
     await page.focus("#ob-signin");

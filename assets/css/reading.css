@@ -64,6 +64,8 @@
   text-transform: uppercase;
   letter-spacing: .04em;
 }
+/* The heading is 12px already: code in it does not get smaller. */
+.legal-page th code { font-size: inherit; }
 .legal-page pre {
   background: var(--ds-bg-2);
   border: 1px solid var(--ds-border);
