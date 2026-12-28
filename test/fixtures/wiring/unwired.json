@@ -1,6 +1,7 @@
 {
  "$comment": "Worker modules that nothing deployed imports (#1733): node scripts/wiring-report.mjs. Sorted by path, one entry per line. owner_issue is an issue number or \"unassigned\".",
  "modules": [
+  {"path":"worker/do/node-controller-do.js","owner_issue":259,"reason":"The file says: nothing binds this class. Binding it is the owner's step."},
   {"path":"worker/do/payer-ledger-do.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #858."},
   {"path":"worker/handlers/admin/compute-import.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #529."},
   {"path":"worker/handlers/admin/corrections.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #158."},
@@ -22,9 +23,13 @@
   {"path":"worker/lib/chain/connector/protocol.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #207."},
   {"path":"worker/lib/chain/contract-state.js","owner_issue":506,"reason":"Contract code and proxy slots at a block. It waits for a collector and an approved source."},
   {"path":"worker/lib/chain/control-plane.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #257."},
+  {"path":"worker/lib/chain/endpoint-notices.js","owner_issue":214,"reason":"Notices to operators from the endpoint guard. No caller until the owner starts the controller."},
   {"path":"worker/lib/chain/fork-recovery.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #789."},
   {"path":"worker/lib/chain/ha-controller.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #259."},
+  {"path":"worker/lib/chain/ha-store-d1.js","owner_issue":259,"reason":"D1 store of the replica controller. Nothing binds the controller yet; binding it is the owner's step."},
   {"path":"worker/lib/chain/ingest-outbox.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #788."},
+  {"path":"worker/lib/chain/node-host.js","owner_issue":259,"reason":"Used by the controller object only, which nothing binds yet."},
+  {"path":"worker/lib/chain/node-probe.js","owner_issue":209,"reason":"Used by the controller object only, which nothing binds yet."},
   {"path":"worker/lib/chain/router.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #205."},
   {"path":"worker/lib/challenge-journey.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #752."},
   {"path":"worker/lib/class-derivative.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #191."},
