@@ -15,7 +15,7 @@ sitemap: false
 {% if site.analysis_studio %}<p><a class="defi-btn defi-btn--ghost" style="display:inline-block;text-decoration:none" href="{{ '/dashboard/analysis/?from=position' | relative_url }}">Analyze</a></p>{% endif %}
 
 <div id="port-empty" class="defi-empty">
-  Connect a wallet to map your portfolio.
+  {% include dashboard/signed-out.html title="See where your value sits" text="What the wallet holds on each chain and what it is worth." %}
 </div>
 
 <div id="port-main" style="display:none">

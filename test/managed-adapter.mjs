@@ -46,6 +46,7 @@ globalThis.fetch = async (input, init = {}) => {
       const n = Number(q.tag);
       return rpc(n > HEAD ? null : { number: q.tag, hash: hashOf(chainId, n), parentHash: hashOf(chainId, Math.max(n - 1, 0)), timestamp: "0x" + (1_700_000_000 + n).toString(16) });
     }
+    case "eth_gasPrice": return rpc("0x59682f00");
     case "txlist": return J({ status: "1", message: "OK", result: [FIRST] });
     default: throw new Error("unexpected request " + kind);
   }
@@ -87,6 +88,10 @@ check("a finalized head is unsupported: the explorer is not asked for one", fail
 check("Moralis has only the token list", Object.keys(OPERATIONS).filter((op) => make("moralis").supports(op)).join() === "indexTokenHoldings");
 check("Alchemy and unknown providers get no adapter", ["alchemy", "toString", undefined].every((p) => { try { make(p); return false; } catch (e) { return e instanceof TypeError; } }));
 check("a chain without a recorded genesis block gets no adapter", (() => { try { createManagedAdapter(KEYS, { provider: "etherscan", chain: { ...rowOf("ethereum"), expected_genesis_hash: null } }); return false; } catch (e) { return e instanceof TypeError; } })());
+
+const fee = await make("etherscan").getFeeData({}), oddFees = [];
+for (const result of [null, "0x", 5, "", "1500000000"]) { world({ eth_gasPrice: { jsonrpc: "2.0", id: 1, result } }); oddFees.push(await make("etherscan").getFeeData({})); }
+check("the explorer's fee is its gas price at the head, without a priority fee; one that is missing or malformed is an error, never 0", fee.ok && fee.value.gasPrice === "1500000000" && fee.value.maxPriorityFeePerGas === null && fee.block.number === HEAD && oddFees.every((r) => !r.ok && !("value" in r)), { fee, oddFees });
 
 /* ---------- a missing key ---------- */
 world();

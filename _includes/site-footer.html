@@ -69,7 +69,7 @@
       </div>
 
       <div class="df-footer__col">
-        <h4>Product</h4>
+        <h2 class="df-footer__title">Product</h2>
         <ul>
           {% for item in site.data.footer.product %}
             <li><a href="{{ item.link | relative_url }}">{{ item.name }}</a></li>
@@ -78,7 +78,21 @@
       </div>
 
       <div class="df-footer__col">
-        <h4>For developers</h4>
+        <h2 class="df-footer__title">Help</h2>
+        <ul>
+          {% for item in site.data.footer.help %}
+            {%- if item.flag and site[item.flag] != true %}{% continue %}{% endif %}
+            <li><a href="{{ item.link | relative_url }}">{{ item.name }}</a></li>
+          {% endfor %}
+          {%- assign support_email = site.support_email | default: "" | strip %}
+          {%- if support_email != "" %}
+            <li><a href="mailto:{{ support_email | escape }}">Contact support</a></li>
+          {%- endif %}
+        </ul>
+      </div>
+
+      <div class="df-footer__col">
+        <h2 class="df-footer__title">For developers</h2>
         <ul>
           {% for item in site.data.footer.developers %}
             {% if item.link and item.link != "" %}
@@ -92,7 +106,7 @@
       </div>
 
       <div class="df-footer__col">
-        <h4>Legal</h4>
+        <h2 class="df-footer__title">Legal</h2>
         <ul>
           {% for item in site.data.footer.legal %}
             <li><a href="{{ item.link | relative_url }}">{{ item.name }}</a></li>

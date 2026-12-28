@@ -4,14 +4,14 @@
    Wraps the worker's SIWE flow so any dashboard page can:
      await DefiAuth.init();         // hydrate from /api/auth/me
      DefiAuth.subscribe(cb);        // observer pattern; cb(state)
-     await DefiAuth.signIn(addr, signFn);   // primary login
-     await DefiAuth.linkWallet(addr, signFn, label);  // attach extra wallet
+     await DefiAuth.signIn(addr, signFn, { chainId });   // primary login
+     await DefiAuth.linkWallet(addr, signFn, label, { chainId });  // attach extra wallet
      await DefiAuth.signOut();
      await DefiAuth.unlinkWallet(addr);
      await DefiAuth.listWallets();  // -> array
 
    `signFn(message, address)` returns a personal_sign signature.
-   For MetaMask: window.ethereum.request({ method:"personal_sign", params:[msg, addr] })
+   For an injected wallet, get the signer and network from DefiWallet.signingContext().
 
    Truth lives in the ds_session cookie + the cached `/api/auth/me` response.
    We never put auth tokens in localStorage.
@@ -27,9 +27,9 @@
     subscription: null,   // { tier, status, ... } or null
     wallets: [],          // [{ wallet_address, label, is_primary, ... }]
     error: null,
-    expired: false,       // a data call answered 401 while the session looked live (#1043)
+    expired: false,       // a call found no session while the session looked live (#1043)
   };
-  var early401 = false;   // a 401 that arrived before /api/auth/me had answered
+  var early401 = false;   // the same, but it arrived before /api/auth/me had answered
 
   var subscribers = [];
   var initPromise = null;
@@ -60,19 +60,23 @@
      Pages fetch their own data, so a session that ends mid-task used to show
      up only as each page's own "sign in" or empty state, under a wallet bar
      that still showed the wallet and the plan. Every /api/ response is
-     observed here (never altered): the first 401 while the session looks live
-     marks it ended, once, for every dashboard page. Calls under /api/auth/
-     are skipped, except /api/auth/me, because a wrong sign-in code or a
-     rejected signature is not an ended session. */
-  function isSessionCall(url) {
+     observed here (never altered): the first one that says there is no session
+     while it looks live marks it ended, once, for every dashboard page. The
+     status alone does not say so: a wrong sign-in code and a rejected
+     signature are 401 as well. */
+  function isApiCall(url) {
     var u;
     try { u = new URL(url, global.location.href); } catch (e) { return false; }
     var origins = [global.location.origin];
     if (WORKER) { try { origins.push(new URL(WORKER).origin); } catch (e) {} }
     if (origins.indexOf(u.origin) < 0) return false;
-    if (u.pathname.indexOf("/api/") !== 0) return false;
-    if (u.pathname.indexOf("/api/auth/") === 0) return u.pathname === "/api/auth/me";
-    return true;
+    return u.pathname.indexOf("/api/") === 0;
+  }
+
+  // What requireSession() in worker/lib/auth.js answers. With the one reason
+  // left out the server cannot check any session, so nothing is known about this one.
+  function saysNoSession(body) {
+    return !!body && body.error === "unauthorized" && body.reason !== "session_hmac_key_unset";
   }
 
   function markExpired() {
@@ -83,8 +87,10 @@
     } catch (e) {}
   }
 
-  function noteResponse(url, status) {
-    if (status !== 401 || !isSessionCall(url)) return;
+  async function noteResponse(url, r) {
+    if (!r || r.status !== 401 || !isApiCall(url)) return;
+    var body = await r.clone().json().catch(function () { return null; });
+    if (!saysNoSession(body)) return;
     if (!state.ready) { early401 = true; return; }
     markExpired();
   }
@@ -92,10 +98,11 @@
   var nativeFetch = global.fetch;
   if (typeof nativeFetch === "function" && !nativeFetch.__defiObserved) {
     var observed = function (input, init) {
-      var p = nativeFetch.apply(global, arguments);
       var url = typeof input === "string" ? input : (input && input.url) || String(input);
-      p.then(function (r) { if (r) noteResponse(url, r.status); }, function () {});
-      return p;
+      // The page gets a 401 once it is noted, so what it asks here next is up to date.
+      return nativeFetch.apply(global, arguments).then(function (r) {
+        return r && r.status === 401 ? noteResponse(url, r).then(function () { return r; }) : r;
+      });
     };
     observed.__defiObserved = true;
     global.fetch = observed;
@@ -230,6 +237,11 @@
     return snapshot();
   }
 
+  function noncePath(address, opts, intent) {
+    var path = "/api/auth/nonce?" + (intent ? "intent=" + intent + "&" : "") + "address=" + encodeURIComponent(address);
+    return opts && opts.chainId != null ? path + "&chain_id=" + encodeURIComponent(opts.chainId) : path;
+  }
+
   async function signIn(address, signFn, opts) {
     if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("invalid_address");
     if (typeof signFn !== "function") throw new Error("missing_sign_fn");
@@ -237,7 +249,7 @@
     // Pass ?address= so the worker returns the EIP-55 checksum form. Strict
     // wallets (Coinbase Wallet) reject SIWE messages with a lowercase address
     // line even though they themselves return lowercase from eth_requestAccounts.
-    var nonceResp = await api("/api/auth/nonce?address=" + encodeURIComponent(address));
+    var nonceResp = await api(noncePath(address, opts));
     if (!nonceResp.success) throw new Error("nonce_failed:" + nonceResp.error);
 
     // Use checksummed form in the message body, but keep `address` (whatever
@@ -285,6 +297,7 @@
     wallet_owned_by_another_user: "this wallet already belongs to another account. Sign in with that wallet to use that account, or unlink it there first. Accounts are not merged. If you do not know that account, contact support.",
     wallet_limit_reached: "your plan has no room for another wallet. Unlink one or change plan.",
     recent_signin_required: "for your safety, sign out and sign in again, then retry.",
+    unsupported_chain: "switch to Ethereum or Base in your wallet and try again.",
     cannot_unlink_primary_wallet: "this is your main wallet, so it cannot be unlinked.",
     last_signin_method: "this is your only way to sign in. Add another one first, under Account.",
     user_rejected_signature: "no signature was given, so nothing changed.",
@@ -298,12 +311,12 @@
     return err;
   }
 
-  async function linkWallet(address, signFn, label) {
+  async function linkWallet(address, signFn, label, opts) {
     if (!state.user) throw new Error("not_signed_in");
     if (!address || !/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error("invalid_address");
     if (typeof signFn !== "function") throw new Error("missing_sign_fn");
 
-    var nonceResp = await api("/api/auth/nonce?intent=link&address=" + encodeURIComponent(address));
+    var nonceResp = await api(noncePath(address, opts, "link"));
     if (!nonceResp.success) throw walletProblem(nonceResp.error, nonceResp);
 
     var addrInMessage = nonceResp.address_checksum || address;
@@ -311,6 +324,7 @@
     var message = buildSiweMessage({
       address: addrInMessage, nonce: nonceResp.nonce,
       statement: "Link this wallet to your DeFi Scoring account.",
+      chainId: opts && opts.chainId,
     });
 
     var signature = await signFn(message, address);

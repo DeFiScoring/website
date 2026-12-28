@@ -40,7 +40,11 @@ function renderKey(message) {
     meter.value = Math.min(state.usage.requests, FIXTURE_LIMIT);
     const count = state.usage.requests;
     usage.textContent = `${count} request ${count === 1 ? 'attempt' : 'attempts'} · ${FIXTURE_LIMIT} allowed per fixture day`;
-  } else usage.textContent = state.key ? 'No requests recorded for this key.' : 'Issue a key to track requests.';
+  } else usage.textContent = state.key ? 'No requests recorded for this customer today.' : 'Issue a key to track requests.';
+  const days = byId('days');
+  days.hidden = !state.days.length;
+  days.replaceChildren(...state.days.map((day) => Object.assign(document.createElement('li'),
+    { textContent: `${day.day}: ${day.requests ?? 'not recorded'}` })));
 }
 
 function renderRequest() {
@@ -113,6 +117,18 @@ run.addEventListener('click', async () => {
     status.textContent = 'The fixture could not answer. Try again.';
   } finally {
     run.disabled = false;
+  }
+});
+
+byId('copy').addEventListener('click', async () => {
+  clearCredential();
+  const note = byId('copy-state');
+  try {
+    await navigator.clipboard.writeText(byId('client').textContent);
+    note.textContent = 'Client copied. It holds no key.';
+  } catch {
+    byId('client').closest('details').open = true;
+    note.textContent = 'Your browser did not allow copying. Select the text below.';
   }
 });
 

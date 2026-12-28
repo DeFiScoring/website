@@ -732,7 +732,7 @@
      "decimals()"
     ]
    },
-   "dataset": "missing",
+   "dataset": "drv.relationship",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -785,7 +785,7 @@
      "liquidity()"
     ]
    },
-   "dataset": "missing",
+   "dataset": "drv.pool_state",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -810,7 +810,7 @@
      "positions(uint256)"
     ]
    },
-   "dataset": "missing",
+   "dataset": "drv.pool_state",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -836,7 +836,7 @@
     ],
     "per_contract": true
    },
-   "dataset": "missing",
+   "dataset": "drv.counterparty",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -864,7 +864,7 @@
     ],
     "per_contract": true
    },
-   "dataset": "missing",
+   "dataset": "drv.counterparty",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -890,7 +890,7 @@
     ],
     "per_contract": true
    },
-   "dataset": "missing",
+   "dataset": "drv.validator_set",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -916,7 +916,7 @@
      "getOwners()"
     ]
    },
-   "dataset": "missing",
+   "dataset": "drv.bridge_security",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -937,7 +937,7 @@
     "kind": "not_a_chain_read",
     "source_type": "issuer_disclosure"
    },
-   "dataset": "missing",
+   "dataset": "drv.leverage",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -958,7 +958,7 @@
     "kind": "not_a_chain_read",
     "source_type": "market_feed"
    },
-   "dataset": "missing",
+   "dataset": "drv.discount_series",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -979,7 +979,7 @@
     "kind": "not_a_chain_read",
     "source_type": "curated_research"
    },
-   "dataset": "missing",
+   "dataset": "drv.bridge_security",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -990,6 +990,28 @@
     "rule": "The bridge factor is insufficient"
    },
    "owner_issue": 191
+  },
+  {
+   "id": "derivative.underlying_rating",
+   "engine": "derivative",
+   "fact": "Rating of every underlying, from one snapshot",
+   "unit": "severity 0-100 per dimension",
+   "read": {
+    "kind": "not_a_chain_read",
+    "source_type": "curated_research"
+   },
+   "dataset": "drv.underlying_ratings",
+   "freshness": {
+    "budget": "not decided",
+    "decided_by": 146
+   },
+   "finality": "not_applicable",
+   "when_missing": {
+    "code": "underlying_not_in_snapshot",
+    "rule": "The position is unresolved. An underlying without a rating is never read as low risk"
+   },
+   "owner_issue": 191,
+   "note": "Our own published rating of the underlying, not an outside source"
   },
   {
    "id": "nft.standard",
@@ -1004,7 +1026,7 @@
      "supportsInterface(bytes4)"
     ]
    },
-   "dataset": "missing",
+   "dataset": "nft.identity",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -1029,7 +1051,7 @@
      "totalSupply()"
     ]
    },
-   "dataset": "missing",
+   "dataset": "nft.supply",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -1055,7 +1077,7 @@
      "Transfer(address,address,uint256)"
     ]
    },
-   "dataset": "missing",
+   "dataset": "nft.holders",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -1083,7 +1105,7 @@
     ],
     "per_contract": true
    },
-   "dataset": "missing",
+   "dataset": "nft.metadata",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -1104,7 +1126,7 @@
     "kind": "not_a_chain_read",
     "source_type": "marketplace"
    },
-   "dataset": "missing",
+   "dataset": "nft.sales",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -1125,7 +1147,7 @@
     "kind": "not_a_chain_read",
     "source_type": "marketplace"
    },
-   "dataset": "missing",
+   "dataset": "nft.bids",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
@@ -1477,11 +1499,10 @@
    },
    "finality": "published",
    "when_missing": {
-    "code": "rate must be a non-negative decimal",
-    "rule": "A rate that is not a number makes the revision invalid. An absent rate is read as 1, which is a wrong value"
+    "code": "rate_not_stated",
+    "rule": "The position is unresolved. An absent rate is never read as 1"
    },
-   "owner_issue": 749,
-   "note": "The adapter must refuse the claim when the read fails, not leave the rate out"
+   "owner_issue": 749
   },
   {
    "id": "lookthrough_graph.facility_capacity",
@@ -1726,10 +1747,9 @@
    "finality": "published",
    "when_missing": {
     "code": "vault_shares_inconsistent",
-    "rule": "The look-through is withheld when shares do not add up"
+    "rule": "The look-through is withheld when shares do not add up, or when a holder was not read and the list does not account for every share"
    },
-   "owner_issue": 749,
-   "note": "The engine reads an absent holder as 0. The adapter must fail on a failed read, not leave the holder out"
+   "owner_issue": 749
   },
   {
    "id": "morpho_lookthrough.oracle_price",
@@ -2139,15 +2159,21 @@
    "fact": "Implementation and admin of an EIP-1967 proxy",
    "unit": "contract address",
    "read": {
-    "kind": "no_operation",
-    "needs": "A storage read at a block (eth_getStorageAt)"
+    "kind": "chain",
+    "operation": "getStorageAt",
+    "shared_read": "proxy.eip1967_slots",
+    "slots": [
+     "eip1967.proxy.implementation",
+     "eip1967.proxy.admin",
+     "eip1967.proxy.beacon"
+    ]
    },
    "dataset": "missing",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
    },
-   "finality": "not_applicable",
+   "finality": "published",
    "when_missing": {
     "code": "proxy-unresolved",
     "rule": "The deployment state is proxy-unresolved"
@@ -2161,15 +2187,16 @@
    "fact": "Hash of the deployed code",
    "unit": "keccak-256 of runtime code",
    "read": {
-    "kind": "no_operation",
-    "needs": "A code read at a block (eth_getCode)"
+    "kind": "chain",
+    "operation": "getCodeAt",
+    "shared_read": "contract.code"
    },
    "dataset": "missing",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
    },
-   "finality": "not_applicable",
+   "finality": "published",
    "when_missing": {
     "code": "implementation_code_hash",
     "rule": "The field is unknown, and an audit is not-assessed against it"
@@ -2335,15 +2362,16 @@
    "fact": "Whether the reviewed code is the deployed code",
    "unit": "keccak-256 of runtime code",
    "read": {
-    "kind": "no_operation",
-    "needs": "A code read at a block (eth_getCode)"
+    "kind": "chain",
+    "operation": "getCodeAt",
+    "shared_read": "contract.code"
    },
    "dataset": "missing",
    "freshness": {
     "budget": "not decided",
     "decided_by": 146
    },
-   "finality": "not_applicable",
+   "finality": "published",
    "when_missing": {
     "code": "evidence_missing",
     "rule": "The factor is insufficient. A required factor also withholds the rating"

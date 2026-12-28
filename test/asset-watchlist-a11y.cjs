@@ -42,10 +42,12 @@ function stub(initial, opts) {
     const json = (status, b) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
     if (!u.pathname.startsWith("/api/v1/watchlists/assets")) return json(404, { error: "stubbed" });
     if (opts.status) return json(opts.status, opts.body || { error: "sign_in_required", sign_in_url: "/account/" });
+    if (st.hold && method === "DELETE") await st.hold;
     if (st.fail[method]) { const s = st.fail[method]; delete st.fail[method]; return json(s, { error: "server_error" }); }
     const rest = u.pathname.slice("/api/v1/watchlists/assets".length).split("/").filter(Boolean).map(decodeURIComponent);
     const d = st.data;
     if (method === "GET" && !rest.length) return json(200, d);
+    if ((method === "POST" && !rest.length || method === "PATCH") && d.lists.some((x) => x.name === body.name && x.list_id !== rest[0])) return json(409, { ok: false, error: "duplicate", field: "name" });
     if (method === "POST" && !rest.length) { d.lists.push({ list_id: "awl_new_" + d.lists.length, name: body.name, created_at: "2026-12-10T00:00:00Z", items: [] }); return json(201, {}); }
     if (rest[0] === "import") {
       if (body.dry_run) return json(200, F.importPreview);
@@ -61,7 +63,8 @@ function stub(initial, opts) {
       const id = rest[2];
       if (method === "DELETE") { list.items = list.items.filter((x) => x.asset_id !== id); d.quota.used--; return json(204, {}); }
       if (method === "PUT") {
-        if (list.items.some((x) => x.asset_id === id)) return json(409, { error: "duplicate" });
+        if (list.items.some((x) => x.asset_id === id)) return json(200, { ok: true, created: false });
+        if (st.retired) return json(409, { ok: false, error: "asset_retired", asset_id: id, successor_id: st.retired.successor });
         if (d.quota.used >= d.quota.limit) return json(402, { error: "limit_reached", quota_key: d.quota.key, used: d.quota.used, limit: d.quota.limit });
         list.items.push({ asset_id: id, name: id, symbol: "", rating: null, rank_status: "unranked", lifecycle: { status: "active" } }); d.quota.used++; return json(200, {});
       }
@@ -109,6 +112,13 @@ async function pageStates(browser, base, vp) {
   ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", null));
   ok(`${vp.name} unavailable: says so, nothing stored in the browser`, !!(await page.$('#aw-body [data-state="unavailable"]')) && /Nothing is stored in this browser/.test(await page.$eval("#aw-body", (b) => b.innerText)) &&
     (await page.evaluate(() => localStorage.length)) === 0);
+  const ways = () => page.$$eval("#aw-body a", (l) => l.map((a) => a.textContent + " " + a.getAttribute("href")).join());
+  ok(`${vp.name} not served yet (404): says so, not that the source did not answer, and leads to the index`, /Asset watchlists are not available yet\./.test(await page.textContent("#aw-body")) &&
+    !/did not answer|Try again/.test(await page.textContent("#aw-body")) && await ways() === "Open the asset index /research/", await page.textContent("#aw-body"));
+  await ctx.close();
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", stub(null, { status: 503, body: { error: "server_error" } })));
+  ok(`${vp.name} service down (503): did not answer, never "not available yet", no status number, and can be tried again`, /The watchlist service did not answer\./.test(await page.textContent("#aw-body")) &&
+    !/not available yet|503/.test(await page.textContent("#aw-body")) && /^Try again \S+\/research\/watchlists\/$/.test(await ways()), await page.textContent("#aw-body"));
   await ctx.close();
 
   // Loaded: two lists, every state of item.
@@ -186,13 +196,47 @@ async function pageStates(browser, base, vp) {
   await page.waitForFunction((id) => !document.querySelector('tr[data-item="' + id + '"]'), F.ids.TWC);
   ok(`${vp.name} retry: the same DELETE succeeds and the row is gone`, writes(st).filter((c) => c.method === "DELETE" && c.path.endsWith("/items/" + F.ids.TWC)).length === 2);
 
+  // A name that is taken: said about the name, with the focus on it, for a new list and a rename.
+  await page.waitForSelector(".aw-list h2"); // the lists load again after a saved change
+  const taken = await page.evaluate(() => document.querySelector(".aw-list h2").firstChild.textContent.trim());
+  for (const [what, field, msg, open] of [["create", "#aw-new", "[data-create-msg]"], ["rename", "#rn-awl_demo_watch", '[data-list-id="awl_demo_watch"] [data-list-msg]', '[data-list-id="awl_demo_watch"] .aw-list__tools summary']]) {
+    if (open) await page.click(open);
+    await page.fill(field, taken);
+    await page.press(field, "Enter");
+    await page.waitForSelector(msg + " [role=alert]");
+    ok(`${vp.name} ${what}, name taken: says that a list has this name, focus on the name`, (await page.textContent(msg)) === `You already have a list called “${taken}”. Nothing was changed. Choose another name.` && (await page.evaluate((s) => document.activeElement === document.querySelector(s), field)), await page.textContent(msg));
+  }
+
   // Delete a list: two presses, no dialog.
+  await page.click('[data-list-id="awl_new_2"] .aw-list__tools summary');
+  await page.focus('[data-delete-list="awl_new_2"]');
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  ok(`${vp.name} delete list: a held Enter key only asks`, /Press again/.test(await page.textContent('[data-delete-list="awl_new_2"]')) && !writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("awl_new_2")));
+  await page.reload();
   await page.click('[data-list-id="awl_new_2"] .aw-list__tools summary');
   await page.click('[data-delete-list="awl_new_2"]');
   ok(`${vp.name} delete list: first press asks, nothing deleted`, /Press again/.test(await page.textContent('[data-delete-list="awl_new_2"]')) && !writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("awl_new_2")));
-  await page.click('[data-delete-list="awl_new_2"]');
+  // The other half of a double-click is no answer, and more presses while it is deleted send nothing.
+  const del = page.locator('[data-delete-list="awl_new_2"]'), dels = () => writes(st).filter((c) => c.method === "DELETE" && c.path.endsWith("/awl_new_2")).length;
+  await del.evaluate((b) => b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })));
+  ok(`${vp.name} delete list: the second half of a double-click deletes nothing`, dels() === 0 && /Press again/.test(await del.textContent()));
+  let done;
+  st.hold = new Promise((r) => { done = r; });
+  await del.click();
+  await page.keyboard.press("Enter");
+  ok(`${vp.name} delete list: says that it is working, and keeps the focus`, (await del.textContent()) === "Deleting…" && (await del.getAttribute("aria-disabled")) === "true" && (await del.evaluate((b) => b === document.activeElement)));
+  st.hold = null; done();
   await page.waitForFunction(() => !document.querySelector('[data-list-id="awl_new_2"]'));
-  ok(`${vp.name} delete list: second press deletes`, writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("/awl_new_2")));
+  ok(`${vp.name} delete list: second press deletes, once`, dels() === 1, dels());
+  // Deleted on another screen in the meantime: gone is what was asked for.
+  await page.waitForSelector(".aw-list h2");
+  const other = await page.evaluate(() => document.querySelector("[data-list-id]").getAttribute("data-list-id"));
+  await page.click(`[data-list-id="${other}"] .aw-list__tools summary`);
+  st.data.lists = st.data.lists.filter((l) => l.list_id !== other);
+  for (let i = 0; i < 2; i++) await page.click(`[data-delete-list="${other}"]`);
+  await page.waitForFunction((id) => !document.querySelector(`[data-list-id="${id}"]`), other);
+  ok(`${vp.name} delete list, gone already: done, and no failure is shown`, !(await page.$("#aw-body [role=alert]")));
   await ctx.close();
 
   // No lists at all.
@@ -304,6 +348,14 @@ async function realWorld() {
 }
 
 async function watchAction(browser, base, vp) {
+  // A service that is not there yet, and one that does not answer now.
+  for (const [status, said] of [[404, "yet"], [503, "right now"]]) {
+    const { ctx, page } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, stub(F.full, { status, body: { error: "stubbed" } }));
+    await page.click(`.defi-watch[data-watch="${F.ids.AUR}"] > summary`);
+    await page.waitForSelector("[data-watch-state]");
+    ok(`${vp.name} Watch, ${status}: not available ${said}`, (await page.textContent("[data-watch-state]")) === `Asset watchlists are not available ${said}. Nothing was saved.`, await page.textContent("[data-watch-state]"));
+    await ctx.close();
+  }
   // Asset page: open Watch, see both lists, tick one, untick, and a failed write.
   const st = stub(F.full);
   let { ctx, page, errors } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, st);
@@ -314,6 +366,16 @@ async function watchAction(browser, base, vp) {
   await page.waitForSelector(`.defi-watch[data-watch="${F.ids.AUR}"] input[data-watch-list]`);
   const boxes = await page.$$eval(`.defi-watch[data-watch="${F.ids.AUR}"] input[data-watch-list]`, (l) => l.map((i) => [i.dataset.watchList, i.checked]));
   ok(`${vp.name} Watch: one checkbox per list, checked where the asset already is`, JSON.stringify(boxes) === JSON.stringify([["awl_demo_core", true], ["awl_demo_watch", false]]), boxes);
+  for (const successor of [F.ids.CVO, null]) {
+    st.retired = { successor };
+    await page.focus('input[data-watch-list="awl_demo_watch"]');
+    await page.keyboard.press("Space");
+    await page.waitForSelector("[data-watch-msg] [role=alert]");
+    ok(`${vp.name} Watch, a retired asset ${successor ? "with" : "without"} a successor: not added, the tick is taken back, focus stays`, /^.+ was not added to Under review: it is retired, so it cannot be added to a list\./.test(await page.textContent("[data-watch-msg]")) &&
+      !(await page.$eval('input[data-watch-list="awl_demo_watch"]', (i) => i.checked)) && (await page.evaluate(() => document.activeElement.dataset.watchList)) === "awl_demo_watch" &&
+      (await page.$$eval("[data-watch-msg] a", (l) => l.map((a) => a.getAttribute("href")).join())) === (successor ? "/research/asset/?id=" + successor : ""), await page.innerHTML("[data-watch-msg]"));
+  }
+  st.retired = null;
   await page.focus('input[data-watch-list="awl_demo_watch"]');
   await page.keyboard.press("Space");
   await page.waitForSelector("[data-watch-msg] [role=status]");

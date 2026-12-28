@@ -134,7 +134,7 @@ try {
   check("forced ingestion failure (#162): recorded as one failed run with its cause, and nothing escapes the dispatcher",
     calm.ingest[0].outcome === "skipped" && broken.ingest.length === 1 && broken.ingest[0].outcome === "failed" && /forced ingestion failure/.test(broken.ingest[0].detail) && !broken.escaped, broken.ingest);
   check("…alert scanning and re-scoring still run, with the same outcome and counts as without it",
-    broken.others.map((r) => r.job).join() === "alert-scan,build-snapshot,rescore" && broken.others.every((r) => r.outcome !== "failed") && JSON.stringify(broken.others) === JSON.stringify(calm.others), { calm: calm.others, broken: broken.others });
+    broken.others.map((r) => r.job).join() === "alert-scan,build-snapshot,control-events,rescore" && broken.others.every((r) => r.outcome !== "failed") && JSON.stringify(broken.others) === JSON.stringify(calm.others), { calm: calm.others, broken: broken.others });
 
   /* ---------- 6. the rank snapshot builder shares the ingestion trigger (#165) ---------- */
   const built = (w) => w.others.filter((r) => r.job === "build-snapshot");
@@ -143,6 +143,34 @@ try {
   const on = await worldAt({ RANK_SNAPSHOT_JOB_ENABLED: "1" });
   check("build-snapshot (#165): switched on with nothing declared, it still builds nothing and disturbs no other job",
     built(on).length === 1 && built(on)[0].outcome === "skipped" && !on.escaped && JSON.stringify(on.others.filter((r) => r.job !== "build-snapshot")) === JSON.stringify(calm.others.filter((r) => r.job !== "build-snapshot")), on.others);
+
+  /* ---------- 7. the registry jobs share the daily trigger (#154, #153) ---------- */
+  // Anything a job would write, or ask a provider for, has to show up here.
+  const daily = async (extra, drop = []) => {
+    const e = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV({ now: () => clock }), RELEASE_SHA: "test-sha", ENVIRONMENT: "production", ...extra };
+    for (const t of drop) await e.HEALTH_DB.exec(`DROP TABLE ${t}`);
+    const pending = [], q = { log: console.log, warn: console.warn, error: console.error }, realFetch = globalThis.fetch;
+    let escaped = null, calls = 0;
+    console.log = console.warn = console.error = () => {};
+    globalThis.fetch = async () => { calls++; throw new Error("no network in this test"); };
+    try {
+      await worker.scheduled({ cron: "17 3 * * *", scheduledTime: clock }, e, { waitUntil(p) { pending.push(p); } });
+      await Promise.all(pending);
+    } catch (err) { escaped = err; } finally { Object.assign(console, q); globalThis.fetch = realFetch; }
+    const all = async (sql) => (await e.HEALTH_DB.prepare(sql).all()).results;
+    return { escaped, calls, rows: await all("SELECT job, outcome, items_attempted a, items_succeeded s, items_failed f, error_class, detail FROM job_runs ORDER BY job"),
+      written: drop.length ? null : (await all("SELECT (SELECT COUNT(*) FROM crosswalk_runs) + (SELECT COUNT(*) FROM inclusion_decisions) AS n"))[0].n };
+  };
+  const REGISTRY_JOBS = ["reconcile-registry", "evaluate-inclusion"];
+  const of = (w, job) => w.rows.filter((r) => r.job === job), rest = (w) => JSON.stringify(w.rows.filter((r) => !REGISTRY_JOBS.includes(r.job)));
+  const off = await daily({});
+  check("registry jobs (#154, #153): each is recorded once on the daily tick, as skipped, while its switch is off",
+    REGISTRY_JOBS.every((j) => of(off, j).length === 1 && of(off, j)[0].outcome === "skipped") && !off.escaped, off.rows);
+  const live = await daily({ RECONCILE_ENABLED: "1", INCLUSION_JOB_ENABLED: "1" });
+  check("…switched on without a licensed source, each says so, asks no provider, writes nothing and disturbs no other job",
+    of(live, "reconcile-registry")[0]?.outcome === "skipped" && /no_sources/.test(of(live, "reconcile-registry")[0].detail) &&
+    of(live, "evaluate-inclusion")[0]?.outcome === "skipped" && /no_source_register/.test(of(live, "evaluate-inclusion")[0].detail) &&
+    live.calls === 0 && live.written === 0 && !live.escaped && rest(live) === rest(off), live);
 
   /* ---------- the prune deletes in blocks, up to a cap per run (#1732) ---------- */
   {
@@ -164,6 +192,27 @@ try {
     e.HEALTH_DB.prepare = (text) => { if (/^DELETE FROM intel_events/.test(text) && ++calls === 2) throw new Error("synthetic storage fault"); return prepare(text); };
     const half = await runRetentionPrune(e, { block: 2000, cap: 5000 });
     check("a fault in the second block fails the run and still counts the first", half.ok === false && half.intel_events_error === "retention_query_failed" && half.deleted.intel_events === 2000 && half.deleted.sessions === 0 && left("again") === 3000, half);
+  }
+
+  /* ---------- review usage figures are kept for 180 days (#802) ---------- */
+  {
+    const e = { HEALTH_DB: new D1("./migrations") }, sql = e.HEALTH_DB.db;
+    const left = () => ["review_events", "review_decisions"].map((t) => sql.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n).join();
+    for (const [n, days] of [["1", 181], ["2", 181], ["3", 179]]) {
+      const at = new Date(clock - days * DAY).toISOString();
+      sql.prepare("INSERT INTO review_events (tenant, event_id, type, workspace, review, decision, at, recorded_at) VALUES ('mb_0001', ?, 'disposition', 'bk_0001', 'rv_0001', 'dc_0001', ?, ?)").run(`e${n}`, at, at);
+      sql.prepare("INSERT INTO review_decisions (tenant, decision, workspace, review, at, week, valid, withdrawn, retrievable, rebuilt_at) VALUES ('mb_0001', ?, 'bk_0001', 'rv_0001', ?, '2026-W01', 0, 0, 0, ?)").run(`dc_000${n}`, at, at);
+    }
+    const first = await runRetentionPrune(e, { block: 1, cap: 1 }), second = await runRetentionPrune(e);
+    check("the daily job removes them after 180 days with recording off, and says when work is left", first.ok && first.deleted.review_events === 1 && first.remaining.includes("review_events") &&
+      second.ok && second.deleted.review_events === 1 && !second.remaining.length && left() === "1,1", [first, second, left()]);
+    sql.exec("DROP TABLE review_decisions");
+    const half = await runRetentionPrune(e);
+    check("a database without the two tables is no failure and names no count", half.ok === true && !("review_events" in half.deleted), half);
+    const prepare = e.HEALTH_DB.prepare.bind(e.HEALTH_DB);
+    e.HEALTH_DB.prepare = (text) => { if (/review_events/.test(text)) throw new Error("synthetic storage fault"); return prepare(text); };
+    const down = await runRetentionPrune(e);
+    check("a fault there fails the run by name, and the later tables are still pruned", down.ok === false && down.review_events_error === "retention_query_failed" && down.deleted.sessions === 0, down);
   }
 } finally {
   Date.now = realNow;

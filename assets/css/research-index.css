@@ -36,8 +36,8 @@
   .rs-picks > :nth-child(-n+4) { grid-column: 1 / -1; }
 }
 
-.rs-dup { display: block; font-size: 11px; color: var(--ds-text-muted); }
-.rs-of { font-size: 11px; color: var(--ds-text-dim); }
+.rs-dup { display: block; font-size: 12px; color: var(--ds-text-muted); }
+.rs-of { font-size: 12px; color: var(--ds-text-dim); }
 #rs-table thead th { white-space: normal; vertical-align: bottom; }
 @media (min-width: 901px) {
   /* Notes in the number columns wrap, so that a name keeps its column. */
@@ -50,8 +50,15 @@
 @media (pointer: coarse) {
   /* The name is the row's one way to the asset. Its target is 44px high without
      a taller row, and stops short of Watch, which can stand below its end. */
-  #rs-table tbody th > a { position: relative; }
+  #rs-table tbody th > a { position: relative; padding: 0; }
   #rs-table tbody th > a::after { content: ""; position: absolute; inset: -13px 33% -11px 0; }
+  /* So are its other controls: Compare mostly into the space above it, Watch and
+     More into the text below them, a citation into the figure above it. */
+  #rs-table :is(.rs-pick, .rs-more > summary, .defi-watch > summary, .defi-cite__d > summary) { position: relative; min-height: 24px; }
+  #rs-table .rs-pick input { position: relative; z-index: 1; }
+  #rs-table .rs-pick::after { content: ""; position: absolute; inset: -14px 0 -6px; }
+  #rs-table :is(.rs-more, .defi-watch):not([open]) > summary::after { content: ""; position: absolute; inset: 0 0 -20px; }
+  #rs-table .defi-cite__d > summary::after { content: ""; position: absolute; inset: -20px 0 0; }
 }
 
 @media (max-width: 900px) {
@@ -60,7 +67,7 @@
   .rs-more { display: block; }
   /* A ranking card: a line each for the name, its identifiers and controls, the
      capitalization and the severity. No rank: its reason takes the whole width. */
-  #rs-table .rs-sort { margin: 0; }
+  #rs-table .rs-sort { margin: 0; position: relative; }
   #rs-table .rs-scale { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #rs-table tbody tr { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
   #rs-table tbody tr > * { grid-column: 1 / -1; padding: 2px 0; }
@@ -77,6 +84,14 @@
   #rs-table td.num:not(:first-child)::before { margin-right: 0; }
   #rs-table .rs-band { display: inline-block; margin-left: 8px; }
   #rs-table .defi-cite { display: flex; }
+}
+
+@media (max-width: 900px) and (pointer: coarse) {
+  #rs-table .rs-sort::before { content: ""; position: absolute; inset: -16px 0 -4px; }
+  #rs-table thead tr { row-gap: 20px; }
+  #rs-table tbody th { row-gap: 6px; }
+  .rs-page .rs-bar .vw-menu > summary { position: relative; min-height: 24px; }
+  .rs-bar .vw-menu:not([open]) > summary::after { content: ""; position: absolute; inset: -9px 0; }
 }
 
 /* Compare: the box in a row and the tray (#219). */

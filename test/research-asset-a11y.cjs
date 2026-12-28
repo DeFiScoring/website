@@ -94,8 +94,8 @@ async function rated(browser, base, vp) {
   // published order, sorts by keyboard, published strings kept as published.
   const dimOrder = () => page.$$eval("#ra-dims-table tbody tr", (trs) => trs.map((tr) => tr.dataset.dim));
   const published = await dimOrder();
-  const region = await page.$eval("#ra-dims .dt-scroll", (r) => ({ role: r.getAttribute("role"), tab: r.tabIndex, cap: document.getElementById(r.getAttribute("aria-labelledby"))?.textContent || "" }));
-  ok(`${vp.name} AUR dims: table in a focusable region named by its caption`, region.role === "region" && region.tab === 0 && /Dimensions of the asset-2026\.12-demo model/.test(region.cap), region);
+  const region = await page.$eval("#ra-dims .dt-scroll", (r) => ({ role: r.getAttribute("role"), tab: r.tabIndex, scrolls: r.scrollWidth > r.clientWidth || r.scrollHeight > r.clientHeight, cap: document.getElementById(r.getAttribute("aria-labelledby"))?.textContent || "" }));
+  ok(`${vp.name} AUR dims: table in a region named by its caption, a Tab stop exactly while it scrolls`, region.role === "region" && region.tab === (region.scrolls ? 0 : -1) && /Dimensions of the asset-2026\.12-demo model/.test(region.cap), region);
   ok(`${vp.name} AUR dims: no sort applied on open`, !(await page.$("#ra-dims-table th[aria-sort]")));
   await page.focus('#ra-dims-table th[data-col="contribution"] .dt-sort');
   await page.keyboard.press("Enter");
@@ -206,6 +206,15 @@ async function cases(browser, base, vp) {
   ok(`${vp.name} CVO: source disagreement flagged with both values and the rule`, /Sources disagree/.test(await text(o.page, "[data-disagreement]")) &&
     /\$10,000,000/.test(await text(o.page, "[data-disagreement]")) && /Counterevidence/.test(await text(o.page, "#ra-body")));
   await o.ctx.close();
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.CVO}`, async (route) => {
+    const r = await route.fetch(), d = await r.json(), amounts = ["-123", "-1234.5"];
+    const walk = (x) => { if (x && typeof x === "object") { if (x.disagreement) x.disagreement.sources.forEach((q, i) => { q.value = amounts[i % 2]; q.unit = "USD"; }); Object.values(x).forEach(walk); } };
+    walk(d);
+    return route.fulfill({ response: r, json: d });
+  });
+  await settled(o.page);
+  ok(`${vp.name} amounts below zero: the sign before the currency, commas only between digits`, /-\$123 vs .*-\$1,234\.5/.test(await text(o.page, "[data-disagreement]")), await text(o.page, "[data-disagreement]"));
+  await o.ctx.close();
 
   o = await open(browser, base, vp, `/research/asset/?id=${ID.TWC}`);
   await settled(o.page);
@@ -242,6 +251,20 @@ async function cases(browser, base, vp) {
     await page.waitForLoadState("load");
     const shown = await text(page, "#research-asset");
     ok(`${vp.name} not found, registry live: no registry record under it`, /Asset not found/.test(shown) && !/registry/i.test(shown) && !errors.length, { shown, errors });
+    // The asset exists and only the snapshot asked for is missing: named as such,
+    // with the way to one that exists. Its registry record does not depend on it.
+    for (const [q, title, detail] of [["&as_of=2020-01-01", "No snapshot on or before 2020-01-01", "No snapshot of Aurelia was published on or before 2020-01-01."],
+      ["&as_of=yesterday", "Date not understood", "'yesterday' is not a date (YYYY-MM-DD)."], ["&snapshot=none", "Snapshot not found", "No rating of Aurelia was published in snapshot none."]]) {
+      await page.goto(base + `/research/asset/?id=${ID.AUR}${q}`);
+      await settled(page);
+      await page.waitForLoadState("load");
+      const s = await page.evaluate(() => [document.querySelector("h1").textContent, document.title.split(" — ")[0], document.getElementById("ra-crumb").textContent]);
+      ok(`${vp.name} known asset, ${q}: heading, tab and trail say what is missing, not that the asset is`, s.every((x) => x === title) && (await text(page, "#ra-body")).includes(detail) && !/Asset not found/.test(await text(page, "body")), s);
+      ok(`${vp.name} known asset, ${q}: its registry record stays`, (await page.isVisible("#rg-panel")) && (await page.locator("#research-asset").getAttribute("data-no-snapshot")) === "" && (await page.locator("#research-asset").getAttribute("data-not-found")) === null);
+      await page.click('#ra-body a:has-text("Open the most recent snapshot")');
+      await page.waitForSelector(".ra-rating", { timeout: 10000 }).catch(() => {});
+      ok(`${vp.name} known asset, ${q}: the most recent snapshot is one press away`, (await page.textContent("h1")) === "Aurelia (AUR)" && !!(await page.$(".ra-big")) && (await page.locator("#research-asset").getAttribute("data-no-snapshot")) === null);
+    }
     await ctx.close();
   }
 
@@ -259,6 +282,20 @@ async function cases(browser, base, vp) {
   ok(`${vp.name} codes without words: said in general, never printed`, !/very_sure|new_code|new_kind/.test(odd) && /The recorded reason has no description yet/.test(odd) && /CONFIDENCE\s*Not described here/i.test(odd) && /SUBJECT\s*Not described here/i.test(odd), odd);
   const oddEvent = await o.page.$eval('section[aria-labelledby="ra-tl-h"]', (e) => e.innerText.replace(/\s+/g, " "));
   ok(`${vp.name} codes without words: an event has the same general words in the timeline and in the list of types`, !/new_event/.test(oddEvent) && (oddEvent.match(/Other change/g) || []).length === 2, oddEvent);
+  await o.ctx.close();
+
+  // An evidence title that is a figure reads as the dimensions table writes it.
+  // Every other title is shown as published.
+  const titles = { "Depth: 5200000 USD": "Depth: $5,200,000", "5200000.50 USD": "$5,200,000.50", "Holder share: 10.0 %": "Holder share: 10.0%", "Upgrade delay: 29 hours": "Upgrade delay: 29 hours",
+    "Depth: 4,100,000 USD": "Depth: 4,100,000 USD", "Depth: -5200 USD": "Depth: -5200 USD", "Depth: no value USD": "Depth: no value USD", "Depth fell to 5200000 USD": "Depth fell to 5200000 USD", "a: b: 10 %": "a: b: 10 %", "<b>x</b>: 10 %": "<b>x</b>: 10%" };
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`, async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    for (const s of Object.values(d.snapshots || {})) s.evidence = Object.keys(titles).map((t, i) => Object.assign({}, s.evidence[0], { id: "obs_" + i, summary: t }));
+    return route.fulfill({ response: r, json: d });
+  });
+  await settled(o.page);
+  const said = await o.page.$$eval("#ra-evidence-table tbody th", (c) => c.map((e) => e.firstChild.nodeValue));
+  ok(`${vp.name} evidence titles: a figure is written as in the dimensions table, the rest as published`, JSON.stringify(said) === JSON.stringify(Object.values(titles)), said);
   await o.ctx.close();
 
   // What was typed can be searched for, unless the index search would not cover it.

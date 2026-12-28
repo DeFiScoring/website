@@ -66,7 +66,7 @@
   display: inline-flex; align-items: center; gap: 4px;
   padding: 1px 8px; border-radius: 999px;
   border: 1px solid currentColor;
-  font-size: 11px; font-weight: 600; line-height: 1.6;
+  font-size: 12px; font-weight: 600; line-height: 1.6;
   white-space: nowrap;
 }
 .defi-state-badge--neutral { color: var(--tok-status-neutral); }
@@ -100,5 +100,5 @@
 .defi-chart-data__table th, .defi-chart-data__table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--defi-border); }
 .defi-chart-data__table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .defi-chart-data__unit { color: var(--defi-text-dim); font-weight: 400; }
-th[aria-sort="ascending"] .defi-sort__dir::after { content: "\25B2"; font-size: 9px; }
-th[aria-sort="descending"] .defi-sort__dir::after { content: "\25BC"; font-size: 9px; }
+th[aria-sort="ascending"] .defi-sort__dir::after { content: "\25B2"; font-size: 12px; }
+th[aria-sort="descending"] .defi-sort__dir::after { content: "\25BC"; font-size: 12px; }

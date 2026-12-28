@@ -1,7 +1,7 @@
 {
   "$comment": "Routes of the public Worker and the one module that owns each (#532, #200). Checked by test/worker-routes.mjs, which sends every sample through dispatch(). handler null: answered in the entry file. Add a row with a new route; update module when a handler moves.",
   "still_in_entry": [],
-  "not_routes": [{"path": "/api", "why": "the typed 404 for unowned /api paths"}, {"path": "/api/", "why": "the same 404; GET and HEAD go to the static site"}],
+  "not_routes": [{"path": "/api", "why": "the typed 404 for unowned /api paths"}, {"path": "/api/", "why": "the same 404; GET and HEAD go to the static site"}, {"path": "/api/migration/", "why": "the same 404; GET and HEAD go to the static site (the notes linked from /api/)"}],
   "routes": [
     {"method": "OPTIONS", "route": "any path", "sample": "/api/gas", "handler": null, "module": "worker/index.js", "note": "CORS preflight"},
     {"method": "GET", "route": "/health", "sample": "/health", "handler": null, "module": "worker/index.js"},

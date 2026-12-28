@@ -1,6 +1,6 @@
 ---
 layout: dashboard
-title: Wallets & Billing
+title: Settings
 permalink: /dashboard/settings/
 dashboard_section: settings
 dashboard_title: Settings
@@ -82,8 +82,8 @@ sitemap: false
     <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="wallet"></i></span>
     <h2 class="ds-settings__title">Linked wallets</h2>
     <p class="ds-settings__desc">
-      Add or remove wallets linked to your account. Each wallet you add must
-      sign a fresh SIWE message to prove ownership.
+      Add or remove wallets linked to your account. You sign one
+      message to prove that a wallet is yours. It costs no gas.
     </p>
     <button type="button" class="ds-settings__action" data-action="open-wallet-picker">
       Manage wallets
@@ -132,6 +132,16 @@ sitemap: false
       is sent.
     </p>
     <a href="/account/privacy/" class="ds-settings__action">Manage privacy</a>
+  </div>
+
+  <div class="ds-settings__card">
+    <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="compass"></i></span>
+    <h2 class="ds-settings__title">Dashboard tour</h2>
+    <p class="ds-settings__desc">
+      Four short steps: signing in, your score, a first alert and what each
+      plan adds.
+    </p>
+    <button type="button" class="ds-settings__action" id="ds-tour-btn">Replay the tour</button>
   </div>
 
   <div class="ds-settings__card">

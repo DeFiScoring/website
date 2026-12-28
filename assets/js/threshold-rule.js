@@ -107,14 +107,20 @@
     return { ok: !Object.keys(e).length, errors: e };
   }
 
-  function channelName(c) { return c.label || (Object.prototype.hasOwnProperty.call(CHANNEL, c.kind) ? CHANNEL[c.kind] : "Unnamed channel"); }
+  // A channel can have no label. It is then called by its kind and by where it
+  // leads, which the service gives masked: "Email a…@example.test".
+  function channelName(c) {
+    var to = String(c.destination_masked || "");
+    if (c.kind === "email") to = to.replace("…@", "…\u2060@"); // no line break inside it
+    if (c.kind === "webhook") to = to.replace(/^https?:\/\//, "").replace(/\/…$/, "");
+    return c.label || (Object.prototype.hasOwnProperty.call(CHANNEL, c.kind) ? CHANNEL[c.kind] + (to ? " " + to : "") : "Unnamed channel");
+  }
 
-  // A channel can have no label. The service never says where one leads, so it
-  // is then called by its kind, with a number when there are more of that kind.
+  // With a number where that is still the same for two of them.
   function nameChannels(channels) {
     return channels.map(function (c) {
       var same = channels.filter(function (x) { return !x.label && channelName(x) === channelName(c); });
-      return Object.assign({}, c, { label: channelName(c) + (!c.label && same.length > 1 ? " " + (same.indexOf(c) + 1) : "") });
+      return Object.assign({}, c, { label: channelName(c) + (!c.label && same.length > 1 ? " (" + (same.indexOf(c) + 1) + ")" : "") });
     });
   }
 
@@ -188,9 +194,9 @@
         }).join("") + "</ul>" : "") + '<p class="rs-sub">Past values do not tell you what will happen next.</p></section>' };
   }
 
-  async function api(method, path, body) {
+  async function api(method, path, body, service) {
     try {
-      var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/alerts" + path, {
+      var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + (service || "/api/v1/alerts") + path, {
         method: method, credentials: "include", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
       var j = null;
       try { j = await res.json(); } catch (e) { j = null; }
@@ -360,8 +366,13 @@
 
   async function load() {
     if (!subject.type || !subject.id) {
+      S.render(body, "loading", { title: "Threshold rules", view: view });
+      // An alert starts from a watchlist. Where that service is not there yet
+      // (404), its page is no way on.
+      var lists = await api("GET", "", null, "/api/v1/watchlists/assets");
       body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("empty", { title: "Threshold rule", detail: "Nothing chosen to watch. Open one of your asset watchlists and choose “Create a threshold alert” beside an asset.", action: { label: "Your asset watchlists", href: "/research/watchlists/" } });
+      body.innerHTML = S.block("empty", { title: "Threshold rule", detail: "Nothing chosen to watch. " + (lists.status === 404 ? "Alerts are created from an asset watchlist, and asset watchlists are not available yet." : "Open one of your asset watchlists and choose “Create a threshold alert” beside an asset."),
+        action: lists.status === 404 ? { label: "Open the asset index", href: "/research/" } : { label: "Your asset watchlists", href: "/research/watchlists/" } });
       say("Nothing chosen to watch.");
       return;
     }
@@ -498,7 +509,13 @@
       var r = await api("POST", "/rules/dry-run", payload(v)), said;
       if (r.status === 401 || r.status === 402 || r.status === 429) {
         box.innerHTML = refused(r);
-        said = "The replay did not run.";
+        said = "The replay did not run. " + box.querySelector(".defi-access__label").textContent + ".";
+      } else if (r.status === 403) {
+        box.innerHTML = '<p class="tr-err">The service refused this replay, so it did not run. Nothing was saved or sent. If you think this is a mistake, <a href="/dashboard/report-issue/">report it</a>.</p>';
+        said = "The replay did not run. The service refused it.";
+      } else if (r.status === 400 || r.status === 422) {
+        box.innerHTML = '<p class="tr-err">The replay did not run: the service did not accept one of your entries. Check the metric, the levels, the number of checks and the channels.</p>';
+        said = "The replay did not run. The service did not accept one of your entries.";
       } else if (!r.ok || typeof r.body.available !== "boolean") {
         box.innerHTML = S.block("unavailable", { title: "Replay", detail: "The replay could not run just now.", rely: "You can still save the rule." });
         said = "The replay did not run.";
@@ -514,8 +531,12 @@
     } else if (t.hasAttribute("data-pause") || t.hasAttribute("data-delete-rule")) {
       var del = t.hasAttribute("data-delete-rule"), id = t.getAttribute(del ? "data-delete-rule" : "data-pause"), li = t.closest("li"), path = "/rules/" + encodeURIComponent(id);
       var to = t.getAttribute("data-paused") === "1" ? "active" : "paused", word = del ? "deleted" : to === "paused" ? "paused" : "resumed";
+      // The second click of a double-click is not an answer to the question.
+      if (t.getAttribute("aria-disabled") === "true" || (del && e.detail > 1 && t.getAttribute("data-confirm") === "1")) return;
       if (del && t.getAttribute("data-confirm") !== "1") { t.setAttribute("data-confirm", "1"); t.textContent = "Press again to delete"; say("Press again to delete the rule."); return; }
+      t.setAttribute("aria-disabled", "true");
       var rr = del ? await api("DELETE", path) : await api("PUT", path, { status: to });
+      t.removeAttribute("aria-disabled");
       var done = rr.ok, unsure = false, gone = false, silent = rr.status === 0 || rr.status >= 500;
       if (silent || rr.status === 404) {
         // No answer is not a no, and the rule may be gone already: the list tells.
@@ -544,6 +565,9 @@
       say(unsure ? "We cannot tell whether the rule was " + word + "." : "Rule not " + word + ".");
     }
   });
+
+  // A held Enter key must not run through both steps.
+  view.addEventListener("keydown", function (e) { if (e.repeat && e.key !== "Tab" && e.target.closest("[data-delete-rule]")) e.preventDefault(); });
 
   // "All your threshold alerts" on a portfolio leads to the list, which is not in the page yet when it opens.
   load().then(function () {

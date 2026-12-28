@@ -1,5 +1,7 @@
 // Retention job shared by the existing scheduled and manual handlers.
 import { pruneJobRuns } from "./jobs.js";
+import { PRUNE_BLOCK, PRUNE_CAP, pruneInBlocks } from "./prune-blocks.js";
+import { expireReviewTelemetry } from "./risk/review-telemetry-writer.js";
 import { TIERS } from "./tiers.js";
 
 /** Saved scenario runs are kept for one year (owner decision, 2026-12-23, #231). */
@@ -34,29 +36,6 @@ async function endUndecidedReviews(db, days, { block = PRUNE_BLOCK, cap = PRUNE_
  * days. "Unlimited" is written as a hundred years in tiers.js and is not one.
  */
 export const SOLD_HISTORY_DAYS = Math.max(...Object.values(TIERS).map((t) => t.limits["history.days"]).filter((days) => days < 36500));
-
-/** Rows one statement deletes, and the most one run deletes per table (#1732). */
-export const PRUNE_BLOCK = 5000, PRUNE_CAP = 100000;
-
-/**
- * Run one "DELETE … LIMIT ?" in blocks, so that no statement deletes without a bound.
- * The statements are written out in full: test/query-plans.mjs reads them.
- * { deleted, more, error? }: `more` when the cap stopped the run, so that rows may
- * be left for the next one. A failed block keeps the count of those before it.
- */
-export async function pruneInBlocks(db, sql, binds, { block = PRUNE_BLOCK, cap = PRUNE_CAP } = {}) {
-  let deleted = 0;
-  try {
-    while (deleted < cap) {
-      const size = Math.min(block, cap - deleted);
-      const r = await db.prepare(sql).bind(...binds, size).run();
-      const n = r?.meta?.changes || 0;
-      deleted += n;
-      if (n < size) return { deleted, more: false };
-    }
-    return { deleted, more: true };
-  } catch (error) { return { deleted, more: true, error }; }
-}
 
 export async function runRetentionPrune(env, limits, { undecidedDays = ANSWER_REVIEW_UNDECIDED_DAYS } = {}) {
   if (!env.HEALTH_DB) return { ok: false, reason: "no HEALTH_DB binding" };
@@ -106,6 +85,17 @@ export async function runRetentionPrune(env, limits, { undecidedDays = ANSWER_RE
         else if (u.more) summary.remaining.push("answer_reviews_undecided");
       }
     }
+  }
+  // Review usage figures (#802): 180 days, also while writing is switched off.
+  try {
+    const r = await expireReviewTelemetry(env, { limits });
+    if (r) {
+      summary.deleted.review_events = r.deleted;
+      if (r.more) summary.remaining.push("review_events");
+    }
+  } catch {
+    summary.ok = false;
+    summary.review_events_error = "retention_query_failed";
   }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row

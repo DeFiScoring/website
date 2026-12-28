@@ -8,10 +8,10 @@
       "fallback": "The present path answers and is named as the source. An input that nobody could read makes the score unavailable; it is never zero.",
       "issues": [1719],
       "reads": [
-        {"what": "native balance", "op": "getBalanceAt", "caller": "worker/handlers/portfolio.js#getNativeBalance", "path": "present"},
-        {"what": "token list with amounts", "op": "indexTokenHoldings", "caller": "worker/handlers/portfolio.js#getErc20Balances", "path": "present"},
-        {"what": "wallet age (first transaction)", "op": "indexFirstTransaction", "caller": "worker/lib/score.js#getFirstTxTimestamp", "path": "present"},
-        {"what": "lending positions", "op": "callAt", "caller": "worker/handlers/wallet-score.js#getAllDeFiPositions", "path": "present"}
+        {"what": "native balance", "op": "getBalanceAt", "caller": "worker/handlers/portfolio.js#getNativeBalance", "path": "reader"},
+        {"what": "token list with amounts", "op": "indexTokenHoldings", "caller": "worker/handlers/portfolio.js#getErc20Balances", "path": "reader"},
+        {"what": "wallet age (first transaction)", "op": "indexFirstTransaction", "caller": "worker/lib/score.js#getFirstTxTimestamp", "path": "reader"},
+        {"what": "lending positions", "op": "callAt", "caller": "worker/handlers/wallet-score.js#getAllDeFiPositions", "path": "reader"}
       ]
     },
     "lending": {
@@ -20,7 +20,7 @@
       "issues": [1718],
       "reads": [
         {"what": "positions, health factors and pool settings", "op": "callAt", "caller": "worker/lib/defi.js#getAllDeFiPositions", "path": "reader"},
-        {"what": "Morpho markets of a wallet (borrow events)", "op": "getLogs", "caller": "worker/lib/morpho.js#getMorphoPosition", "path": "present"}
+        {"what": "Morpho markets of a wallet (borrow events)", "op": "getLogs", "caller": "worker/lib/morpho.js#getMorphoPosition", "path": "reader"}
       ]
     },
     "alerts": {
@@ -28,10 +28,10 @@
       "fallback": "The present path scans up to the newest block. A failed range leaves the cursor where it was.",
       "issues": [1720],
       "reads": [
-        {"what": "health factor before liquidation", "op": "callAt", "caller": "worker/handlers/cron.js#ethCall", "path": "present"},
-        {"what": "Compound position", "op": "callAt", "caller": "worker/handlers/cron.js#getCompoundV3Positions", "path": "present"},
-        {"what": "newest block", "op": "getHead", "caller": "worker/handlers/cron.js#getLatestBlockNumber", "path": "present"},
-        {"what": "new token approvals", "op": "getLogs", "caller": "worker/lib/approvals.js#scanApprovalLogs", "path": "present"}
+        {"what": "health factor before liquidation", "op": "callAt", "caller": "worker/handlers/cron.js#ethCall", "path": "reader"},
+        {"what": "Compound position", "op": "callAt", "caller": "worker/handlers/cron.js#getCompoundV3Positions", "path": "reader"},
+        {"what": "block to scan approvals up to", "op": "getHead", "caller": "worker/handlers/cron.js#getLatestBlockNumber", "path": "reader", "needs_final_rule": true},
+        {"what": "new token approvals", "op": "getLogs", "caller": "worker/lib/approvals.js#scanApprovalLogs", "path": "reader", "needs_final_rule": true}
       ]
     },
     "portfolio": {
@@ -39,8 +39,8 @@
       "fallback": "The present path answers. A chain that nobody could read is named as missing.",
       "issues": [1722],
       "reads": [
-        {"what": "native balance", "op": "getBalanceAt", "caller": "worker/handlers/portfolio.js#getNativeBalance", "path": "present"},
-        {"what": "token list with amounts", "op": "indexTokenHoldings", "caller": "worker/handlers/portfolio.js#getErc20Balances", "path": "present"},
+        {"what": "native balance", "op": "getBalanceAt", "caller": "worker/handlers/portfolio.js#getNativeBalance", "path": "reader"},
+        {"what": "token list with amounts", "op": "indexTokenHoldings", "caller": "worker/handlers/portfolio.js#getErc20Balances", "path": "reader"},
         {"what": "NFT collections", "op": null, "kind": "index", "caller": "worker/handlers/nfts.js#getAllNftCollections", "path": "present"}
       ]
     },
@@ -48,29 +48,35 @@
       "read_class": "interactive",
       "fallback": "None. A source failure leaves the cursor unchanged and is never read as no events.",
       "issues": [508],
-      "reads": [
-        {"what": "newest block", "op": "getHead", "caller": "worker/lib/control-events.js#getHead", "path": "unscheduled"},
-        {"what": "block by number, to notice a replaced block", "op": "getBlock", "caller": "worker/lib/control-events.js#getBlock", "path": "unscheduled"},
-        {"what": "role, upgrade, pause and oracle events", "op": "getLogs", "caller": "worker/lib/control-events.js#getLogs", "path": "unscheduled"}
+      "specified_for": ["control"], "reads": [
+        {"what": "newest block", "op": "getHead", "caller": "worker/lib/control-events.js#getHead", "path": "reader"},
+        {"what": "block by number, to notice a replaced block", "op": "getBlock", "caller": "worker/lib/control-events.js#getBlock", "path": "reader"},
+        {"what": "role, upgrade, pause and oracle events", "op": "getLogs", "caller": "worker/lib/control-events.js#getLogs", "path": "reader"}
       ]
     },
     "ingest": {
       "read_class": "published",
       "fallback": "None. A failed read is unavailable, and nothing is stored.",
       "issues": [144, 1721],
-      "reads": []
+      "specified_for": ["stablecoin", "rwa", "native", "derivative", "nft", "protocol_token", "protocol"],
+      "reads": [
+        {"what": "state of registered contracts at a final block", "op": "callAt", "caller": "worker/lib/ingest-chain-state.js#callAt", "path": "reader", "needs_final_rule": true,
+         "shared_reads": ["erc20.total_supply", "erc20.balance_of", "nft.total_supply", "vault.share_rate", "feed.latest_answer", "pool.v3_state", "morpho.oracle_price", "multisig.threshold", "timelock.delay", "proxy.beacon_implementation", "control.paused"]},
+        {"what": "native balance of a named address at a final block", "op": "getBalanceAt", "caller": "worker/lib/ingest-chain-state.js#getBalanceAt", "path": "reader", "needs_final_rule": true, "shared_reads": ["native.balance"]},
+        {"what": "the reads that are only specified, listed below", "op": null, "kind": "node", "caller": null, "path": "not_built"}
+      ]
     },
     "look_through": {
       "read_class": null,
       "fallback": null,
       "issues": [1721],
-      "reads": []
+      "specified_for": ["lookthrough_graph", "morpho_lookthrough"], "reads": []
     },
     "treasury": {
       "read_class": null,
       "fallback": null,
       "issues": [1721],
-      "reads": []
+      "specified_for": ["treasury"], "reads": []
     },
     "protocol_score": {
       "read_class": null,
@@ -86,7 +92,7 @@
       "fallback": "A missing fee is null with an error, never zero.",
       "issues": [1722],
       "reads": [
-        {"what": "gas price", "op": null, "kind": "node", "caller": "worker/handlers/gas.js#eth_gasPrice", "path": "present"}
+        {"what": "gas price", "op": "getFeeData", "caller": "worker/handlers/gas.js#eth_gasPrice", "path": "reader"}
       ]
     },
     "lending_pilot": {
@@ -102,18 +108,19 @@
   "paths": {
     "present": "production reads it without the chain reader",
     "reader": "production can read it through the chain reader, which is off by default",
-    "unscheduled": "the code reads through an adapter, and no job calls it",
+    "not_built": "no code reads it yet",
     "offline": "only tests and the pilot tools use it"
   },
   "outside_ratings": {
     "worker/handlers/contract-review.js": "contract source code from an explorer; not a rating input",
     "worker/handlers/exposure.js": "transfer history of an address, for the approvals page (#1722)",
-    "worker/handlers/onchain.js": "older wallet page: native balance, token contracts and transfer history (#1722)",
-    "worker/handlers/onchain-snapshot.js": "older wallet page: native balance, transaction count and newest block (#1722)",
+    "worker/handlers/onchain.js": "older wallet page: transfer history from an explorer; its token balances can use the reader, as family portfolio (#1722)",
+    "worker/handlers/onchain-snapshot.js": "older wallet page: native balance, transaction count and newest block; all can use the reader, as family portfolio (#1722)",
     "worker/lib/auth.js": "sign-in with a contract wallet"
   },
   "simulator_evidence": [
-    {"family": "lending", "op": "callAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader"}
+    {"family": "lending", "op": "callAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader"},
+    {"family": "lending", "op": "getLogs", "chains": ["ethereum"], "suite": "chain-reader"}
   ],
   "independent_reviews": [],
   "live_verifications": [],
@@ -148,11 +155,25 @@
       "why": "While the record is only proposed, the reader compares and never serves, whatever the switch says.",
       "steps": [
         "Answer the five questions in docs/decisions/rating-source-modes.md.",
-        "Question 1 asks about managed providers. Alchemy is being removed (#1753), so the answer now covers Moralis and Etherscan only.",
-        "Approve rows one family at a time. Lending on the tier-1 chains is the only family with a reader today."
+        "Question 1 asks about managed providers. Alchemy was removed (#1753), so the answer now covers Moralis and Etherscan only.",
+        "Approve rows one family at a time. On the tier-1 chains, wallet score, lending, alerts and portfolio have a reader.",
+        "Gas also has a reader, but the record gives it no source on any chain. Say whether it may have one."
       ],
       "after": "Nothing. It can be decided now.",
       "issues": [1715, 1753]
+    },
+    {
+      "title": "Decide who answers when an index read fails",
+      "who": "owner",
+      "why": "A node cannot list the tokens of a wallet or its first transaction. Without Alchemy each of these reads has one source in the chain reader, so it cannot route them.",
+      "steps": [
+        "Answer A, B or C in docs/decisions/index-read-fallback.md. Recommended: A, one source, and unknown when it fails."
+      ],
+      "after": "Nothing. It can be decided now.",
+      "issues": [
+        1717,
+        1753
+      ]
     },
     {
       "title": "Decide the final block for the chains other than Ethereum",
@@ -174,7 +195,7 @@
         "Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.",
         "Hand the result to somebody who did not build the reader, and record the review in this file."
       ],
-      "after": "The first four actions.",
+      "after": "The first two actions. Comparing serves nothing, so it does not wait for the decisions.",
       "issues": [1718, 215]
     }
   ]

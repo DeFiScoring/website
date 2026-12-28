@@ -84,6 +84,7 @@ import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
 } from "./handlers/api-keys.js";
 import { anySanctioned, refreshSanctionsList } from "./lib/sanctions.js";
+import { blockedResponse } from "./lib/blocked-response.js";
 import { handleAdminHealth } from "./handlers/admin/health.js";
 import { handleOnchainSnapshot } from "./handlers/onchain-snapshot.js";
 import { handleQuota } from "./handlers/quota.js";
@@ -100,6 +101,9 @@ import {
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runSnapshotBuild } from "./handlers/build-snapshot.js";
+import { runRegistryReconciliation } from "./handlers/reconcile-registry.js";
+import { runInclusionEvaluation } from "./handlers/evaluate-inclusion.js";
+import { runScheduledControlEvents } from "./lib/control-events-job.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { runRetentionPrune } from "./lib/retention-prune.js";
@@ -329,14 +333,7 @@ export default {
       // multiple addresses tripped the check.
       const peekedAddrs = await extractAddressesFromRequest(request);
       if (await anySanctioned(peekedAddrs, env)) {
-        return finalizeResponse(
-          new Response(
-            JSON.stringify({ success: false, error: "Request blocked." }),
-            { status: 403, headers: { "Content-Type": "application/json" } }
-          ),
-          request,
-          env
-        );
+        return finalizeResponse(blockedResponse(request), request, env);
       }
       const peekedAddr = peekedAddrs[0] || null;
       const response = await dispatch(request, env, peekedAddr);
@@ -352,11 +349,11 @@ export default {
     }
   },
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
-  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235)
+  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235), registry jobs (#153, #154; off by default)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
-  //                     and runSnapshotBuild (rank snapshots, #165; off by default)
+  //                     runSnapshotBuild (rank snapshots, #165) and runScheduledControlEvents (#508), both off by default
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -393,6 +390,9 @@ export default {
       // Recurring report drafts (#782) and removal of saved reports past their date (#234). Each is skipped while its switch is off.
       track("report-drafts", () => runSchedules(env).then((r) => ({ ...r, ok: !r.failed })));
       track("report-retention", () => purgeReportRecords(env));
+      // Registry jobs (#154, #153): `skipped` while their switch is off or no source is registered. A conflict found today counts in tomorrow's decisions.
+      track("reconcile-registry", (run) => runRegistryReconciliation(env, { run }));
+      track("evaluate-inclusion", (run) => runInclusionEvaluation(env, { run }));
       return;
     }
     if (event.cron === "*/5 * * * *") {
@@ -403,14 +403,13 @@ export default {
       track("rescore", () => runScheduledRescore(env, ctx));
       return;
     }
-    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
-    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+    // Asset ingestion (#144): own trigger, budget, job_runs rows and checkpoints. Off (`skipped`) unless INGEST_ENABLED=1.
     if (event.cron === "*/30 * * * *") {
       track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
-      // Rank snapshots (#165) read only what is stored, so they need no order
-      // with ingestion: an incomplete crawl waits for a later tick. Off unless
-      // RANK_SNAPSHOT_JOB_ENABLED=1 (recorded as `skipped`).
+      // Rank snapshots (#165) read only what is stored, so they need no order with ingestion:
+      // an incomplete crawl waits for a later tick. Off (`skipped`) unless RANK_SNAPSHOT_JOB_ENABLED=1.
       track("build-snapshot", (run) => runSnapshotBuild(env, { run }));
+      track("control-events", () => runScheduledControlEvents(env)); // #508: `skipped` unless CONTROL_EVENTS_ENABLED=1
       return;
     }
     // Unknown cron — log and bail rather than guessing.
@@ -879,9 +878,10 @@ async function dispatch(request, env, peekedAddr) {
     //   GET /badge/{0x…}.svg
     // Sourced from the latest persisted health_scores row; never triggers
     // a fresh scan. Same domain we already serve assets from, so it
-    // unfurls correctly in Discord/Slack/etc.
+    // unfurls correctly in Discord/Slack/etc. /badge/ itself is the page that
+    // builds the embed code, so it goes to the static site.
     // -----------------------------------------------------------------------
-    if (request.method === "GET" && url.pathname.startsWith("/badge/")) {
+    if (request.method === "GET" && url.pathname.startsWith("/badge/") && url.pathname !== "/badge/") {
       return handleScoreBadge(request, env, url.pathname.slice("/badge/".length));
     }
 
@@ -1084,8 +1084,11 @@ async function dispatch(request, env, peekedAddr) {
       return handleAccountDelete(request, env);
     }
 
-    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") &&
-        (url.pathname !== "/api/" || !["GET", "HEAD"].includes(request.method)))) {
+    // Two built pages live under /api/: the API reference and the migration
+    // notes it links to. Every other path here without an owner is a typed 404.
+    const apiPage = ["GET", "HEAD"].includes(request.method) &&
+      (url.pathname === "/api/" || url.pathname === "/api/migration/");
+    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") && !apiPage)) {
       return json({ success: false, error: "not_found" }, 404);
     }
 

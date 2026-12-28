@@ -135,5 +135,27 @@ check("the scanner ignores placeholders", K.findCredentials("Bearer dfs_sbx_<you
 const errRes = await (await V.routeV2(new Request("https://sandbox.invalid/v2/ratings/asset/" + S.asset, { headers: { authorization: `Bearer ${c2.raw}` } }), deps())).text();
 check("an error response never echoes the presented key", !errRes.includes(c2.raw), null);
 
+console.log("the sandbox page (scripts/developer-sandbox, /developers/sandbox/)");
+{
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  const { catalogHtml, sandboxFiles } = await import("../scripts/developer-sandbox/page.mjs");
+  const { build } = await import("../scripts/build-site.mjs");
+  const api = JSON.parse(fs.readFileSync("docs/api/v2/openapi.json", "utf8"));
+  const files = Object.fromEntries((await sandboxFiles()).map(([name, , body]) => [name, body])), page = files["index.html"];
+  const ops = Object.entries(api.paths).flatMap(([p, m]) => Object.keys(m).map((k) => `${k.toUpperCase()} ${p}`));
+  check("every operation of the API document is in the catalog, with its scope", ops.length === 3 && ops.every((o) => page.includes(o)) && V.SCOPES.every((s) => page.includes(`<code>${s}</code>`)), ops);
+  const extra = structuredClone(api); extra.paths["/v2/new"] = { get: { operationId: "getNew", summary: "x", responses: {} } };
+  check("an operation nobody gave a scope stops the build", (() => { try { catalogHtml(extra); return false; } catch (e) { return /getNew/.test(e.message); } })());
+  check("the page says the data is invented, fills every part and holds no key", /is invented/.test(page) && !/<!--[A-Z]+-->/.test(page) && page.includes(api.info.version) && Object.values(files).every((f) => !K.findCredentials(f).length));
+  check("the page is not offered to search engines", page.includes('content="noindex, nofollow"'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-site-")), on = path.join(tmp, "on.yml");
+  fs.writeFileSync(on, "developer_sandbox: true\n");
+  await build({ out: path.join(tmp, "off"), config: "_config.yml", target: "worker" });
+  await build({ out: path.join(tmp, "on"), config: `_config.yml,${on}`, target: "worker" });
+  check("off by default: the site has no /developers/", !fs.existsSync(path.join(tmp, "off/developers")));
+  check("switched on, the site has exactly the three files", fs.readdirSync(path.join(tmp, "on/developers/sandbox")).sort().join() === "index.html,sandbox.css,sandbox.js" && fs.readFileSync(path.join(tmp, "on/developers/sandbox/index.html"), "utf8") === page);
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

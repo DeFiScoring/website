@@ -195,7 +195,7 @@
 
     const factsRow = (label, value) => `
       <div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid rgba(148,163,184,.1)">
-        <span style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim);flex:0 0 38%">${esc(label)}</span>
+        <span style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim);flex:0 0 38%">${esc(label)}</span>
         <span style="font-size:13px;text-align:right;flex:1">${esc(value)}</span>
       </div>`;
 
@@ -204,7 +204,7 @@
       : `<span class="defi-chip" style="background:rgba(252,100,100,.12);color:#fc6464;border-color:rgba(252,100,100,.3)">Custodian not in registry</span>`;
 
     const sourcesHtml = r.sources && r.sources.length
-      ? `<div style="margin-top:12px;font-size:11px;color:var(--defi-text-dim);line-height:1.6">
+      ? `<div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">
            <strong style="color:var(--defi-text)">Sources:</strong> ${r.sources.map(esc).join(" · ")}
          </div>`
       : "";
@@ -228,9 +228,9 @@
           <div class="defi-card__title">🔐 Proof-of-Reserves status</div>
           <div style="display:inline-block;margin-top:14px;padding:8px 16px;border-radius:999px;font-size:14px;font-weight:700;background:${b.bg};color:${b.fg}">${b.label}</div>
           <div style="margin-top:14px;font-size:13px;line-height:1.7">
-            <div><span style="color:var(--defi-text-dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em">Custodian</span><br>${esc(r.custodian)}</div>
-            <div style="margin-top:10px"><span style="color:var(--defi-text-dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em">Custody type</span><br>${esc(r.custodyType)}</div>
-            <div style="margin-top:10px"><span style="color:var(--defi-text-dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em">Reliability</span><br><strong>${r.reliabilityScore}%</strong></div>
+            <div><span style="color:var(--defi-text-dim);font-size:12px;text-transform:uppercase;letter-spacing:.06em">Custodian</span><br>${esc(r.custodian)}</div>
+            <div style="margin-top:10px"><span style="color:var(--defi-text-dim);font-size:12px;text-transform:uppercase;letter-spacing:.06em">Custody type</span><br>${esc(r.custodyType)}</div>
+            <div style="margin-top:10px"><span style="color:var(--defi-text-dim);font-size:12px;text-transform:uppercase;letter-spacing:.06em">Reliability</span><br><strong>${r.reliabilityScore}%</strong></div>
           </div>
         </div>
 
@@ -264,7 +264,7 @@
           ${factsRow("Custody type",      r.custodyType)}
         </div>
         ${sourcesHtml}
-        <div style="margin-top:12px;font-size:11px;color:var(--defi-text-dim);line-height:1.5">
+        <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim);line-height:1.5">
           Custody assessments are based on public attestations, custodian SOC reports, and issuer disclosures as of the latest review.
           Not investment advice. Full methodology in /methodology/.
         </div>

@@ -80,7 +80,7 @@
     {
       "id": "flow-issue-reports",
       "section": "Where data is processed",
-      "text": "Reports sent with the in-app \"Report an issue\" form are filed in a public issue tracker on GitHub, together with the path of the page they were sent from and the time. Your wallet address and your browser's user agent are not sent.",
+      "text": "Reports sent with the in-app \"Report an issue\" form are filed in a public issue tracker on GitHub, together with the time and, unless you leave it out, the path of the page you came from. Your wallet address and your browser's user agent are not sent.",
       "confirmations": [
         { "kind": "code", "ref": "worker/handlers/report-issue.js#const built = buildIssue(data", "checked_at": "b9bd38c7" },
         { "kind": "code", "ref": "worker/lib/report-issue.js#const trailer = reportTrailer(data, now);", "checked_at": "15bf3b4e" },
@@ -223,7 +223,7 @@
       "id": "github",
       "name": "GitHub",
       "purpose": "Filing reports from the in-app issue form in a public issue tracker",
-      "data": "The report title and text, the path of the page it was sent from (no query string or fragment) and the time; no wallet address or user agent (owner decision 2026-12-17, #541); the issue is public",
+      "data": "The report title and text, the path of the page the reader came from, unless they leave it out (no query string or fragment) and the time; no wallet address or user agent (owner decision 2026-12-17, #541); the issue is public",
       "call_sites": ["worker/handlers/report-issue.js#handleReportIssue"],
       "browser_hosts": [],
       "hosts": ["api.github.com"],

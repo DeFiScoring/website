@@ -43,7 +43,7 @@ Four dimensions, mapped to the common dimension keys. Fungible-token dimensions 
 | Filter | What it flags |
 |---|---|
 | `self_trade` | Buyer is the seller. |
-| `circular_flow` | A token goes A → B and later B → A; both legs are flagged. |
+| `circular_flow` | A token goes A → B and later B → A, or returns to its first seller through a chain of at most `wash.circle_max_sales` sales. Every leg is flagged. |
 | `reward_venue` | The trade is on a listed reward-farming venue. |
 | `zero_fee` | A zero fee at or above a price floor. |
 
@@ -112,7 +112,7 @@ Confidence and abstention reasons are shown alongside.
 Each exclusion carries its review state. With no dated review by the evaluation time it is `unreviewed`, never confirmed.
 
 ## Known limitations and failure modes
-- The wash filters are heuristics. Circular flows through three or more addresses, and wash trading spread across many wallets, are not caught by this version. The gap is a lower bound on artificial volume.
+- The wash filters are heuristics. A circle longer than the limit, one that includes a free transfer between two of its addresses, and wash trading spread across many wallets are not caught. A genuine seller who later buys the same token back is flagged. The gap is a lower bound on artificial volume.
 - Trait bids are not included in depth. A collection whose liquidity sits in trait bids reads as shallower than it is.
 - Concentration uses the largest holder's share only. Clusters of wallets under one owner are not merged.
 - Executed-sales and bid data may need a licensed source. No source is assumed, and none is connected yet.
@@ -145,10 +145,11 @@ Implementation check, not validation: the bid depth, the holder concentration an
 - 2026-12-23 (0.1.0-draft, behaviour fix): an excluded collection carries its review state. Thresholds stay unset; no output was published.
 - 2026-12-23 (0.1.0-draft, owner decision): one holder with two counts is `conflicting` and gives no share. Thresholds stay unset; no output was published.
 - 2026-12-24 (0.1.0-draft, defect fix): missing or unreadable records no longer lower a severity. Thresholds stay unset; no output was published.
+- 2026-12-27 (0.1.0-draft): the circular-flow filter follows a token through more than two addresses, up to a new limit on the number of sales. The limit is unset; no output was published.
 
 ## For maintainers
 - Class issue #192. The readiness review is the class gate of #186, and the reference bands are `REFERENCE_BANDS` (#178). Dimension keys are defined in #177.
-- Every threshold is null in `docs/models/classes/nft/params.draft.json`.
+- Every threshold is null in `docs/models/classes/nft/params.draft.json`. The limit on the length of a circle is `wash.circle_max_sales`.
 - The wallet reader's "floor" values in `worker/lib/nft.js` are asking prices from two of its three sources, and null from the third.
 - Indicative capitalization is #111, data rights #114, position NFTs #191.
 - The second implementation is `scripts/oracle/class_oracle.py`, written from `docs/models/oracles.md` and run by `test/class-oracle.mjs`. It covers `bidDepth`, `holderConcentration` and `washFilter`. Its results, including any registered divergence, are in `docs/validation/models/2026-12-18-s13-class-oracles.md`.

@@ -153,7 +153,7 @@
       options: {
         responsive: true, maintainAspectRatio: false, cutout: "62%",
         plugins: {
-          legend: { position: "bottom", labels: { color: T.text, font: { family: T.font, size: 11 }, boxWidth: 10, padding: 10 } },
+          legend: { position: "bottom", labels: { color: T.text, font: { family: T.font, size: 12 }, boxWidth: 10, padding: 10 } },
           tooltip: { callbacks: { label: (c) => `${c.label}: ${c.parsed}%` } },
         },
       },

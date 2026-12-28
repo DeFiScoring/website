@@ -15,6 +15,10 @@ When that happens, update the JSON and this page in the same change. Verified at
 | chatbot | `handleChatbotMessage` (`worker/handlers/chatbot.js`) | `POST /api/chatbot/message` | `finalReport.riskProfile`, `riskLevel`, and in the RWA chatbot `overallPortfolioScore` | Relabel the profile as narrative; remove the AI score; typed module inputs (#120) |
 | explain | `handleScoreExplanation` (`worker/handlers/explain.js`) | `GET /api/score-explanation` | none (narrates persisted numbers) | Keep; add language-model id, prompt version, generated-at and input hash |
 
+When the model's answer cannot be read, `profile` answers `502` and names no
+profile, so the page keeps its rule-based text. `audit` answers without a score
+and says that the contract was not reviewed. Neither is cached.
+
 None of the four responses carries a prompt version today. The audit, profile and explain cache keys omit the language-model id and the prompt version.
 
 ## Client consumers
@@ -29,7 +33,6 @@ None of the four responses carries a prompt version today. The audit, profile an
 ## Open defects (recorded by content; each must disappear when fixed)
 | Id | Where | Acceptance it fails |
 |---|---|---|
-| profile_default_moderate | `worker/handlers/profile.js` | Unparseable output must be `unavailable`; today it returns `riskProfile: "Moderate"` with `success: true` |
 | audit_model_score | `worker/handlers/contract-review.js` | The prompt asks the model for `safetyScore` 0–100 |
 | audit_cache_unversioned | `worker/handlers/contract-review.js` | The audit cache key omits model and prompt version (30-day TTL) |
 | auditor_band_from_model | `assets/js/ai-auditor.js` | Bands are derived from a model number |

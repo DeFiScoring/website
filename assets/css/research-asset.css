@@ -26,7 +26,7 @@
 .ra-actions .defi-watch:not([open]) > summary { border-color: var(--ds-border-hi); }
 .ra-big { font-size: 32px; }
 .ra-rating__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px 16px; margin: 0; }
-.ra-rating__meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--ds-text-dim); }
+.ra-rating__meta dt { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--ds-text-dim); }
 .ra-rating__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .ra-rating__sure { grid-template-columns: repeat(2, minmax(0, 270px)); }
 .ra-about dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
@@ -42,7 +42,7 @@
 .ra-tl__gap { padding: 8px 10px; border: 1px dashed var(--ds-border-hi); border-radius: 8px; }
 .ra-tl li.ra-tl__gap::before { background: transparent; border: 2px dashed var(--tok-status-bad); }
 .ra-tl__sum { display: block; }
-.ra-attr { white-space: nowrap; font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple); }
+.ra-attr { white-space: nowrap; font-size: 12px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple); }
 .ra-disambig li { margin-bottom: 6px; }
 [data-not-found] #rg-panel { display: none; }
 .ra-asof { max-width: 260px; }

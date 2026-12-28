@@ -264,14 +264,14 @@
       if (e.status === 404) return notFound(id, "No asset with identifier " + id + " in this dataset.");
       return unread("The asset record", e);
     }
-    if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
+    if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", lacks: "date", asset: d.asset, message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
     var r = resolveSnapshot(d, asOf);
     if (snapshotId) {
       r.date = r.dates.filter(function (x) { return d.snapshots[x].snapshot_id === snapshotId; })[0] || null;
-      if (!r.date) return { ok: false, reason: "not-found", message: "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + ".", snapshots: r.dates };
+      if (!r.date) return { ok: false, reason: "not-found", lacks: "snapshot", asset: d.asset, message: "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + ".", snapshots: r.dates };
     }
     if (asOf && !r.date && r.dates.length) {
-      return { ok: false, reason: "not-found", message: "No snapshot of this asset was published on or before " + asOf + ".", snapshots: r.dates };
+      return { ok: false, reason: "not-found", lacks: "day", asset: d.asset, message: "No snapshot of " + d.asset.name + " was published on or before " + asOf + ".", snapshots: r.dates };
     }
     // The next newer snapshot, if any: the one that superseded this one.
     var i = r.date ? r.dates.indexOf(r.date) : -1, newer = i > 0 ? d.snapshots[r.dates[i - 1]] : null;
@@ -416,7 +416,7 @@
 
   function compare(ids, asOf) {
     return (live() ? fromLive("compare", ids, asOf) : fixtureCompare(ids, asOf)).catch(function (e) {
-      return { ok: false, reason: "unavailable", message: "The comparison could not be loaded (" + e.message + ")." };
+      return unread("The comparison", e);
     });
   }
   function peers(id, asOf) {
@@ -432,7 +432,7 @@
     if (live()) return fromLive("licences");
     if (!licP) licP = getJson(FIXTURES + "licences.json")
       .then(function (j) { return { ok: true, register: j }; })
-      .catch(function (e) { licP = null; return { ok: false, reason: "unavailable", message: "The licence register could not be loaded (" + e.message + ")." }; });
+      .catch(function (e) { licP = null; return unread("The licence register", e); });
     return licP;
   }
 
@@ -452,7 +452,7 @@
       var entries = q.type ? all.filter(function (e) { return e.type === q.type; }) : all;
       return { ok: true, demo: true, entries: entries, total: all.length, types: CL_TYPES };
     } catch (e) {
-      return { ok: false, reason: "unavailable", message: "The changelog could not be loaded (" + e.message + ")." };
+      return unread("The changelog", e);
     }
   }
   async function rating(id, snapshotId) {

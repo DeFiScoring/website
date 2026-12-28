@@ -116,8 +116,11 @@
       return;
     }
     if (!r.ok || !Array.isArray(r.body.views)) {
-      body.innerHTML = S.block("unavailable", { title: "Saved views", missing: "The saved-views service is not available right now.", rely: "Screen links still open the same filters.", action: { label: "Try again", href: root.location.href } });
-      say("Saved views unavailable.");
+      // Not served yet (404) is not an outage: trying again would not help.
+      var gone = r.status === 404;
+      body.innerHTML = S.block("unavailable", { title: "Saved views", detail: gone ? "Saved views are not available yet." : undefined, missing: gone ? undefined : "The saved-views service is not available right now.", rely: "Screen links still open the same filters.",
+        action: gone ? { label: "Open the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
+      say(gone ? "Saved views are not available yet." : "Saved views unavailable.");
       return;
     }
     state = r.body;
@@ -134,8 +137,20 @@
     changes();
   }
 
-  async function write(msgEl, what, method, path, b, focusSel) {
+  // The button that started it takes no second press until the answer is there;
+  // aria-disabled keeps its focus.
+  async function write(btn, msgEl, what, method, path, b, focusSel) {
+    if (btn.getAttribute("aria-disabled") === "true") return;
+    btn.setAttribute("aria-disabled", "true");
+    try { await send(msgEl, what, method, path, b, focusSel); } finally {
+      btn.removeAttribute("aria-disabled");
+      if (btn.hasAttribute("data-delete-view")) { btn.removeAttribute("data-confirm"); btn.textContent = "Delete"; }
+    }
+  }
+  async function send(msgEl, what, method, path, b, focusSel) {
     var r = await api(method, path, b);
+    // Already gone is what was asked for, unless the service itself is not there.
+    if (r.status === 404 && method === "DELETE") { var left = await api("GET", ""); if (left.ok && Array.isArray(left.body.views)) r = left; }
     if (r.ok) { await load(focusSel); say(what + ": done."); return; }
     if (r.status === 0 || r.status >= 500) {
       var now = await api("GET", "");
@@ -151,7 +166,7 @@
   view.addEventListener("submit", function (e) {
     e.preventDefault();
     var f = e.target, id = f.getAttribute("data-rename"), n = f.elements.name.value.trim();
-    if (id && n) write(f.closest("tr").querySelector("[data-row-msg]"), "Rename", "PATCH", "/" + encodeURIComponent(id), { name: n }, '[data-view-id="' + id + '"] th');
+    if (id && n) write(f.querySelector('[type="submit"]'), f.closest("tr").querySelector("[data-row-msg]"), "Rename", "PATCH", "/" + encodeURIComponent(id), { name: n }, '[data-view-id="' + id + '"] th');
   });
   view.addEventListener("click", function (e) {
     var t = e.target.closest("button");
@@ -159,17 +174,22 @@
     var msg = t.closest("tr") && t.closest("tr").querySelector("[data-row-msg]");
     if (t.hasAttribute("data-set-default")) {
       var id = t.getAttribute("data-set-default");
-      write(msg, "Set default", "PATCH", "/" + encodeURIComponent(id), { is_default: true }, '[data-view-id="' + id + '"] [data-default]');
+      write(t, msg, "Set default", "PATCH", "/" + encodeURIComponent(id), { is_default: true }, '[data-view-id="' + id + '"] [data-default]');
     } else if (t.hasAttribute("data-duplicate")) {
       var v = state.views.find(function (x) { return x.id === t.getAttribute("data-duplicate"); });
       // A portfolio is pinned by its stored run; the run has its own date.
       var pin = v.pin_mode === "pinned" && VS.SCHEMAS[v.kind] && VS.SCHEMAS[v.kind].pin, params = Object.assign({}, v.params);
       if (pin) params[pin.key] = v[pin.stored];
-      write(msg, "Duplicate", "POST", "", { kind: v.kind, name: v.name + " (copy)", params: params, params_schema_version: v.params_schema_version, pin_mode: v.pin_mode, as_of: pin ? null : v.pinned_as_of || null }, "caption");
+      write(t, msg, "Duplicate", "POST", "", { kind: v.kind, name: v.name + " (copy)", params: params, params_schema_version: v.params_schema_version, pin_mode: v.pin_mode, as_of: pin ? null : v.pinned_as_of || null }, "caption");
     } else if (t.hasAttribute("data-delete-view")) {
+      // The second click of a double-click is not an answer to the question.
+      if (e.detail > 1 && t.getAttribute("data-confirm") === "1") return;
       if (t.getAttribute("data-confirm") !== "1") { t.setAttribute("data-confirm", "1"); t.textContent = "Press again to delete"; say("Press again to delete the view."); return; }
-      write(msg, "Delete", "DELETE", "/" + encodeURIComponent(t.getAttribute("data-delete-view")), null, "caption");
+      if (t.getAttribute("aria-disabled") !== "true") { t.textContent = "Deleting…"; say("Deleting the view."); }
+      write(t, msg, "Delete", "DELETE", "/" + encodeURIComponent(t.getAttribute("data-delete-view")), null, "caption");
     }
   });
+  // A held Enter key must not run through both steps.
+  view.addEventListener("keydown", function (e) { if (e.repeat && e.key !== "Tab" && e.target.closest("[data-delete-view]")) e.preventDefault(); });
   load();
 })(typeof window !== "undefined" ? window : globalThis);

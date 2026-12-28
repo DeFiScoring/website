@@ -99,6 +99,12 @@ const get = (env, path) => worker.fetch(
   check("reports when it was fetched", typeof snap.fetched_at === "number", snap.fetched_at);
   check("a fully-read set is not marked partial", snap.partial === false, snap);
 
+  // --- the chain reader flags change nothing without a routing set-up (#1722) ---
+  env = Object.assign(makeEnv(), { CHAIN_READER_MODE: "on", CHAIN_READER_FAMILIES: "portfolio", CHAIN_READER_CHAINS: "ethereum,arbitrum,polygon", ENVIRONMENT: "production" });
+  const flagged = await (await get(env, "/api/onchain/snapshot?wallet=" + WALLET)).json();
+  check("chain reader flags on, nothing approved: the same snapshots, positions and fields",
+    JSON.stringify([flagged.snapshots, flagged.positions, Object.keys(flagged)]) === JSON.stringify([snap.snapshots, snap.positions, Object.keys(snap)]), flagged);
+
   // --- unreadable is not empty ---------------------------------------------
   // The bug the old client path had: a rate-limited RPC produced a zero
   // balance indistinguishable from an empty wallet.

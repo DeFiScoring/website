@@ -34,7 +34,10 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
    that field.
 5. **`.defi-empty` means empty.** The legacy placeholder class stays only for
    the `empty` meaning; every other meaning moves to a state-block as pages
-   adopt it.
+   adopt it. A dashboard page without a wallet to describe carries
+   `_includes/dashboard/signed-out.html` in that box. `assets/js/session-gate.js`
+   shows one part of it: checking, signed out, signed in without a wallet, or
+   the check failed. A failed check is never worded as "not signed in".
 6. **Times are UTC.** `since` renders as `YYYY-MM-DD HH:MM UTC` with a
    machine-readable `<time datetime>`.
 
@@ -92,7 +95,8 @@ Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
 | Response | State |
 |---|---|
 | No chain summaries at all | `unavailable` |
-| Every chain has `error` or a non-empty `errors[]` | `unavailable` ("All N chains unavailable") |
+| Every chain has `error` or a non-empty `errors[]`, and nothing was found | `unavailable` ("All N chains unavailable") |
+| Every chain has one, but tokens were found (a chain can answer for its native coin only) | `partial` ("No chain could be read in full") |
 | Some chains failed | `partial` ("F of N chains unavailable") |
 | All chains answered, no positions | `no-holdings` |
 | Score answer with `scored: false` or `score: null` | `insufficient` |
@@ -117,7 +121,19 @@ counts that pillar as read, but without a health factor its 50 is no reading, so
 the page leaves its weight out of the live data.
 
 A pillar for which only some of the sources answered keeps its value and its
-weight, and the page says "Partly read" and that the real value can differ.
+weight.
+
+A score that was made without some of its reads says so once, beside the number:
+"Incomplete.", what could not be read, and "Try again" (`incompleteHtml` in
+`assets/js/score-credential.js`, the same line on My Score, the Overview and the
+public score). The pillars keep their own notes.
+
+A wallet without a score has no pillar values either. Each pillar then reads
+"Not scored" with what was found, never the neutral 50 or a reading, and the line
+under the headline says why there is no score.
+
+The breakdown of a pillar names only what the pillar reads. That list is
+`PILLAR_INPUTS` in `worker/lib/score.js`.
 
 ### The public score of any address
 

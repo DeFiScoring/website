@@ -12,7 +12,7 @@
 .tr-field label { display: flex; gap: 6px; align-items: center; min-height: 24px; }
 .tr-field legend { padding: 0; }
 .tr-field input[type="radio"], .tr-field input[type="checkbox"] { margin: 0; flex: none; }
-.tr-field select, .tr-field input[id^="rv-"], .tr-num input, #tr-dwell, button.pf-act { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); max-width: 100%; }
+.tr-field select, .tr-field input[id^="rv-"], .tr-num input, #tr-dwell, button.pf-act { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--tok-border-control); max-width: 100%; }
 .tr-num { display: inline-flex; gap: 6px; align-items: center; }
 .tr-num input { width: 8em; }
 .tr-field input[id^="rv-"], button.pf-act { min-height: 32px; }
@@ -71,7 +71,7 @@
   .pf-scroll > .pf-table th, .pf-scroll > .pf-table td[data-wide], .pf-scroll > .pf-table td[colspan] { flex-basis: 100%; }
   .pf-scroll > .pf-table .pf-num { max-width: 100%; white-space: normal; overflow-wrap: break-word; }
   .pf-scroll > .pf-table td:empty { display: none; }
-  .pf-scroll > .pf-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; }
+  .pf-scroll > .pf-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 12px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; }
   .pf-scroll > .pf-table tr:has(> td[colspan]:first-child) { padding: 0; border: 0; }
 }
 
@@ -97,7 +97,10 @@
 .ri-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
 .ri-scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
 /* The four figures of a dimension share one line of its card. */
-@media (max-width: 760px) { #ri-dims td { flex-basis: auto; } }
+@media (max-width: 760px) {
+  #ri-dims td { flex-basis: auto; }
+  .pf-scroll > #ri-dims [data-label]::before { letter-spacing: 0; text-transform: none; }
+}
 .ri-change { font-size: 1.05rem; }
 .ri-note { color: var(--ds-text-dim); font-size: .875rem; }
 .ri-error { color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }

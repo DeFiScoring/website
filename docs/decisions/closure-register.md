@@ -4,13 +4,13 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**153 of 235 criteria are met across 49 issues.** No open issue is ready to close. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
+**154 of 235 criteria are met across 49 issues.** Ready to close: #870. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
 | Kind | Criteria waiting |
 |---|---|
-| Owner decision | 24 |
+| Owner decision | 23 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
@@ -46,7 +46,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#799](https://github.com/DeFiScoring/website/issues/799) Distribution I3: batch reads, events and rating cards | 3 of 4 | none listed | Open |
 | [#800](https://github.com/DeFiScoring/website/issues/800) Distribution I4: read-only assistant connections | 5 of 5 | none listed | Open: criteria met, scope left |
 | [#801](https://github.com/DeFiScoring/website/issues/801) Validation S1: will advisors and risk teams pay | 1 of 5 | none listed | Open |
-| [#802](https://github.com/DeFiScoring/website/issues/802) Validation S2: measure completed reviews without logging holdings | 4 of 6 | none listed | Open |
+| [#802](https://github.com/DeFiScoring/website/issues/802) Validation S2: measure completed reviews without logging holdings | 5 of 6 | none listed | Open |
 | [#804](https://github.com/DeFiScoring/website/issues/804) Validation S4: written explanations against templates and people | 3 of 5 | none listed | Open |
 | [#805](https://github.com/DeFiScoring/website/issues/805) Validation S5: mobile report comprehension and handoff | 1 of 6 | none listed | Open |
 | [#806](https://github.com/DeFiScoring/website/issues/806) Distribution I5: cited research assistant | 3 of 4 | none listed | Open |
@@ -68,7 +68,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#867](https://github.com/DeFiScoring/website/issues/867) Connectors H1: portfolio, model, flow and claim reads | 4 of 4 | none listed | Open: criteria met, scope left |
 | [#868](https://github.com/DeFiScoring/website/issues/868) Connectors H2: ChatGPT and Claude connections | 4 of 5 | none listed | Open |
 | [#869](https://github.com/DeFiScoring/website/issues/869) Connectors H3: a user's own desktop agent | 4 of 5 | none listed | Open |
-| [#870](https://github.com/DeFiScoring/website/issues/870) Connectors H4: an offline snapshot that can be checked | 5 of 5 | none listed | Open: criteria met, scope left |
+| [#870](https://github.com/DeFiScoring/website/issues/870) Connectors H4: an offline snapshot that can be checked | 5 of 5 | none listed | Ready to close |
 | [#872](https://github.com/DeFiScoring/website/issues/872) Acceptance Q2: one decision across app, API, assistants and files | 3 of 4 | none listed | Open |
 | [#873](https://github.com/DeFiScoring/website/issues/873) Acceptance Q3: independent launch decisions | 4 of 6 | none listed | Open |
 | [#1023](https://github.com/DeFiScoring/website/issues/1023) Integration: news permission in paid analysis | 5 of 5 | none listed | Closed |
@@ -263,7 +263,7 @@ Queue growth was missing from the usage board and is added with this register.
 
 ### #797 Distribution I1: ratings, evidence and stress API
 
-**Open scope, not covered by a criterion:** The Worker serves /v2 with invented data only, and only when RATINGS_V2_ENABLED is on. Published ratings, scoped keys and their recorded rights have no store. *Owner: Session 08, with the integrator for the migration slot.* Next: Add the D1 store for published ratings and scoped keys after the migration hold is lifted.
+**Open scope, not covered by a criterion:** The Worker serves /v2 with invented data only, and only when RATINGS_V2_ENABLED is on. Published ratings and their recorded rights have no store. Storage for scoped keys and quota is written and tested, not migrated. *Owner: Session 08, with the integrator for the migration slot.* Next: After the migration hold is lifted: migrate the storage for keys and quota, and add the D1 store for published ratings.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
@@ -277,17 +277,17 @@ Queue growth was missing from the usage board and is added with this register.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A new developer reaches a fixture call and an evidence lookup; missing and stale states handled | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
-| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
-| 3 | Narrow and wide layouts, cancellation, rotation overlap and permission loss; production needs approval | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
-| 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
+| 1 | A new developer reaches a fixture call and an evidence lookup; missing and stale states handled | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/verification/2026-12-27-798-developer-sandbox.md` | Nothing. Met. |
+| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Repository record: `docs/verification/2026-12-27-798-developer-sandbox.md` | Nothing. Met. |
+| 3 | Narrow and wide layouts, cancellation, rotation overlap and permission loss; production needs approval | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/verification/2026-12-27-798-developer-sandbox.md` | Nothing. Met. |
+| 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/verification/2026-12-27-798-developer-sandbox.md` | Nothing. Met. |
 
 ### #799 Distribution I3: batch reads, events and rating cards
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
-| 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs` | Nothing. Met. |
+| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Fixture test: `test/channel-policy.mjs` | **Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
@@ -297,7 +297,7 @@ Queue growth was missing from the usage board and is added with this register.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/workerd-distribution.mjs` | Nothing. Met. |
+| 1 | A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/workerd-distribution.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 2 | No identity, address, note or file shared by default; the exact fields shown first | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
 | 3 | Compatibility table by host, protocol and device, with untested cases marked; no key asked for in chat | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-hosts.mjs` | Nothing. Met. |
 | 4 | A mock connect, ask, inspect, revoke and retry; a host never changes publication or permissions | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
@@ -320,8 +320,8 @@ Queue growth was missing from the usage board and is added with this register.
 | 1 | One synthetic review traced from scope to retrieval, with the kind of proof at each step | Repository record: `docs/validation/risk/S2-S3-802-803-usage-reconstruction.md`<br>Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 | 2 | A valid disposition with retrievable evidence counts once; retries and visits do not | Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 | 3 | Out-of-order events rebuild to identical counts; a withdrawn item stays historical | Fixture test: `test/risk-review-telemetry.mjs`<br>Fixture test: `test/risk-review-telemetry-d1.mjs` | Nothing. Met. |
-| 4 | Completed and retrievable reviews are measured by eligible workspace-week | Fixture test: `test/risk-review-telemetry.mjs` | **Live provider or production:** The store is not connected to any route or queue, so nothing real is measured. *Owner: designated owner, then the platform session.* Next: Set the retention period, then connect the store. |
-| 5 | Second tenant and retention expiry tested; no customer data in telemetry | Fixture test: `test/risk-review-telemetry-d1.mjs` | **Owner decision:** The retention period is not set, and the code has no default on purpose. *Owner: designated owner.* Next: Choose a number of days. |
+| 4 | Completed and retrievable reviews are measured by eligible workspace-week | Fixture test: `test/risk-review-telemetry.mjs` | **Live provider or production:** The recording is built and switched off, so nothing real is measured. *Owner: designated owner.* Next: Approve the privacy text that names this data, then set the key and switch it on. |
+| 5 | Second tenant and retention expiry tested; no customer data in telemetry | Fixture test: `test/risk-review-telemetry-d1.mjs`<br>Owner decision: `docs/decisions/owner-packets.md` (2026-12-26) | Nothing. Met. |
 | 6 | The experiment register starts with no assumed passes | Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 
 ### #804 Validation S4: written explanations against templates and people
@@ -504,13 +504,13 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 
 ### #867 Connectors H1: portfolio, model, flow and claim reads
 
-**Open scope, not covered by a criterion:** The portfolio tools have no Worker, and grants, revisions and the data counter are not stored durably. *Owner: Session 08, with the integrator for the migration slot.* Next: Build on the endpoint of #800 once the migration hold is lifted.
+**Open scope, not covered by a criterion:** The portfolio tools have no Worker. Storage for grants and counts is written and tested, not migrated; portfolio revisions are not stored durably. *Owner: Session 08, with the integrator for the migration slot.* Next: Build on the endpoint of #800 once the migration hold is lifted.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | Each tool states schema, scope, budget, status, coverage, cutoff, revision and origin; no raw notes | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | Nothing. Met. |
 | 2 | Comparing finished scenarios needs no AI binding or budget and moves no money | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/cross-channel.mjs` | Nothing. Met. |
-| 3 | An expired, withdrawn, other-book or restricted grant cannot recover earlier data | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
+| 3 | An expired, withdrawn, other-book or restricted grant cannot recover earlier data | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 4 | Stale evidence or a spent quota gives a typed result and never starts a paid run | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | Nothing. Met. |
 
 ### #868 Connectors H2: ChatGPT and Claude connections
@@ -534,8 +534,6 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 | 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833 | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
 ### #870 Connectors H4: an offline snapshot that can be checked
-
-**Open scope, not covered by a criterion:** The export runs on a preview page. The Reports page does not offer it. *Owner: Session 08, with the owner of the Reports page.* Next: Offer the packet next to the JSON export on Reports, under the same permission check.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
