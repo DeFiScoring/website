@@ -134,7 +134,7 @@ try {
   check("forced ingestion failure (#162): recorded as one failed run with its cause, and nothing escapes the dispatcher",
     calm.ingest[0].outcome === "skipped" && broken.ingest.length === 1 && broken.ingest[0].outcome === "failed" && /forced ingestion failure/.test(broken.ingest[0].detail) && !broken.escaped, broken.ingest);
   check("…alert scanning and re-scoring still run, with the same outcome and counts as without it",
-    broken.others.map((r) => r.job).join() === "alert-scan,build-snapshot,rescore" && broken.others.every((r) => r.outcome !== "failed") && JSON.stringify(broken.others) === JSON.stringify(calm.others), { calm: calm.others, broken: broken.others });
+    broken.others.map((r) => r.job).join() === "alert-scan,build-snapshot,control-events,rescore" && broken.others.every((r) => r.outcome !== "failed") && JSON.stringify(broken.others) === JSON.stringify(calm.others), { calm: calm.others, broken: broken.others });
 
   /* ---------- 6. the rank snapshot builder shares the ingestion trigger (#165) ---------- */
   const built = (w) => w.others.filter((r) => r.job === "build-snapshot");

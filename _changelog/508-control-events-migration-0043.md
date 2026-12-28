@@ -21,6 +21,7 @@ Nothing runs in production from this change alone.
 - A run in which a source did not answer is recorded as `partial` or `failed`,
   no longer as `ok`. A source that refuses a block range as too large is asked
   for a smaller one.
-- The schedule lines are in
-  `docs/handoffs/2026-12-27/S02B-508-control-events-schedule.patch`, for the
-  integrator. They replace the patch of 2026-12-19.
+- The `*/30` tick now runs the job as `control-events`. While
+  `CONTROL_EVENTS_ENABLED` is unset each tick records one `skipped` run, reads
+  no table and sends no request. The lag view and the weekly baseline list the
+  job. The two schedule patches are no longer needed.
