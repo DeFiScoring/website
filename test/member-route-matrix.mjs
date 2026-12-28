@@ -94,8 +94,9 @@ const ROWS = {
   [`GET ${P}/imports/{run_id}`]: { p: imp }, [`DELETE ${P}/imports/{run_id}`]: { p: imp }, [`POST ${P}/imports/{run_id}/confirm`]: { p: imp, body: {} },
   [`GET ${P}/snapshots`]: { p: pf }, [`POST ${P}/snapshots`]: { p: pf, body: {} },
   [`GET ${P}/snapshots/{job_id}`]: { p: { id: "portfolio", job_id: "job" } },
+  [`GET ${P}/snapshots/{job_id}/report`]: { p: { id: "portfolio", job_id: "job" }, own: [409] }, // nothing has read the snapshot
   "GET /api/v1/portfolio-capacity": {}, "POST /api/v1/portfolio-capacity": { body: { selection: [W("a1")] } },
-  [`GET ${P}/lookthrough`]: { p: pf }, [`GET ${P}/lookthrough/runs`]: { p: pf }, [`GET ${P}/concentration`]: { p: pf },
+  [`GET ${P}/lookthrough`]: { p: pf }, [`GET ${P}/lookthrough/runs`]: { p: pf }, [`GET ${P}/concentration`]: { p: pf }, [`GET ${P}/analysis`]: { p: pf, own: [200, 422] },
   "GET /api/v1/scenarios/templates": { public: true },
   "POST /api/v1/scenarios/run": { p: pf, body: { template_id: "peg_loss", template_version: 1, subject: { type: "portfolio", id: "{id}" }, parameters: { asset_id: ID.asset } }, own: [200, 201, 404, 409, 422, 503] },
   "GET /api/v1/scenarios/runs/{id}": { p: { id: "scenario" } },

@@ -222,8 +222,8 @@ choice. Consequences for this change and the S02 patch:
   credential-free part, and the S02R patch keeps it separable:
   `test/pages-workflow.mjs` asserts that `build` holds no secret, names no
   environment and needs nothing.
-- **Done on 2026-12-23 (#572), without a reusable workflow.** The browser job
-  of `tests.yml` already builds the Worker's `_site/`, so it now also runs the
+- **Done on 2026-12-23 (#572), without a reusable workflow.** The site build
+  job of `tests.yml` already builds the Worker's `_site/`, so it now also runs the
   Pages build, the publish list and `scripts/parity.mjs`, which compares the
   two (until #79 `_site/` was Jekyll's output). `tests.yml` is a
   prerequisite of `CI verdict`, so a pull request that breaks the Pages build

@@ -66,7 +66,7 @@ Each cell shows the median, with the range over the five runs in brackets.
 - Chart.js 4.4.1 line chart of 365 points, plus `DefiChartTable.attach` with the same 365 rows, at 1280×800.
 - Timed from construction to two animation frames later.
 - Result: median 68.1 ms (range 57.4–77.4 ms) over 5 runs.
-- **Assembled page, not the dashboard.** The site loads Chart.js from jsDelivr as `chart.umd.min.js` with an integrity hash. The harness aborts that host. The npm package's `chart.umd.js` (fetched with `npm pack chart.js@4.4.1` and passed as `CHARTJS_FILE`) has different bytes, so it cannot stand in on the real page. The timing therefore runs on a page assembled from `assets/js/state.js`, `assets/js/chart-table.js` and that file.
+- **Assembled page, not the dashboard.** When this was measured the site loaded Chart.js from jsDelivr, a host the harness aborts. Since #1731 the site serves the npm package's `chart.umd.js`, so `CHARTJS_FILE=assets/vendor/chart.js/4.4.1/chart.umd.js` gives the same file. The timing runs on a page assembled from `assets/js/state.js`, `assets/js/chart-table.js` and that file.
 - Without `CHARTJS_FILE` the tool skips this timing and says so in the JSON (`chart_draw: null`).
 
 Sorting a large table is measured separately by `test/data-table-a11y.cjs` (#535, PR #678): 1,000 and 5,000 rows.
@@ -84,7 +84,7 @@ Sorting a large table is measured separately by `test/data-table-a11y.cjs` (#535
    - **Fixed on 18 December** (DFS-20261218-S23): 0.40–0.58 → 0.02–0.09 with complete data. See [perf-budgets.md](perf-budgets.md#layout-shift-fix-before-and-after).
 2. **Third-party hosts.**
    - Every measured route asks for `fonts.googleapis.com`.
-   - The signed-out dashboard home also calls `api.coingecko.com` and `api.llama.fi` directly from the browser. It loads Chart.js from `cdn.jsdelivr.net` and the icon library from `unpkg.com`.
+   - The signed-out dashboard home also calls `api.coingecko.com` and `api.llama.fi` directly from the browser. When this was measured it loaded Chart.js from `cdn.jsdelivr.net` and the icon library from `unpkg.com`. Since #1731 both come from this site, so their bytes count in later measurements.
    - None of these bytes are in the totals above.
 3. **The chart library is requested only by the dashboard home.** That is the one route in the list that draws a chart. No research route requests it.
 4. **No long task.** No route had a task over 50 ms after first paint on this runner (TBT 0 in every sample). With no CPU throttling, that says little about slower devices.

@@ -8,9 +8,10 @@ import { sha256Hex, canonicalJson, digestOf } from "../assets/js/pro/canon.js";
 import { resolveCapabilities, can, PERSONAL_ACTIONS, RESTRICTED_ACTIONS, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
 import { buildRevision, verifyRevision, SECTION_SCHEMAS, SECTION_IDS } from "../assets/js/pro/revision.js";
 import { createLibrary, memoryStorage, draftFromView, switchBook, TEMPLATES } from "../assets/js/pro/library.js";
-import { defaultLayout, moveSection, setNotes, previewModel, computedFacts, currencySwitch, MANDATORY_DISCLOSURES, sourceFreshness, normalizeLayout } from "../assets/js/pro/composer.js";
+import { defaultLayout, moveSection, setNotes, addNotesSection, setSettings, previewModel, computedFacts, currencySwitch, MANDATORY_DISCLOSURES, sourceFreshness, normalizeLayout } from "../assets/js/pro/composer.js";
 import { portfolioHandoff, numberToDecimal, writeHandoff, HANDOFF_KEY } from "../assets/js/pro/handoff.js";
-import { toJSON, toCSV, parseCSV, toPrintHTML, filenameFor, deliver, printReport, csvCell } from "../assets/js/pro/export.js";
+import { dateText } from "../assets/js/pro/readable.js";
+import { qualificationText, toJSON, toCSV, parseCSV, toPrintHTML, filenameFor, deliver, printReport, csvCell } from "../assets/js/pro/export.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -270,8 +271,28 @@ for (const [name, model] of Object.entries(specimens)) {
     rows.every((r) => r.revision_digest === model.revision_digest) &&
     rows.find((r) => r.id === "coverage").coverage === model.coverage.label &&
     rows.find((r) => r.id === "model").detail === `${model.model.id}@${model.model.version}` &&
-    html.includes(model.revision_digest) && html.includes(model.cutoff) && model.disclosures.every((d) => html.includes(d.text.replace(/'/g, "&#39;")));
+    html.includes(model.revision_digest) && html.includes(`Cutoff ${dateText(model.cutoff)}`) && model.disclosures.every((d) => html.includes(d.text.replace(/'/g, "&#39;")));
   check(`#778 ${name}: JSON, CSV and print agree with the frozen input (independent parser)`, ok, { name });
+}
+{
+  const seen = (m) => toPrintHTML(m).replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  const picked = previewModel(complete, defaultLayout(TEMPLATES.find((t) => t.id === "exceptions").sections), { output_mode: "exceptions_only" });
+  const partly = previewModel(R, defaultLayout(TEMPLATES.find((t) => t.id === "exceptions").sections), { output_mode: "exceptions_only" });
+  check("document: a partial report says why, in words", /Why exceptions only: 2 of 5 positions have no value\./.test(seen(m1)), seen(m1).slice(0, 400));
+  check("document: an exceptions layout over a complete book gives that reason instead", /Why exceptions only: this layout lists exceptions and leaves out the holdings\. All positions have a value\./.test(seen(picked)), seen(picked).slice(0, 400));
+  check("document: a complete report gives no such reason", !/Why exceptions only/.test(seen(specimens.complete)));
+  const raw = /\d{4}-\d{2}-\d{2}|\b(no_price|deployment_not_admitted|excluded_by_owner|no_debt|positions_not_assessed|missing_\w+|evidence_\w+)\b/;
+  check("document: no stored date or code in any state", [...Object.values(specimens), picked, partly].every((m) => !raw.test(seen(m))), [...Object.values(specimens), picked, partly].map((m) => seen(m).match(raw)?.[0]));
+  check("CSV and JSON keep the stored codes and dates", /"no_price"/.test(toJSON(m1)) && /,no_price,/.test(toCSV(m1)) && toJSON(m1).includes(`"cutoff": "${m1.cutoff}"`) && toCSV(m1).includes(m1.cutoff) && !/No price available/.test(toJSON(m1) + toCSV(m1)));
+  check("document: a coverage exception names its asset even where the holdings are left out", m1.exclusions.length > 0 && m1.exclusions.every((x) => seen(partly).includes(`${x.position_id} ${R.positions.find((p) => p.id === x.position_id).asset} `)), seen(partly));
+  check("document: the digest stands in a Verification line at the end, not in the header", toPrintHTML(m1).indexOf(m1.revision_digest) > toPrintHTML(m1).indexOf("</header>") && new RegExp(`Verification: revision ${m1.revision_id} · ${m1.revision_digest}</p></footer>`).test(toPrintHTML(m1)));
+  const withheld = previewModel(buildRevision({ ...clone(EX), evidence: EX.evidence.map((e, i) => (i ? e : { ...e, status: "retracted" })) }).revision, defaultLayout(), {});
+  check("document: a withheld revision says why in words", /This revision is withheld: 1 source reading was withdrawn/.test(seen(withheld)), seen(withheld).slice(0, 500));
+  const q = (o) => qualificationText(o, 5);
+  check("document: every reason a revision can carry has words", ["positions_not_assessed", "evidence_missing", "evidence_stale", "evidence_retracted", "cutoff_incompatible", "fx_unknown", "missing_required_input", "empty_book"].every((code) => !q({ code, ids: ["a"], currency: "EUR", field: "liquidation_threshold" }).includes("_") && q({ code, ids: ["a"], currency: "EUR", field: "liquidation_threshold" }) !== code.replace(/_/g, " ")) && q({ code: "positions_not_assessed", ids: ["a"] }) === "1 of 5 positions has no value");
+  const hash = "0x" + "11".repeat(20);
+  const cells = toPrintHTML({ ...m1, positions: [{ ...m1.positions[0], asset: hash }, { ...m1.positions[1], asset: "<i>" + "a".repeat(30) }] });
+  check("document: only a cell with a run too long to be a word may break inside it, and it stays escaped", cells.includes(`<td>${hash}</td>`) && cells.includes(`<td>&lt;i&gt;${"a".repeat(30)}</td>`) && toPrintHTML(m1).includes(`<td class="w">${m1.positions[0].asset}</td>`));
 }
 check("#778 no zero-fill: missing price has an empty value cell, not 0", parseCSV(toCSV(m1)).find((r) => r.id === "h2").value === null && toPrintHTML(m1).includes("not valued"));
 check("#778 recipient export contains no owner note or redacted quantity", !toJSON(recip).includes("Owner-only") && !toCSV(recip).includes("Owner-only") && !toPrintHTML(recip).includes("Owner-only") && parseCSV(toCSV(recip)).filter((r) => r.record_type === "position").every((r) => r.quantity === null));
@@ -355,7 +376,7 @@ fs.rmSync(outDir, { recursive: true, force: true });
       { name: "USDC", chain: "Base", chainId: "base", amount: 250, symbol: "USDC", value_usd: 250, price_status: "priced", contract: "0xa" },
       { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" },
     ],
-    chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }, { chain: "eth", chainName: "Ethereum", error: null }],
+    chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "moralis: 429" }, { chain: "eth", chainName: "Ethereum", error: null }],
   };
   const h = portfolioHandoff(PORT);
   check("#743 hand-off: a portfolio response becomes a report-handoff/1", h.ok && h.handoff.schema === "report-handoff/1", h);
@@ -392,6 +413,93 @@ fs.rmSync(outDir, { recursive: true, force: true });
   const ss = memoryStorage({}); const denied = memoryStorage({ deny: true });
   check("#743 hand-off: written under the shared key; a denied store reports false",
     writeHandoff(ss, h.handoff) && JSON.parse(ss.getItem(HANDOFF_KEY)).schema === "report-handoff/1" && writeHandoff(denied, h.handoff) === false, null);
+}
+
+/* ============ composer and exports: amounts, age, notes, logo, templates, refresh (#777, #778) ============ */
+{
+  // Amounts that round to zero. One holding per amount; the expected text is written out, not computed.
+  const amounts = { a0: "0", a1: "0.004", a2: "-0.004", a3: "0.4", a4: "-0.4", a5: "0.005", a6: "12.345", a7: "0.0000000000000001" };
+  const holding = EX.positions.find((p) => p.id === "h1");
+  const book = { ...clone(EX), positions: Object.entries(amounts).map(([id, value]) => ({ ...holding, id, value })) };
+  const rev = buildRevision(book).revision;
+  const read = (unit, currency) => {
+    const m = previewModel(rev, setSettings(defaultLayout(rev.sections), { unit }), { currency });
+    const j = JSON.parse(toJSON(m)), rows = parseCSV(toCSV(m)), page = toPrintHTML(m);
+    return Object.fromEntries(Object.keys(amounts).map((id) => {
+      const p = j.positions.find((x) => x.id === id).value, csv = rows.find((r) => r.record_type === "position" && r.id === id).value;
+      const printed = new RegExp(`>${id}</td>.*?<td class="num">([^<]*)</td>`).exec(page)[1].replace("&lt;", "<").replace("&gt;", ">");
+      return [id, csv === p.value && printed === p.display ? `${p.value} | ${p.display}` : { csv, printed, p }];
+    }));
+  };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const units = read("1", "USD"), k = read("1000", "USD"), mm = read("1000000", "USD"), eur = read("1", "EUR");
+  check("#778 amounts that round to zero keep their exact value and are shown apart from a true zero, in print, CSV and JSON", same(units, {
+    a0: "0 | 0.00 USD", a1: "0.004 | <0.01 USD", a2: "-0.004 | >-0.01 USD", a3: "0.4 | 0.40 USD", a4: "-0.4 | -0.40 USD", a5: "0.005 | <0.01 USD", a6: "12.34 | 12.34 USD", a7: "0.0000000000000001 | <0.01 USD" }), units);
+  check("#778 the same in thousands", same(k, {
+    a0: "0 | 0.000 USD thousand", a1: "0.004 | <0.001 USD thousand", a2: "-0.004 | >-0.001 USD thousand", a3: "0.4 | <0.001 USD thousand", a4: "-0.4 | >-0.001 USD thousand", a5: "0.005 | <0.001 USD thousand", a6: "12.34 | 0.012 USD thousand", a7: "0.0000000000000001 | <0.001 USD thousand" }), k);
+  check("#778 the same in millions, and the value never depends on the display unit",
+    mm.a6 === "12.34 | <0.001 USD million" && mm.a4 === "-0.4 | >-0.001 USD million" && mm.a0 === "0 | 0.000 USD million" && Object.keys(amounts).every((id) => mm[id].split(" | ")[0] === units[id].split(" | ")[0]), mm);
+  check("#778 a converted amount keeps its exact converted value", eur.a1 === "0.00368 | <0.01 EUR" && eur.a0 === "0 | 0.00 EUR", eur);
+  const thin = clone(EX); thin.positions.find((p) => p.id === "d1").quantity = "9999.996";
+  const loan = previewModel(buildRevision(thin).revision, defaultLayout()).scenarios.find((x) => x.id === "baseline").markets[0];
+  check("#778 a loan buffer under one cent is not shown as zero", loan.buffer.value === "0.004" && loan.buffer.display === "<0.01 USD" && !loan.at_threshold, loan);
+}
+{
+  const old = { now: "2026-12-05T00:00:00Z" };
+  const bare = buildRevision({ ...clone(EX), evidence: [], positions: EX.positions.map((p) => ({ ...p, evidence_ids: [] })) }).revision;
+  check("#777 a book without evidence records is dated by its positions", previewModel(bare, defaultLayout(), old).status === "choose_historical_or_refresh" && previewModel(bare, defaultLayout(), { now: "2026-12-01T06:00:00Z" }).status === "ready");
+  const gone = clone(EX); gone.evidence[0].status = "retracted";
+  check("#777 a withheld revision stays withheld at any age, with no figure", previewModel(buildRevision(gone).revision, defaultLayout(), old).status === "withheld");
+  const attached = buildRevision({ ...clone(EX), evidence: [], positions: [] }).revision;
+  check("#777 a reopened report without evidence or positions is judged by its cutoff, not called current", sourceFreshness(attached, old).status === "stale");
+}
+{
+  const hostile = '=HYPERLINK("http://x.invalid","a")</textarea><img src=x onerror=alert(1)>\n+2';
+  const notes = [{ id: "note_private", text: "private words", visibility: "owner" }, { id: "note_recipient", text: "  " + hostile, visibility: "recipient" }, { id: "odd", text: "unmarked words" }, { id: "blank", text: "  ", visibility: "recipient" }];
+  const plain = previewModel(R, defaultLayout()), own = previewModel(R, defaultLayout(), { notes }), rec = previewModel(R, defaultLayout(), { notes, audience: "recipient" });
+  check("#777 written notes change no figure and not the revision", computedFacts(plain) === computedFacts(own) && own.revision_digest === R.digest);
+  const files = (m) => [toJSON(m), toCSV(m), toPrintHTML(m)];
+  check("#777 a private or unmarked note is in the owner's CSV and JSON, never on paper and never in a recipient's copy",
+    files(own).map((f) => /private words/.test(f) && /unmarked words/.test(f)).join() === "true,true,false" && !files(rec).some((f) => /private words|unmarked words/.test(f)));
+  const row = parseCSV(toCSV(rec)).find((r) => r.id === "note_recipient"), page = toPrintHTML(rec);
+  check("#778 a note is marked as commentary and cannot act as a formula or as markup",
+    row.kind === "commentary" && row.detail === "'" + hostile && JSON.parse(toJSON(rec)).notes.every((n) => n.kind === "commentary") && /Commentary — not a computed figure/.test(page) && page.includes("&lt;img src=x") && !page.includes("<img"), row);
+  check("#777 notes turned off are in no file", files(previewModel(R, setNotes(defaultLayout(), false), { notes })).every((f) => !/private words|HYPERLINK/.test(f)));
+  const blank = addNotesSection(defaultLayout(["summary", "coverage", "methodology"]));
+  check("#777 a layout without a notes section gets one, once, before the methodology", blank.sections.join() === "summary,coverage,notes,methodology" && addNotesSection(blank) === blank && addNotesSection(defaultLayout(["summary"])).sections.join() === "summary,notes");
+}
+{
+  const on = previewModel(R, setSettings(defaultLayout(), { logo_placeholder: true, title: "Year end", period: "Q4" }));
+  check("#777 the logo space is on the page only when chosen, and brings no image", /<div class="logo">Logo space<\/div>/.test(toPrintHTML(on)) && !/class="logo"/.test(toPrintHTML(m1)) && !/<img|url\(|src=/.test(toPrintHTML(on)));
+  const rows = parseCSV(toCSV(on)), j = JSON.parse(toJSON(on));
+  check("#778 title and period are in the CSV and JSON too", rows.find((r) => r.id === "title").detail === "Year end" && rows.find((r) => r.id === "period").detail === "Q4" && j.title === "Year end" && j.period === "Q4");
+  const sim = previewModel(R, defaultLayout(), { simulated: "Simulated sample dated 2026-12-01." });
+  check("#777 a simulated sample says so in print, CSV and JSON, and other reports do not",
+    JSON.parse(toJSON(sim)).simulated === "Simulated sample dated 2026-12-01." && parseCSV(toCSV(sim)).some((r) => r.id === "simulated") && /Simulated sample dated 2026-12-01\./.test(toPrintHTML(sim)) && !/Mode current/.test(toPrintHTML(sim)) && !("simulated" in JSON.parse(toJSON(m1))));
+}
+{
+  const shared = memoryStorage(), a = createLibrary({ storage: shared, accountId: "u-a" }), b = createLibrary({ storage: shared, accountId: "u-b" });
+  const layout = setSettings(defaultLayout(["summary", "loans", "notes"]), { paper: "Letter", title: "Mine" });
+  const one = a.saveTemplate({ name: " Quarter ", template_id: "blank", layout, currency: "EUR" });
+  check("#777 a personal template keeps the layout and settings, for this account only", one.ok && one.template.name === "Quarter" && JSON.stringify(a.templates().templates[0].layout) === JSON.stringify(layout) && b.templates().templates.length === 0, one);
+  check("#777 a template needs its own name", a.saveTemplate({ name: " ", layout }).reason === "name_required" && a.saveTemplate({ name: "quarter", layout }).reason === "name_taken");
+  check("#777 rename and delete act on one template and leave saved reports alone", (() => {
+    const saved = a.save(draftFromView(view)), two = a.saveTemplate({ name: "Two", template_id: "blank", layout });
+    const renamed = a.renameTemplate(one.template.id, "Year"), taken = a.renameTemplate(two.template.id, "YEAR"), gone = a.deleteTemplate(one.template.id);
+    return renamed.ok && taken.reason === "name_taken" && gone.ok && a.deleteTemplate(one.template.id).reason === "not_found" && a.templates().templates.map((t) => t.name).join() === "Two" && a.list().drafts.length === 1 && !!a.get(saved.draft.id);
+  })());
+  check("#777 blocked or full storage is said, never reported as saved", createLibrary({ storage: memoryStorage({ deny: true }), accountId: "u" }).saveTemplate({ name: "x", layout }).reason === "storage_denied"
+    && createLibrary({ storage: memoryStorage({ quotaBytes: 40 }), accountId: "u" }).saveTemplate({ name: "x", layout }).reason === "storage_full" && createLibrary({ storage: null, accountId: "u" }).templates().ok === false);
+  const { writeRefresh, readRefresh, canRefresh, REFRESH_KEY } = await import("../assets/js/pro/handoff.js");
+  const tab = memoryStorage(), ask = { draft_id: "dr_1", book_id: "bk_w_1", parent_revision: R.digest };
+  check("#777 a refresh request names only the draft, the book and the revision, and is read once", writeRefresh(tab, ask) && readRefresh(tab).parent_revision === R.digest && Object.keys(JSON.parse(tab.getItem(REFRESH_KEY))).join() === "schema,draft_id,book_id,parent_revision"
+    && readRefresh(tab, { clear: true }) && readRefresh(tab) === null && writeRefresh(null, ask) === false && readRefresh(null) === null);
+  check("#777 only a single-wallet portfolio report can be refreshed from the portfolio page", canRefresh({ origin: { source: "portfolio" }, input: { book_id: "bk_w_1" } }) && !canRefresh({ origin: { source: "portfolio" }, input: { book_id: "bk_ex104" } }) && !canRefresh({ origin: { source: "sample" }, input: null }));
+}
+{
+  const { SAMPLE_BOOK_ID } = await import("../assets/js/pro/handoff.js");
+  const { INBOX_BOOK } = await import("../assets/js/pro/screen-samples.js"), { FLOW_SAMPLE } = await import("../assets/js/pro/flow-sample.js");
+  check("#777 the sample screens hand over the book that the Reports page labels as simulated", INBOX_BOOK.book_id === SAMPLE_BOOK_ID && FLOW_SAMPLE.book.book_id === SAMPLE_BOOK_ID);
 }
 
 const failed = results.filter((r) => !r.ok).length;

@@ -24,9 +24,15 @@
  *   - Nothing semantic merges without a decision. An ambiguous mapping (one
  *     alias that would point at two canonicals) stays pending and resolves to
  *     `pending`, never to a guess.
+ *   - `distinct` and `split` are rulings about a pair. Only a later decision
+ *     about that same pair can overrule one; a merge through a third item cannot.
+ *   - A split cites the evidence that showed the merge to be wrong.
  *   - Everything is an append-only event log; state is a pure replay of it, so
- *     `replay(log)` reproduces the store byte for byte.
+ *     `replay(log)` reproduces the store byte for byte. It throws on an event
+ *     that the rules above would have refused.
  */
+
+import { sameActor } from './identity.mjs';
 
 export const CROSSWALK_VERSION = 'intel-crosswalk/1';
 export const KINDS = Object.freeze(['resource', 'evidence', 'knowledge']);
@@ -38,12 +44,17 @@ export const REJECTIONS = Object.freeze([
   'unknown_candidate', 'already_decided', 'reviewer_is_proposer', 'reviewer_not_authorized',
   'invalid_decision', 'kind_mismatch', 'merge_cycle', 'missing_reason',
   'merge_not_active', 'already_split', 'reviewer_is_merge_reviewer', 'distinct_conflict', 'already_merged',
+  'missing_evidence', 'name_needs_owner',
 ]);
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const CANONICAL = /^int:(?:resource|evidence|knowledge):[0-9a-f]{32}$/;
+/** Evidence for a split: 1 to 20 different content digests or crosswalk ids. */
+const isEvidence = (e) => Array.isArray(e) && e.length > 0 && e.length <= 20 && new Set(e).size === e.length
+  && e.every((x) => typeof x === 'string' && (DIGEST.test(x) || CANONICAL.test(x)));
 const TEXT = (s, max = 512) => typeof s === 'string' && s.length > 0 && s.length <= max && !/[\u0000-\u001f]/.test(s);
-const sameReviewer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const sameReviewer = (a, b) => sameActor(a.trim(), b.trim()); // one party under two names is one party
 function utc(t) {
   if (typeof t !== 'string' || !ISO.test(t)) return NaN;
   const ms = Date.parse(t);
@@ -272,10 +283,12 @@ export function ingest(store, o) {
  * `authorize(reviewer)` is injected (INT-026 owns reviewer roles) and must return true.
  * merge: `survivor` (a or b) stays canonical; the other resolves to it and is kept as an alias.
  * alias: candidate side `alias` (an agent alias key) is pinned to `survivor`.
- * distinct: nothing moves; the question is closed.
- * split: reference the candidate id of a live merge and review its original edge.
+ * distinct: nothing moves; the question is closed. Not an answer to `agent_ref_moved`: the name
+ *   would stay ambiguous with nothing left to decide. Pin it with `alias`, or merge.
+ * split: reference the candidate id of a live merge and review its original edge. `evidence`
+ *   lists content digests or crosswalk ids of what showed the merge to be wrong.
  */
-export function decide(store, { candidate_id, decision, reviewer, reason, at, survivor = null, alias = null }, { authorize = () => false } = {}) {
+export function decide(store, { candidate_id, decision, reviewer, reason, at, survivor = null, alias = null, evidence = null }, { authorize = () => false } = {}) {
   const c = store.candidates.get(candidate_id);
   if (!c) return { ok: false, rejection: { code: 'unknown_candidate' } };
   if (decision !== 'split' && c.status !== 'pending') return { ok: false, rejection: { code: 'already_decided' } };
@@ -284,7 +297,7 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
   if (sameReviewer(reviewer, c.proposed_by)) return { ok: false, rejection: { code: 'reviewer_is_proposer' } };
   if (!TEXT(reason, 1000) || !reason.trim()) return { ok: false, rejection: { code: 'missing_reason' } };
   if (!Number.isFinite(utc(at))) return { ok: false, rejection: { code: 'invalid_time' } };
-  if (decision === 'split') return splitMerge(store, c, { reviewer, reason, at });
+  if (decision === 'split') return splitMerge(store, c, { reviewer, reason, at, evidence });
   const ev = { type: 'decision_recorded', candidate_id, decision, reviewer, reason, at };
   if (decision === 'merge') {
     if (![c.a, c.b].includes(survivor)) return { ok: false, rejection: { code: 'invalid_decision', field: 'survivor' } };
@@ -294,7 +307,7 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
     // Merge the current finals so the merge graph stays a forest: no cycles, no overwritten edges.
     const into = follow(store, survivor)[0]; const from = follow(store, merged)[0];
     if (into === from) return { ok: false, rejection: { code: 'merge_cycle' } };
-    const conflicts = distinctConflicts(store, c, into, from);
+    const conflicts = separatedPairs(store, c, into, from);
     if (conflicts.length) return { ok: false, rejection: { code: 'distinct_conflict', candidates: conflicts } };
     Object.assign(ev, { survivor, merged: from, into });
   } else if (decision === 'alias') {
@@ -302,6 +315,8 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
     if (!c.alias && !(store.aliases.get(alias) || []).some((id) => [c.a, c.b].some((side) => follow(store, side)[0] === follow(store, id)[0]))) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     if (![c.a, c.b].includes(survivor) || !alias || (c.alias && alias !== c.alias) || !store.aliases.has(alias)) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     Object.assign(ev, { survivor, alias });
+  } else if (c.reason === 'agent_ref_moved') {
+    return { ok: false, rejection: { code: 'name_needs_owner' } };
   } else if (follow(store, c.a)[0] === follow(store, c.b)[0]) {
     // The two are one item through others. Calling them distinct would change nothing; split first.
     return { ok: false, rejection: { code: 'already_merged' } };
@@ -310,18 +325,25 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
   return { ok: true, candidate_id, decision };
 }
 
-/* `distinct` decisions this merge would undo without anyone deciding so. A merge joins whole
- * groups, so A and B can become one through C. Only a candidate that names the same pair can
- * overrule the decision about that pair. */
-function distinctConflicts(store, c, into, from) {
-  return [...store.candidates.values()].filter((d) => {
-    if (d.decision?.decision !== 'distinct' || (d.a === c.a && d.b === c.b)) return false;
+/* Pairs a reviewer last ruled to be two things (`distinct`, or a merge split again) that this
+ * merge would join without anyone deciding so. A merge joins whole groups, so A and B can become
+ * one through C. Only a candidate that names the same pair can overrule the ruling on that pair. */
+function separatedPairs(store, c, into, from) {
+  const last = new Map();
+  for (const ev of store.log) {
+    if (ev.type !== 'split_recorded' && !(ev.type === 'decision_recorded' && ev.decision !== 'alias')) continue;
+    const d = store.candidates.get(ev.candidate_id);
+    last.set(`${d.a} ${d.b}`, { d, apart: ev.type === 'split_recorded' || ev.decision === 'distinct' });
+  }
+  last.delete(`${c.a} ${c.b}`);
+  return [...last.values()].filter(({ d, apart }) => {
+    if (!apart) return false;
     const x = follow(store, d.a)[0]; const y = follow(store, d.b)[0];
     return (x === into && y === from) || (x === from && y === into);
-  }).map((d) => d.candidate_id).sort();
+  }).map(({ d }) => d.candidate_id).sort();
 }
 
-function splitMerge(store, c, { reviewer, reason, at }) {
+function splitMerge(store, c, { reviewer, reason, at, evidence }) {
   const candidate_id = c.candidate_id;
   if (store.split_merges.has(candidate_id)) return { ok: false, rejection: { code: 'already_split' } };
   if (c.decision?.decision !== 'merge') return { ok: false, rejection: { code: 'merge_not_active' } };
@@ -329,11 +351,12 @@ function splitMerge(store, c, { reviewer, reason, at }) {
   if (!merged) return { ok: false, rejection: { code: 'merge_not_active' } };
   if (sameReviewer(reviewer, c.decision.reviewer)) return { ok: false, rejection: { code: 'reviewer_is_merge_reviewer' } };
   if (utc(at) < utc(c.decision.at)) return { ok: false, rejection: { code: 'invalid_time' } };
+  if (!isEvidence(evidence)) return { ok: false, rejection: { code: 'missing_evidence' } };
   const into = store.merged_into.get(merged);
   const canonical_ids = canonicalGroup(store, merged);
   const affected = new Set(canonical_ids);
   const aliases = [...store.aliases.entries()].filter(([, ids]) => ids.some((id) => affected.has(id))).map(([key]) => key).sort();
-  apply(store, { type: 'split_recorded', candidate_id, merged, into, reviewer, reason, at });
+  apply(store, { type: 'split_recorded', candidate_id, merged, into, reviewer, reason, evidence: [...evidence].sort(), at });
   const candidates = [];
   const pending_aliases = [];
   for (const alias of aliases) {
@@ -345,11 +368,17 @@ function splitMerge(store, c, { reviewer, reason, at }) {
     }
     if (options.size > 1 || pendingAlias(store, alias).length) pending_aliases.push(alias);
   }
-  // Merges whose own two items are no longer one item: what they joined to the group now rests on
-  // no reviewed link. A reviewer should split these too.
-  const unsupported_merges = [...store.merge_candidates].map(([, id]) => store.candidates.get(id))
-    .filter((m) => m && [m.a, m.b].some((id) => affected.has(id)) && follow(store, m.a)[0] !== follow(store, m.b)[0]).map((m) => m.candidate_id).sort();
+  const unsupported_merges = unsupportedMerges(store).filter((id) => { const m = store.candidates.get(id); return affected.has(m.a) || affected.has(m.b); });
   return { ok: true, candidate_id, decision: 'split', candidates, recheck: { canonical_ids, aliases, pending_aliases, unsupported_merges } };
+}
+
+/**
+ * Live merges whose own two items are no longer one item: what they joined now rests on no
+ * reviewed link. A reviewer should split these too. Read from the state, so a lost answer to
+ * a split loses nothing.
+ */
+export function unsupportedMerges(store) {
+  return [...store.merge_candidates.values()].filter((id) => { const m = store.candidates.get(id); return follow(store, m.a)[0] !== follow(store, m.b)[0]; }).sort();
 }
 
 function pendingAlias(store, alias) {
@@ -427,10 +456,43 @@ export function canonicalIdsAt(store, id, at, { certain = false } = {}) {
   return [...ids].sort();
 }
 
-/** Rebuild a store from an event log. Deterministic: replay(s.log) equals s. */
+/* Why an event of a saved log could not have been written by ingest() or decide(), or null. */
+function illegal(store, ev) {
+  const known = (id) => store.canonicals.has(id);
+  switch (ev?.type) {
+    case 'canonical_created':
+      if (known(ev.canonical_id) || !KINDS.includes(ev.kind) || ev.canonical_id !== canonicalIdFor(ev.kind, ev.source?.system, ev.source?.uri)) return 'identity';
+      break;
+    case 'revision_recorded': case 'alias_added':
+      if (!known(ev.canonical_id)) return 'unknown_canonical';
+      break;
+    case 'candidate_opened':
+      if (store.candidates.has(ev.candidate_id) || !CANDIDATE_REASONS.includes(ev.reason) || !known(ev.a) || !known(ev.b) || ev.a >= ev.b) return 'candidate';
+      break;
+    case 'decision_recorded': case 'split_recorded': {
+      // Decide it again on the state before it, on a copy, and compare what that writes.
+      const before = { ...store, log: [...store.log], canonicals: store.canonicals, sources: store.sources, observations: store.observations, aliases: new Map(store.aliases),
+        candidates: new Map([...store.candidates].map(([k, v]) => [k, { ...v }])), merged_into: new Map(store.merged_into), merge_candidates: new Map(store.merge_candidates), split_merges: new Set(store.split_merges) };
+      const r = decide(before, ev.type === 'split_recorded' ? { ...ev, decision: 'split' } : ev, { authorize: () => true });
+      if (!r.ok) return r.rejection.code;
+      if (canonicalJson(before.log[store.log.length]) !== canonicalJson(ev)) return 'different_effect';
+      break;
+    }
+  }
+  return null;
+}
+
+/**
+ * Rebuild a store from an event log. Deterministic: replay(s.log) equals s. Throws on an event
+ * that the rules would have refused. Whether the reviewer held a grant then is not in this log.
+ */
 export function replay(log) {
   const s = createStore();
-  for (const ev of log) apply(s, structuredClone(ev));
+  log.forEach((ev, i) => {
+    const why = illegal(s, ev);
+    if (why) throw new Error(`crosswalk event ${i + 1} is not legal: ${why}`);
+    apply(s, structuredClone(ev));
+  });
   return s;
 }
 

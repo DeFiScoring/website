@@ -44,7 +44,7 @@ Object key: `<prefix>sha256/<first 2 hex>/<64 hex>`, the SHA-256 of the stored b
 
 ## States
 
-- **Object:** `stored`, `duplicate` (no-op), `rejected`, `write_failed`, `expired` (tombstone). `write_failed` carries a reason: `bucket_write_failed`, `manifest_write_failed` or `object_mismatch`. `object_mismatch` means bytes already sat at the content key but did not hash to it. Create-only storage cannot replace them, so no row is recorded and publication is withheld.
+- **Object:** `stored`, `duplicate` (no-op), `rejected`, `write_failed`, `expired` (tombstone). `write_failed` carries a reason: `bucket_write_failed`, `manifest_write_failed` or `object_mismatch`. `rejected` has the reason `licence_conflict` when the same bytes were stored under an open licence and now arrive under one that is not: the row keeps its first licence, so they would go on being shown as open. The other way round is a `duplicate`, and stays restricted. `object_mismatch` means bytes already sat at the content key but did not hash to it. Create-only storage cannot replace them, so no row is recorded and publication is withheld.
 - **Read:** `ok`, `tampered`, `missing`, `expired`.
 - **Public reference:** `available`, `restricted_by_licence`, `expired`.
 

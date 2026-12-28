@@ -27,7 +27,7 @@ DeFi Scoring is a DeFi risk management platform. Reuse the existing DeFi Scoring
 
 ## 2 · AI risk profiler and advisor: missing scope and unavailable data (U007, U008)
 
-- **Role and entitlement:** Member (Free or Pro). The advisor is gated by AI consent (`/api/chatbot/consent`).
+- **Role and entitlement:** Member (Free or Pro). The advisor asks for no consent and no email address. `/api/chatbot/consent` only stores an address for product updates, when the visitor ticks that box.
 - **Entry point and task:** `/dashboard/risk-profiler/` and `/dashboard/risk-chatbot/`, from the sidebar or the overview "Open Profiler" card. The user wants a risk profile or an answer about their own positions.
 - **Existing components:** the A23Phone and A23Desk boards (pass 3), the consent card (`_includes/dashboard/intel-consent.html`), `DefiState` badges and the chart-table disclosure for the allocation charts (#137).
 - **Financial data and evidence:** every statement links to dated evidence (rating, snapshot, source and as-of time). A missing input is shown as Unavailable, never inferred. The profiler shows which inputs it lacked: no wallet connected, unsupported chain, unpriced asset, or stale oracle.

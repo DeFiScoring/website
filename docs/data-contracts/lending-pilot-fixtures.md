@@ -290,7 +290,7 @@ The 1-unit supply mints 996,523 shares, worth 0 assets. Zero shares are zero.
 
 **Exclusions.** No adaptive IRM curve (the fixture rate is fixed), no fee shares, no bad-debt realisation and no vault queue logic.
 
-**Refused inputs.** Accruing to an earlier time throws `accrual_out_of_order`, so no interval is charged twice. A withheld market, holders with more shares than the vault has issued (`vault_shares_inconsistent`), or a vault allocation above the market's own supply (`allocation_exceeds_market_supply`), withholds the look-through.
+**Refused inputs.** Accruing to an earlier time throws `accrual_out_of_order`, so no interval is charged twice. A withheld market, holders with more shares than the vault has issued (`vault_shares_inconsistent`), a holder who is not in the holder list while part of the shares is unaccounted for (`vault_holder_not_read`), or a vault allocation above the market's own supply (`allocation_exceeds_market_supply`), withholds the look-through.
 
 ## C12 #796: hub/spoke and hooked pools
 

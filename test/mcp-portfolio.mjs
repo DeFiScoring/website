@@ -17,8 +17,8 @@ const { store } = buildStore();
 // The source stays confirmed as this suite moves its clock; outages are tested in channel-policy.mjs.
 Object.defineProperty(store.publication, "checked_at", { get: () => clock });
 const pstore = buildPortfolioStore();
-const dataQuota = (() => { const used = new Map(); let limit = 1000; return { used, setLimit: (l) => (limit = l),
-  consume({ grant_id, units }) { const n = used.get(grant_id) || 0; if (n + units > limit) return { ok: false, retry_after_s: 3600 }; used.set(grant_id, n + units); return { ok: true }; } }; })();
+const dataQuota = (() => { const used = new Map(), spent = new Map(); let limit = 1000; return { used, spent, setLimit: (l) => (limit = l),
+  consume({ grant_id, quota_id, units }) { const n = spent.get(quota_id) || 0; if (n + units > limit) return { ok: false, retry_after_s: 3600 }; spent.set(quota_id, n + units); used.set(grant_id, (used.get(grant_id) || 0) + units); return { ok: true }; } }; })();
 // Inference-side tripwires: a ledger and an AI binding that the server is never given.
 const ledger = new PayerLedger({ payer_id: "pay_a", period: "2026-12", caps: { payer: 100_000_000n, members: { usr_a: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-1" });
 let aiTouches = 0;
@@ -210,6 +210,15 @@ console.log("typed results instead of paid fallbacks");
 const g3 = grant();
 const st = (await call(g3.token_for_oauth_layer, "get_portfolio_snapshot", { book: "book_stale" })).structuredContent;
 check("stale evidence → status stale_evidence, values withheld, no run started", st.status === "stale_evidence" && !("holdings" in st) && /No run was started/.test(st.next_step), st);
+{
+  // One allowance per customer (#798): what one connection used is gone for the next one.
+  const left = 3, spentNow = [...dataQuota.spent.values()].reduce((x, y) => x + y, 0), first = grant(), second = grant();
+  dataQuota.setLimit(spentNow + left);
+  const ask = async (g) => (await call(g.token_for_oauth_layer, "get_portfolio_snapshot", { book: "book_north" })).structuredContent.status;
+  const seen = [];
+  for (let i = 0; i < 12 && seen.at(-1) !== "data_quota_exhausted"; i++) seen.push(await ask(first));
+  check("a second connection of the same customer brings no data allowance of its own", dataQuota.spent.size === 1 && seen.length > 1 && seen.at(-1) === "data_quota_exhausted" && await ask(second) === "data_quota_exhausted" && !dataQuota.used.has(second.grant_id), { seen, spent: [...dataQuota.spent] });
+}
 dataQuota.setLimit(0);
 const dq = await call(g3.token_for_oauth_layer, "get_portfolio_snapshot", { book: "book_north" });
 check("depleted data quota → data_quota_exhausted with an empty evidence envelope", dq.structuredContent.status === "data_quota_exhausted"

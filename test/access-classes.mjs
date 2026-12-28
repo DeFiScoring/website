@@ -140,7 +140,9 @@ check("fixtures: every envelope reads as its reason (legacy upgrade_required →
 const out = Object.fromEntries(map.refusals.map((r) => [r, A.html(ref.envelopes.find((e) => e.reason === r && !e.alias_of_legacy), { feature: "Asset watchlists" })]));
 const labels = Object.values(out).map((h) => h.match(/<strong>([^<]*)<\/strong>/)[1]);
 check("each reason renders a distinct label and data-access-reason", new Set(labels).size === labels.length && Object.entries(out).every(([r, h]) => h.includes('data-access-reason="' + r + '"')), labels);
-check("sign_in_required: says a free account is enough and public content stays open", /free account is enough/.test(out.sign_in_required) && /stays open/.test(out.sign_in_required), out.sign_in_required);
+check("sign_in_required: says a free account is enough and public content stays open", /You need an account for asset watchlists\. A free account is enough\./.test(out.sign_in_required) && /stays open/.test(out.sign_in_required), out.sign_in_required);
+check("sign_in_required: what it says holds for every feature, also those that keep no list", ["Portfolio analysis", "Watching an asset", undefined].every((f, i) =>
+  A.html({ status: 401, body: { error: "sign_in_required" } }, { feature: f }).includes("You need an account for " + ["portfolio analysis", "watching an asset", "this feature"][i] + ". A free account is enough.")) && !/keeps a list/.test(Object.values(out).join()));
 check("tier_required: names the required and current plan", /Pro plan/.test(out.tier_required) && /Your plan: Free/.test(out.tier_required), out.tier_required);
 const qe = ref.envelopes.filter((e) => e.reason === "quota_exhausted").map((e) => A.html(e));
 check("quota_exhausted: used/limit, reset time when there is one, none invented when there is not",

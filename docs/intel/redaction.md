@@ -15,8 +15,10 @@ The architecture (#1069, `docs/intel/architecture.md`) runs this twice:
 
 1. **In the ingestion Worker (INT-013).** Records that have passed
    validation are classified before anything is stored. A batch with
-   customer data is refused and nothing is written. Otherwise the bytes go
-   to quarantine, with the classification summary attached.
+   customer data is refused and nothing is written. Otherwise the batch goes
+   to quarantine, with every credential replaced. The findings are not stored:
+   the response and the log line hold their counts, and the processor
+   classifies the stored bytes again.
 2. **In the processor (INT-017).** The processor redacts before writing
    evidence. Only `accept` and `accept_redacted` records may go on towards
    admission. It writes the redacted value, never the input.
@@ -58,21 +60,27 @@ Markers have the form `[REDACTED:<detector>]`. For three detectors the
 prefix is kept so the line still reads: the URL scheme, the header name, and
 the variable name.
 
+A token is found when it is joined to a name with `_` (`KEY_<token>`,
+`<token>_old`). A format with its own prefix is found anywhere in a word.
+Every pattern takes time linear in the text, which comes from outside; the
+test suite times each on its worst cases.
+
 | Detector               | Class    | Matches |
 |------------------------|----------|---------|
 | `private_key`          | restricted | PEM `BEGIN … PRIVATE KEY` blocks, also unterminated |
 | `github_token`         | restricted | `gh[pousr]_…`, `github_pat_…` |
-| `aws_access_key_id`    | restricted | `AKIA`/`ASIA` + 16 |
+| `gitlab_token`         | restricted | `glpat-…`, `glrt-…`, `gldt-…`, `glcbt-…` and the other GitLab prefixes + 20 or more |
+| `aws_access_key_id`    | restricted | `AKIA`/`ASIA` + 16 or more |
 | `slack_token`          | restricted | `xox?-…` |
 | `stripe_key`           | restricted | `sk_/rk_/pk_` + `live_/test_` |
-| `google_api_key`       | restricted | `AIza` + 35 |
-| `npm_token`            | restricted | `npm_` + 36 |
-| `jwt`                  | restricted | three base64url segments starting `eyJ` |
-| `url_credentials`      | restricted | `user:password@` after a URL scheme (scheme kept) |
-| `authorization_header` | restricted | `Authorization: Bearer/Basic/Token …`, `Bearer …` |
-| `secret_assignment`    | restricted | `NAME=value` where NAME mentions secret/token/password/api key/access key/private key/credential |
+| `google_api_key`       | restricted | `AIza` + 35 or more |
+| `npm_token`            | restricted | `npm_` + 36 or more |
+| `jwt`                  | restricted | three or more base64url segments, the first with `eyJ` in it |
+| `url_credentials`      | restricted | `user:password@` or `:password@` after a URL scheme (scheme kept) |
+| `authorization_header` | restricted | `Authorization: Bearer/Basic/Token …`, also as a quoted JSON name and value; `Bearer …` |
+| `secret_assignment`    | restricted | `NAME=value`, `NAME: value` or JSON `"NAME":"value"` where NAME mentions secret/token/password/api key/access key/private key/credential; also `NAME => "value"` and `NAME := "value"`. A quoted value runs to its closing quote or the end of the line, spaces included. |
 | `secret_field`         | restricted | Any string or number in a field named like a secret (`api_key`, `clientSecret`, `password`, `session`, `cookie`, …). Counters such as `token_count` are kept. |
-| `email`                | customer-data | Addresses, except reserved domains (`example.com/org/net`, `.invalid`, `.test`, `.localhost`) |
+| `email`                | customer-data | Addresses, also with letters outside ASCII or `%40` for `@`, except reserved domains (`example.com/org/net`, `.invalid`, `.test`, `.localhost`) |
 | `ipv4_public`          | customer-data | Public IPv4. Private, loopback, CGNAT, link-local and documentation ranges are kept. |
 | `wallet_address`       | ci-internal | `0x` + 40 hex |
 | `high_entropy`         | restricted, **quarantine** | A token of 32+ characters with at least three character classes and Shannon entropy ≥ 4.0 that no definite detector claimed. Commit ids, sha256 digests, UUIDs and paths made of short lowercase words and digests (`intake/v1/<sha256>.json`) are not tokens; a mixed-case token split by slashes still is. |
@@ -163,13 +171,19 @@ check, and the depth guard.
 ## Limitations
 
 - Detection is pattern-based. Secrets that are encoded (base64 of a token),
-  split across fields or lines, or glued inside a longer word with no
-  separator are not guaranteed to be found. The entropy check catches some
+  split across fields or lines, or split by invisible characters are not
+  guaranteed to be found. The entropy check catches some
   of these and quarantines them.
 - On-chain addresses are redacted but not refused. In this project's CI
   they are almost always fixtures or public contracts, so they are not
   treated as customer data; a wallet linked to a person in a record would be.
   The architecture's owner should confirm this (#1069).
+- `0x` + 64 hex is not detected: a private key and a transaction hash have the
+  same shape. A seed phrase, a cookie, a command-line `--password value` and a
+  URL password that holds a `/` are not detected in free text either.
+- A random hex string alone (32 or 48 characters, say) is not detected: it looks
+  like a digest. Behind a name such as `api_key=` it is. The same goes for a
+  bearer value under 12 characters.
 - IPv6 addresses, phone numbers and names are not detected. CI artifacts
   rarely carry them; add detectors if INT-007 schemas allow such fields.
 - When two keys in one object redact to the same marker, only the last value

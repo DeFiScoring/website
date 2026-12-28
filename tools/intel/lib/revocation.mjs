@@ -33,6 +33,9 @@
  *     still stored and verifying is the floor, so an older notice cannot be
  *     replayed to un-revoke. Deleting the whole client directory resets the
  *     floor; a fresh device is protected from the first notice it applies.
+ *   - A notice whose signing key has since been revoked or has ended serves
+ *     nothing, but its entries and sequence stay the floor for the next one,
+ *     which a usable key must have signed.
  *   - Suppression bound: a channel that keeps serving the last applied
  *     notice can delay a newer revocation by at most that notice's validity
  *     (max_notice_validity_s, default 2 days). Binding each manifest to a
@@ -251,10 +254,9 @@ export function signNotice(notice, { privateKey, keyId }) {
 function writeNoticeFile(dir, sha, bytes) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, `notice-${sha}.json`);
-  if (fs.existsSync(file)) return;
   const tmp = `${file}.tmp-${randomBytes(6).toString("hex")}`;
   const fd = fs.openSync(tmp, "wx", 0o600);
-  try { fs.writeSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(tmp, file);
 }
 
@@ -266,31 +268,37 @@ export function revocationHooks({ keyring, channel, root, policy }) {
   const pol = resolvePolicy(policy || {});
   const noticeDir = path.join(root, "revocations");
 
-  async function loadApplied(s, nowS, { allowExpired = false } = {}) {
+  /** asFloor: only to compare the next notice with, so an expired notice and one whose key has ended both count. */
+  async function loadApplied(s, nowS, { allowExpired = false, asFloor = false } = {}) {
     if (!s.revocation) return { ok: false, reason: REASONS.STALE };
     const sha = s.revocation.notice_sha256;
     let bytes;
     try { bytes = new Uint8Array(fs.readFileSync(path.join(noticeDir, `notice-${sha}.json`))); } catch { return { ok: false, reason: REASONS.TAMPERED }; }
-    const v = await verifyEnvelope(bytes, { keyring, expectType: NOTICE_PAYLOAD_TYPE, nowS, maxBytes: pol.max_notice_bytes });
+    const v = await verifyEnvelope(bytes, { keyring, expectType: NOTICE_PAYLOAD_TYPE, nowS, maxBytes: pol.max_notice_bytes, anyKeyState: asFloor });
     if (!v.ok) return { ok: false, reason: [ENVELOPE_REASONS.BAD_SIGNATURE, ENVELOPE_REASONS.MALFORMED, ENVELOPE_REASONS.NON_CANONICAL].includes(v.reason) ? REASONS.TAMPERED : v.reason };
     if (v.payload_sha256 !== sha) return { ok: false, reason: REASONS.TAMPERED };
     const nv = validateNotice(v.payload, { channel, nowS, policy: pol });
     if (!nv.ok) {
-      if (nv.reason === REASONS.NOTICE_EXPIRED) return allowExpired ? { ok: true, notice: v.payload, sha, expired: true } : { ok: false, reason: REASONS.STALE };
+      if (nv.reason === REASONS.NOTICE_EXPIRED) return allowExpired || asFloor ? { ok: true, notice: v.payload, sha, expired: true } : { ok: false, reason: REASONS.STALE };
       if (nv.reason !== REASONS.NOTICE_NOT_YET_VALID) return { ok: false, reason: REASONS.TAMPERED };
     }
     return { ok: true, notice: v.payload, sha };
   }
 
-  /** The highest-sequence notice stored locally that still verifies (expired allowed). */
+  /**
+   * The highest-sequence notice stored locally whose signature verifies, as a floor: expired or with an ended key too.
+   * { ok: false, reason } when one of them does not verify (its key is gone, or the file is damaged): it may be the newest,
+   * so nothing older may pass for it.
+   */
   async function bestStored(nowS) {
     let best = null;
     let names = [];
     try { names = fs.readdirSync(noticeDir).filter((n) => /^notice-[0-9a-f]{64}\.json$/.test(n)); } catch { return null; }
     for (const n of names) {
       const sha = n.slice(7, 71);
-      const a = await loadApplied({ revocation: { notice_sha256: sha, failed_closed: false } }, nowS, { allowExpired: true });
-      if (a.ok && (!best || a.notice.sequence > best.notice.sequence)) best = a;
+      const a = await loadApplied({ revocation: { notice_sha256: sha, failed_closed: false } }, nowS, { asFloor: true });
+      if (!a.ok) return a;
+      if (!best || a.notice.sequence > best.notice.sequence) best = a;
     }
     return best;
   }
@@ -299,7 +307,7 @@ export function revocationHooks({ keyring, channel, root, policy }) {
     /** For recoverState(): the revocation state rebuilt from stored notices, or null. */
     async recover(nowS) {
       const b = await bestStored(nowS);
-      return b ? { notice_sha256: b.sha, failed_closed: true } : null;
+      return b?.ok ? { notice_sha256: b.sha, failed_closed: true } : null;
     },
 
     validState(r) {
@@ -357,18 +365,23 @@ export function revocationHooks({ keyring, channel, root, policy }) {
       if (!nv.ok) return { ok: false, reason: nv.reason, detail: nv.detail };
       let prev = null;
       if (s.revocation) {
-        const a = await loadApplied(s, nowS, { allowExpired: true });
+        const a = await loadApplied(s, nowS, { asFloor: true });
         if (!a.ok) return { ok: false, reason: a.reason };
         prev = a;
       } else {
         // state.json lost the applied notice: the stored notices are the floor.
         prev = await bestStored(nowS);
+        if (prev && !prev.ok) return { ok: false, reason: prev.reason };
       }
       const succ = checkSuccession(prev?.notice, prev?.sha, n, v.payload_sha256);
       if (!succ.ok) return { ok: false, reason: succ.reason };
       // Stored is not applied: a client killed before state.json was written has the file but no
       // record of it. Without one the same notice is applied again, against the active release too.
-      if (succ.same && s.revocation) return { ok: true };
+      if (succ.same && s.revocation) {
+        // The same notice signed again by another key: keep the envelope that verifies now.
+        if (!(await loadApplied(s, nowS, { allowExpired: true })).ok) writeNoticeFile(noticeDir, v.payload_sha256, r.bytes);
+        return { ok: true };
+      }
 
       step("apply-revocation");
       writeNoticeFile(noticeDir, v.payload_sha256, r.bytes);

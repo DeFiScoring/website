@@ -159,10 +159,12 @@ async function collectOne(d, adapter, store, o, run) {
     }
   }
 
-  let ranges = 0;
+  let ranges = 0, span = o.maxRange;
   while (cursor.block < target && ranges < o.maxRangesPerRun) {
-    const from = cursor.block + 1, to = Math.min(target, cursor.block + o.maxRange);
+    const from = cursor.block + 1, to = Math.min(target, cursor.block + span);
     const logs = await adapter.getLogs({ fromBlock: from, toBlock: to, address: d.address });
+    // A source that takes fewer blocks at a time is asked for half as many, for the rest of the run.
+    if (logs.error?.code === "range_too_large" && to > from) { span = Math.floor((to - from + 1) / 2); continue; }
     if (!logs.ok) return unavailable(`logs:${logs.error?.code || "error"}`, cursor);
     const end = await adapter.getBlock({ block: to });
     if (!end.ok) return unavailable(`block:${end.error?.code || "error"}`, cursor);

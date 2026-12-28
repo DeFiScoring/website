@@ -11,6 +11,7 @@ sitemap: false
   <meta name="robots" content="noindex,nofollow">
   <title>Admin · DeFi Scoring</title>
   <link rel="stylesheet" href="{{ '/assets/css/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <link rel="stylesheet" href="{{ '/assets/css/footer.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body class="ds-admin">
   <a class="ds-admin__skip" href="#admin-main">Skip to content</a>
@@ -19,7 +20,7 @@ sitemap: false
       <span class="ds-admin__brand-mark">DS</span>
       <h1 class="ds-admin__brand-text">Admin</h1>
     </div>
-    <nav class="ds-admin__tabs" id="admin-tabs">
+    <nav class="ds-admin__tabs" id="admin-tabs" aria-label="Console">
       <button class="ds-admin__tab is-active" data-tab="users">Users</button>
       <button class="ds-admin__tab" data-tab="subscriptions">Subscriptions</button>
       <button class="ds-admin__tab" data-tab="alerts">Alerts</button>
@@ -28,6 +29,13 @@ sitemap: false
       <button class="ds-admin__tab" data-tab="health">Health</button>
       <button class="ds-admin__tab" data-tab="audit">Audit Log</button>
       <button class="ds-admin__tab" data-tab="identity">Identity</button>
+      <!-- Shown by admin.js once the server says that it serves these pages. -->
+      <span class="ds-admin__pages" id="admin-pages" hidden>
+        <a class="ds-admin__tab" href="{{ '/admin/nodes/' | relative_url }}">Nodes</a>
+        <a class="ds-admin__tab" href="{{ '/admin/models/' | relative_url }}">Models</a>
+        <a class="ds-admin__tab" href="{{ '/admin/incidents/' | relative_url }}">Incidents</a>
+        <a class="ds-admin__tab" href="{{ '/admin/universe/' | relative_url }}">Universe</a>
+      </span>
     </nav>
     <div class="ds-admin__me" id="admin-me">
       <span class="ds-admin__me-label">Loading…</span>
@@ -40,7 +48,7 @@ sitemap: false
       <div class="ds-admin__gate-card">
         <h2 id="admin-gate-title">Sign in required</h2>
         <p id="admin-gate-msg">You must be signed in with an admin wallet to access this dashboard.</p>
-        <a class="ds-admin__btn" href="/dashboard/" id="admin-gate-cta">Go to dashboard to sign in</a>
+        <a class="ds-admin__btn" href="/account/?next=%2Fadmin%2F" id="admin-gate-cta">Sign in</a>
       </div>
     </section>
 
@@ -113,10 +121,10 @@ sitemap: false
         </div>
       </header>
       <div class="ds-admin__table-wrap">
-        <table class="ds-admin__table" id="alerts-table">
+        <table class="ds-admin__table" id="alerts-table" role="table" aria-label="Alert deliveries">
           <thead><tr>
             <th>Fired</th><th>Wallet</th><th>Channel</th><th>Destination</th>
-            <th>Status</th><th>Error</th><th></th>
+            <th>Status</th><th>Why</th><th>Actions</th>
           </tr></thead>
           <tbody></tbody>
         </table>
@@ -153,9 +161,10 @@ sitemap: false
       </header>
       <div class="ds-admin__card">
         <p>
-          Manually run the retention prune. Deletes <code>intel_events</code> and
-          <code>health_scores</code> older than the configured
-          <code>DATA_RETENTION_DAYS</code> window (default 180 days).
+          Manually run the retention prune. Deletes <code>intel_events</code> older
+          than the configured <code>DATA_RETENTION_DAYS</code> window (default 180
+          days), and <code>health_scores</code> older than that window or 365 days,
+          the longest score history a plan sells, whichever is longer.
           Aggregates and other tables are not affected.
         </p>
         <button class="ds-admin__btn ds-admin__btn--danger" id="retention-run">Run prune now</button>
@@ -214,19 +223,21 @@ sitemap: false
     </section>
   </main>
 
-  <!-- Modal scaffolding (one shared dialog) -->
-  <div class="ds-admin__modal" id="admin-modal" hidden>
-    <div class="ds-admin__modal-bg" data-close></div>
-    <div class="ds-admin__modal-card">
-      <header>
-        <h3 id="modal-title">Modal</h3>
-        <button class="ds-admin__btn ds-admin__btn--ghost" data-close>×</button>
-      </header>
-      <div id="modal-body" class="ds-admin__modal-body"></div>
-    </div>
-  </div>
+  <!-- One shared dialog. #modal-msg says what went wrong inside it: the page
+       behind, with its message box, is out of reach while it is open. -->
+  <dialog class="ds-admin__modal" id="admin-modal" aria-labelledby="modal-title">
+    <header>
+      <h2 id="modal-title" tabindex="-1">Details</h2>
+      <button type="button" class="ds-admin__btn ds-admin__btn--ghost" data-close aria-label="Close">×</button>
+    </header>
+    <div id="modal-body" class="ds-admin__modal-body"></div>
+    <footer>
+      <p id="modal-msg" role="alert"></p>
+      <button type="button" class="ds-admin__btn" data-close>Close</button>
+    </footer>
+  </dialog>
 
-  <div class="ds-admin__toast" id="admin-toast" hidden></div>
+  <div class="ds-admin__toast" id="admin-toast" role="status" hidden></div>
 
   <script src="{{ '/assets/js/private-page.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script src="{{ '/assets/js/data-table.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>

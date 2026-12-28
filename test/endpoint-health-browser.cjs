@@ -63,7 +63,9 @@ const FACTS = ["Last verified", "Lag", "Reorg depth", "p95 latency", "Errors", "
       await region.focus();
       const wide = await region.evaluate((r) => r.scrollWidth > r.clientWidth + 1);
       await x.page.keyboard.press("ArrowRight"); await x.page.waitForTimeout(250);
-      ok(`${n}: the table takes focus${wide ? " and scrolls with the arrow keys" : ""}`, await region.evaluate((r) => document.activeElement === r) && (!wide || await region.evaluate((r) => r.scrollLeft > 0)));
+      // A table that fits is no stop for the Tab key (assets/js/data-table.js).
+      ok(`${n}: ${wide ? "the table takes focus and scrolls with the arrow keys" : "the table fits, so it is no keyboard stop"}`,
+        await region.evaluate((r, w) => w ? document.activeElement === r && r.scrollLeft > 0 : !r.hasAttribute("tabindex"), wide));
       await basics(n, x);
       await x.ctx.close();
 
