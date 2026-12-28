@@ -27,10 +27,34 @@ The unversioned score endpoints are **frozen**. Their paths, field names, JSON t
 ### Other legacy surfaces
 - **Badge (`/badge/{wallet}.svg`) and share card (`/card/{wallet}.svg`).** Both render the latest stored 300–850 wallet row. Their output for a given stored row is pinned byte for byte. When the stored row cannot be read (no database binding, or the query fails) they say "unavailable" rather than "no scan yet" / "Not scored", answer `cache-control: no-store` and carry `x-defiscoring-data-status: unavailable` (#591); the HTTP status is 200 as before, and whether it should be 503 is an open decision in `docs/data-status.md`.
 - **Webhook `alert.fired` (`score_change`).** Scores and deltas are in wallet points and stay in wallet points. New asset alerts (#116) will say which quantity they carry.
-- **`POST /api/health-score` and `GET /api/health-score/{wallet}/history`.** Legacy, and undocumented in `api.md`. The history endpoint's response shape is frozen here. Since #173 the POST route runs the wallet model behind `GET /api/wallet-score` and answers `scored: false` with `score: null` where that route does; the older four-pillar arithmetic is no longer served. The POST route is deprecated (owner decision, 2026-12-23): use `GET /api/wallet-score?wallet=`. It keeps answering until a removal date is announced here, and for at least 180 days after that announcement (owner decision). The history route is not part of that decision. Browser callers today:
+- **`POST /api/health-score` and `GET /api/health-score/{wallet}/history`.** Legacy, and not documented in `api.md`, which points here. The history endpoint's response shape is frozen here. Since #173 the POST route runs the wallet model behind `GET /api/wallet-score` and answers `scored: false` with `score: null` where that route does; the older four-pillar arithmetic is no longer served. The POST route is deprecated (owner decision, 2026-12-23): use `GET /api/wallet-score?wallet=`. It keeps answering until a removal date is announced here, and for at least 180 days after that announcement (owner decision). The history route is not part of that decision. Browser callers today:
   - `POST /api/health-score`: none. The first-scan step of the welcome dialog and the unused health-score widget read `GET /api/wallet-score`.
   - `GET /api/health-score/{wallet}/history?days=365`: `assets/js/dashboard-home.js` and `assets/js/dashboard-score.js` (the score history charts). When the history or the member's plan cannot be read it answers `503 history_unavailable`, never an empty list.
   - `assets/js/dashboard.js` no longer calls either route; it reads `GET /api/wallet-score`, and only a comment names the old route.
+
+## Moving off `POST /api/health-score`
+
+Both routes run the same wallet model, so for the same readings the score, band, coverage and pillars are the same. Only the request and a few fields differ. The first two rows of the table are what the old route takes in its body; the others are fields of its answer.
+
+| `POST /api/health-score` | Use instead |
+|---|---|
+| `{ "wallet": "0x1234…" }` | `GET /api/wallet-score?wallet=0x1234…` |
+| `history_limit` | `GET /api/health-score/{wallet}/history?days=` |
+| `history`, `history_unavailable` | The same history route. It answers `503 history_unavailable` when the history cannot be read. Its rows also carry `model`, which marks a model change. |
+| `score`, `score_band`, `scored`, `reason`, `explanation`, `model`, `coverage`, `pillars`, `adjustments`, `raw_h_s`, `methodology`, `scoring_currency`, `subject`, `timestamp`, `wallet`, `success` | The same field names, types and meanings |
+| `cached`, `persisted`, `route`, `disclaimer` | No replacement. They describe how the old route answered, not the wallet. |
+
+`GET /api/wallet-score` also carries `quantity`, `scale`, `as_of` and `freshness`, and `inputs_unread` when a source did not answer. The old route has none of these. Check `scored` before you read `score`: an unscored wallet has a null `score` and a `reason` on both routes.
+
+### Stages
+
+| Stage | What a client sees | Where it stands |
+|---|---|---|
+| Replaced | Both routes answer | Done |
+| Announced | A removal date on this page. The old route carries `Deprecation` and `Sunset` headers and keeps answering for at least 180 days. | Not started. No date is set. |
+| Removed | `410` with a pointer to `GET /api/wallet-score` | Not started |
+
+The 180 days run from the day the date is on this page and the headers are live, whichever comes later. The history route is not part of this removal.
 
 ## Asset risk lives only under `/api/v1`
 Asset risk severity, model confidence, coverage and published snapshots (#179) are served only under `/api/v1`. They never appear on an unversioned path, and never in a field called `score` without a `quantity`. The test enumerates the router's imports to check that no unversioned route can reach asset-risk code.
@@ -53,7 +77,7 @@ Served now:
 - `critical_condition: { state, codes, as_of, text }` on the protocol payload (#525), beside `subject`. It lists the critical conditions reviewers have recorded that are in force at the time of the answer (`docs/models/critical-conditions.md`). It never changes the score. `state` is `none_recorded`, `active` or `review_overdue`. If the records cannot be read, the key is absent; absence is not "none recorded".
 
 Not served yet:
-- These fields on `POST /api/health-score`. The route is deprecated (above).
+- `quantity` and `scale` on `POST /api/health-score`. The route is deprecated (above). It does carry `subject`.
 
 Not served, by decision:
 - `quantity` on the protocol payload. The #174 inventory names it `risk_severity`, and no unversioned route may carry an asset-severity value. The owner ruled on 2026-12-18 that the legacy protocol payload carries no `quantity`. `scale.direction` (`higher_is_safer`) says how the number reads.
