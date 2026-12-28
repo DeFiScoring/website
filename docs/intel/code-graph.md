@@ -20,14 +20,14 @@ node tools/intel/code/graph.mjs --rev origin/main --out ../intel-out/code-graph.
 `--include worker/,tools/` narrows the files. `--out` must be outside the repository. Exit codes: 0 ok; 1 refused; 2 usage.
 
 ```js
-import { buildGraph, structuralExtractor } from "tools/intel/code/graph.mjs";
+import { buildGraph } from "tools/intel/code/graph.mjs";
 import { build } from "tools/intel/code/index.mjs";
 
 const graph = buildGraph(snapshot);
-const index = build(snapshot, { extractor: structuralExtractor }); // INT-035, with the real parser
+const index = build(snapshot);                // INT-035, with the same parsers
 ```
 
-`structuralExtractor` implements INT-035's extractor interface. INT-035's default stays `ref-js-regex`: changing it forces a full rebuild and is its owner's decision.
+The code index reads files with the same parsers, through `structuralExtractor` (`tools/intel/code/extract.mjs`), which is its default. The index also covers SQL and Markdown and keeps one edge per pair of files; this graph keeps every import with its line, its aliases and the reason when it does not resolve.
 
 ## Languages
 
@@ -92,7 +92,7 @@ node --import ./test/lib/net-guard.mjs test/intel-code-graph.mjs
 - **Adversarial source:** import-like text in strings, comments, templates and regular expressions; malformed and spliced input; deep nesting; `Object.prototype` names; a module with side effects that must not run.
 - **Independent parser:** over every indexed JavaScript file of this repository, imports and exported names equal those of esbuild (already a development dependency), and each symbol span compiles on its own.
 
-The suite is in the `deferred` lane of `test/manifest.json` until its runner line is added (requested on #200).
+The suite runs in `npm test` (lane `runner` in `test/manifest.json`).
 
 ## Limitations
 

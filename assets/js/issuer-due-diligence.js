@@ -15,7 +15,7 @@
 (function () {
   if (window.DefiIssuerDD) return;
   // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
-  const R = () => window.DefiRwaResearch;
+  const R = window.DefiRwaResearch;
 
   // -------- Curated 10-issuer due-diligence dossier ---------------------
   const ISSUER_DATA = {
@@ -91,9 +91,9 @@
     },
   };
 
-  let activeIssuer = null;
-  let inflight = null;
-  let lastResult = null;   // typed result published to DefiRwaReport
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "issuer-due-diligence", title: "Issuer Due Diligence", table: ISSUER_DATA,
+    required: ["scoreBase", "redFlags", "defaults", "trend12m"] };
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
   function fmtAum(v) {
@@ -117,13 +117,6 @@
   }
 
   // -------- rendering ----------------------------------------------------
-  function renderShell(container) {
-    container.innerHTML = `
-      <div class="defi-card" style="text-align:center;padding:30px 20px">
-        <div class="defi-empty" style="border:none;padding:0">Analyzing the issuer behind your RWA holdings…</div>
-      </div>`;
-  }
-
   function buildHtml(issuerDisplay, r, matched) {
     const c = color(r.score);
     const matchBadge = matched
@@ -201,66 +194,21 @@
   }
 
   // -------- public render ------------------------------------------------
-  async function render(force) {
-    const container = document.getElementById("issuer-diligence-container");
-    if (!container) return;
-    if (inflight && !force) return inflight;
-
-    renderShell(container);
-
-    inflight = (async () => {
-      try {
-        const g = R().gate({ table: ISSUER_DATA, chosen: activeIssuer, required: ["scoreBase", "redFlags", "defaults", "trend12m"] });
-        if (!g.ok) {
-          container.innerHTML = R().stateHtml("Issuer Due Diligence", g, ISSUER_DATA);
-          R().bindChooser(container, setIssuer);
-          lastResult = R().publish("issuerDueDiligence", R().result(g, null));
-          return;
-        }
-        const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true);
-        lastResult = R().publish("issuerDueDiligence", R().result(g, result.score));
-        const btn = document.getElementById("issuer-refresh-btn");
-        if (btn) btn.addEventListener("click", () => render(true));
-        renderTrendChart(result.trend12m, g);
-      } catch (err) {
-        console.warn("[issuer-due-diligence] render failed:", err);
-        container.innerHTML = `
-          <div class="defi-card" style="text-align:center;padding:30px 20px">
-            <div style="color:#fca5a5;font-size:14px">Could not load issuer due-diligence right now.</div>
-            <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(err && err.message || String(err))}</div>
-          </div>`;
-      } finally {
-        inflight = null;
-      }
-    })();
-    return inflight;
+  function show(container, g) {
+    const result = calculate(g.key);
+    container.innerHTML = R.recordBanner(g, PAGE) + buildHtml(g.key, result, true);
+    document.getElementById("issuer-refresh-btn").addEventListener("click", view.render);
+    renderTrendChart(result.trend12m, g);
+    return result.score;
   }
 
-  function setIssuer(name) { activeIssuer = name || null; return render(true); }
-
-  function init() {
-    if (!document.getElementById("issuer-diligence-container")) return;
-    render(false);
-    window.addEventListener("defi:rwa:issuer", (e) => {
-      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
-      const newIssuer = R().issuerFromEvent(e);
-      if (newIssuer !== activeIssuer) {
-        activeIssuer = newIssuer;
-        render(true);
-      }
-    });
-    if (window.DefiWallet && typeof window.DefiWallet.on === "function") {
-      window.DefiWallet.on("change", () => render(true));
-    }
+  if (!R) {
+    const box = document.getElementById("issuer-diligence-container");
+    if (box) box.innerHTML = `<p class="defi-card" role="alert">This page did not load completely, so no record can be shown. Reload the page to try again.</p>`;
+    return;
   }
-
-  window.DefiIssuerDD = { render: () => render(false), refresh: () => render(true), setIssuer,
-    result: () => lastResult, records: ISSUER_DATA };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  const view = R.mount(PAGE, { box: "issuer-diligence-container", key: "issuerDueDiligence", show });
+  window.DefiIssuerDD = { render: view.render, refresh: view.render, setIssuer: view.setIssuer,
+    result: view.result, records: ISSUER_DATA };
+  view.start();
 })();

@@ -16,18 +16,19 @@ This module records what a financial methodology version is, checks its evaluati
 
 Run: `node --import ./test/lib/net-guard.mjs test/intel-model-validation.mjs` (offline; node built-ins plus the repository's existing `@noble/hashes` for the `worker/lib` cross-checks).
 
-## Status: provisional interfaces
+## Where evidence comes from
 
-The code for #1111 and #1086 has merged and #1114 and #1115 are in review; none of the four issues is closed, so the interfaces stay provisional. Their outputs are accepted as injected, already-measured evidence records with a declared `kind`. Nothing in this module computes them:
+This module measures nothing. Each finance evidence kind records the output of one module:
 
-| Evidence kind | Produced by | Provisional until |
-| --- | --- | --- |
-| `invariant_suite` | INT-046 financial invariants | DeFiScoring/website#1114 |
-| `stress_benchmark` | INT-047 stress fixtures | DeFiScoring/website#1115 |
-| `reference_comparison` | INT-043 financial math library | DeFiScoring/website#1111 |
-| `release_signature` | signed releases and revocation | DeFiScoring/website#1086 |
+| Evidence kind | Measured by |
+| --- | --- |
+| `invariant_suite` | INT-046, `invariants.js` `runInvariants` |
+| `stress_benchmark` | INT-047, `stress-scenarios.js` `checkScenario`, one result for each case |
+| `reference_comparison` | INT-044, `finmath-vectors.mjs` `compareFinmath`: finmath against the exact references |
 
-`tools/intel/lib/signature.js` (#1086) has since merged. It verifies signed requests with replay protection, and does not define release signatures, so it does not replace this record. The release signature is defined here as an Ed25519 signature, verified with `node:crypto`, over the UTF-8 bytes `intel.validation-report-release/1\n<report_hash>`. The trusted keys and the revocation list are inputs. When a release trust root exists, its key distribution and revocation feed should replace these inputs, and the record shape should be reconciled with it.
+`evidenceFromRun` turns such an output into an evidence record. It counts the results, and a check that is missing from the run counts as skipped. `artifact_hash` is the digest of the whole output. The record has no review, so the gate refuses it (`evidence_unreviewed`) until a person has reviewed it. The gate cannot tell whether a recorded run took place; that is the reviewer's work.
+
+`tools/intel/lib/signature.js` (#1086) verifies signed requests, and `signed-envelope.mjs` verifies release manifests and revocation notices. There is no payload type for a validation report in either. The release signature is defined here as an Ed25519 signature, verified with `node:crypto`, over the UTF-8 bytes `intel.validation-report-release/1\n<report_hash>`. The trusted keys and the revocation list are inputs. When a release trust root exists, its key distribution and revocation feed should replace these inputs, and the record shape should be reconciled with it.
 
 ## Trust model
 
@@ -185,7 +186,7 @@ Promotion blockers, added by `promote`:
 | Unset thresholds | Recorded as limit not set; blocks when drift is required |
 | Missing policy, trust root or revocation feed | `gate_policy_unset`, `signature_key_untrusted` or `revocations_invalid` |
 | A caller supplies a weak policy under a new id | Not detected by the gate; visible as a different `policy_hash` (see trust model) |
-| A dependency (#1111, #1114, #1115, #1086) changes its record shape | Interfaces here are provisional. The contract version bumps and the mirrors are updated |
+| A finance module changes its output | `evidenceFromRun` throws when it cannot count the results; the suite runs it on the real modules |
 
 ## Independent tests
 
@@ -205,13 +206,13 @@ The end-to-end fixture is **synthetic**. Candidate B is refused on thirteen bloc
 
 ## Limitations
 
-- Nothing here runs an experiment. Evidence is accepted as supplied, and its truth depends on the producer (#1111, #1114, #1115) and on the independent reviewer.
+- Nothing here runs an experiment. Evidence is accepted as supplied, and its truth depends on the producer and on the independent reviewer.
 - The leakage scan sees only the record keys, content hashes and texts it is given. It cannot check that the records it was given are all the records of a dataset (`content_hash` is not recomputed from records); the gate only requires at least one record per dataset. Paraphrase, translation, numbers written differently (82.5, 82,5, eighty-two point five), confusables outside the documented set, answers split by inserted words and reordered fields are not detected.
 - Drift samples are not bound to dataset content hashes, and neither the limits nor the bin count is bound to the methodology or the policy. The gate binds only the indicator names, `min_samples` and the largest `epsilon`. A reviewer must judge whether a limit is meaningful. Counts that were all changed together and still agree are not found out without the samples.
 - Dates are self-declared. The gate refuses dates that contradict each other; it cannot tell whether a consistent date is true.
 - `promote` binds the model to the report by `parameters_hash`. The model's `version_id` is checked for shape only.
 - The lint is a word and phrase list. It covers English and a few words in German, French, Spanish and Italian; other languages, paraphrase ("can be relied on for lending") and euphemism are not detected. Negation is recognised only as a cue word earlier in the same clause, and only in methodology limitations.
 - PSI depends on the binning and on epsilon; both are recorded in the scan. KS is computed on raw values, and ties are handled by the exact construction.
-- The signature trust root, key distribution and revocation feed are inputs until #1086. Roles are not authenticated.
+- The signature trust root, key distribution and revocation feed are inputs. No release trust root exists. Roles are not authenticated.
 - The gate policy is caller-supplied (see trust model). The provisional policy is a fixture default; the decision on who validates belongs to #527.
 - The test is registered as deferred in `test/manifest.json`. `test/run.mjs` is unchanged.

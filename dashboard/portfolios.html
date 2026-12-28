@@ -37,7 +37,7 @@ noindex: true
       <p id="pf-msg" role="status" hidden></p>
       <div id="pf-confirm" role="group" aria-labelledby="pf-confirm-h" hidden></div>
       <div id="pf-members"></div>
-      <div class="pr-actions"><button type="button" class="pr-btn" data-act="undo" hidden>Undo last change</button><button type="button" class="pr-btn" data-act="delete">Delete portfolio</button></div>
+      <div class="pr-actions"><button type="button" class="pr-btn" data-act="undo" hidden>Undo last change</button>{% if site.stress_lab %}<a class="pr-btn" id="pf-lab" href="{{ '/dashboard/stress-lab/' | relative_url }}" hidden>Run a scenario</a>{% endif %}<button type="button" class="pr-btn" data-act="delete">Delete portfolio</button></div>
     </section>
     <section class="pr-card" id="pf-add-card" aria-labelledby="pf-add-h">
       <h2 class="pr-h" id="pf-add-h">Add wallets to this portfolio</h2>

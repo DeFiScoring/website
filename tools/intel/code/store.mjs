@@ -38,8 +38,12 @@ export function openStore(root, { io = fs } = {}) {
 
   return {
     root,
-    /** Publishes an index and makes it CURRENT. Returns { commit, digest }. */
-    publish(index) {
+    /**
+     * Publishes an index and makes it CURRENT, or only stores the revision with
+     * { current: false }: an older commit looked at again must not become the
+     * published one. Returns { commit, digest }.
+     */
+    publish(index, { current = true } = {}) {
       const errs = validateIndex(index);
       if (errs.length) throw new Error("invalid_index:" + errs[0]);
       if (!COMMIT.test(index.commit)) throw new Error("bad_commit");
@@ -50,7 +54,7 @@ export function openStore(root, { io = fs } = {}) {
       if (!io.existsSync(obj)) atomicWrite(obj, body);
       else readObject(d); // an existing object must still verify
       atomicWrite(p("revisions", index.commit), d + "\n");
-      atomicWrite(p("CURRENT"), JSON.stringify({ commit: index.commit, digest: d }) + "\n");
+      if (current) atomicWrite(p("CURRENT"), JSON.stringify({ commit: index.commit, digest: d }) + "\n");
       return { commit: index.commit, digest: d };
     },
     /** The published revision, or null when nothing has been published. */

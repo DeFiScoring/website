@@ -39,14 +39,14 @@ Admin pages are left out. "Not in the access map" means
 
 | Route | Layout | Access class (#223) | Subject | How a reader gets there |
 |---|---|---|---|---|
-| `/research/` | default | public | cohort of assets | sidebar, Research (hidden until `research_entry`) |
+| `/research/` | default | public | cohort of assets | section nav and breadcrumb of every research page; sidebar, Research (hidden until `research_entry`) |
 | `/research/alerts/rule/` | default | paid (from pro) | asset, watchlist or portfolio | watchlist item, asset page through a watchlist, portfolio |
 | `/research/asset/` | default | public | asset | subject search, index row, comparison, watchlist, portfolio, incident |
-| `/research/changelog/` | default | public | methodology | sidebar, Research (hidden until `research_entry`) |
-| `/research/compare/` | default | public | assets (2 to 4) | index compare tray, asset page |
+| `/research/changelog/` | default | public | methodology | section nav of every research page; sidebar, Research (hidden until `research_entry`) |
+| `/research/compare/` | default | public | assets (2 to 4) | index compare tray, asset page, section nav while two or more assets are picked |
 | `/research/dependencies/` | default | public | any subject | none: its API routes are not served yet |
 | `/research/portfolio/` | default | signed_in | portfolio | saved view, alert set on it |
-| `/research/portfolio/import/` | default | signed_in | portfolio | its portfolio |
+| `/research/portfolio/import/` | default | signed_in | portfolio | its portfolio, the portfolios page (hidden until `portfolios_page`) |
 | `/research/rating/` | default | public | asset rating | rating citation on the index, asset and comparison pages |
 | `/research/review/incident/` | default | signed_in | incident | shared link only (no queue page, #232) |
 | `/research/review/report/` | default | signed_in | report | shared link only (no report list or queue page, #234, #235) |
@@ -90,9 +90,34 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/yield-risk-adjusted/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 
 Open gaps: the incident and report pages wait for a list or queue page to link
-from, the portfolio page has no list of portfolios, and nothing links to the
-dependency explorer until its routes are served. Each is listed with its reason
-in the `UNLINKED` register in `test/nav.mjs`.
+from, the portfolios page does not link to a portfolio's exposure yet, and
+nothing links to the dependency explorer until its routes are served. Each is
+listed with its reason in the `UNLINKED` register in `test/nav.mjs`.
+
+Opened without a subject, these pages name only a way on that exists:
+
+| Page | What it says without a subject |
+|---|---|
+| `portfolio/`, `portfolio/import/` | `portfolios_page` off: portfolios are not available yet, and a link to the asset index. On: no portfolio chosen, and a link to "Your portfolios" (`/dashboard/portfolios/`). |
+| `review/incident/`, `review/report/` | that the page opens from a link to one incident or report. No queue or notification is named, because none sends that link yet. |
+
+## Section nav
+
+One row under the breadcrumb on every research page (`_includes/research-nav.html`).
+The page the reader is on is text, marked `aria-current`, so pressing it cannot
+drop their filters.
+
+| Page | Shown |
+|---|---|
+| `/research/` | always; opens with the filters and date the breadcrumb's Research link uses |
+| `/research/changelog/` | always |
+| `/research/compare/` | on the comparison itself; elsewhere only while two or more assets are picked on the index, as "Compare (2)", at the date of the page the reader is on |
+
+Only pages with data to show today are listed. Asset watchlists, Saved views and
+Verify a report join when their switches are turned on in the Worker
+(`ACCOUNT_RISK_API_ENABLED`, `SAVED_VIEWS_API_ENABLED`, `REPORT_RECORDS_ENABLED`).
+A page that needs a subject is never listed; the comparison is there only while
+its subjects are picked.
 
 ## Drill-down contract
 
@@ -106,8 +131,9 @@ Levels: **summary → dimension or metric → evidence item → source.**
 4. The date goes with the reader: a page opened from a dated page opens at that
    date, through `?as_of=`. A rating record names a snapshot instead, and its
    breadcrumb and links use that snapshot's date.
-5. The breadcrumb's Research link brings back the index with the filters the
-   reader left and the date of the page they are on.
+5. The breadcrumb's Research link and the section nav's Asset index link bring
+   back the index with the filters the reader left and the date of the page they
+   are on.
 6. A withheld or missing figure says why at the same place. It never links to
    evidence that is not there.
 
@@ -140,9 +166,14 @@ link to and stops at its routes. No target is set yet: that follows the baseline
 
 One field in both layouts, `_includes/subject-search.html` and
 `assets/js/subject-search.js`. It reads `GET /api/v1/resolve`,
-`/api/v1/assets`, `/api/v1/assets/{id}` and `/api/v1/entities/{id}` through
-`api-client.js`. While the screens are on demo data it answers from
-`assets/js/subject-search-demo-data.js` (generated), and says so.
+`/api/v1/assets`, `/api/v1/assets/{id}`, `/api/v1/entities/{id}` and
+`/api/v1/ratings` through `api-client.js`. While the screens are on demo data it
+answers from `assets/js/subject-search-demo-data.js` (generated), and says so.
+
+`/research/` leaves the bar out (`subject_search: false` in its front matter): it
+has a search field of its own, and two on one page are hard to tell apart. Up to
+600px the bar is one row, with the label shown inside the field; the label and
+the hint are still read out by a screen reader.
 
 | State | What the reader sees |
 |---|---|
@@ -155,8 +186,21 @@ One field in both layouts, `_includes/subject-search.html` and
 | Address | the asset, with the chains that use the address, and the address as a wallet. Every EVM chain in the directory is searched. |
 | Unavailable | "The directory could not be searched. This does not mean the subject is missing." |
 
-Every result shows its type and identifier. The status line is announced. Enter
-searches, the arrow keys move through results, and Escape clears them.
+Every result shows its type and identifier. An asset also shows its rating, on
+the date of the page or the newest one:
+
+| Rating line | When |
+|---|---|
+| "18/100 risk severity · Low risk · as of 2026-12-01" | a rating is published |
+| "Not scored · as of 2026-12-01" | withheld or partly assessed; never a number |
+| "No rating published" | the whole list was read and has no row for this asset |
+| "The rating could not be read" | the read failed, or the list has more pages |
+
+The status line is announced. Enter searches, the arrow keys move through
+results, and Escape clears them. The last search is kept in the address as
+`?find=`, so a reload and Back from a result show it again; Escape takes it out.
+It is written in place, without a new history entry, and the pages' own links do
+not carry it.
 
 ### What the API cannot do yet (#157)
 

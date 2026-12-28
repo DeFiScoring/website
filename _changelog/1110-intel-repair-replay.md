@@ -12,3 +12,4 @@
   deployed or published.
 - A clone whose history is cut inside the range is refused with a reason, instead of rebuilding from no commits.
 - Known limit: at least 7 of the 321 frozen cases are commits that change only comments. They stay in the published figures until the corpus is frozen again.
+- `tools/intel/replay/offer.mjs` offers a repair pattern only when it is admitted, its cause is confirmed now, the failure is of the same class at the target commit, and the repair would still apply to the code there. Otherwise it is withheld with every reason. Earlier attempts and rejected solutions are listed apart.

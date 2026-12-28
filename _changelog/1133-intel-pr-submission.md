@@ -10,3 +10,4 @@
 - The author of the test suite is checked for independence as well, under other spellings of the name too.
 - Names made of several words are accepted and compared.
 - A verifier or approver that is the submitter in another version or under a service prefix is refused. The verification must still name the submitter exactly, apart from case.
+- A submission is refused, before its approval is used, when the token can do more than the policy lists or its permissions are not stated.

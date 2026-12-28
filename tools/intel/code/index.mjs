@@ -11,7 +11,7 @@
 // the same snapshot: digest(update(prev, s)) === digest(build(s)).
 
 import crypto from "node:crypto";
-import { referenceExtractor, byCodeUnit } from "./extract.mjs";
+import { structuralExtractor, byCodeUnit } from "./extract.mjs";
 import { isHeldoutPath } from "../lib/heldout-policy.js";
 
 export const SCHEMA = "intel.code-index.v1";
@@ -56,7 +56,8 @@ function chunksFor(path, text, extracted) {
   const lines = text.split("\n");
   if (lines.length && lines[lines.length - 1] === "") lines.pop();
   const spans = [];
-  if ((extracted.language === "js" || extracted.language === "markdown") && extracted.symbols.length) {
+  const structured = ["js", "markdown", "sql"].includes(extracted.language);
+  if (structured && extracted.symbols.length) {
     // Boundaries at each symbol's first line; a span runs to the next boundary.
     const starts = [...new Map(extracted.symbols.filter((x) => x.line <= lines.length).map((x) => [x.line, x.name])).entries()].sort((x, y) => x[0] - y[0]);
     if (starts.length && starts[0][0] > 1) spans.push([1, starts[0][0] - 1, null]);
@@ -64,7 +65,7 @@ function chunksFor(path, text, extracted) {
   } else if (lines.length) spans.push([1, lines.length, null]);
   const out = [];
   for (const [a, b, sym] of spans) {
-    const size = extracted.language === "js" || extracted.language === "markdown" ? CHUNK_LINES : WINDOW_LINES;
+    const size = structured ? CHUNK_LINES : WINDOW_LINES;
     for (let s = a; s <= b; s += size) {
       const e = Math.min(b, s + size - 1);
       const body = lines.slice(s - 1, e).join("\n");
@@ -98,8 +99,8 @@ function finish(snapshot, extractor, files) {
   const uniq = [...new Map(edges.map((e) => [e.join("\0"), e])).values()].sort((a, b) => byCodeUnit(a[0], b[0]) || byCodeUnit(a[1], b[1]));
   const sorted = pathMap();
   for (const p of Object.keys(files).sort()) sorted[p] = files[p];
-  // The exclusion policy the paths were chosen under; null for a snapshot without one.
-  return { schema: SCHEMA, commit: snapshot.commit, policy_sha256: snapshot.policy_sha256 ?? null, extractor: extractorId(extractor), files: sorted, edges: uniq };
+  // The exclusion policy and the include list the paths were chosen under; null for a snapshot without them.
+  return { schema: SCHEMA, commit: snapshot.commit, policy_sha256: snapshot.policy_sha256 ?? null, scope: snapshot.scope ?? null, extractor: extractorId(extractor), files: sorted, edges: uniq };
 }
 
 function resolveAll(files, paths) {
@@ -108,7 +109,7 @@ function resolveAll(files, paths) {
 }
 
 /** Clean build of one snapshot. */
-export function build(snapshot, { extractor = referenceExtractor } = {}) {
+export function build(snapshot, { extractor = structuralExtractor } = {}) {
   const files = pathMap();
   for (const p of snapshot.paths()) if (!isHeldoutPath(p)) files[p] = extractFile(snapshot, p, extractor);
   resolveAll(files, Object.keys(files));
@@ -129,7 +130,7 @@ const clone = (f) => ({ ...f, imports: f.imports.map((i) => ({ ...i })) });
  * Refuses a prev that is not a valid index, or one built at another base
  * when opts.base is given (a stale base).
  */
-export function update(prev, snapshot, { extractor = referenceExtractor, base = null } = {}) {
+export function update(prev, snapshot, { extractor = structuralExtractor, base = null } = {}) {
   if (!prev || prev.schema !== SCHEMA || !prev.files) throw new Error("bad_previous_index");
   if (base !== null && prev.commit !== base) throw new Error("stale_base");
   if (prev.extractor?.name !== extractor.name || prev.extractor?.version !== extractor.version) {

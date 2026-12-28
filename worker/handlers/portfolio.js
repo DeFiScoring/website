@@ -55,18 +55,40 @@ export function pricingSummary(chainRows) {
   return { unpricedCount, pricingStatus: unpricedCount ? 'partial' : 'complete' };
 }
 
+// The indexer lists every token of a wallet. The explorer finds only tokens that
+// moved recently, and reads the balance of a few of them. It is asked alone, so
+// the answer can say which list it is, also when no token was found.
+// The chain reader's own answer is the indexer's list. `list` follows whichever
+// path gave the tokens.
+async function readTokens(chain, env, address, reader) {
+  let list = 'complete';
+  const present = async (served) => {
+    let first;
+    try {
+      return await getErc20Balances(chain, { ...env, ETHERSCAN_API_KEY: '' }, address, { served });
+    } catch (e) { first = String(e.message || e).split(' | ').filter((m) => !m.startsWith('etherscan:')); }
+    try {
+      const recent = await getErc20Balances(chain, { ...env, MORALIS_KEY: '' }, address, { served });
+      list = 'recent_only';
+      return recent;
+    } catch (e) { throw new Error([...first, String(e.message || e)].join(' | ')); }
+  };
+  const tokens = await (reader ? getErc20Balances(chain, env, address, { reader, present }) : present());
+  return { tokens, list };
+}
+
 async function scanChain(chain, env, address, fiat, nativePxMap, reader) {
   // Capture per-source errors so we can surface "Polygon: rate limited" in
   // the UI instead of the user staring at $0 with no explanation.
   const errors = [];
-  const [native, tokens] = await Promise.all([
+  const [native, { tokens, list }] = await Promise.all([
     getNativeBalance(chain, env, address, { reader: reader?.input('native_balance') }).catch((e) => {
       errors.push({ source: 'native', message: String(e.message || e) });
       return 0;
     }),
-    getErc20Balances(chain, env, address, { reader: reader?.input('token_balances') }).catch((e) => {
+    readTokens(chain, env, address, reader?.input('token_balances')).catch((e) => {
       errors.push({ source: 'erc20', message: String(e.message || e) });
-      return [];
+      return { tokens: [], list: null };
     }),
   ]);
 
@@ -129,6 +151,8 @@ async function scanChain(chain, env, address, fiat, nativePxMap, reader) {
     totalFiat: allTokens.reduce((s, t) => s + (t.valueFiat || 0), 0),
     unpricedCount: countUnpriced(allTokens),
     sources: Array.from(sources),
+    // 'complete', 'recent_only' (a token that is not listed may still be held) or null (not read).
+    token_list: list,
     errors: errors.length ? errors : null,
   };
 }

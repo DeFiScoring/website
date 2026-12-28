@@ -161,7 +161,7 @@
       "status": "registered",
       "evidence": {
         "kind": "disclosure",
-        "ref": "sidebar caption 'Curated dossiers · not live feeds'; assets/js/rwa-provenance.js"
+        "ref": "the provenance banner on every RWA research page: assets/js/rwa-provenance.js, assets/data/rwa-provenance.json"
       },
       "reason": "Negating disclosure: states curated dossiers are not live feeds.",
       "review_by": "2027-06-14"

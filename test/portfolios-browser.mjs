@@ -170,11 +170,12 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     await page.locator('[data-act="delete"]').click();
     c.check(at("deleting counts what goes"), /2 wallets and 1 snapshot/.test(await page.locator("#pf-confirm").innerText()));
     await act(page, '[data-act="yes"]');
-    c.check(at("deleted only after the yes"), sent.filter((s) => s[0] === "DELETE").length === 1 && /No portfolio yet/.test(await text(page)));
+    c.check(at("deleted only after the yes"), sent.filter((s) => s[0] === "DELETE").length === 1 && /No portfolio yet/.test(await text(page)) && await page.locator("#pf-lab").isHidden());
     await ctx.close();
   }
   { // a file, through the import page and the real import routes
     const w = world(), id = await w.make("Main", [["a1", "linked"]]), { page, ctx, sent } = await open(w, "?portfolio=" + id);
+    c.check(at("a scenario starts from here with this portfolio chosen"), await page.locator("#pf-lab").innerText() === "Run a scenario" && await page.locator("#pf-lab").evaluate((a) => a.pathname + a.search) === "/dashboard/stress-lab/?portfolio=" + id, await page.locator("#pf-lab").getAttribute("href"));
     await page.locator("#pf-import").click(); await page.waitForSelector("#pi-paste");
     const paste = async (t) => { await page.fill("#pi-paste", t); await page.locator("#pi-form button").click(); await page.waitForFunction(() => !document.getElementById("pi-out").hasAttribute("aria-busy") && document.getElementById("pi-out").innerHTML !== ""); };
     const count = () => w.one("SELECT (SELECT COUNT(*) FROM portfolio_positions) held, (SELECT COUNT(*) FROM portfolio_sources WHERE type = 'file') sources, (SELECT COUNT(*) FROM portfolio_import_runs WHERE status = 'preview') open");
@@ -188,6 +189,15 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     c.check(at("import: a corrected file replaces the earlier preview"), Object.values(count()).join() === "0,1,1", count());
     await page.locator("[data-confirm]").click(); await page.waitForSelector('[data-banner="imported"]');
     c.check(at("import: confirmed holdings are stored to the last digit"), count().held === 2 && /2 position/.test(await page.locator("#pi-out").innerText()) && w.all("SELECT quantity FROM portfolio_positions ORDER BY quantity").map((r) => r.quantity).join() === "0.000000000000000001,1.50", [count(), sent.slice(-2)]);
+    await ctx.close();
+  }
+  // The pages that show one portfolio send a reader who opened them without one to this list.
+  for (const p of ["/research/portfolio/", "/research/portfolio/import/"]) {
+    const { page, ctx } = await H.newPage(browser, base, { width, height }), link = page.locator('[data-defi-view] [data-state="empty"] a');
+    await page.goto(base + p);
+    const said = await page.locator('[data-state="empty"]').innerText(), name = await link.innerText();
+    await link.click(); await page.waitForSelector("#pf-root");
+    c.check(at(`${p} without a portfolio: "Your portfolios" opens this page`), /No portfolio chosen/.test(said) && name === "Your portfolios" && new URL(page.url()).pathname === "/dashboard/portfolios/", [said, page.url()]);
     await ctx.close();
   }
   { // who may see what
