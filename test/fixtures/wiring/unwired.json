@@ -114,7 +114,6 @@
   {"path":"worker/lib/risk/explanation-eval.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #804."},
   {"path":"worker/lib/risk/governed-change.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #763."},
   {"path":"worker/lib/risk/lp-ledger.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #768."},
-  {"path":"worker/lib/risk/mandate.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #827."},
   {"path":"worker/lib/risk/research-assistant.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #806."},
   {"path":"worker/lib/risk/scenario-inputs.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #761."},
   {"path":"worker/lib/risk/staking-ledger.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #769."},
