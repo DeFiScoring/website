@@ -1,7 +1,8 @@
 {%- comment -%}
   Opt-in banner for the Market Intelligence Hub. Hidden by default, shown
   by JS only when the user has not yet made a consent choice and a wallet
-  is connected. CSS lives in dashboard.css under `.defi-consent`.
+  is connected. CSS lives in dashboard.css under `.defi-consent`, the behaviour
+  in assets/js/market-data-logger.js, which sends the reports.
   The text says the same as /account/privacy/, which describes every report.
 {%- endcomment -%}
 <div id="defi-consent-banner" class="defi-consent" hidden>
@@ -19,30 +20,3 @@
     <button type="button" class="defi-btn defi-btn--primary" data-intel-consent="on">Opt in</button>
   </div>
 </div>
-<script>
-  (function () {
-    function init() {
-      var banner = document.getElementById("defi-consent-banner");
-      if (!banner || !window.DefiIntel) return;
-      function refresh() {
-        var hasWallet = !!(window.DefiWallet && window.DefiWallet.address);
-        var decided = window.DefiIntel.getConsent();
-        banner.hidden = !(hasWallet && decided !== "on" && decided !== "off" && decided !== "denied");
-      }
-      banner.addEventListener("click", function (e) {
-        var btn = e.target.closest("[data-intel-consent]");
-        if (!btn) return;
-        window.DefiIntel.setConsent(btn.getAttribute("data-intel-consent"));
-        banner.hidden = true;
-      });
-      refresh();
-      // Re-evaluate when the wallet connects/disconnects.
-      window.addEventListener("defi:wallet-changed", refresh);
-      // Poll for a short window in case wallet-connect.js doesn't emit the event.
-      var tries = 0;
-      var iv = setInterval(function () { refresh(); if (++tries > 20) clearInterval(iv); }, 500);
-    }
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-    else init();
-  })();
-</script>

@@ -171,7 +171,7 @@ export async function handleReportsV2(request, env, deps) {
   const grants = await grantsFor(env, s.user);
 
   if (Object.hasOwn(CLIENT_ROUTES, parts[0])) {
-    const r = await handleClientBooks(request, parts, { db: env.HEALTH_DB, user: s.user, account, flags, now, quota: deps.quota || {}, grantsFor: (book_id) => grantsFor(env, s.user, book_id, now) });
+    const r = await handleClientBooks(request, parts, { db: env.HEALTH_DB, env, user: s.user, account, flags, now, quota: deps.quota || {}, grantsFor: (book_id) => grantsFor(env, s.user, book_id, now) });
     return json(r.body, r.status);
   }
 

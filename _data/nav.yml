@@ -66,6 +66,7 @@ groups:
     items:
       - { id: risk,      label: Risk Profiler,    path: /dashboard/risk-profiler/, icon: target,         match: risk }
       - { id: stress-lab, label: Stress lab,      path: /dashboard/stress-lab/, icon: activity,        flag: stress_lab,  match: stress-lab }
+      - { id: analysis, label: Analysis,          path: /dashboard/analysis/, icon: microscope,       flag: analysis_studio, match: analysis }
       - { id: research-assistant, label: Research assistant, path: /dashboard/research-assistant/, icon: message-square, flag: research_assistant, match: research-assistant }
       - { id: chatbot,   label: AI Risk Advisor,  path: /dashboard/risk-chatbot/,  icon: brain,          match: chatbot }
       - { id: scanner,   label: Wallet Scanner,   path: /dashboard/scanner/,       icon: scan-line,      match: scanner }
@@ -78,21 +79,21 @@ groups:
     # _includes/dashboard/sidebar.html. The grouping already implies the
     # distinction; the caption states it at the moment a reader is choosing a
     # page, rather than leaving it to the provenance banner they meet after.
-    caption: Curated dossiers · not live feeds
+    caption: Curated dossiers · records under review
     items:
       - { id: rwa-asset,     label: RWA Asset Risk Score,    path: /dashboard/rwa-asset-score/,        icon: landmark,  match: rwa-asset }
       - { id: rwa-chatbot,   label: AI RWA Advisor,          path: /dashboard/rwa-chatbot/,            icon: sparkles,  match: rwa-chatbot }
       - { id: rwa-portfolio, label: Portfolio RWA Exposure,  path: /dashboard/portfolio-rwa-exposure/, icon: layers,    match: rwa-portfolio }
       - { id: issuer,        label: Issuer Due Diligence,    path: /dashboard/issuer-due-diligence/,   icon: search,    match: rwa-issuer }
       - { id: custody,       label: Custody & PoR,           path: /dashboard/custody-por/,            icon: lock,      match: rwa-custody }
-      - { id: legal,         label: Legal & Regulatory,      path: /dashboard/legal-compliance/,       icon: scale,     match: rwa-legal }
+      - { id: legal,         label: Issuer structure,       path: /dashboard/legal-compliance/,       icon: scale,     match: rwa-legal }
       - { id: liquidity,     label: Liquidity & Redemption,  path: /dashboard/liquidity-redemption/,   icon: droplets,  match: rwa-liquidity }
       - { id: oracle,        label: Oracle & Data Integrity, path: /dashboard/oracle-integrity/,       icon: database,  match: rwa-oracle }
       # Sits here rather than under Risk Tools: it scores the detected RWA
       # issuer from the same curated dossiers, and its section tag was already
       # rwa-yield while the sidebar filed it under Risk.
       - { id: yield,         label: Yield & Risk-Adjusted,   path: /dashboard/yield-risk-adjusted/,    icon: bar-chart-2, match: rwa-yield }
-      - { id: audit-toolkit, label: Audit & Export Toolkit,  path: /dashboard/audit-toolkit/,          icon: download,  match: audit-toolkit }
+      - { id: audit-toolkit, label: RWA research export,     path: /dashboard/audit-toolkit/,          icon: download,  match: audit-toolkit }
 
   - id: reference
     label: Reference

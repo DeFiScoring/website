@@ -1,11 +1,11 @@
 // Provider failure-injection harness (#147).
 //
 // A fail-closed replacement for globalThis.fetch that answers as each
-// third-party provider the worker reads from (Alchemy, Moralis, Etherscan v2,
-// an operator JSON-RPC override, CoinGecko, DefiLlama, Reservoir) and lets a
+// third-party provider the worker reads from (Moralis, Etherscan v2, the
+// operator's own node, CoinGecko, DefiLlama, Reservoir) and lets a
 // test script, per request, which ones fail and how.
 //
-//   const h = installProviderHarness({ fault: (req) => req.provider === "alchemy" ? "http5xx" : null });
+//   const h = installProviderHarness({ fault: (req) => req.provider === "override" ? "http5xx" : null });
 //   ... run worker code ...
 //   h.calls        // [{ provider, host, method, chainId, subject }]
 //   h.restore();
@@ -55,7 +55,6 @@ export const SYNTH = Object.freeze({
 });
 
 export function classifyHost(host) {
-  if (host.endsWith(".g.alchemy.com")) return "alchemy";
   if (host === "deep-index.moralis.io") return "moralis";
   if (host === "api.etherscan.io") return "etherscan";
   if (host === OVERRIDE_HOST || host === LEGACY_ETH_HOST || host === "ethereum-rpc.publicnode.com") return "override";
@@ -71,7 +70,6 @@ const json = (o, status = 200, headers = {}) =>
 // Provider-native error envelopes: a 200 whose body says "error".
 function errorEnvelope(provider, req) {
   switch (provider) {
-    case "alchemy":
     case "override":
       return Array.isArray(req.rpc)
         ? json(req.rpc.map((c) => ({ jsonrpc: "2.0", id: c.id, error: { code: -32005, message: "rate limited" } })))
@@ -98,11 +96,6 @@ function rpcResult(method, params, empty) {
     case "eth_getTransactionCount": return empty ? "0x0" : SYNTH.txCount;
     case "eth_blockNumber": return SYNTH.block;
     case "eth_gasPrice": return "0x3b9aca00";
-    case "alchemy_getTokenBalances":
-      return { address: params[0], tokenBalances: empty ? [] : [{ contractAddress: SYNTH.token, tokenBalance: SYNTH.tokenRaw }] };
-    case "alchemy_getTokenMetadata": return { symbol: "SYN", name: "Synthetic Token", decimals: 18, logo: null };
-    case "alchemy_getAssetTransfers":
-      return { transfers: empty ? [] : [{ metadata: { blockTimestamp: new Date(SYNTH.firstTxSec * 1000).toISOString() } }] };
     default: throw new Error("synthetic RPC has no answer for " + method);
   }
 }
@@ -110,11 +103,6 @@ function rpcResult(method, params, empty) {
 function healthy(provider, req, empty) {
   const { url } = req;
   switch (provider) {
-    case "alchemy":
-      if (url.pathname.includes("/nft/v3/")) {
-        return json({ contracts: empty ? [] : [{ address: SYNTH.collection, name: "Synthetic Collection", tokenType: "ERC721", totalBalance: "1", openSeaMetadata: { floorPrice: 0.5 } }] });
-      }
-      // fall through to JSON-RPC
     case "override": {
       if (Array.isArray(req.rpc)) return json(req.rpc.map((c) => ({ jsonrpc: "2.0", id: c.id, result: rpcResult(c.method, c.params, empty) })));
       return json({ jsonrpc: "2.0", id: req.rpc.id, result: rpcResult(req.rpc.method, req.rpc.params, empty) });

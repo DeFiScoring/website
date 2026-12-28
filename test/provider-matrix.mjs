@@ -53,7 +53,7 @@ providers.EXPLORER_RETRY.wait = async (ms) => { pauses.push(ms); };
 const A = SYNTH.wallet, T = SYNTH.token;
 const INVOKE = {
   ethCall: (c, env) => providers.ethCall(c, env, T, "0x70a08231" + "0".repeat(64)),
-  alchemyRpcBatch: (c, env) => providers.alchemyRpcBatch(c, env, [{ method: "eth_blockNumber", params: [] }]),
+  nodeRpcBatch: (c, env) => providers.nodeRpcBatch(c, env, [{ method: "eth_blockNumber", params: [] }]),
   etherscanCall: (c, env) => providers.etherscanCall(c, env, { module: "account", action: "balance", address: A, tag: "latest" }),
   getNativeBalance: (c, env) => providers.getNativeBalance(c, env, A),
   getErc20Balances: (c, env) => providers.getErc20Balances(c, env, A),
@@ -102,11 +102,11 @@ function classify(threw, v) {
   return "value";
 }
 
-const ALL_KEYS = ["ALCHEMY_KEY", "MORALIS_KEY", "ETHERSCAN_API_KEY", "COINGECKO_KEY"];
+const ALL_KEYS = ["MORALIS_KEY", "ETHERSCAN_API_KEY", "COINGECKO_KEY"];
 function envFor(chain) {
   return {
     CACHE: forgetfulKv,
-    ALCHEMY_KEY: "test-key", MORALIS_KEY: "test-key", ETHERSCAN_API_KEY: "test-key", COINGECKO_KEY: "test-key",
+    MORALIS_KEY: "test-key", ETHERSCAN_API_KEY: "test-key", COINGECKO_KEY: "test-key",
     [`RPC_URL_${chain.chainId}`]: `https://${OVERRIDE_HOST}/`,
   };
 }
@@ -247,7 +247,7 @@ check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unma
 // operator's node is never asked.
 {
   h.reset(); h.mode = "healthy"; h.fault = (r) => (r.provider === "etherscan" ? "error-envelope" : null);
-  const { ALCHEMY_KEY, ...env } = envFor(CHAINS[0]);
+  const env = envFor(CHAINS[0]);
   const node = await INVOKE.ethCall(CHAINS[0], env), asked = h.calls.map((c) => c.provider).join(">");
   check("ethCall: while the explorer refuses, the operator's node gives the answer",
     node === "0x" + SYNTH.tokenRaw.slice(2).padStart(64, "0") && asked === "override", { node, asked });
@@ -289,12 +289,14 @@ check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unma
     ? Response.json({ jsonrpc: "2.0", id: 1, error: { code: 3, message: "execution reverted" } }) : viaHarness(input, init));
   r = await tokens(() => null);
   globalThis.fetch = viaHarness;
-  // Alchemy lists the token and does not say how many decimals it has.
-  const details = (q) => (Array.isArray(q.rpc) && q.rpc[0]?.method === "alchemy_getTokenMetadata" ? "http429" : null);
-  let d = await tokens(details, { ALCHEMY_KEY: "test-key" });
+  // Moralis lists the token and does not say how many decimals it has.
+  h.transform = (q, b) => (q.provider === "moralis" && Array.isArray(b) ? b.map((t) => ({ ...t, decimals: null })) : b);
+  const noDecimals = (q) => (q.provider === "etherscan" && q.params.data === "0x313ce567" ? "http429" : null);
+  let d = await tokens(noDecimals, { MORALIS_KEY: "test-key" });
   check("token details: when they do not arrive, the next source is asked and no decimals are guessed", same(d.v, [1000]) && d.asked.includes(list), d);
-  d = await tokens((q, n) => details(q) || (n ? "http5xx" : null), { ALCHEMY_KEY: "test-key" });
+  d = await tokens((q, n) => noDecimals(q) || (n ? "http5xx" : null), { MORALIS_KEY: "test-key" });
   check("token details: when no source has them, the balances are a failed read", d.v === "threw", d);
+  h.transform = null;
   check("token balance: a contract that reverts is left out, and the rest of the list stands", same(r.v, []), r);
 }
 // An answer without the quantity asked for is a failed read. It used to be a balance of 0, an empty wallet,
@@ -304,13 +306,14 @@ check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unma
   const RAW = 10000n * 10n ** 6n, X = (n) => "0x" + String(n).repeat(40);
   const reverts = { error: { code: 3, message: "execution reverted" } }, busy = { error: { code: 429, message: "rate limited" } };
   // `says`: what a source answers, by method, action or path end. A function gets the parameters.
-  const ask = async (fn, key, says) => {
+  const NODE = `https://${OVERRIDE_HOST}/`, node = { [`RPC_URL_${C1.chainId}`]: NODE };
+  const ask = async (fn, key, says, over = false) => {
     let calls = 0;
     const of = (k, p) => { const a = says[k]; return typeof a === "function" ? a(p) : a; };
     globalThis.fetch = async (input, init = {}) => {
       calls++;
       const u = new URL(String(input)), q = u.searchParams;
-      if (u.hostname.endsWith(".g.alchemy.com")) {
+      if (u.hostname === OVERRIDE_HOST) {
         const one = (c) => ({ jsonrpc: "2.0", id: c.id, ...(of(c.method === "eth_call" ? c.params[0].data.slice(0, 10) : c.method, c.params) || busy) });
         const b = JSON.parse(init.body);
         return Response.json(Array.isArray(b) ? b.map(one) : one(b));
@@ -318,34 +321,28 @@ check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unma
       const act = u.hostname === "api.etherscan.io" ? (q.get("action") === "eth_call" ? q.get("data").slice(0, 10) : q.get("action")) : u.pathname.split("/").at(-1);
       return Response.json(of(act, [{ to: q.get("to") }]) ?? { status: "0", message: "NOTOK", result: "Invalid API Key" });
     };
-    const v = await providers[fn](C1, { CACHE: forgetfulKv, [key]: "test-key" }, A).catch(() => "threw");
+    const v = await providers[fn](C1, { CACHE: forgetfulKv, ...(over ? node : {}), [key]: key === NO ? NODE : "test-key" }, A).catch(() => "threw");
     globalThis.fetch = viaHarness;
     return { v: Array.isArray(v) ? v.map((t) => [t.symbol, t.amount, t.decimals]) : v, calls };
   };
   const eq = (name, got, want) => check(name, JSON.stringify(got) === JSON.stringify(want), { got, want });
-  const [AL, MO, EX] = ["ALCHEMY_KEY", "MORALIS_KEY", "ETHERSCAN_API_KEY"], DEC = "0x313ce567", BAL = "0x70a08231";
+  const [NO, MO, EX] = [`RPC_URL_${C1.chainId}`, "MORALIS_KEY", "ETHERSCAN_API_KEY"], DEC = "0x313ce567", BAL = "0x70a08231";
   const native = (key, says) => ask("getNativeBalance", key, says).then((r) => r.v);
   eq("native balance: no number in the answer is a failed read at every source, and a real 0 is 0", [
-    await native(AL, { eth_getBalance: { result: null } }), await native(AL, { eth_getBalance: {} }), await native(AL, { eth_getBalance: { result: "0x" } }),
+    await native(NO, { eth_getBalance: { result: null } }), await native(NO, { eth_getBalance: {} }), await native(NO, { eth_getBalance: { result: "0x" } }),
     await native(EX, { balance: { status: "1", result: "" } }), await native(EX, { balance: { status: "1", result: "Max rate limit reached" } }),
-    await native(AL, { eth_getBalance: { result: "0x0" } }), await native(EX, { balance: { status: "1", result: "0" } }),
+    await native(NO, { eth_getBalance: { result: "0x0" } }), await native(EX, { balance: { status: "1", result: "0" } }),
   ], ["threw", "threw", "threw", "threw", "threw", 0, 0]);
 
-  const list = (...rows) => ({ result: { tokenBalances: rows.map(([n, tokenBalance]) => ({ contractAddress: X(n), tokenBalance })) } });
-  const meta = (decimals) => (p) => ({ result: { symbol: "T" + p[0][2], name: "T", decimals } });
-  const alchemy = async (says) => (await ask("getErc20Balances", AL, { alchemy_getTokenMetadata: meta(6), ...says })).v;
-  eq("Alchemy: no token list is a failed read, an empty one is not",
-    [await alchemy({ alchemy_getTokenBalances: { result: {} } }), await alchemy({ alchemy_getTokenBalances: list() })], ["threw", []]);
-  const gap = { alchemy_getTokenBalances: list([1, word(RAW)], [2, null]) };
-  eq("Alchemy: for a row without a balance the contract is asked", await alchemy({ ...gap, [BAL]: { result: word(RAW) } }), [["T1", 10000, 6], ["T2", 10000, 6]]);
-  eq("Alchemy: a contract that reverts has no balance, and one that nobody could ask fails the read",
-    [await alchemy({ ...gap, [BAL]: reverts }), await alchemy({ ...gap, [BAL]: busy })], [[["T1", 10000, 6]], "threw"]);
-  const nodec = { alchemy_getTokenBalances: list([1, word(RAW)], [2, word(RAW)]), alchemy_getTokenMetadata: (p) => meta(p[0] === X(1) ? 6 : null)(p) };
-  eq("Alchemy: decimals that are not given are read from the contract, not taken for 18", await alchemy({ ...nodec, [DEC]: { result: word(6) } }), [["T1", 10000, 6], ["T2", 10000, 6]]);
-  eq("Alchemy: decimals that nobody could read fail the read", await alchemy({ ...nodec, [DEC]: busy }), "threw");
+  const listed = (...rows) => ({ erc20: rows.map(([n, balance, decimals]) => ({ token_address: X(n), symbol: "T" + n, name: "T", balance, decimals })) });
+  const viaNode = async (says) => (await ask("getErc20Balances", MO, says, true)).v;
+  eq("Moralis: no token list is a failed read, an empty one is not", [await viaNode({ erc20: {} }), await viaNode({ erc20: [] })], ["threw", []]);
+  const nodec = listed([1, String(RAW), "6"], [2, String(RAW), null]);
+  eq("decimals that are not given are read from the contract, not taken for 18", await viaNode({ ...nodec, [DEC]: { result: word(6) } }), [["T1", 10000, 6], ["T2", 10000, 6]]);
+  eq("decimals that nobody could read fail the read", await viaNode({ ...nodec, [DEC]: busy }), "threw");
   // Anybody can send a wallet a token, so what a token itself says must not end the scan.
   eq("a token that has no decimals, or impossible ones, is left out and ends no scan",
-    [await alchemy({ ...nodec, [DEC]: reverts }), await alchemy({ ...nodec, [DEC]: { result: "0x" } }), await alchemy({ ...nodec, [DEC]: { result: "0x" + "f".repeat(64) } }), await alchemy({ ...nodec, [DEC]: { result: "0x06" } })],
+    [await viaNode({ ...nodec, [DEC]: reverts }), await viaNode({ ...nodec, [DEC]: { result: "0x" } }), await viaNode({ ...nodec, [DEC]: { result: "0x" + "f".repeat(64) } }), await viaNode({ ...nodec, [DEC]: { result: "0x06" } })],
     Array(4).fill([["T1", 10000, 6]]));
 
   const moralis = (row, says = {}) => ask("getErc20Balances", MO, { erc20: [{ token_address: X(1), symbol: "T1", name: "T", balance: String(RAW), decimals: "6", ...row }], ...says }).then((r) => r.v);
@@ -366,15 +363,15 @@ check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unma
 {
   const vars = varNames(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
   const code = (...names) => providerConfig(names.map((name) => ({ name, type: "secret_text" })), vars).code;
-  const E = "ETHERSCAN_API_KEY", AL = "ALCHEMY_KEY", MO = "MORALIS_KEY";
+  const E = "ETHERSCAN_API_KEY", MO = "MORALIS_KEY";
   check("provider set-up: the names under vars are found, and Ethereum's node is one of them", vars.includes("ETH_RPC_URL") && vars.length > 5 && !vars.some((v) => /:|\//.test(v)), vars);
-  const got = [code(E, AL), code(E, MO, ...NODES), code(E, MO), code(E, ...NODES), code(E, MO, ...NODES.slice(1)), code(E), code(AL), code()];
-  check("provider set-up: only the two complete ones pass, as in the table of SECRETS.md", JSON.stringify(got) === "[0,0,1,1,1,1,1,1]", got);
+  const got = [code(E, MO, ...NODES), code(E, MO), code(E, ...NODES), code(E, MO, ...NODES.slice(1)), code(E), code(MO, ...NODES), code()];
+  check("provider set-up: only the complete one passes, as in the table of SECRETS.md", JSON.stringify(got) === "[0,1,1,1,1,1,1]", got);
   const diag = (keys_present) => providerConfig({ keys_present }, vars).code;
-  const viaDiag = [diag({ [E]: true, [AL]: true, [MO]: false }), diag({ [E]: true, [AL]: false, [MO]: false }), diag({ [E]: true, [AL]: false, [MO]: true })];
+  const viaDiag = [diag({ [E]: true, [MO]: true, ...Object.fromEntries(NODES.map((n) => [n, true])) }), diag({ [E]: true, [MO]: false }), diag({ [E]: true, [MO]: true })];
   check("provider set-up: from the diagnostic route, what it does not list stays unknown and is not a no", JSON.stringify(viaDiag) === "[0,1,2]", viaDiag);
   const LEAK = "synthetic-value-that-must-not-show";
-  const texts = [LEAK, { [AL]: LEAK }, [LEAK], [{ name: LEAK, value: LEAK }, { name: AL, value: LEAK }], { keys_present: { [AL]: LEAK, [LEAK]: true } }, null].map((i) => providerConfig(i, vars));
+  const texts = [LEAK, { [MO]: LEAK }, [LEAK], [{ name: LEAK, value: LEAK }, { name: MO, value: LEAK }], { keys_present: { [MO]: LEAK, [LEAK]: true } }, null].map((i) => providerConfig(i, vars));
   check("provider set-up: whatever comes in, no value and no unknown name comes out", texts.every((t) => !t.text.includes(LEAK)) && [0, 1, 2, 5].every((i) => texts[i].code === 2), texts);
 }
 h.restore();

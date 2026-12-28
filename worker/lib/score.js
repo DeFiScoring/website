@@ -1,6 +1,6 @@
 // worker/lib/score.js
 // ----------------------------------------------------------------------------
-// Multi-chain wallet credit score (300–850, FICO-style).
+// Multi-chain wallet credit score (300–850).
 //
 // Composes the outputs of T3 (portfolio) + T4 (defi, nfts) into 5 named
 // pillars, each tagged `real: true/false` so the dashboard can be honest
@@ -490,7 +490,7 @@ export function pillarLiquidityProvision(defiByChain) {
   }
   if (unverified) {
     // Say so rather than implying the count is live positions.
-    rationale += ' Counts on some chains are position NFTs held, which may include closed positions (no Alchemy key).';
+    rationale += ' Counts on some chains are position NFTs held, which may include closed positions (no node to check them on).';
   }
   if (truncated) {
     rationale += ` Only the first ${20} positions per chain are checked, so this is a floor.`;
@@ -665,8 +665,7 @@ export async function pillarAccountAge(env, wallet) {
 
   // A chain the plan leaves out is the same for every wallet, so for a day no
   // scan asks for it again: the call would only take the place of another one.
-  // With a node set up it is another question, so that has its own list.
-  const leftOutKey = `age:left-out:v1${env.ALCHEMY_KEY ? ':alchemy' : ''}`;
+  const leftOutKey = 'age:left-out:v1';
   const known = missing.length && env.DEFI_CACHE ? await env.DEFI_CACHE.get(leftOutKey, 'json').catch(() => null) : null;
   const leftOut = new Set(Array.isArray(known) ? known : []);
   const toAsk = missing.filter((c) => !leftOut.has(c.id));
@@ -881,7 +880,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain, 
     adjustments.push({ name: 'over_concentrated', delta: -50, reason: `${Math.round(Ph.topPositionShare*100)}% in single position` });
   }
 
-  // Clamp to FICO range.
+  // Clamp to 300–850.
   const score = Math.max(300, Math.min(850, baseScore));
   const score_band = bandForScore(score);
 

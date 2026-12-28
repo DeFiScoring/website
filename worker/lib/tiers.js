@@ -204,8 +204,9 @@ function windowFor(quotaKey) {
 /**
  * Atomically check-and-increment a per-user quota counter. Returns
  * { ok: true, used, limit } or { ok: false, used, limit, retry_at }.
+ * `countAs` keeps a separate count under the same plan limit.
  */
-export async function consumeQuota(env, userId, tier, quotaKey, amount = 1) {
+export async function consumeQuota(env, userId, tier, quotaKey, amount = 1, { countAs = quotaKey } = {}) {
   const limit = tierLimit(tier, quotaKey);
   if (limit === 0) return { ok: false, used: 0, limit: 0, retry_at: null };
 
@@ -223,12 +224,12 @@ export async function consumeQuota(env, userId, tier, quotaKey, amount = 1) {
        window_end   = CASE WHEN tier_quotas.window_end <= ?4 THEN ?5 ELSE tier_quotas.window_end END
      WHERE tier_quotas.window_end <= ?4 OR tier_quotas.used + ?3 <= ?6
      RETURNING used, window_end`
-  ).bind(userId, quotaKey, amount, now, now + windowMs, limit).first();
+  ).bind(userId, countAs, amount, now, now + windowMs, limit).first();
   if (row) return { ok: true, used: row.used, limit, retry_at: row.window_end };
 
   const cur = await env.HEALTH_DB.prepare(
     "SELECT used, window_end FROM tier_quotas WHERE user_id = ? AND quota_key = ?"
-  ).bind(userId, quotaKey).first();
+  ).bind(userId, countAs).first();
   const open = cur && cur.window_end > now;
   return { ok: false, used: open ? cur.used : 0, limit, retry_at: open ? cur.window_end : now + windowMs };
 }

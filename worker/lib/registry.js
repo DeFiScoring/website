@@ -178,6 +178,20 @@ export async function createAsset(db, { id, status = 'candidate', validFrom }, p
 }
 
 /**
+ * One native asset per chain (docs/data-contracts/identifiers.md): a second coin type on the same chain
+ * would be a second key for the same thing. `n` is a normalizeDeployment() result; `exceptId` is a deployment
+ * the caller is closing.
+ */
+const OTHER_NATIVE_SQL = `SELECT natural_key FROM registry_deployments
+    WHERE chain_namespace = ? AND chain_reference = ? AND asset_namespace = 'slip44' AND natural_key <> ? AND id <> ? AND valid_to IS NULL LIMIT 1`;
+async function otherNative(db, n, exceptId = '') {
+  if (n.parts?.assetNamespace !== 'slip44') return null;
+  const binds = [n.parts.chainNamespace, n.parts.chainReference, n.key, exceptId];
+  const row = await db.prepare(OTHER_NATIVE_SQL).bind(...binds).first();
+  return { key: row?.natural_key ?? null, sql: OTHER_NATIVE_SQL, binds };
+}
+
+/**
  * Add a chain deployment. `deployment` holds the natural-key parts (any
  * accepted spelling); the stored key is the normalized one.
  */
@@ -188,6 +202,8 @@ export async function addDeployment(db, deployment, prov, ev) {
   const n = normalizeDeployment(deployment);
   if (n.status !== PARSE_STATUS.valid) throw new RegistryError('BAD_NATURAL_KEY', `natural key ${n.status}`);
   const standard = TOKEN_STANDARD_BY_NAMESPACE[n.parts.assetNamespace];
+  const native = await otherNative(db, n);
+  if (native?.key) throw new RegistryError('NATIVE_EXISTS', `this chain's native asset is already recorded as ${native.key}`);
   const decimals = deployment.decimals == null ? null : Number(deployment.decimals);
   if (decimals != null && !(Number.isInteger(decimals) && decimals >= 0 && decimals <= 255)) {
     throw new RegistryError('BAD_VALUE', 'decimals must be an integer 0–255 or null');
@@ -352,5 +368,5 @@ export async function relationshipsAsOf(db, subjectId, opts) {
 // Building blocks for multi-row operations (worker/lib/registry-lifecycle.js).
 export const _internals = {
   AS_OF_SQL, asOfBinds, LATER_SQL, PUBLISHED_SQL, asKnown, deploymentAsKnown, times, eventStmt, eventExists, provValues, PROV_SQL, PROV_QS, classify,
-  requireId, validateEvent, TOKEN_STANDARD_BY_NAMESPACE,
+  requireId, validateEvent, TOKEN_STANDARD_BY_NAMESPACE, otherNative,
 };

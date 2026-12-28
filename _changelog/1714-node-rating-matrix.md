@@ -7,3 +7,4 @@
   simulator, independently reviewed, verified on a real node, approved for publication.
 - Nothing is approved, and no real node has been tested. No source, network or switch changes.
 - `node scripts/node-rating-matrix.mjs --check` fails when a claim no longer matches the code.
+- `npm test` now runs `test/node-rating-matrix.mjs`: a new chain read needs its row in the matrix.

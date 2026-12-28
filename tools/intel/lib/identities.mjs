@@ -195,7 +195,7 @@ export function permissionMatrixMarkdown(contract) {
 // The formats with a fixed shape are INT-015's own (redaction.js), so the
 // repository scan knows every token that ingestion knows. Its rule for
 // NAME=value is not used here: in source code it matches ordinary assignments.
-const FIXED_SHAPES = new Set(["private_key", "github_token", "aws_access_key_id", "slack_token", "stripe_key", "google_api_key", "npm_token", "jwt"]);
+const FIXED_SHAPES = new Set(["private_key", "github_token", "gitlab_token", "aws_access_key_id", "slack_token", "stripe_key", "google_api_key", "npm_token", "jwt"]);
 const SECRET_PATTERNS = [
   // Without the g flag: test() must not remember a position.
   ...DETECTORS.filter((d) => FIXED_SHAPES.has(d.id)).map((d) => new RegExp(d.re.source, d.re.flags.replace("g", ""))),

@@ -79,6 +79,25 @@ function client(store, opts = {}) {
   clock = BASE;
 }
 
+/* ---------- records that are held already ---------- */
+{
+  const ch = channelStore(), asked = [];
+  const c = client(ch, { transport: { get: (rel, o) => { asked.push(rel); return memoryTransport(ch.map).get(rel, o); } } });
+  const objects = async () => { asked.length = 0; const r = await c.sync(); return [r.ok, asked.filter((k) => k.startsWith("objects/")).length]; };
+  const at = (key) => path.join(c.dirs.gens, fs.readdirSync(c.dirs.gens).find((d) => d.startsWith("g1-")), "objects", key.split("/").pop());
+  await ch.publish(relKey, rel1);
+  check("held records: the first sync downloads every record", (await objects()).join() === "true,2");
+  // The same length and another byte, so that only the hash can tell.
+  const held = at([...rel1.objects.keys()][0]), was = fs.readFileSync(held), bad = Buffer.from(was); bad[5] ^= 1;
+  fs.writeFileSync(held, bad);
+  await ch.publish(relKey, rel2);
+  const r = await objects();
+  check("held records: the next one downloads the new record and the damaged one, and activates", r.join() === "true,2" && (await c.status()).generation === 2, r);
+  await ch.publish(relKey2, (await buildRelease([recA, recB, recC], { generation: 3, previous: { generation: 2, manifest_sha256: sha2 }, created: T0 + 3700e3 })));
+  const g3 = await objects();
+  check("held records: a release without new records downloads none, and its copies verify", g3.join() === "true,0" && (await c.status()).generation === 3 && (await c.get("rec_fix_gamma")).ok, g3);
+}
+
 /* ---------- NT-T08-a: tampered manifest, altered object, wrong key; previous release stays active ---------- */
 async function withActive(fn) {
   const ch = channelStore();
@@ -110,7 +129,7 @@ await withActive(async (ch, c) => {
 });
 await withActive(async (ch, c) => {
   await ch.publish(relKey, rel2);
-  const k = [...rel2.objects.keys()].find((x) => rel2.objects.get(x) === recordBytes(recC) || true);
+  const k = [...rel2.objects.keys()].find((x) => !rel1.objects.has(x)); // the new record: what the client holds already is not downloaded
   const bytes = new Uint8Array(rel2.objects.get(k));
   bytes[bytes.length - 3] ^= 1;
   ch.map.set(k, bytes);

@@ -1,5 +1,5 @@
 {
-  "$comment": "Code index contract (INT-035, #1103). Provisional. The snapshot interface belongs to INT-031 (#1099, tools/intel/code/repo-index.mjs) and the structural extractor to INT-032 (#1100, tools/intel/code/graph.mjs); this contract states what the index consumes from them. The command uses both. Checked by test/intel-code-index.mjs.",
+  "$comment": "Code index contract (INT-035, #1103). Provisional. The snapshot interface belongs to INT-031 (#1099, tools/intel/code/repo-index.mjs) and the structural extractor to INT-032 (#1100, tools/intel/code/graph.mjs); this contract states what the index consumes from them. The command uses both; the extractor is also the library default. Checked by test/intel-code-index.mjs.",
   "schema": "intel.code-index.v1",
   "status": "provisional",
   "issue": 1103,
@@ -16,9 +16,9 @@
       "pure": "extract must depend only on (path, text)"
     }
   },
-  "extractor": { "reference": "ref-js-regex", "version": "2", "status": "stand-in; the command uses INT-032 structuralExtractor" },
+  "extractor": { "name": "intel-js-structure", "version": "2+intel-liquid-includes.1+headings.2+sql.1", "reads": ["JavaScript modules", "Markdown headings", "SQL CREATE statements", "Liquid layouts and includes"] },
   "document": {
-    "fields": ["schema", "commit", "policy_sha256", "extractor", "files", "edges"],
+    "fields": ["schema", "commit", "policy_sha256", "scope", "extractor", "files", "edges"],
     "file": ["blob", "language", "symbols", "imports", "chunks"],
     "import": ["specifier", "line", "kind", "resolved"],
     "chunk": ["id", "start_line", "end_line", "digest", "symbol", "text"],
@@ -31,6 +31,6 @@
     "publish_order": ["object", "revision pointer", "CURRENT"],
     "write": "temporary file in the same directory, then rename"
   },
-  "refusals": ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "current_commit_mismatch", "bad_commit", "bad_digest", "bad_current", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision", "index_policy_outdated"],
+  "refusals": ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "current_commit_mismatch", "bad_commit", "bad_digest", "bad_current", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision", "index_policy_outdated", "commit_not_indexed"],
   "always_excluded": ["node_modules/", ".git/", "heldout/", "held-out/", "eval-answers/", "tools/intel/bench/", "tools/intel/replay/data/", "answer-key.* files", "scripts/validation/build-explanation-corpus.mjs"]
 }

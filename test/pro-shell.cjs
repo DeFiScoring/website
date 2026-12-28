@@ -168,7 +168,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         positions: [
           { name: "Native ETH", chain: "Ethereum", chainId: "eth", amount: 1.5, symbol: "ETH", value_usd: 3000.1, price_status: "priced", contract: "native" },
           { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" }],
-        chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }] };
+        chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "moralis: 429" }] };
       const r = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => route.fulfill({ status: 200, contentType: "application/json",
         body: JSON.stringify(u.pathname === "/api/portfolio" ? PORT : u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" }, flags: { pro_reports: true } })
           : u.pathname === "/api/auth/me" ? { success: true, user: { id: "u1", primary_wallet: W } }
@@ -404,7 +404,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await P.locator("[data-case]").first().click();
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pc-to-report").click()]);
       const doc = await previewDoc(P);
-      ok("#811 case → report: the incident section shows the original fire time and its evidence", doc.includes("2026-12-10T10:00:00Z") && doc.includes("ev_10_00"), doc.slice(0, 300));
+      ok("#811 case → report: the incident section shows the original fire time and its evidence", doc.includes("10 Dec 2026, 10:00 UTC") && doc.includes("ev_10_00"), doc.slice(0, 300));
       ok("#811 case → report: gap, reorg replacement and blocked delivery are in the exported section", /Monitoring gap — nothing checked/.test(doc) && /reorg/.test(doc) && /Delivery to webhook/.test(doc));
       await r.ctx.close();
     }
@@ -416,6 +416,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("#813 dossier: TVL, withdrawals, credit limits and debt are separate; conflicting sources named", ["TVL", "Available withdrawals", "Credit limits", "Debt outstanding"].every((l) => t.includes(l)) && /Sources disagree/.test(t));
       ok("#813 dossier: the audit does not cover the current version and is not a safety claim", /No — earlier implementation/.test(t) && /not a general safety guarantee/.test(t));
       ok("#813 dossier: the affected book opens for a member", /book bk_sample, position p1/.test(await P.locator("#pd-affected").innerText()));
+      await P.locator('.pd-book[data-book="bk_sample"] summary').focus(); await P.keyboard.press("Enter");
+      ok("#813 dossier: the keyboard opens the book, with the affected position marked", /p1[\s\S]*syn-lend:weth[\s\S]*Affected/.test(await P.locator(".pd-book table").innerText()));
       await P.selectOption("#pd-viewer", "nobody");
       const aff = await P.locator("#pd-affected").innerText();
       ok("#813 dossier: a viewer without book access sees no account information; focus stays on the control", /No book you can open is affected/.test(aff) && !/bk_|p1|p9/.test(aff) && (await P.evaluate(() => document.activeElement.id)) === "pd-viewer");
@@ -435,7 +437,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const P = r.page;
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-proto-report").click()]);
       const doc = await previewDoc(P);
-      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 2026-12-10T00:00:00Z/.test(doc) && /Proposed — not in effect/.test(doc) && /Simulated sample dated 2026-12-10/.test(doc) && !/from=/.test(P.url()));
+      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 10 Dec 2026, 00:00 UTC/.test(doc) && /Proposed — not in effect/.test(doc) && /Simulated sample dated 2026-12-10/.test(doc) && !/from=/.test(P.url()));
       await r.ctx.close();
     }
     {
@@ -465,7 +467,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("#815 pending, receivable and restricted are not cash now", /Available now\s+2000/.test(t) && /Pending \(not cash now\)\s+4000/.test(t) && /Restricted \(not cash now\)\s+100/.test(t) && /leg inaccessible/.test(t));
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-lt-report").click()]);
       const doc = await previewDoc(P);
-      ok("#815 look-through → report: availability split and the unresolved leg", /Position look-through/.test(doc) && /Pending \(not cash now\)/.test(doc) && /leg_inaccessible/.test(doc));
+      ok("#815 look-through → report: availability split and the unresolved leg", /Position look-through/.test(doc) && /Pending \(not cash now\)/.test(doc) && /Leg inaccessible/.test(doc) && !/leg_inaccessible/.test(doc));
       await r.ctx.close();
     }
     // ---- News impact (#853–#855) ----

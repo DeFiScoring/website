@@ -79,11 +79,21 @@ reviewer role exists, #232 restricts the queue to existing administrators.
 | Incident | open, acknowledged, dispositioned, reopened | built | `reviewer-incident.mjs` form checks |
 | Incident | attribution complete, partial (inconsistent parts flagged), unavailable, none stored | built | `reviewer-incident.mjs` |
 | Incident | coverage-loss incident, no rating change asserted | engine | `incidents.mjs` |
-| Incident | concurrent edit conflict (`409`, entries kept, reload their change) | built | `reviewer-incident-a11y.cjs` |
+| Incident, report | not found, which is also what "not yours" reads as: one neutral message and a link to the asset index | built | `reviewer-incident-a11y.cjs`; `reviewer-report-a11y.cjs` |
+| Incident | concurrent edit conflict (`409`, entries kept, load the latest version; a replay of an attribution that has changed since is dropped) | built | `reviewer-incident-a11y.cjs` |
+| Incident | an action the service refused, or did not answer: the reason in words, entries kept; no answer is "we cannot tell whether this was saved" | built | `reviewer-incident.mjs`; `reviewer-incident-a11y.cjs` |
 | Incident | evidence diff, attached reports, assignee | frames only | handlers exist |
 | Report | verified, corrected or superseded banner, inputs not retained, integrity failure | built | `reviewer-report.mjs` |
+| Incident, report | service not available yet (a link to the asset index), or no answer ("Try again"); nothing was changed | built | `reviewer-incident-a11y.cjs`; `reviewer-report-a11y.cjs` |
+| Report | deleted or expired (`410`, with a link to the asset index), regeneration refused | built | `reviewer-report-a11y.cjs` |
 | Report | generating, failed, expired artifact | frames only | — |
 | Queue | empty, loading, filtered with no matches, grouped incident | frames only | list handler in `reviewer-api.mjs` |
+
+Both pages show reasons, refusals and history entries as sentences. The words
+are in the page scripts; `test/reviewer-incident.mjs` and
+`test/reviewer-report.mjs` read the codes from the Worker modules, so a new one
+fails there first. A code without words gets a general sentence, and only the
+browser console names it.
 
 ## API contract table (proposed paths)
 

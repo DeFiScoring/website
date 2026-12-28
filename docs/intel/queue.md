@@ -363,11 +363,15 @@ them.
 
 ## Proposed Wrangler configuration (not applied)
 
+The configuration in use is `tools/intel/infra/wrangler.jsonc`, with the queues
+`intel-work-queue` and `intel-work-queue-dlq`. This is the first proposal, kept
+for its reasoning.
+
 This change does not edit `wrangler.jsonc`, create queues or deploy. For the
 owner, the intended consumer configuration is:
 
 ```jsonc
-// proposed only; queue names and limits for owner review
+// the first proposal; the names in use are in tools/intel/infra/wrangler.jsonc
 "queues": {
   "producers": [{ "binding": "INTEL_INGEST", "queue": "intel-ingest" }],
   "consumers": [

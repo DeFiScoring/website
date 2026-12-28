@@ -1,5 +1,5 @@
 {
-  "$comment": "Financial model validation and methodology versioning contract (INT-048, DeFiScoring/website#1116). Internal engineering-intelligence pipeline only; never customer-facing. tools/intel/finance/*.js implement it; test/intel-model-validation.mjs fails when the two disagree. Breaking changes bump contract_version and add model-validation.v2.json. Evidence kinds invariant_suite, stress_benchmark and reference_comparison, and release_signature, are provisional until DeFiScoring/website#1114, #1115, #1111 and #1086.",
+  "$comment": "Financial model validation and methodology versioning contract (INT-048, DeFiScoring/website#1116). Internal engineering-intelligence pipeline only; never customer-facing. tools/intel/finance/*.js implement it; test/intel-model-validation.mjs fails when the two disagree. Breaking changes bump contract_version and add model-validation.v2.json. evidence_sources names the module that measures each finance evidence kind.",
   "contract": "intel.model-validation",
   "contract_version": "1",
   "status": "proposed",
@@ -7,7 +7,7 @@
     "methodology": "intel.methodology-version/1",
     "leakage": "intel.leakage-scan/3",
     "drift": "intel.drift-scan/2",
-    "report": "intel.validation-report/2",
+    "report": "intel.validation-report/3",
     "gate": "intel.qualification-gate/2",
     "recommendation": "intel.promotion-recommendation/2",
     "signing_context": "intel.validation-report-release/1"
@@ -192,11 +192,10 @@
     "banned patterns": "scripts/validation/walk-forward.mjs BANNED_PHRASES",
     "canonical JSON": "worker/lib/model-registry.js canonicalJson; parameters_hash = 'sha256:' + paramsHash"
   },
-  "provisional_until": {
-    "invariant_suite": "DeFiScoring/website#1114",
-    "stress_benchmark": "DeFiScoring/website#1115",
-    "reference_comparison": "DeFiScoring/website#1111",
-    "release_signature": "DeFiScoring/website#1086"
+  "evidence_sources": {
+    "invariant_suite": "tools/intel/finance/invariants.js runInvariants",
+    "stress_benchmark": "tools/intel/finance/stress-scenarios.js checkScenario",
+    "reference_comparison": "tools/intel/finance/finmath-vectors.mjs compareFinmath"
   },
   "limits": {
     "MAX_DEPTH": 16,
@@ -921,7 +920,7 @@
         "signed_at",
         "signature"
       ],
-      "description": "Ed25519 over UTF-8 '<signing_context>\\n<report_hash>'. Not covered by report_hash. Provisional until DeFiScoring/website#1086.",
+      "description": "Ed25519 over UTF-8 '<signing_context>\\n<report_hash>'. Not covered by report_hash. The trust root is injected: tools/intel/lib/signed-envelope.mjs (#1086) has no payload type for a validation report.",
       "additionalProperties": false,
       "properties": {
         "algorithm": {
@@ -1109,7 +1108,7 @@
         "claims",
         "lint",
         "limitations",
-        "provisional_until",
+        "evidence_sources",
         "report_hash"
       ],
       "description": "inputs holds the snapshotted, sorted inputs; every other field is derived from them. The gate rebuilds the report from inputs and refuses (report_invalid) unless the rebuilt report_hash equals the stored one.",
