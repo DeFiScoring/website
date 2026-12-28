@@ -15,7 +15,7 @@
 - Do not replace the key while rows exist: older rows can then no longer be found for a deletion.
 - `POST /api/v2/reports/reviews/:id/state` accepts `outcome: { disposition, evidence_items, evidence_permitted }` with an approval. An approval without it is kept and does not count as completed. The review page asks for the disposition only while the figures are on; the answer is optional. It counts the evidence records of the opened file, and `evidence_permitted` is false when the report is withheld or a record was retracted.
 - `POST /api/v2/reports/reviews/:id/opened` writes `retrieval_verified` when someone opens the file of an approved report and it matches. It counts once per approval.
-- **Before it is switched on:** the privacy page has to name this data (owner), and `REVIEW_TELEMETRY_KEY` has to be set.
+- **Before it is switched on:** `REVIEW_TELEMETRY_KEY` has to be set. The privacy page names this data (section 1). Change that text first if the recorded fields, the purpose or the 180 days change.
 
 ## Review interchange v1 (#803)
 - The contract is `validation/reconstruction/contract.md`. Fixtures in the same folder are a JSON envelope, a CSV export with reordered columns, a notification stream with a duplicate, a late old revision and a withdrawal, snapshot retention cases, and a separately written answer key.
