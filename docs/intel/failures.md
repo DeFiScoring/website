@@ -1,8 +1,30 @@
 # Failure records (INT-010, #1078)
 
-Status: **provisional**. Contract `intel.failure-records/1.2.0` in `tools/intel/contracts/failure-records.v1.json`. Library `tools/intel/lib/failures.mjs`. Test `test/intel-failures.mjs`.
+Status: **provisional**. Contract `intel.failure-records/1.2.0` in `tools/intel/contracts/failure-records.v1.json`. Library `tools/intel/lib/failures.mjs`. Tests `test/intel-failures.mjs` and, for the command, `test/intel-local-failures.mjs`.
 
-This is part of the internal engineering intelligence system (architecture: `docs/intel/architecture.md`, #1069). Nothing here is customer-facing, and nothing here changes CI. The library reads what the GitHub Actions API already says about a run and turns it into records. It does not call the API itself. INT-011 (collector) and INT-012 (backfill) supply the inputs.
+This is part of the internal engineering intelligence system (architecture: `docs/intel/architecture.md`, #1069). Nothing here is customer-facing, and nothing here changes CI. The library reads what the GitHub Actions API already says about a run and turns it into records. It does not call the API itself: [the capture command](#the-capture-command) supplies the inputs.
+
+## The capture command
+
+```bash
+node --no-warnings tools/intel/local/failures.mjs --repo OWNER/NAME --run RUN_ID \
+  --artifact 'ci-intel-{attempt}' --out DIR
+```
+
+It captures one completed run. It reads the run, every attempt, their jobs and the artifact list, and writes the records to `DIR/failures.jsonl`. `--artifact` names what the workflow should have uploaded, as for [the collector command](collector.md#the-collector-command).
+
+- **Refused**, as in the collector: a workflow that is not listed, a run that is not trusted (pull requests, forks, other branches) or has not completed. In GitHub Actions the collector's context is checked first. The token is read from `GH_TOKEN` and goes to `api.github.com` only.
+- **Not captured, therefore:** failures of pull request runs.
+- **Job logs are not read.** Every failure is `conclusion-only`: no message and no fingerprint.
+- **Interrupted.** `DIR` must be new or empty, and is made once everything was read. Run the same command again. Only if the write itself broke off can `DIR` hold a `failures.jsonl.part`; then name another one.
+- **Repeated.** The same run gives the same records, apart from `fetched_at`. A later attempt gives a new capture, in another directory.
+- **The report** has codes and counts, no names from the run. The records hold redacted names, so keep the file private.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | captured |
+| 1 | refused or failed, with a `reason` and nothing captured. Or `incomplete`: captured, but `problems` counts what is unknown, such as an attempt GitHub no longer has |
+| 2 | wrong usage |
 
 ## What is recorded
 

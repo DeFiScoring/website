@@ -21,14 +21,14 @@
       "from": "INT-039",
       "issue": 1107,
       "status": "provisional",
-      "use": "stand-in: commits touching worker/ as knowledge-candidate repair records"
+      "use": "held-out replay: stand-in, commits touching worker/ as knowledge-candidate repair records; offer.mjs: INT-039 candidates admitted in the INT-025 log"
     },
     {
       "interface": "intel.regression-fixture.v1",
       "from": "INT-040",
       "issue": 1108,
       "status": "provisional",
-      "use": "not consumed yet; candidate for stronger relevance labels"
+      "use": "held-out replay: not consumed; offer.mjs replays the fixture of a repair with the target as head"
     },
     {
       "interface": "intel.rejected-solution.v1",

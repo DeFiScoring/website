@@ -1,96 +1,67 @@
-// Reference extractor for the code index (INT-035, #1103).
-//
-// STAND-IN. Symbol, import and dependency extraction belongs to INT-032
-// (#1100), which is unclaimed at main 681edb54. The index takes any extractor
-// with the interface below. This one is deliberately small: regular
-// expressions over a masked copy of the source, not a parser. INT-032 replaces
-// it by passing its own extractor; the index then rebuilds everything, because
-// the extractor's name and version are part of the index identity.
+// The code index's extractor (INT-035, #1103): what each file declares and
+// imports, read with the INT-032 (#1100) parsers.
 //
 // Interface (intel.code-index.v1, "extractor"):
 //   extractor.name, extractor.version     strings; part of the index identity
 //   extractor.extract(path, text) -> {
-//     language: "js" | "markdown" | "json" | "text",
+//     language: "js" | "markdown" | "sql" | "json" | "text",
 //     symbols:  [{ name, kind, line, end_line, exported }],
-//     imports:  [{ specifier, line, kind: "static" | "dynamic" | "require" | "reexport" }],
+//     imports:  [{ specifier, line, kind }],
 //   }
 // It must be a pure function of (path, text): the index reuses an extract
-// for every revision in which the file's blob is unchanged.
+// for every revision in which the file's blob is unchanged. Changing what any
+// part returns needs a new version, so that every index is built again.
 
-export const NAME = "ref-js-regex";
-export const VERSION = "2";
+import { parseModule, PARSER } from "./js-parse.mjs";
+import { classify, statements } from "./sql.mjs";
 
+export const LIQUID_PARSER = Object.freeze({ name: "intel-liquid-includes", version: "1" });
 const JS = /\.(?:m?js|cjs)$/;
-export const languageOf = (p) => JS.test(p) ? "js" : /\.md$/.test(p) ? "markdown" : /\.json$/.test(p) ? "json" : "text";
-
-/**
- * Replaces comments and template-literal text with spaces, keeping newlines
- * and the length, so offsets and line numbers are unchanged. Quoted strings
- * are kept, because import specifiers are quoted strings. A `${…}` inside a
- * template is masked with it. Regular-expression literals are not recognised:
- * a quote or slash inside one can mis-mask the rest of that line (limitation).
- */
-export function mask(src) {
-  const out = src.split("");
-  const blank = (a, b) => { for (let k = a; k < b && k < out.length; k++) if (out[k] !== "\n") out[k] = " "; };
-  let i = 0;
-  while (i < src.length) {
-    const c = src[i], n = src[i + 1];
-    if (c === "/" && n === "/") { const e = src.indexOf("\n", i); const end = e < 0 ? src.length : e; blank(i, end); i = end; continue; }
-    if (c === "/" && n === "*") { const e = src.indexOf("*/", i + 2); const end = e < 0 ? src.length : e + 2; blank(i, end); i = end; continue; }
-    if (c === '"' || c === "'") {
-      let j = i + 1;
-      while (j < src.length && src[j] !== c && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
-      i = j + 1; continue;
-    }
-    if (c === "`") {
-      let j = i + 1, depth = 0;
-      while (j < src.length) {
-        if (src[j] === "\\") { j += 2; continue; }
-        if (depth === 0 && src[j] === "`") break;
-        if (src[j] === "$" && src[j + 1] === "{") { depth++; j += 2; continue; }
-        if (depth > 0 && src[j] === "}") depth--;
-        j++;
-      }
-      blank(i + 1, j); i = j + 1; continue;
-    }
-    i++;
-  }
-  return out.join("");
-}
-
-const lineAt = (starts, off) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m] <= off) lo = m; else hi = m - 1; } return lo + 1; };
-const lineStarts = (s) => { const r = [0]; for (let i = 0; i < s.length; i++) if (s[i] === "\n") r.push(i + 1); return r; };
-
-const STATIC = /(?:^|[;\n])[ \t]*(import|export)\b(?:[^;'"`]*?\bfrom)?\s*(['"])([^'"\n]+)\2/g;
-const CALL = /\b(import|require)\s*\(\s*(['"])([^'"\n]+)\2\s*\)/g;
-const DECL = /^(export[ \t]+(?:default[ \t]+)?)?(?:(async[ \t]+)?(function)\*?[ \t]*\*?[ \t]*([A-Za-z_$][\w$]*)|(class)[ \t]+([A-Za-z_$][\w$]*)|(const|let|var)[ \t]+([A-Za-z_$][\w$]*))/;
-const EXPORT_LIST = /^export[ \t]*\{([^}]*)\}(?![ \t]*from)/gm;
+const PAGE = /\.(?:html|md|xml|markdown)$/;
+export const languageOf = (p) => JS.test(p) ? "js" : /\.md$/.test(p) ? "markdown" : /\.sql$/.test(p) ? "sql" : /\.json$/.test(p) ? "json" : "text";
 
 function extractJs(text) {
-  const m = mask(text), starts = lineStarts(text);
-  const imports = [];
-  for (const x of m.matchAll(STATIC)) {
-    const off = x.index + x[0].lastIndexOf(x[2] + x[3]);
-    imports.push({ specifier: x[3], line: lineAt(starts, off), kind: x[1] === "export" ? "reexport" : "static" });
-  }
-  for (const x of m.matchAll(CALL)) imports.push({ specifier: x[3], line: lineAt(starts, x.index), kind: x[1] === "require" ? "require" : "dynamic" });
-  const lines = m.split("\n");
-  const symbols = [];
-  lines.forEach((l, i) => {
-    const d = DECL.exec(l);
-    if (!d) return;
-    const kind = d[3] ? "function" : d[5] ? "class" : d[7];
-    symbols.push({ name: d[4] || d[6] || d[8], kind, line: i + 1, end_line: null, exported: !!d[1] });
-  });
-  const listed = new Set();
-  for (const x of m.matchAll(EXPORT_LIST)) for (const part of x[1].split(",")) { const local = part.trim().split(/\s+as\s+/)[0].trim(); if (local) listed.add(local); }
-  for (const s of symbols) if (listed.has(s.name)) s.exported = true;
-  closeSymbols(symbols, text.split("\n"));
-  return { language: "js", symbols, imports: sortImports(imports) };
+  const r = parseModule(text);
+  return {
+    symbols: r.symbols.map((s) => ({ name: s.name, kind: s.kind, line: s.start.line, end_line: s.end.line, exported: s.exported })),
+    imports: r.imports.filter((i) => i.specifier !== null).map((i) => ({ specifier: i.specifier, line: i.start.line, kind: i.kind })),
+  };
 }
 
-function extractMarkdown(text) {
+/** The tables, indexes, views and triggers a migration creates, with the lines of each statement. */
+function sqlSymbols(text) {
+  const line = (off) => text.slice(0, off).split("\n").length;
+  return statements(text).flatMap((st) => {
+    const f = classify(st), name = f.name ?? f.table;
+    return f.kind.startsWith("create-") && name ? [{ name, kind: f.kind.slice(7), line: line(st[0].s), end_line: line(st.at(-1).e - 1), exported: false }] : [];
+  });
+}
+
+/** Jekyll renders a page only if it has front matter; includes and layouts always. */
+export const isLiquidPage = (file, text) => PAGE.test(file) && (/^_(?:includes|layouts)\//.test(file) || /^---[ \t]*\r?\n/.test(text));
+
+/** Jekyll edges: {% include x %}, {% include_relative x %}, front matter layout. */
+export function parseLiquid(file, text) {
+  const imports = [];
+  const lineOf = (off) => text.slice(0, off).split("\n").length;
+  const colOf = (off) => off - (text.lastIndexOf("\n", off - 1) + 1) + 1;
+  const add = (kind, specifier, s, e) => imports.push({ specifier, kind, bindings: [], start: { line: lineOf(s), col: colOf(s) }, end: { line: lineOf(e - 1), col: colOf(e - 1) }, ...(specifier === null ? { computed: true } : {}) });
+  const fm = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+  const layout = fm && /^layout:[ \t]*(["']?)([\w./-]+)\1[ \t]*(?:#.*)?$/m.exec(fm[1]);
+  if (layout && !["null", "none", "false"].includes(layout[2])) {
+    const s = fm[0].indexOf(fm[1]) + layout.index;
+    add("layout", `/_layouts/${layout[2]}${/\.\w+$/.test(layout[2]) ? "" : ".html"}`, s, s + layout[0].length);
+  }
+  // Tags inside {% raw %} or {% comment %} are text.
+  const live = text.replace(/\{%-?\s*(raw|comment)\s*-?%\}[\s\S]*?\{%-?\s*end\1\s*-?%\}/g, (m) => m.replace(/[^\n]/g, " "));
+  for (const m of live.matchAll(/\{%-?\s*(include|include_relative)\s+(?:"([^"]+)"|'([^']+)'|([^\s%]+))[\s\S]*?%\}/g)) {
+    const name = m[2] ?? m[3] ?? m[4], computed = name.includes("{{") || name.includes("{%");
+    add("include", computed ? null : m[1] === "include" ? `/_includes/${name}` : `./${name}`, m.index, m.index + m[0].length);
+  }
+  return { module: "liquid", symbols: [], imports: imports.sort((a, b) => a.start.line - b.start.line || a.start.col - b.start.col), exports: [], errors: [] };
+}
+
+function headings(text) {
   const lines = text.split("\n");
   const symbols = [];
   let fence = false;
@@ -100,7 +71,7 @@ function extractMarkdown(text) {
     if (h) symbols.push({ name: h[2], kind: "heading", line: i + 1, end_line: null, exported: false });
   });
   closeSymbols(symbols, lines);
-  return { language: "markdown", symbols, imports: [] };
+  return symbols;
 }
 
 /** end_line: the line before the next symbol, without trailing blank lines. */
@@ -114,13 +85,17 @@ function closeSymbols(symbols, lines) {
 
 /** Order by UTF-16 code unit. localeCompare would make the index depend on the machine's locale. */
 export const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-const sortImports = (a) => a.sort((x, y) => x.line - y.line || byCodeUnit(x.specifier, y.specifier) || byCodeUnit(x.kind, y.kind));
 
-export function extract(path, text) {
-  const language = languageOf(path);
-  if (language === "js") return extractJs(text);
-  if (language === "markdown") return extractMarkdown(text);
-  return { language, symbols: [], imports: [] };
+export function extract(file, text) {
+  const language = languageOf(file);
+  if (language === "js") return { language, ...extractJs(text) };
+  const symbols = language === "markdown" ? headings(text) : language === "sql" ? sqlSymbols(text) : [];
+  const imports = isLiquidPage(file, text) ? parseLiquid(file, text).imports.filter((i) => i.specifier !== null).map((i) => ({ specifier: i.specifier, line: i.start.line, kind: i.kind })) : [];
+  return { language, symbols, imports };
 }
 
-export const referenceExtractor = Object.freeze({ name: NAME, version: VERSION, extract });
+export const structuralExtractor = Object.freeze({
+  name: PARSER.name,
+  version: `${PARSER.version}+${LIQUID_PARSER.name}.${LIQUID_PARSER.version}+headings.2+sql.1`,
+  extract,
+});

@@ -19,7 +19,7 @@ The owner answered ten decisions on 2026-12-23. **A date means answered, not per
 | Id | Record on | Decision | Answer | Still missing |
 |---|---|---|---|---|
 | D01 | #195 | Keep the licence deferral, or select a licensed primary and an independent corroborating source. | **Defer** (2026-12-15) | — |
-| D02 | #785 | Adopt the strict Cloudflare-native policy for pilot ingestion as an opt-in mode. | **Adopted for the pilot.** The #258 default is unchanged | — |
+| D02 | #785 | Adopt the strict Cloudflare-native policy for pilot ingestion as an opt-in mode. | **Adopted for the pilot.** The #258 default is unchanged. Which sources each rating may use outside the pilot: [rating-source-modes.md](rating-source-modes.md), proposed | — |
 | D03 | #785 | Sign the 25 network decisions. | **Signed as recorded.** Ethereum candidate-only, 24 blocked | — |
 | D04 | #785 | Record the node-family figures from dated vendor links. | **Not applicable:** node hosting is unsupported on Cloudflare | — |
 | D05 | #786 | Set the 15 Gateway gates to pass or blocked, each with a reviewer, a review date and an expiry. | open | the private worksheet |

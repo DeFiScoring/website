@@ -41,6 +41,10 @@
       "class": "restricted"
     },
     {
+      "id": "gitlab_token",
+      "class": "restricted"
+    },
+    {
       "id": "aws_access_key_id",
       "class": "restricted"
     },

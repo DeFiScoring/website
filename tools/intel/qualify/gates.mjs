@@ -29,6 +29,8 @@ export const REASONS = Object.freeze([
   "digest_mismatch", "mock_evidence", "unknown_source_kind", "wrong_subject", "wrong_gate", "stale_evidence",
   "future_evidence", "evaluator_not_independent", "heldout_missing", "heldout_contaminated", "heldout_not_registered",
   "malformed_evidence", "report_schema", "negative_suite_unconfigured",
+  // contract
+  "no_mandatory_gate",
   // promotion refusals
   "contract_provisional", "skip_level", "not_next_level", "level_not_qualified", "lower_level_not_qualified", "already_at_level", "assessment_contract_mismatch",
 ]);
@@ -112,9 +114,9 @@ export function evaluateGate(gate, e, ctx) {
       const { successes: k, n } = e;
       if (!Number.isInteger(k) || !Number.isInteger(n) || k < 0 || n < 0 || k > n) return out("rejected", "malformed_evidence");
       const m = { ...measured(k, n), threshold: gate.threshold ?? null, max: gate.max ?? null, min_n: gate.min_n };
-      if (n < gate.min_n) return out("fail", "insufficient_denominator", m);
+      if (!(n >= gate.min_n)) return out("fail", "insufficient_denominator", m);
       if (gate.kind === "rate") return m.ci && wilson(k, n)[0] >= gate.threshold ? out("pass", "passed", m) : out("fail", "below_threshold", m);
-      return wilson(k, n)[1] <= gate.max ? out("pass", "passed", m) : out("fail", "above_maximum", m);
+      return m.ci && wilson(k, n)[1] <= gate.max ? out("pass", "passed", m) : out("fail", "above_maximum", m);
     }
     case "attestation":
       return e.approved === true && identity(e.approved_by) && !same(e.approved_by, e.operator) && !isSubject(e.approved_by, ctx.subject)
@@ -196,6 +198,8 @@ export function assess({ contract, subject, evidence = {}, now, datasets = new S
     const allPass = mand.every((g) => g.status === "pass");
     let status, reason;
     if (!any) { status = "proposed"; reason = "missing"; }
+    // A level that requires nothing would otherwise be reached with nothing.
+    else if (!mand.length) { status = "blocked"; reason = "no_mandatory_gate"; }
     else if (!allPass) { status = "blocked"; reason = (mand.find((g) => g.status === "rejected") || mand.find((g) => g.status === "fail") || mand.find((g) => g.status === "missing")).reason; }
     else if (!below) { status = "blocked"; reason = "lower_level_not_qualified"; }
     else if (contract.status !== "accepted") { status = "measured"; reason = "contract_provisional"; }

@@ -25,7 +25,7 @@ Single source of truth for every credential the project uses, where it lives, an
 ✅ Every Worker consumer reads `env.X`. No fallback string literals.
 ✅ `.gitignore` blocks `.env`, `.env.*`, `*.env`, `secrets.*`, `*.pem`, `*.key`.
 ✅ Frontend never imports secrets. `STRIPE_PUBLISHABLE_KEY` is delivered via `/api/billing/config` server-side at request time.
-✅ `dashboard/market-intel.html` (usage telemetry, operator-only) accepts `ADMIN_TOKEN` as a user-typed password and keeps it in `sessionStorage` for that tab only. No embedded value.
+✅ `dashboard/market-intel.html` with `assets/js/market-intel.js` (usage telemetry, operator-only) accepts `ADMIN_TOKEN` as a user-typed password and keeps it in `sessionStorage` for that tab only. No embedded value.
 
 **No rotation required.** Nothing is exposed.
 
@@ -44,6 +44,7 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `SESSION_HMAC_KEY` | `lib/auth.js` cookie signing | 32+ random hex chars | Rotating logs out everyone |
 | `IP_HASH_PEPPER` | rate-limit hashing | 32+ random hex chars | |
 | `INTEL_SALT` | `/api/intel/event` wallet hashing + DSAR | 32+ random hex chars | |
+| `REVIEW_TELEMETRY_KEY` | Review usage figures and account deletion (#802). Used only with `REVIEW_TELEMETRY_ENABLED=true`. Do not replace it while rows exist | 32+ random hex chars | |
 | `ADMIN_TOKEN` | `/api/intel/{summary,export}` (the shared-secret retention route is retired; use `POST /api/admin/retention/run`) | 32+ random chars | Bearer auth |
 | `GITHUB_TOKEN` | `/api/report-issue` (runtime, not CI) | `ghp_…`, `repo` scope | Distinct from `CLOUDFLARE_API_TOKEN` in GHA |
 | `RPC_URL_<chainId>` | `lib/providers.js`: contract reads, native balances and transaction counts from our own node | `https://…` | One per chain. An address can contain a key, so it is a secret. See [below](#what-a-complete-wallet-scan-needs). An endpoint enrolled through the registry stores a reference id only (#210). |

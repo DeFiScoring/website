@@ -84,7 +84,7 @@ Compares every published record with the admission log. A record whose item is n
 
 ## Limits
 
-- Library only. The bucket binding, scheduling, the release key and the Worker route are not part of this. `channelReader()` is the `getObject` that `handleReleaseRead()` expects.
+- Library only. `tools/intel/local/release.mjs` uses it for a local workspace ([releases.md](releases.md#releasing-from-a-local-workspace)). The hosted bucket binding, scheduling, the release key and the Worker route are not part of this. `channelReader()` is the `getObject` that `handleReleaseRead()` expects.
 - Nothing is deleted from the bucket. Clients stop using a revoked record at once, but its bytes stay readable to a holder of the sync token. A leaked secret or withdrawn licence also needs its object deleted by the bucket's owner.
 - The first release has no earlier one to compare with, and entries removed from the end that are newer than the last release are not noticed here. Record the log's head elsewhere and pass it to `createKnowledge({ recorded })`.
 - The admission log is hash-chained, not signed. Whoever can rewrite the whole log can forge an approval; protecting the stored log belongs to the persistence work.

@@ -63,6 +63,7 @@ const VALUE = [
 export const DETECTORS = Object.freeze([
   { id: "private_key", class: "restricted", re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g },
   { id: "github_token", class: "restricted", re: /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}/g },
+  { id: "gitlab_token", class: "restricted", re: /gl(?:pat|dt|rt|cbt|ptt|ft|soat|oas|agent|imt)-[A-Za-z0-9_.-]{20,}/g },
   { id: "aws_access_key_id", class: "restricted", re: /(?:AKIA|ASIA)[A-Z0-9]{16,}/g },
   { id: "slack_token", class: "restricted", re: /xox[abeoprs]-[A-Za-z0-9-]{10,}/g },
   { id: "stripe_key", class: "restricted", re: /(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g },

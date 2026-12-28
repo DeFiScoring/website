@@ -21,7 +21,7 @@ The unversioned score endpoints are **frozen**. Their paths, field names, JSON t
 
 | Field | Meaning | Direction and scale | Not comparable with |
 |---|---|---|---|
-| `score` | Wallet credit score, or `null` when unscored | 300–850 integer; higher is more creditworthy | The Protocol Safety Score and any asset risk severity |
+| `score` | Wallet credit score, or `null` when unscored | 300–850 integer; higher is a stronger on-chain record | The Protocol Safety Score and any asset risk severity |
 | `score_band` | Band of `score`: `excellent`, `good`, `fair`, `poor`, or `unscored` | Fixed keys | Asset risk bands, which use different keys and labels |
 | `model` | Wallet model version (`YYYY.MM`). A change within the 300–850 scale bumps it, and stored history marks the boundary. | — | — |
 | `coverage` | Share of the score's inputs that were observed live | 0–1; it is coverage, not confidence | Model confidence |
