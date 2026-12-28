@@ -4,7 +4,7 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**153 of 235 criteria are met across 49 issues.** No open issue is ready to close. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
+**153 of 235 criteria are met across 49 issues.** Ready to close: #870. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
@@ -68,7 +68,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#867](https://github.com/DeFiScoring/website/issues/867) Connectors H1: portfolio, model, flow and claim reads | 4 of 4 | none listed | Open: criteria met, scope left |
 | [#868](https://github.com/DeFiScoring/website/issues/868) Connectors H2: ChatGPT and Claude connections | 4 of 5 | none listed | Open |
 | [#869](https://github.com/DeFiScoring/website/issues/869) Connectors H3: a user's own desktop agent | 4 of 5 | none listed | Open |
-| [#870](https://github.com/DeFiScoring/website/issues/870) Connectors H4: an offline snapshot that can be checked | 5 of 5 | none listed | Open: criteria met, scope left |
+| [#870](https://github.com/DeFiScoring/website/issues/870) Connectors H4: an offline snapshot that can be checked | 5 of 5 | none listed | Ready to close |
 | [#872](https://github.com/DeFiScoring/website/issues/872) Acceptance Q2: one decision across app, API, assistants and files | 3 of 4 | none listed | Open |
 | [#873](https://github.com/DeFiScoring/website/issues/873) Acceptance Q3: independent launch decisions | 4 of 6 | none listed | Open |
 | [#1023](https://github.com/DeFiScoring/website/issues/1023) Integration: news permission in paid analysis | 5 of 5 | none listed | Closed |
@@ -534,8 +534,6 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 | 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833 | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
 ### #870 Connectors H4: an offline snapshot that can be checked
-
-**Open scope, not covered by a criterion:** The export runs on a preview page. The Reports page does not offer it. *Owner: Session 08, with the owner of the Reports page.* Next: Offer the packet next to the JSON export on Reports, under the same permission check.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|

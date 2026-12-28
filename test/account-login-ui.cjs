@@ -15,13 +15,23 @@ module.exports = async function accountLoginCases(browser, base) {
   let dead = false; // the session ended: data calls answer 401
   let extra = {}, removals = 0, removeError = null, revokeFails = false;
   const address = "0x1111111111111111111111111111111111111111";
-  await context.addInitScript(address => {
+  const { toChecksumAddress } = await import("../worker/lib/auth.js");
+  const coinbaseAddress = "0x" + "ab".repeat(20);
+  const checksum = toChecksumAddress(coinbaseAddress);
+  let coinbaseVerified = 0;
+  const coinbaseMessages = [];
+  await context.addInitScript(({ address, coinbaseAddress, checksum }) => {
+    function decode(data) {
+      if (!/^0x(?:[\da-f]{2})+$/i.test(data)) throw new Error("expected_hex_signing_data");
+      return new TextDecoder().decode(Uint8Array.from(data.slice(2).match(/../g), byte => parseInt(byte, 16)));
+    }
     const detail = {
       info: { uuid: "test-wallet", rdns: "test.wallet", name: "Fixture Wallet" },
       provider: {
         async request({ method, params }) {
           if (method === "eth_requestAccounts") return [address];
-          if (method === "personal_sign" && params[1] === address && params[0].includes("Nonce: fixtureNONCE")) return "fixture-signature";
+          if (method === "eth_chainId") return "0x1";
+          if (method === "personal_sign" && params[1] === address && decode(params[0]).includes("Nonce: fixtureNONCE")) return "fixture-signature";
           throw new Error("unexpected_wallet_request");
         },
       },
@@ -29,7 +39,25 @@ module.exports = async function accountLoginCases(browser, base) {
     window.addEventListener("eip6963:requestProvider", () => {
       window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail }));
     });
-  }, address);
+    const coinbase = window.coinbaseFixture = { chain: "0x2105", nextChain: null, decline: false, messages: [] };
+    window.ethereum = {
+      isCoinbaseBrowser: true,
+      async request({ method, params }) {
+        if (method === "eth_requestAccounts") return [coinbaseAddress];
+        if (method === "eth_chainId") {
+          const chain = coinbase.chain;
+          if (coinbase.nextChain) { coinbase.chain = coinbase.nextChain; coinbase.nextChain = null; }
+          return chain;
+        }
+        if (method !== "personal_sign" || params[1] !== coinbaseAddress) throw new Error("unexpected_coinbase_request");
+        const message = decode(params[0]);
+        if (message.split("\n")[1] !== checksum || !message.includes("\nChain ID: 8453\n")) throw new Error("invalid_coinbase_siwe");
+        coinbase.messages.push(message);
+        if (coinbase.decline) throw Object.assign(new Error("wallet cancelled"), { code: 4001 });
+        return "fixture-coinbase-signature";
+      },
+    };
+  }, { address, coinbaseAddress, checksum });
   await context.route("**/*", async route => {
     const req = route.request();
     const url = new URL(req.url());
@@ -68,14 +96,41 @@ module.exports = async function accountLoginCases(browser, base) {
         signedIn = true;
         return reply(200, { success: true });
       }
-      case "/api/auth/nonce":
-        assert.equal(url.searchParams.get("address"), address);
+      case "/api/auth/nonce": {
+        const walletAddress = url.searchParams.get("address");
+        const chain = url.searchParams.get("chain_id");
+        if (walletAddress === coinbaseAddress) {
+          if (chain === "84532") return reply(400, { success: false, error: "unsupported_chain" });
+          assert.equal(chain, "8453");
+          return reply(200, { success: true, nonce: "fixtureNONCE", address_checksum: checksum });
+        }
+        assert.equal(walletAddress, address);
+        assert.equal(chain, "1");
         return reply(200, { success: true, nonce: "fixtureNONCE" });
-      case "/api/auth/verify":
-        assert.equal(req.postDataJSON().signature, "fixture-signature");
+      }
+      case "/api/auth/verify": {
+        const { message, signature } = req.postDataJSON();
+        if (signature === "fixture-coinbase-signature") {
+          assert.match(message, /\nChain ID: 8453\n/);
+          coinbaseVerified++;
+          coinbaseMessages.push(message);
+        } else {
+          assert.equal(signature, "fixture-signature");
+          assert.match(message, /\nChain ID: 1\n/);
+        }
         method = "wallet";
         signedIn = true;
         return reply(200, { success: true });
+      }
+      case "/api/wallets/link": {
+        const { message, signature } = req.postDataJSON();
+        assert.equal(signature, "fixture-coinbase-signature");
+        assert.match(message, /Link this wallet to your DeFi Scoring account\./);
+        assert.match(message, /\nChain ID: 8453\n/);
+        coinbaseMessages.push(message);
+        extra.wallet = true;
+        return reply(200, { success: true });
+      }
       case "/api/auth/logout":
         if (signOutFails) return reply(503, { success: false, error: "sign_out_failed" });
         signedIn = false;
@@ -290,7 +345,44 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.getByRole("button", { name: "Sign in with a crypto wallet" }).click();
     await page.getByRole("button", { name: /Fixture Wallet Detected/ }).click();
     await page.getByText("Linked sign-in methods: crypto wallet.").waitFor();
+
+    // The Coinbase in-app provider is legacy-injected alongside an EIP-6963 wallet.
+    // The strict fixture signs hex bytes, on Base, only with the address it returned.
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    const chooseCoinbase = async (label = /^(Coinbase Wallet) (Detected|Last used)$/) => {
+      await page.getByRole("button", { name: "Sign in with a crypto wallet" }).click();
+      await dialog.getByRole("button", { name: label }).click();
+    };
+    await page.evaluate(() => { coinbaseFixture.chain = "0x14a34"; });
+    await chooseCoinbase();
+    await page.getByRole("alert").filter({ hasText: "Switch to Ethereum or Base" }).waitFor();
+    assert.equal(await page.evaluate(() => coinbaseFixture.messages.length), 0);
+
+    await page.evaluate(() => { coinbaseFixture.chain = "0x2105"; coinbaseFixture.nextChain = "0x1"; });
+    await chooseCoinbase(/Auto-detect — Coinbase Wallet/);
+    await page.getByRole("alert").filter({ hasText: "Your wallet changed networks" }).waitFor();
+    assert.equal(await page.evaluate(() => coinbaseFixture.messages.length), 0);
+
+    await page.evaluate(() => { coinbaseFixture.chain = "0x2105"; coinbaseFixture.decline = true; });
+    await chooseCoinbase();
+    await page.getByRole("alert").filter({ hasText: "The signature was declined" }).waitFor();
+    assert.equal(coinbaseVerified, 0);
+    assert.equal(await page.locator("#account-status").innerText(), "");
+
+    await page.evaluate(() => { coinbaseFixture.decline = false; });
+    await chooseCoinbase(/Auto-detect — Coinbase Wallet/);
+    await page.getByText("Linked sign-in methods: crypto wallet.").waitFor();
+    assert.equal(coinbaseVerified, 1);
+    assert.equal(coinbaseMessages[0], await page.evaluate(() => coinbaseFixture.messages.at(-1)));
+
+    method = "email";
+    await page.reload();
+    await page.getByRole("button", { name: "Link a crypto wallet" }).click();
+    await dialog.getByRole("button", { name: /^Coinbase Wallet Last used$/ }).click();
+    await page.getByText(/Linked sign-in methods: crypto wallet, email/).waitFor();
+    assert.equal(coinbaseMessages[1], await page.evaluate(() => coinbaseFixture.messages.at(-1)));
     assert.deepEqual(errors, []);
+    console.log("  PASS  Coinbase on Base signs and links the same SIWE text sent for verification. Unsupported networks, network changes and cancellation recover without verifying.");
     console.log("  PASS  Email retry, walletless session, logout, Google return, research return, blocked external and look-alike returns, unavailable providers and provider-selected wallet sign-in");
     console.log("  PASS  A session that ends mid-task is said on the account and settings pages, and signing in again works; settings buttons follow the session");
   } finally {
