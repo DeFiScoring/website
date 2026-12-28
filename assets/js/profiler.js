@@ -37,6 +37,17 @@
  *   }
  */
 (function () {
+  // _data/risk_profiles.yml, as the page carries it. dashboard-risk.js runs after this file.
+  const el = typeof document !== "undefined" && document.getElementById("defi-risk-profiles");
+  if (el) {
+    const data = JSON.parse(el.textContent);
+    window.DEFI_PROTOCOL_CLASSES = data.protocol_classes;
+    window.DEFI_CLASS_LABELS = data.class_labels;
+    window.DEFI_HOLDING_GROUPS = data.holding_groups;
+    window.DEFI_KNOWN_TOKENS = data.known_tokens;
+    window.DEFI_RISK_PROFILES = data.profiles;
+  }
+
   // With more than this share of the priced value unclassified, an alignment
   // score would mostly measure what this page cannot classify. Nothing is then
   // scored, held against a limit or recommended, and no AI request is made.

@@ -486,7 +486,7 @@ say("— wallet chooser and mobile reload (#845)");
     const listeners = {};
     const ls = { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) };
     const document = { getElementById: () => null, dispatchEvent: () => true, addEventListener: (t, f) => { (listeners[t] ||= []).push(f); } };
-    const window = { localStorage: ls, document, navigator: { userAgent: ua }, ...(ethereum ? { ethereum } : {}), ...(auth ? { DefiAuth: {} } : {}) };
+    const window = { addEventListener() {}, localStorage: ls, document, navigator: { userAgent: ua }, ...(ethereum ? { ethereum } : {}), ...(auth ? { DefiAuth: {} } : {}) };
     window.window = window;
     const sandbox = { window, document, localStorage: ls, navigator: window.navigator, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o?.detail; } }, console, fetch: globalThis.fetch };
     vm.runInNewContext(DASH, sandbox, { filename: "dashboard.js" });

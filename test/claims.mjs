@@ -226,10 +226,10 @@ check("a cached payload written before fetched_at existed reports unknown, not n
   /Array\.isArray\(cached\)/.test(protoLib) && /fetched_at: null/.test(protoLib), null);
 
 // --- badge/share URLs use same-origin paths on the unified deployment -------
-const badgePage = read("badge/index.html");
+const badgePage = read("badge/index.html"), badgeScript = read("assets/js/badge.js");
 const config = read("_config.yml");
 check("badge page does not reference the unprovisioned api.defiscoring.com host",
-  !/api\.defiscoring\.com/.test(badgePage), null);
+  !/api\.defiscoring\.com/.test(badgePage + badgeScript), null);
 check("API docs do not reference the unprovisioned api.defiscoring.com host",
   !/api\.defiscoring\.com/.test(read("api.md")), null);
 check("API docs state the apex as the base URL",
@@ -271,18 +271,18 @@ check("API docs state the apex as the base URL",
  * it with the distinction the code got wrong.
  */
 check("badge previews load same-origin",
-  /img\.src = badgePath/.test(badgePage) && /shareImg\.src = "\/card\/"/.test(badgePage), null);
+  /img\.src = badgePath/.test(badgeScript) && /shareImg\.src = "\/card\/"/.test(badgeScript), null);
 // Every copyable string is built from ORIGIN. Catching this by construction
 // rather than by matching a literal host keeps it true if the domain changes.
 for (const snip of ["snipMd", "snipHtml", "snipBb", "snipShare"]) {
-  const line = (badgePage.match(new RegExp(snip + "\\.textContent[^;]*;")) || [""])[0];
+  const line = (badgeScript.match(new RegExp(snip + "\\.textContent[^;]*;")) || [""])[0];
   check(`${snip} emits an absolute URL`,
     /\bbadgeUrl\b|\bprofileUrl\b|\bORIGIN\b/.test(line) && !/\bbadgePath\b/.test(line), line.slice(0, 90));
 }
 check("the badge page's ORIGIN comes from site.url, not a typed-out host",
-  /var ORIGIN = "\{\{ site\.url \}\}"/.test(badgePage), null);
+  /data-origin="\{\{ site\.url \}\}"/.test(badgePage) && /var ORIGIN = [^;]*\.dataset\.origin/.test(badgeScript), null);
 check("badge page does not hardcode the apex anywhere",
-  !/https:\/\/defiscoring\.com/.test(badgePage), "hardcoded origin — use site.url");
+  !/https:\/\/defiscoring\.com/.test(badgePage + badgeScript), "hardcoded origin — use site.url");
 check("site.webmanifest exists for the link in _includes/head.html",
   fs.existsSync(path.join(root, "assets/favicon/site.webmanifest")), null);
 check("_config.yml worker_url is empty for same-origin API calls",
@@ -745,7 +745,7 @@ check("no assets/js file bails when the worker URL is the empty same origin",
     check(`generated: the home page states the real chain total (${total})`, site.read("index.html").includes(`${total} chains supported`));
     const badgeOut = site.read("badge/index.html");
     const cfgUrl = (config.match(/^url:\s*"?([^"\s]+)"?/m) || [])[1];
-    check("generated: the badge page's ORIGIN is site.url, rendered", !!cfgUrl && badgeOut.includes(`var ORIGIN = "${cfgUrl}"`), cfgUrl);
+    check("generated: the badge page's ORIGIN is site.url, rendered", !!cfgUrl && badgeOut.includes(`data-origin="${cfgUrl}"`), cfgUrl);
     const apiHost = site.html().filter((f) => /api\.defiscoring\.com/.test(site.read(f)));
     check("generated: no page references the unprovisioned api.defiscoring.com host", apiHost.length === 0, apiHost);
     const repoLinks = site.html().filter((f) => /github\.com\/DeFiScoring/i.test(site.read(f)));
