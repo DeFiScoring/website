@@ -14,3 +14,13 @@ Nothing runs in production from this change alone.
   `docs/handoffs/2026-12-19/S06-508-control-events-schedule.patch`.
 - `test/migrations-order.mjs` no longer uses slot 43 as its example of a
   missing file; it uses 9999.
+- The scheduled job can now read through the chain reader (family
+  `control_events`), opened only after its own checks pass. With the reader off
+  it is skipped as `reader_off`. It stays off (`CONTROL_EVENTS_ENABLED`), and no
+  deployment and no source is chosen.
+- A run in which a source did not answer is recorded as `partial` or `failed`,
+  no longer as `ok`. A source that refuses a block range as too large is asked
+  for a smaller one.
+- The schedule lines are in
+  `docs/handoffs/2026-12-27/S02B-508-control-events-schedule.patch`, for the
+  integrator. They replace the patch of 2026-12-19.
