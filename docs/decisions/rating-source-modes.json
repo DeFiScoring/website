@@ -1,10 +1,10 @@
 {
   "schema": "rating-source-modes/1",
-  "revision": "2026-12-26.2",
+  "revision": "2026-12-28.1",
   "issue": 115,
-  "status": "proposed",
-  "approval": null,
-  "note": "Every value in rows is a proposal. None is approved. A row counts as approved only when status is approved and the row says approved: true.",
+  "status": "approved",
+  "approval": {"by": "role:designated-owner", "on": "2026-12-28", "reference": "#508", "scope": "control_events on ethereum from self_hosted_node, and nothing else"},
+  "note": "A row with approved: false is a proposal. A row counts as approved only when status is approved and the row says approved: true.",
   "sources": {
     "managed_provider": "a third-party managed API that production already reads (Moralis, Etherscan)",
     "external_rpc": "a third-party RPC URL held in a Worker binding, such as `RPC_URL_<chainId>` or `ETH_RPC_URL`; such a binding counts here only when its URL is not a node of the owner",
@@ -177,7 +177,7 @@
     {"family": "portfolio", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
     {"family": "portfolio", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
     {"family": "portfolio", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "network_deferred"},
-    {"family": "control_events", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "shadow", "external_rpc": "none", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "control_events", "chain": "ethereum", "approved": true, "uses":{ "managed_provider": "shadow", "external_rpc": "none", "self_hosted_node": "publish", "strict_gateway": "none"}},
     {"family": "control_events", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
     {"family": "control_events", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
     {"family": "control_events", "chain": "base", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},

@@ -5,7 +5,8 @@
     "date": "2026-12-28",
     "by": "owner",
     "choice": "Start with Aave V3 and Morpho on Ethereum.",
-    "still_open": ["the log source for the family control_events (docs/decisions/rating-source-modes.json)", "the first block", "switching the collector on"]
+    "source": "Our own Ethereum nodes only (docs/decisions/rating-source-modes.json, 2026-12-28).",
+    "still_open": ["two verified nodes of the owner and an active routing revision for logs", "the first block", "switching the collector on"]
   },
   "sources": {
     "aave_addresses": "npm @aave-dao/aave-address-book 5.4.1, src/AaveV3Ethereum.sol",

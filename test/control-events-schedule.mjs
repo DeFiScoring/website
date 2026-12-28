@@ -96,7 +96,7 @@ const fresh = (w, o = {}) => seedRegistry({ chains: w.chains, family: "control_e
   for (const [extra, why] of [[{ CHAIN_READER_MODE: undefined }, "flag_off"], [{ CHAIN_READER_FAMILIES: "lending" }, "family_not_listed"], [{ CHAIN_READER_CHAINS: undefined }, "no_chain_listed"], [{ ENVIRONMENT: undefined }, "environment_unset"]]) offs.push({ why, ...(await run(extra)) });
   check("the chain reader is off: skipped as reader_off with the reader's own reason, no request", offs.every((x) => x.r.skipped === "reader_off" && x.r.reader === x.why && x.requests === 0), offs);
   const today = await runScheduledControlEvents(envOf(db), { readerOptions: { fetch: w.fetch, log: () => {} } });
-  check("with the record as it is in the repository no source is approved: nothing is asked and nothing counts as monitored",
+  check("with the committed record a third-party node is no source: nothing is asked and nothing counts as monitored",
     w.hits.length === 0 && (today.skipped === "reader_off" || Object.values(await coverage(db)).every((c) => c.state === "not_monitored" && c.reason === "no_log_source")), today);
   check("none of this stored an event or moved a cursor", (await events(db)).length === 0 && Object.keys(await cursors(db)).length === 0);
 }
@@ -109,6 +109,17 @@ const fresh = (w, o = {}) => seedRegistry({ chains: w.chains, family: "control_e
   check("no routing revision for logs: the same", r2.chains.every((c) => c.log_source === false) && w.hits.length === 0, r2);
   const one = await fresh(w), r3 = await tick(envOf(one, { CHAIN_READER_CHAINS: "ethereum" }), w), cov = await coverage(one);
   check("a chain that is not listed is not_monitored while the listed one is read", r3.outcome === "ok" && cov["dep:pool"].state === "monitored" && cov["dep:vault"].reason === "no_log_source" && w.hits.every((h) => h.id === "ethereum"), { r3, cov });
+}
+
+{
+  const committed = JSON.parse(readFileSync(new URL("../docs/decisions/rating-source-modes.json", import.meta.url), "utf8"));
+  const w = world(), db = await fresh(w, { owner: "designated_owner" }); // fx-a is a third party, fx-b a node of the owner
+  w.emit("ethereum", POOL, PAUSED); w.emit("base", VAULT, PAUSED);
+  const r = await tick(envOf(db), w, { record: committed }), cov = await coverage(db);
+  check("with the committed record only the owner's node is asked, and only on Ethereum", r.new_events === 1 && cov["dep:pool"].state === "monitored" && cov["dep:vault"].state === "not_monitored" && w.hits.length > 0 && w.hits.every((h) => h.label === "fx-b" && h.id === "ethereum"), { r, hits: w.hits.map((h) => h.label + h.id) });
+  w.down.add("ethereum"); w.hits.length = 0;
+  const gone = await tick(envOf(db), w, { record: committed });
+  check("when the owner's node is down no other source fills in: source_unavailable", gone.ok === false && (await coverage(db))["dep:pool"].state === "source_unavailable" && w.hits.every((h) => h.label === "fx-b"), gone);
 }
 
 /* ---------- it collects, once ---------- */

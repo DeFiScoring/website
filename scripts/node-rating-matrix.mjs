@@ -126,12 +126,13 @@ const link = (n) => `[#${n}](https://github.com/DeFiScoring/website/issues/${n})
 export function renderMatrix(data, context) {
   const { record, qualification } = context, families = Object.entries(data.families);
   const reached = (what) => families.some(([f]) => ALL_CHAIN_IDS.some((c) => readiness(data, record, f, c)[what] === "yes"));
+  const approved = families.map(([f]) => [f, ALL_CHAIN_IDS.filter((c) => readiness(data, record, f, c).approved === "yes")]).filter(([, on]) => on.length).map(([f, on]) => `\`${f}\` on ${on.join(", ")}`);
   const NAME = { node: "a node", index: "an index", explorer: "an explorer" };
   const L = [
     "<!-- Generated from node-rating-matrix.json by scripts/node-rating-matrix.mjs. Do not edit by hand. -->",
     "# What each rating reads from a chain, and how far it is",
     "",
-    `${reached("approved") ? "Some ratings are approved to use a node" : "**No rating is approved to use a node**"}, and ${reached("live") ? "some reads were verified on a real node" : "**no real node has been tested**"}. A result against the simulator shows the code, not a node. This page is an inventory, not a permission.`,
+    `${approved.length ? `**Approved to use a node: ${approved.join(", ")}, and nothing else.** That is a decision, not a test` : "**No rating is approved to use a node**"}, and ${reached("live") ? "some reads were verified on a real node" : "**no real node has been tested**"}. A result against the simulator shows the code, not a node. This page is an inventory, not a permission.`,
     "",
     "Which source may be used where is decided in [rating-source-modes](../decisions/rating-source-modes.md). Which network is admitted is decided in [network-qualification](../decisions/network-qualification.md).",
     "",

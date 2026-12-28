@@ -30,8 +30,15 @@ const ADMISSION = JSON.parse(read("docs/decisions/cloudflare-network-admission.j
 const codes = (r) => checkSourceModes(r, { admission: ADMISSION }).map((p) => p.code);
 {
   check(`record: ${Object.keys(RECORD.families).length} families on all ${ALL_CHAIN_IDS.length} chains, every cell present and valid`, codes(RECORD).length === 0 && RECORD.rows.length === Object.keys(RECORD.families).length * 11, codes(RECORD));
-  check("record: it is proposed, no approval is recorded and no row is approved", RECORD.status === "proposed" && RECORD.approval === null && RECORD.rows.every((r) => r.approved === false) && RECORD.questions.every((q) => q.answer === null));
-  check("record: the committed view is current and says the values are not approved", read("docs/decisions/rating-source-modes.md") === renderSourceModes(RECORD) && /Nothing in this record is approved/.test(renderSourceModes(RECORD)));
+  const approved = RECORD.rows.filter((r) => r.approved);
+  check("record: the owner approved one row, control events on Ethereum from our own nodes; every other row is a proposal and no question is answered",
+    RECORD.status === "approved" && RECORD.approval.on === "2026-12-28" && approved.length === 1 && approved[0].family === "control_events" && approved[0].chain === "ethereum" &&
+    Object.entries(approved[0].uses).filter(([, v]) => v === "publish").map(([k]) => k).join() === "self_hosted_node" && RECORD.questions.every((q) => q.answer === null), approved);
+  const plans = RECORD.rows.map((r) => [r, permittedPlan(RECORD, r.family, r.chain, "on")]);
+  check("record: so no other family or chain can leave shadow", plans.filter(([, p]) => p?.mode === "on").map(([r]) => r.family + "|" + r.chain).join() === "control_events|ethereum");
+  const nothing = { ...clone(RECORD), status: "proposed", approval: null, rows: RECORD.rows.map((r) => ({ ...r, approved: false })) };
+  check("record: the committed view is current, names the approved row, and a record without one says so", read("docs/decisions/rating-source-modes.md") === renderSourceModes(RECORD) &&
+    renderSourceModes(RECORD).includes("Approved: **control_events on ethereum**") && codes(nothing).length === 0 && /Nothing in this record is approved/.test(renderSourceModes(nothing)));
   const linked = (value) => value === "docs/decisions/rating-source-modes.json";
   check("record: decision D02 and the data plane record link to it", linked(JSON.parse(read("docs/decisions/source-activation-packet.json")).decisions.find((d) => d.id === "D02-strict-mode-adoption").see) && linked(JSON.parse(read("docs/architecture/data-plane.json")).node_independence.sources_per_rating));
   const edit = (fn) => { const r = clone(RECORD); fn(r); return codes(r); };
@@ -43,9 +50,9 @@ const codes = (r) => checkSourceModes(r, { admission: ADMISSION }).map((p) => p.
     strict_source_outside_strict_mode: edit((r) => { cell(r, "lending", "ethereum").uses.strict_gateway = "shadow"; }),
     strict_network_blocked: edit((r) => { cell(r, "lending_pilot", "base").uses.strict_gateway = "shadow"; }),
     strict_network_not_admitted: edit((r) => { cell(r, "lending_pilot", "ethereum").uses.strict_gateway = "publish"; }),
-    approved_without_decision: edit((r) => { r.rows[0].approved = true; }),
+    approved_without_decision: edit((r) => { r.status = "proposed"; r.approval = null; }),
     none_without_reason: edit((r) => { delete cell(r, "gas", "base").reason; }),
-    approval: edit((r) => { r.status = "approved"; }),
+    approval: edit((r) => { r.approval = null; }),
     invalid_uses: edit((r) => { r.rows[0].uses.managed_provider = "yes"; }),
   };
   check(`record: ${Object.keys(cases).length} wrong records are refused, each with its own code`, Object.entries(cases).every(([k, v]) => v.includes(k)), cases);

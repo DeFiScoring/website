@@ -55,15 +55,16 @@ check("ingestion on Ethereum is implemented in part, never complete", readiness(
 
 /* ---------- the five answers stay separate ---------- */
 const now = ALL_CHAIN_IDS.flatMap((c) => Object.keys(data.families).map((f) => readiness(data, context.record, f, c)));
-check("nothing is approved, reviewed or verified on a node today", now.every((r) => r.approved === "no" && r.reviewed === "no" && r.live === "no"));
+check("nothing is reviewed or verified on a node today, and one cell is approved", now.every((r) => r.reviewed === "no" && r.live === "no") && now.filter((r) => r.approved === "yes").length === 1);
 const cell = readiness(data, context.record, "lending", "ethereum");
-check("control events are read by a job, on Ethereum only, and nobody ran that against a node", ALL_CHAIN_IDS.every((c) => { const r = readiness(data, context.record, "control_events", c); return r.implemented === (c === "ethereum" ? "yes" : "no") && r.live === "no" && r.approved === "no"; }));
+check("control events are read by a job and approved, on Ethereum only, and nobody ran that against a node", ALL_CHAIN_IDS.every((c) => { const r = readiness(data, context.record, "control_events", c); const eth = c === "ethereum" ? "yes" : "no"; return r.implemented === eth && r.approved === eth && r.live === "no"; }) && renderMatrix(data, context).includes("**Approved to use a node: `control_events` on ethereum, and nothing else.**"));
 check("both lending reads on Ethereum are implemented and ran against simulated nodes", cell.implemented === "yes" && cell.simulator === "yes", cell);
 check("a chain the source record leaves out is not implemented", readiness(data, context.record, "lending", "bnb").implemented === "no");
 check("an approval scan counts only where a finality rule is approved", readiness(data, context.record, "alerts", "ethereum").implemented === "yes" && readiness(data, context.record, "alerts", "base").implemented === "2 of 4 reads");
 check("a family with a reader and no source in the record is not implemented, and the page says why", readiness(data, context.record, "gas", "ethereum").implemented === "no" && /The code for `gas` can use the reader/.test(renderMatrix(data, context)));
 const record = structuredClone(context.record), row = record.rows.find((r) => r.family === "lending" && r.chain === "ethereum");
 row.approved = true;
+record.status = "proposed";
 check("an approved row in a record that is only proposed is not approved", readiness(data, record, "lending", "ethereum").approved === "no");
 record.status = "approved";
 const approved = readiness(data, record, "lending", "ethereum");
