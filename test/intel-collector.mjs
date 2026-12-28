@@ -12,9 +12,10 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import {
-  CONTRACT, SCHEMA_VERSION, collectorContextProblems, lintCollectorWorkflow, trustOf, nameProblem,
+  CONTRACT, SCHEMA_VERSION, collectorContextProblems, trustOf, nameProblem,
   inspectZip, extractEntries, collectArtifact, downloadArtifact, buildIngestBatch, buildIngestBatches, signIngestRequest, envelopeProblems, canonicalJson,
 } from "../tools/intel/lib/collector.mjs";
+import { lintCollectorWorkflow } from "../tools/intel/lib/collector-lint.mjs";
 import { toEnvelope, fromEnvelope, registerCiRecords, CI_ALLOW } from "../tools/intel/lib/ci-envelope.js";
 import { validateArtifact } from "../tools/intel/ci/schema.mjs";
 
@@ -27,8 +28,9 @@ function check(name, ok, detail) {
 }
 
 // ── a small zip writer ──────────────────────────────────────────────────────
-// entries: [{ name, data, method=8, symlink, encrypted, declaredSize, crc, localName }]
-function zip(entries, { zip64 = false } = {}) {
+// entries: [{ name, data, method=8, symlink, encrypted, declaredSize, crc, localName,
+//   localCrc, madeBy, descriptor (sizes after the data, as upload-artifact writes them), gap }]
+function zip(entries, { zip64 = false, comment = "", count = entries.length, cdTail = "" } = {}) {
   const locals = [], centrals = [];
   let offset = 0;
   for (const e of entries) {
@@ -38,27 +40,30 @@ function zip(entries, { zip64 = false } = {}) {
     const nameB = Buffer.from(e.name), lnameB = Buffer.from(e.localName ?? e.name);
     const crc = e.crc ?? zlib.crc32(data);
     const size = e.declaredSize ?? data.length;
-    const flags = e.encrypted ? 1 : 0;
+    const flags = (e.encrypted ? 1 : 0) | (e.descriptor ? 8 : 0);
     const lh = Buffer.alloc(30);
     lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(flags, 6); lh.writeUInt16LE(e.localMethod ?? method, 8);
-    lh.writeUInt32LE(crc >>> 0, 14); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(size, 22);
+    if (!e.descriptor) { lh.writeUInt32LE((e.localCrc ?? crc) >>> 0, 14); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(size, 22); }
+    const after = Buffer.alloc(e.descriptor ? 16 : 0);
+    if (e.descriptor) { after.writeUInt32LE(0x08074b50, 0); after.writeUInt32LE((e.descriptor.crc ?? crc) >>> 0, 4); after.writeUInt32LE(comp.length, 8); after.writeUInt32LE(size, 12); }
+    const gap = Buffer.from(e.gap ?? "");
     lh.writeUInt16LE(lnameB.length, 26); lh.writeUInt16LE(0, 28);
     const ch = Buffer.alloc(46);
-    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(e.symlink ? (3 << 8) | 20 : 20, 4); ch.writeUInt16LE(20, 6);
+    ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(((e.madeBy ?? (e.symlink ? 3 : 0)) << 8) | 20, 4); ch.writeUInt16LE(20, 6);
     ch.writeUInt16LE(flags, 8); ch.writeUInt16LE(method, 10); ch.writeUInt32LE(crc >>> 0, 16);
     ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(size, 24); ch.writeUInt16LE(nameB.length, 28);
     ch.writeUInt32LE(e.symlink ? ((0o120777 << 16) >>> 0) : ((0o100644 << 16) >>> 0), 38);
     ch.writeUInt32LE(e.localOffset ?? offset, 42);
-    locals.push(lh, lnameB, comp);
+    locals.push(lh, lnameB, comp, after, gap);
     centrals.push(ch, nameB);
-    offset += lh.length + lnameB.length + comp.length;
+    offset += lh.length + lnameB.length + comp.length + after.length + gap.length;
   }
-  const cd = Buffer.concat(centrals);
+  const cd = Buffer.concat([...centrals, Buffer.from(cdTail)]);
   const eocd = Buffer.alloc(22);
   eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(entries.length, 8); eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt16LE(count, 8); eocd.writeUInt16LE(count, 10); eocd.writeUInt16LE(comment.length, 20);
   eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(zip64 ? 0xffffffff : offset, 16);
-  return Buffer.concat([...locals, cd, eocd]);
+  return Buffer.concat([...locals, cd, eocd, Buffer.from(comment)]);
 }
 const sha = (b) => `sha256:${crypto.createHash("sha256").update(b).digest("hex")}`;
 
@@ -192,8 +197,8 @@ const CI = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/ci-
   // INT-018 signature, verified the way the ingest Worker verifies it.
   const kp = await generateSigningKeyPair();
   const other = await generateSigningKeyPair();
-  const keyring = loadKeyring({ "collector-1": { identity: "collector", public_key: kp.public_key, not_before: "2026-01-01T00:00:00Z", not_after: "2027-12-31T00:00:00Z", status: "active" } });
   const ts = Math.floor(Date.parse(NOW) / 1000);
+  const keyring = loadKeyring({ "collector-1": { identity: "collector", public_key: kp.public_key, not_before: ts - 86400, not_after: ts + 86400, status: "active" } });
   const req = await signIngestRequest({ body: b.body, privateKey: kp.privateKey, key_id: "collector-1", timestamp: ts, nonce: "nonce-0000000000000000000001" });
   check("signature: POST /ingest, NDJSON, length and every INT-018 header",
     req.method === "POST" && req.path === "/ingest" && req.headers["content-type"] === "application/x-ndjson" && req.headers["content-length"] === String(b.body.byteLength) &&
@@ -431,6 +436,27 @@ const CI = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/ci-
   check("a network error is fetch-failed and does not leak the token", throwing.reason === "fetch-failed" && !String(JSON.stringify(throwing)).includes(TOKEN), throwing);
 }
 
+{
+  // The connection drops halfway through the body.
+  const bytes = zip(goodZipEntries()), n = fakeNet({ served: bytes });
+  const cut = async (url, init) => new URL(url).hostname === "api.github.com" ? n.fetchImpl(url, init)
+    : new Response(new ReadableStream({ start(c) { c.enqueue(bytes.subarray(0, 50)); }, pull(c) { c.error(new Error("terminated")); } }), { status: 200 });
+  const one = (fetchImpl, o = {}) => collectArtifact({ repo: REPO, run: run(o), artifact: artifact(bytes), expect: { name: "intel-records", attempt: 2, ...o.expect }, fetchImpl, token: TOKEN, now: NOW });
+  const r = await one(cut).catch((e) => ({ threw: e.message }));
+  check("a body that stops halfway is fetch-failed, not an exception", r.state === "refused" && r.reason === "fetch-failed", r);
+  const limited = await collect({ net: { apiStatus: 429, storageHeaders: { "retry-after": "90", "x-ratelimit-reset": "1", "set-cookie": "a=b" } } });
+  check("a rate-limited refusal carries the server's wait, and only that", JSON.stringify(limited.r.rate_limit) === '{"retry-after":"90","x-ratelimit-reset":"1"}', limited.r);
+  const attached = await collect({ runO: { pull_requests: [{ number: 4 }] } });
+  check("a main-branch run attached to a pull request is untrusted", attached.r.envelope?.trust === "untrusted" && attached.r.envelope.trust_reasons.some((x) => /pull request/.test(x)), attached.r.envelope?.trust_reasons);
+  const queued = await collect({ runO: { event: "merge_group" } });
+  check("a merge-queue run is untrusted", queued.r.envelope?.trust === "untrusted" && queued.r.envelope.trust_reasons.some((x) => /event merge_group/.test(x)));
+  const late = await one(n.fetchImpl, { expect: { next_attempt_started_at: "2026-12-19T10:15:00Z" } });
+  check("an artifact created after the next attempt started is refused", late.reason === "mismatched" && /attempt 3 started/.test(late.detail), late);
+  const address = ["person", "example.com"].join("@");
+  const named = await collect({ zipBytes: zip([{ name: `${address}.jsonl`, data: "{}" }]), runO: { head_branch: `fix/${address}` } });
+  check("an address in a branch or entry name is not in the receipt", named.r.state === "accepted" && !JSON.stringify(named.r.envelope).includes(address), named.r.envelope);
+}
+
 // ── archive limits ──────────────────────────────────────────────────────────
 async function archive(entries, label, reason, opts) {
   const bytes = zip(entries, opts);
@@ -455,6 +481,23 @@ await archive([{ name: "x", data: "hello world, hello world", declaredSize: 5 }]
 await archive([{ name: "x", data: "hello", crc: 12345 }], "a wrong CRC", "crc-mismatch");
 await archive([{ name: "x", data: "hello", localName: "y" }], "local and central names differ", "header-mismatch");
 await archive([{ name: "a", data: "hello" }, { name: "b", data: "world", localOffset: 0 }], "two members sharing data", "header-mismatch");
+await archive([{ name: "x", data: "hello", localCrc: 7 }], "local and central CRC differ", "header-mismatch");
+await archive([{ name: "x", data: "hello", descriptor: { crc: 7 } }], "a data descriptor with another CRC", "unaccounted-data");
+await archive([{ name: "x", data: "/etc/passwd", symlink: true, madeBy: 0 }], "a symlink made on another system", "symlink");
+await archive([{ name: "x", data: "1", symlink: true, madeBy: 19 }], "a symlink made on macOS", "symlink");
+await archive([{ name: "x", data: "1", gap: "hidden" }, { name: "y", data: "2" }], "bytes between two members", "unaccounted-data");
+await archive([{ name: "x", data: "1", gap: "hidden" }], "bytes before the central directory", "unaccounted-data");
+await archive([{ name: "x", data: "hello", raw: Buffer.concat([zlib.deflateRawSync(Buffer.from("hello")), Buffer.from("hidden")]) }], "bytes after the compressed data", "unaccounted-data");
+await archive([{ name: "x", data: "1" }], "an archive comment", "unaccounted-data", { comment: "hidden" });
+await archive([{ name: "x", data: "1" }, { name: "y", data: "2" }], "a member the archive does not count", "unaccounted-data", { count: 1 });
+await archive([{ name: "x", data: "1" }], "bytes inside the central directory after its entries", "unaccounted-data", { cdTail: "hidden" });
+{
+  // Stored data that holds a whole local entry of its own, listed as a member too.
+  const inner = zip([{ name: "b", data: "world", method: 0 }]).subarray(0, 36);
+  await archive([{ name: "a", data: inner, method: 0 }, { name: "b", data: "world", method: 0, localOffset: 31 }], "a member inside another's data", "overlap");
+  const { r } = await collect({ zipBytes: zip([{ name: "a.jsonl", data: "one\n".repeat(50), descriptor: {} }, { name: "b.jsonl", data: "two\n", descriptor: {} }]) });
+  check("archive: sizes after the data, as upload-artifact writes them, are accepted", r.state === "accepted" && r.entries[1].data.toString() === "two\n", r);
+}
 await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", { zip64: true });
 {
   const many = Array.from({ length: 6 }, (_, i) => ({ name: `f${i}`, data: "1", method: 0 }));
@@ -503,8 +546,26 @@ await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", {
     ["persisted checkout credentials", (s) => s.replace("        with:\n          persist-credentials: false\n", ""), /persist-credentials/],
     ["secrets: inherit", (s) => s + "\n  other:\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n", /secrets: inherit/],
     ["the signing key outside its environment", (s) => s.replace("    environment: intel-collector\n", ""), /outside the intel-collector environment/],
-    ["no workflow_run trigger", (s) => s.replace("  workflow_run:\n    workflows: [\"CI\"]\n    types: [completed]\n    branches: [main]\n", "  push:\n"), /not triggered by workflow_run/],
+    ["no workflow_run trigger", (s) => s.replace("  workflow_run:\n    workflows: [\"Tests\", \"CI intelligence coverage\"]\n    types: [completed]\n    branches: [main]\n", "  push:\n"), /not triggered by workflow_run/],
   ];
+  const job = (s, extra) => s + `\n  second:\n    runs-on: ubuntu-latest\n    steps:\n${extra}`;
+  variants.push(
+    ["write permissions in one line", (s) => s.replace("permissions:\n  contents: read", "permissions: { contents: write, actions: write }"), /contents: write/],
+    ["a quoted write permission", (s) => s.replace("      actions: read", '      actions: "write"'), /actions: write/],
+    ["a quoted ref", (s) => s.replace("persist-credentials: false", 'persist-credentials: false\n          ref: "${{ github.event.workflow_run.head_sha }}"'), /another ref/],
+    ["a ref written with brackets", (s) => s.replace("persist-credentials: false", "persist-credentials: false\n          ref: ${{ github['event'].workflow_run.head_sha }}"), /another ref/],
+    ["a git checkout in a command", (s) => s.replace(/run: node .*/, "run: git fetch origin $RUN_ID && git checkout FETCH_HEAD"), /command is not on the allow-list/],
+    ["a command substitution", (s) => s.replace(/run: node .*/, "run: echo \"$(gh pr checkout 1)\""), /command is not on the allow-list/],
+    ["the signing key in a second job", (s) => job(s, "      - run: node tools/intel/x.mjs\n        env:\n          INTEL_COLLECTOR_SIGNING_KEY: ${{ secrets.INTEL_COLLECTOR_SIGNING_KEY }}\n"), /job second uses INTEL_COLLECTOR_SIGNING_KEY outside/],
+    ["another secret", (s) => job(s, "      - run: node tools/intel/x.mjs\n        env:\n          GH_TOKEN: ${{ secrets.OTHER }}\n"), /secret that is not on the allow-list/],
+    ["every secret at once", (s) => job(s, "      - run: node tools/intel/x.mjs\n        env:\n          INTEL_ALL: ${{ toJSON(secrets) }}\n"), /secret that is not on the allow-list/],
+    ["another variable", (s) => s.replace("vars.INTEL_INGEST_URL", "vars.INTEL_OTHER"), /expression that is not on the allow-list/],
+    ["a variable next to a listed one", (s) => s.replace("vars.INTEL_INGEST_URL }}", "vars.INTEL_INGEST_URL || vars.X }}"), /expression that is not on the allow-list/],
+    ["another action", (s) => job(s, `      - uses: someone/action@${"a".repeat(40)}\n`), /not an allowed action/],
+    ["an action that is not pinned", (s) => job(s, "      - uses: actions/setup-node@v7\n"), /not an allowed action/],
+    ["a key it does not know", (s) => s.replace("    timeout-minutes: 10", "    timeout-minutes: 10\n    container: node"), /container is not on the allow-list/],
+    ["a file it cannot read", (s) => s + "\n\t- [", /cannot be read/],
+  );
   for (const [label, mut, re] of variants) {
     const m = mut(example);
     const p = lintCollectorWorkflow(m);
@@ -525,7 +586,7 @@ await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", {
   check("envelope: a traversal entry name refused", bad((e) => { e.entries[0].name = "../x"; }).some((p) => /entry name/.test(p)));
   check("envelope: a bad digest refused", bad((e) => { e.artifact.digest = "sha256:xyz"; }).some((p) => /digest/.test(p)));
   check("envelope: a bad trust label refused", bad((e) => { e.trust = "maybe"; }).some((p) => /trust/.test(p)));
-  check("envelope: carries the contract version", env.schema_version === SCHEMA_VERSION && SCHEMA_VERSION === "intel.collector-upload/1.3.0");
+  check("envelope: carries the contract version", env.schema_version === SCHEMA_VERSION && SCHEMA_VERSION === "intel.collector-upload/1.4.0");
 }
 
 // ── boundaries ──────────────────────────────────────────────────────────────

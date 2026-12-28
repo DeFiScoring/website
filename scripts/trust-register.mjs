@@ -81,7 +81,7 @@ function walk(dir, out = []) {
 }
 
 // Literal external hosts in worker/ code, ignoring comment lines. A template
-// prefix such as `${chain.alchemy}.g.alchemy.com` yields g.alchemy.com.
+// prefix such as `${net}.example.com` yields example.com.
 export function workerHosts(root = ROOT) {
   const hosts = new Map();
   for (const f of walk(path.join(root, "worker")).filter((f) => /\.(m?js)$/.test(f))) {

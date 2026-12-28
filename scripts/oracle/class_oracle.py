@@ -469,6 +469,23 @@ def wash_filter(a):
             if later and x["seller"] == y["buyer"] and x["buyer"] == y["seller"]:
                 flags[i].add("circular_flow")
                 flags[j].add("circular_flow")
+
+    def back(start, path):
+        """The chain that returns to the first seller, or None."""
+        here = tr[path[-1]]
+        if len(path) > 1 and here["buyer"] == tr[start]["seller"]:
+            return path
+        if len(path) >= a["circle_max_sales"] or not here.get("buyer"):
+            return None
+        after = sorted((ms(t["t"]), str(t["buyer"]), t["price"], k) for k, t in enumerate(tr)
+                       if k not in path and t.get("token_id") == here["token_id"] and t["seller"] == here["buyer"]
+                       and t["buyer"] != t["seller"] and ms(t["t"]) >= ms(here["t"]))
+        return back(start, path + [after[0][3]]) if after else None
+
+    for i, x in enumerate(tr):
+        if x.get("token_id") is not None and x["buyer"] != x["seller"]:
+            for k in back(i, [i]) or []:
+                flags[k].add("circular_flow")
     kept = [t for t, f in zip(tr, flags) if not f]
     counts = {k: sum(1 for f in flags if k in f) for k in ("self_trade", "circular_flow", "reward_venue", "zero_fee")}
     return {"kept": len(kept), "kept_volume": float(sum((q(t["price"]) for t in kept), F(0))), "flagged": counts}
@@ -637,11 +654,61 @@ def nav_age(a):
             "nav_total_withheld": withheld}
 
 
+
+def rwa_figures(a):
+    """RWA figures other than NAV age (docs/models/oracles.md): attestation age, settlement, gates,
+    role independence, review cadence and the confidence steps they cost."""
+    now, lim, steps = ms(a["as_of"]), a["limits"], 0
+
+    def points(x):
+        return int(min(F(100), max(F(0), F(math.floor(x + F(1, 2))))))
+
+    att = a["attestation"]
+    f = att["finding"]
+    age = F(now - ms(f.get("period_end") or att["document_date"]), DAY_MS)
+    if age < 0:
+        at = {"state": "insufficient", "age_days": None, "severity": None}
+    else:
+        lapsed = age > dq(lim["attestation"]["lapse_days"])
+        at = {"state": "stale" if lapsed else "assessed", "age_days": float(F(math.floor(age * 100 + F(1, 2)), 100)),
+              "severity": None if lapsed else points(dq(lim["attestation"]["type_severity"].get(f.get("type"), 100)))}
+        steps += (not lapsed) and age > dq(lim["attestation"]["confidence_age_days"])
+    steps += f.get("scope") != "holdings"
+
+    s = a["settlement"]
+    n = s.get("settlement_days")
+    known = finite_num(n) and n >= 0 and s.get("restricted") in (True, False) and s.get("restricted") is not None
+    st = {"state": "assessed", "severity": points(dq(n) * dq(lim["settlement"]["severity_per_day"]) + (dq(lim["settlement"]["restricted_severity"]) if s["restricted"] else 0))} \
+        if known else {"state": "insufficient", "severity": None}
+
+    ev, g = a["gate_events"], a["gates"]
+    listed = ev is not None and all(e.get("t") for e in ev)
+    used = [e for e in ev or [] if e.get("t") and now - lim["window"]["days"] * DAY_MS <= ms(e["t"]) <= now]
+    gl = lim["gates"]
+    if not listed or not isinstance(g.get("gate_right"), bool) or g.get("recourse") not in ("claim_on_fund_assets", "claim_on_issuer", "claim_on_collateral", "none"):
+        gt = {"state": "insufficient", "severity": None}
+    else:
+        gt = {"state": "assessed", "severity": points(max([F(0)] + [dq(gl[k]) for k, on in (("right_severity", g["gate_right"]), ("used_severity", bool(used)), ("no_recourse_severity", g["recourse"] == "none")) if on]))}
+
+    cs, ic = a["custodians"], lim["issuer_custodian"]
+    ro = {"state": "assessed", "severity": points(dq(ic["same_entity_severity"] if a["issuer"] in cs else ic["independent_severity"]))} if cs else {"state": "insufficient", "severity": None}
+
+    r = a["review"]
+    if not (r.get("reviewed_at") and r.get("next_review_at") and r.get("reviewers")) or ms(r["reviewed_at"]) > now:
+        subject = "review_pending"
+    else:
+        late = F(now - ms(r["next_review_at"]), DAY_MS)
+        subject = "review_expired" if late > dq(lim["review"]["expiry_grace_days"]) else "assessable"
+        steps += 0 < late <= dq(lim["review"]["expiry_grace_days"])
+    return {"attestation": at, "settlement": st, "gates": {**gt, "used_in_window": len(used)}, "roles": ro, "subject_state": subject,
+            "confidence": ["High confidence", "Medium confidence", "Low confidence"][min(2, steps)]}
+
+
 FNS = {f.__name__: f for f in [exit_cost_order_book, exit_cost_constant_product, realized_volatility, max_drawdown, max_peg_deviation,
                                 top_n_share, reserve_evidence, collateral_feature, unlocked_between, native_top_share, outage_hours,
                                 unobserved_hours, attribute_exposure, cohort_supply, loop_leverage, operator_concentration, depeg_feature,
                                 bid_depth, nft_holder_concentration, wash_filter, transfer_ceiling, retention_buffer, stress_matched,
-                                peg_features, nav_age]}
+                                peg_features, nav_age, rwa_figures]}
 
 
 def main():

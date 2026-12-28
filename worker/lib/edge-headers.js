@@ -24,11 +24,12 @@ export function canonicalRedirect(request) {
 // ---------------------------------------------------------------------------
 // Security headers applied to every response (HTML and API).
 //
-// CSP allows the specific external origins the dashboard actually uses
-// (jsdelivr + unpkg for chart.js / jspdf / lucide, Google Fonts) and the
-// upstream APIs called from the browser. `'unsafe-inline'` is still required
-// for the inline JSON-LD blocks and small inline bootstrap scripts; a
-// nonce-based hardening pass is queued as a follow-up to Phase 1.
+// CSP allows Google Fonts and the upstream APIs called from the browser. It
+// still names jsdelivr and unpkg, which no page loads from any more: the
+// libraries are in assets/vendor/ (#1731). Removing the two is a policy change
+// with its own approval, and so is `'unsafe-inline'` for scripts: only the
+// design prototypes under /prototype/ still have one. STRICT_CSP is the policy
+// without all three.
 // ---------------------------------------------------------------------------
 // connect-src must list every origin the dashboard JS can fetch directly:
 //   - the worker itself (API)
@@ -58,6 +59,16 @@ export const CSP = [
   "object-src 'none'",
   "upgrade-insecure-requests",
 ].join("; ");
+
+/**
+ * The stricter policy the pages already work under (#1731): scripts from this
+ * site only, none inline, no bare WebSocket scheme. NOT SENT. The browser check
+ * test/vendor-scripts-browser.cjs runs the pages under it. Sending it as
+ * report-only waits for a decision on where the reports go.
+ */
+export const STRICT_CSP = CSP
+  .replace(/script-src [^;]*/, "script-src 'self'")
+  .replace(" wss:", "");
 
 export const SECURITY_HEADERS = {
   "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",

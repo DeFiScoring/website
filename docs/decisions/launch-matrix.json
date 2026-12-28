@@ -138,7 +138,6 @@
         "#845 live chooser and mobile return integration",
         "#846 exact-chain proof route integration",
         "#848 live observation scheduling",
-        "S18-F05 loan and report rounding at a four-decimal tie",
         "#833 physical-device and human review",
         "Vulnerable-loan study unrun"
       ],

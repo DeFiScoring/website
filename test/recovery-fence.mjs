@@ -170,12 +170,37 @@ check("the two runs give the same reconciliation digest", runs[0].reconciliation
   check("closed: a later passing reconciliation with approval reopens the new generation",
     (await reopen(control, { generation: 2, reconciliation: good, approval: { approver: "o", digest: good.digest }, at: AT })).ok === true && await publicationOpen(control));
 
+  // Closed while writers were at work: the pause may outlast the reopening.
+  for (const start of ["open", "quiesced"]) {
+    const c = createControlRecord();
+    const paused = (await acquireLease(c, "w", { now: AT })).lease;
+    if (start === "quiesced") await quiesce(c, { by: "x", at: AT });
+    await close(c, { reason: "contradiction", at: AT });
+    const early = await reopen(c, { generation: 1, reconciliation: good, approval: { approver: "o", digest: good.digest }, at: AT });
+    check(`closed while ${start}: the generation of the paused writer never reopens`, early.ok === false && early.error === "generation_mismatch", early);
+    await close(c, { reason: "again", at: AT });
+    check(`closed while ${start}: closing twice keeps the generation, so an approval under way still holds`, (await c.get()).generation === 2);
+    const again = await reopen(c, { generation: 2, reconciliation: good, approval: { approver: "o", digest: good.digest }, at: AT });
+    await acquireLease(c, "w", { now: AT });
+    let wrote = false;
+    const old = await fencedCommit(c, paused, async () => { wrote = true; });
+    check(`closed while ${start}: after the reopening the paused writer cannot commit, even when its name writes again`, again.ok === true && old.ok === false && !wrote, { again, old });
+  }
+
   const lost = createControlRecord();
   const lease = (await acquireLease(lost, "w", { now: AT })).lease;
   lost.setAvailable(false);
   check("lost authority: commits are refused", (await fencedCommit(lost, lease, async () => { throw new Error("must not run"); })).error === "authority_unavailable");
   check("lost authority: publication is closed and nothing is admitted", !(await publicationOpen(lost)) && !(await admits(lost, { generation: 1 })));
   check("lost authority: no new lease", (await acquireLease(lost, "w2", { now: AT })).ok === false);
+
+  check("lost authority: quiesce refuses", (await quiesce(lost, { by: "x", at: AT })).error === "authority_unavailable");
+  lost.setAvailable(true);
+  check("…and the record is unchanged", (await lost.get()).state === FENCE_STATE.OPEN);
+  for (const [what, answer] of [["an open record", { ok: true, record: { state: FENCE_STATE.OPEN } }], ["no record", { ok: true }], ["nothing", undefined]]) {
+    const q = await quiesce({ ...lost, quiesce: async () => answer }, { by: "x", at: AT });
+    check(`quiesce never reports success when the answer holds ${what}`, q.ok === false && q.error === "authority_unavailable", q);
+  }
 
   const busy = createControlRecord();
   await acquireLease(busy, "w", { now: AT });

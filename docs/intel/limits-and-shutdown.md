@@ -120,34 +120,48 @@ Revocations keep working when stopped, so a bad release can still be withdrawn
 from clients during an incident (INT-029). An operation the table does not list
 is refused in every state.
 
+Each Worker reads its **own** copy: `intel-ingest` and `intel-engine` both have
+an `INTEL_INGEST_STATE`, and changing one does not change the other.
+
 ### Shutting down
 
-Immediate. Set `INTEL_INGEST_STATE` to `stopped` (or `drain` to finish the
-queue first) on the intel Worker. `transition()` needs only a reason, and
-records an `audit-log` entry.
+Immediate, and done on **both** Workers:
 
-### Recovery (documented and enforced)
+1. On `intel-ingest`, set `INTEL_INGEST_STATE` to `stopped`: submissions get 503.
+2. On `intel-engine`, set it to `stopped`, or to `drain` to finish the queue
+   first.
 
-`stopped` never goes straight to `enabled` (`recover-through-drain`).
+Stopping only one leaves the other running. Quarantined objects do not expire
+while `intel-engine` is `stopped`: the walk that removes them also queues lost
+work again, and a stop must start no work and destroy no evidence.
+
+### Recovery (operator procedure)
+
+**No code enforces the order or records the change.** The Workers read only the
+present value, so `stopped` to `enabled` in one step would take effect.
+`transition()` states the rules (it refuses that step as `recover-through-drain`)
+and builds the audit record, but no Worker calls it: the operator follows the
+steps and writes down the time, the reason and the approver.
 
 1. **Find the cause.** Record it in the reason. Check the budget alerts (§5) and
    the dead-letter queue.
-2. **`stopped` → `drain`**, with a named approver. The queue drains; no new
-   submissions are accepted.
+2. **`stopped` → `drain`** on `intel-engine`, with a named approver; leave
+   `intel-ingest` `stopped`. The queue drains; no new submissions are accepted.
 3. **Verify.** Backpressure answers `accept`, the dead-letter queue is triaged,
    and budget alerts are below 100%.
-4. **`drain` → `enabled`**, with a named approver.
+4. **`drain` → `enabled`** on `intel-engine`, then `enabled` on `intel-ingest`,
+   with a named approver.
 5. **Watch one full global quota window (24 h)**, then close the incident.
 
 If the stored switch value is malformed (any value other than the three
 states), it already reads as `stopped`. Recover from it the same way: the
 `stopped` → `drain` step, with an approver, writes a canonical value again.
 
-Every transition returns an `audit` record (`class: audit-log`, from, to,
-reason, approver, at). A missing reason (`reason-required`), a missing or
+In `transition()`, every change returns an `audit` record (`class: audit-log`,
+from, to, reason, approver, at). A missing reason (`reason-required`), a missing or
 whitespace-only approver (`approver-required`) or a malformed time
 (`malformed-time`) refuses the change. The approver rules live in the
-contract, and `validateLimits` refuses a contract in which any transition
+contract. `validateLimits` refuses a contract in which any transition
 back toward `enabled` lacks an approver, recovery through `drain` is
 impossible, or `stopped` goes straight to `enabled`.
 

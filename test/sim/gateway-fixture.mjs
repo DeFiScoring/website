@@ -43,11 +43,13 @@ export function createGatewayFixture({
         for (let n = tip; n >= 0; n--) if (hashOf(n) === String(params[0]).toLowerCase()) return ok(id, block(n));
         return ok(id, null);
       }
-      case "eth_getBalance": case "eth_getTransactionCount": case "eth_call": {
-        const n = byTag(params[1]);
+      case "eth_getBalance": case "eth_getTransactionCount": case "eth_call": case "eth_getCode": case "eth_getStorageAt": {
+        const n = byTag(params[method === "eth_getStorageAt" ? 2 : 1]);
         if (!(n >= 0) || n > tip) return err(id, -32000, "header not found");
         const g = stateGuard(id, n);
         if (g) return g;
+        if (method === "eth_getCode") return ok(id, "0x");
+        if (method === "eth_getStorageAt") return ok(id, "0x" + "0".repeat(64));
         if (method === "eth_call") return ok(id, "0x" + createHash("sha256").update(`call:${n}:${JSON.stringify(params[0])}`).digest("hex"));
         return ok(id, hx(1000 + n));
       }

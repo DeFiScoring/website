@@ -10,7 +10,7 @@ Each limit below is configuration (`RETURN_SERIES_CONFIG.limits`). The shipped v
 
 | Flag | Definition | Required inputs | Failure mode it catches | Owner |
 |---|---|---|---|---|
-| `repeated_stale` | The primary source's value is identical to the previous interval's more than `repeated_stale_max_repeats` times in a row. `1.0` and `1.00` are the same value. The prints past the allowance are excluded. | price per interval | a feed that stopped updating and repeats its last value | #512; limits from the #146 baseline |
+| `repeated_stale` | The primary source's value is identical to the previous interval's more than `repeated_stale_max_repeats` times in a row. `1.0` and `1.00` are the same value. The prints past the allowance are excluded. A print with a gap on both sides has no neighbour to compare with, so it is `unchecked`. | price per interval | a feed that stopped updating and repeats its last value | #512; limits from the #146 baseline |
 | `thin_liquidity` | The interval's traded volume is below `thin_liquidity_min_volume`. The print is excluded. | volume per interval | a print set by one small trade | #512; volume source from #195 |
 | `venue_outage_gap` | No primary-source observation in an interval. The point is a gap with value `null`. Consecutive gaps form one run. | price per interval | an outage bridged by a carried value | #512 |
 | `inflated_volume` | Volume divided by depth at the print exceeds `inflated_volume_max_turnover`. This flags the **volume** (`volume_flags`); the price stays used. | volume and depth per interval | wash or reported volume inflating liquidity features | #512; depth source from #195 |
@@ -34,12 +34,17 @@ The ordering of sources and the disagreement rule for published values stay with
   - A `migrated_to` edge with no ratio keeps units (1:1).
   - A `redenominated_to` edge must state its ratio. If the ratio is missing, non-numeric or not positive, every point before the edge is `excluded` with `lifecycle_break`. It is never taken as 1:1, which would book the redenomination as a market loss. (Added 2026-12-16, residual verification.)
   - The same applies to an edge with no readable `effective_at`, an edge dated before the one that leads to it, and two edges from one subject that disagree. The same edge listed twice applies once. The order in which edges are listed never decides. When two edges from one subject name different successors, no print of either successor is used.
+  - An edge has the shape `{ id, kind, from, to, ratio, effective_at, state? }`. The builder answers `state: "refused"` with a reason, and no feature, when an edge cannot be read (`lifecycle_edge_unreadable`: another shape such as a raw registry row, or an unknown kind or state), leads to itself (`lifecycle_edge_to_itself`), closes a loop (`lifecycle_edges_cycle`), or is a split or merger of the series' subject up to the end of the window (`lifecycle_edge_unsupported`). It is never skipped and then reported as evaluated.
+  - A `disputed` edge is not applied: the points it would have scaled are `excluded`. A `closed` edge, and one of a kind that does not change the price scale, has no effect.
+- **Unreadable times.** A primary print whose `observed_at` cannot be read belongs to no interval. It is listed in `unplaced_observations`, counted as `unreadable_time` in the lineage, and makes the feature `partial`.
+- **Frozen.** The returned series cannot be changed, so a feature reads what was built.
 - **Returns.** Log returns are computed only between **adjacent** intervals that are both usable. A gap or an excluded point is never bridged, and no value is carried forward. Volatility needs a positive `periods_per_year`; without one it is `insufficient` (`periods_per_year_invalid`).
+- **Volume and depth** below zero are not measurements: the turnover check leaves that print `unchecked`.
 - **Limits.** A figure exactly at a limit is within it. Figures are compared to 10 decimals, so binary rounding cannot push one over (1.1 against 1.0 is 0.1 away). Another source's price of zero or less is not a price and takes no part in the cross-source check.
 - **Series states:** `sufficient` when usable points reach `min_points`. Otherwise `insufficient`, with `insufficient_reason` (`min_points_unset` while the limit is `null`, or `usable_<n>_of_<min>`).
 - **Flag states**, per series:
   - `evaluated`, with `points_checked`;
-  - `partial`, with `points_checked` and `points_unchecked`. The limit is set and the series holds the input, but some prints lack it: for example, a print with no volume in a series that has volume. Each such point lists the flag in `unchecked[]`. It is never counted as having passed. (Added 2026-12-16.)
+  - `partial`, with `points_checked` and `points_unchecked`. The limit is set and the series holds the input, but some prints lack it: for example, a print with no volume in a series that has volume. Each such point lists the flag in `unchecked[]`. It is never counted as having passed. The cross-source check is `partial` too when some prints had too few other sources, or other sources that disagree with each other.
   - `not_evaluated`, with `limit_unset`, `input_unavailable:<input>` or `no_point_checkable`.
 - **Volume findings.** `inflated_volume` flags the volume, not the price. Points keep their price state, and the series and lineage count volume findings separately (`volume_flag_counts`, `lineage.volume_flags`), apart from price exclusions.
   - Edges not supplied (`lifecycle_edges` undefined) means the registry was not read, so the lifecycle flag is `not_evaluated`. An empty list means it was read and holds no edge.
@@ -74,6 +79,7 @@ No scheduled job calls this yet: with the shipped limits every series is `insuff
 - `configProblems(config)` refuses a configuration with:
   - no `version`;
   - an unknown limit;
+  - `cross_source_min_agreeing: 0`, which would let sources that disagree judge the primary;
   - a negative or non-numeric limit;
   - any non-null limit without a `change_ref` (the reviewed PR or issue that set it).
 - The builder answers `state: "refused"` for such a configuration instead of applying it.
@@ -83,13 +89,13 @@ No scheduled job calls this yet: with the shipped limits every series is `insuff
 
 | Input | Held today | Flags it enables |
 |---|---|---|
-| Price per interval, primary source (`cap_observations`, #160) | yes | `repeated_stale`, `venue_outage_gap` |
+| Price per interval, primary source (`cap_observations`, #160) | yes; every licence row in `source-licences.md` is still `under_review`, so none is cleared for publication (#195) | `repeated_stale`, `venue_outage_gap` |
 | Price from other licensed sources | only where a second source is registered with a recorded licence class (#195, #204) | `cross_source_outlier` |
 | Registry lifecycle edges (#152) | yes (`registry_relationships`) | `lifecycle_break` |
 | Traded volume per interval | no source chosen | `thin_liquidity`, `inflated_volume` |
 | Depth at the print | no source chosen | `inflated_volume` |
 
-The last two rows are listed for #195. Until a source is chosen, those flags stay `not_evaluated`.
+The last two rows need a source and a licence decision under #195. No candidate is named there for either yet. Until one is chosen, those flags stay `not_evaluated`.
 
 ## Storage
 

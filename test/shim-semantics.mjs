@@ -169,6 +169,7 @@ const rejects = async (fn) => { try { await fn(); return null; } catch (e) { ret
   // fails:    put always throws (an injected outage), so nothing is stored
   // other:    not a KV (an R2 or evidence-store fake with a put)
   const KNOWN = {
+    "test/ai-narrative.mjs": "untimed",
     "test/causal-outage.mjs": "ttl", "test/cohorts.mjs": "ttl", "test/legacy-row-carryover.mjs": "ttl",
     "test/nft-status-matrix.mjs": "ttl", "test/nft-status.mjs": "ttl", "test/protocol-score-status.mjs": "ttl",
     "test/status-matrix.mjs": "ttl", "test/unavailable-inputs.mjs": "ttl", "test/wallet-score-inputs.mjs": "ttl",

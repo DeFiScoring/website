@@ -88,7 +88,7 @@ export const BINDING = Object.freeze({
 // `direction` uses the quantity's direction word when bound.
 export const SUBJECT_QUESTIONS = Object.freeze({
   wallet: Object.freeze({
-    question: 'How creditworthy is this wallet\'s on-chain behaviour?',
+    question: 'How strong is this wallet\'s on-chain record under fixed rules?',
     measure: 'wallet_creditworthiness', quantity: 'wallet_creditworthiness', binding: BINDING.bound,
     unit: 'index points, integer 300–850', direction: 'higher_is_more_creditworthy',
     model_families: Object.freeze(['wallet-credit', 'wallet-health-legacy']), never_compare_with: Object.freeze(['asset', 'deployment', 'protocol', 'portfolio']),

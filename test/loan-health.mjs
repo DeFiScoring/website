@@ -148,5 +148,19 @@ console.log("rows that share a claim id, or cannot be placed, never hide a loan 
   const packetless = L.exposureBy(reused);
   check("exposure counts each collateral once and does not depend on the disputed debt", packetless.gross_usd.asset.ast_eth === "110.00", packetless);
 }
+
+console.log("one protocol on two chains is two loans (#850)");
+{
+  const eth = { chain: "eip155:1" }, arb = { chain: "eip155:42161" };
+  const rows = [pos("e-c", "acct_A", "collateral", "10000", eth), pos("a-c", "acct_A", "collateral", "50", arb), pos("a-d", "acct_A", "debt", "1000", arb)];
+  const r = L.portfolioLoans(rows);
+  check("collateral on one chain does not cover debt on the other", r.scopes.length === 2 && r.breached.length === 1 && r.scopes[0].chain === "eip155:42161" && r.scopes[0].health_factor === "0.0400" && r.scopes[1].state === "no_debt", r.scopes);
+  const vague = L.portfolioLoans([...rows, pos("x-d", "acct_A", "debt", "7")]);
+  check("one row without its chain makes every scope it could belong to unknown", vague.scopes.length === 3 && vague.scopes.every((s) => s.state === "unknown") && vague.unidentified.some((u) => u.reason === "no_chain"), vague.scopes);
+  check("another account in the same protocol is not affected by it", L.portfolioLoans([...rows, pos("x-d", "acct_A", "debt", "7"), pos("b-c", "acct_B", "collateral", "100", eth), pos("b-d", "acct_B", "debt", "40", eth)]).scopes.find((s) => s.account_id === "acct_B").health_factor === "2.0000", null);
+  const upper = "0x" + "AB".repeat(20), one = L.portfolioLoans([pos("c", upper, "collateral", "1000"), pos("d", upper.toLowerCase().replace("0X", "0x"), "debt", "100")]);
+  check("one address in two spellings is one account", one.scopes.length === 1 && one.scopes[0].health_factor === "8.0000", one.scopes);
+  check("without any chain the scope keeps its earlier key", L.scopeKey(pos("c", "acct_A", "collateral", "1")) === "lend-x|acct_A|account", null);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

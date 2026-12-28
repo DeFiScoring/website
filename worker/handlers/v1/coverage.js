@@ -97,6 +97,7 @@ async function crosswalk({ request, db, q, now, self, fail }) {
     provider,
     last_run: p.last_run && { status: p.last_run.status, observed_at: iso(p.last_run.observed_at), recorded_at: iso(p.last_run.recorded_at) },
     reason: p.last_run ? null : s.store === 'available' ? 'no-run-recorded' : 'run-ledger-unavailable',
+    last_complete: p.last_complete && { observed_at: iso(p.last_complete.observed_at), freshness: p.last_complete.freshness, budget: p.last_complete.budget },
     totals: count(p.totals),
     by_chain: Object.entries(p.by_chain).sort(([a], [b]) => (a < b ? -1 : 1)).map(([chain, c]) => ({ chain, ...count(c) })),
     open_findings: p.open_findings,

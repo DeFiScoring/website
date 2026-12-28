@@ -1,11 +1,11 @@
 {
   "contract": "model-validation-policy",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "decided": true,
   "issue": "#527",
   "decided_by_role": "owner",
   "decided_at": "2026-12-18T15:00:00Z",
-  "amended_at": "2026-12-23T21:00:00Z",
+  "amended_at": "2026-12-27T10:00:00Z",
   "option": "separate_person",
   "record": "docs/models/validation-decision-527.md",
   "tiers": {
@@ -16,5 +16,6 @@
   "fallback_when_no_validator": "unpublished",
   "external_quotes": "not_obtained",
   "legal_advice": "not_obtained",
+  "legal_advice_risk": "accepted",
   "enforced": "after_governance_cutover"
 }

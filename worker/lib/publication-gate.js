@@ -15,14 +15,17 @@ import { loadCitedEscrows, unbackedLegs } from './escrow.js';
 import { withheldRate } from './cohort-expansion.js';
 import { computeCoverage, persistCoverage, ALL_CHAINS } from './coverage.js';
 import { derivedDecision, registerProblems } from './licence-register.js';
+import { rightDecision } from './source-rights.js';
 import { parseDecimal } from './cap-math.js';
 import { fencedPublication } from './recovery-fence.js';
 import { permitStatement, readWriteFence, refusedByWriteFence } from './publication-fence.js';
 
-export const PUBLICATION_GATE_VERSION = '1.2.0';
+export const PUBLICATION_GATE_VERSION = '1.3.0';
 
 /** Where a published rank is served; a cited source must be cleared on each. */
 export const PUBLICATION_CHANNELS = Object.freeze(['page', 'api']);
+/** A rank is a figure computed from the source. Showing the source's own value is a different right. */
+export const PUBLICATION_RIGHTS = Object.freeze(['derive']);
 
 export const NUMERIC_GATES = Object.freeze({
   entity_coverage: { kind: 'min', what: 'ranked / eligible catalogued (#167 entity ratio)' },
@@ -104,6 +107,10 @@ export async function evaluatePublication({ built, observations, coverage = {}, 
       for (const channel of PUBLICATION_CHANNELS) {
         const d = derivedDecision(register, ids, channel, at);
         if (d.decision === 'withheld') fail('source-rights', d.reason, { source, channel });
+      }
+      for (const right of PUBLICATION_RIGHTS) for (const id of ids) {
+        const d = rightDecision(register, id, right, at);
+        if (!d.permitted && d.reason.startsWith('right_')) fail('source-rights', d.reason, { source, right });
       }
     }
   }

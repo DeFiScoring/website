@@ -19,7 +19,7 @@ Tests: `test/admin-nodes-view.mjs`.
 - **Separate dimensions.** Connection, chain verification, routing eligibility and scoring source are four separate cells.
 - **Withheld and unknown.** A withheld input reads "Withheld", never 0. A node that never verified reads "Unknown: not verified yet".
 - **Gates.** The gate depends on the HTTP status and a whitelisted `error` code only. Server `message`, `detail` and unknown codes are never echoed.
-  - 401 reads "Session ended" (re-auth). It links to `/dashboard/` and says nothing about roles. A 401 from the audit route also replaces the page.
+  - 401 reads "Sign in required" (re-auth), for a first visit and for an ended session. It links to sign-in with this page as the way back (`/account/?next=…`) and says nothing about roles. A 401 from the audit route also replaces the page.
   - 403 with `step_up_required` or `step_up_expired` reads "Step-up expired". Read-only pages do not need step-up.
   - 403 with `identity_*` reads "Identity not verified".
   - Any other 403, and 404, reads "Not found", so a role denial reveals nothing.
@@ -31,6 +31,7 @@ Tests: `test/admin-nodes-view.mjs`.
     - If problems are found, they are counted by kind (`missing`, `edited`, `broken_link`, other), the receipts are marked unconfirmed, and the operator is asked to report it privately. Problem detail is not shown.
     - With no result, the banner reads "not verified".
   - Before and after snapshots are not shown.
+- **List order.** One line counts the endpoints by enrollment state. Quarantined and failed endpoints come first, then unknown states, then those on their way (verifying, canary, shadow), then serving, registered and retired. Enrollment and health directly follow the endpoint, so they are in view at 390px. The colour of an enrollment mark always comes with its word. Without enrollment states in the input, nothing is counted, sorted or claimed.
 - **Escaping.** All payload text is escaped, including attribute values and pill classes.
 - **Redaction.** Fields named like secrets or URLs are dropped before rendering; `*_ref` fields are kept.
 - **Empty states.** An empty owner-node list is worded as a healthy state.

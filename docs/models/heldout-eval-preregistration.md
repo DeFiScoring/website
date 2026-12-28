@@ -19,6 +19,8 @@ Two independent reviewers score each case. A disagreement requires an adjudicato
 
 These cases and the synthetic coordinator salt are public rehearsal material in the repository. They cannot qualify a model as a concealed live holdout. Review assignments, privately held test evidence and authorized measurements remain prerequisites for live qualification.
 
+To prepare a private set, follow [the runbook](../validation/people-runs.md#4-held-out-evaluation-866).
+
 The [rehearsal record](heldout-evaluation-rehearsal.md) documents the redacted cases and observed fixture results.
 
 ## Original registration (2026-12-16)

@@ -29,11 +29,13 @@
     "injection_excluded",
     "delimiter_collision",
     "malformed_hit",
-    "credential_detected"
+    "credential_detected",
+    "dependency_unavailable"
   ],
   "credential_detectors": [
     "private_key",
     "github_token",
+    "gitlab_token",
     "aws_access_key_id",
     "slack_token",
     "stripe_key",
@@ -82,7 +84,7 @@
       "revoked",
       "revocations"
     ],
-    "verified": "must be exactly true: set by the local sync client (INT-028) after signature and digest verification; this module does not verify signatures",
+    "verified": "must be exactly true: set by contextGeneration() of the local sync client (INT-028) after signature, digest and revocation checks; this module does not verify signatures",
     "validity": "record IDs must be nonempty and unique; if supplied, revoked is a boolean and revocations is a list of nonempty record IDs or digests",
     "owners": "INT-027 (#1095) signed releases, INT-028 (#1096) sync, INT-029 (#1097) revocations"
   },
@@ -97,7 +99,9 @@
     ],
     "optional": [
       "kind",
-      "eval_holdout"
+      "eval_holdout",
+      "depends_on",
+      "ref"
     ],
     "provenance": {
       "required": [
@@ -109,6 +113,7 @@
       "rule": "the excerpt has exactly line_end - line_start + 1 lines after line-ending normalization"
     }
   },
+  "dependencies": "depends_on lists record ids; a record is left out (dependency_unavailable) when, in any number of steps, one of them is revoked, not admitted, does not hash to its digest or is not in the generation",
   "hit": {
     "fields": [
       "record_id",

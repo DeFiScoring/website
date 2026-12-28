@@ -6,6 +6,6 @@
     "asset-detail": ["fonts.googleapis.com"],
     "comparison": ["fonts.googleapis.com"],
     "watchlist": ["fonts.googleapis.com"],
-    "dashboard-home": ["api.coingecko.com", "api.llama.fi", "cdn.jsdelivr.net", "fonts.googleapis.com", "unpkg.com"]
+    "dashboard-home": ["api.coingecko.com", "api.llama.fi", "fonts.googleapis.com"]
   }
 }

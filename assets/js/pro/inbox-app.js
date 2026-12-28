@@ -5,20 +5,22 @@
 //   Alert cases (#811)         offeredRules, createCaseBook
 //   Coverage (#812)            createLedger
 // Every figure comes from those tested modules over synthetic sample data
-// (screen-samples.js), labelled as such. No request is made.
+// (screen-samples.js), labelled as such. No request is made. The controls that
+// switch the sample to another state are for reviewers and need ?review=1.
 // ----------------------------------------------------------------------------
 
 import { buildInbox, stressPosition, parseShock, comparisonDraft, STRESS_PRESETS } from "./inbox.js";
-import { offeredRules, createCaseBook } from "./alert-cases.js";
+import { offeredRules, createCaseBook, RULE_CATALOG } from "./alert-cases.js";
 import { createLedger } from "./coverage-ledger.js";
 import { esc } from "./export.js";
 import { incidentAttachment, attachmentHandoff } from "./attachments.js";
-import { fixed, fixedHealth } from "./canon.js";
+import { dateText, codeText, capital, uncapital, percentText, moneyText, healthText, protocolText, marketText, isReview } from "./readable.js";
 import { SAMPLE_NOTICE, NOW, INBOX_OBSERVATIONS, INBOX_BOOK, CASE_EVENTS, CASE_DELIVERIES, LEDGER_FIXTURES, LEDGER_LP, LEDGER_CONTEXTS } from "./screen-samples.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const live = $("#pro-live");
 const say = (t) => { live.textContent = ""; setTimeout(() => (live.textContent = t), 30); };
+const REVIEW = isReview();
 const clone = (o) => JSON.parse(JSON.stringify(o));
 $("#pi-notice").textContent = SAMPLE_NOTICE;
 
@@ -47,7 +49,9 @@ for (const t of tabs) {
 /* ---------------- #810 loans and holdings ---------------- */
 const state = { filter: "all", outage: false, open: null, shock: "-0.15", custom: "" };
 const statusClass = (s) => ({ scenario_breach: "bad", breach: "bad", at_threshold: "warn", above_threshold: "good", no_debt: "good" }[s] || "unknown");
-const statusText = (s) => ({ scenario_breach: "Below threshold in this scenario", at_threshold: "At the liquidation threshold", above_threshold: "Above threshold", no_debt: "No debt — no health factor" }[s] || s);
+const statusText = (s) => ({ scenario_breach: "Below threshold in this scenario", at_threshold: "At the liquidation threshold", above_threshold: "Above threshold", no_debt: "No debt, so no health factor" }[s] || codeText(s));
+
+const changeText = (shock) => (Number(shock) === 0 ? "unchanged" : (Number(shock) > 0 ? "+" : "") + percentText(shock).replace("-", "−"));
 
 function observations() {
   const obs = clone(INBOX_OBSERVATIONS);
@@ -69,19 +73,19 @@ function renderRisk() {
       <option value="missing"${state.filter === "missing" ? " selected" : ""}>No price</option>
       <option value="unsupported"${state.filter === "unsupported" ? " selected" : ""}>Unsupported</option>
     </select>
-    <button type="button" class="pr-btn" id="pi-outage" aria-pressed="${state.outage}">Simulate a source outage</button>
+    ${REVIEW ? `<button type="button" class="pr-btn" id="pi-outage" aria-pressed="${state.outage}">Simulate a source outage</button>` : ""}
   </div>
-  <p class="pr-warn" id="pi-summary" role="status">${esc(ib.summary)}${ib.complete ? "" : " — not a complete book."}</p>
+  <p class="pr-warn" id="pi-summary" role="status">${esc(ib.summary.replace(/\.$/, ""))}${ib.complete ? "" : ". Not a complete book."}</p>
   <ul class="pr-list" id="pi-rows">${rows.map((r) => `<li>
     <strong>${esc(r.label)}</strong> <span class="pr-muted">${r.queue === "risk" ? "Risk" : "Data quality"}</span><br>
-    ${r.current ? (r.current.no_debt ? "No debt" : `HF ${esc(fixedHealth(r.current.health_factor, 4))} · LTV ${esc(fixed(r.current.ltv, 2))} · buffer ${esc(fixed(r.current.buffer, 2))} USD`)
-      : `<span class="pr-state pr-state--unknown">No current value</span> — ${esc(r.reason || r.status)}`}
-    ${r.dated ? `<br><span class="pr-muted">Last trusted observation ${esc(r.last_trusted_at || "")}: HF ${esc(fixedHealth(r.dated.health_factor, 4))} (dated, not current)</span>` : r.last_trusted_at ? `<br><span class="pr-muted">Observed ${esc(r.last_trusted_at)}</span>` : ""}
+    ${r.current ? (r.current.no_debt ? "No debt" : `Health factor ${esc(healthText(r.current.health_factor))} · loan to value ${esc(percentText(r.current.ltv))} · buffer ${esc(moneyText(r.current.buffer))}`)
+      : `<span class="pr-state pr-state--unknown">No current value</span>: ${esc(uncapital(codeText(r.reason || r.status)))}`}
+    ${r.dated ? `<br><span class="pr-muted">Last trusted reading, ${esc(dateText(r.last_trusted_at))}: health factor ${esc(healthText(r.dated.health_factor))}. It is not current.</span>` : r.last_trusted_at ? `<br><span class="pr-muted">Read ${esc(dateText(r.last_trusted_at))}</span>` : ""}
     ${r.current && !r.current.no_debt ? `<br><button type="button" class="pr-btn" data-open="${esc(r.id)}">Open loan detail</button>` : ""}
   </li>`).join("") || '<li>Nothing matches this filter.</li>'}</ul>
   <div id="pi-detail"></div>`;
   $("#pi-filter").onchange = (e) => { state.filter = e.target.value; renderRisk(); $("#pi-filter").focus(); say($("#pi-summary").textContent); };
-  $("#pi-outage").onclick = () => { state.outage = !state.outage; renderRisk(); $("#pi-outage").focus(); say(state.outage ? "Outage: the current value is removed, the dated observation stays." : "Source restored."); };
+  if (REVIEW) $("#pi-outage").onclick = () => { state.outage = !state.outage; renderRisk(); $("#pi-outage").focus(); say(state.outage ? "Outage: the current value is removed, the dated observation stays." : "Source restored."); };
   p.querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => { state.open = b.dataset.open; renderDetail(); $("#pi-detail-h").focus(); }));
   if (state.open) renderDetail();
 }
@@ -93,20 +97,21 @@ function renderDetail() {
   const base = stressPosition(obs, "0");
   $("#pi-detail").innerHTML = `
   <h3 class="pr-h3" id="pi-detail-h" tabindex="-1">${esc(obs.label)}</h3>
-  <dl class="pr-kv"><dt>Collateral</dt><dd>${esc(fixed(obs.legs[0].value, 2))} USD at liquidation threshold ${esc(obs.legs[0].liquidation_threshold)}</dd>
-  <dt>Debt</dt><dd>${esc(fixed(obs.legs[1].value, 2))} USD</dd><dt>Now</dt><dd>${esc(base.display)}</dd><dt>Cutoff</dt><dd>${esc(INBOX_BOOK.cutoff)}</dd></dl>
+  <dl class="pr-kv"><dt>Collateral</dt><dd>${esc(moneyText(obs.legs[0].value))}, liquidated above ${esc(percentText(obs.legs[0].liquidation_threshold))} loan to value</dd>
+  <dt>Debt</dt><dd>${esc(moneyText(obs.legs[1].value))}</dd><dt>Now</dt><dd>${base.health_factor == null ? "No health factor" : `Health factor ${esc(healthText(base.health_factor))}`}</dd><dt>Data up to</dt><dd>${esc(dateText(INBOX_BOOK.cutoff))}</dd></dl>
   <fieldset class="pr-card" style="margin:8px 0"><legend class="pr-h3">Collateral price scenario</legend>
     <div class="pr-actions">${STRESS_PRESETS.map((s) => `<button type="button" class="pr-btn" data-shock="${s.shock}" aria-pressed="${s.shock === shock}">${esc(s.label)}</button>`).join("")}</div>
-    <label class="pr-label" for="pi-custom">Custom change (for example −12% or -0.12)</label>
+    <label class="pr-label" for="pi-custom">Custom change (for example −12%)</label>
     <input id="pi-custom" class="pr-input" inputmode="decimal" value="${esc(state.custom)}" aria-describedby="pi-custom-err">
     <p id="pi-custom-err" class="pr-muted"></p>
   </fieldset>
-  <p class="pr-state pr-state--${statusClass(r.status)}" id="pi-result" role="status">${esc(statusText(r.status))}: ${r.health_factor == null ? "no health factor" : `HF ${esc(fixedHealth(r.health_factor, 4))}`}${r.buffer != null ? ` · buffer ${esc(fixed(r.buffer, 2))} USD` : ""}${r.ltv != null ? ` · LTV ${esc(fixed(r.ltv, 4))}` : ""}</p>
+  <p class="pr-state pr-state--${statusClass(r.status)}" id="pi-result" role="status">Collateral ${esc(changeText(shock))}. ${esc(statusText(r.status))}: ${r.health_factor == null ? "no health factor" : `health factor ${esc(healthText(r.health_factor))}`}${r.buffer != null ? ` · buffer ${esc(moneyText(r.buffer))}` : ""}${r.ltv != null ? ` · loan to value ${esc(percentText(r.ltv))}` : ""}</p>
   <p class="pr-muted">Assumption: every collateral value changes by the same percentage; the liquidation threshold does not change.</p>
   <button type="button" class="pr-btn pr-btn--primary" id="pi-to-report">Add this comparison to a report</button>`;
   $("#pi-detail").querySelectorAll("[data-shock]").forEach((b) => (b.onclick = () => { state.shock = b.dataset.shock; state.custom = ""; renderDetail(); $(`#pi-detail [data-shock="${state.shock}"]`).focus(); say($("#pi-result").textContent); }));
   $("#pi-custom").onchange = (e) => {
-    const s = parseShock(e.target.value);
+    // Typed without a sign, −1 is one percent, not everything.
+    const s = parseShock(e.target.value.trim().replace(/([^%])$/, "$1%"));
     if (s == null) { $("#pi-custom-err").textContent = "Enter a change between −100% and +100%, for example −12%."; e.target.setAttribute("aria-invalid", "true"); return; }
     state.shock = s; state.custom = e.target.value; renderDetail(); $("#pi-custom").focus(); say($("#pi-result").textContent);
   };
@@ -130,6 +135,11 @@ async function seedCases() {
   const first = book.all()[0].id;
   for (const d of CASE_DELIVERIES) await book.deliver(first, { ...d.destination, send: async () => d.result }, { at: d.at, quiet: d.quiet });
 }
+const ruleText = (id) => RULE_CATALOG.find((r) => r.id === id)?.label || codeText(id);
+const subjectText = (id) => INBOX_OBSERVATIONS.find((o) => o.id === id)?.label || "a position that is not in this sample";
+const EVENT_TEXT = { fired: "Alert fired", recovered: "Back to normal", interrupted: "Monitoring stopped", resumed: "Monitoring resumed", replaced: "Reading replaced", retracted: "Reading withdrawn" };
+const DELIVERY_TEXT = { suppressed_quiet_hours: "held back, quiet hours", blocked: "blocked", delivered: "delivered", failed: "failed" };
+const byText = (who) => (who === "you" ? "You" : who);
 const caseState = { protocol: "compound-v3", open: null };
 function renderCases() {
   const rules = offeredRules(caseState.protocol);
@@ -137,10 +147,10 @@ function renderCases() {
   p.innerHTML = `
   <h3 class="pr-h3">Rules offered for a protocol</h3>
   <label class="pr-label" for="pc-proto">Protocol</label>
-  <select id="pc-proto" class="pr-input" style="max-width:260px">${["aave-v3", "compound-v3", "spark", "morpho-blue"].map((x) => `<option${x === caseState.protocol ? " selected" : ""}>${x}</option>`).join("")}</select>
-  <ul class="pr-list">${rules.map((r) => `<li><strong>${esc(r.label)}</strong> — ${r.enabled ? '<span class="pr-state pr-state--good">Available</span>' : `<span class="pr-state pr-state--unknown">Not available</span>: ${esc(r.reason)}`}</li>`).join("")}</ul>
+  <select id="pc-proto" class="pr-input" style="max-width:260px">${["aave-v3", "compound-v3", "spark", "morpho-blue"].map((x) => `<option value="${x}"${x === caseState.protocol ? " selected" : ""}>${esc(protocolText(x))}</option>`).join("")}</select>
+  <ul class="pr-list">${rules.map((r) => `<li><strong>${esc(r.label)}</strong> — ${r.enabled ? '<span class="pr-state pr-state--good">Available</span>' : `<span class="pr-state pr-state--unknown">Not available</span>: we do not collect this for ${esc(protocolText(caseState.protocol))} yet, so the rule could never fire.`}</li>`).join("")}</ul>
   <h3 class="pr-h3">Cases</h3>
-  <ul class="pr-list">${book.all().map((c) => `<li><strong>${esc(c.rule_id)}</strong> on ${esc(c.subject)} · <span class="pr-state pr-state--${c.state === "closed" ? "good" : c.state === "open" ? "bad" : "warn"}">${esc(c.state)}</span> · opened ${esc(c.opened_at)} · ${c.events.length} event(s)
+  <ul class="pr-list">${book.all().map((c) => `<li><strong>${esc(ruleText(c.rule_id))}</strong> on ${esc(subjectText(c.subject))} · <span class="pr-state pr-state--${c.state === "closed" ? "good" : c.state === "open" ? "bad" : "warn"}">${esc(codeText(c.state))}</span> · opened ${esc(dateText(c.opened_at))} · ${c.events.length} ${c.events.length === 1 ? "event" : "events"}
     <br><button type="button" class="pr-btn" data-case="${esc(c.id)}" aria-expanded="${caseState.open === c.id}">Open case</button></li>`).join("")}</ul>
   <div id="pc-detail"></div>`;
   $("#pc-proto").onchange = (e) => { caseState.protocol = e.target.value; renderCases(); $("#pc-proto").focus(); };
@@ -151,15 +161,15 @@ function renderCaseDetail() {
   const c = book.get(caseState.open);
   const s = book.reportSection(c.id);
   $("#pc-detail").innerHTML = `
-  <h3 class="pr-h3" id="pc-detail-h" tabindex="-1">Case ${esc(c.id)}: ${esc(c.rule_id)} on ${esc(c.subject)}</h3>
-  <dl class="pr-kv"><dt>State</dt><dd>${esc(c.state)}</dd><dt>First fired</dt><dd>${esc(s.original_event.at)} (evidence ${esc(s.original_event.evidence_id)})</dd>
-  <dt>Acknowledged</dt><dd>${c.ack ? `${esc(c.ack.by)} at ${esc(c.ack.at)}` : "Not yet"}</dd><dt>Assigned</dt><dd>${esc(c.assignee || "Nobody")}</dd>
-  <dt>Deliveries</dt><dd>${s.deliveries.map((d) => `${esc(d.destination)}: ${esc(d.outcome)}`).join("; ") || "None"} (${s.delivered_count} delivered)</dd></dl>
-  ${s.unreported_gaps.length ? `<p class="pr-warn">Monitoring gap: ${s.unreported_gaps.map((g) => `${esc(g.from)} to ${esc(g.to)} (${esc(g.reason)})`).join("; ")}. Nothing was checked in that window.</p>` : ""}
-  ${s.replacement ? `<p class="pr-warn">Corrected: evidence ${esc(s.replacement.replaces)} replaced (${esc(s.replacement.reason)}) at ${esc(s.replacement.at)}. The original time is kept.</p>` : ""}
+  <h3 class="pr-h3" id="pc-detail-h" tabindex="-1">${esc(ruleText(c.rule_id))} on ${esc(subjectText(c.subject))}</h3>
+  <dl class="pr-kv"><dt>State</dt><dd>${esc(codeText(c.state))}</dd><dt>First fired</dt><dd>${esc(dateText(s.original_event.at))}</dd>
+  <dt>Acknowledged</dt><dd>${c.ack ? `${esc(byText(c.ack.by))}, ${esc(dateText(c.ack.at))}` : "Not yet"}</dd><dt>Assigned</dt><dd>${esc(c.assignee ? byText(c.assignee) : "Nobody")}</dd>
+  <dt>Deliveries</dt><dd>${s.deliveries.map((d) => `${esc(capital(d.destination))}: ${esc(DELIVERY_TEXT[d.outcome] || codeText(d.outcome))}`).join("; ") || "None"} (${s.delivered_count} delivered)</dd></dl>
+  ${s.unreported_gaps.length ? `<p class="pr-warn">Monitoring gap: ${s.unreported_gaps.map((g) => `${esc(dateText(g.from))} to ${g.to ? esc(dateText(g.to)) : "now"}. ${esc(codeText(g.reason))}`).join("; ")}. Nothing was checked in that time.</p>` : ""}
+  ${s.replacement ? `<p class="pr-warn">Corrected ${esc(dateText(s.replacement.at))}: the first reading was replaced. ${esc(codeText(s.replacement.reason))}. The original time is kept.</p>` : ""}
+  ${s.retraction ? `<p class="pr-warn">The reading that set this off was withdrawn, ${esc(dateText(s.retraction.at))}.</p>` : ""}
   <h4 class="pr-h3">Timeline</h4>
-  <ol class="pr-list">${c.events.map((e) => `<li>${esc(e.at)} — ${esc(e.kind)}${e.reason ? ` (${esc(e.reason)})` : ""}${e.note ? ` — ${esc(e.note)}` : ""}</li>`).join("")}</ol>
-  ${s.explanation.length ? `<p class="pr-muted">${s.explanation.map(esc).join(" ")}</p>` : ""}
+  <ol class="pr-list">${c.events.map((e) => `<li>${esc(dateText(e.at))}: ${esc(EVENT_TEXT[e.kind] || codeText(e.kind))}${e.reason ? ` (${esc(uncapital(codeText(e.reason)))})` : ""}${e.note ? `. ${esc(capital(e.note))}` : ""}</li>`).join("")}</ol>
   <div class="pr-actions">
     <button type="button" class="pr-btn" id="pc-ack"${c.ack ? " disabled" : ""}>Acknowledge</button>
     <button type="button" class="pr-btn" id="pc-assign">Assign to me</button>
@@ -167,7 +177,7 @@ function renderCaseDetail() {
     <button type="button" class="pr-btn pr-btn--primary" id="pc-to-report">Add incident to report</button>
   </div>
   <p class="pr-muted" id="pc-to-report-note">The report keeps this case as it is now: original times, gaps, corrections and delivery receipts, dated and frozen. Later changes to the case need a new report revision.</p>
-  <details><summary class="pr-btn">Incident section as it appears in an exported report</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify({ case_id: s.case_id, original_event: s.original_event, timeline: s.timeline, unreported_gaps: s.unreported_gaps, replacement: s.replacement, explanation: s.explanation }, null, 2))}</pre></details>`;
+  ${REVIEW ? `<details><summary class="pr-btn">Incident section as it appears in an exported report</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify({ case_id: s.case_id, original_event: s.original_event, timeline: s.timeline, unreported_gaps: s.unreported_gaps, replacement: s.replacement, explanation: s.explanation }, null, 2))}</pre></details>` : ""}`;
   $("#pc-ack").onclick = () => { book.ack(c.id, "you", NOW); renderCases(); $("#pc-detail-h").focus(); say("Acknowledged. The case stays open until it recovers or you close it."); };
   $("#pc-assign").onclick = () => { book.assign(c.id, "you", "you", NOW); renderCases(); $("#pc-detail-h").focus(); say("Assigned to you; the reassignment is recorded."); };
   $("#pc-close").onclick = () => { book.close(c.id, NOW); renderCases(); $("#pc-detail-h").focus(); say("Case closed. Its history is kept."); };
@@ -191,6 +201,7 @@ function ledgerFor(name) {
   }
   return L;
 }
+const CONTEXT_TEXT = { eoa: "Ordinary wallet", delegated: "Wallet with delegated code", smart_account: "Smart account", unknown: "Not known" };
 const covText = (c) => c.state === "assessed" ? "Assessed" : c.state === "observed_zero" ? "Checked: nothing held" : "Unknown";
 function renderCoverage() {
   const L = ledgerFor(covState.fixture);
@@ -198,21 +209,21 @@ function renderCoverage() {
   const cmp = L.comparable(covState.from, covState.to);
   $("#panel-coverage").innerHTML = `
   <h3 class="pr-h3">Wallet coverage</h3>
-  <label class="pr-label" for="pv-fixture">Sample address</label>
-  <select id="pv-fixture" class="pr-input" style="max-width:340px">${Object.keys(LEDGER_FIXTURES).map((k) => `<option${k === covState.fixture ? " selected" : ""}>${esc(k)}</option>`).join("")}</select>
-  <p class="pr-muted">A monitored address, not verified ownership. Coverage history is never described as complete.</p>
-  <div class="pr-table-wrap"><table class="pr-table"><caption class="sr-only">Coverage by market</caption><thead><tr><th>Market</th><th>Coverage</th><th>Why</th><th>Last successful read</th></tr></thead>
-  <tbody>${cov.map((c) => `<tr><td>${esc(c.market)}</td><td class="pr-state pr-state--${c.state === "assessed" ? "good" : c.state === "observed_zero" ? "good" : "unknown"}">${covText(c)}</td><td>${esc(c.reason ? c.reason.replace(/_/g, " ") : "")}</td><td>${esc(c.last_success || "—")}</td></tr>`).join("")}</tbody></table></div>
+  ${REVIEW ? `<label class="pr-label" for="pv-fixture">Sample address</label>
+  <select id="pv-fixture" class="pr-input" style="max-width:340px">${Object.keys(LEDGER_FIXTURES).map((k) => `<option${k === covState.fixture ? " selected" : ""}>${esc(k)}</option>`).join("")}</select>` : ""}
+  <p class="pr-muted">An address that is watched, which does not prove who owns it. The list can have gaps in its history.</p>
+  <div class="pr-table-wrap"><table class="pr-table pr-stack"><caption class="sr-only">Coverage by market</caption><thead><tr><th scope="col">Market</th><th scope="col">Coverage</th><th scope="col">Why</th><th scope="col">Last successful read</th></tr></thead>
+  <tbody>${cov.map((c) => `<tr><th scope="row">${esc(marketText(c.market))}</th><td data-label="Coverage" class="pr-state pr-state--${c.state === "assessed" ? "good" : c.state === "observed_zero" ? "good" : "unknown"}">${covText(c)}</td><td data-label="Why">${esc(c.reason ? codeText(c.reason) : "")}</td><td data-label="Last successful read">${c.last_success ? esc(dateText(c.last_success)) : "None"}</td></tr>`).join("")}</tbody></table></div>
   <dl class="pr-kv"><dt>Liquidity positions</dt><dd>${esc(sm.lp.label)}</dd><dt>First seen</dt><dd>${esc(sm.first_seen.label)}</dd>
-  <dt>Allowances</dt><dd>${sm.allowances.length ? sm.allowances.map((a) => `${esc(a.market || "")} (read-only)`).join("; ") : "None observed"}</dd>
-  <dt>Account type history</dt><dd>${sm.contexts.length ? sm.contexts.map((c) => `${esc(c.context)}${c.version ? " " + esc(c.version) : ""} from ${esc(c.at)}`).join(" → ") : "Not observed"}</dd>
-  <dt>Not assessed</dt><dd>${sm.omissions.length} market(s), listed above with the reason</dd></dl>
+  <dt>Allowances</dt><dd>${sm.allowances.length ? sm.allowances.map((a) => `${esc(marketText(a.market || ""))} (this page cannot change it)`).join("; ") : "None found"}</dd>
+  <dt>Account type history</dt><dd>${sm.contexts.length ? sm.contexts.map((c, i) => `${esc((i ? uncapital : String)(CONTEXT_TEXT[c.context] || codeText(c.context)))}${c.version ? ", version " + esc(String(c.version).replace(/^v/, "")) : ""}, from ${esc(dateText(c.at))}`).join("; then ") : "Not observed"}</dd>
+  <dt>Not assessed</dt><dd>${sm.omissions.length} ${sm.omissions.length === 1 ? "market" : "markets"}, listed above with the reason</dd></dl>
   <fieldset class="pr-card"><legend class="pr-h3">Can two dates be compared as one behaviour?</legend>
     <label class="pr-label" for="pv-from">From</label><input id="pv-from" class="pr-input" type="date" value="${esc(covState.from)}">
     <label class="pr-label" for="pv-to">To</label><input id="pv-to" class="pr-input" type="date" value="${esc(covState.to)}">
     <p role="status" class="${cmp.ok ? "pr-ok" : "pr-warn"}" id="pv-cmp">${cmp.ok ? "Yes: the account type did not change in this window." : cmp.reason === "execution_context_unknown" ? "No: the account type was not observed for all of this window." : "No: the account type changed in this window."}</p>
   </fieldset>`;
-  $("#pv-fixture").onchange = (e) => { covState.fixture = e.target.value; renderCoverage(); $("#pv-fixture").focus(); };
+  if (REVIEW) $("#pv-fixture").onchange = (e) => { covState.fixture = e.target.value; renderCoverage(); $("#pv-fixture").focus(); };
   $("#pv-from").onchange = (e) => { covState.from = e.target.value; renderCoverage(); $("#pv-from").focus(); say($("#pv-cmp").textContent); };
   $("#pv-to").onchange = (e) => { covState.to = e.target.value; renderCoverage(); $("#pv-to").focus(); say($("#pv-cmp").textContent); };
 }

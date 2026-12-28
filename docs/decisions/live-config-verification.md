@@ -14,6 +14,7 @@ Record **outcomes only**: matches, differs, not configured or not checked, each 
 | B2 | Checkout is available for each self-serve tier | Pricing page buttons | | | #223 |
 | B3 | The customer portal is reachable from the account page | Account page link | | | #223 |
 | B4 | Billing webhook deliveries reach the Worker and verify | `test/billing-webhook.mjs` (fixture only) | | | #126 |
+| B5 | The customer portal lets a subscriber switch between the paid tiers | "Change plan" on the pricing page opens the portal; checkout is refused for an account that already pays | | | #223 |
 | I1 | Each sign-in method the site offers is configured for the production origin | Sign-in page options; #255 matrix | | | #255 |
 | I2 | No sign-in method is advertised that I1 marks "not configured" | Same | | | #255 |
 | D1 | Each data provider in the #126 inventory: account active | #126 inventory | | | #126 |

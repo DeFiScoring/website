@@ -227,6 +227,8 @@ check("both runs give the same reconciliation digest", runs[0].record.digest ===
     await see(control.begin({ lease: { writer: "x", generation: 1 }, ref: "r1", kind: "write" }));
     await see(control.begin({ lease: { writer: "w", generation: 2 }, ref: "r1", kind: "write" }));
     await see(quiesce(control, { by: "o", at: AT }));
+    await see(quiesce(control, { by: "o", at: AT }));
+    await see(control.quiesce({ by: "o", at: AT }));
     await see(rotate(control, { restoreId: "x", at: AT }));
     await see(releaseLease(control, "w"));
     await see(rotate(control, { restoreId: "x", at: AT }));
@@ -246,6 +248,39 @@ check("both runs give the same reconciliation digest", runs[0].record.digest ===
   await race.initialise({ by: "o", at: AT });
   const won = await Promise.all(Array.from({ length: 6 }, (_, i) => acquireLease(race, `w${i}`, { now: AT })));
   check("concurrent leases: none is lost", won.filter((r) => r.ok).length === Object.keys((await race.get()).leases).length && won.some((r) => r.ok), won);
+  await rt.mf.dispose();
+}
+
+/* ---------- quiesce in the losing order: a lease write lands after every read ---------- */
+{
+  const rt = await boot(path.join(TMP, "state-starve"));
+  const durable = rt.control("starve");
+  check("quiesce: refused while nobody initialised the record", (await quiesce(durable, { by: "o", at: AT })).error === "authority_unavailable");
+  await durable.initialise({ by: "o", at: AT });
+  const fake = createControlRecord({ history: [{ step: "initialise", by: "o", at: AT, generation: 1 }] });
+  for (const [name, control] of [["Durable Object", durable], ["in-memory record", fake]]) {
+    // Four publications take and release a lease each, forever: one write goes
+    // in after every read this caller makes, and one before its quiesce arrives.
+    let turn = 0;
+    const traffic = async () => {
+      const writer = `publish:${Math.floor(turn / 2) % 4}`, take = turn++ % 2 === 0;
+      const r = take ? await acquireLease(control, writer, { now: AT }) : await releaseLease(control, writer);
+      if (!r.ok) throw new Error(`fixture: traffic refused: ${r.error}`);
+    };
+    const contested = {
+      ...control,
+      get: async () => { const r = await control.get(); await traffic(); return r; },
+      quiesce: async (x) => { await traffic(); return control.quiesce(x); },
+    };
+    const lease = await acquireLease(contested, "w", { now: AT });
+    check(`${name}: in this order a read and compare-and-set gives up`, lease.error === "contended" && turn === 8, { lease, turn });
+    const before = await control.get();
+    const q = await quiesce(contested, { by: "o", at: AT }), after = await control.get();
+    check(`${name}: quiesce still succeeds, and the record is quiesced`, q.ok && after.state === FENCE_STATE.QUIESCED && JSON.stringify(q.record) === JSON.stringify(after), { q, after });
+    check(`${name}: it keeps the lease that landed just before it, and counts as one change`,
+      Object.keys(after.leases).join() === "publish:0" && after.version === before.version + 2 && after.history.filter((h) => h.step === "quiesce").length === 1, { before, after });
+    check(`${name}: no new lease afterwards`, (await acquireLease(control, "late", { now: AT })).error === "not_open:quiesced");
+  }
   await rt.mf.dispose();
 }
 

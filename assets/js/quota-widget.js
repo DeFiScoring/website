@@ -50,7 +50,8 @@
       el.style.display = "none"; el.innerHTML = ""; return;
     }
     var q = snapshot.quotas[key];
-    if (!q.limit) { el.style.display = "none"; el.innerHTML = ""; return; }
+    // A count the service could not read is not "nothing used".
+    if (!q.limit || typeof q.used !== "number") { el.style.display = "none"; el.innerHTML = ""; return; }
 
     var pct = Math.min(100, Math.round((q.used / q.limit) * 100));
     var color = pct >= 90 ? "#ff5d6c" : pct >= 70 ? "#facc15" : "#2bd4a4";

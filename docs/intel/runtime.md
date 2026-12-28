@@ -15,6 +15,7 @@ This is part of the **internal engineering intelligence system**, not a customer
 | Provider contract suite | `tools/intel/runtime/contract-suite.mjs` |
 | Mock runtimes | `tools/intel/runtime/mock-providers.mjs` |
 | Local HTTP provider | `tools/intel/runtime/http-provider.mjs` |
+| One run, end to end | `tools/intel/runtime/local-run.mjs` |
 | Tests | `test/intel-runtime.mjs`, `test/intel-http-provider.mjs` |
 
 ## Interface
@@ -172,12 +173,11 @@ node test/intel-http-provider.mjs
 
 The second suite starts a separate process and connects to it for real, over TCP, a unix socket and from inside the sandbox. Where user namespaces do not work it prints that the sandboxed part was not run.
 
-The first suite uses mock providers and traps calls to `globalThis.fetch`. It also checks cancellation and expiry during authorization, expiry during capability lookup, and structured errors for malformed capabilities. The runner line is requested on #200, and the suite is registered as `deferred` in `test/manifest.json`.
+The first suite uses mock providers and traps calls to `globalThis.fetch`. It also checks cancellation and expiry during authorization, expiry during capability lookup, and structured errors for malformed capabilities. The runner runs it (`test/manifest.json`).
 
 ## Limitations and dependencies
 
 - No model server has been run or qualified, and nothing here measures model quality. The HTTP provider was tested against a stand-in process that holds no model. No named product (llama.cpp, Ollama, MLX) has been tried.
 - Streaming is a declared feature, but no streaming call is defined yet. It is left for a later revision of `intel.runtime.v1`.
 - The token estimate is a byte heuristic, not a tokenizer.
-- INT-028 (#1096, the local sync client) and INT-036 (#1104, retrieval) are not implemented. This interface does not depend on their code. Retrieved context reaches the runtime as ordinary messages, and INT-052 (#1120) assembles them.
-- INT-050 (#1118) adds hardware budgets, and INT-051 (#1119) adds the model registry and the real `authorizeModel` gate.
+- This interface does not depend on retrieval, hardware or registry code. `tools/intel/runtime/local-run.mjs` joins it to them: released context (INT-028, INT-052), hardware budget (INT-050), registry gate (INT-051) and scheduler (INT-053). See `docs/intel/routing.md`.

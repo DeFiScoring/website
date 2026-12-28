@@ -1,4 +1,4 @@
-/* Evidence manifests for the RWA, stablecoin and native class cards (#182, after #402's
+/* Evidence manifests for the RWA, stablecoin, native, NFT and derivative class cards (#182, after #402's
  * protocol-token manifest). For each class: every required factor has an entry; each
  * required entry is load-bearing (removing its observation stops the rating); fixture
  * references resolve; every entry states source, freshness parameter, lawful availability
@@ -17,6 +17,10 @@ import * as NAT from "../worker/lib/class-native.js";
 import * as rwaFx from "./fixtures/class-rwa/dossiers.mjs";
 import * as stbFx from "./fixtures/class-stablecoin/dossiers.mjs";
 import * as natFx from "./fixtures/class-native/networks.mjs";
+import * as NFT from "../worker/lib/class-nft.js";
+import * as DRV from "../worker/lib/class-derivative.js";
+import * as nftFx from "./fixtures/class-nft/collections.mjs";
+import * as drvFx from "./fixtures/class-derivative/positions.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -35,9 +39,13 @@ const rated = {
     return decide(STB.toDecideInput(ev, { as_of: stbFx.AS_OF, ...OK }), stbFx.DECIDE_PARAMS(ev.group, STB.DIMENSIONS[ev.group].required)).state === "rated";
   },
   native_crypto: (d) => { const ev = NAT.evaluateNative(d, natFx.FIXTURE_PARAMS, { as_of: natFx.AS_OF }); const i = NAT.toDecideInput(ev, { as_of: natFx.AS_OF, ...OK }); return !!i && decide(i, natFx.DECIDE_PARAMS).state === "rated"; },
+  nft_collection: (d) => { const ev = NFT.evaluateNftCollection(d, nftFx.FIXTURE_PARAMS, { as_of: nftFx.AS_OF }); const i = NFT.toDecideInput(ev, { as_of: nftFx.AS_OF, ...OK }); return !!i && decide(i, nftFx.DECIDE_PARAMS).state === "rated"; },
+  // The registry edges and the underlying ratings are inputs beside the position, so the baseline carries all three.
+  derivative_position: ({ edges, ratings, ...p }) => { const ev = DRV.evaluatePosition(p, { edges: edges || [], ratings, P: drvFx.FIXTURE_PARAMS, as_of: drvFx.AS_OF }); const i = DRV.toDecideInput(ev, { as_of: drvFx.AS_OF, ...OK }); return !!i && decide(i, drvFx.DECIDE_PARAMS).state === "rated"; },
 };
 const fixtureIds = {
   rwa: rwaFx.FIXTURES.map((f) => f.id), stablecoin: stbFx.FIXTURES.map((f) => f.id), native_crypto: natFx.FIXTURES.map((f) => f.id),
+  nft_collection: nftFx.FIXTURES.map((f) => f.id), derivative_position: drvFx.FIXTURES.map((f) => f.id),
 };
 /** Remove the observation an entry names from a dossier (top-level key, or one factor's evidence items). */
 function without(d, e) {
@@ -53,16 +61,21 @@ const baseline = {
   rwa: rwaFx.FIXTURES.find((f) => f.id === "complete_recent").dossier,
   stablecoin: { fiat: stbFx.FIXTURES.find((f) => f.id === "fiat_ok").dossier, crypto: stbFx.FIXTURES.find((f) => f.id === "crypto_ratio_breach").dossier },
   native_crypto: natFx.pos(),
+  nft_collection: nftFx.healthy(),
+  derivative_position: Object.fromEntries([["receipt", "receipt_savings"], ["lst", "lst_native"], ["lp", "lp_two_leg"], ["bridged", "bridged_canonical"]]
+    .map(([t, id]) => [t, { ...drvFx.FIXTURES.find((f) => f.id === id).position, edges: drvFx.EDGES, ratings: drvFx.RATINGS }])),
 };
 const required = {
   rwa: RWA.FACTOR_GROUPS,
   stablecoin: [...new Set(Object.values(STB.DIMENSIONS).flatMap((g) => [...g.required, ...g.optional]))],
   native_crypto: NAT.FACTOR_GROUPS,
+  nft_collection: NFT.DIMENSIONS,
+  derivative_position: DRV.DIMENSIONS,
 };
 
 // ── 1. shape, coverage, references ──────────────────────────────────────────
 check("manifest is well-formed with the new fields", manifestProblems(M).length === 0, manifestProblems(M));
-for (const cls of ["rwa", "stablecoin", "native_crypto"]) {
+for (const cls of ["rwa", "stablecoin", "native_crypto", "nft_collection", "derivative_position"]) {
   const es = M.entries.filter((e) => e.class_label === cls);
   check(`${cls}: every factor group / dimension has an entry`, uncoveredFactors(M, cls, required[cls]).length === 0, uncoveredFactors(M, cls, required[cls]));
   check(`${cls}: every fixture reference resolves to an existing synthetic fixture`, es.every((e) => { const [f, id] = e.fixture.split("#"); return fs.existsSync(path.join(root, f)) && fixtureIds[cls].includes(id); }), es.map((e) => e.fixture));
@@ -70,7 +83,7 @@ for (const cls of ["rwa", "stablecoin", "native_crypto"]) {
   check(`${cls}: every entry states sources, freshness parameter, lawful availability and confidence effect`,
     es.every((e) => e.source_classes.length && "freshness_param" in e && e.availability && e.confidence_effect));
   check(`${cls}: a non-null freshness parameter names a parameter that exists (null) in the draft`, es.filter((e) => e.freshness_param).every((e) => {
-    const draft = JSON.parse(fs.readFileSync(path.join(root, `docs/models/classes/${{ rwa: "rwa", stablecoin: "stablecoin", native_crypto: "native" }[cls]}/params.draft.json`), "utf8"));
+    const draft = JSON.parse(fs.readFileSync(path.join(root, `docs/models/classes/${{ rwa: "rwa", stablecoin: "stablecoin", native_crypto: "native", nft_collection: "nft", derivative_position: "derivative" }[cls]}/params.draft.json`), "utf8"));
     const p = draft.params || draft;
     const walk = (o, ks) => ks.reduce((x, k) => (x && typeof x === "object" ? x[k] : undefined), o);
     const paths = e.freshness_param.includes("<group>") ? STB.PEER_GROUPS.filter((g) => walk(p, ["peer_groups", g, ...e.freshness_param.split(".").slice(2)]) !== undefined).map((g) => ["peer_groups", g, ...e.freshness_param.split(".").slice(2)]) : [e.freshness_param.split(".")];
@@ -83,12 +96,27 @@ for (const cls of ["rwa", "stablecoin", "native_crypto"]) {
 
 // ── 2. entries are load-bearing (the facts test) ────────────────────────────
 check("baselines are rated before anything is removed",
-  rated.rwa(baseline.rwa) && rated.stablecoin(baseline.stablecoin.fiat) && rated.stablecoin(baseline.stablecoin.crypto) && rated.native_crypto(baseline.native_crypto));
+  rated.rwa(baseline.rwa) && rated.stablecoin(baseline.stablecoin.fiat) && rated.stablecoin(baseline.stablecoin.crypto) && rated.native_crypto(baseline.native_crypto)
+  && rated.nft_collection(baseline.nft_collection) && Object.values(baseline.derivative_position).every(rated.derivative_position));
 for (const e of M.entries.filter((x) => x.class_label === "rwa" && x.id !== "rwa.gate_events")) {
   check(`rwa: removing ${e.id} (${e.dossier_path}) stops the rating`, !rated.rwa(without(baseline.rwa, e)));
 }
 for (const e of M.entries.filter((x) => x.class_label === "native_crypto")) {
   check(`native: removing ${e.id} (${e.dossier_path}) stops the rating`, !rated.native_crypto(without(baseline.native_crypto, e)));
+}
+for (const e of M.entries.filter((x) => x.class_label === "nft_collection")) {
+  check(`nft: removing ${e.id} (${e.dossier_path}) stops the rating`, !rated.nft_collection(without(baseline.nft_collection, e)));
+}
+for (const e of M.entries.filter((x) => x.class_label === "derivative_position")) for (const t of DRV.POSITION_TYPES) {
+  const needed = !e.applies_to || e.applies_to.includes(t);
+  check(`derivative: ${e.id} is ${needed ? "" : "not "}needed for ${t}, as the entry says`, rated.derivative_position(without(baseline.derivative_position[t], e)) === !needed);
+}
+check("derivative: applies_to matches the evaluator's applicability matrix", M.entries.filter((e) => e.class_label === "derivative_position" && DRV.FACTORS.includes(e.factor))
+  .every((e) => DRV.POSITION_TYPES.every((t) => DRV.APPLICABILITY[t][e.factor] === (!e.applies_to || e.applies_to.includes(t)))));
+{
+  const ids = (position_type) => coverageRecord(M, "derivative_position", "s", {}, { as_of: drvFx.AS_OF, position_type }).inputs.map((i) => i.id).sort().join();
+  check("derivative: coverage asks a pool position for its pool state, not for an edge or a discount series", ids("lp") === "drv.counterparty,drv.pool_state,drv.underlying_ratings", ids("lp"));
+  check("derivative: with no position type every input is required", ids(undefined).split(",").length === M.entries.filter((e) => e.class_label === "derivative_position").length);
 }
 for (const [id, base] of [["stb.prices", "fiat"], ["stb.attestations", "fiat"], ["stb.redemption", "fiat"], ["stb.collateral", "crypto"], ["stb.reference", "fiat"]]) {
   const e = M.entries.find((x) => x.id === id);
@@ -101,7 +129,7 @@ for (const id of ["stb.freeze", "stb.oracle"]) {
 check("rwa: gate events absent are not read as 'none' (entry says so)", /unknown is not 'none'/.test(M.entries.find((x) => x.id === "rwa.gate_events").confidence_effect));
 
 // ── 3. coverage records withhold on unavailable or expired observations ─────
-for (const cls of ["rwa", "stablecoin", "native_crypto"]) {
+for (const cls of ["rwa", "stablecoin", "native_crypto", "nft_collection", "derivative_position"]) {
   const ids = M.entries.filter((e) => e.class_label === cls).map((e) => e.id);
   const AS = "2026-12-01T00:00:00.000Z";
   const CHAIN = ["node_rpc", "indexer"];
@@ -121,12 +149,12 @@ for (const cls of ["rwa", "stablecoin", "native_crypto"]) {
     return !r.can_rate && r.inputs.find((i) => i.id === id).state === "stale";
   }));
 }
-check("every class in the manifest header names its card and PR", ["rwa", "stablecoin", "native_crypto", "protocol_token"].every((c) => M.classes[c]?.card && /draft \(#\d+\)/.test(M.classes[c].card_status)));
+check("every class in the manifest header names its card and PR", ["rwa", "stablecoin", "native_crypto", "protocol_token", "nft_collection", "derivative_position"].every((c) => M.classes[c]?.card && /draft \(#\d+\)/.test(M.classes[c].card_status)));
 
 // S05-070: the phases page places every manifest input, licensed ones in the licensed column.
 {
   const PH = fs.readFileSync(path.join(root, "docs/models/phases.md"), "utf8");
-  const rows = Object.fromEntries(PH.split("\n").filter((l) => /^\| (protocol_token|stablecoin|native_crypto|rwa) \|/.test(l)).map((l) => { const c = l.split("|").map((x) => x.trim()); return [c[1], c.slice(2, 6)]; }));
+  const rows = Object.fromEntries(PH.split("\n").filter((l) => /^\| (protocol_token|stablecoin|native_crypto|rwa|nft_collection|derivative_position) \|/.test(l)).map((l) => { const c = l.split("|").map((x) => x.trim()); return [c[1], c.slice(2, 6)]; }));
   const misplaced = M.entries.filter((e) => {
     const r = rows[e.class_label]; if (!r) return true;
     const col = r.findIndex((cell) => cell.includes("`" + e.id + "`"));

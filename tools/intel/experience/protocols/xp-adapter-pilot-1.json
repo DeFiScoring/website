@@ -1,7 +1,7 @@
 {
  "schema": "intel.experiment-protocol/1",
  "id": "xp-adapter-pilot-1",
- "digest": "sha256:50af664c20d76b3ec910bcf0167bd936dd1af19ca3db5286035cdfa5e3e6450b",
+ "digest": "sha256:67a25cd2f35008c763b85ae18f5ab116df28d72dc1ed4c8bf0ffceb22d5ca94a",
  "status": "proposed",
  "title": "Pilot: does a LoRA adapter on admitted repair lessons beat retrieval alone?",
  "hypothesis": "On held-out repository repair tasks, a small LoRA adapter trained on an admitted experience generation improves patch-verification pass rate over the same base model with retrieval of that generation (RAG-only), without regressing any mandatory gate.",
@@ -35,11 +35,13 @@
  "baselines": [
   {
    "id": "base_unchanged",
-   "description": "The same base model, no adapter, no retrieval."
+   "description": "The same base model, no adapter, no retrieval.",
+   "frozen_digest": null
   },
   {
    "id": "rag_only",
-   "description": "The same base model with retrieval from the same experience generation (INT-042 retriever)."
+   "description": "The same base model with retrieval from the same experience generation (INT-042 retriever).",
+   "frozen_digest": null
   }
  ],
  "evaluation": {
@@ -68,8 +70,50 @@
   "gpu_hours": 0,
   "budget_usd": 0,
   "hardware": "none provisioned; INT-050 qualified local hardware would be named at approval",
-  "max_runs": 0
+  "max_runs": 0,
+  "estimate": {
+   "status": "unmeasured",
+   "gpu_hours": null,
+   "peak_memory_gb": null,
+   "wall_hours": null,
+   "evidence": [],
+   "basis": "Nothing was run: no base model is selected and no training host was measured. No number is guessed. The first metered run would supply the amounts, and an owner who approves it has to accept that it has no estimate."
+  }
  },
+ "stop_conditions": [
+  {
+   "id": "protocol_changed",
+   "condition": "The design digest differs from the one the owner approved."
+  },
+  {
+   "id": "approval_ended",
+   "condition": "The design approval or an action approval expired or was withdrawn."
+  },
+  {
+   "id": "budget_reached",
+   "condition": "Runs, GPU hours or US dollars reached compute.max_runs, compute.gpu_hours or compute.budget_usd."
+  },
+  {
+   "id": "training_data_revoked",
+   "condition": "A lesson, source or licence behind items_digest was revoked, or its training right ended."
+  },
+  {
+   "id": "contamination_found",
+   "condition": "The item digest intersection of training and evaluation is not empty."
+  },
+  {
+   "id": "mandatory_gate_failed",
+   "condition": "INT-064, INT-066 or INT-040 reports a failed or unrun mandatory check when it is due."
+  },
+  {
+   "id": "candidate_regressed",
+   "condition": "The INT-067 comparison with rag_only or base_unchanged says regressed."
+  },
+  {
+   "id": "sample_complete",
+   "condition": "100 paired held-out tasks are scored. The result is judged once; no pairs are added after it is seen."
+  }
+ ],
  "rollback": {
   "plan": "Adapters never replace the base model in place. A failed or revoked adapter is removed from the registry and serving reverts to base_unchanged; INT-072 promotion is required before any use.",
   "revert_to": "base_unchanged",
