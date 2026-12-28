@@ -2,13 +2,15 @@
 
 Prepared 2026-12-23 by Session 16, extended by Session 08 on 2026-12-23, 2026-12-25 and 2026-12-26. Seven separate decisions, one card each. Nothing below is approved unless it says so.
 
+**Short on time?** The product, wording, plans, sign-in service and launch questions are on one page: [commercial decisions](commercial-packet-2026-12-27.md).
+
 | # | Decision | State | Recommendation | Card |
 |---|---|---|---|---|
-| 1 | Wallet-credit wording (#545) | Undecided | Option 2 or 3. Both remove the FICO comparison and lending claims, which no validation supports | [Card](wallet-score-naming.md) |
-| 2 | Public positioning (#539) | Undecided. Needs 1 first | Option C, staged: change the lead after the first published risk snapshot | [Card](public-positioning.md) |
+| 1 | Wallet-credit wording (#545) | **Decided on 2026-12-26:** option 2. The name stays; the FICO comparison and the lending claims are gone | One answer is left: legal review | [Card](wallet-score-naming.md) |
+| 2 | Public positioning (#539) | Undecided. Can be decided now | Option C, staged: change the lead after the first published risk snapshot | [Card](public-positioning.md) |
 | 3 | Data licensing (#195) | **Deferred on 2026-12-15.** M1 publishes only permitted fields | Keep the deferral. To leave it, someone must first read the providers' terms | [Card](source-activation-packet.md) |
 | 4 | Outside compute (#528) | **Decided on 2026-12-19:** stay on option (a) | Two blanks are left, below | [Card](../architecture/outside-compute.md) |
-| 5 | Regulatory perimeter (#544) | Undecided | Option A: publish control facts only, with no reference to any regime | [Card](regulatory-perimeter.md) |
+| 5 | Regulatory perimeter (#544) | **Decided on 2026-12-26:** option A, control facts only | Customer types, jurisdictions and the revisit trigger are left | [Card](regulatory-perimeter.md) |
 | 6 | Commercial packaging (#542, #223) | Undecided | Keep live prices until there is buyer evidence. Answer P1 and P5 now | [Card](commercial-packaging.md) |
 | 7 | External review (#543) | Undecided | Option (b). Name one person for E4, which costs nothing | [Card](external-review.md) |
 
@@ -23,24 +25,24 @@ Reply with the number and a letter, for example "2 A, 3 A". Anything you skip st
 | **Quick answers** | | | |
 | 1 | **Settled, nothing to answer.** How are health factors rounded on an exact tie? (#797) | Ties to even (0.1596), everywhere, since DeFiScoring/website#1693 | #797 has no open question left |
 | 2 | **Answered 2026-12-26: A.** What does the daily API limit count? (#798) | **A** per customer. **B** per key, so a second key brings a second allowance | #798 has no open question left |
-| 3 | Which plans export a personal report? ([D2](design-owner-decisions-2026-12-22.md#d2-report-exports-by-plan)) | **A** Pro and above. **B** Plus and above. **C** Pro gets data files, Plus adds PDF | U078, the last undecided plan design |
-| 4 | Who writes the assistant's answers? (#806) | **A** fixed wording until people have rated drafts (#804). **B** an approved model may draft | Which version of #806 is finished first |
+| 3 | **Answered 2026-12-26: A.** Which plans export a personal report? | Pro and above ([record](https://github.com/DeFiScoring/website/issues/200#issuecomment-8105421554)) | U078 |
+| 4 | **Answered 2026-12-26: A.** Who writes the assistant's answers? (#806) | Fixed wording, no model ([record](https://github.com/DeFiScoring/website/issues/200#issuecomment-8105421554)) | The fixed-wording version of #806 |
 | 5 | Is this true: "No outside data residency or spend applies while we stay on option (a)"? (#528) | **A** yes. **B** no, and what applies | Closes the last item on #528 |
-| 6 | Is the claims policy approved, and which claims register stays? (#540) | Your choice; 28 phrases still need one each before 2027-03-31 | Policy approval on #540 |
+| 6 | Is the claims policy approved, and which claims register stays? (#540) | Your choice; 8 phrases still need one each before 2027-03-31 | Policy approval on #540 |
 | 7 | Are the file owners in `docs/contract-index.json` confirmed? (#1025) | **A** yes. **B** no, with changes | First criterion of #1025 |
 | **Privacy** | | | |
-| 8 | Who reviews a challenged answer, may they see the member's figures, what does the privacy policy say, and how long is it kept? (#806) | `answer-review.md` in this folder has the options and exact wording. It arrives with DeFiScoring/website#1669 | Migration `0087`, then `ANSWER_REVIEW_ENABLED` |
+| 8 | **Answered 2026-12-26.** Who reviews a challenged answer, and how long is it kept? (#806) | The analyst role, only while holding the request; 180 days ([record](https://github.com/DeFiScoring/website/issues/200#issuecomment-8105421554)) | The review of #806, after its migration. Still open: how long an undecided request is kept |
 | 9 | **Answered 26 December 2026, nothing to answer.** How long is review telemetry kept? (#802) | 180 days ([record](https://github.com/DeFiScoring/website/issues/200#issuecomment-8105421554)) | Connecting the #802 store |
 | **Positioning** | | | |
-| 10 | Wallet-credit wording, then the lead message (cards 1 and 2) | Card 1: option 2 or 3. Card 2: C | #545, #539 |
-| 11 | Does the site mention any regulatory regime? (card 5) | **A** no, control facts only | #544, and the statements page of #541 |
+| 10 | **First half answered 2026-12-26:** the name stays, the FICO comparison and lending claims go. The lead message is open (card 2) | C | #539 |
+| 11 | **Answered 2026-12-26: A.** Does the site mention any regulatory regime? (card 5) | None, control facts only ([record](https://github.com/DeFiScoring/website/issues/200#issuecomment-8117619456)) | #544, and the statements page of #541 |
 | 12 | Contact and incident wording for the trust page (#541) | Your text | Two of the blanks on #541 |
 | **Data licensing** | | | |
 | 13 | Stay with permitted fields only? (card 3) | **A** yes, keep the deferral. **B** no: someone must read each provider's terms first | #195 |
 | **People and money** | | | |
-| 14 | May participants be recruited, and with what budget? (#805, #830, #831, #742) | **A** interviews and the five-task test first. **B** wait | U093 to U095, #805. Without real people these stay "not run" |
+| 14 | **Answered 2026-12-26: B.** May participants be recruited? (#805, #830, #831, #742) | Not yet ([record](https://github.com/DeFiScoring/website/issues/200#issuecomment-8117619456)) | Those issues stay "not run" |
 | 15 | Who are the two raters, the adjudicators and the news judge? (#804, #854, #866) | Name roles; keep names out of the repository | #804, #854, #866 |
-| 16 | May a test server with sample data be set up, with one test account per assistant host? (#868, #869) | **A** yes, sample data only. **B** wait | Real runs with ChatGPT and Claude |
+| 16 | **Answered 2026-12-26: A.** May a test server with sample data be set up? (#868, #869) | Yes, sample data only. You create the accounts and approve any cost ([record](https://github.com/DeFiScoring/website/issues/200#issuecomment-8117619456)) | Real runs with ChatGPT and Claude |
 | 17 | External assessment (card 7) | Option (b), and one person for E4 | #543 |
 | **Launch** | | | |
 | 18 | Turn anything on? | Nothing is recommended today. Each product has its own row in the [launch matrix](launch-matrix.md) | One product at a time |
@@ -52,7 +54,7 @@ The same questions with their background.
 | Your answer | What it completes |
 |---|---|
 | "No outside data residency or spend applies while we stay on option (a)" | The last open item on #528 |
-| "The claims policy is approved", and which of the two claims registers is kept | Policy approval on #540. 28 registered phrases still need a decision before 2027-03-31 |
+| "The claims policy is approved", and which of the two claims registers is kept | Policy approval on #540. 8 registered phrases still need a decision before 2027-03-31 |
 | One person to write their own answers to 15 news cases | The last open item on #854 |
 | Contact and incident wording for the trust page | Two of the blanks on #541 |
 | "The file owners proposed in `docs/contract-index.json` are confirmed". Only DeFiScoring/website#1438 is still to land | The first criterion of #1025 |

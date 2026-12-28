@@ -14,7 +14,7 @@ const LINT = {
   step: ["name", "id", "if", "timeout-minutes", "uses", "with", "env", "run"],
   actions: { "actions/checkout": ["persist-credentials", "fetch-depth"], "actions/setup-node": ["node-version-file"] },
   env: /^(?:GH_TOKEN|RUN_ID|RUN_ATTEMPT|INTEL_[A-Z0-9_]+)$/,
-  expression: /^(?:github\.token|github\.repository|github\.event\.workflow_run\.[a-z_]+|secrets\.[A-Z0-9_]+)$/,
+  expression: /^(?:github\.token|github\.repository|github\.event\.workflow_run\.[a-z_]+|secrets\.[A-Z0-9_]+|vars\.INTEL_INGEST_URL|vars\.INTEL_COLLECTOR_KEY_ID)$/,
   // One command: a script of this repository, or a quoted echo without a substitution.
   run: /^(?:node (?:--no-warnings )?tools\/intel\/(?!\S*\.\.)[A-Za-z0-9_./-]+\.mjs(?: (?:[A-Za-z0-9_./=:,-]+|"\$[A-Z_]+"))*|echo "(?:[^"`\\$]|\$[A-Z_])*")\n?$/,
 };

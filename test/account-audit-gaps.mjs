@@ -46,6 +46,7 @@ const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
 for (const width of [1440, 390, 320]) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   await page.setContent(`<!doctype html><html lang="en"><body style="margin:0">${html}</body></html>`);
+  await page.addScriptTag({ content: read("assets/js/audits-filter.js") }); // the page loads it by URL
   const at = (n) => `${width}: ${n}`;
   const state = () => page.evaluate(() => {
     const all = [...document.querySelectorAll(".recent-audits tbody tr")];

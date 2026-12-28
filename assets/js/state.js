@@ -318,3 +318,50 @@
   };
   root.DefiStatus = api;
 })(typeof window !== "undefined" ? window : globalThis);
+
+// The Research link of the breadcrumb: _includes/research-crumbs.html.
+(function (w) {
+  "use strict";
+  function indexHref(saved, asOf) {
+    var p = new URLSearchParams(saved || "");
+    if (/^\d{4}-\d\d-\d\d$/.test(asOf || "")) {
+      if (p.get("as_of") !== asOf) p.delete("page"); // other snapshot, other pages
+      p.set("as_of", asOf);
+    }
+    return "/research/" + (String(p) && "?" + p);
+  }
+  w.DefiTrail = { indexHref: indexHref };
+  var nav = w.document && document.querySelector && document.querySelector("[data-rs-crumbs]");
+  if (!nav || !nav.querySelector("[data-crumb]")) return; // /research/ has no link back
+  w.DefiTrail.here = function () {
+    var s = "";
+    try { s = sessionStorage.getItem("defi.research.index"); } catch (e) { /* blocked: date only */ }
+    return indexHref(s, nav.dataset.asOf || new URLSearchParams(location.search).get("as_of"));
+  };
+  function update() { nav.querySelector("[data-crumb]").href = w.DefiTrail.here(); }
+  update();
+  ["pointerover", "pointerdown", "focusin"].forEach(function (t) { nav.addEventListener(t, update); });
+})(globalThis);
+
+// The section nav of the research pages (_includes/research-nav.html): the
+// reader's filters, date and selection on its links, by the rule above.
+(function (w) {
+  "use strict";
+  var nav = w.document && document.querySelector && document.querySelector("[data-rs-nav]");
+  if (!nav) return;
+  function part(name) { return nav.querySelector('[data-nav="' + name + '"]'); }
+  function update() {
+    // The index holds its view in its own address; the other pages remember it.
+    var href = w.DefiTrail.here ? w.DefiTrail.here() : "/research/" + location.search, index = part("index"), compare = part("compare");
+    if (index) index.href = href;
+    if (!compare) return;
+    var q = new URLSearchParams(href.split("?")[1]), ids = (q.get("compare") || "").split(",").filter(Boolean), asOf = q.get("as_of");
+    compare.hidden = ids.length < 2;
+    part("count").textContent = ids.length;
+    compare.href = "/research/compare/?ids=" + ids.map(encodeURIComponent).join("%2C") + (asOf ? "&as_of=" + encodeURIComponent(asOf) : "");
+  }
+  update();
+  document.addEventListener("defi:query", update, true); // sent by the index, does not bubble
+  ["pageshow", "popstate"].forEach(function (t) { w.addEventListener(t, update); });
+  ["pointerover", "pointerdown", "focusin"].forEach(function (t) { nav.addEventListener(t, update); });
+})(globalThis);

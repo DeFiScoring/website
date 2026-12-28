@@ -395,6 +395,62 @@ for (const how of ["revoked", "ended"]) {
   const after = await c.search("retry");
   check("key revoked: a release under a good key is not served on a notice the revoked key signed", r.ok && before.ok && !after.ok && after.reason === "key-not-usable", { r, after });
 }
+for (const [how, end] of [["revoked", (k) => { k.status = "revoked"; }], ["ended", (k) => { k.not_after = iso(BASE - 1000); }]]) {
+  // The client lost state.json, and the newest notice it stored rests on a key that has since ended. The channel
+  // offers an older notice, still valid, under another good key.
+  const oldKey = await makeKey("release-2026old"), good = await makeKey("release-2026c"), ring = keyringOf(oldKey, good, relKey), dir = tmpRoot(), ch = channelStore();
+  const open = () => createSyncClient({ root: dir, keyring: ring, channel: CHANNEL, transport: memoryTransport(ch.map), now, revocation: revocationHooks({ keyring: ring, channel: CHANNEL, root: dir }) });
+  const sign = (n, k) => signNotice(n, { privateKey: k.privateKey, keyId: k.keyId });
+  const n1 = buildNotice({ channel: CHANNEL, issuedAt: iso(BASE), ttlS: 86400 }), one = await sign(n1, good);
+  const n2 = buildNotice({ previous: n1, previousSha: await noticeSha(n1), channel: CHANNEL, issuedAt: iso(BASE), ttlS: 86400, addGenerations: [{ generation: 1, reason_code: "poisoned" }] });
+  ch.map.set(NOTICE_PATH, one);
+  await ch.publish(relKey, rel1);
+  const first = await open().sync();
+  ch.map.set(NOTICE_PATH, await sign(n2, oldKey));
+  await open().sync();
+  end(ring[oldKey.keyId]);
+  for (const lost of ["{}", null, "revocation"]) {
+    const p = path.join(dir, "state.json"), was = fs.readFileSync(p, "utf8");
+    if (lost === null) fs.rmSync(p); else fs.writeFileSync(p, lost === "revocation" ? JSON.stringify({ ...JSON.parse(was), revocation: null }) : lost);
+    if (lost !== "revocation") await open().recoverState();
+    ch.map.set(NOTICE_PATH, one);
+    const r = await open().sync(), found = await open().search("retry");
+    check(`key ${how}, client state lost (${lost ?? "no file"}): the older notice is refused and the revoked release stays gone`, first.ok && !r.ok && r.reason === REASONS.NOTICE_ROLLBACK && !found.ok, { first, r, found });
+    fs.writeFileSync(p, was);
+  }
+}
+{
+  // The same, but the key that signed the newest notice was taken out of the keyring altogether.
+  const oldKey = await makeKey("release-2026old"), good = await makeKey("release-2026c"), ring = keyringOf(oldKey, good, relKey), dir = tmpRoot(), ch = channelStore(), entry = ring[oldKey.keyId];
+  const open = () => createSyncClient({ root: dir, keyring: ring, channel: CHANNEL, transport: memoryTransport(ch.map), now, revocation: revocationHooks({ keyring: ring, channel: CHANNEL, root: dir }) });
+  const sign = (n, k) => signNotice(n, { privateKey: k.privateKey, keyId: k.keyId });
+  const n1 = buildNotice({ channel: CHANNEL, issuedAt: iso(BASE), ttlS: 86400 }), one = await sign(n1, good);
+  const n2 = buildNotice({ previous: n1, previousSha: await noticeSha(n1), channel: CHANNEL, issuedAt: iso(BASE), ttlS: 86400, addGenerations: [{ generation: 1, reason_code: "poisoned" }] });
+  ch.map.set(NOTICE_PATH, one);
+  await ch.publish(relKey, rel1);
+  await open().sync();
+  ch.map.set(NOTICE_PATH, await sign(n2, oldKey));
+  await open().sync();
+  const newest = path.join(dir, "revocations", `notice-${await noticeSha(n2)}.json`), whole = fs.readFileSync(newest);
+  const p = path.join(dir, "state.json"), was = fs.readFileSync(p, "utf8"), stored = path.join(dir, "revocations", `notice-${await noticeSha(n1)}.json`);
+  for (const [how, extra] of [["alone", false], ["beside an older one that verifies", true]]) for (const lost of ["{}", null, "revocation"]) {
+    delete ring[oldKey.keyId];
+    if (extra) fs.writeFileSync(stored, one);
+    if (lost === null) fs.rmSync(p); else fs.writeFileSync(p, lost === "revocation" ? JSON.stringify({ ...JSON.parse(was), revocation: null }) : lost);
+    if (lost !== "revocation") await open().recoverState();
+    ch.map.set(NOTICE_PATH, one);
+    const r = await open().sync(), found = await open().search("retry");
+    check(`key removed, client state lost (${lost ?? "no file"}), its notice ${how}: no notice is applied`, !r.ok && r.reason === "key-unknown" && !found.ok, { r, found });
+    ring[oldKey.keyId] = { ...entry, status: "revoked" };
+    const back = await open().sync();
+    check("…with the key back in the keyring as revoked, the older notice is a rollback", !back.ok && back.reason === REASONS.NOTICE_ROLLBACK, back);
+    fs.writeFileSync(newest, whole.subarray(0, 100)); fs.writeFileSync(p, JSON.stringify({ ...JSON.parse(was), revocation: null }));
+    const cut = await open().sync();
+    check("…and when its file is damaged too, no other notice is applied", !cut.ok && cut.reason === REASONS.TAMPERED, cut);
+    fs.writeFileSync(newest, whole);
+    fs.writeFileSync(p, was);
+  }
+}
 {
   // The publisher signs the current notice and release again under the new key, without changing them.
   const oldKey = await makeKey("release-2026old"), newKey = await makeKey("release-2026c"), ring = keyringOf(oldKey, newKey);

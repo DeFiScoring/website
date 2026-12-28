@@ -96,7 +96,7 @@
 
     var atCap = active.length >= d.max_active_keys;
     html += '<div class="ds-keys__create">' +
-      '<input type="text" id="ds-key-name" maxlength="60" placeholder="Key name (e.g. underwriting-prod)"' +
+      '<input type="text" id="ds-key-name" maxlength="60" placeholder="Key name (e.g. dashboard-prod)"' +
         (atCap ? " disabled" : "") + ">" +
       '<button type="button" class="ds-settings__action ds-settings__action--primary" id="ds-key-create"' +
         (atCap ? " disabled" : "") + ">Create key</button>" +
