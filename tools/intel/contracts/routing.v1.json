@@ -55,18 +55,18 @@
       "revoked"
     ],
     "capability": "{qualified:true, evidence_ref:<benchmark result id>}; qualified without evidence_ref is not a qualification",
-    "owner": "INT-051 (#1119); the caller supplies registry entries in the routing shape"
+    "owner": "INT-051 (#1119); routingEntries() in tools/intel/runtime/local-run.mjs builds these entries from the registry log. A function is read again at every routing decision"
   },
   "hardware": {
     "required": [
       "memory_mb_available"
     ],
-    "owner": "INT-050 (#1118); the caller supplies available host memory, and unknown hardware refuses routing"
+    "owner": "INT-050 (#1118); createLocalRunner() passes the budget of one device, with the reserve already taken off. Unknown hardware refuses routing"
   },
   "runtime_adapter": {
-    "method": "generate({model_id, model_digest, prompt, max_tokens, signal}) -> Promise<{text, tokens_in, tokens_out}>",
+    "method": "generate({model_id, model_digest, prompt, max_tokens, signal}) -> Promise<{text, tokens_in, tokens_out, finish_reason?}>",
     "must": "honour signal and return nonnegative safe integer input and output token counts",
-    "owner": "INT-049 (#1117); production integration requires an adapter, and createMockRuntime is for tests only"
+    "owner": "INT-049 (#1117); runtimeAdapter() in tools/intel/runtime/local-run.mjs. createMockRuntime is for tests only"
   },
   "selection": "eligible model with the smallest memory_mb; ties by model_id",
   "human_review": "set on every high-risk route; advisory to the caller",
@@ -87,5 +87,17 @@
     "Timeout, cancellation and halt resolve promptly; the running slot is held until the runtime settles.",
     "An active reservation cannot be reused after the model digest or the declared memory changes.",
     "Every submission resolves exactly once with a declared outcome."
-  ]
+  ],
+  "local_run": {
+    "module": "tools/intel/runtime/local-run.mjs",
+    "record": "intel.local-run.v1",
+    "refusals": [
+      "invalid_request",
+      "knowledge_unavailable",
+      "no_admitted_evidence",
+      "context_withdrawn",
+      "model_withdrawn"
+    ],
+    "provenance": "model (id, version, source revision, digest, licence, owner decision, evidence), runtime (provider, kind, locality; the loaded weights are stated by the host), hardware (profile, backend, budget, reservation), context (digest, release generation, manifest, citations), prompt digest, result (digest, finish reason, tokens, times). No prompt or answer text."
+  }
 }

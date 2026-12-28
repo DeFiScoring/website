@@ -108,15 +108,13 @@ async function answer(res, method) {
 
   const cases = [];
   for (const p of [...staticPages, ...dynamic, ...files, ...odd]) cases.push(["GET", p]);
-  for (const p of ["/", "/pricing/", "/badge/", "/health", `/badge/${W}.svg`, `/card/${W}.svg`, `/share/${W}`, "/api/", "/api/auth/methods"])
+  for (const p of ["/", "/pricing/", "/badge/", "/health", `/badge/${W}.svg`, `/card/${W}.svg`, `/share/${W}`, "/api/", "/api/migration/", "/api/auth/methods"])
     cases.push(["HEAD", p]);
   for (const p of ["/", "/pricing/", "/api/wallet-score", "/health"]) cases.push(["OPTIONS", p]);
   for (const p of ["/", "/profile", "/api/auth/nonce", "/pricing/"]) cases.push(["POST", p]);
 
   // Which differences are expected, keyed to DEVIATIONS.
   const expectedDeviation = (m, p) => {
-    if (m === "GET" && p === "/badge/") return "GET /badge/";
-    if (m === "GET" && p === "/api/migration/") return "GET /api/migration/";
     if (m === "GET" && p === "/no-such-page/") return "GET <unknown path>";
     if (m === "HEAD" && (p.startsWith("/badge/0x") || p.startsWith("/card/")))
       return "HEAD on a read-only dynamic resource";
@@ -146,7 +144,7 @@ async function answer(res, method) {
   for (const d of Object.keys(DEVIATIONS)) {
     check(`documented deviation actually occurs: ${d}`, seenDeviations.has(d), [...seenDeviations]);
   }
-  check("all 36 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 36,
+  check("all 37 dashboard pages are in the matrix", staticPages.filter((p) => p.startsWith("/dashboard/")).length === 37,
     staticPages.filter((p) => p.startsWith("/dashboard/")).length);
 
   // A built page under a prefix the API Worker owns is unreachable unless the
@@ -157,12 +155,19 @@ async function answer(res, method) {
     underApi.map((p) => [p, routeFor("GET", p)]));
   r = await pages(new Request(ORIGIN + "/api/migration/"));
   check("GET /api/migration/ is the migration notes page on Pages (200 HTML)", r.status === 200 && r.type === "text/html", [r.status, r.type]);
+  // The same holds in production, where the Worker decides.
+  const shadowed = [];
+  for (const p of underApi) for (const m of ["GET", "HEAD"]) {
+    const a = await prod(new Request(ORIGIN + p, { method: m }));
+    if (a.status !== 200 || a.type !== "text/html") shadowed.push([m, p, a.status, a.type]);
+  }
+  check("the Worker serves every built page under an API prefix as a page", shadowed.length === 0, shadowed);
 
   // ---- each deviation, in its documented direction
   r = await pages(new Request(ORIGIN + "/badge/"));
   check("GET /badge/ is the embed page on Pages (200 HTML)", r.status === 200 && r.type === "text/html", [r.status, r.type]);
   r = await prod(new Request(ORIGIN + "/badge/"));
-  check("…where production answers a 400 SVG", r.status === 400 && r.type === "image/svg+xml", [r.status, r.type]);
+  check("…and in production too", r.status === 200 && r.type === "text/html", [r.status, r.type]);
   r = await pages(new Request(ORIGIN + "/no-such-page/"));
   check("an unknown page is a real 404 on Pages", r.status === 404 && r.type === "text/html", [r.status, r.type]);
   const get = await pages(new Request(`${ORIGIN}/badge/${W}.svg`));
@@ -182,7 +187,7 @@ async function answer(res, method) {
 
   // ---- isolation: a preview with no API binding never reaches production
   const isolated = { ASSETS: pagesAssets };
-  for (const [m, p] of [["GET", `/api/wallet-score?wallet=${W}`], ["POST", "/api/webhooks/stripe"], ["GET", "/health"], ["POST", "/"]]) {
+  for (const [m, p] of [["GET", `/api/wallet-score?wallet=${W}`], ["POST", "/api/webhooks/stripe"], ["POST", "/api/alerts/channels"], ["POST", "/api/alerts/channels/ch1/code"], ["GET", "/health"], ["POST", "/"]]) {
     const res = await router.fetch(new Request(ORIGIN + p, { method: m, body: m === "POST" ? "{}" : undefined }), isolated, ctx);
     const j = await res.json().catch(() => ({}));
     check(`unbound preview: ${m} ${p} → 503 api_not_bound`, res.status === 503 && j.error === "api_not_bound", [res.status, j]);

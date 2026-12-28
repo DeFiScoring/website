@@ -84,6 +84,17 @@ const current = fs.readFileSync(path.join(root, "worker/lib/score.js"), "utf8").
 const w = walletHistoryFromMethodology(methodology, current);
 check("wallet history: every version in methodology.md §1.9 becomes a record, and the text round-trips without loss",
   w.ok && w.lossless && w.periods.length >= 4, { ok: w.ok, lossless: w.lossless, n: w.periods && w.periods.length });
+{
+  const label = "**Version history.** Newest first.\n\n", next = "\n\nThe dates are on another page.";
+  const two = walletHistoryFromMethodology(label + "- `2026.02` — Second.\n- `2026.01` — First." + next, "2026.02");
+  check("wallet history: one list item per version, and the text around the list is not part of it",
+    two.lossless && two.periods.map((p) => `${p.version}|${p.summary}`).join() === "2026.02|Second.,2026.01|First.", two);
+  const loose = ["- `2026.02` — Second.\n- First, without a version.", "- `2026.02` — Second.\n  A line that belongs to no version."];
+  check("wallet history: an item or a line that is not a version is reported as a loss",
+    loose.every((l) => walletHistoryFromMethodology(label + l + next, "2026.02").lossless === false));
+  check("wallet history: no list, or no label, is not an empty history",
+    walletHistoryFromMethodology(label + next, "2026.02").ok === false && walletHistoryFromMethodology("- `2026.01` — First.", "2026.01").ok === false);
+}
 check("wallet history: the current period is SCORE_MODEL_VERSION, the newest listed; all others are superseded",
   w.periods[0].version === current && w.periods[0].status === "active" && w.periods.slice(1).every((p) => p.status === "retired"));
 check("wallet history: effective dates were never recorded, so they show as not recorded (not invented) and stay out of tiling",

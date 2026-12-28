@@ -17,6 +17,7 @@ import * as F from "./fixtures/common-dimensions/fixtures.mjs";
 import {
   LEVELS, ATTRIBUTION_METHODS, measureConcentration, concentrationOutputProblems, attributionProblems,
   topNSum, largestShare, hhi as hhiOf, effectiveNumber,
+  thresholdCount,
 } from "../worker/lib/concentration.js";
 import { topShare as nativeTopShare } from "../worker/lib/class-native.js";
 import { operatorConcentration } from "../worker/lib/class-derivative.js";
@@ -248,7 +249,7 @@ const round12 = (x) => Math.round(x * 1e12) / 1e12;
   const e = ent(K.THREE_KEYS, K.THREE_KEYS_ATTRIBUTIONS);
   check("#513 three keys: address level reproduces the hand-computed top-1, HHI, threshold count and unit count",
     a.metrics[IND].top_n_share === K.THREE_KEYS_EXPECT.address.top1 && a.metrics[IND].hhi === K.THREE_KEYS_EXPECT.address.hhi &&
-    a.metrics[IND].threshold_count === 3 && a.metrics[IND].units === 6 && a.unattributed_share === 0, a.metrics);
+    a.metrics[IND].threshold_count === 3 && thresholdCount(Array(10).fill(0.1), 0.3) === 4 && thresholdCount(Array(10).fill(1), 0.3) === 4 && thresholdCount(Array(10).fill(1), 0.29) === 3 && a.metrics[IND].units === 6 && a.unattributed_share === 0, a.metrics);
   check("#513 three keys: entity level reproduces the hand-computed top-1, HHI, threshold count, Gini and effective number",
     e.state === "assessed" && e.metrics[IND].top_n_share === K.THREE_KEYS_EXPECT.entity.top1 && e.metrics[IND].hhi === K.THREE_KEYS_EXPECT.entity.hhi &&
     e.metrics[IND].threshold_count === 2 && e.metrics[IND].units === 4 && e.metrics[IND].gini === K.THREE_KEYS_EXPECT.entity.gini &&

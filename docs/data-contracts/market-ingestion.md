@@ -72,7 +72,7 @@ requested.
 **Source** (`sources` in the run result):
 - `healthy`;
 - `degraded`: a batch failed this run;
-- `disabled`: operator switch, unlicensed, redistribution unrecorded, or a recorded source outside tests.
+- `disabled`: operator switch, unlicensed, redistribution unrecorded, no register row in force for this source, no right to store the response (#195), or a recorded source outside tests.
 
 ## Rules
 

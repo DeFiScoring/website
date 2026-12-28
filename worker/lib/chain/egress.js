@@ -32,6 +32,7 @@ export const READ_METHODS = Object.freeze([
   "eth_chainId", "net_version", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
   "eth_getBalance", "eth_getCode", "eth_getStorageAt", "eth_getTransactionCount", "eth_call",
   "eth_getLogs", "eth_getTransactionByHash", "eth_getTransactionReceipt",
+  "eth_gasPrice", "eth_maxPriorityFeePerGas",
 ]);
 export const DENIED_NAMESPACES = Object.freeze(["eth_send", "eth_sign", "personal_", "admin_", "debug_", "miner_", "txpool_", "engine_", "clique_", "parity_", "trace_", "les_"]);
 

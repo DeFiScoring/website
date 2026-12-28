@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { mock } from "node:test";
 import * as H from "../tools/intel/runtime/hardware.mjs";
-import { collectProbe } from "../tools/intel/runtime/hardware-node.mjs";
+import { cgroupMemory, collectProbe } from "../tools/intel/runtime/hardware-node.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -115,19 +115,48 @@ check("contract: GPU report command matches", contract.gpu_report.command_run_by
   mock.method(process, "constrainedMemory", () => 8 * G);
   const processFree = mock.method(process, "availableMemory", () => 4 * G);
   try {
-    const busy = H.discover(collectProbe());
+    const noGroups = { read: () => null };
+    const busy = H.discover(collectProbe(noGroups));
     check("collector: container budget uses remaining process memory", busy.profile.memory.total_bytes === 8 * G
       && busy.profile.memory.available_bytes === 4 * G
       && budgetOf(busy.budget, "cpu") === Math.floor(2 * G * 0.85), busy.profile.memory);
     processFree.mock.mockImplementation(() => 0);
-    const full = H.discover(collectProbe());
+    const full = H.discover(collectProbe(noGroups));
     check("collector: no process memory means refusal even with free host RAM", full.profile.memory.available_bytes === 0
       && full.budget.status === "refused" && full.budget.max_model_bytes === 0, full.budget);
     processFree.mock.mockImplementation(() => 4 * G);
     hostFree.mock.mockImplementation(() => 3 * G);
-    const busyHost = H.discover(collectProbe());
+    const busyHost = H.discover(collectProbe(noGroups));
     check("collector: lower host memory still constrains the budget", busyHost.profile.memory.available_bytes === 3 * G
       && busyHost.budget.status === "refused", busyHost.profile.memory);
+    // Node reads the limit of the process's own control group only. The files below
+    // are those of a container whose processes sit in a sub-group with no limit.
+    hostFree.mock.mockImplementation(() => 50 * G);
+    processFree.mock.mockImplementation(() => 50 * G);
+    process.constrainedMemory.mock.mockImplementation(() => 2 ** 64);
+    const files = (o) => ({ read: (p) => o[p] ?? null });
+    const v2 = files({ "/proc/self/cgroup": "0::/app/worker", "/sys/fs/cgroup/app/worker/memory.max": "max", "/sys/fs/cgroup/app/worker/memory.current": String(G),
+      "/sys/fs/cgroup/app/memory.max": String(12 * G), "/sys/fs/cgroup/app/memory.high": String(8 * G), "/sys/fs/cgroup/app/memory.current": String(3 * G) });
+    const v1 = files({ "/proc/self/cgroup": "4:memory:/docker/abc/worker\n1:cpu:/", "/sys/fs/cgroup/memory/docker/abc/worker/memory.limit_in_bytes": "9223372036854771712", "/sys/fs/cgroup/memory/docker/abc/worker/memory.usage_in_bytes": String(G),
+      "/sys/fs/cgroup/memory/docker/abc/memory.limit_in_bytes": String(8 * G), "/sys/fs/cgroup/memory/docker/abc/memory.usage_in_bytes": String(3 * G) });
+    // The host's path does not exist inside the container; the root of the mount carries the limit.
+    const rooted = files({ "/proc/self/cgroup": "0::/system.slice/docker-abc.scope", "/sys/fs/cgroup/memory.max": String(8 * G), "/sys/fs/cgroup/memory.current": String(3 * G) });
+    for (const [name, o] of [["cgroup v2", v2], ["cgroup v1", v1], ["a path from outside the container", rooted]]) {
+      const { profile } = H.discover(collectProbe(o));
+      check(`collector: a limit on a parent group binds (${name})`, profile.memory.total_bytes === 8 * G && profile.memory.available_bytes === 5 * G && profile.memory.limit_source === "cgroup", profile.memory);
+    }
+    const blind = H.discover(collectProbe(files({ "/proc/self/cgroup": "0::/", "/sys/fs/cgroup/memory.max": String(8 * G) })));
+    check("collector: a limit whose use cannot be read gives no budget", blind.budget.status === "refused", blind);
+    const garbled = cgroupMemory((p) => ({ "/proc/self/cgroup": "0::/", "/sys/fs/cgroup/memory.max": "1000", "/sys/fs/cgroup/memory.current": "n/a" })[p] ?? null);
+    check("collector: a use that is no number leaves no headroom", garbled.limit === 1000 && garbled.available === 0, garbled);
+    const otherGroup = cgroupMemory((p) => ({ "/proc/self/cgroup": "1:cpu:/a\n4:memory:/b", "/sys/fs/cgroup/memory/a/memory.limit_in_bytes": "10", "/sys/fs/cgroup/memory/b/memory.limit_in_bytes": "1000", "/sys/fs/cgroup/memory/b/memory.usage_in_bytes": "1" })[p] ?? null);
+    check("collector: on cgroup v1 only the memory controller's group counts", otherGroup.limit === 1000 && otherGroup.available === 999, otherGroup);
+    check("collector: a GPU report is passed on only when it is text", collectProbe({ gpuReportText: "a, 1" }).gpu_report?.text === "a, 1" && !("gpu_report" in collectProbe()));
+    check("collector: no control group file, no limit", JSON.stringify(cgroupMemory(() => null)) === '{"limit":null,"available":null}');
+    mock.method(os, "cpus", () => Array.from({ length: 64 }, () => ({ model: "Intel Xeon" })));
+    mock.method(os, "availableParallelism", () => 4);
+    const quota = H.discover(collectProbe(v2));
+    check("collector: threads follow the CPUs this process may use, not the host's", quota.profile.cpu.logical_cores === 4 && quota.budget.threads === 2, quota.budget);
   } finally {
     mock.restoreAll();
   }

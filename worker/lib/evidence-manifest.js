@@ -95,6 +95,8 @@ export function uncoveredFactors(m, class_label, factorGroups) {
  *            family not listed is `read_unpublished`: it never counts, and a zero
  *            from it is never `observed_zero`. With no chain_family and a
  *            chain-read observation, the family is unknown and the same rule holds.
+ *  position_type: for derivative positions; an entry with `applies_to` is required only for the
+ *            types it lists. Not given: every entry is required.
  */
 /** Is observation `o` of entry `e` licensed? Per source; never inferred across sources (S05-N32). */
 export function licensed(e, o, grant) {
@@ -128,8 +130,8 @@ export function inputState(e, o, { as_of, budget, grant, chain_family = null, pu
   return o.value === 0 ? 'observed_zero' : 'present';
 }
 
-export function coverageRecord(m, class_label, subject_id, observations, { as_of, budgets = {}, licences = {}, chain_family = null, published_reads = [] }) {
-  const entries = m.entries.filter((e) => e.class_label === class_label);
+export function coverageRecord(m, class_label, subject_id, observations, { as_of, budgets = {}, licences = {}, chain_family = null, published_reads = [], position_type = null }) {
+  const entries = m.entries.filter((e) => e.class_label === class_label && (position_type === null || !e.applies_to || e.applies_to.includes(position_type)));
   const inputs = entries.map((e) => {
     const o = observations[e.id];
     const state = inputState(e, o, { as_of, budget: budgets[e.id], grant: licences[e.id], chain_family, published_reads });

@@ -14,9 +14,9 @@
  * - FDV and TVL are separate measures, never the circulating market cap.
  *
  * Off by default. It calls the API only when window.DEFI_REGISTRY_LIVE ===
- * true (the same build-flag pattern as DEFI_RESEARCH_LIVE). Otherwise it says
- * the registry is not connected in this build and shows no registry figure:
- * the demo fixtures carry no registry record, and none is invented.
+ * true (the same build-flag pattern as DEFI_RESEARCH_LIVE). Otherwise the
+ * panel stays hidden, as the page's shell ships it, and says nothing: the
+ * demo fixtures carry no registry record, and none is invented.
  */
 (function (root) {
   "use strict";
@@ -160,16 +160,23 @@
   var q = new URLSearchParams(root.location.search);
   var id = q.get("id") || "", asOf = /^\d{4}-\d{2}-\d{2}$/.test(q.get("as_of") || "") ? q.get("as_of") : "";
 
-  if (root.DEFI_REGISTRY_LIVE !== true) {
-    body.innerHTML = '<p data-registry="off">The public registry is not connected in this build. ' +
-      (root.DEFI_RESEARCH_LIVE === true ? "Its full record is not shown here." : "The ratings above come from the dated research fixtures; no registry figure is shown in their place.") + "</p>";
-    return;
-  }
+  // A page that names no asset (a ticker with several matches, a bare URL) has
+  // no record to look up either.
+  panel.hidden = root.DEFI_REGISTRY_LIVE !== true || !/^(ast|col)_/.test(id);
+  if (panel.hidden) return;
   // Reads go through the shared client (#538, assets/js/api-client.js): one
   // timeout, one envelope check, one error vocabulary. Its answer is mapped
   // back to { status, body } so the panel's own rules stay as they were: only
-  // the v1 not_found envelope means "not in the registry".
-  var api = root.DefiApi && root.DefiApi.create({ mode: "live", base: root.DEFI_API_BASE || "" });
+  // the v1 not_found envelope means "not in the registry". The client is fetched
+  // here, so that the page does not carry it while the registry is off. If it
+  // does not load, the registry did not answer.
+  var api = null;
+  async function client() {
+    try {
+      if (!root.DefiApi) await root.DefiResearchSource.script("/assets/js/api-client.js");
+      api = root.DefiApi.create({ mode: "live", base: root.DEFI_API_BASE || "" });
+    } catch (e) { console.warn("[registry]", e.message); }
+  }
   function asEnvelope(r) {
     if (r.ok) return { status: r.httpStatus, body: { status: r.status, data: r.data, meta: r.meta, links: r.links } };
     var e = r.error || {};
@@ -182,6 +189,7 @@
   }
   (async function () {
     body.setAttribute("aria-busy", "true");
+    await client();
     var q2 = asOf ? { as_of: asOf } : {};
     var parts = await Promise.all([get(function () { return api.asset(id, q2); }), get(function () { return api.capitalization(id, q2); })]);
     var rec = parts[0], cap = parts[1];
@@ -194,14 +202,14 @@
       return;
     }
     if (rec.status !== 200 || !rec.body || !rec.body.data) {
-      body.innerHTML = '<p data-registry="unavailable">The registry did not answer' + (rec.status ? " (" + rec.status + ")" : "") + ". This is not an empty record; the rating above is unaffected.</p>";
+      body.innerHTML = '<p data-registry="unavailable">The registry did not answer. This is not an empty record; the rating above is unaffected.</p>';
       return;
     }
     var h = '<div data-registry="' + esc(rec.body.status) + '">' + recordView(rec.body, asOf);
     var retired = rec.body.data.status === "tombstoned" || rec.body.data.status === "delisted";
     if (retired) { /* a retired id has no current capitalisation */ }
     else if (cap.status === 200 && cap.body) h += capView(cap.body);
-    else h += '<h3 class="rg-h3">Circulating market capitalisation</h3><p data-cap="unavailable">Capitalisation did not answer' + (cap.status ? " (" + cap.status + ")" : "") + "; no figure is shown.</p>";
+    else h += '<h3 class="rg-h3">Circulating market capitalisation</h3><p data-cap="unavailable">The capitalisation service did not answer, so no figure is shown.</p>';
     body.innerHTML = h + "</div>";
   })();
 })(typeof window !== "undefined" ? window : globalThis);

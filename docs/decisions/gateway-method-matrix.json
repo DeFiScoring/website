@@ -81,6 +81,26 @@
       "mainnet_evidence": null
     },
     {
+      "method": "eth_getCode",
+      "use": "code hash at block (#506)",
+      "expected": "not_needed_by_pilot",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_getStorageAt",
+      "use": "proxy slots at block (#506)",
+      "expected": "not_needed_by_pilot",
+      "fixture": "supported",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
       "method": "eth_getLogs",
       "use": "events, bounded range",
       "expected": "required",
@@ -94,6 +114,26 @@
       "method": "eth_getTransactionReceipt",
       "use": "receipt joins",
       "expected": "required",
+      "fixture": "untested",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_gasPrice",
+      "use": "current fee (#1722)",
+      "expected": "not_needed_by_pilot",
+      "fixture": "untested",
+      "test": "unverified",
+      "test_evidence": null,
+      "mainnet": "unverified",
+      "mainnet_evidence": null
+    },
+    {
+      "method": "eth_maxPriorityFeePerGas",
+      "use": "current fee (#1722)",
+      "expected": "not_needed_by_pilot",
       "fixture": "untested",
       "test": "unverified",
       "test_evidence": null,

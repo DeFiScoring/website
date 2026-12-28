@@ -18,6 +18,7 @@
 // ----------------------------------------------------------------------------
 
 import { hashOf, opaqueRef } from "../pi-hash.js";
+import { uniqueClaims } from "../loan-health.js";
 import { lookThroughClaims } from "../../../assets/js/pro/exposure.js";
 import { snapshotAt } from "../portfolio-membership.js";
 import { scopedLabel } from "../../../assets/js/pro/revision.js";
@@ -27,7 +28,8 @@ export const BRIDGE_VERSION = "portfolio-report/1";
 const iso = (ms) => new Date(ms).toISOString();
 const ref = (prefix, v) => opaqueRef(prefix, v);
 const refuse = (error, detail = null) => ({ ok: false, error, detail });
-const norm = (x) => (typeof x === "string" && /^-?\d+(\.\d+)?$/.test(x) ? x : null);
+// Amounts held, posted or owed: never negative. A negative one is an input error, so it has no value here.
+const norm = (x) => (typeof x === "string" && /^\d+(\.\d+)?$/.test(x) ? x : null);
 
 /**
  * args = {
@@ -35,10 +37,12 @@ const norm = (x) => (typeof x === "string" && /^-?\d+(\.\d+)?$/.test(x) ? x : nu
  *   snapshot,                                       snapshotAt(book, cutoff) (#844)
  *   view,                                           sealView(...) (#847)
  *   aliases?: { [account_id]: "Main wallet" },      owner's labels
- *   holdings?: [{ claim_id, account_id, asset, quantity?, value: "dec"|null, observed_at, basis: { view_hash } }],
+ *   holdings?: [{ claim_id, account_id, asset, quantity?, value: "dec"|null, reason?, observed_at, basis: { view_hash } }],
  *   wrapped?: { basis, holdings: [{ id, account_id, wrapper|asset, units, observed_at }], wrappers, assets },
  *   loans?: { basis, positions: [loan-health positions + { observed_at }] },
  *   flows?: { basis, result: reconcile(...) },
+ *   loans_not_read?: true,                          no loan source was read: each wallet that was read gets one missing loan row
+ *   left_out_accounts?: [account ids the owner keeps out of the totals; named as excluded, never valued],
  *   excluded_assets?: [asset ids the owner excluded from this report],
  *   currency?, audience?, scenarios?, notes?, model?, methods?, policy_versions?
  * }
@@ -84,7 +88,9 @@ export function reportInputFromPortfolio(args) {
   if (late.length) return refuse("after_cutoff", late.length);
 
   // Accounts: opaque ref plus the owner's alias, in a stable order.
-  const sorted = [...members].sort();
+  // The numbering of the snapshot's own accounts does not depend on who is left out.
+  const outside = [...new Set(args.left_out_accounts || [])].filter((a) => !members.has(a)).sort();
+  const sorted = [...[...members].sort(), ...outside];
   const aliases = args.aliases || {};
   const acct = new Map(sorted.map((a, i) => [a, { ref: ref("acct", a), label: scopedLabel(aliases[a], `Account ${i + 1}`) }]));
 
@@ -106,22 +112,32 @@ export function reportInputFromPortfolio(args) {
   const claim = (id) => { if (seenClaims.has(id)) { duplicates.push(ref("claim", id)); return false; } seenClaims.add(id); return true; };
 
   // Loans first: a claim posted as collateral is counted there, not again as a holding.
-  for (const p of args.loans?.positions || []) {
-    if (!claim(p.claim_id)) continue;
+  // The same rows the loan calculation counts (loan-health.js): rows that share a claim but disagree are all
+  // shown without a value, so their loan is withheld. The first one is never taken as the right one.
+  const loans = uniqueClaims(args.loans?.positions || []);
+  for (const id of loans.duplicate_claims) duplicates.push(ref("claim", id));
+  const conflicts = new Set(loans.conflicting_claims);
+  for (const [i, p] of loans.positions.entries()) {
+    const again = p.claim_id == null || seenClaims.has(p.claim_id);
+    if (p.claim_id != null) seenClaims.add(p.claim_id);
     const a = acct.get(p.account_id);
-    const market = `${p.protocol}:${p.scope === "market" ? p.market : "account"}`;
+    // A protocol on two chains is two markets: collateral on one cannot cover debt on the other.
+    const market = `${p.protocol}:${p.scope === "market" ? p.market : "account"}${p.chain ? `@${p.chain}` : ""}`;
     const value = norm(p.value_usd);
     const ev = [walletEv(p.account_id), marketEv(p.protocol)].filter(Boolean);
     positions.push({
-      id: ref("p", "loan|" + p.claim_id), kind: p.side === "debt" ? "debt" : "collateral", section: "lending",
-      chain: null, asset: p.asset_id, market_id: market, account_id: a.ref, account_label: a.label,
+      id: ref("p", "loan|" + p.claim_id + (again ? "|" + i : "")), kind: p.side === "debt" ? "debt" : "collateral", section: "lending",
+      chain: p.chain || null, asset: p.asset_id, market_id: market, account_id: a.ref, account_label: a.label,
       value: value, liquidation_threshold: p.side === "debt" ? undefined : p.threshold,
-      status: value == null ? "missing" : "assessed", reason: value == null ? "no_price" : undefined,
+      status: value == null ? "missing" : "assessed", reason: value != null ? undefined : conflicts.has(p.claim_id) ? "conflicting_claim" : "no_price",
       evidence_ids: ev, observed_at: iso(p.observed_at),
       extension: { market, collateral: p.side === "debt" ? "" : p.asset_id, debt: p.side === "debt" ? p.asset_id : "", liquidation_threshold: p.threshold ?? "" },
     });
   }
-  // Direct holdings.
+  // Direct holdings. Two different answers about one claim leave it without a value.
+  const said = new Map();
+  const answer = (h) => JSON.stringify([h.account_id, h.asset, h.chain || null, norm(h.quantity), norm(h.value)]);
+  for (const h of args.holdings || []) said.set(h.claim_id, (said.get(h.claim_id) || new Set()).add(answer(h)));
   for (const h of args.holdings || []) {
     if (!claim(h.claim_id)) continue;
     const a = acct.get(h.account_id);
@@ -129,19 +145,31 @@ export function reportInputFromPortfolio(args) {
     const base = { id: ref("p", "hold|" + h.claim_id), kind: "holding", section: null, chain: h.chain || null, asset: h.asset,
       quantity: norm(h.quantity), account_id: a.ref, account_label: a.label, evidence_ids: [walletEv(h.account_id)].filter(Boolean), observed_at: iso(h.observed_at) };
     if (excluded.has(h.asset)) positions.push({ ...base, status: "excluded", reason: "excluded_by_owner" });
-    else if (value == null) positions.push({ ...base, status: "missing", reason: "no_price" });
+    else if (said.get(h.claim_id).size > 1) positions.push({ ...base, quantity: null, status: "missing", reason: "conflicting_claim" });
+    else if (value == null) positions.push({ ...base, status: "missing", reason: h.reason || "no_price" });
     else positions.push({ ...base, status: "assessed", value });
   }
-  // Wrapped holdings (#815): traced to leaf claims, each leaf once.
+  // Without a loan source the report must not read as "no debt".
+  if (args.loans_not_read && !args.loans) {
+    for (const p of view.partitions.filter((x) => x.kind === "wallet" && x.state !== "unread" && members.has(x.key))) {
+      const a = acct.get(p.key);
+      positions.push({ id: ref("p", "loans|" + p.key), kind: "debt", section: "lending", chain: null, asset: null, market_id: "all lending markets",
+        account_id: a.ref, account_label: a.label, status: "missing", reason: "loans_not_read", evidence_ids: [], observed_at: iso(view.cutoff) });
+    }
+  }
+  // Wrapped holdings (#815): traced to leaf claims, each leaf once. A claim already counted as a loan or a
+  // direct holding is not traced again.
   let lookthrough = null;
   if (args.wrapped) {
-    const w = args.wrapped;
+    const w = { ...args.wrapped, holdings: args.wrapped.holdings.filter((h) => claim(h.claim_id ?? h.id)) };
+    const times = new Map(); // a wrapper can lead to one asset by two legs
+    const nth = (key) => { const n = (times.get(key) || 0) + 1; times.set(key, n); return n === 1 ? key : `${key}|${n}`; };
     const owner = new Map(w.holdings.map((h) => [h.id, h]));
     lookthrough = lookThroughClaims(w.holdings.map((h) => ({ id: h.id, wrapper: h.wrapper, asset: h.asset, units: h.units })), w.wrappers || {}, w.assets || {});
     for (const r of lookthrough.rows) {
       const h = owner.get(r.holding);
       const a = acct.get(h.account_id);
-      const id = ref("p", "leaf|" + r.path.join(">") + "|" + r.holding + "|" + r.kind);
+      const id = ref("p", nth("leaf|" + r.path.join(">") + "|" + r.holding + "|" + r.kind));
       const base = { id, kind: r.kind === "principal" ? "holding" : r.kind, section: null, chain: null, asset: r.asset, quantity: r.units,
         account_id: a.ref, account_label: a.label, evidence_ids: [walletEv(h.account_id)].filter(Boolean), observed_at: iso(h.observed_at),
         extension: { via: r.path.slice(0, -1).join(" → ") || null } };
@@ -150,7 +178,7 @@ export function reportInputFromPortfolio(args) {
     for (const u of lookthrough.unresolved) {
       const h = owner.get(u.holding);
       const a = acct.get(h.account_id);
-      positions.push({ id: ref("p", "unres|" + u.path.join(">") + "|" + u.holding), kind: "holding", section: null, chain: null, asset: u.path[u.path.length - 1],
+      positions.push({ id: ref("p", nth("unres|" + u.path.join(">") + "|" + u.holding)), kind: "holding", section: null, chain: null, asset: u.path[u.path.length - 1],
         account_id: a.ref, account_label: a.label, status: "missing", reason: `unresolved_${u.reason}`, evidence_ids: [walletEv(h.account_id)].filter(Boolean), observed_at: iso(h.observed_at),
         extension: { via: u.path.slice(0, -1).join(" → ") } });
     }
@@ -181,6 +209,7 @@ export function reportInputFromPortfolio(args) {
   const scope = sorted.map((id) => {
     const read = walletReads.get(id);
     const account = acct.get(id);
+    if (!members.has(id)) return { ...account, state: "excluded" };
     const explicitlyExcluded = anyPositions.has(account.ref) && !nonExcluded.has(account.ref);
     const unsupported = read?.reason === "unsupported_chain" && !assessed.has(account.ref);
     return { ...account, state: (explicitlyExcluded || unsupported) ? "excluded" : !read || read.state === "unread" ? "unread" : "included" };

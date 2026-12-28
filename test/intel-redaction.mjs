@@ -37,6 +37,7 @@ const j = (...p) => p.join("");
 const canary = {
   github_token: () => j("gh", "p_", pick(AN, 36)),
   github_pat: () => j("github", "_pat_", pick(AN + "_", 60)),
+  gitlab_token: () => j("gl", "pat-", pick(B64U, 20)),
   aws_access_key_id: () => j("AK", "IA", pick(UP, 16)),
   slack_token: () => j("xo", "xb-", pick("0123456789", 11), "-", pick(AN, 24)),
   stripe_key: () => j("sk", "_live_", pick(AN, 24)),
@@ -76,7 +77,7 @@ const clean = { record_type: "synthetic_case", record_id: "case-1", name: "rende
 }
 
 // ---------------------------------------------------------------- detectors
-const definite = ["github_token", "github_pat", "aws_access_key_id", "slack_token", "stripe_key", "google_api_key", "npm_token", "jwt", "private_key"];
+const definite = ["github_token", "github_pat", "gitlab_token", "aws_access_key_id", "slack_token", "stripe_key", "google_api_key", "npm_token", "jwt", "private_key"];
 for (const k of definite) {
   const id = k === "github_pat" ? "github_token" : k;
   const c = mk(k);
@@ -119,6 +120,95 @@ for (const k of definite) {
   r = classifyText("deployer 0x" + "aB".repeat(20) + " signed");
   check("wallet_address: 0x + 40 hex redacted, stays ci-internal (accept_redacted)", r.findings[0]?.detector === "wallet_address" && r.class === "ci-internal" && r.disposition === "accept_redacted", r);
   check("wallet_address: a 64-hex tx hash is not a wallet", classifyText("tx 0x" + "ab".repeat(32)).findings.length === 0);
+}
+
+// ---------------------------------------------------------------- joined to a name
+{
+  const kinds = [..."pousr"].map((x) => ["github_token", j("gh", x, "_"), pick(AN, 36)]).concat([..."abeoprs"].map((x) => ["slack_token", j("xo", "x", x, "-"), pick(AN, 12)]),
+    ["pat", "dt", "rt", "cbt", "ptt", "ft", "soat", "oas", "agent", "imt"].map((x) => ["gitlab_token", j("gl", x, "-"), pick(AN, 20)]),
+    ["sk", "rk", "pk"].flatMap((x) => ["live", "test"].map((y) => ["stripe_key", j(x, "_", y, "_"), pick(AN, 16)])), ["AK", "AS"].map((x) => ["aws_access_key_id", j(x, "IA"), pick(UP, 16)]));
+  const missed = kinds.filter(([id, prefix, rest]) => !classifyText(`KEY_${prefix}${rest}`).findings.some((f) => f.detector === id)).map(([, prefix]) => prefix);
+  check(`every prefix of a token format is known (${kinds.length})`, missed.length === 0, missed);
+  // "_" is a word character: a token next to one is still a token.
+  for (const k of definite.filter((x) => x !== "private_key")) {
+    const id = k === "github_pat" ? "github_token" : k;
+    for (const [where, wrap] of [["after a name", (c) => `KEY_${c}`], ["before a suffix", (c) => `${c}_old`], ["in a file name", (c) => `test/fix_${c}.mjs`], ["after an escaped line break", (c) => `failed\\n${c} end`]]) {
+      const c = mk(k), r = classifyText(wrap(c));
+      check(`${k} ${where}: found`, r.findings.some((f) => f.detector === id) && !r.value.includes(c), summary(r));
+    }
+  }
+  let r = classifyText("peer ip_8.8.4.4_eu");
+  check("ipv4_public joined to a name: refused", r.disposition === "refuse" && !r.value.includes("8.8.4.4"), r);
+  r = classifyText("deployer_0x" + "aB".repeat(20) + "_main");
+  check("wallet_address joined to a name: redacted", r.disposition === "accept_redacted" && !/aBaB/.test(r.value), r);
+  for (const who of ["jos\u00e9", "jose\u0301", "\u0438\u0432\u0430\u043d", "bob.k"]) for (const [at, tail] of [["@corp-mail.io", ""], ["@corp-mail.io", "_1"], ["%40corp-mail.io", ""], ["@m\u00fcnchen-post.de", ""]]) {
+    r = classifyText(`by ${who}${at}${tail} today`);
+    check(`email: ${JSON.stringify(who + at + tail)} refused, no part of the address left`, r.disposition === "refuse" && r.value === `by [REDACTED:email]${tail} today`, r);
+  }
+  check("email: reserved domains stay allowed with a letter outside ASCII and percent-encoded", ["jos\u00e9@example.com", "ci%40example.com", "ci@example.com_1"].every((s) => classifyText(s).findings.length === 0));
+  check("email: package versions and scopes are not addresses", ["wrangler@4.95.0", "pkg@1.0.0-rc.1", "actions/checkout@v4.2.2", "npm/%40scope%2fpkg.js", "image" + "@sha256.abc1"].every((s) => classifyText(s).findings.length === 0));
+}
+
+// ---------------------------------------------------------------- quoted values
+{
+  const words = () => { const v = `${pick(AN, 3)} ${pick(AN, 4)} ${pick(AN, 3)} ${pick(AN, 5)}`; issued.add(v); return v; };
+  for (const form of ['password="%"', "password='%'", '{"password":"%"}', "{ 'db_password' : '%' }", '{\\"api_key\\":\\"%\\"}', "password => '%'", 'clientSecret := "%"', 'password="%', 'password="%\nnext line']) {
+    const v = words(), r = classifyText("env " + form.split("%").join(v));
+    check(`secret_assignment, value with spaces: ${JSON.stringify(form.split("%").join("…"))}`, r.disposition === "quarantine" && v.split(" ").every((w) => !r.value.includes(w)), r.value);
+  }
+  let r = classifyText('password="[REDACTED:email] ' + "rest of it" + '" end');
+  check("secret_assignment: a marker does not shield the rest of a quoted value", !r.value.includes("rest of it") && r.value.endsWith('" end'), r.value);
+  r = classifyText('password="it\\"s all of it" end');
+  check("secret_assignment: an escaped quote does not end the value", r.value === 'password="[REDACTED:secret_assignment]" end', r.value);
+  r = classifyText('password="' + "pass phrase one" + '", user="ci"');
+  check("secret_assignment: the value ends at its closing quote", r.value === 'password="[REDACTED:secret_assignment]", user="ci"', r.value);
+  r = classifyText('Authorization: Basic ' + pick(AN, 16)); const q = classifyText('{"Authorization": "Basic ' + pick(AN, 16) + '"}');
+  check("authorization_header: quoted JSON form too", r.disposition === "quarantine" && q.disposition === "quarantine", [summary(r), summary(q)]);
+  check("url_credentials: a password without a user name", classifyText("redis://:" + mkpw() + "@cache.invalid").disposition === "quarantine");
+}
+
+// ---------------------------------------------------------------- nothing lost
+{
+  // The patterns of the first version, as [pattern, keeps its first group,
+  // detector whose allow rule applies]. What one covers must stay covered.
+  const before = [
+    [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g], [/\b(?:gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{20,255})\b/g],
+    [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g], [/\bxox[abeoprs]-[A-Za-z0-9-]{10,}\b/g], [/\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g], [/\bAIza[0-9A-Za-z_-]{35}\b/g], [/\bnpm_[A-Za-z0-9]{36}\b/g],
+    [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g], [/\b([a-z][a-z0-9+.-]{1,15}:\/\/)[^\s/@:"']+:[^\s/@"']+@/gi, true],
+    [/\b(authorization\s*[:=]\s*(?:bearer|basic|token)?\s*|bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, true],
+    [/\b([A-Za-z0-9_.-]*(?:secret|token|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential)[A-Za-z0-9_.-]*\\?["']?\s*[:=]\s*\\?["']?)(?!\[REDACTED:[a-z_]+\](?:[\s"',;]|$))[^\s"',;]{6,}/gi, true],
+    [/\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/g, false, "email"], [/\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g, false, "ipv4_public"], [/\b0x[0-9a-fA-F]{40}\b/g],
+  ].map(([re, keep, id]) => ({ re, keep, allow: DETECTORS.find((d) => d.id === id)?.allow }));
+  const covered = (list, s) => {
+    const c = new Uint8Array(s.length);
+    for (const d of list) for (const m of s.matchAll(d.re)) if (!d.allow?.(m[0])) c.fill(1, m.index + (d.keep ? m[1].length : 0), m.index + m[0].length);
+    return c;
+  };
+  const parts = ["token", "secret", "password", "pwd", "api_key", "access-key", "credential", "authorization", "bearer", "Basic", "=", ":", "=>", ":=", " ", "\t", '"', "'", "\\", ",", ";", "\n", "_", "-", ".", "/", "@", "%40", "\u00e9", "x", "1", "abcdef", "a b c", "corp-mail.io", "com", "example.com", "8.8.4.4", "10.0.0.1", "https://", "u:p@", "ey" + "J", "abcdefgh", "0x" + "aB".repeat(20), "f".repeat(40), "[REDACTED:secret_field]", "-----BEGIN PRIV" + "ATE KEY-----", "-----END PRIV" + "ATE KEY-----"];
+  let lost = 0, hits = 0, first;
+  for (let i = 0; i < 40000; i++) {
+    const s = Array.from({ length: 1 + Math.floor(rnd() * 12) }, () => (rnd() < 0.12 ? canary[definite[Math.floor(rnd() * 8)]]() : parts[Math.floor(rnd() * parts.length)])).join("");
+    const was = covered(before, s), is = covered(DETECTORS, s);
+    if (was.includes(1)) hits++;
+    if (was.some((v, k) => v && !is[k])) { lost++; first ??= i; }
+  }
+  check(`nothing lost: every character the first patterns covered is still covered (40000 texts, ${hits} with a match)`, lost === 0 && hits > 10000, { lost, first });
+}
+
+// ---------------------------------------------------------------- linear time
+{
+  // Repeating a piece of a pattern is its worst case. At this size a linear
+  // scan takes well under 0.2 s and a quadratic one many seconds, so the bound
+  // is far from both. The first slow text ends the test.
+  const pieces = ["token-", "secret.", "password", "token ", 'token="', "token='", "api_key_", "a.", "1.", "a-", "a", "\u00e9", "a@a.", "a%40a.", "%40", "ey" + "J-", "ey" + "Jaaaaaaaa-", "ey" + "Jaaaaaaaa.", "-----BEGIN ", "a://b:", "authorization ", "bearer ", "gh" + "p_", "AI" + "za", "xo" + "xb-", " "];
+  const slow = [], SIZE = 150000;
+  for (const p of pieces) for (const [pre, post] of [["", ""], ["authorization:", "!"], ["token", "!"], ["x@", "!"]]) {
+    if (slow.length) break;
+    const s = pre + p.repeat(Math.ceil(SIZE / p.length)) + post;
+    const t0 = performance.now(); classifyText(s); const ms = performance.now() - t0;
+    if (ms > 1500) slow.push({ pre, p, ms: Math.round(ms) });
+  }
+  check(`linear time: ${pieces.length * 4} repeated pieces of ${SIZE} characters`, slow.length === 0, slow);
 }
 
 // ---------------------------------------------------------------- false positives
@@ -229,9 +319,9 @@ const log = createLogger((l) => sinkLines.push(l));
   log("batch.rejected", { code: "parse", line: 3, path: "meta.<key>", raw_body: "anything", message: "free text with spaces", err: new Error("x"), detail: { a: 1 } });
   const r = JSON.parse(sinkLines.at(-1));
   check("logger: unknown fields, free text and objects dropped and counted", r.code === "parse" && r.path === "meta.<key>" && r.dropped_fields === 4 && !("raw_body" in r), r);
-  log("auth.failed", { identity: mk("github_token"), request_id: mk("aws_access_key_id"), batch_id: mk("high_entropy"), status: 401 });
+  log("auth.failed", { identity: mk("github_token"), request_id: mk("aws_access_key_id"), batch_id: mk("high_entropy"), object_key: mk("gitlab_token"), status: 401 });
   const a = JSON.parse(sinkLines.at(-1));
-  check("logger: identifier-shaped canaries are dropped, not printed", a.status === 401 && a.dropped_fields === 3 && !("identity" in a), a);
+  check("logger: identifier-shaped canaries are dropped, not printed", a.status === 401 && a.dropped_fields === 4 && !("identity" in a), a);
   log("Bad Event " + mk("npm_token"), {});
   check("logger: an invalid event name is replaced", JSON.parse(sinkLines.at(-1)).event === "invalid_event");
   log("x", { records: NaN, bytes: Infinity, line: 1 });
@@ -256,8 +346,7 @@ check("isSecretKey: does not match", !["name", "tokenizer_version", "description
     const k = kinds[Math.floor(rnd() * kinds.length)];
     const c = mk(k);
     const noise = () => pick(" .,:;()'\"=\n\tabcXYZ019", Math.floor(rnd() * 6));
-    // A separator touches the canary: detectors match on word boundaries,
-    // as other scanners do; a token glued inside a word is out of scope.
+    // Canaries joined to a name have their own tests above.
     const sep = () => pick(" :=\"'(\n", 1);
     const s = noise() + sep() + c + sep() + noise();
     const shape = Math.floor(rnd() * 4);

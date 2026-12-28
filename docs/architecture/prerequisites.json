@@ -141,7 +141,7 @@
       "id": "indexer-capacity",
       "item": "Per-chain indexing capacity if owner nodes replace hosted indexes for logs, token discovery or history",
       "unlocks": "Owner-run indexes instead of hosted ones",
-      "without_it": "Hosted indexes (Etherscan, Alchemy, Moralis) per docs/coverage-inventory.json",
+      "without_it": "Hosted indexes (Etherscan, Moralis) per docs/coverage-inventory.json",
       "earliest_milestone": "M3",
       "owner": "designated owner",
       "status": "undecided",

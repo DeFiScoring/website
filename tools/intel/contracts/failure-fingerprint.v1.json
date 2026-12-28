@@ -77,6 +77,7 @@
       "placeholder": "$1:<port>"
     }
   ],
+  "identifies_failure": "false for a withheld text, and for a suite-level failure whose message is empty or only an exit code: such a fingerprint groups runs but cannot carry a cause (INT-038 failure_not_identified)",
   "refused_codes": [
     "assertion_not_failed",
     "message_unsanitized"

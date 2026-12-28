@@ -128,13 +128,31 @@ export function snapshotHtml(body) {
   const text = job.state === "pending" ? `Nothing has been read for this snapshot yet, so it shows no figure. It needs ${plural((job.required || []).length, "source")}.`
     : view?.status === "rejected" ? "The reads came from different versions of the same network, so none is shown."
     : view?.status === "partial" ? "Some of what it needs is missing. It is not a complete picture of this portfolio." : "Everything it needs was read at or before the cutoff.";
+  const reportable = job.state !== "pending" && ["complete", "partial"].includes(view?.status) && !job.membership_changed_since;
   return `<div data-snapshot="${esc(job.job_id)}"><h3 class="pr-h3" id="pf-snap-h" tabindex="-1">Snapshot at ${esc(when(job.cutoff))}</h3>
     <p><span class="pr-state pr-state--${tone}">${word}</span></p><p>${text}</p>
     ${job.membership_changed_since ? `<p class="pr-warn" data-changed>The wallets in this portfolio have changed since. This snapshot keeps the earlier ones.</p>` : ""}
-    ${superseded ? `<p class="pr-warn">A corrected version of this snapshot exists.</p>` : ""}${versions.length > 1 ? `<p class="pr-muted">Version ${versions.findIndex((v) => v.view_hash === view?.view_hash) + 1} of ${versions.length}.</p>` : ""}${missing}${wallets}</div>`;
+    ${superseded ? `<p class="pr-warn">A corrected version of this snapshot exists.</p>` : ""}${versions.length > 1 ? `<p class="pr-muted">Version ${versions.findIndex((v) => v.view_hash === view?.view_hash) + 1} of ${versions.length}.</p>` : ""}${missing}${wallets}${reportable ? `<div id="pf-report-slot"><button type="button" class="pr-btn" data-act="report" data-job="${esc(job.job_id)}">Make a report</button></div>` : ""}</div>`;
+}
+
+/** The choice before a report is made from a snapshot: which assets to leave out, and what the report cannot say. */
+export function reportFormHtml(r) {
+  const n = r.left_out.recorded_holdings, w = r.left_out.wallets;
+  return `<div class="pr-card" id="pf-report"><h4 class="pr-h3" id="pf-report-h" tabindex="-1">Make a report from this snapshot</h4>
+    <ul class="pr-list">${r.view_status === "partial" ? "<li>Some of this snapshot is missing. The report names each gap.</li>" : ""}
+      <li>Loans are not read by a snapshot. The report says so for each wallet.</li>
+      ${w ? `<li>${plural(w, "wallet")} left out of the totals ${w === 1 ? "is" : "are"} named as excluded, with no figure.</li>` : ""}
+      ${n ? `<li>${plural(n, "holding")} recorded from a file ${n === 1 ? "is" : "are"} not in this report.</li>` : ""}</ul>
+    ${r.assets.length ? `<fieldset class="pf-set"><legend class="pr-label">Leave out of this report</legend><ul class="pr-list">${r.assets.map((a) =>
+      `<li><label class="pf-pick"><input type="checkbox" name="exclude" value="${esc(a.asset_id)}"><span>${esc(a.name)}</span></label></li>`).join("")}</ul></fieldset>` : ""}
+    <p class="pr-muted">The report is made and kept on this device. Nothing is sent or charged.</p>
+    <button type="button" class="pr-btn pr-btn--primary" data-act="report-open">Open in Reports</button></div>`;
 }
 
 const REFUSED = {
+  membership_changed: "The wallets in this portfolio have changed since this snapshot. Request a new snapshot, then make the report from that one.",
+  snapshot_pending: "This snapshot has not been read yet, so there is nothing to report.",
+  mixed_branch_inputs: "The reads of this snapshot came from different versions of the same network, so no report can be made from it.",
   stale_version: "This portfolio was changed somewhere else. The latest version is shown now. Nothing was saved. Check it and try again.",
   already_member: "That wallet is already in this portfolio on that network.", not_a_member: "That wallet is no longer in this portfolio.",
   already_reverted: "That change was already undone.", too_many_changes: "This portfolio has reached its change limit. Create a new one to continue.",

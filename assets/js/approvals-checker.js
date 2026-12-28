@@ -21,10 +21,11 @@
  * Conventions:
  *   - Reads wallet from window.DefiWallet, re-renders on
  *     `defi:wallet-changed`. Uses project CSS classes (no Tailwind).
- *   - ethers v6 is loaded lazily from jsDelivr.
+ *   - ethers v6 is loaded lazily from /assets/vendor/ (scripts/vendor-assets.mjs).
  */
 (function () {
-  const ETHERS_CDN = "https://cdn.jsdelivr.net/npm/ethers@6.13.0/dist/ethers.umd.min.js";
+  const ETHERS_URL = "/assets/vendor/ethers/6.13.0/ethers.umd.min.js?v=6.13.0";
+  const ETHERS_INTEGRITY = "sha384-JjzOKxQsr+Jhx75Ot1XldVFnWF2UCtB4Ig2JuEcuBt4VAdUG6alucV+sHrYjPn5C";
 
   /* --------------------------------------------------------------------- */
   /* Per-chain configuration                                               */
@@ -110,10 +111,11 @@
     if (window.__defiEthersPromise) return window.__defiEthersPromise;
     window.__defiEthersPromise = new Promise(function (resolve, reject) {
       const s = document.createElement("script");
-      s.src = ETHERS_CDN;
+      s.src = ETHERS_URL;
+      s.integrity = ETHERS_INTEGRITY;
       s.async = true;
       s.onload = function () { resolve(window.ethers); };
-      s.onerror = function () { reject(new Error("Failed to load ethers from CDN")); };
+      s.onerror = function () { reject(new Error("Failed to load ethers")); };
       document.head.appendChild(s);
     });
     return window.__defiEthersPromise;
@@ -230,9 +232,9 @@
       html +=     '<tr>' +
                     '<td><strong>' + escapeHtml(r.token.symbol) + "</strong> " +
                       '<span style="color:var(--defi-text-dim);font-size:12px">' + escapeHtml(r.token.name) + "</span> " +
-                      '<span style="display:block;color:var(--defi-text-dim);font-size:11px;font-family:monospace">' + shorten(r.tokenAddr) + "</span></td>" +
+                      '<span style="display:block;color:var(--defi-text-dim);font-size:12px;font-family:monospace">' + shorten(r.tokenAddr) + "</span></td>" +
                     '<td>' + escapeHtml(r.spender.name) +
-                      ' <span style="display:block;color:var(--defi-text-dim);font-size:11px;font-family:monospace">' + shorten(r.spenderAddr) + "</span></td>" +
+                      ' <span style="display:block;color:var(--defi-text-dim);font-size:12px;font-family:monospace">' + shorten(r.spenderAddr) + "</span></td>" +
                     '<td style="text-align:right;font-family:monospace">' +
                       (r.isUnlimited ? "∞" : r.token.decimals === null ? "Amount not readable" : fmtAllowance(r.allowance, r.token.decimals) + " " + escapeHtml(r.token.symbol)) +
                     "</td>" +
@@ -345,7 +347,7 @@
     let ethers;
     try { ethers = await loadEthers(); }
     catch (e) {
-      renderError(container, "Could not load ethers.js from the CDN. Check your network and retry.");
+      renderError(container, "Could not load the wallet library. Check your network and retry.");
       return;
     }
 
@@ -517,6 +519,8 @@
 
     const btn = document.getElementById("approvals-scan-btn");
     if (btn) btn.addEventListener("click", connectAndScan);
+    // The Scan button in the bar at the top.
+    document.addEventListener("defi:scan", connectAndScan);
   }
 
   if (document.readyState === "loading") {

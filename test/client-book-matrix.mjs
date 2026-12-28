@@ -90,6 +90,7 @@ const ROWS = {
   "GET books/:id/reviews": { later: true, path: "books/{book}/reviews", want: [200, 200, 200, 403, 403, 404, 404] },
   "GET reviews/:id": { path: "reviews/{open}", want: [200, 200, 200, 404, 404, 404, 404] },
   "POST reviews/:id/state": { path: "reviews/{open}/state", body: { to: "approved", expected_version: 2, revision_digest: D("a") }, want: [403, 403, 200, 404, 404, 404, 404] },
+  "POST reviews/:id/opened": { path: "reviews/{open}/opened", body: { revision_digest: D("a"), manifest_digest: D("b") }, want: [200, 200, 200, 404, 404, 404, 404] },
   "GET books/:id/issued": { path: "books/{book}/issued", want: [200, 200, 200, 200, 403, 404, 404] },
   "GET issued/:id/links": { path: "issued/{copy}/links", want: [200, 403, 403, 403, 403, 404, 404] },
   "POST issued/:id/links": { path: "issued/{copy}/links", body: { expires_at: iso(T + 5 * DAY) }, want: [201, 403, 403, 403, 403, 404, 404] },

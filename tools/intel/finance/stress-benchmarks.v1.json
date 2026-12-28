@@ -12,10 +12,10 @@
   },
   "reference": {
     "id": "stress-oracles/1",
-    "provisional_until": "DeFiScoring/website#1112"
+    "arithmetic": "intel-numref/1"
   },
   "fixtures": {
-    "provisional_until": "DeFiScoring/website#1113"
+    "accepted": "synthetic sources only"
   },
   "hand_cases": [
     {
@@ -2119,8 +2119,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"contagion\", 2161885738)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -2229,8 +2228,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"contagion\", 1331540951)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -2394,8 +2392,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"contagion\", 925202575)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -2586,8 +2583,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"contagion\", 602433320)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -2751,8 +2747,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"contagion\", 3716922693)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -2869,8 +2864,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"liquidity\", 1334859887)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -2965,8 +2959,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"liquidity\", 261977875)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -3078,8 +3071,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"liquidity\", 3794916292)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -3195,8 +3187,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"liquidity\", 1411781069)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -3287,8 +3278,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"liquidity\", 4145137580)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -3394,8 +3384,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"solvency\", 2593332258)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -3474,8 +3463,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"solvency\", 2836991562)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -3572,8 +3560,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"solvency\", 1828959482)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -3663,8 +3650,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"solvency\", 1493614057)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     },
@@ -3749,8 +3735,7 @@
         "oracle": "stress-oracles/1",
         "prng": "mulberry32 (tools/intel/finance/prng.js, #1114)",
         "replay": "generateScenario(\"solvency\", 2660050497)",
-        "reference_provisional_until": "DeFiScoring/website#1112",
-        "fixtures_provisional_until": "DeFiScoring/website#1113"
+        "arithmetic": "intel-numref/1"
       },
       "status": "synthetic"
     }

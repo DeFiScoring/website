@@ -94,7 +94,7 @@ Every result carries `{ decision, reason, policy_id, policy_version, replay_clas
 - body
 - captions
 - chart data
-- notes, with `{field}` references replaced
+- notes, with `{field}` references replaced; a withheld amount typed as digits in a note or a label becomes `[withheld]`. A note that describes the amount in words is for the reviewer to catch
 - subtotals
 - metadata, carrying the policy version and replay class per field
 - AI context
@@ -128,6 +128,8 @@ Every result carries `{ decision, reason, policy_id, policy_version, replay_clas
 | `retain_derivative` | `derivative_only` | the derived form, the input digest and the policy reference |
 | `retain_evidence` | `evidence_only` | the input digest and the policy reference |
 | `discard` | `unavailable` | nothing |
+
+The input digest is an HMAC under `evidence_key`, which is random unless given and is returned once. A plain hash of an amount could be guessed. Keep the key apart from what is retained; without it the digest proves nothing.
 
 Fields of other licences are untouched. `regenerateAfterExit` behaves as follows:
 - It refuses any value of the exited licence observed after the exit (`source_exited_no_newer_values`).

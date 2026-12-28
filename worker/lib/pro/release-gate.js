@@ -19,7 +19,7 @@
 
 import { ed25519 } from "@noble/curves/ed25519";
 import { canonicalJson } from "../../../assets/js/pro/canon.js";
-import { authorizeBook } from "./books.js";
+import { authorizeBook, submittedBy } from "./books.js";
 import { instant } from "./instant.js";
 
 /** Reasons that mean "cannot tell", never "no". They must not close a job or a link for good. */
@@ -46,7 +46,7 @@ export async function approvalRefusal(db, { review_id, book_id, revision_digest,
   const by = await approverOf(db, review_id);
   // An approved review without the decision that approved it is a damaged record, not an approval.
   if (!by || (!ended && by.version !== Number(rv.version))) return "approval_missing";
-  if (by.user_id === rv.author_user_id) return "self_approval";
+  if (by.user_id === rv.author_user_id || await submittedBy(db, { review_id, user_id: by.user_id })) return "self_approval";
   const a = await authorizeBook(db, { user_id: by.user_id, book_id, action: "review", now });
   return a.ok ? null : "reviewer_not_authorized";
 }

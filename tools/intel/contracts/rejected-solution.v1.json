@@ -15,7 +15,7 @@
   "content_digest": "sha256:<hex of canonical JSON of the record without id>; admissions bind to it",
   "provides": ["intel.rejected-solution.v1", "intel.memory-query.v1"],
   "consumes": [
-    { "interface": "intel.admission-state.v1", "from": "INT-025", "issue": 1093, "status": "provisional", "use": "a query serves a record only with an admission {id, digest, state: admitted, reviewer, submitter} whose reviewer is neither the submitter nor the recorder; a revoked admission for the id wins in any order" },
+    { "interface": "intel.admission-state.v1", "from": "INT-025", "issue": 1093, "status": "provisional", "use": "memory/admissions.mjs replays the INT-025 log; a query serves a record only with an admission {id, digest, state: admitted, reviewer, submitter} whose reviewer is neither the submitter nor the recorder; a revoked or rejected admission for the subject wins in any order" },
     { "interface": "intel.repair-patterns", "from": "INT-039", "issue": 1107, "status": "provisional", "use": "approved guidance (intel.guidance/1, polarity approved) is the other channel; only the fields needed to keep the channels apart are checked here" },
     { "interface": "intel.root-cause-links", "from": "INT-038", "issue": 1106, "status": "provisional", "use": "problem.issues and the commits in evidence stand in for confirmed root-cause links" },
     { "interface": "intel.regression-fixture.v1", "from": "INT-040", "issue": 1108, "status": "provisional", "use": "problem.regression_fixture and fixture_verdict_changed criteria reference rf1: fixture ids (PR #1177)" }

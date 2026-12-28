@@ -13,10 +13,17 @@ Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
 | `callAt` | `{ to, data, block \| blockHash }` | opaque string | `state_at_block` |
 | `getBalanceAt` | `{ address, block \| blockHash }` | decimal string | `state_at_block` |
 | `getNonceAt` | `{ address, block \| blockHash }` | integer | `state_at_block` |
-| `getLogs` | `{ fromBlock, toBlock, … }` | `[{ blockNumber, blockHash, logIndex, … }]` | `logs` |
+| `getCodeAt` | `{ address, block \| blockHash }` | `{ code }` or `{ none: true }` | `state_at_block` |
+| `getStorageAt` | `{ address, slot, block \| blockHash }` | opaque string: one whole word | `state_at_block` |
+| `getLogs` | `{ fromBlock, toBlock, address?, topics? }` | `[{ blockNumber, blockHash, logIndex, transactionHash?, … }]` | `logs` |
+| `getFeeData` | `{}` | `{ gasPrice, maxPriorityFeePerGas }`, decimal strings; the second is null when the source does not have it | `latest_block` |
 | `indexTokenHoldings` | `{ address }` | `[{ token, amount }]` | `index_token_discovery` |
 | `indexTransfers` | `{ address }` | `[…]` | `index_transfer_history` |
 | `indexFirstTransaction` | `{ address }` | `{ blockNumber, timestamp }` or `{ none: true }` | `index_first_tx` |
+
+`topics` filters events by position, as a node does: up to four opaque strings,
+null where any value fits. The HTTPS adapter takes only 32-byte values. An answer that holds an event
+outside the filter is refused as `malformed`, from every adapter.
 
 There is no send, sign, mempool, debug or admin operation, and `defineAdapter`
 throws at load time when an adapter declares one. A read with `archive: true`
@@ -54,11 +61,12 @@ moves on. Results carry `routing.outcome` (`served_by_primary`,
 
 `runConformance({ name, adapter, fixture, failing })` from
 `test/chain-conformance.mjs` is the one kit every adapter runs unchanged:
-managed (#205, second slice), simulator (#206), scoped HTTPS (#212) and
+managed (#1717), simulator (#206), scoped HTTPS (#212) and
 connector (#213).
 
 ## Not in this slice
 
-The managed-provider adapter waits on #199 replay datasets and the #194 envelope.
+The [managed-provider adapter](managed-adapter.md) has no contract read at a block
+until a recorded answer (#199) shows that the provider respects the block.
 Ratings reach these adapters through the [chain reader](chain-reader.md), which
-is off by default; so far only the lending reads of `GET /api/defi` are handed to it.
+is off by default.

@@ -167,7 +167,7 @@ If the backend is unusable, the live section says so and is not run. The canarie
   - That run found three defects, now fixed: masks for missing entries stopped every workspace run, a container that could not start counted as completed, and killing the client on a timeout left the container running.
   - Accepting those two differences, or closing them, is a reviewer's decision. Until then the backend stays untested.
 - **macOS has no backend.** The macOS sandbox (`sandbox-exec`) is deprecated, so a Mac needs Docker or Podman, or a Linux VM. On a Mac, `check` exits 3.
-- **The process limit counts per real user.** `RLIMIT_NPROC` counts every process of user 65534 on the host (root mode), or of the calling user (user-namespace mode). It is a ceiling, not an exact per-sandbox count. Memory is limited by address space, not resident memory, so pick generous values for runtimes that reserve large virtual ranges; Node needs about 1 GiB or more.
+- **The process limit counts per real user.** `RLIMIT_NPROC` counts every process of user 65534 on the host (root mode), or of the calling user (user-namespace mode). It is a ceiling, not an exact per-sandbox count. Memory is limited by address space, for each process and not for the sandbox as a whole, so pick generous values for runtimes that reserve large virtual ranges; Node needs about 1 GiB or more.
 - **cgroups are not used.** A CPU quota (as opposed to CPU seconds) and an I/O limit would need cgroup v2 delegation. That is later work, and the hardware module already reads cgroup limits.
 - **The socket and keyring checks run once, before launch.** A host process that creates a socket in a mounted folder during the run is not caught, and neither is a key added to the caller's keyring. Do not run a sandbox over a folder a live server writes to. A seccomp filter on `connect` and the key calls would close both.
 - **`AF_VSOCK` is not isolated.** Virtual-machine sockets do not belong to a network namespace. On a host that is a virtual machine, a command can open one to the machine below it, if a service listens there. A seccomp filter on `socket`, or a host without the `vsock` module, would close this.
@@ -175,7 +175,7 @@ If the backend is unusable, the live section says so and is not run. The canarie
 - **The keyring check sees only visible keys.** `/proc/keys` does not list a key the caller may not view, so such a key is not noticed.
 - **The output folder has no total size limit.** Each file is capped by `max_file_bytes`, but not their number or sum. Use a folder on a volume with a quota when the command is not trusted with the disk. Treat what it leaves as untrusted: it can contain links and special files.
 - **Seccomp is not applied.** The kernel attack surface is reduced by namespaces, `nobody` and no capabilities, not by syscall filtering. A seccomp profile is a candidate follow-up.
-- **Runtime coupling is not wired yet.** INT-049 runtime providers can launch a local runtime through `run()`, but the coupling is not done in this change.
+- **Nothing starts a model server.** `test/intel-http-provider.mjs` runs a stand-in server inside this sandbox and reaches it through a socket in the output folder, with the INT-049 HTTP provider. The operator starts a real one the same way.
 
 ## Provenance
 

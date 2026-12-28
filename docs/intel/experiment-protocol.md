@@ -24,10 +24,11 @@ withdrawing a protocol does not change what was approved.
 | `datasets.training` | The source: an INT-070 generation, using consolidated entries only. Also the item digest and count, and rights for use `training` (`pending`, or `cleared` with evidence digests) |
 | `datasets.evaluation` | The INT-062 restricted held-out set, by digest. `access: evaluator_only`; `answers_in_protocol: false` |
 | `datasets.disjointness` | Item-digest intersection of training and evaluation. A checked claim needs distinct pinned datasets, a positive training item count, evidence and zero overlap. The helper accepts either bare INT-062 task pins or `sha256:`-prefixed digests and matches them by digest |
-| `baselines` | Always `base_unchanged`, usually also `rag_only` (the same generation through the INT-042 retriever) |
+| `baselines` | Always `base_unchanged`, usually also `rag_only` (the same generation through the INT-042 retriever). Each has a `frozen_digest`: `null` until its exact configuration is pinned |
 | `evaluation` | The primary metric; an INT-067 paired comparison; `min_pairs` ≥ 30; `alpha` ≤ 0.05; a success criterion; `pre_registered: true` |
 | `gates` | `INT-064 qualification`, `INT-066 negative tests` and `INT-040 regression fixtures`, all mandatory |
-| `compute` | GPU hours, USD, hardware and maximum runs. Proposed designs have zero resource budget and zero runs |
+| `compute` | GPU hours, USD, hardware and maximum runs. Proposed designs have zero resource budget and zero runs. `estimate` is `measured` (GPU hours, peak memory, wall hours, evidence digests) or `unmeasured`: then the amounts are `null`, never a guess |
+| `stop_conditions` | All eight conditions below, each with the text that applies to this experiment |
 | `rollback` | A plan; `revert_to: base_unchanged`; `artifacts_quarantined: true`. Promotion is INT-072's job |
 | `risks`, `provenance` | Risks; author, time and references |
 | `results` | Not allowed unless the design is approved, and then only `source_kind: measured` with evidence digests |
@@ -45,11 +46,39 @@ The **resource actions** are `acquire_model`, `download_weights`, `use_dataset_f
    comparison ignores case and surrounding spaces), and it must be dated at or before `now` and
    unexpired.
 4. Its own preconditions:
+   - `acquire_model`, `download_weights` and `train` need a base model whose INT-051 status is
+     `rights-qualified` or `qualified`;
+   - `train` needs frozen baselines, and a measured estimate or an approval that says
+     `accepts_unmeasured_estimate: true` (the first metered run is what measures it);
+   - `train` needs `progress`, and no stop condition may be met;
    - `train` and `use_dataset_for_training` need a trainable method, training rights `cleared` and
      disjointness checked;
-   - `spend`, `provision_compute` and `train` need a positive resource request with finite, nonnegative numeric amounts. The entire request must fit both the protocol budget and a single current approval. Training also needs a positive run allowance.
+   - `spend`, `provision_compute` and `train` need a positive resource request with finite, nonnegative numeric amounts. The entire request must fit both the protocol budget and a single current approval. Training also needs a positive run allowance. When `progress` is given, what is already used counts against both.
 
-`run_evaluation` needs a valid design approval and an evaluator-only set pinned by digest. INT-062 controls access to the held-out artifacts.
+`run_evaluation` needs a valid design approval, frozen baselines and an evaluator-only set pinned by digest. INT-062 controls access to the held-out artifacts.
+
+### Stop conditions
+
+`stopCheck(protocol, observed, now)` says whether a run must stop. A condition the host cannot state
+counts as met. Stopping means: quarantine the artifacts and revert to `base_unchanged`.
+
+| Condition | Met when |
+|---|---|
+| `protocol_changed` | The design digest is no longer the approved one |
+| `approval_ended` | An approval expired or was withdrawn |
+| `budget_reached` | Runs, GPU hours or spending reached the approved amount |
+| `training_data_revoked` | A lesson, source or licence of the training set was revoked, or its right ended |
+| `contamination_found` | A training item is also an evaluation item |
+| `mandatory_gate_failed` | A mandatory gate failed, or did not run when due |
+| `candidate_regressed` | The pre-registered comparison says `regressed` |
+| `sample_complete` | The pre-registered number of pairs is reached. The result is judged once |
+
+### Training rights
+
+`trainingSet(generation, state, { at, notice })` in `knowledge-adapter.mjs` reads the durable logs. It
+selects consolidated `do` lessons that nothing has revoked and whose INT-023 right `training` is
+granted, for the lesson and for each source in the crosswalk. A right to retrieve is no right to
+train. It returns the `datasets.training` pins. It builds no dataset.
 
 ### Refusals
 
@@ -70,6 +99,10 @@ The **resource actions** are `acquire_model`, `download_weights`, `use_dataset_f
 | `budget_exceeds_approval` | The request exceeds the protocol's budget or the approval's |
 | `budget_invalid` | Malformed request or an amount outside the finite nonnegative numbers |
 | `method_not_trainable` | `rag_generation` or `prompt_only` cannot be trained |
+| `licence_not_qualified` | The base model's licence is not qualified in INT-051 |
+| `baseline_not_frozen` | A baseline has no `frozen_digest` |
+| `estimate_not_measured` | The compute estimate is unmeasured, and no approval accepts that |
+| `run_stopped` | A stop condition is met, or `progress` is missing |
 | `evaluation_not_isolated` | The evaluator-only set is missing a valid manifest pin |
 
 ## The committed proposal: `xp-adapter-pilot-1`
@@ -85,6 +118,8 @@ least 100 pairs, with no mandatory gate failing.
 - INT-023 training rights for the generation's items;
 - the INT-062 restricted held-out set;
 - a disjointness check;
+- both baselines frozen by digest;
+- a measured compute estimate, or an owner who accepts a first run without one;
 - an owner design approval;
 - owner approvals for each action, with a budget.
 
@@ -105,7 +140,8 @@ least 100 pairs, with no mandatory gate failing.
 ## Limitations
 
 - **Trusted inputs.** Callers authenticate owner identities and approval records, resolve dataset pins with INT-062, and verify evidence and rights through their authoritative registries before using this decision. This validator checks the supplied records and references.
-- **Budgets are declared amounts.** Metering cumulative runs, compute and spend is out of scope.
+- **Budgets are declared amounts.** The host meters runs, compute and spend and passes them in as `progress`. This module cannot check them.
+- **Disjointness is by exact digest.** A reworded copy of an evaluation item is not found.
 - **The pilot is a proposal.** Its sample size and effect expectations are unvalidated, and it
   needs independent review of the protocol itself, as #1139's acceptance requires.
 - **Outside documents.** The linked documents were read from extracts the owner supplied on
