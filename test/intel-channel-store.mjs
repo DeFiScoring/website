@@ -47,7 +47,7 @@ const grant = (id, roles) => ({ id, roles, granted_by: "owner-designate", grante
 const gate = R.reviewerGate(json("tools/intel/contracts/reviewer-authz.v1.json"), { version: 1, grants: [grant("eng-1", ["engineering-reviewer"]), grant("rev-1", ["revocation-reviewer"])] },
   { identities: json("tools/intel/contracts/identities.v1.json"), environment: "intel-local", credentialFor: () => ({ name: "INTEL_REVIEWER_TOKEN", key_id: "rev-key", issued_at: iso(T0 - DAY) }), audit: R.createAuthzAudit() });
 const rightsPermit = () => ({ permitted: true });
-const DEPS = { resolveIdentity: () => ({ status: "resolved" }), rightsPermit, authorizeDecision: gate };
+const DEPS = { evidenceCollected: () => ({ collected: true }), resolveIdentity: () => ({ status: "resolved" }), rightsPermit, authorizeDecision: gate };
 const PROC = { role: "processor", id: "intel-processor" }, ENG = { role: "reviewer", id: "eng-1" };
 const adm = A.createAdmission();
 let tick = T0;

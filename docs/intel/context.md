@@ -13,6 +13,53 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
        rights check for `rag` (INT-023) · held-out evaluation ids (INT-062)
 ```
 
+## Where a passage comes from
+
+`tools/intel/local/passages.mjs` turns lines of a repository into a knowledge candidate.
+
+```
+P="node tools/intel/local/passages.mjs"
+WHERE="--repo DIR --trusted-ref refs/remotes/origin/main"
+WHAT="--repository OWNER/NAME --commit FULL_ID --path PATH --lines A-B --kind KIND"
+$P check   $WHERE $WHAT [--workspace W]
+$P propose $WHERE $WHAT --workspace W --heads H --submitter ID [--first-heads]
+$P verify  $WHERE --workspace W --heads H [--item ID]
+```
+
+- **The text comes from the commit**, never from the working tree. The commit must be reachable from the trusted ref you name. Replacement refs are ignored, and grafts are refused.
+- **Refused:** paths the repository index leaves out (secrets, dependencies, held-out evaluation material and copies of it), links, submodules, binary or non-UTF-8 files, lines that do not exist, text over the record limit, and anything the redaction or the release check would block.
+- **The digest binds everything.** Text, path, commit, lines and kind are in the candidate's bytes. Reviewers approve the SHA-256 of those bytes, and the publisher and the client compute it again. Changed text has another digest, which nobody approved.
+- **It cites collected evidence.** That is what a CI run of the same commit of the same repository left on record in the workspace and nobody rejected; the newest 16 at most. If there is none, `propose` refuses with `no-evidence`: collect a CI run of that commit first. The command does not collect runs or write evidence. `check` looks for evidence only with `--workspace`.
+- **What the evidence shows** is that CI ran on that commit. It does not show that the passage is right; the reviewer judges that. `file_digest` in the report is the SHA-256 of the whole file at the commit. It is not evidence.
+- **Proposing again** changes nothing once the item is submitted, also when more evidence was collected since.
+- **`heads-missing`** means that the logs have events and no head was ever recorded for them. This also happens when the first proposal in a workspace is stopped before it keeps the heads. Look at the logs, then run the same `propose` once with `--first-heads`; it finishes the proposal. The option changes nothing once a head is recorded: a log that was cut short is still refused ([log-heads.md](log-heads.md)).
+- **It only proposes.** A candidate still needs a right for each use from a rights steward, and an approval by someone other than the submitter. The producer is named as a processor of the item and cannot review it.
+- **`verify`** compares each passage with the trusted ref: `current`, `moved` (with the new place), `edited`, `deleted`, `excluded`, `not-in-commit` or `unverifiable`. It changes nothing. Whether a moved passage is proposed again is a person's decision.
+
+**Many code passages are refused.** The release check looks for secrets in text without its spaces, so ordinary code can look like one long random token (`secret:high_entropy`). Shorter passages and prose pass more often.
+
+The kind decides which reviewer may approve. It must be one of `knowledge_kinds` in `tools/intel/contracts/reviewer-authz.v1.json`.
+
+There is no local command for the steward's and reviewers' decisions. They go through `decide()` of `tools/intel/lib/knowledge.mjs`.
+
+### Contract for the hosted producer
+
+Nothing of this is provisioned.
+
+| Part | Contract |
+|---|---|
+| Inputs | A full clone (not shallow) of the repository, and the trusted ref; the evidence rows of the collected CI runs, read only |
+| Identity | A submitter that cannot review, with no signing key |
+| Secret name | None of its own. The clone uses the job's own read-only repository token |
+| Order | 1. check the passage, 2. find the collected evidence of its commit, 3. store the candidate in the evidence bucket, 4. record its identity, 5. submit it. It stops there |
+| Afterwards | Rights and approvals through the review service, each person with their own token |
+
+A collected CI run of a commit must be there before a passage of it is proposed. The owner must provide the submitter's identity, the trusted refs, the stewards' and reviewers' grants, and the rule for which passages are worth proposing.
+
+## Using it locally
+
+`tools/intel/local/sync.mjs context` assembles a context from the active local generation ([sync.md](sync.md#the-local-command)). Only records released for `rag` are in a release, and a right that ends reaches the client as a revocation. That is why the command permits `rag` for what the client still serves. A client that did not sync does not know of a later withdrawal until its notice expires.
+
 ## Rules, in the order they are applied
 
 1. **The generation gate fails closed.** The generation must have `verified === true` and must not be revoked. Duplicate or missing record IDs and invalid revocation fields refuse the whole generation. The local sync client's `contextGeneration()` sets `verified` after checking the release signature, digests and revocations (INT-028, `docs/intel/sync.md`). This module relies on that flag. Refusals are `generation_unverified`, `generation_revoked` and `invalid_generation`.

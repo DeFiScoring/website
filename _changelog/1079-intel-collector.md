@@ -21,3 +21,7 @@
 - The workflow check is now an allow-list (`tools/intel/lib/collector-lint.mjs`): whatever it does not know is refused. It missed write permissions on one line, a quoted ref and a checkout in a command.
 - The example workflow follows the workflows that really run on `main`. Merge-queue runs are no longer listed as trusted; they were always untrusted because of their branch.
 - Branch and entry names in a receipt are redacted.
+- `tools/intel/local/collect.mjs` is the collector command. It collects one workflow run and writes a dry run to files, delivers into a local workspace until the records are staged evidence, or sends signed batches to the ingest Worker. The last one works only inside the collector workflow, which is still not active.
+- A local delivery uses the real ingest and processor code (`tools/intel/local/pipeline.mjs`). Its signing key exists only for the run. A run that was killed at any point is finished by running it again.
+- An untrusted run is never delivered. Redirects are never followed, refused batches are not sent again, and other failures are tried again only a few times.
+- The workflow check allows two variables by name, for the endpoint's address and the key's id. `test/intel-local-collect.mjs` covers the command offline.

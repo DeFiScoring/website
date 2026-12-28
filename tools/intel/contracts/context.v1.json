@@ -35,6 +35,7 @@
   "credential_detectors": [
     "private_key",
     "github_token",
+    "gitlab_token",
     "aws_access_key_id",
     "slack_token",
     "stripe_key",

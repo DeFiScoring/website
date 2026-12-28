@@ -6,7 +6,9 @@ Status: **provisional**.
 |---|---|
 | Contract `intel.backfill-checkpoint/1.3.0` | `tools/intel/contracts/backfill-checkpoint.v1.json` |
 | Library | `tools/intel/lib/backfill.mjs` |
-| Test | `test/intel-backfill.mjs` |
+| Command | `tools/intel/local/backfill.mjs` ([below](#the-backfill-command)) |
+| Record store as a file | `tools/intel/local/records.mjs` |
+| Tests | `test/intel-backfill.mjs`, `test/intel-local-backfill.mjs` (the command) |
 
 This is part of the internal engineering intelligence system (#1069). It is not customer-facing. The backfill reads the history of one workflow through the GitHub Actions API and collects its artifacts with the INT-011 collector (`collectArtifact`, `docs/intel/collector.md`). Nothing here runs on its own. The caller injects:
 - `fetchImpl`;
@@ -14,7 +16,47 @@ This is part of the internal engineering intelligence system (#1069). It is not 
 - the store;
 - `onCheckpoint`.
 
-No workflow, schedule, secret or storage is added. The real store is INT-013/014.
+No workflow, schedule, secret or hosted storage is added.
+
+## The backfill command
+
+```bash
+node --no-warnings tools/intel/local/backfill.mjs --repo OWNER/NAME \
+  --workflow .github/workflows/tests.yml --artifact 'ci-intel-{attempt}' \
+  --from 2026-12-01T00:00:00Z --to 2026-12-15T00:00:00Z \
+  --workspace DIR [--deliver]
+```
+
+It runs or resumes one range on a local workspace ([local.md](local.md)). The
+workspace must exist. The token is read from `GH_TOKEN` (Actions: read) and goes
+to `api.github.com` only.
+
+- **Resume.** Run the same command line again. The checkpoint is kept per
+  repository, workflow, set of artifacts and range.
+- **Records** are in `backfill.sqlite` in the workspace, written one by one. With
+  `--deliver` they are in `backfill-delivered.sqlite`: an artifact with a receipt is
+  never handed over again, so a store filled without delivery would hide it.
+- **`--deliver`** sends each trusted artifact through the local pipeline until it
+  is staged evidence ([collector.md](collector.md#delivering-to-a-workspace)). One
+  that ends otherwise is a `not-ingested:<state>` gap (`refused`, `held`,
+  `waiting` or `dead`), and the backfill goes on.
+- **The report** has the state, `done_until`, the counts, `resume_after` when it
+  has to wait, and the recorded gaps by reason. The gaps are those of the whole
+  store for that repository, not only of this range. The first 200 are listed.
+
+| Exit code | State |
+|---|---|
+| 0 | `done`. Look at the gaps: missing evidence does not stop a backfill |
+| 1 | `paused`: run it again after `resume_after`. `failed`: run it again, after `resume_after` if there is one. `refused`: the saved checkpoint is not valid |
+| 2 | wrong usage, for example a range that ends less than 24 hours ago |
+
+`resume_after` comes from GitHub's rate limit, or from INT-006's quota of the
+pipeline: 600 batches an hour.
+
+**Hosted.** There is no hosted backfill. It would need the collector's identity,
+secret and network ([collector.md](collector.md#hosted-contract)) and a durable
+place for the store and the checkpoint. The command therefore offers no
+`--ingest-url`.
 
 ## How it walks history
 
@@ -37,7 +79,7 @@ No workflow, schedule, secret or storage is added. The real store is INT-013/014
 - An artifact whose records are refused gives a `not-ingested:<code>` gap. An untrusted artifact is never handed over; its receipt says so.
 - An artifact that already has a receipt is not handed over again. A store filled without `ingest` must be backfilled into a new store.
 
-Signing and sending stay with the caller (`signIngestRequest`). Nothing here sends anything.
+Signing and sending stay with the caller (`signIngestRequest`). The library sends nothing.
 
 ## Idempotent replay
 
@@ -58,7 +100,7 @@ The store compares records by a content hash: SHA-256 of canonical JSON, without
 | `duplicate` | same id, same content; nothing changes |
 | `conflict` | same id, different content; the first record is kept and the conflict is recorded in `store.conflicts` and `stats.conflicts` |
 
-On replay, attempts and artifacts already in the store are not fetched again, so every resumed call makes progress. `createMemoryStore` is a reference store for tests and dry runs; INT-013/014 provide the durable one with the same `put` / `has` / `get` interface.
+On replay, attempts and artifacts already in the store are not fetched again, so every resumed call makes progress. `createMemoryStore` is a reference store for tests. `openRecordStore` (`tools/intel/local/records.mjs`) is the same store as a file.
 
 ## Rate limits, failures and states
 
@@ -91,7 +133,7 @@ Nothing is skipped silently. Each case gives a `ci.evidence-gap` with `scope`, `
 | `jobs-truncated`, `artifacts-truncated` | More pages than `max_jobs_pages` / `max_artifact_pages` (10). The attempt is stored with `jobs_complete: false`. |
 | `jobs-incomplete`, `artifacts-incomplete`, `window-incomplete` | The listing ended before its own `total_count`. For jobs, the attempt is stored with `jobs_complete: false`. |
 | `absent` | No artifact with an expected name. |
-| `not-ingested:<code>` | The artifact was collected, but its records were refused for ingestion. |
+| `not-ingested:<code>` | The artifact was collected, but its records were refused for ingestion, or the local pipeline did not make evidence of them. |
 | `expired`, `not-found` | The artifact is gone. |
 | `rejected:<code>` | The collector refused the artifact, for example `rejected:tampered`, `rejected:mismatched` or `rejected:stale`. |
 | `window-truncated` | More than `list_cap` runs in a minimum-size window. |

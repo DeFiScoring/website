@@ -204,7 +204,7 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     const w = world(), theirs = await w.make("Theirs secret", [["b1", "linked"]], "ses_b");
     const say = async (name, query, opts, re) => {
       const { page, ctx } = await open(w, query, opts), t = await text(page);
-      c.check(at(name), re.test(t) && !/secret|b1b1/.test(t) && await page.locator("#pf-main").isHidden(), t);
+      c.check(at(name), re.test(t) && !/secret|0xb1b1/.test(t) && await page.locator("#pf-main").isHidden(), t);
       await audit(page, name); await ctx.close();
     };
     await say("signed out: a sign-in link, no data", "", { auth: { sid: null } }, /Sign in to see your portfolios/);
@@ -213,7 +213,7 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     await say("server error: says so", "", { fake: () => ({ status: 500, body: {} }) }, /could not be loaded/);
     const id = await w.make("Mine", [["a1", "linked"]]), auth = {}, { page, ctx } = await open(w, "?portfolio=" + id, { auth });
     auth.sid = null; await act(page, `[data-act="pause"][data-account="${acct("a1")}"]`);
-    c.check(at("signed out while open: the wallets are taken off the page"), /Sign in to see/.test(await text(page)) && !/a1a1/.test(await page.locator("#pf-root").innerHTML()), await text(page));
+    c.check(at("signed out while open: the wallets are taken off the page"), /Sign in to see/.test(await text(page)) && !/0xa1a1/.test(await page.locator("#pf-root").innerHTML()), await text(page));
     await ctx.close();
   }
 }

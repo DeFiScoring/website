@@ -62,8 +62,10 @@ export async function saveLog(db, stream, head, log, opts) {
  * The same for several streams, all or none: { stream: { head, log } } gives { stream: head }.
  * A stream given without new events is only checked: if it moved after it was
  * read, nothing is saved, because the decision rests on what it said.
+ * also: statements that belong to the new events. They run in the same transaction,
+ * and not at all when there is no new event.
  */
-export async function saveLogs(db, streams, { now = () => Date.now() } = {}) {
+export async function saveLogs(db, streams, { now = () => Date.now(), also = [] } = {}) {
   const at = now(), guards = [], rows = [], next = {};
   for (const [stream, { head, log }] of Object.entries(streams)) {
     if (!STREAMS.includes(stream)) throw new TypeError("unknown stream");
@@ -88,7 +90,7 @@ export async function saveLogs(db, streams, { now = () => Date.now() } = {}) {
   }
   const inserts = parts.map((p) => db.prepare(`INSERT INTO ei_event_log (stream, seq, event_json, prev_hash, hash, recorded_at)
       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]'), json_extract(value, '$[4]'), ?2 FROM json_each(?1) ORDER BY key`).bind(JSON.stringify(p), at));
-  try { await db.batch([...guards, ...inserts]); } catch (e) {
+  try { await db.batch([...guards, ...inserts, ...also]); } catch (e) {
     let saved = true, moved = false;
     for (const [stream, { head }] of Object.entries(streams)) {
       const cur = (await headOf(db, stream)) ?? { seq: 0, hash: GENESIS };
