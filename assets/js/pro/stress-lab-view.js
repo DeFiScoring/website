@@ -101,7 +101,7 @@ export function holdingsOf(lookthrough) {
   const priced = new Set(legs.filter((l) => l.value != null).map((l) => l.underlying_id));
   const key = (a) => (priced.has(a.id) ? "0" : "1") + a.label;
   const assets = [...new Set(legs.map((l) => l.underlying_id))]
-    .map((id) => ({ id, label: nameOf(labels, id) + (priced.has(id) ? "" : " (no price)") }))
+    .map((id) => ({ id, priced: priced.has(id), label: nameOf(labels, id) + (priced.has(id) ? "" : " (no price)") }))
     .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   return { labels, assets };
 }

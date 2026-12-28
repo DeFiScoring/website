@@ -1,4 +1,5 @@
 import { accountRiskDeleteFailure, accountWallets, eraseAccount, eraseAccountRiskData } from "../lib/account-delete.js";
+import { telemetryKey } from "../lib/risk/review-telemetry-writer.js";
 import { collectAccountExport } from "../lib/account-export.js";
 import { requireSession, buildLogoutCookie, isCrossSiteRequest } from "../lib/auth.js";
 import { DISCLAIMER_TEXT, json } from "../lib/json-response.js";
@@ -124,7 +125,7 @@ export async function handleAccountDelete(request, env) {
   let wallets;
   try { wallets = await accountWallets(env.HEALTH_DB, auth.user); }
   catch { return json({ success: false, error: "wallets_unavailable" }, 503); }
-  const risk = await eraseAccountRiskData(env.HEALTH_DB, userId, { r2: env.PRO_REPORTS_R2 }).catch(() => null);
+  const risk = await eraseAccountRiskData(env.HEALTH_DB, userId, { r2: env.PRO_REPORTS_R2, telemetryKey: telemetryKey(env) }).catch(() => null);
   if (!risk) return json(accountRiskDeleteFailure(), 207);
 
   // One list of tables, shared with its tests (#255).

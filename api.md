@@ -12,7 +12,7 @@ description: "Programmatic access to the DeFi Scoring Protocol Safety Score and 
 
 <div class="legal-meta">Cloudflare Workers backend · Updated December 8, 2026</div>
 
-The DeFi Scoring API provides programmatic access to two scores: a 0–100 Protocol Safety Score for a DeFi protocol, where higher means safer, and a 300–850 credit score for a wallet, where higher means more creditworthy. The two are different quantities on different scales and are not comparable with each other. Our backend runs on Cloudflare Workers, so endpoints are served from the network edge with low latency worldwide.
+The DeFi Scoring API provides programmatic access to two scores: a 0–100 Protocol Safety Score for a DeFi protocol, where higher means safer, and a 300–850 credit score for a wallet, where higher means a stronger on-chain record under fixed rules. The wallet score has not been validated against outcomes and is not a basis for a lending decision. The two are different quantities on different scales and are not comparable with each other. Our backend runs on Cloudflare Workers, so endpoints are served from the network edge with low latency worldwide.
 
 Every request shown in a `http` block on this page, and the response beneath it, is replayed against the API router by our test suite, so the paths, status codes and field names here are the ones the API serves. Values are illustrative. The `/api/v1` examples in §9 are replayed against a synthetic registry, at a fixed time.
 
@@ -879,7 +879,9 @@ channels are kept, and go on when your plan includes them again.
 
 ## 7. Versioning and legacy scales
 
-The score endpoints on this page are a frozen legacy surface. Their paths, field names, types, scales (300–850 for the wallet, where higher means more creditworthy; 0–100 for protocols, where higher means safer), band keys and status codes will not change. New fields may be added, so ignore keys you do not recognise. Asset risk ratings are a different quantity, served only under the versioned `/api/v1` namespace. They are not comparable with either score here, and there is no conversion between them. See the [API migration notes](/api/migration/) for each field's meaning and for the versioning rules.
+The score endpoints on this page are a frozen legacy surface. Their paths, field names, types, scales (300–850 for the wallet, where higher means a stronger on-chain record; 0–100 for protocols, where higher means safer), band keys and status codes will not change. New fields may be added, so ignore keys you do not recognise. Asset risk ratings are a different quantity, served only under the versioned `/api/v1` namespace. They are not comparable with either score here, and there is no conversion between them. See the [API migration notes](/api/migration/) for each field's meaning and for the versioning rules.
+
+**Older wallet routes.** Two health-score routes from before the wallet score are not documented here. The one that scores a wallet is deprecated: use `GET /api/wallet-score`. It keeps answering until a removal date is announced, and for at least 180 days after that. The [migration notes](/api/migration/) name both routes and map each field.
 
 ## 8. Status
 
@@ -1699,7 +1701,8 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/peers
         "symbol": "PL2",
         "rank": 2,
         "peer_group_id": null,
-        "rating_summary": { "status": "not_published", "value": null, "band": null }
+        "rating_summary": { "status": "not_published", "value": null, "band": null },
+        "critical_condition": null
       }
     ],
     "ratings_status": "read"

@@ -75,11 +75,11 @@
       ]
     },
     "legal-compliance": {
-      "summary": "Curated regulatory dossier — research summary, not legal advice.",
-      "detail": "Jurisdiction, licensing and transfer-restriction summaries are hand-compiled from public regulatory records at the review date. This is a research summary, not legal advice, and regulatory status can change without notice.",
+      "summary": "Curated issuer facts — research summary, not legal advice.",
+      "detail": "The place of registration, identity checks and transfer restrictions are hand-compiled from issuer documents and public registers at the review date. No score is given. This is a research summary, not legal advice, and it can be out of date.",
       "reviewed_at": "2026-08-01",
       "sources": [
-        "Public regulator registers and enforcement records",
+        "Public company registers",
         "Issuer legal disclosures"
       ]
     },

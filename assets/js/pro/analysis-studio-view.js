@@ -1,8 +1,8 @@
 // The Analysis Studio projects the accepted plan, quote and verified run. It does
 // not authorize work. The host supplies a role-bound service for each action.
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const label = (value) => String(value ?? '').replaceAll('_', ' ');
-const taskName = (id) => ({ portfolio: 'Portfolio', trade_flow: 'Trade flow', source: 'Sources', editor: 'Editor' }[id] ?? label(id));
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const label = (value) => String(value ?? '').replaceAll('_', ' ');
+export const taskName = (id) => ({ portfolio: 'Portfolio', trade_flow: 'Trade flow', source: 'Sources', editor: 'Editor' }[id] ?? label(id));
 const runStatus = (status) => status === 'fallback' ? 'Included result only' : label(status);
 const dateTime = (value) => typeof value === 'string' && value.endsWith('Z') ? `${value.replace('T', ' ').slice(0, 16)} UTC` : value;
 
@@ -21,6 +21,7 @@ const MODES = [
   ['connected', 'Connected', 'Read-only assistant'],
 ];
 export const QUESTIONS = [ ['stress', 'Collateral shock'], ['flows', 'Trade flows'], ['sources', 'Source comparison'] ];
+const SHOCKS = [['0', 'Baseline'], ['-10', '−10%'], ['-15', '−15%'], ['-20', '−20%']];
 export const SPECIALISTS = ['portfolio', 'trade_flow', 'source'];
 const canPay = (ctx) => ctx.role === 'member' && ctx.canPay !== false;
 const selectOptions = (entries, selected) => entries.map(([value, text]) => `<option value="${esc(value)}"${selected === value ? ' selected' : ''}>${esc(text)}</option>`).join('');
@@ -56,11 +57,13 @@ function setup(ctx) {
   if (mode === 'connected') {
     body = `<div class="as-mode-info"><h3>Read-only scope</h3><p>Share only the permitted fields for this book and revision with a client you select. This studio does not connect a client.</p>
       <details><summary>View disclosed fields</summary><ul>${(ctx.connectedFields ?? []).map((f) => `<li>${esc(f)}</li>`).join('')}</ul></details></div>`;
+  } else if (mode === 'hosted' && ctx.hostedOffered === false) {
+    body = `<div class="as-mode-info"><h3>Not offered yet</h3><p>No specialist can be started here and nothing can be charged. The included calculation is available.</p></div>`;
   } else if (mode === 'hosted' && !canPay(ctx)) {
     body = `<div class="as-mode-info"><h3>${ctx.role === 'member' ? 'Hosted allowance unavailable' : 'Read-only access'}</h3><p>A member with a hosted allowance must confirm a quote. Included calculations are available.</p></div>`;
   } else {
-    const fields = `<div class="as-inputs"><label>Question<select data-field="question" ${disabled}>${selectOptions(QUESTIONS, question)}</select></label>
-      ${question === 'stress' ? `<label>Shock size<select data-field="shock" ${disabled}>${selectOptions([['0', 'Baseline'], ['-10', '−10%'], ['-15', '−15%'], ['-20', '−20%']], shock)}</select></label>` : ''}</div>`;
+    const fields = `<div class="as-inputs"><label>Question<select data-field="question" ${disabled}>${selectOptions(ctx.questions ?? QUESTIONS, question)}</select></label>
+      ${!['flows', 'sources', 'none'].includes(question) ? `<label>Shock size<select data-field="shock" ${disabled}>${selectOptions(ctx.shocks ?? SHOCKS, shock)}</select></label>` : ''}</div>`;
     const hosted = `<fieldset class="as-specialists" ${disabled}><legend>Specialists</legend>${SPECIALISTS.map((id) => `<label><input type="checkbox" data-field="specialist" value="${id}"${specialists.includes(id) ? ' checked' : ''}>${taskName(id)}</label>`).join('')}</fieldset>`;
     body = mode === 'included' ? `${fields}${button('run-included', 'Run included scenario', `class="as-primary" ${busy || ctx.state === 'stale_revision' ? 'disabled' : ''}`)}` : `${fields}${hosted}
       ${quote ? `${quoteDetails(quote)}${button('start-hosted', 'Confirm and start hosted run', `class="as-primary" aria-describedby="as-quote" ${disabled || (quote.sufficient === false ? 'disabled' : '')}`)}`
@@ -68,13 +71,6 @@ function setup(ctx) {
   }
   return `<section class="as-card as-setup" aria-labelledby="as-setup-title"><h2 id="as-setup-title">Analysis setup</h2>
     <div class="as-modes" aria-label="Analysis type" role="group">${modes}</div>${warning}${body}</section>`;
-}
-
-function taskRow(t, receipt) {
-  const cost = receipt?.specialists?.find((s) => s.task === t.task) ?? (t.task === 'editor' ? receipt?.shared_editor : null);
-  const waived = receipt?.waived_attempts?.some((w) => w.task === t.task);
-  return `<tr><th scope="row">${esc(taskName(t.task))}</th><td>${esc(label(t.state))}${t.reason ? `<small>${esc(label(t.reason))}</small>` : ''}</td><td>${esc((t.fields ?? []).map(label).join(', ') || '—')}</td>
-    <td>${cost ? `${esc(cost.usd)} USD` : waived ? 'Waived' : '—'}</td></tr>`;
 }
 
 function disagreement(d) {
@@ -86,7 +82,7 @@ function disagreement(d) {
 function includedResult(result) {
   if (!result) return '<p class="as-muted">Choose an included calculation to review this snapshot.</p>';
   const exposure = result.exposures?.length ? `<ul class="as-exposures">${result.exposures.map((x) => `<li><div><strong>${esc(x.name)}</strong><small>${esc(x.detail)}</small></div><div><strong>${esc(x.value)}</strong><small>${esc(x.status)}</small></div></li>`).join('')}</ul>` : '';
-  return `<p>${esc(result.summary)}</p>${exposure}`;
+  return `<p>${esc(result.summary)}</p>${exposure}${result.link ? `<p><a class="as-return" href="${esc(result.link.href)}">${esc(result.link.text)}</a></p>` : ''}`;
 }
 
 function review(ctx) {
@@ -102,7 +98,7 @@ function review(ctx) {
     ${run?.revision && run.plan?.view_hash !== ctx.scope.revision_id ? `<p class="as-muted">Earlier evidence · ${esc(run.revision)}</p>` : ''}
     ${active ? `<div class="as-run-actions">${button('check-status', 'Check run status', busy)}${ctx.role === 'member' ? button('cancel', 'Cancel run', busy) : ''}</div>` : ''}
     <div class="as-included"><h3>Deterministic result</h3>${ctx.included ? includedResult(ctx.included) : r?.deterministic ? `<p>${esc(r.deterministic)}</p>` : includedResult(null)}</div>
-    ${(r?.tasks ?? run?.tasks)?.length ? `<div class="as-review-block"><h3>Specialists</h3><table class="as-table"><caption class="as-sr-only">Specialists, status, allowed evidence and cost</caption><thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Allowed evidence</th><th scope="col">Cost</th></tr></thead><tbody>${(r?.tasks ?? run.tasks).map((task) => taskRow({ ...task, fields: (ctx.plan?.tasks ?? []).find((t) => t.task === task.task)?.fields ?? task.fields }, ctx.receipt)).join('')}</tbody></table></div>` : ''}
+    ${(r?.tasks ?? run?.tasks)?.length ? `<div class="as-review-block"><h3>Specialists</h3>${ctx.specialistsTable?.(r?.tasks ?? run.tasks, ctx.plan, ctx.receipt) ?? ''}</div>` : ''}
     ${v?.disagreements?.length ? `<div class="as-review-block"><h3>Disagreement</h3><ul class="as-disagreements">${v.disagreements.map(disagreement).join('')}</ul></div>` : ''}
     ${v?.critical?.length ? `<div class="as-review-block"><h3>Withheld statements</h3><ul>${v.critical.map((claim) => `<li>${esc(claim.claim_id)} · ${esc(label(claim.critical))}</li>`).join('')}</ul></div>` : ''}
     ${v?.inserted?.length ? `<div class="as-review-block"><h3>Coverage and unresolved exposure</h3><ul>${v.inserted.map((text) => `<li>${esc(text)}</li>`).join('')}</ul></div>` : ''}
@@ -116,7 +112,7 @@ function review(ctx) {
 /** Data comes from a role-filtered host. Each action is committed separately. */
 export function renderStudio(ctx) {
   return `<section class="as" aria-labelledby="as-h"><a class="as-return" href="#entry" data-action="leave">← Back to ${esc(ctx.entryLabel ?? 'book')}</a>
-    <div class="as-title"><h1 id="as-h" tabindex="-1">Analysis Studio</h1>${ctx.entryTitle && ctx.entryTitle !== ctx.scope.book ? `<p>${esc(ctx.entryTitle)}</p>` : ''}</div>
+    <div class="as-title"><${ctx.heading ?? 'h1'} id="as-h" tabindex="-1">${esc(ctx.title ?? 'Analysis Studio')}</${ctx.heading ?? 'h1'}>${ctx.entryTitle && ctx.entryTitle !== ctx.scope.book ? `<p>${esc(ctx.entryTitle)}</p>` : ''}</div>
     ${scopeDetails(ctx.scope)}<div class="as-grid">${setup(ctx)}${review(ctx)}</div></section>`;
 }
 

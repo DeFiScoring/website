@@ -70,7 +70,7 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites, inputs })
       if (!exists(file)) bad(where, `${file} does not exist`);
       else if (!symbol || !fs.readFileSync(path.join(root, file), "utf8").includes(symbol)) bad(where, `${file} does not mention ${symbol}`);
     }
-    if (f.reads.some((r) => r.path === "reader") !== scan.families.includes(name)) bad(name, scan.families.includes(name) ? "the code makes a chain reader for it; say which reads use it" : "no code makes a chain reader for it");
+    if (f.reads.some((r) => /^reader/.test(r.path)) !== scan.families.includes(name)) bad(name, scan.families.includes(name) ? "the code makes a chain reader for it; say which reads use it" : "no code makes a chain reader for it");
   }
   for (const f of scan.readers) if (!named.has(f)) bad(f, "reads a chain and is neither a rating read nor listed under outside_ratings");
   for (const f of Object.keys(data.outside_ratings || {})) if (!scan.readers.includes(f)) bad(f, "no longer reads a chain; remove it from outside_ratings");

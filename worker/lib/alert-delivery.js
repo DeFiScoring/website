@@ -417,7 +417,7 @@ const REASON_TEXT = {
   webhook_not_in_plan: "webhooks are not part of your plan",
   send_error: "send failed, will retry",
   max_attempts: "gave up after the last retry",
-  outcome_unknown: "delivery could not be confirmed; not resent automatically",
+  outcome_unknown: "it may have arrived; not resent automatically",
   already_delivered: "already delivered",
   confirmed_delivered: "confirmed by our support team",
   confirmed_not_delivered: "did not arrive",
@@ -430,6 +430,8 @@ const REASON_TEXT = {
 export function userStatusView(status, reason = null) {
   const v = VIEW[status];
   if (!v) throw new TypeError("unknown delivery status " + JSON.stringify(status));
+  // Neither sent nor failed: nobody knows whether it arrived (#757).
+  if (reason === REASON.OUTCOME_UNKNOWN) return { tone: "warning", label: "Not confirmed", reason: REASON_TEXT[reason] };
   return { ...v, reason: reason ? (REASON_TEXT[reason] ?? reason) : null };
 }
 

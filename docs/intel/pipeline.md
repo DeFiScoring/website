@@ -148,7 +148,8 @@ POST /review/decide      {"command": "…", …}     one decision
 ```
 
 - `decide` takes `open_review`, `approve`, `reject`, `revoke` (admission),
-  `crosswalk` (merge and unmerge), `record_right` and `revoke_right`. The
+  `crosswalk` (merge and unmerge), `record_right`, `revoke_right` and
+  `record_derivation` (a derived item never gets more than its parents). The
   libraries that own the rules decide; `tools/intel/lib/knowledge.mjs` loads the
   logs, saves the result and uses the Worker's clock only.
 - **A token is not enough.** `INTEL_REVIEWER_GRANTS` lists who holds

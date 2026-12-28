@@ -63,6 +63,8 @@ function draw() {
   $("#pf-snaps").innerHTML = V.snapshotsHtml(jobs);
   for (const el of [$("#pf-add-card"), $("#pf-snap-card"), $('[data-act="delete"]')]) el.hidden = !open;
   if (open) $("#pf-import").search = "?id=" + encodeURIComponent(id);
+  const analyze = $("#pf-analyze"); // on the page only while the Analysis page is (#865)
+  if (analyze) { analyze.hidden = !open; analyze.search = "?from=portfolio" + (open ? "&portfolio=" + encodeURIComponent(id) : ""); }
   // Only on a build with the stress lab.
   const lab = $("#pf-lab");
   if (lab) { lab.hidden = !open; if (open) lab.search = "?portfolio=" + encodeURIComponent(id); }

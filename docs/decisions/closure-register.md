@@ -4,13 +4,13 @@ Generated from [`closure-register.json`](closure-register.json) by `node scripts
 
 This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**149 of 235 criteria are met across 49 issues.** Ready to close: #798. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
+**153 of 235 criteria are met across 49 issues.** No open issue is ready to close. Closed: #720, #738, #740, #853, #855, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
 | Kind | Criteria waiting |
 |---|---|
-| Owner decision | 28 |
+| Owner decision | 24 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
@@ -32,8 +32,8 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#541](https://github.com/DeFiScoring/website/issues/541) Security and trust page | 2 of 6 | none listed | Open |
 | [#542](https://github.com/DeFiScoring/website/issues/542) Decision: customer discovery and packaging hypotheses | 4 of 7 | none listed | Open |
 | [#543](https://github.com/DeFiScoring/website/issues/543) Decision: live configuration and external security review | 2 of 7 | none listed | Open |
-| [#544](https://github.com/DeFiScoring/website/issues/544) Decision: regulatory perimeter | 4 of 6 | none listed | Open |
-| [#545](https://github.com/DeFiScoring/website/issues/545) Decision: wallet credit score name and use claims | 2 of 6 | none listed | Open |
+| [#544](https://github.com/DeFiScoring/website/issues/544) Decision: regulatory perimeter | 5 of 6 | none listed | Open |
+| [#545](https://github.com/DeFiScoring/website/issues/545) Decision: wallet credit score name and use claims | 5 of 6 | none listed | Open |
 | [#546](https://github.com/DeFiScoring/website/issues/546) Roadmap addendum, December research | 0 of 2 | 28 of 41 | Open |
 | [#713](https://github.com/DeFiScoring/website/issues/713) Design R&D: 203 coverage checks | 2 of 5 | 9 of 27 | Open |
 | [#715](https://github.com/DeFiScoring/website/issues/715) Delivery plan: risk management and Pro reporting | 2 of 4 | 77 of 95 | Open |
@@ -42,7 +42,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#740](https://github.com/DeFiScoring/website/issues/740) Design P25: model governance, support and cost | 4 of 4 | none listed | Closed |
 | [#742](https://github.com/DeFiScoring/website/issues/742) Design P12: device audit and handoff | 2 of 5 | none listed | Open |
 | [#797](https://github.com/DeFiScoring/website/issues/797) Distribution I1: ratings, evidence and stress API | 3 of 3 | none listed | Open: criteria met, scope left |
-| [#798](https://github.com/DeFiScoring/website/issues/798) Distribution I2: developer sandbox and keys | 4 of 4 | none listed | Ready to close |
+| [#798](https://github.com/DeFiScoring/website/issues/798) Distribution I2: developer sandbox and keys | 4 of 4 | none listed | Open: criteria met, scope left |
 | [#799](https://github.com/DeFiScoring/website/issues/799) Distribution I3: batch reads, events and rating cards | 3 of 4 | none listed | Open |
 | [#800](https://github.com/DeFiScoring/website/issues/800) Distribution I4: read-only assistant connections | 5 of 5 | none listed | Open: criteria met, scope left |
 | [#801](https://github.com/DeFiScoring/website/issues/801) Validation S1: will advisors and risk teams pay | 1 of 5 | none listed | Open |
@@ -116,7 +116,7 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A dated decision names the option, alternatives and evidence | Nothing | **Owner decision:** The card is ready and undecided. *Owner: designated owner.* Next: Decide #545 first, then choose A, B or C. |
+| 1 | A dated decision names the option, alternatives and evidence | Nothing | **Owner decision:** The card is ready and undecided. *Owner: designated owner.* Next: #545 is decided. Choose A, B or C. |
 | 2 | The evidence considered is listed, including what was not run or measured | Repository record: `docs/decisions/public-positioning.md` | Nothing. Met. |
 | 3 | Every product line maps to an issue and has one status | Repository record: `docs/decisions/public-positioning.md` | **Owner decision:** The list is a proposal the owner has not confirmed. *Owner: designated owner.* Next: Confirm or edit the product-line table. |
 | 4 | The wallet index stays on its own scale and never labels asset or portfolio risk | Repository record: `docs/decisions/public-positioning.md` | Nothing. Met. |
@@ -174,22 +174,22 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A dated decision names the option, customer types, jurisdictions and trigger | Nothing | **Owner decision:** Undecided. *Owner: designated owner.* Next: Choose A, B or C. |
+| 1 | A dated decision names the option, customer types, jurisdictions and trigger | Owner decision: `docs/decisions/regulatory-perimeter.md` (2026-12-26) | **Owner decision:** Option A is chosen. Customer types, jurisdictions and the revisit trigger were not stated. *Owner: designated owner.* Next: Say "not decided" for the first two, and confirm or change the proposed trigger. |
 | 2 | Candidate regimes are listed without saying any applies | Repository record: `docs/decisions/regulatory-perimeter.md` | Nothing. Met. |
 | 3 | Any legal spend is an owner decision; no adviser, price or date is public | Repository record: `docs/decisions/regulatory-perimeter.md` | Nothing. Met. |
 | 4 | No compliance, approval or certification wording is published under any option | Repository record: `docs/decisions/regulatory-perimeter.md`<br>Fixture test: `test/claims.mjs` | Nothing. Met. |
-| 5 | No page presents a control facet as a compliance determination | Fixture test: `test/claims.mjs`<br>Fixture test: `test/class-gate.mjs` | Nothing. Met. |
-| 6 | If C is chosen, a follow-up defines the mapping first | Nothing | **Owner decision:** Applies only if C is chosen. *Owner: designated owner.* Next: Record the option. Under A or B this needs nothing. |
+| 5 | No page presents a control facet as a compliance determination | Fixture test: `test/claims.mjs`<br>Fixture test: `test/class-gate.mjs`<br>Fixture test: `test/rwa-dossier-modules.mjs` | Nothing. Met. |
+| 6 | If C is chosen, a follow-up defines the mapping first | Owner decision: `docs/decisions/regulatory-perimeter.md` (2026-12-26) | Nothing. Met. |
 
 ### #545 Decision: wallet credit score name and use claims
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | The record names the option, reason, date and deciding role | Nothing | **Owner decision:** Undecided. It comes before #539. *Owner: designated owner.* Next: Choose keep, qualify or rename. |
+| 1 | The record names the option, reason, date and deciding role | Owner decision: `docs/decisions/wallet-score-naming.md` (2026-12-26) | Nothing. Met. |
 | 2 | Every surface with the name or a use claim is listed | Repository record: `docs/decisions/wallet-score-naming.md` | Nothing. Met. |
-| 3 | Allowed use claims and the evidence for stronger ones are stated | Nothing | **Owner decision:** Depends on the option. *Owner: designated owner.* Next: Fill in the two rows on the card. |
-| 4 | Legal review is recorded as obtained, or as an accepted risk | Nothing | **Owner decision:** Not obtained and not yet accepted as a risk. *Owner: designated owner.* Next: Obtain it, or record the accepted risk. |
-| 5 | A follow-up issue is opened, or none is needed | Nothing | **Owner decision:** Depends on the option. *Owner: designated owner.* Next: Open the follow-up after the decision. |
+| 3 | Allowed use claims and the evidence for stronger ones are stated | Owner decision: `docs/decisions/wallet-score-naming.md` (2026-12-26) | Nothing. Met. |
+| 4 | Legal review is recorded as obtained, or as an accepted risk | Nothing | **Owner decision:** The answer of 2026-12-26 does not say whether legal review was obtained or whether the risk is accepted. *Owner: designated owner.* Next: Say "obtained" or "not obtained, risk accepted". |
+| 5 | A follow-up issue is opened, or none is needed | Owner decision: `docs/decisions/wallet-score-naming.md` (2026-12-26) | Nothing. Met. |
 | 6 | Until decided, the claims suite rejects new lending or consumer-score copy | Fixture test: `test/claims.mjs` | Nothing. Met. |
 
 ### #546 Roadmap addendum, December research
@@ -273,12 +273,14 @@ Queue growth was missing from the usage board and is added with this register.
 
 ### #798 Distribution I2: developer sandbox and keys
 
+**Open scope, not covered by a criterion:** The hosted catalog, stored keys and quota, the usage chart over time, the changelog and the notice on display rights are not in the product. The sandbox page (DeFiScoring/website#1832) and the storage proposal (DeFiScoring/website#1840) are open, both without a route. *Owner: Session 11, with the integrator for the migration slot.* Next: Merge both, then add the key and usage routes after the migration hold is lifted.
+
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A new developer reaches a fixture call and an evidence lookup; missing and stale states handled | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
-| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` | Nothing. Met. |
-| 3 | Narrow and wide layouts, cancellation, rotation overlap and permission loss; production needs approval | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
-| 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
+| 1 | A new developer reaches a fixture call and an evidence lookup; missing and stale states handled | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/verification/2026-12-27-798-developer-sandbox.md` | Nothing. Met. |
+| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Repository record: `docs/verification/2026-12-27-798-developer-sandbox.md` | Nothing. Met. |
+| 3 | Narrow and wide layouts, cancellation, rotation overlap and permission loss; production needs approval | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/verification/2026-12-27-798-developer-sandbox.md` | Nothing. Met. |
+| 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/verification/2026-12-27-798-developer-sandbox.md` | Nothing. Met. |
 
 ### #799 Distribution I3: batch reads, events and rating cards
 
@@ -485,7 +487,7 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Included scenario at 390x844 with no payment or AI setup; every control reachable at 320 px | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md` | **Unbuilt work:** The studio is a tested prototype. No page of the product has an Analyze action. *Owner: product engineering.* Next: Build it behind an off-by-default flag, after the price book and settlement terms of #860 are settled. |
+| 1 | Included scenario at 390x844 with no payment or AI setup; every control reachable at 320 px | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md`<br>Fixture test: `test/analysis-page.mjs` (not in `npm test` yet)<br>Emulated browser: `test/analysis-page-browser.mjs` | **Unbuilt work:** The page is built (/dashboard/analysis/, off by default) with the included calculation on an own portfolio. Its two suites are not in the required run yet, and hosted specialists are not offered. *Owner: integration coordinator, then product owner.* Next: Add the runner line and the browser step, then decide whether to switch analysis_studio on. Hosted runs wait for the price book and settlement terms of #860. |
 | 2 | Status, evidence, disagreement, gaps and cost per specialist; a viewer cannot pay; hidden reasoning never shown | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md` | Nothing. Met. |
 | 3 | Cancel, leave, resume, expired quote, denied source, interruption and stale revision; no silent spending | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md` | Nothing. Met. |
 | 4 | A supported claim is pinned with its evidence; a rejected text cannot enter the summary | Fixture test: `test/analysis-studio.mjs` | Nothing. Met. |

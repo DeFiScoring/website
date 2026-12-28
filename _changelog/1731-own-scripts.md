@@ -9,5 +9,10 @@
   page says that it could not load.
 - The site build fails if a vendored byte changes, a licence is missing, or any page or
   script loads a script from another site.
+- No page has code inside it any more, except the frozen design prototypes. The scripts
+  moved into files that the pages load anyway, or into one file for a page. The build fails
+  if inline code comes back.
+- A stricter response policy (`STRICT_CSP`) is written down and every main page is tested
+  under it. It is not sent.
 - The response policy itself is unchanged.
 - `test/page-width.cjs` measures a page that is too wide again for up to a second: the chart library now loads in the test, and a chart needs a moment to follow a smaller screen. A page that stays too wide still fails.

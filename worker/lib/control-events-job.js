@@ -13,6 +13,8 @@
 //   invalid_catalogue      a deployment entry is malformed (listed in problems).
 //   no_binding             the D1 binding is missing.
 //   migration_not_applied  one of the five 0043 tables is missing.
+//   reader_off             the chain reader (worker/lib/chain/reader.js) does
+//                          not serve family control_events; `reader` says why.
 //
 // When it runs, deployments are grouped by chain. A chain with no log source
 // (adapterFor returns nothing) is not read: its deployments are recorded as
@@ -20,18 +22,22 @@
 // missing source never reads as "no events". The collector itself never
 // deletes or rewrites an event (create-only, reorgs mark rows superseded).
 //
-// The job never throws into the scheduler: a collector error is returned as
-// outcome `failed` with the message. It does not feed alerts; handing events
+// The job never throws into the scheduler: a collector error is returned with
+// its message. The outcome is `ok` only when every deployment with a log source
+// was read, so a source that does not answer shows in the job's own record too:
+// `partial`, or `failed` when nothing could be read. It does not feed alerts; handing events
 // to the alert scan (protocolEventsForAlerts) is the alert pipeline's change.
 
 import { collectControlEvents } from "./control-events.js";
 import { d1ControlEventStore } from "./control-events-d1.js";
+import { CHAINS_BY_CHAINID } from "./chains.js";
+import { chainReader } from "./chain/reader.js";
 
 export const CONTROL_EVENTS_FLAG = "CONTROL_EVENTS_ENABLED";
 export const CONTROL_EVENTS_TABLES = Object.freeze([
   "control_event_cursors", "control_events", "control_event_coverage", "control_event_runs", "control_event_consumers",
 ]);
-export const SKIP_REASONS = Object.freeze(["disabled", "no_catalogue", "invalid_catalogue", "no_binding", "migration_not_applied"]);
+export const SKIP_REASONS = Object.freeze(["disabled", "no_catalogue", "invalid_catalogue", "no_binding", "migration_not_applied", "reader_off"]);
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const skipped = (reason, extra = {}) => ({ ok: true, outcome: "skipped", skipped: reason, ...extra });
@@ -84,14 +90,17 @@ export function catalogueFromEnv(env) {
  *
  * @param env  Worker env; reads CONTROL_EVENTS_ENABLED and the D1 binding.
  * @param opts.deployments  catalogue: [{ id, protocol, chain_id, address, start_block }]
- * @param opts.adapterFor   (chain_id) => #205 chain adapter, or null when the chain has no log source
+ * @param opts.adapterFor   (chain_id) => #205 chain adapter (or a promise of one), or null when the chain has no log source
+ * @param opts.openReader   () => a chain reader, opened only once the checks above have passed; its adapters
+ *                          replace adapterFor
  * @param opts.db           D1 binding (default env.HEALTH_DB)
  * @param opts.now          ms clock for the run
- * @param opts.source_id / licence_id  recorded on every event envelope
+ * @param opts.source_id    recorded on every event envelope; by default the id of the endpoint that was read
+ * @param opts.licence_id   recorded on every event envelope
  */
 export async function runControlEventCollection(env, {
   deployments, adapterFor = () => null, db = env && env.HEALTH_DB, now = Date.now(),
-  source_id = "node:unnamed", licence_id = "unregistered", collect = collectControlEvents,
+  source_id = null, licence_id = "unregistered", collect = collectControlEvents, openReader = null,
 } = {}) {
   if (String((env && env[CONTROL_EVENTS_FLAG]) ?? "0") !== "1") return skipped("disabled");
   if (deployments == null || (Array.isArray(deployments) && deployments.length === 0)) return skipped("no_catalogue");
@@ -101,6 +110,13 @@ export async function runControlEventCollection(env, {
   const missing = await missingControlEventTables(db);
   if (missing.length) return skipped("migration_not_applied", { missing });
 
+  if (openReader) {
+    const reader = await openReader();
+    if (reader.mode === "off") return skipped("reader_off", { reader: reader.reason });
+    // One adapter per chain and run: head, blocks and logs come from one endpoint. In shadow there is none.
+    adapterFor = (chain_id) => { const c = CHAINS_BY_CHAINID[chain_id]; return c ? reader.adapterFor(c.id, "logs") : null; };
+  }
+
   const store = d1ControlEventStore(db, { now: () => new Date(now).toISOString() });
   const byChain = new Map();
   for (const d of deployments) {
@@ -108,23 +124,29 @@ export async function runControlEventCollection(env, {
     byChain.get(d.chain_id).push(d);
   }
   const chains = [];
-  let failed = 0;
   for (const [chain_id, list] of [...byChain].sort((a, b) => a[0] - b[0])) {
     let adapter = null;
-    try { adapter = adapterFor(chain_id) || null; } catch { adapter = null; }
+    try { adapter = (await adapterFor(chain_id)) || null; } catch { adapter = null; }
     const input = adapter ? list : list.map((d) => ({ ...d, monitored: false, reason: "no_log_source" }));
     try {
-      const run = await collect({ deployments: input, adapter, store, now, source_id, licence_id });
+      const run = await collect({ deployments: input, adapter, store, now, source_id: source_id ?? adapter?.id ?? "node:unnamed", licence_id });
       chains.push({ chain_id, log_source: !!adapter, run });
     } catch (e) {
-      failed++;
       chains.push({ chain_id, log_source: !!adapter, error: String((e && e.message) || e) });
     }
   }
-  const outcome = failed === 0 ? "ok" : failed === chains.length ? "failed" : "partial";
+  const states = (c) => Object.values(c.run?.coverage || {});
+  const unread = chains.filter((c) => c.error || states(c).includes("source_unavailable"));
+  const nothing = unread.filter((c) => !states(c).some((s) => s === "monitored" || s === "lagging"));
+  const outcome = !unread.length ? "ok" : nothing.length === chains.length ? "failed" : "partial";
   return {
-    ok: failed === 0, outcome, chains,
+    ok: outcome === "ok", outcome, chains,
     new_events: chains.reduce((n, c) => n + ((c.run && c.run.new_events) || 0), 0),
     deployments: deployments.length,
   };
+}
+
+/** The half-hourly tick (worker/index.js): the catalogue of the environment, read through the chain reader. `readerOptions` is for tests. */
+export function runScheduledControlEvents(env, { readerOptions = {}, ...opts } = {}) {
+  return runControlEventCollection(env, { deployments: catalogueFromEnv(env), openReader: () => chainReader(env, { ...readerOptions, family: "control_events" }), ...opts });
 }

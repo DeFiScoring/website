@@ -192,7 +192,7 @@ check("malformed: unknown command, bad time, bad actor id and missing item are m
 {
   const audit = R.createAuthzAudit();
   const deps = {
-    resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }),
+    evidenceCollected: () => ({ collected: true }), resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }),
     authorizeDecision: R.reviewerGate(C, REG, { identities: IDS, environment: ENV, credentialFor: () => CRED, audit }),
   };
   const adm = A.createAdmission();
