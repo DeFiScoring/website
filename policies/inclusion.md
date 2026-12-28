@@ -5,6 +5,9 @@ permalink: /methodology/inclusion-policy/
 description: Which assets and collections are catalogued, ranked by capitalization, or eligible for a risk rating, and why a subject is unranked or excluded.
 noindex: true
 sitemap: false
+toc: true
+crumb: Inclusion policy
+crumb_parent: { title: Methodology, url: /methodology/ }
 ---
 {%- comment -%}
   Published copy of the inclusion policy (#153). The API links here

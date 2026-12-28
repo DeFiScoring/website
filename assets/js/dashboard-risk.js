@@ -152,7 +152,7 @@
       if (auth.primaryWallet || auth.wallets.length) return gate("Loading your wallet…");
       if (auth.walletsError != null) return gate("Your linked wallets could not be read. Nothing was changed.", reload());
       return gate("Link a wallet to compare it with one of these profiles.",
-        button("Link wallet", "defi-btn--primary", () => { const top = $("defi-connect-btn"); if (top) top.click(); }));
+        button("Link a wallet", "defi-btn--primary", () => { const top = $("defi-connect-btn"); if (top) top.click(); }));
     }
     if (auth && auth.error) return unchecked();
     gate("Sign in to compare your wallet with one of these profiles.", signInLink("Sign in", "defi-btn--primary"));
@@ -182,7 +182,9 @@
     const page = pageWallet();
     waiting = page.status === "checking";
     if (waiting) return;
-    if (!page.signedIn && page.status !== "unreadable") { endSession(); return; }
+    // A sign-in check that failed says nothing about the session: the read answers that.
+    const unchecked = !!(window.DefiAuth && window.DefiAuth.snapshot().error);
+    if (!page.signedIn && page.status !== "unreadable" && !unchecked) { endSession(); return; }
     setBusy(true);
     setStatus("Reading your holdings…");
     let portfolio = null, refusal = null;

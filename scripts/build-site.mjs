@@ -187,16 +187,32 @@ md.renderer.rules.code_inline = (tokens, i) =>
 // the box, and reading.js takes one with nothing to scroll out of the tab order.
 const scrollBox = (role, token) => ` role="${role}" tabindex="0" aria-label="${escAttr(token.meta.name)}"`;
 md.renderer.rules.table_open = (tokens, i, options, env, self) =>
-  `<div class="mh-scroll${tokens[i].meta.codes ? " mh-codes" : ""}"${scrollBox("region", tokens[i])}>\n${self.renderToken(tokens, i, options)}`;
+  `<div class="mh-scroll${tokens[i].meta.codes ? " mh-codes" : ""}${tokens[i].meta.prose ? " mh-prose" : ""}"${scrollBox("region", tokens[i])}>\n${self.renderToken(tokens, i, options)}`;
 md.renderer.rules.table_close = (tokens, i, options, env, self) => `${self.renderToken(tokens, i, options)}</div>\n`;
 md.renderer.rules.fence = (tokens, i) => {
   // The fence's info string lands in a class attribute. Keep only the
   // characters a Rouge lexer name can have, so a quote in a fence cannot
   // close the attribute.
   const lang = ((tokens[i].info || "").trim().split(/\s+/)[0] || "").replace(/[^\w+#.-]/g, "") || "plaintext";
-  return `<div class="language-${escAttr(lang)} highlighter-rouge"><div class="highlight">` +
-    `<pre class="highlight"${scrollBox("group", tokens[i])}><code>${esc(tokens[i].content)}</code></pre></div></div>\n`;
+  const { label, code } = sample(tokens[i], lang);
+  return `<div class="language-${escAttr(lang)} highlighter-rouge"><p class="doc-code">${esc(label)}</p><div class="highlight">` +
+    `<pre class="highlight"${scrollBox("group", tokens[i])}><code>${esc(code)}</code></pre></div></div>\n`;
 };
+// What stands above a code block: a caption written after the language
+// ("```text Formula"), or Request and Response for the pairs of the API page.
+// A // line that opens a JSON sample is its caption and not part of the sample,
+// which is then JSON that can be used as it is.
+const LANGUAGES = { json: "JSON", javascript: "JavaScript", js: "JavaScript", bash: "Shell" };
+function sample({ info, content }, lang) {
+  const [first, ...words] = (info || "").trim().split(/\s+/);
+  const caption = first === lang ? words.join(" ") : "";
+  const note = lang === "json" && content.match(/^\/\/ *(.+)\n/);
+  const status = note && note[1].match(/^(\d{3})\b(?:\s*—\s*)?(.*)$/);
+  return {
+    label: caption || (status ? `Response ${status[1]}${status[2] ? `, ${status[2]}` : ""}` : note ? note[1] : lang === "http" ? "Request" : LANGUAGES[lang] || "Example"),
+    code: note ? content.slice(note[0].length) : content,
+  };
+}
 md.core.ruler.push("kramdown_ids", (state) => {
   const used = new Map();
   for (let i = 0; i < state.tokens.length; i++) {
@@ -230,6 +246,8 @@ md.core.ruler.push("kramdown_ids", (state) => {
 // table, because some may be out of view, or the number of a code block.
 // .mh-codes marks a list of codes with their meaning in which one code is too
 // long to stand beside its meaning on a phone, such as the /api/v1 routes.
+// .mh-prose marks a table of four or more columns with sentences in two of them:
+// squeezed into a phone, each would be a column of single words.
 // .mh-short marks a code in a table that is short enough to stay on one line.
 md.core.ruler.push("scroll_box_names", (state) => {
   const T = state.tokens;
@@ -239,9 +257,11 @@ md.core.ruler.push("scroll_box_names", (state) => {
     if (T[i].type === "heading_open") { heading = text(i + 1); blocks = 0; }
     if (T[i].type === "fence") T[i].meta = { name: `${heading ? `${heading}, code` : "Code"} example ${++blocks}` };
     if (T[i].type !== "table_open") continue;
-    const columns = [], first = [];
+    const columns = [], first = [], longest = [];
     for (let j = i; T[j].type !== "table_close"; j++) {
       if (T[j].type === "th_open") columns.push(text(j + 1));
+      if (T[j].type === "tr_open") longest.at = 0;
+      if (T[j].type === "td_open") { const c = longest.at++; longest[c] = Math.max(longest[c] || 0, text(j + 1).length); }
       if (T[j].type === "td_open" && T[j - 1].type === "tr_open") first.push(...T[j + 1].children);
       for (const c of T[j].children || []) if (c.type === "code_inline" && c.content.length <= 16) c.meta = { short: true };
     }
@@ -249,9 +269,38 @@ md.core.ruler.push("scroll_box_names", (state) => {
       name: `${heading ? `${heading} table` : "Table"}: ${columns.filter(Boolean).join(", ")}`,
       codes: columns.length === 2 && first.some((c) => c.type === "code_inline" && c.content.length > 20) &&
         first.every((c) => c.type === "code_inline" || !/\w/.test(c.content)),
+      prose: columns.length >= 4 && longest.filter((n) => n > 30).length >= 2,
     };
   }
 });
+// The headings of a page, in order, for its contents list.
+md.core.ruler.push("doc_headings", (state) => {
+  const T = state.tokens;
+  state.env.headings = T.flatMap((t, i) => t.type !== "heading_open" ? [] : [{
+    level: Number(t.tag.slice(1)), id: t.attrGet("id"),
+    text: T[i + 1].children.filter((c) => c.type === "text" || c.type === "code_inline").map((c) => c.content).join("").trim(),
+  }]);
+});
+
+// `toc: true` in the front matter gives a page a list of its sections under the
+// title. The list is in the page twice and reading.css shows one of the two: a
+// rail beside the text on a wide screen, a closed fold below that. A single
+// <details> cannot be open on one and closed on the other without a script.
+function withContents(html, headings, rel) {
+  const link = (h) => `<a href="#${escAttr(h.id)}">${esc(h.text)}</a>`;
+  let items = "", sections = 0, sub = false;
+  for (const h of headings) {
+    if (h.level === 2) { items += `${sub ? "</ul>" : ""}${sections++ ? "</li>" : ""}\n<li>${link(h)}`; sub = false; }
+    if (h.level === 3 && sections) { items += `${sub ? "" : "\n<ul>"}\n<li>${link(h)}</li>`; sub = true; }
+  }
+  const title = html.match(/<h1[ >][\s\S]*?<\/h1>\n(?:<div class="legal-meta">.*<\/div>\n)?/);
+  if (!title || !sections) throw new Error(`${rel} asks for a contents list but has no ${title ? "section" : "title"}`);
+  const list = `<ul>${items}${sub ? "</ul>" : ""}</li>\n</ul>`;
+  const at = title.index + title[0].length;
+  return `${html.slice(0, at)}<nav class="doc-toc" aria-label="On this page">\n` +
+    `<details class="doc-toc__fold"><summary id="contents">On this page</summary>\n${list}\n</details>\n` +
+    `<div class="doc-toc__rail"><div class="doc-toc__box"><p class="doc-toc__title">On this page</p>\n${list}\n</div></div>\n</nav>\n${html.slice(at)}`;
+}
 
 // -------------------------------------------------------------------- liquid
 
@@ -310,13 +359,15 @@ async function renderPage(doc, site) {
     // blank line kramdown implies is inserted first. A following </div> still
     // ends the paragraph: block-level HTML may interrupt a paragraph.
     content = content.replace(/(<[a-zA-Z][^>]*\smarkdown="(?:1|block)"[^>]*>)[ \t]*\n(?![ \t]*\n)/g, "$1\n\n");
-    content = md.render(content)
+    const env = {};
+    content = md.render(content, env)
       .replace(/\s+markdown="(?:1|block|span)"/g, "")
       // kramdown writes table alignment as `text-align: left`.
       .replace(/style="text-align:(left|right|center)"/g, 'style="text-align: $1"')
       // kramdown puts a non-breaking space in an empty table cell, which
       // makes the cell non-empty for `empty-cells` and borders.
       .replace(/(<(t[hd])(?: [^>]*)?>)(<\/\2>)/g, "$1\u00a0$3");
+    if (page.toc) content = withContents(content, env.headings, doc.rel);
   }
   let name = page.layout;
   const seen = new Set();

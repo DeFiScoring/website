@@ -149,6 +149,8 @@ try {
   await hit("telemetry: event stored under the keyed hash", "POST", ev, { body: event, rows: "intel_events" });
   await hit("telemetry: same wallet again, out-of-range score and unknown profile dropped", "POST", ev, { body: { ...event, deFiScore: 9000, riskProfile: "Reckless", metadata: [1] }, rows: "intel_events" });
   await hit("telemetry: second chain, oversized metadata dropped", "POST", ev, { body: { eventType: "approvals_scan", hashedWallet: HASH.toUpperCase(), riskProfile: "Aggressive", metadata: { x: "y".repeat(2100) } }, rows: "intel_daily_aggregates" });
+  await hit("telemetry: a profile the site offers now keeps its name", "POST", ev, { body: { ...event, eventType: "profiler_run", deFiScore: undefined, riskProfile: "Balanced" }, rows: "intel_events" });
+  await hit("telemetry: and so does the fourth one", "POST", ev, { body: { ...event, eventType: "profiler_run", deFiScore: undefined, riskProfile: "Degen" }, rows: "intel_events" });
   await hit("telemetry: unknown event", "POST", ev, { body: { ...event, eventType: "click" } });
   await hit("telemetry: not a hash", "POST", ev, { body: { ...event, hashedWallet: "abc" } });
   await hit("telemetry: not JSON", "POST", ev, { body: "{" });
@@ -263,6 +265,8 @@ try {
   await hit("review: proxy with a multi-file implementation, truncated", "POST", au, { body: { address: C1, chain_id: 137 }, env: { ...scan, reply: verdict, AUDIT_MAX_SOURCE_CHARS: "900" } });
   world = { source: () => ({ ...verified, SourceCode: JSON.stringify({ sources: { "a.sol": { content: source } } }) }) };
   await hit("review: model answers prose, not cached", "POST", au, { body: { address: C1 }, env: { ...scan, reply: { response: "no" } } });
+  const KVN = new KV();
+  for (const response of ["null", "[]"]) await hit(`review: model answers ${response}, not cached`, "POST", au, { body: { address: C1 }, env: { ...scan, reply: { response }, DEFI_CACHE: KVN } });
   await hit("review: model fails", "POST", au, { body: { address: C1 }, env: { ...scan, reply: dead } });
   world = { source: () => ({ SourceCode: "" }) };
   await hit("review: unverified source", "POST", au, { body: { address: C1 }, env: { ...scan, reply: verdict } });

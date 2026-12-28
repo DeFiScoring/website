@@ -47,9 +47,9 @@
   var state = null, pendingImport = null;
 
   function say(msg) { S.announce(view, msg); }
-  function errorFor(r, what) {
+  function errorFor(r, what, payload) {
     if (r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429 || r.status === 503) return A.html(r, { feature: "Asset watchlists" });
-    if (r.status === 409) return '<p class="aw-err" role="alert">' + esc(what) + " is already on this list.</p>";
+    if (r.status === 409 && r.body.error === "duplicate" && payload && payload.name) return '<p class="aw-err" role="alert">You already have a list called “' + esc(payload.name) + "”. Nothing was changed. Choose another name.</p>";
     if (r.status === 404) return '<p class="aw-err" role="alert">That asset or list no longer exists. Reload to see the current lists.</p>';
     return '<p class="aw-err" role="alert">Could not save: ' + esc(what) + ". Nothing was changed. <button type=\"button\" class=\"rs-btn rs-btn--small\" data-retry>Retry</button></p>";
   }
@@ -166,9 +166,11 @@
     if (!r.ok || !r.body || !Array.isArray(r.body.lists)) {
       state = null;
       banners.innerHTML = "";
-      body.innerHTML = S.block("unavailable", { title: "Asset watchlists", missing: r.status === 0 || r.status === 404 ? "The watchlist service is not available yet." : "The watchlist service did not answer (" + r.status + ").",
-        rely: "Public research is not affected. Nothing is stored in this browser instead.", action: { label: "Try again", href: root.location.href } });
-      say("Asset watchlists unavailable.");
+      // Not served yet (404) is not an outage: trying again would not help.
+      var gone = r.status === 404;
+      body.innerHTML = S.block("unavailable", { title: "Asset watchlists", detail: gone ? "Asset watchlists are not available yet." : undefined, missing: gone ? undefined : r.ok ? "The watchlist service answered without your lists." : "The watchlist service did not answer.",
+        rely: "Public research is not affected. Nothing is stored in this browser instead.", action: gone ? { label: "Open the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
+      say(gone ? "Asset watchlists are not available yet." : "Asset watchlists unavailable.");
       return;
     }
     state = r.body;
@@ -178,10 +180,21 @@
   }
 
   // Run a write; on success reload, on failure show the reason inline with a
-  // retry that repeats exactly this request.
-  async function write(msgEl, what, method, path, payload, focusSel) {
+  // retry that repeats exactly this request. The button that started it takes
+  // no second press until the answer is there; aria-disabled keeps its focus.
+  async function write(btn, msgEl, what, method, path, payload, focusSel) {
+    if (btn.getAttribute("aria-disabled") === "true") return false;
+    btn.setAttribute("aria-disabled", "true");
+    try { return await send(btn, msgEl, what, method, path, payload, focusSel); } finally {
+      btn.removeAttribute("aria-disabled");
+      if (btn.hasAttribute("data-delete-list")) { btn.removeAttribute("data-confirm"); btn.textContent = "Delete list"; }
+    }
+  }
+  async function send(btn, msgEl, what, method, path, payload, focusSel) {
     msgEl.innerHTML = "";
     var r = await api(method, path, payload);
+    // Already gone is what was asked for, unless the service itself is not there.
+    if (r.status === 404 && method === "DELETE") { var left = await api("GET", ""); if (left.ok && left.body && Array.isArray(left.body.lists)) r = left; }
     if (r.ok) {
       await load();
       say(what + ": done.");
@@ -203,22 +216,24 @@
         say("We cannot tell whether this was saved."); return false;
       }
     }
-    msgEl.innerHTML = errorFor(r, what);
+    msgEl.innerHTML = errorFor(r, what, payload);
     var retry = msgEl.querySelector("[data-retry]");
-    if (retry) { retry.addEventListener("click", function () { write(msgEl, what, method, path, payload, focusSel); }); retry.focus(); }
+    if (retry) { retry.addEventListener("click", function () { write(btn, msgEl, what, method, path, payload, focusSel); }); retry.focus(); }
+    // Another name goes into the field, wherever the focus was.
+    else if (r.status === 409 && btn.form) btn.form.elements.name.focus();
     say(what + ": not saved.");
     return false;
   }
 
   view.addEventListener("submit", function (e) {
-    var f = e.target;
+    var f = e.target, btn = f.querySelector('[type="submit"]');
     e.preventDefault();
     if (f.hasAttribute("data-create")) {
       var name = f.elements.name.value.trim();
-      if (name) write(f.querySelector("[data-create-msg]"), "Create list " + name, "POST", "", { name: name }, "#aw-new");
+      if (name) write(btn, f.querySelector("[data-create-msg]"), "Create list " + name, "POST", "", { name: name }, "#aw-new");
     } else if (f.hasAttribute("data-rename")) {
       var id = f.getAttribute("data-rename"), nn = f.elements.name.value.trim();
-      if (nn) write(f.closest(".aw-list").querySelector("[data-list-msg]"), "Rename to " + nn, "PATCH", "/" + encodeURIComponent(id), { name: nn }, '[data-list-id="' + id + '"] h2');
+      if (nn) write(btn, f.closest(".aw-list").querySelector("[data-list-msg]"), "Rename to " + nn, "PATCH", "/" + encodeURIComponent(id), { name: nn }, '[data-list-id="' + id + '"] h2');
     }
   });
 
@@ -227,23 +242,29 @@
     if (!t) return;
     if (t.hasAttribute("data-remove")) {
       var row = t.closest("tr");
-      write(row.querySelector("[data-row-msg]"), "Remove " + t.getAttribute("data-name"), "DELETE",
+      write(t, row.querySelector("[data-row-msg]"), "Remove " + t.getAttribute("data-name"), "DELETE",
         "/" + encodeURIComponent(t.getAttribute("data-list")) + "/items/" + encodeURIComponent(t.getAttribute("data-remove")), null, '[data-list-id="' + t.getAttribute("data-list") + '"] h2');
     } else if (t.hasAttribute("data-delete-list")) {
-      // Two steps, no dialog: the first press asks, the second deletes.
+      // Two steps, no dialog: the first press asks, the second deletes. The
+      // second click of a double-click is not an answer to the question.
+      if (e.detail > 1 && t.getAttribute("data-confirm") === "1") return;
       if (t.getAttribute("data-confirm") !== "1") {
         t.setAttribute("data-confirm", "1");
         t.textContent = "Press again to delete this list and its items";
         say("Press again to delete the list.");
         return;
       }
-      write(t.closest(".aw-list").querySelector("[data-list-msg]"), "Delete list", "DELETE", "/" + encodeURIComponent(t.getAttribute("data-delete-list")), null, "#aw-new");
+      if (t.getAttribute("aria-disabled") !== "true") { t.textContent = "Deleting…"; say("Deleting the list."); }
+      write(t, t.closest(".aw-list").querySelector("[data-list-msg]"), "Delete list", "DELETE", "/" + encodeURIComponent(t.getAttribute("data-delete-list")), null, "#aw-new");
     } else if (t.hasAttribute("data-import-preview")) {
       preview();
     } else if (t.hasAttribute("data-import-confirm")) {
       confirmImport(t);
     }
   });
+
+  // A held Enter key must not run through both steps.
+  view.addEventListener("keydown", function (e) { if (e.repeat && e.key !== "Tab" && e.target.closest("[data-delete-list]")) e.preventDefault(); });
 
   async function preview() {
     var box = doc.getElementById("aw-import");
@@ -279,7 +300,7 @@
   async function confirmImport(btn) {
     var list = doc.getElementById("aw-imp-list").value, ids = chosen();
     pendingImport = pendingImport.filter(function (x) { return matched.some(function (m) { return m.source_item === x.item && ids.indexOf(m.asset_id) >= 0; }); });
-    await write(btn.closest("[data-import]").querySelector("[data-import-msg]"), "Import", "POST", "/import", { source: "local", items: pendingImport, dry_run: false, list_id: list },
+    await write(btn, btn.closest("[data-import]").querySelector("[data-import-msg]"), "Import", "POST", "/import", { source: "local", items: pendingImport, dry_run: false, list_id: list },
       '[data-list-id="' + list + '"] h2');
   }
 

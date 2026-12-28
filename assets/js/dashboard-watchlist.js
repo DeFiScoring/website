@@ -37,7 +37,7 @@
     var band = meta.glyph + " " + meta.label;
     var cov = window.DefiState.coverageLabel && window.DefiState.coverageLabel(entry.coverage);
     var covHtml = cov && entry.coverage != null && entry.coverage < 1
-      ? ' <span style="color:' + cov.color + ';font-size:11px">· ' + cov.pct + "% data</span>"
+      ? ' <span style="color:' + cov.color + ';font-size:12px">· ' + cov.pct + "% data</span>"
       : "";
     return '<span style="font-family:var(--defi-font-mono);font-weight:700">' + entry.score + "</span> " +
       '<span class="defi-band--' + esc(band) + '">' + esc(band) + "</span>" + covHtml;
@@ -106,13 +106,36 @@
       : q.used.toLocaleString() + " of " + q.limit.toLocaleString() + " watched";
   }
 
+  // The same rows again, or newer ones, with the focus and an open question
+  // where they were. For a list that arrives while the person is working in it.
+  function repaint(list) {
+    if (list.length && JSON.stringify(list) === JSON.stringify(entries)) return;
+    var a = document.activeElement, row = $("#wl-table").contains(a) && a.closest("tbody tr");
+    var spot = row && { id: entries[row.sectionRowIndex].id, control: [].indexOf.call(row.querySelectorAll("a, button"), a), at: row.sectionRowIndex };
+    var open = $("#wl-table [data-wl-confirm]"), asked = open && entries[open.closest("tr").sectionRowIndex].id;
+    var find = function (id) { return list.findIndex(function (e) { return e.id === id; }); };
+    entries = list;
+    paint();
+    if (asked && find(asked) >= 0) cellOf(find(asked)).innerHTML = actionCell(entries[find(asked)], true);
+    if (!spot) return;
+    if (!entries.length) return $("#wl-address").focus();
+    // A wallet that is gone hands the focus to the one in its place.
+    var i = find(spot.id), controls = $("#wl-table tbody").rows[i < 0 ? Math.min(spot.at, entries.length - 1) : i].querySelectorAll("a, button");
+    (controls[i < 0 ? 1 : spot.control] || controls[1]).focus();
+  }
+
   // `quiet`: the list on show may be older than the server's. Only a good
   // answer changes the page then.
-  var listRead = 0;
+  // `reading`: an answer is on its way. `owed`: one was asked for around a
+  // removal, so it may still hold the wallet that went, and is asked for again.
+  var listRead = 0, reading = false, owed = false;
   async function render(quiet) {
+    if (removing) { owed = true; return; }
     var read = ++listRead;
+    reading = true;
     var list = await api("/api/watched-wallets");
-    if (read !== listRead) return; // a later read answers for this one
+    if (read !== listRead) return; // a later read answers for this one, or the list changed since
+    reading = false;
     if (quiet && !(list.success && Array.isArray(list.entries))) return;
     if (list.__status === 401) {
       $("#wl-signin-required").style.display = "";
@@ -130,8 +153,7 @@
     }
     $("#wl-unavailable").style.display = "none";
     $("#wl-main").style.display = "";
-    entries = list.entries;
-    paint();
+    repaint(list.entries);
     showQuota();
   }
 
@@ -194,7 +216,8 @@
 
   /* ---------- remove, in two steps ---------- */
 
-  var removing = false, askedAt = 0;
+  // `person` counts the changes of who is signed in.
+  var removing = false, askedAt = 0, person = 0;
 
   // The answer can come while the person is already elsewhere on the page, and
   // must not take the focus from there. True when it is still in the list, or
@@ -221,11 +244,15 @@
 
   async function remove(button) {
     var entry = entries[button.closest("tr").sectionRowIndex];
-    var name = short(entry.wallet);
+    var name = short(entry.wallet), whom = person;
     removing = true;
+    owed = reading;
+    listRead++;
     button.textContent = "Removing…";
     var r = await api("/api/watched-wallets/" + encodeURIComponent(entry.id), { method: "DELETE" });
-    removing = false;
+    if (whom !== person) return; // the page shows somebody else's list by now
+    removing = reading = false;
+    if (owed) setTimeout(render, 0, true); // once the page shows what became of this
     // Already gone (removed in another tab) is what was asked for.
     if (!r.success && r.__status !== 404) {
       stopAsking(inList());
@@ -282,7 +309,8 @@
       whose = s.isSignedIn ? String(s.user.id) : "";
       if (before === undefined || (before === whose && !(whose && asked))) return;
       if (before !== whose) { form.reset(); clearError(); }
-      listRead++; quotaRead++; // answers that are still on their way are not about this list
+      listRead++; quotaRead++; person++; // answers that are still on their way are not about this list
+      removing = reading = false;
       entries = [];
       paint();
       $("#wl-quota").textContent = "";

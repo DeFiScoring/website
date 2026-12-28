@@ -27,9 +27,9 @@
     subscription: null,   // { tier, status, ... } or null
     wallets: [],          // [{ wallet_address, label, is_primary, ... }]
     error: null,
-    expired: false,       // a data call answered 401 while the session looked live (#1043)
+    expired: false,       // a call found no session while the session looked live (#1043)
   };
-  var early401 = false;   // a 401 that arrived before /api/auth/me had answered
+  var early401 = false;   // the same, but it arrived before /api/auth/me had answered
 
   var subscribers = [];
   var initPromise = null;
@@ -60,19 +60,23 @@
      Pages fetch their own data, so a session that ends mid-task used to show
      up only as each page's own "sign in" or empty state, under a wallet bar
      that still showed the wallet and the plan. Every /api/ response is
-     observed here (never altered): the first 401 while the session looks live
-     marks it ended, once, for every dashboard page. Calls under /api/auth/
-     are skipped, except /api/auth/me, because a wrong sign-in code or a
-     rejected signature is not an ended session. */
-  function isSessionCall(url) {
+     observed here (never altered): the first one that says there is no session
+     while it looks live marks it ended, once, for every dashboard page. The
+     status alone does not say so: a wrong sign-in code and a rejected
+     signature are 401 as well. */
+  function isApiCall(url) {
     var u;
     try { u = new URL(url, global.location.href); } catch (e) { return false; }
     var origins = [global.location.origin];
     if (WORKER) { try { origins.push(new URL(WORKER).origin); } catch (e) {} }
     if (origins.indexOf(u.origin) < 0) return false;
-    if (u.pathname.indexOf("/api/") !== 0) return false;
-    if (u.pathname.indexOf("/api/auth/") === 0) return u.pathname === "/api/auth/me";
-    return true;
+    return u.pathname.indexOf("/api/") === 0;
+  }
+
+  // What requireSession() in worker/lib/auth.js answers. With the one reason
+  // left out the server cannot check any session, so nothing is known about this one.
+  function saysNoSession(body) {
+    return !!body && body.error === "unauthorized" && body.reason !== "session_hmac_key_unset";
   }
 
   function markExpired() {
@@ -83,8 +87,10 @@
     } catch (e) {}
   }
 
-  function noteResponse(url, status) {
-    if (status !== 401 || !isSessionCall(url)) return;
+  async function noteResponse(url, r) {
+    if (!r || r.status !== 401 || !isApiCall(url)) return;
+    var body = await r.clone().json().catch(function () { return null; });
+    if (!saysNoSession(body)) return;
     if (!state.ready) { early401 = true; return; }
     markExpired();
   }
@@ -92,10 +98,11 @@
   var nativeFetch = global.fetch;
   if (typeof nativeFetch === "function" && !nativeFetch.__defiObserved) {
     var observed = function (input, init) {
-      var p = nativeFetch.apply(global, arguments);
       var url = typeof input === "string" ? input : (input && input.url) || String(input);
-      p.then(function (r) { if (r) noteResponse(url, r.status); }, function () {});
-      return p;
+      // The page gets a 401 once it is noted, so what it asks here next is up to date.
+      return nativeFetch.apply(global, arguments).then(function (r) {
+        return r && r.status === 401 ? noteResponse(url, r).then(function () { return r; }) : r;
+      });
     };
     observed.__defiObserved = true;
     global.fetch = observed;

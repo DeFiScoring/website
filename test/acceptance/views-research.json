@@ -127,8 +127,8 @@
     {
       "path": "/research/asset/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&as_of=not-a-date",
       "expect_status": 200,
-      "expect_heading": "Asset not found",
-      "$comment": "#139: a snapshot date that is not a date is not found, not an outage and not the latest snapshot."
+      "expect_heading": "Date not understood",
+      "$comment": "#139: a snapshot date that is not a date is said to be that: not a missing asset, not an outage and not the latest snapshot."
     },
     {
       "path": "/research/rating/?id=ast_fp05emyvch71mfxpj2jb5t1hfy&snapshot=ds-no-such-snapshot",

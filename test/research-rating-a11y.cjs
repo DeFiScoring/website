@@ -65,7 +65,7 @@ async function ratingPages(browser, base, vp) {
     /asset-2026\.12-demo/.test(meta) && /30 days/.test(meta) && meta.includes(base + rr(KEL, "ds-demo-2026-12-01")), meta);
   ok(`${vp.name} KEL current: the permalink shows its full address, the link itself stays inside the site`, (await page.getAttribute("[data-self]", "href")) === rr(KEL, "ds-demo-2026-12-01"));
   const copy = await page.$eval("#rr-copy", (t) => t.value);
-  ok(`${vp.name} KEL current: citation text is the one-line DefiCitation form with links that work elsewhere, and says demo`, new RegExp("^asset rating of Kelvin Bridged AUR: \\d+\\/100 severity, .+; as of 2026-12-01; model asset-2026\\.12-demo; 30-day horizon; (.+; )?" +
+  ok(`${vp.name} KEL current: citation text is the one-line DefiCitation form with links that work elsewhere, and says demo`, new RegExp("^Asset rating of Kelvin Bridged AUR: \\d+\\/100 severity, .+; as of 2026-12-01; model asset-2026\\.12-demo; 30-day horizon; (.+; )?" +
     escaped(base + rr(KEL, "ds-demo-2026-12-01")) + "; methodology " + escaped(base) + "\\/methodology\\/#asset-risk; demo data, not market data$").test(copy), copy);
   ok(`${vp.name} KEL current: the whole citation is in view`, await page.$eval("#rr-copy", (t) => t.scrollHeight <= t.clientHeight + 1 && t.scrollWidth <= t.clientWidth));
   const crumb = await parent(page);

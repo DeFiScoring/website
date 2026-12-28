@@ -31,7 +31,7 @@ async function open(browser, base, vp, route, { me = {}, account, api = () => nu
   const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: async (u, r) => {
     const body = r.request().postDataJSON();
     if (u.pathname === "/api/auth/me") await account;
-    if (u.pathname === "/api/auth/me") return user ? json(r, 200, { success: true, user, subscription: { tier: "pro", status: "active" } }) : json(r, 401, { success: false, error: "unauthenticated" });
+    if (u.pathname === "/api/auth/me") return user ? json(r, 200, { success: true, user, subscription: { tier: "pro", status: "active" } }) : json(r, 401, { success: false, error: "unauthorized" });
     if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: user && user.primary_wallet ? [{ wallet_address: WALLET, is_primary: 1 }] : [] });
     if (r.request().method() === "POST" && u.pathname.startsWith("/api/chatbot/")) sent.push({ path: u.pathname, body });
     const a = await api(u.pathname, body, sent, u);
@@ -164,7 +164,7 @@ async function profiler(browser, base, vp) {
   }
   { // the session ends while the page is open
     let status = 200;
-    const { ctx, page } = await open(browser, base, vp, route, { api: profilerApi(() => [status, status === 200 ? portfolio(LENDING) : { success: false, error: "unauthenticated" }]) });
+    const { ctx, page } = await open(browser, base, vp, route, { api: profilerApi(() => [status, status === 200 ? portfolio(LENDING) : { success: false, error: "unauthorized" }]) });
     await settled(page);
     status = 401;
     await page.locator("#risk-run-btn").focus();

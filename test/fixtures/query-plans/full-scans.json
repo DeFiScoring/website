@@ -23,7 +23,7 @@
   {"table":"feature_inputs","statements":1,"reason":"To fix: no index on the column that points to the deleted or replaced parent row.","issue":"#1732"},
   {"table":"health_scores","statements":2,"reason":"To fix: no index starts with the time column. #1732 step 6 adds it after the migration hold.","issue":"#1732"},
   {"table":"inclusion_decisions","statements":4,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use. One of them is the daily inclusion job.","issue":"#1732"},
-  {"table":"intel_events","statements":4,"reason":"To fix: no index starts with the time column. #1732 step 6 adds it after the migration hold.","issue":"#1732"},
+  {"table":"intel_events","statements":5,"reason":"To fix: no index starts with the time column. #1732 step 6 adds it after the migration hold.","issue":"#1732"},
   {"table":"job_runs","statements":2,"reason":"Accepted: the nightly job removes rows older than 30 days.","issue":"#1732"},
   {"table":"model_gate_artifacts","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
   {"table":"model_guardrail_events","statements":2,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},

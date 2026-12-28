@@ -32,16 +32,73 @@
   border-radius: 12px;
   padding: 18px 22px;
   margin: 18px 0;
+  scroll-margin-top: 88px;
 }
-.account-access [hidden] { display: none; }
+:is(.account-access, .account-data) [hidden] { display: none; }
 .account-access h2 { margin-top: 0; }
-.account-access button { margin: 3px 4px 3px 0; min-height: 44px; cursor: pointer; white-space: normal; }
-.account-access button:disabled { opacity: .55; cursor: default; }
-.account-access label { display: block; font-weight: 600; margin-bottom: .35rem; }
-.account-access input { box-sizing: border-box; max-width: 100%; min-height: 44px; padding: .6rem; font: inherit; color: var(--ds-text); background: var(--ds-bg); border: 1px solid var(--ds-text-muted); border-radius: 6px; }
-.account-access :is(a, button, input):focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 3px; }
-.account-access #account-error:empty, .account-access #account-availability:empty { display: none; }
-.account-access #account-status { overflow-wrap: anywhere; }
+:is(.account-access, .account-data, .account-dialog) button,
+.account-data a.ds-btn { min-height: 44px; cursor: pointer; white-space: normal; line-height: 1.3; text-align: center; }
+:is(.account-access, .account-dialog) button:is(:disabled, [aria-disabled="true"]), .account-data button:disabled { opacity: .55; cursor: default; }
+:is(.account-access, .account-data) label { display: block; font-weight: 600; margin-bottom: .35rem; }
+:is(.account-access, .account-data) input { box-sizing: border-box; width: 100%; min-height: 44px; padding: .6rem; font: inherit; color: var(--ds-text); background: var(--ds-bg); border: 1px solid var(--ds-text-muted); border-radius: 6px; }
+:is(.account-access, .account-data) input[aria-invalid="true"] { border-color: var(--tok-status-bad); }
+:is(.account-access, .account-data, .account-dialog) :is(a, button, input, summary):focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 3px; }
+/* Headings take the focus from script only, to start the reader at the top. */
+:is(#account-title, #account-delete-heading):focus { outline: none; }
+:is(.account-access, .account-data) p:empty { display: none; }
+:is(#account-status, #account-who) { overflow-wrap: anywhere; }
+.account-page .account-error {
+  margin: 10px 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--tok-status-bad);
+  color: var(--tok-status-bad);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.account-error:empty { display: none; }
+.account-error a.btn-link { text-decoration: underline; }
+#account-load { margin-bottom: 20px; }
+/* The ways to sign in: one under the other, each as wide as the column. */
+#account-methods, .account-end { max-width: 440px; }
+.account-method :is(button, input), .account-end button { width: 100%; }
+.account-method form > button { margin-top: 12px; }
+.account-method p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; }
+.account-method:not([hidden]) ~ .account-method:not([hidden])::before {
+  content: "or";
+  display: block;
+  margin: 14px 0;
+  text-align: center;
+  color: var(--ds-text-dim);
+}
+.account-end { display: grid; gap: 10px; margin-top: 24px; }
+.account-end .account-error { margin: 0; }
+.account-links { list-style: none; margin: 0 0 16px; padding: 0; }
+.account-links a { display: inline-block; padding: 9px 0; }
+.account-data summary { padding: 10px 0; cursor: pointer; color: var(--ds-text); font-weight: 600; }
+.account-data :is(form, #account-export-in) { max-width: 440px; }
+.account-data form > button { margin-top: 12px; }
+.account-dialog {
+  box-sizing: border-box;
+  width: min(600px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  padding: 20px 22px;
+  color: var(--ds-text);
+  background: var(--ds-bg-2);
+  border: 1px solid var(--ds-border-hi);
+  border-radius: 12px;
+}
+.account-dialog::backdrop { background: var(--ds-bg); opacity: .8; }
+.account-dialog h2 { margin: 0 0 8px; font-size: 21px; }
+.account-dialog h3 { margin: 16px 0 6px; font-size: 16px; }
+.account-dialog ul { margin: 0; padding-left: 20px; }
+.account-page .account-dialog li { font-size: 14px; line-height: 1.55; }
+.account-check { display: flex; gap: 10px; align-items: center; min-height: 44px; margin: 12px 0 4px; cursor: pointer; }
+#account-methods-title { margin: 20px 0 12px; }
+.account-check input { flex: none; accent-color: var(--ds-cyan); width: 22px; height: 22px; margin: 0; }
+.account-dialog__row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.account-dialog__row button { scroll-margin-bottom: 20px; }
+.account-dialog .account-danger { border-color: var(--tok-status-bad); color: var(--tok-status-bad); }
 .account-card h3 {
   margin: 0 0 6px;
   font-size: 17px;
@@ -53,21 +110,6 @@
   font-weight: 600;
 }
 .account-card a.btn-link:hover { text-decoration: underline; color: #fff; }
-.pill {
-  display: inline-block;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: .02em;
-  margin-left: 6px;
-  vertical-align: middle;
-}
-.pill-live {
-  background: var(--ds-cyan-soft);
-  color: var(--ds-cyan);
-  border: 1px solid rgba(0, 245, 255, 0.4);
-}
 .pref-row {
   display: flex;
   gap: 18px;

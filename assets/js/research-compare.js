@@ -103,7 +103,7 @@
     R.push({ label: "Confidence", key: function (x) { return x.rating.confidence; }, cells: ok.map(function (x) { return esc(x.rating.confidence || "n/a"); }) });
     R.push({ label: "Coverage", unit: "of required inputs", key: function (x) { return x.rating.coverage; }, cells: ok.map(function (x) { return esc(fmt(x.rating.coverage, "percent") || "n/a"); }) });
     R.push({ label: "Newest evidence", unit: "days before the snapshot", key: function (x) { return x.evidence_age_days; }, cells: ok.map(function (x) {
-      return x.evidence_observed_at == null ? NONE("No evidence") : '<span class="num">' + esc(x.evidence_age_days) + " days</span>" + '<span class="rs-sub">observed ' + esc(day(x.evidence_observed_at)) + "</span>"; }) });
+      return x.evidence_observed_at == null ? NONE("No evidence") : '<span class="num">' + esc(x.evidence_age_days) + " days</span>" + '<span class="rs-sub">observed <span class="num">' + esc(day(x.evidence_observed_at)) + "</span></span>"; }) });
     R.push({ label: "Model version", key: function (x) { return x.model_version; }, cells: ok.map(function (x) { return x.model_version ? '<span class="rs-id">' + esc(x.model_version) + "</span>" : NONE("No model"); }) });
     R.push({ label: "Rating as of", key: function (x) { return day(x.rating.as_of); }, cells: ok.map(function (x) {
       return !x.rating.as_of ? NONE("Not dated") : '<time datetime="' + esc(x.rating.as_of) + '">' + esc(String(x.rating.as_of).slice(0, 16).replace("T", " ")) + " UTC</time>"; }) });
@@ -149,19 +149,23 @@
   async function load() {
     var my = ++seq;
     var q = readQuery(), body = $("rc-body");
-    $("rc-banners").innerHTML = "";
-    S.render(body, "loading", { title: "Comparison", view: view });
+    // The loading block stands where the first notice will, above an empty body,
+    // and everything lands in one step: nothing already on screen moves down.
+    body.innerHTML = "";
+    body.setAttribute("aria-busy", "true");
+    S.render($("rc-banners"), "loading", { title: "Comparison", view: view });
     if (!q.ids.length) {
       var first = await picker([], [], q.as_of);
       if (my !== seq) return false; // a newer load owns the page
+      S.render($("rc-banners"));
       body.removeAttribute("aria-busy");
       body.innerHTML = S.block("empty", { title: "Comparison", detail: "Choose two to four assets to compare." }) + first;
       return;
     }
     var ans = await SRC.compare(q.ids, q.as_of);
     if (my !== seq) return false; // a newer load owns the page
-    body.removeAttribute("aria-busy");
     if (!ans.ok) {
+      S.render($("rc-banners"));
       S.render(body, "unavailable", { title: "Comparison", detail: ans.unserved ? ans.message : undefined, missing: ans.unserved ? undefined : ans.message, rely: "No values are shown rather than guessed.", view: view,
         action: ans.unserved ? undefined : { label: "Try again", href: location.href } });
       return;
@@ -172,7 +176,7 @@
     if (ok.length) view.dataset.asOf = day(ok[0].snapshot_as_of); // snapshot on screen, for pinned views (#233)
     var verdict = ans.comparability || { comparable: false, checks: [] };
     var b = [];
-    if (ans.demo) b.push(S.block("demo", { title: "Comparison", detail: "Invented assets and figures from the research demo fixture, not market data." }));
+    if (ans.demo) b.push(S.block("demo", { title: "Comparison", detail: "Invented assets and figures, not market data." }));
     if (ans.trimmed && ans.trimmed.length) {
       b.push('<div class="rs-historical" data-banner="trimmed"><strong>Only ' + ans.max + " assets can be compared.</strong> " + ans.trimmed.length +
         " further identifier" + (ans.trimmed.length === 1 ? " was" : "s were") + " left out: " + ans.trimmed.map(esc).join(", ") + ".</div>");
@@ -184,7 +188,6 @@
       b.push(S.block("partial", { title: c.label, detail: c.detail, rely: "Values are still shown side by side; differences are not marked while this check fails." })
         .replace('data-state="partial"', 'data-state="partial" data-check="' + esc(c.key) + '"'));
     });
-    $("rc-banners").innerHTML = b.join("");
 
     var h = [];
     if (verdict.checks.length) {
@@ -213,7 +216,7 @@
       var R = rows(ok, dimKeys);
       var mark = verdict.comparable && ok.length >= 2;
       // Transposed, through the shared table (#535): a row per measure, a column per asset.
-      h.push(window.DefiTable.html({
+      h.push('<div class="rc-fit" data-assets="' + ok.length + '">' + (ok.length > 1 ? '<p class="rs-sub rc-more">Scroll the table sideways to see ' + (ok.length > 2 ? "all " + ok.length : "both") + " assets.</p>" : "") + window.DefiTable.html({
         id: "rc-table", className: "rc-table", plain: true, region: { className: "rc-wrap" }, complete: true,
         caption: { text: ok.length + " asset" + (ok.length === 1 ? "" : "s") + " side by side" + (q.as_of ? " as published on or before " + q.as_of : ", most recent snapshots") +
           (mark ? ". Rows whose values differ are marked “Differs”." : ok.length >= 2 ? ". Differences are not marked because a comparability check failed." : ".") },
@@ -228,9 +231,12 @@
               (window.DefiWatch ? window.DefiWatch.html({ asset_id: x.asset_id, name: x.name }) : "") +
               '<button type="button" class="rc-remove" data-remove="' + esc(x.asset_id) + '">Remove<span class="defi-sr-only"> ' + esc(x.name) + " from the comparison</span></button>" };
         })),
-      }));
+      }) + "</div>");
       h.push('<p class="rs-sub">Link to this comparison: <a href="' + esc(hrefFor(shown, q.as_of)) + '" data-share>' + esc(location.origin + hrefFor(shown, q.as_of)) + "</a></p>");
     }
+    S.render($("rc-banners"));
+    $("rc-banners").innerHTML = b.join("");
+    body.removeAttribute("aria-busy");
     body.innerHTML = h.join("");
     S.announce(view, ok.length + " asset" + (ok.length === 1 ? "" : "s") + " compared. " +
       (verdict.checks.length ? (verdict.comparable ? "All comparability checks passed." : verdict.checks.filter(function (c) { return !c.ok; }).length + " comparability check(s) failed.") : ""));

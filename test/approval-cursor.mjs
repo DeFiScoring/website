@@ -100,6 +100,14 @@ const kvKey = `apprcur:v1:ethereum:${W.toLowerCase()}`;
     const row = await env.HEALTH_DB.prepare("SELECT cursor FROM job_checkpoints WHERE job = ? AND partition_key = ?").bind(APPROVAL_CURSOR_JOB, `ethereum:${wallet.toLowerCase()}`).first();
     check("scanAlertRules: the D1 cursor advanced to the scanned tip and KV is re-mirrored",
       row?.cursor === String(tip) && await env.DEFI_CACHE.get(`apprcur:v1:ethereum:${wallet.toLowerCase()}`) === String(tip), row);
+
+    // Nothing answers, and an approval of the last reading still waits to be sent.
+    const held = { approvals: ["ethereum:a:b"], waiting: [{ chain: "ethereum", token: "0x" + "11".repeat(20), spender: "0x" + "22".repeat(20), blockNumber: 7 }], told: [], at: 5 };
+    await env.HEALTH_DB.prepare("UPDATE alert_rules SET last_value = ?, last_fired_at = NULL WHERE id = 'r-e2e'").bind(JSON.stringify(held)).run();
+    globalThis.fetch = async () => new Response("offline fixture", { status: 503 });
+    const run = await quiet(() => scanAlertRules(env, { waitUntil() {} }));
+    const kept = JSON.parse((await env.HEALTH_DB.prepare("SELECT last_value FROM alert_rules WHERE id = 'r-e2e'").first()).last_value);
+    check("scanAlertRules: with no chain read, a waiting approval is told and the reading keeps the time it was made", run.fired === 1 && kept.new?.length === 1 && kept.at === 5, { run, kept });
   } finally { globalThis.fetch = realFetch; }
 }
 

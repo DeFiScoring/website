@@ -73,6 +73,8 @@
     var mod = manifest.modules[key];
     return {
       summary: mod.summary || base.summary || FAILSAFE.summary,
+      // Used, like the detail below, while no record is published.
+      summary_without_records: mod.summary_without_records || null,
       detail: mod.detail || base.detail || FAILSAFE.detail,
       // Used while no record is published: the normal text describes figures the page would then not show.
       detail_without_records: mod.detail_without_records || base.detail_without_records || null,
@@ -94,6 +96,7 @@
         : "Review date unavailable";
     if (!none && e.dataset_version) meta += " · dataset " + esc(e.dataset_version);
     var detail = (none && e.detail_without_records) || e.detail;
+    var summary = (none && e.summary_without_records) || e.summary;
 
     var sources = e.sources && e.sources.length
       ? '<div class="defi-provenance__sources"><span>Sources:</span> ' +
@@ -104,7 +107,7 @@
       '<aside class="defi-provenance" role="note" aria-label="Data provenance">' +
         '<i class="defi-provenance__icon" data-lucide="book-open" aria-hidden="true"></i>' +
         '<div class="defi-provenance__body">' +
-          '<p class="defi-provenance__summary">' + esc(e.summary) + "</p>" +
+          '<p class="defi-provenance__summary">' + esc(summary) + "</p>" +
           '<p class="defi-provenance__detail">' + esc(detail) + "</p>" +
           sources +
         "</div>" +

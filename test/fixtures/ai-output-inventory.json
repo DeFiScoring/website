@@ -34,7 +34,6 @@
     { "file": "assets/js/dashboard-score.js", "endpoint": "explain", "renders": ["explanation text under the score"], "surface": "dashboard score page" }
   ],
   "open_defects": [
-    { "id": "profile_default_moderate", "file": "worker/handlers/profile.js", "content": "riskProfile: \"Moderate\",", "acceptance": "Unparseable output yields unavailable; no default and no success." },
     { "id": "audit_model_score", "file": "worker/handlers/contract-review.js", "content": "\"  \\\"safetyScore\\\": 0-100,\\n\" +", "acceptance": "No model-originated number rendered as a score." },
     { "id": "audit_cache_unversioned", "file": "worker/handlers/contract-review.js", "content": "const cacheKey = \"audit:v1:\" + chainId + \":\" + address.toLowerCase();", "acceptance": "Cache keys include model id and prompt version." },
     { "id": "auditor_band_from_model", "file": "assets/js/ai-auditor.js", "content": "const score = typeof a.safetyScore === \"number\" ? a.safetyScore : null;", "acceptance": "No band derived from model output." },

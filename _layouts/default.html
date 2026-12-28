@@ -31,41 +31,25 @@
 {%- endcomment -%}
 <body class="ds-body">
   <a class="ds-skip" href="#main">Skip to content</a>
-  {%- comment -%}
-    Same ds-nav component the landing page uses (index.html). This layout
-    previously used `.nav` / `.nav-inner` / `.brand` / `.btn btn-primary`
-    classes that exist in NO stylesheet this layout loads (they were
-    Bootstrap-era leftovers), so every default-layout page — /pricing/,
-    /methodology/, /terms/, /privacy/, /api/, /account/ — rendered a bare
-    unstyled header. Keep this markup in lockstep with index.html's nav.
-  {%- endcomment -%}
-  <header class="ds-nav">
-    <div class="ds-nav__inner">
-      <a class="ds-brand" href="/">
-        <span class="ds-brand__mark">
-          <img src="{{ '/assets/defiscoring-logo-white-100x100.png' | relative_url }}" alt="DeFi Scoring logo" width="32" height="32">
-        </span>
-        <span class="ds-brand__text">DeFi <span class="ds-brand__accent">Scoring</span></span>
-      </a>
-      <nav class="ds-nav__links" aria-label="Primary">
-        <a href="/#features">Features</a>
-        {%- if site.research_entry %}
-        {%- assign url_head = page.url | slice: 0, 10 %}
-        <a href="/research/"{% if url_head == '/research/' %} aria-current="page"{% endif %}>Research</a>
-        {%- endif %}
-        <a href="/methodology/">Methodology</a>
-        <a href="/pricing/">Pricing</a>
-        <a href="/account/">Account / Sign in</a>
-        <a class="ds-btn ds-btn--ghost-sm" href="/dashboard/">Open App →</a>
-      </nav>
-      <button class="ds-nav__toggle" type="button" aria-label="Open menu" aria-expanded="false" data-ds-menu-toggle>
-        <span></span><span></span><span></span>
-      </button>
-    </div>
-  </header>
+  {% include site-header.html %}
   {%- include subject-search.html %}
   <main id="main" class="ds-container ds-page">
+    {%- if page.toc %}
+    {%- comment -%}
+      The long documents. scripts/build-site.mjs puts the list of sections
+      under the title; `crumb` in the front matter names the page and
+      `crumb_parent` the document it belongs to. The bar at the end stays at
+      the bottom of a narrow screen once the reader is past the first screens.
+    {%- endcomment %}
+    <div class="doc-layout">
+      <nav class="rs-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">›</span>
+        {%- if page.crumb_parent %} <a href="{{ page.crumb_parent.url }}">{{ page.crumb_parent.title }}</a> <span aria-hidden="true">›</span>{% endif %} <span aria-current="page">{{ page.crumb | default: page.title }}</span></nav>
+      {{ content }}
+      <div class="doc-back"><div class="doc-back__bar"><a class="ds-btn ds-btn--ghost-sm" href="#contents" data-doc-contents>Contents</a><span class="doc-back__here" data-doc-here></span></div></div>
+    </div>
+    {%- else %}
     {{ content }}
+    {%- endif %}
   </main>
   {% include site-footer.html %}
   {% include dashboard/intel-consent.html %}

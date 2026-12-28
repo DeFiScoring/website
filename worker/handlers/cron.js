@@ -454,9 +454,11 @@ async function scanRules(rawEnv, opts) {
 // What is stored as the rule's last reading. `at` is when the value was read, so
 // that the Alerts page does not show an old one as new: a reading that is kept
 // because nothing answered keeps its time, and one taken from a stored score has
-// the time of that score. Without an answer about approvals there is no time.
+// the time of that score.
 function datedReading(rule, state, { snapshot, held }) {
   if (!snapshot || held) return snapshot || null;
+  // No chain was read: the approvals in it are the ones of the last reading.
+  if (rule.kind === "approval_change" && state.approvals === null) return { ...snapshot, at: safeJson(rule.last_value)?.at };
   const from = { score_change: state.score, health_factor: state.health, liquidation_risk: state.health, approval_change: state.approvals }[rule.kind];
   return { ...snapshot, at: from && "readAt" in from ? from.readAt : Date.now() };
 }
@@ -985,7 +987,7 @@ async function prefetchPrices(env, rows, shared) {
  *
  * Returns { list, revoked, commits, held, hold, refused, full }. The caller runs the `commits`,
  * which advance the cursors, once the rules have used the list, and lets go of the `held`
- * D1 calls. `readAt` on the list is when it was read; undefined when no chain answered.
+ * D1 calls. `readAt` on the list is when it was read; the list is null when no chain answered.
  */
 async function fetchNewApprovals(env, wallet, shared, meter) {
   const out = { list: [], revoked: [], commits: [], held: 0, hold: false, refused: false, full: false, answered: 0 };
@@ -1002,7 +1004,8 @@ async function fetchNewApprovals(env, wallet, shared, meter) {
     } else if (shared.reader?.modeOf(chain.id) === "on") shared.fallback(chain.id, "no_approved_finality_rule");
     await scanPresent(ctx);
   }
-  out.list.readAt = out.answered ? Date.now() : undefined;
+  // Nobody answered: null, never an empty list, which would read as "no approvals".
+  if (out.answered) out.list.readAt = Date.now(); else out.list = null;
   out.refused = shared.budget.refused;
   return out;
 }

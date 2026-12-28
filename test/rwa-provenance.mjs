@@ -109,6 +109,12 @@ for (const f of rwaPages) {
     await settle();
     return { w, els, settle, domReady: async () => { ready.forEach((fn) => fn()); await settle(); } };
   };
+  {
+    const own = manifest.modules["portfolio-rwa-exposure"], m = await mount([["portfolio-rwa-exposure", ""]]);
+    const says = async (count) => { m.w.DefiRwaProvenance.setUsableRecords("portfolio-rwa-exposure", count); await m.settle(); return [own.summary_without_records, own.summary].map((s) => m.els[0].innerHTML.includes(s)).join(); };
+    const none = await says(0), some = await says(2);
+    check("banner: a module's own summary for no dated record is used exactly then", none === "true,false" && some === "false,true", [none, some]);
+  }
   const dated = /Last reviewed 1 August 2026/, none = /No dated record published/, unknown = /Review date unavailable/;
 
   let t = await mount([["custody-por", ""]]);
@@ -300,7 +306,7 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
       if (!m) noBanner.push(f); else if (!manifest?.modules?.[m[1]]) badKey.push(`${f}: ${m[1]}`);
       if (!/<script[^>]+src="[^"]*\/assets\/js\/rwa-provenance\.js/.test(h)) noScript.push(f);
       // The topbar renders dashboard_subtitle as the <p> after the page's <h1>.
-      const subtitle = (h.match(/<\/h1>\s*<p>([\s\S]*?)<\/p>/) || [])[1];
+      const subtitle = (h.match(/<div class="defi-content">\s*<p class="defi-subtitle">([\s\S]*?)<\/p>/) || [])[1];
       if (subtitle === undefined) noSubtitle.push(f);
       else if (/\bverifies\b|\bwe verify\b|\bverified by us\b/i.test(subtitle)) claimsVerify.push(f);
     }

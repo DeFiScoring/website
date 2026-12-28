@@ -93,7 +93,7 @@ The `html` values above are written as given: the screen escapes them. Every oth
 | Each change (sort, density, column, download) is spoken once through the view's live region. | `test/data-table-a11y.cjs` |
 | Column choice (`cols=`) and density (`density=`) are screen URL parameters, so a saved view (#233) carries them. | `readUrl` / `writeUrl`, `test/data-table.mjs` |
 | "Download these rows" is JSON holding the displayed rows, visible columns and order. It carries as_of, filters, model_version, snapshot_id and page, and `demo: true` plus a `-demo` filename for demo rows. Null values carry `<key>_status`. Whether a download is recorded in export history is decided under #234; spreadsheet formats are out of scope. | both tests |
-| A wide table scrolls inside a focusable region named by its caption, never the page. With `stickyHeader` the header stays visible; with `pinFirst` the row-header column holds the region's left edge. | `test/data-table-a11y.cjs` at 1280px, 390px and 200% zoom |
+| A wide table scrolls inside a region named by its caption, never the page. The region is a Tab stop only while it can scroll: the module follows the window, the text size and the content, also of HTML a page inserts itself. With `stickyHeader` the header stays visible; with `pinFirst` the row-header column holds the region's left edge. | `test/data-table-a11y.cjs` at 1280px, 390px and 200% zoom |
 | No new table markup outside the module, subfolders such as `assets/js/pro/` included. The baseline may only shrink. | `test/table-markup-baseline.mjs`, `test/fixtures/table-markup-baseline.json` |
 
 ## Figures

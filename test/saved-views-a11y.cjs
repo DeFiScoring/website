@@ -41,6 +41,7 @@ function stub(o) {
     if (!u.pathname.startsWith("/api/v1/views")) return json(404, { error: "stubbed" });
     if (o.status) return json(o.status, o.body || { error: "sign_in_required", sign_in_url: "/account/" });
     const key = method + " " + u.pathname;
+    if (st.hold && method === "DELETE") await st.hold;
     if (st.fail[key]) { const f = st.fail[key]; delete st.fail[key]; return json(f.status, f.body || { error: "server_error" }); }
     const d = st.data, rest = u.pathname.split("/").slice(4);
     if (method === "GET" && !rest.length) { const k = u.searchParams.get("kind"); return json(200, Object.assign({}, d, { views: k ? d.views.filter((v) => v.kind === k) : d.views })); }
@@ -106,6 +107,14 @@ async function lostAnswers(browser, base, vp) {
 
 async function menu(browser, base, vp) {
   // Signed-out: sign-in to save, copy link still works.
+  // A service that is not there yet, and one that does not answer now.
+  for (const [status, said] of [[404, "yet"], [503, "right now"]]) {
+    const { ctx, page } = await open(browser, base, vp, "/research/", stub({ status, body: { error: "stubbed" } }));
+    await settledIndex(page);
+    await openMenu(page);
+    ok(`${vp.name} views menu, ${status}: not available ${said}`, (await page.textContent("[data-vw-state]")).startsWith(`Saved views are not available ${said}.`), await page.textContent("[data-vw-state]"));
+    await ctx.close();
+  }
   let st = stub({ status: 401 });
   let { ctx, page, errors } = await open(browser, base, vp, "/research/?band=low", st);
   await settledIndex(page);
@@ -279,11 +288,38 @@ async function listPage(browser, base, vp) {
   const dup = writes(st).find((c) => c.method === "POST");
   ok(`${vp.name} duplicate: same kind, params and pin, new name`, dup.body.name === "Moderate, 24 Nov (copy)" && dup.body.pin_mode === "pinned" && dup.body.as_of === "2026-11-24");
   await page.click('[data-view-id="vw_old"] summary');
+  await page.focus('[data-delete-view="vw_old"]');
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  ok(`${vp.name} delete: a held Enter key only asks`, /Press again/.test(await page.textContent('[data-delete-view="vw_old"]')) && !writes(st).some((c) => c.method === "DELETE"));
+  await page.reload();
+  await page.click('[data-view-id="vw_old"] summary');
   await page.click('[data-delete-view="vw_old"]');
   ok(`${vp.name} delete: first press asks`, /Press again/.test(await page.textContent('[data-delete-view="vw_old"]')) && !writes(st).some((c) => c.method === "DELETE"));
-  await page.click('[data-delete-view="vw_old"]');
+  const del = page.locator('[data-delete-view="vw_old"]'), dels = () => writes(st).filter((c) => c.method === "DELETE").length;
+  await del.evaluate((b) => b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })));
+  ok(`${vp.name} delete: the second half of a double-click deletes nothing`, dels() === 0 && /Press again/.test(await del.textContent()));
+  st.fail["DELETE /api/v1/views/vw_old"] = { status: 429 };
+  await del.click();
+  await page.waitForSelector('[data-view-id="vw_old"] [data-row-msg] [data-access-reason="rate_limited"]');
+  ok(`${vp.name} delete: refused, the button asks again before it deletes`, (await del.textContent()) === "Delete" && !(await del.getAttribute("aria-disabled")));
+  let done;
+  st.hold = new Promise((r) => { done = r; });
+  await del.click();
+  await del.click();
+  await page.keyboard.press("Enter");
+  ok(`${vp.name} delete: says that it is working, and keeps the focus`, (await del.textContent()) === "Deleting…" && (await del.getAttribute("aria-disabled")) === "true" && (await del.evaluate((b) => b === document.activeElement)));
+  st.hold = null; done();
   await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_old"]'));
-  ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE"));
+  ok(`${vp.name} delete: second press deletes, once`, dels() === 2, dels());
+  // Deleted on another screen in the meantime: gone is what was asked for.
+  await page.click('[data-view-id="vw_cmp"] summary');
+  st.fail["DELETE /api/v1/views/vw_cmp"] = { status: 404 };
+  st.data.views = st.data.views.filter((v) => v.id !== "vw_cmp");
+  const gone = page.locator('[data-delete-view="vw_cmp"]');
+  await gone.click(); await gone.click();
+  await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_cmp"]'));
+  ok(`${vp.name} delete, gone already: done, and no failure is shown`, !(await page.$("#sv-body [role=alert]")));
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   ok(`${vp.name} list: no "Sort by" bar on a table that cannot be sorted`, (await H.emptySortBars(page)).length === 0, await H.emptySortBars(page));
   await ctx.close();
@@ -339,6 +375,14 @@ async function listPage(browser, base, vp) {
   ({ ctx, page } = await open(browser, base, vp, "/research/views/", null));
   await settledList(page);
   ok(`${vp.name} list unavailable: says screen links still work`, !!(await page.$('#sv-body [data-state="unavailable"]')) && /Screen links still open/.test(await page.textContent("#sv-body")));
+  const ways = () => page.$$eval("#sv-body a", (l) => l.map((a) => a.textContent + " " + a.getAttribute("href")).join());
+  ok(`${vp.name} list not served yet (404): says so, not that the source did not answer, and leads to the index`, /Saved views are not available yet\./.test(await page.textContent("#sv-body")) &&
+    !/did not answer|Try again/.test(await page.textContent("#sv-body")) && await ways() === "Open the asset index /research/", await page.textContent("#sv-body"));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, "/research/views/", stub({ status: 503, body: { error: "server_error" } })));
+  await settledList(page);
+  ok(`${vp.name} list, service down (503): did not answer, never "not available yet", and can be tried again`, /The source did not answer/.test(await page.textContent("#sv-body")) &&
+    !/not available yet|503/.test(await page.textContent("#sv-body")) && /^Try again \S+\/research\/views\/$/.test(await ways()), await page.textContent("#sv-body"));
   await ctx.close();
 }
 

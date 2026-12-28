@@ -68,13 +68,10 @@ export async function handleProfile(request, env) {
   try {
     const cleaned = String(raw).replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
     profile = JSON.parse(cleaned);
-  } catch {
-    profile = {
-      riskProfile: "Moderate",
-      summary: "AI returned non-JSON output. Please retry.",
-      recommendations: [],
-      _raw: typeof raw === "string" ? raw.slice(0, 500) : null,
-    };
+    if (!profile || typeof profile !== "object" || Array.isArray(profile)) throw new Error("not a JSON object");
+  } catch (e) {
+    // Nobody determined a profile, so none is named.
+    return json(errorBody("profile", e, "The AI answer could not be read. Try again."), 502);
   }
 
   if (env.PROFILE_CACHE && profile.recommendations && profile.recommendations.length) {

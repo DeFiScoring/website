@@ -15,19 +15,19 @@
     .defi-dataagg__card{border:1px solid var(--defi-border,rgba(148,163,184,.25));border-radius:14px;padding:18px;background:var(--defi-card-bg,rgba(15,23,42,.4));color:var(--defi-text,#e6ebff);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
     .defi-dataagg__head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
     .defi-dataagg__title{margin:0;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
-    .defi-dataagg__source{font-size:10px;color:var(--defi-text-dim,#94a3b8);font-weight:600}
+    .defi-dataagg__source{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-weight:600}
     .defi-dataagg__list{margin:0;padding:0;list-style:none}
     .defi-dataagg__row{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px solid rgba(148,163,184,.1);font-size:13px}
     .defi-dataagg__row:last-child{border-bottom:none}
     .defi-dataagg__label{color:var(--defi-text,#e6ebff)}
-    .defi-dataagg__sublabel{display:block;font-size:11px;color:var(--defi-text-dim,#94a3b8);margin-top:2px}
+    .defi-dataagg__sublabel{display:block;font-size:12px;color:var(--defi-text-dim,#94a3b8);margin-top:2px}
     .defi-dataagg__value{font-variant-numeric:tabular-nums;font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
     .defi-dataagg__value--up{color:#4ade80}
     .defi-dataagg__value--down{color:#fca5a5}
-    .defi-dataagg__delta{display:block;font-size:11px;font-weight:500;margin-top:2px}
+    .defi-dataagg__delta{display:block;font-size:12px;font-weight:500;margin-top:2px}
     .defi-dataagg__loading{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-style:italic}
     .defi-dataagg__error{font-size:12px;color:#fca5a5;line-height:1.5}
-    .defi-dataagg__meta{font-size:10px;color:var(--defi-text-dim,#94a3b8);margin-top:12px;text-align:right}
+    .defi-dataagg__meta{font-size:12px;color:var(--defi-text-dim,#94a3b8);margin-top:12px;text-align:right}
   `;
 
   function injectStyle() {
@@ -125,8 +125,10 @@
     return card("Aave V3 TVL by chain", "DeFiLlama", list(rows.map((r) => rowHtml(r.chain, (total ? (r.tvl / total) * 100 : 0).toFixed(1) + "% of protocol", fmtUsd(r.tvl), null))));
   }
 
-  function renderError(title, source, msg) {
-    return card(title, source, '<div class="defi-dataagg__error">Couldn\'t load: ' + escapeHtml(msg) + '</div>');
+  function renderError(title, source, reason) {
+    console.warn("[data-aggregation] " + title + " not read:", reason);
+    return card(title, source, '<div class="defi-dataagg__error"><p style="margin:0 0 10px">' + escapeHtml(source) + ' did not answer, so these figures could not be loaded.</p>' +
+      '<button type="button" class="defi-btn defi-btn--ghost" data-dataagg-retry aria-label="Try again: ' + escapeHtml(title) + '">Try again</button></div>');
   }
   function renderLoading(title, source) {
     return card(title, source, '<div class="defi-dataagg__loading">Loading…</div>');
@@ -152,12 +154,18 @@
 
     const html =
       '<div class="defi-dataagg">' +
-        (top.status === "fulfilled"    ? renderTopProtocols(top.value) : renderError("Top TVL Protocols", "DeFiLlama", top.reason && top.reason.message || "fetch failed")) +
-        (prices.status === "fulfilled" ? renderPrices(prices.value)    : renderError("Spot prices", "CoinGecko", prices.reason && prices.reason.message || "fetch failed")) +
-        (aave.status === "fulfilled"   ? renderAaveV3(aave.value)      : renderError("Aave V3 TVL by chain", "DeFiLlama", aave.reason && aave.reason.message || "fetch failed")) +
+        (top.status === "fulfilled"    ? renderTopProtocols(top.value) : renderError("Top TVL Protocols", "DeFiLlama", top.reason)) +
+        (prices.status === "fulfilled" ? renderPrices(prices.value)    : renderError("Spot prices", "CoinGecko", prices.reason)) +
+        (aave.status === "fulfilled"   ? renderAaveV3(aave.value)      : renderError("Aave V3 TVL by chain", "DeFiLlama", aave.reason)) +
       '</div>' +
       '<div class="defi-dataagg__meta">Updated ' + new Date().toLocaleTimeString() + ' · auto-refreshes every 60s while visible</div>';
     container.innerHTML = html;
+    container.querySelectorAll("[data-dataagg-retry]").forEach((b) => b.addEventListener("click", async () => {
+      await fetchDeFiData();
+      // The pressed button was drawn anew, or its card has figures now.
+      container.tabIndex = -1;
+      (container.querySelector("[data-dataagg-retry]") || container).focus({ preventScroll: true });
+    }));
   }
 
   // The script is deferred, so the page is complete here.
