@@ -138,8 +138,8 @@ const ctx = (at, over = {}) => ({ at, upgrades: fx.upgrades, endpoint: "ok", mod
   check("control: the stated record is admitted and usable", go().usable === true, go());
   for (const [name, u] of [["whose materiality is not stated", { ...up, material: undefined }], ["with no date", { ...up, at: null }], ["with an unreadable date", { ...up, at: "soon" }]])
     check(`an upgrade ${name} suspends the use as unresolved`, go({}, { upgrades: [u] }).verdict === "suspended" && go({}, { upgrades: [u] }).reason === "upgrade_unresolved", go({}, { upgrades: [u] }));
-  check("an upgrade stated to be immaterial, before the record, or later than the question does not suspend it",
-    [{ ...up, material: false }, { ...up, at: borrowRec.effective_from }, { ...up, at: "2026-12-06T00:00:00Z" }].every((u) => go({}, { upgrades: [u] }).verdict === "admitted"));
+  check("an upgrade stated to be immaterial, or later than the question, does not suspend it",
+    [{ ...up, material: false }, { ...up, at: "2026-12-06T00:00:00Z" }].every((u) => go({}, { upgrades: [u] }).verdict === "admitted"));
   for (const v of [undefined, null, "unknown"]) check(`next review ${v}: the use stays a candidate`, go({ next_review: v }).reason === "next_review_missing", go({ next_review: v }));
   check("a withdrawal with an unreadable date still withdraws", go({ withdrawn_at: "unknown" }).verdict === "withdrawn");
   for (const [name, c] of [["endpoint state", { endpoint: undefined }], ["upgrade history", { upgrades: undefined }], ["model approval", { model: undefined }]])
@@ -149,6 +149,68 @@ const ctx = (at, over = {}) => ({ at, upgrades: fx.upgrades, endpoint: "ok", mod
   const st = fx.packets.redeem.stages, bad = (f) => { const s = clone(st); f(s); return A.reconcileRedemption(s).state; };
   check("a redemption with a missing amount, a negative fee or an undated receipt is unreconciled, not settled and not an error",
     [(s) => delete s.claim, (s) => delete s.terms, (s) => { s.terms.fee = "-5"; }, (s) => delete s.transfer, (s) => { s.settled_receipt.at = null; }].every((f) => bad(f) === "unreconciled"));
+}
+
+// ── a review or evidence dated wrongly, and a reinstatement nobody declared ──
+{
+  const at = "2026-12-20T00:00:00Z", rec = borrowRec;
+  const go = (over = {}, upgrades = []) => { const r = { ...clone(rec), ...over }; return A.resolve([r], q(r), ctx(at, { upgrades })); };
+  const reviewed = (d) => ({ review: { ...rec.review, reviewed_at: d } }), collected = (d) => ({ evidence: { ...rec.evidence, collected_at: d } });
+  check("a review dated after the question, or unreadable, does not admit", ["2027-04-01T00:00:00Z", "soon"].every((d) => go(reviewed(d)).reason === "review_date_invalid" && !go(reviewed(d)).usable));
+  check("evidence with no date, an unreadable one or a later one does not admit", [undefined, "soon", "2027-04-01T00:00:00Z"].every((d) => go(collected(d)).reason === "evidence_date_invalid"));
+  check("dated exactly at the question: admitted", go({ ...reviewed(at), ...collected(at) }).usable === true, go({ ...reviewed(at), ...collected(at) }));
+  const up = { chain_id: rec.chain_id, deployment: rec.deployment, implementation_hash: rec.implementation_hash, at: "2026-12-10T12:00:00Z", material: true };
+  const later = { effective_from: "2026-12-11T00:00:00Z" }, fresh = { ...later, ...collected("2026-12-11T06:00:00Z"), ...reviewed("2026-12-12T00:00:00Z") };
+  check("a record that follows an upgrade needs newer evidence and a newer review, whether or not it declares `reinstates`",
+    go(later, [up]).detail?.gaps?.join() === "reinstatement_requires_fresh_evidence,reinstatement_requires_review" && go(fresh, [up]).usable === true, [go(later, [up]), go(fresh, [up])]);
+  check("…newer evidence alone, or a newer review alone, is not enough", go({ ...later, ...collected("2026-12-11T06:00:00Z") }, [up]).reason === "reinstatement_requires_review" && go({ ...later, ...reviewed("2026-12-12T00:00:00Z") }, [up]).reason === "reinstatement_requires_fresh_evidence");
+  check("…a record that declares `reinstates` needs both even when no upgrade is listed", go({ ...later, reinstates: "cov_x" }).detail?.gaps?.length === 2 && go({ ...fresh, reinstates: "cov_x" }).usable === true);
+  check("…an upgrade to this implementation with no date cannot be shown to be older", go(fresh, [{ ...up, at: null }]).verdict === "candidate");
+  check("…an immaterial, later or other deployment's upgrade asks for nothing", [{ ...up, material: false }, { ...up, at: "2026-12-21T00:00:00Z" }, { ...up, deployment: "dep_other" }].every((u) => go(later, [u]).usable === true));
+}
+
+// ── gaps found by an independent review (2026-12-27) ──
+{
+  const at = "2026-12-20T00:00:00Z", rec = borrowRec;
+  const mk = (over = {}, ev = {}) => ({ ...clone(rec), ...over, evidence: { ...rec.evidence, ...ev } });
+  const go = (recs, c = {}, query) => A.resolve(recs, query ?? q(recs[0]), ctx(at, { upgrades: [], ...c }));
+  const up = { chain_id: rec.chain_id, deployment: rec.deployment, implementation_hash: "impl_x", at: "2026-12-10T12:00:00Z", material: true };
+  check("only `implementation_verified: true` is verified: the text \"false\" or \"pending\", or 1, is not", ["false", "pending", 1].every((v) => go([mk({}, { implementation_verified: v })]).reason === "implementation_evidence_missing"));
+  const bare = mk(); delete bare.holder_class;
+  check("a key field stated by neither side matches nothing", go([bare]).verdict === "unsupported" && go([bare]).reason === "claim_incomplete" && go([bare]).detail.missing.join() === "holder_class", go([bare]));
+  const hex = mk({ deployment: "0xabcdef" });
+  check("an address in another letter case is the same deployment, for the use and for its upgrade", go([hex], {}, q(hex, { deployment: "0xABCDEF" })).usable === true && go([hex], { upgrades: [{ ...up, deployment: "0xABCDEF" }] }).reason === "material_upgrade");
+  const redated = mk({ effective_from: "2026-12-11T00:00:00Z", review: { reviewer: "r", reviewed_at: "2026-12-12T00:00:00Z" } }, { collected_at: "2026-12-11T06:00:00Z" });
+  check("a new record for an implementation that was already replaced is suspended from the replacement", go([redated], { upgrades: [up] }).verdict === "suspended" && go([redated], { upgrades: [up] }).detail.suspended_from === up.at, go([redated], { upgrades: [up] }));
+  check("…an upgrade at the record's own start counts too", go([mk()], { upgrades: [{ ...up, at: rec.effective_from }] }).verdict === "suspended");
+  const back = { ...up, implementation_hash: rec.implementation_hash, at: "2026-12-10T18:00:00Z" };
+  check("…unless a later change came back to it before the record started", go([redated], { upgrades: [up, back] }).usable === true && go([redated], { upgrades: [back, up] }).usable === true, go([redated], { upgrades: [up, back] }));
+  check("…coming back after the record started still needs a new record", go([mk()], { upgrades: [up, back] }).verdict === "suspended");
+  const cfg = { ...up, implementation_hash: rec.implementation_hash, config_hash: "cfg_2" };
+  check("a material change of configuration alone suspends the use and names it", go([mk()], { upgrades: [cfg] }).verdict === "suspended" && go([mk()], { upgrades: [cfg] }).detail.config_hash === "cfg_2", go([mk()], { upgrades: [cfg] }));
+  check("an upgrade entry with no deployment, no chain, or nothing in it could be this one: unresolved", [{ ...up, deployment: undefined }, { ...up, chain_id: null }, null].every((u) => go([mk()], { upgrades: [u] }).reason === "upgrade_unresolved"));
+  const early = go([mk({}, { collected_at: "2026-12-19T00:00:00Z" })]);
+  check("a review from before the evidence it reviews does not admit", early.reason === "review_before_evidence" && !early.usable, early);
+  const wd = mk({ id: "z", withdrawn_at: "2026-12-01T00:00:00Z" });
+  const next = mk({ id: "v2", effective_from: "2026-12-05T00:00:00Z" });
+  check("after a withdrawal the next record needs newer evidence and a newer review", go([wd, next]).detail?.gaps?.join() === "reinstatement_requires_fresh_evidence,reinstatement_requires_review", go([wd, next]));
+  check("…and with both it is admitted", go([wd, mk({ ...next, review: { reviewer: "r", reviewed_at: "2026-12-07T00:00:00Z" } }, { collected_at: "2026-12-06T00:00:00Z" })]).usable === true);
+  check("two records with one key and one start: a withdrawn one decides, whatever the ids; otherwise neither does", go([wd, mk({ id: "a" })]).verdict === "withdrawn" && go([mk({ id: "b" }), mk({ id: "a" })]).reason === "records_conflict");
+  check("a record with an unreadable start or end is not passed over", [{ effective_from: "bad" }, { effective_until: "bad" }].every((o) => go([mk({ id: "v2", ...o }), mk()]).reason === "effective_date_invalid"));
+  const noTerms = mk(); delete noTerms.collateral_config;
+  check("the route's own terms are required, and the other route's are refused", go([noTerms]).reason === "terms_missing" && go([mk({ redemption_terms: { fee: "5" } })]).reason === "terms_mixed");
+
+  const L = (o) => A.reconcileLedger({ unit: "USDC", decimals: 6, fee_behavior: "known", opening: "0", movements: [{ id: "1", kind: "in", amount: "1", receipt: "r" }], fees: ["0"], rounding: "0", closing: "1", ...o });
+  const two = (a, b) => L({ movements: [{ id: "1", kind: "in", amount: "1", receipt: a }, { id: "2", kind: "in", amount: "1", receipt: b }], closing: "2" });
+  check("control: the plain ledger reconciles, and trailing zeros are not precision", L({}).ok && L({ closing: "1.00000000" }).ok && two("0xab", "0xcd").ok);
+  check("amounts finer than the unit's decimals, no stated decimals, or a negative balance do not reconcile",
+    [L({ movements: [{ id: "1", kind: "in", amount: "1.0000000001", receipt: "r" }], closing: "1.0000000001" }), L({ decimals: undefined }), L({ opening: "-5", closing: "-4" })].every((x) => !x.ok));
+  check("one receipt in two letter cases is one receipt, and an object is no reference", !two("0xAB", "0xab").ok && !two("0xab", "0xAB").ok && !two({ tx: "a" }, { tx: "a" }).ok && !two({ tx: "a" }, { tx: "b" }).ok);
+  const R = (f) => { const x = clone(fx.packets.redeem.stages); f(x); return A.reconcileRedemption(x).state; };
+  check("a receipt with no reference, a failed one, an empty request, or one below the minimum is not settled",
+    [(x) => delete x.settled_receipt.ref, (x) => { x.settled_receipt.status = "failed"; }, (x) => { for (const k of ["claim", "request", "entitlement", "transfer", "settled_receipt"]) x[k].amount = "0"; x.terms.fee = "0"; },
+      (x) => { x.terms.minimum = "100000"; }, (x) => { x.terms.minimum = "some"; }].every((f) => R(f) === "unreconciled"));
+  check("…a stated success at exactly the minimum is", R((x) => { x.settled_receipt.status = "success"; x.terms.minimum = "1000"; }) === "settled");
 }
 
 console.log(`\n${pass}/${pass + fail} economic-admission checks passed`);

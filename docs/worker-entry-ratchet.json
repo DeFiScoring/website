@@ -102,11 +102,32 @@
       "ref": "#782 #234"
     },
     {
-      "lines": 1109,
+      "lines": 1107,
       "functions": 9,
       "date": "2026-12-26",
-      "reason": "dispatch and schedule lines only, no handler: the rank snapshot job (#165) and the report jobs (#782, #234) used the room kept for reviewer incidents (#232, 2 lines), the revocation ledger (#751, 2 lines) and subject alerts (#227, 3 lines). The same entry is in each of those pull requests so they merge in any order",
-      "ref": "#232 #751 #227"
+      "reason": "dispatch lines only, no handler: the route that sends another confirmation code to an alert channel, POST /api/alerts/channels/{id}/code",
+      "ref": "#1690"
+    },
+    {
+      "lines": 1113,
+      "functions": 9,
+      "date": "2026-12-27",
+      "reason": "One import and one dispatch block for /v2, off by default; the handler is worker/handlers/ratings-v2.js.",
+      "ref": "#797"
+    },
+    {
+      "lines": 1118,
+      "functions": 9,
+      "date": "2026-12-27",
+      "reason": "two daily schedule lines, their comment and two imports, no handler: the registry crosswalk job (#154) and the inclusion decisions job (#153), both off by default",
+      "ref": "#154 #153"
+    },
+    {
+      "lines": 1118,
+      "functions": 9,
+      "date": "2026-12-28",
+      "reason": "one import and one daily schedule line, no handler: the reviewer incident scan, off by default; its routes are dispatched by worker/handlers/v1/index.js",
+      "ref": "#232 #235"
     }
   ]
 }

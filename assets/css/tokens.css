@@ -11,6 +11,7 @@
   --tok-surface-2: rgba(255, 255, 255, 0.06);
   --tok-border: rgba(255, 255, 255, 0.08);
   --tok-border-hi: rgba(255, 255, 255, 0.14);
+  --tok-border-control: #6e6e80;
   --tok-text: #e8e8f0;
   --tok-text-dim: #8b8b99;
   --tok-text-muted: #808092;
@@ -108,6 +109,7 @@
   --tok-surface-2: rgba(15, 23, 42, 0.06);
   --tok-border: rgba(15, 23, 42, 0.12);
   --tok-border-hi: rgba(15, 23, 42, 0.22);
+  --tok-border-control: #6e6e80;
   --tok-text: #111827;
   --tok-text-dim: #4b5563;
   --tok-text-muted: #5b6472;
@@ -162,6 +164,7 @@
     --tok-surface-2: rgba(15, 23, 42, 0.06);
     --tok-border: rgba(15, 23, 42, 0.12);
     --tok-border-hi: rgba(15, 23, 42, 0.22);
+    --tok-border-control: #6e6e80;
     --tok-text: #111827;
     --tok-text-dim: #4b5563;
     --tok-text-muted: #5b6472;

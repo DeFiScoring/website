@@ -106,9 +106,11 @@ Alert-latency and precision targets are **to be set after baseline measurement**
   | `invalid_catalogue` | the list does not parse, or an entry lacks a unique `id`, a `protocol`, a positive integer `chain_id`, a 40-hex `address` or a `start_block` of 0 or more |
   | `no_binding` | no D1 binding |
   | `migration_not_applied` | one of the five tables is missing; the skip names them |
+  | `reader_off` | the chain reader does not serve family `control_events`; `reader` gives its reason |
 
-  When it runs, it groups deployments by chain. A chain with no log-source adapter is recorded `not_monitored` with reason `no_log_source`, and the other chains are collected. The outcome is `ok`, `partial` (some chains failed) or `failed` (all failed). The job never throws.
-- **Scheduling.** The `*/30` tick hook and the `control-events` entry in `JOB_CATALOG` are a `worker/index.js` and `worker/lib/job-lag.js` patch, `docs/handoffs/2026-12-19/S06-508-control-events-schedule.patch`, for the entry-point owner to apply. Applied as written, it passes no adapter, so every catalogued deployment reads `not_monitored` (`no_log_source`) until a log source is registered.
+  When it runs, it groups deployments by chain. A chain with no log-source adapter is recorded `not_monitored` with reason `no_log_source`, and the other chains are collected. The outcome is `ok` only when every deployment with a log source was read. It is `partial` when some were `source_unavailable` or a chain failed, and `failed` when nothing on any chain could be read. The job never throws.
+- **Log source.** `runScheduledControlEvents` opens the chain reader (`worker/lib/chain/reader.js`, family `control_events`) after the five checks above, and reads through `adapterFor(chain, "logs")`. A chain has a log source only when the source-mode record approves one for publication, the chain is listed and a routing revision for `logs` is active. A source in shadow is not asked: its deployments read `not_monitored` (`no_log_source`). Every read of a chain in one run goes to one endpoint, and `source_id` is that endpoint's id. A source that refuses a block range as too large is asked for half of it, for the rest of the run.
+- **Scheduling.** The `*/30` tick in `worker/index.js` runs the job as `control-events`, after ingestion and the snapshot builder. `JOB_CATALOG` (`worker/lib/job-lag.js`) watches it, and `worker/lib/health-baseline.js` reads its switch, so a collector that is off does not count as a gap. With `CONTROL_EVENTS_ENABLED` unset every tick records one `skipped` run, reads no table and sends no request. `test/control-events-schedule.mjs` runs the job through the reader on simulated chains.
 
 ## Not in this version
 
@@ -117,4 +119,4 @@ Alert-latency and precision targets are **to be set after baseline measurement**
 
 ## Rollback
 
-Unset `CONTROL_EVENTS_ENABLED` (or revert the schedule patch). The tables stay and keep their rows; nothing reads them for scoring. Coverage then reads `not_monitored`, and `protocol_events` stays empty as it was before.
+Unset `CONTROL_EVENTS_ENABLED`. The tables stay and keep their rows; nothing reads them for scoring. Coverage then reads `not_monitored`, and `protocol_events` stays empty as it was before.

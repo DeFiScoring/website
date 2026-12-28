@@ -16,10 +16,9 @@
 
 import { ReviewHistory } from "./review-queue-d1.js";
 import { GENESIS, refOf } from "./reviewer-store.js";
-import { hashOf } from "./review-queue-producers.js";
+import { hashOf, readInBlocks } from "./review-queue-producers.js";
 import { D1ReportRecords } from "./report-records-d1.js";
 
-const STATUS_SQL = "SELECT id, subject_type, subject_id, class, kind, rating_change_asserted, severity, status, opened_at, last_event_at, event_count, attribution_status, assignee, version";
 const ref = (id) => `incident:${id}`;
 
 const base = (r) => ({
@@ -43,8 +42,8 @@ export class D1IncidentStore extends ReviewHistory {
 
   /** For the list: every column, no snapshots, history or event ids (their number is right). */
   async scanIncidents() {
-    const { results } = await this.db.prepare(`${STATUS_SQL} FROM review_incidents ORDER BY opened_at, id`).all();
-    return results.map((r) => ({ ...base(r), event_ids: new Array(r.event_count).fill(null), attribution: r.attribution_status ? { status: r.attribution_status } : null }));
+    const rows = await readInBlocks(this.db, "SELECT id, subject_type, subject_id, class, kind, rating_change_asserted, severity, status, opened_at, last_event_at, event_count, attribution_status, assignee, version FROM review_incidents WHERE id > ? ORDER BY id LIMIT ?", "", "id");
+    return rows.sort((a, b) => a.opened_at - b.opened_at || (a.id < b.id ? -1 : 1)).map((r) => ({ ...base(r), event_ids: new Array(r.event_count).fill(null), attribution: r.attribution_status ? { status: r.attribution_status } : null }));
   }
 
   async getIncident(id) {
@@ -91,7 +90,7 @@ export class D1IncidentStore extends ReviewHistory {
 
   async verifyChain() {
     let prev = GENESIS, n = 0;
-    for (const e of (await this.db.prepare("SELECT * FROM review_queue_history ORDER BY seq").all()).results.map(stored)) {
+    for (const e of (await readInBlocks(this.db, "SELECT * FROM review_queue_history WHERE seq > ? ORDER BY seq LIMIT ?", 0, "seq")).map(stored)) {
       const { entry_hash, ...body } = e;
       if (e.prev_hash !== prev || hashOf(body) !== entry_hash) return { ok: false, broken_at: e.seq };
       prev = entry_hash; n++;

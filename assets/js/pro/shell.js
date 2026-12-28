@@ -12,12 +12,13 @@
 //   watchVsOwn(entry)                     a typed address watch is never ownership
 // ----------------------------------------------------------------------------
 
+/** Every label with a path is the title of the page it opens (test/pro-product.mjs). */
 export const PRIMARY = Object.freeze([
   { id: "overview",  label: "Overview",  path: "/dashboard/",          icon: "layout-dashboard" },
-  { id: "positions", label: "Positions", path: "/dashboard/portfolio/", icon: "grid-2x2" },
-  { id: "alerts",    label: "Alerts",    path: "/dashboard/inbox/",     icon: "bell" }, // risk inbox (#810); legacy /dashboard/alerts/ stays in the rail
+  { id: "positions", label: "Portfolio Heatmap", path: "/dashboard/portfolio/", icon: "grid-2x2" },
+  { id: "alerts",    label: "Alerts",    path: "/dashboard/alerts/",    icon: "bell" },
   { id: "reports",   label: "Reports",   path: "/dashboard/reports/",   icon: "file-text", flag: "pro_reports" },
-  { id: "more",      label: "More",      path: "/dashboard/settings/",  icon: "menu" },
+  { id: "more",      label: "More",      opens: "defi-sidebar",         icon: "menu" }, // the sidebar drawer, not a page
 ]);
 
 /** Existing destinations kept reachable from More (ten RWA tools, wallet tools, methodology). */
@@ -25,7 +26,7 @@ export const RETAINED = Object.freeze([
   "/dashboard/rwa-asset-score/", "/dashboard/issuer-due-diligence/", "/dashboard/custody-por/", "/dashboard/oracle-integrity/",
   "/dashboard/liquidity-redemption/", "/dashboard/legal-compliance/", "/dashboard/yield-risk-adjusted/", "/dashboard/portfolio-rwa-exposure/",
   "/dashboard/audit-toolkit/", "/dashboard/rwa-chatbot/",
-  "/dashboard/alerts/", "/dashboard/workspace/", "/dashboard/scanner/", "/dashboard/approvals/", "/dashboard/watchlist/", "/dashboard/score/", "/methodology/",
+  "/dashboard/inbox/", "/dashboard/workspace/", "/dashboard/scanner/", "/dashboard/approvals/", "/dashboard/watchlist/", "/dashboard/score/", "/methodology/",
 ]);
 
 export function navFor({ signedIn = false, role = "member", flags = {} } = {}) {

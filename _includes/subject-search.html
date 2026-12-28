@@ -1,15 +1,18 @@
 {%- comment -%}
   Find a subject from any page (issue 536), in both layouts. Shown only while
-  `research_entry` is on, like every other way into the research screens.
+  `research_entry` is on, like every other way into the research screens. A page
+  that searches the same subjects itself sets `subject_search: false` in its
+  front matter, so that nobody has to guess which of two fields to use.
   Works without JavaScript: the form opens the asset index with the text as its
   filter. Behaviour and rules: assets/js/subject-search.js.
 {%- endcomment -%}
 {%- if site.research_entry %}
+{%- unless page.subject_search == false %}
 <link rel="stylesheet" href="{{ '/assets/css/subject-search.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <form class="ss" role="search" aria-label="Find a subject" action="/research/" method="get" data-subject-search data-state="idle">
   <div class="ss-row">
     <label for="ss-q">Find an asset, issuer or address</label>
-    <input id="ss-q" name="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" aria-describedby="ss-hint">
+    <input id="ss-q" name="q" type="search" placeholder="Asset, issuer or address" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" aria-describedby="ss-hint">
     <button type="submit">Search</button>
   </div>
   <p class="ss-hint" id="ss-hint">Name, ticker, contract or wallet address, or an identifier such as ast_…</p>
@@ -17,4 +20,5 @@
   <ul class="ss-list" data-ss-results aria-label="Search results" hidden></ul>
 </form>
 <script src="{{ '/assets/js/subject-search.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
+{%- endunless %}
 {%- endif %}

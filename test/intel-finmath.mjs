@@ -260,7 +260,7 @@ check("every error code is reachable from a fixture or documented", F.ERROR_CODE
     [{ ...arch, pd12: 0.02 }, "invalid_decimal"], [{ ...arch, ead: "1e" }, "invalid_decimal"],
     [{ ...arch, pd12: "1.01" }, "out_of_range"], [{ ...arch, lgd: "-0.1" }, "out_of_range"], [{ ...arch, ead: "-1" }, "out_of_range"], [{ ...arch, eir: "-0.01" }, "out_of_range"],
     [{ ...arch, currency: "usd" }, "invalid_unit"], [{ ...arch, currency: undefined }, "invalid_unit"],
-    [{ ...arch, scale: 19 }, "invalid_scale"], [{ ...arch, scale: 1.5 }, "invalid_scale"],
+    [{ ...arch, scale: 19 }, "invalid_scale"], [{ ...arch, scale: -1 }, "invalid_scale"], [{ ...arch, scale: "2" }, "invalid_scale"], [{ ...arch, scale: 1.5 }, "invalid_scale"],
     [{ ...arch, rounding: undefined }, "invalid_rounding"], [{ ...arch, rounding: "bankers" }, "invalid_rounding"],
     [{ ...arch, provenance: undefined }, "missing_provenance"], [{ ...arch, provenance: "  " }, "missing_provenance"],
   ];

@@ -26,6 +26,13 @@
  * whose model family has no evaluator answers 503 `evaluator_unavailable`,
  * no-store.
  *
+ * The chain follows the source licences as they are now (#195), by the rule of
+ * the evidence read: a value from a source that is not cleared is null, with
+ * `withheld_under_licence` and the licence, and `values_withheld` is true. Such
+ * a body is no-store with no ETag, so an answer cached while the licence held
+ * is never confirmed after it ended. The recomputation itself, `equal` and the
+ * hashes use the stored values and are unchanged.
+ *
  * Payload tags (read time, outside the hashed item): every subject carries
  * `subject_type` and `subject_id` beside `type` and `id`, and `overall` and
  * each dimension carry `quantity: 'risk_severity'`.
@@ -33,6 +40,8 @@
 
 import { currentSnapshot, getSnapshot, getItem, reconstruct, publicSubject, tagValues } from '../lib/snapshot.js';
 import { SNAPSHOT_EVALUATORS } from '../lib/risk-cohort.js';
+import { licensedChain } from '../lib/evidence.js';
+import { resolveRegister } from './v1/evidence.js';
 
 const ID = /^[0-9a-f]{64}$/;
 
@@ -62,7 +71,7 @@ export async function handleSnapshots(request, env, opts = {}) {
   }
 }
 
-async function readSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, now = () => new Date().toISOString(), maxAgeSeconds = Infinity } = {}) {
+async function readSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, now = () => new Date().toISOString(), maxAgeSeconds = Infinity, ...opts } = {}) {
   const url = new URL(request.url);
   if (url.pathname !== '/api/v1/snapshots' && !url.pathname.startsWith('/api/v1/snapshots/')) return null;
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, NO_STORE);
@@ -94,7 +103,8 @@ async function readSnapshots(request, env, { evaluators = SNAPSHOT_EVALUATORS, n
       if (r.status === 'integrity_error') return json(r, 500, NO_STORE);
       if (r.status === 'evaluator_unavailable') return json({ status: r.status, snapshot_id: id, subject: publicSubject(type, sid), family_id: r.family_id }, 503, NO_STORE);
       if (r.status !== 'ok') return json({ status: r.status }, 404, NO_STORE);
-      return json({ snapshot_id: id, subject: publicSubject(type, sid), ...r, published: tagValues(r.published), recomputed: tagValues(r.recomputed) }, 200, ...cached(r.model_withdrawn, r.superseded, id));
+      const { chain, withheld } = licensedChain(r.chain, resolveRegister(opts, new Date(now()).getTime()));
+      return json({ snapshot_id: id, subject: publicSubject(type, sid), ...r, chain, ...(withheld ? { values_withheld: true } : {}), published: tagValues(r.published), recomputed: tagValues(r.recomputed) }, 200, ...cached(r.model_withdrawn || withheld, r.superseded, id));
     }
     const r = await getItem(db, id, type, sid);
     if (r.status === 'integrity_error') return json(r, 500, NO_STORE);

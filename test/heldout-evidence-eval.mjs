@@ -1,8 +1,11 @@
 // #866 v2 verification. Every arm, reviewer and receipt is a synthetic rehearsal.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ARMS } from '../worker/lib/heldout-eval.js';
 import { registeredInputs, reportEvidenceStudy, studyReviewPacket } from '../worker/lib/heldout-study.js';
 import { hashOf } from '../worker/lib/pi-hash.js';
+import { run as privateSet } from '../scripts/validation/heldout-private.mjs';
 import { evidenceCases } from './fixtures/heldout-eval/study-cases.mjs';
 import { DEVELOPMENT, REGRESSIONS, FIXTURE_SALT, evidenceKey } from './fixtures/heldout-eval/adjudicator-key.mjs';
 import { fixtureLedgers, scriptedReview, scriptedSubmissions, templateResponse } from './fixtures/heldout-eval/rehearsal.mjs';
@@ -69,6 +72,51 @@ check('duplicate or unblinded ratings are refused', rejects(() => reportEvidence
 const incomplete = reportEvidenceStudy({ ...args, review: { ...review, adjudication: review.adjudication.slice(1) } });
 check('unresolved ratings stop the comparison without counting the draft as accepted', incomplete.stops.some((stop) => stop.reason === 'incomplete_adjudication')
   && incomplete.decision.comparison === null && incomplete.adjudication.pending === 1);
+
+console.log('Private set');
+{
+  const options = { template: registration, published: [...cases, ...DEVELOPMENT, ...REGRESSIONS], split, date: '2026-12-27' };
+  // Invented stand-ins for a private set: other identifiers, incidents and evidence.
+  const own = cases.map((c) => ({ ...c, id: `private-${c.id}`, cluster: `private/${c.cluster}`, prompt: { ...c.prompt, evidence: { ...c.prompt.evidence, note: 'invented' } } }));
+  const ownKey = Object.fromEntries(own.map((c) => [c.id, answerKey[c.id.slice(8)]]));
+  const at = own.findIndex((c) => !ownKey[c.id].abstain), id = own[at].id;
+  const other = { ...ownKey, [id]: { ...ownKey[id], answer: '1' } };
+  const folders = [];
+  const folder = (files) => { const d = mkdtempSync(join(tmpdir(), 'heldout-')); folders.push(d);
+    for (const [f, v] of Object.entries({ 'cases.json': own, 'answers-1.json': ownKey, 'answers-2.json': ownKey, ...files })) writeFileSync(join(d, f), JSON.stringify(v)); return d; };
+  const load = (d, f) => JSON.parse(readFileSync(join(d, f), 'utf8'));
+  const refused = (d, text, command = 'freeze') => { const r = privateSet(command, d, options); return !r.ok && r.lines.some((l) => l.includes(text)); };
+
+  const d = folder({});
+  const frozen = privateSet('freeze', d, options);
+  const shared = existsSync(join(d, 'share')) ? readFileSync(join(d, 'share/registration.json'), 'utf8') + readFileSync(join(d, 'share/candidate-inputs.json'), 'utf8') : '';
+  check('two equal keys freeze a private set, and a second freeze is refused', frozen.ok && refused(d, 'already frozen'), frozen.lines);
+  check('the shared files hold no answer, salt or incident', shared && !shared.includes('private/holdout') && !shared.includes(load(d, 'coordinator-only.json').salt)
+    && !/"(abstain|breach|disagreement|answer|decomposable)":\s*(true|false|null|")/.test(shared));
+  check('an unchanged set passes the check', privateSet('check', d, options).ok);
+  writeFileSync(join(d, 'submissions.json'), JSON.stringify(scriptedSubmissions(load(d, 'share/registration.json'), load(d, 'share/candidate-inputs.json'))));
+  const made = privateSet('packet', d, options);
+  check('the review sheet hides the arms, and the join key stays outside the shared folder', made.ok && load(d, 'share/review-packet.json').items.length === 480
+    && !/single_small|single_large|panel_3|"arm"/.test(readFileSync(join(d, 'share/review-packet.json'), 'utf8')) && existsSync(join(d, 'coordinator-join-key.json')) && !existsSync(join(d, 'share/coordinator-join-key.json')), made.lines);
+  const coordinator = load(d, 'coordinator-only.json');
+  writeFileSync(join(d, 'coordinator-only.json'), JSON.stringify({ ...coordinator, key: other }));
+  check('an answer changed after the freeze is found', refused(d, 'the answer key', 'check'));
+  writeFileSync(join(d, 'coordinator-only.json'), JSON.stringify(coordinator));
+  writeFileSync(join(d, 'cases.json'), JSON.stringify(own.map((c, i) => i ? c : { ...c, prompt: { ...c.prompt, cutoff: 1 } })));
+  check('a case changed after the freeze is found', refused(d, 'evidence_mismatch', 'check'));
+
+  check('two keys that differ need a settled entry, and only for that case', refused(folder({ 'answers-2.json': other }), 'the two keys differ')
+    && privateSet('freeze', folder({ 'answers-2.json': other, 'settled.json': { [id]: ownKey[id] } }), options).ok
+    && refused(folder({ 'settled.json': { [id]: ownKey[id] } }), 'was not in dispute'));
+  check('a missing or malformed answer is refused', refused(folder({ 'answers-1.json': { ...ownKey, [id]: { ...ownKey[id], answer: 'about 5' } } }), 'does not match')
+    && refused(folder({ 'answers-2.json': Object.fromEntries(Object.entries(ownKey).slice(1)) }), '119 entries'));
+  check('a published case, incident or evidence cannot be part of a private set', refused(folder({ 'cases.json': own.map((c, i) => i ? c : { ...c, cluster: cases[0].cluster }) }), 'the incident is published')
+    && refused(folder({ 'cases.json': own.map((c, i) => i ? c : { ...c, prompt: cases[0].prompt }) }), 'the evidence is published')
+    && refused(folder({ 'cases.json': own.map((c, i) => i ? c : { ...c, id: cases[0].id }) }), 'the identifier is published'));
+  check('a set of the wrong size is refused', refused(folder({ 'cases.json': own.slice(0, 119), 'answers-1.json': Object.fromEntries(Object.entries(ownKey).slice(0, 119)), 'answers-2.json': Object.fromEntries(Object.entries(ownKey).slice(0, 119)) }), 'invalid_cohort'));
+  check('a folder inside a git checkout is refused', refused(new URL('.', import.meta.url).pathname, 'inside a git checkout'));
+  for (const f of folders) rmSync(f, { recursive: true, force: true });
+}
 
 console.log('Measurements and stop rules');
 const panel = final.arms.panel_3_plus_1;

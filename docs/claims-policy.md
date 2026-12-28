@@ -24,7 +24,7 @@ A claim from one of the classes below appears only when an evidence record backs
 |---|---|---|
 | `immediacy` | "real-time", "instant", "live prices" | A published latency and cadence measurement next to the phrase (#254). |
 | `probability` | "probability of default", "likelihood of loss" | None is enough. A score is not a probability (#178, #249). Allowed only in a negation. |
-| `credit_rating` | "credit score", "FICO", "creditworthy" | The wallet-score naming decision (#545). No new credit, lending or probability wording is added until then. |
+| `credit_rating` | "credit score", "FICO", "creditworthy" | Only the name "credit score" (#545, decided 2026-12-26). No comparison with a consumer score, no "creditworthy" and no lending use until outcomes are validated (#248, #249). |
 | `ai_quality` | "AI-powered", "AI-driven" | A model card stating what the AI component decides and how it is validated (#181). |
 | `grade_audit` | "institutional-grade", "audited by", "fully audited" | A dated audit report or external review record (#544). |
 | `compliance` | "MiCA-compliant", "SEC-compliant", "ensures compliance" | A legal review record. The site makes no compliance determination (#543). |
@@ -71,11 +71,11 @@ There were 96 matches in 52 entries:
 | `pending_decision` | 20: 17 product-name lines awaiting #545, 2 "Instant" tagline lines (#539), and "SLA by contract" (#223) |
 | `reword_proposed` | 9 |
 
-The `reword_proposed` entries (nine at proposal; eight remain):
+The `reword_proposed` entries (nine at proposal; six remain):
 - "Real-time TVL" on the dashboard;
 - "free score instantly" on pricing;
-- "Every protocol score linked to its … audits";
-- "detect every protocol you've interacted with";
+- ~~"Every protocol score linked to its … audits"~~: reworded 2026-12-26 (the page names the summaries it lists). The entry is removed;
+- ~~"detect every protocol you've interacted with"~~: reworded 2026-12-26. The entry is removed;
 - the "AI-powered" badge;
 - ~~the disclaimer's "AI-driven analysis"~~: reworded 2026-12-16 (scores are rule-based; AI-written text is labelled as commentary). The entry is removed;
 - three issuer compliance or grade phrases in the RWA scripts (#128).

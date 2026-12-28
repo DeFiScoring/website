@@ -47,7 +47,7 @@ const grant = (id, roles) => ({ id, roles, granted_by: "owner-designate", grante
 const gate = R.reviewerGate(json("tools/intel/contracts/reviewer-authz.v1.json"), { version: 1, grants: [grant("eng-1", ["engineering-reviewer"]), grant("rev-1", ["revocation-reviewer"])] },
   { identities: json("tools/intel/contracts/identities.v1.json"), environment: "intel-local", credentialFor: () => ({ name: "INTEL_REVIEWER_TOKEN", key_id: "rev-key", issued_at: iso(T0 - DAY) }), audit: R.createAuthzAudit() });
 const rightsPermit = () => ({ permitted: true });
-const DEPS = { resolveIdentity: () => ({ status: "resolved" }), rightsPermit, authorizeDecision: gate };
+const DEPS = { evidenceCollected: () => ({ collected: true }), resolveIdentity: () => ({ status: "resolved" }), rightsPermit, authorizeDecision: gate };
 const PROC = { role: "processor", id: "intel-processor" }, ENG = { role: "reviewer", id: "eng-1" };
 const adm = A.createAdmission();
 let tick = T0;
@@ -75,12 +75,12 @@ async function noticeAt(at, o = {}) {
 const REL = [];
 async function releaseAt(at, list) {
   const prev = REL.at(-1) ?? null, generation = REL.length + 1;
-  const b = await M.buildManifest({ admission: adm, items: list, generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest }, created_at: iso(at), expires_at: iso(at + 14 * DAY) }, { rightsPermit, getObject });
+  const b = await M.buildManifest({ admission: adm, items: list, generation, previous: prev && { generation: prev.generation, manifest_digest: prev.digest, manifest: prev.manifest }, created_at: iso(at), expires_at: iso(at + 14 * DAY) }, { rightsPermit, getObject });
   const signed = await M.signManifest(b.manifest, signer);
   const notice = await noticeAt(at);
   const p = await P.publishChannel({ release: signed, verify: { trustedKeys, current: prev && { generation: prev.generation, manifest_digest: prev.digest } }, log: adm.log, getObject, rightsPermit, channel: { name: CHANNEL, previous: prev && { generation: prev.generation, manifest_sha256: prev.manifest_sha256 } }, notice: notice.payload, signer, now: iso(at) });
   if (!p.ok) throw new Error(`publish ${generation}: ${p.reason} ${p.detail}`);
-  const r = { generation, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256, files: p.files, notice, at, records: p.records };
+  const r = { generation, manifest: b.manifest, digest: await M.manifestDigest(b.manifest), manifest_sha256: p.manifest_sha256, files: p.files, notice, at, records: p.records };
   REL.push(r);
   return r;
 }

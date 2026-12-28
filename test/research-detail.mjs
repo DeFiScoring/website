@@ -123,7 +123,7 @@ check("asset(): latest snapshot by default", r.ok && r.latest && r.snapshot.as_o
 r = await SRC.asset(aur.asset.asset_id, "2026-11-30");
 check("asset(as_of): the snapshot in force on that date", r.ok && !r.latest && r.snapshot.as_of.startsWith("2026-11-24"));
 r = await SRC.asset(aur.asset.asset_id, "2026-01-01");
-check("asset(as_of before any snapshot): not-found with the dates that exist", !r.ok && r.reason === "not-found" && r.snapshots.length === 2);
+check("asset(as_of before any snapshot): not-found with the dates that exist", !r.ok && r.reason === "not-found" && r.snapshots.length === 2 && r.lacks === "day" && /^No snapshot of .+ was published on or before/.test(r.message));
 r = await SRC.asset("ast_00000000000000000000000000");
 check("unknown identifier: not-found", !r.ok && r.reason === "not-found");
 r = await SRC.asset("KEL");

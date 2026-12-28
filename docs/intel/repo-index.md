@@ -99,7 +99,7 @@ node --import ./test/lib/net-guard.mjs test/intel-repo-index.mjs
 
 Synthetic repositories cover: one planted file per exclusion rule; a symlink out of the tree, a submodule, a newline path and a configured git filter that must not run; dirty, staged and untracked changes that must not affect the result; two revisions whose difference equals `git diff` over indexed paths; tampering with and without a recomputed digest; policy and waiver refusals; INT-035 builds and incremental updates over pinned snapshots; the CLI's exit codes. A read-only run indexes and verifies this repository's HEAD.
 
-The suite is in the `deferred` lane of `test/manifest.json` until its runner line is added (requested on #200).
+The suite runs in `npm test` (lane `runner` in `test/manifest.json`).
 
 ## Limitations
 

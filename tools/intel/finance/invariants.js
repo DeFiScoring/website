@@ -12,12 +12,14 @@
  * worker/lib/loan-health.js and worker/lib/decimal.js.
  *
  * Expected values come from an injected numerical REFERENCE (REFERENCE_INTERFACE).
- * defaultReference below is a small exact rational oracle over BigInt that
- * shares no code with worker/lib. It is PROVISIONAL UNTIL DeFiScoring/website#1112
- * (INT-044, independent numerical references) supplies the qualified one.
- * Chain-state examples come from an injected FIXTURE SOURCE (FIXTURE_INTERFACE),
- * PROVISIONAL UNTIL DeFiScoring/website#1113 (INT-045, chain-state fixtures);
- * only synthetic sources exist today.
+ * defaultReference below computes with the exact rationals and the rounding of
+ * INT-044 (tools/intel/lib/numref.js, #1112). numref has no health factor, so
+ * the lending rules (eligibility, base units, scopes) are stated here. They
+ * share no code with worker/lib.
+ * Examples come from an injected FIXTURE SOURCE (FIXTURE_INTERFACE). The suite
+ * takes amounts from the INT-045 fixtures (tools/intel/lib/chainacct.js, #1113),
+ * which hold no price and no liquidation threshold. Only synthetic sources
+ * are accepted: no chain state has been admitted (#1093).
  *
  * A check returns true / { ok: true }, { ok: false, reason, detail },
  * { discard: true, reason } when an applicability condition is not met, or
@@ -28,6 +30,7 @@
  */
 import { G, formatScaled } from "./prng.js";
 import { checkProperty, validateRegister } from "./property.js";
+import { CONTRACT_VERSION as NUMREF_VERSION, rat, radd, rsub, rmul, rdiv, rcmp, ratRound, ratOfDecimalText } from "../lib/numref.js";
 
 export const INVARIANTS_VERSION = "1";
 export const REPORT_SCHEMA = "intel.financial-invariants.report/1";
@@ -41,11 +44,10 @@ export const SUT_INTERFACE = Object.freeze({
   decimal: Object.freeze({ add: "function", sub: "function", mul: "function", div: "function", cmp: "function", round: "function", normalize: "function" }),
 });
 export const REFERENCE_INTERFACE = Object.freeze({
-  id: "string", provisional_until: "array",
+  id: "string", arithmetic: "string",
   positionTotals: "function", protocolHealth: "function", scopeTotals: "function", scopeOf: "function",
 });
-export const FIXTURE_INTERFACE = Object.freeze({ id: "string", provisional_until: "array", synthetic: "boolean", legs: "function", positions: "function" });
-export const PROVISIONAL = Object.freeze({ reference: "DeFiScoring/website#1112", fixtures: "DeFiScoring/website#1113" });
+export const FIXTURE_INTERFACE = Object.freeze({ id: "string", synthetic: "boolean", legs: "function", positions: "function" });
 
 /** Documented divergences of the system under test, found by these properties. */
 export const DIVERGENCES = Object.freeze({
@@ -56,27 +58,14 @@ export const DIVERGENCES = Object.freeze({
 
 // ---------------------------------------------------------------- exact rationals (oracle)
 
-const gcd = (a, b) => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; };
-export function q(n, d = 1n) {
-  if (d === 0n) throw new RangeError("q: zero denominator");
-  if (d < 0n) { n = -n; d = -d; }
-  const g = gcd(n, d) || 1n;
-  return { n: n / g, d: d / g };
-}
+// INT-044's rationals under short names; this module has no arithmetic of its own.
+export const q = rat, qAdd = radd, qSub = rsub, qMul = rmul, qDiv = rdiv, qCmp = rcmp;
 const DEC_RE = /^(-)?(\d+)(?:\.(\d+))?$/;
 export function qDec(s) {
-  const m = DEC_RE.exec(String(s));
-  if (!m) throw new TypeError(`qDec: not a decimal ${JSON.stringify(s)}`);
-  const f = m[3] || "";
-  const n = BigInt(m[2] + f);
-  return q(m[1] ? -n : n, 10n ** BigInt(f.length));
+  if (!DEC_RE.test(String(s))) throw new TypeError(`qDec: not a decimal ${JSON.stringify(s)}`);
+  return ratOfDecimalText(String(s));
 }
 export const qFrac = (s) => { const [a, b] = String(s).split("/"); return q(BigInt(a), BigInt(b)); };
-export const qAdd = (a, b) => q(a.n * b.d + b.n * a.d, a.d * b.d);
-export const qSub = (a, b) => q(a.n * b.d - b.n * a.d, a.d * b.d);
-export const qMul = (a, b) => q(a.n * b.n, a.d * b.d);
-export const qDiv = (a, b) => q(a.n * b.d, a.d * b.n);
-export const qCmp = (a, b) => { const x = a.n * b.d - b.n * a.d; return x < 0n ? -1 : x > 0n ? 1 : 0; };
 export const qSum = (list) => list.reduce(qAdd, q(0n));
 export const qAbs = (a) => q(a.n < 0n ? -a.n : a.n, a.d);
 export const qIsZero = (a) => a.n === 0n;
@@ -84,19 +73,7 @@ export const qPow10 = (k) => (k >= 0 ? q(10n ** BigInt(k)) : q(1n, 10n ** BigInt
 export const ULP18 = q(1n, 10n ** 18n);
 
 /** Mantissa of x at `places`, rounded by mode: half_even | half_up (away from zero) | trunc | floor | ceil. */
-export function qRoundMantissa(x, places, mode = "half_even") {
-  const num = x.n * 10n ** BigInt(places), den = x.d;
-  let t = num / den; const r = num % den;                // trunc toward zero
-  if (r === 0n) return t;
-  const neg = num < 0n, ar = r < 0n ? -r : r;
-  const away = () => { t += neg ? -1n : 1n; };
-  if (mode === "trunc") return t;
-  if (mode === "floor") { if (neg) away(); return t; }
-  if (mode === "ceil") { if (!neg) away(); return t; }
-  const twice = 2n * ar;
-  if (twice > den || (twice === den && (mode === "half_up" || t % 2n !== 0n))) away();
-  return t;
-}
+export const qRoundMantissa = (x, places, mode = "half_even") => ratRound(x, places, mode === "trunc" ? "toward_zero" : mode);
 /** x rounded to `places`, as a decimal string with exactly that many places. */
 export const qFixed = (x, places, mode = "half_even") => formatScaled(qRoundMantissa(x, places, mode), places);
 export const qRound = (x, places, mode = "half_even") => q(qRoundMantissa(x, places, mode), 10n ** BigInt(places));
@@ -108,7 +85,7 @@ export function qToDecimal(x) {
 }
 const qStr = (x) => `${x.n}/${x.d}`;
 
-// ---------------------------------------------------------------- reference (provisional until #1112)
+// ---------------------------------------------------------------- reference (rules here, arithmetic from INT-044)
 
 const BASE_DECIMALS = 8, PERCENT = 10_000n, WAD = 10n ** 18n;
 function shockFactor(pct) { return pct == null || pct === "" ? q(1n) : qAdd(q(1n), qDiv(qDec(pct), q(100n))); }
@@ -122,10 +99,10 @@ function legTerms(legs, shocks = {}) {
     return { id: l.id, side: l.side, value, eligible, lt, weighted: eligible ? qMul(value, q(BigInt(lt), PERCENT)) : q(0n) };
   });
 }
-/** Independent exact rational reference. PROVISIONAL until DeFiScoring/website#1112. */
+/** Exact rational reference, written apart from worker/lib. `arithmetic` names the INT-044 module it computes with. */
 export const defaultReference = Object.freeze({
   id: "intel-fininv-rational/1",
-  provisional_until: Object.freeze([PROVISIONAL.reference]),
+  arithmetic: NUMREF_VERSION,
   /** Exact eligible collateral, weighted collateral and debt; legs must have numeric prices. */
   positionTotals({ legs, shocks = {} }) {
     const t = legTerms(legs, shocks);
@@ -192,15 +169,14 @@ function shapeProblems(obj, iface, at) {
 export const validateSut = (sut) => shapeProblems(sut, SUT_INTERFACE, "sut");
 export function validateReference(ref) {
   const p = shapeProblems(ref, REFERENCE_INTERFACE, "reference");
-  if (Array.isArray(ref?.provisional_until) && ref.provisional_until.length && !ref.provisional_until.includes(PROVISIONAL.reference)) p.push(`reference.provisional_until must name ${PROVISIONAL.reference} until it lands`);
+  if (!p.length && ref.arithmetic !== NUMREF_VERSION) p.push(`reference.arithmetic must be ${NUMREF_VERSION}`);
   return p;
 }
-/** A chain-state fixture source: { id, provisional_until, synthetic, legs(), positions() }. Provisional until #1113. */
+/** A source of examples: { id, synthetic, legs(), positions() }. */
 export function validateFixtureSource(src) {
   const p = shapeProblems(src, FIXTURE_INTERFACE, "fixtures");
   if (p.length) return p;
-  if (!src.provisional_until.includes(PROVISIONAL.fixtures)) p.push(`fixtures.provisional_until must name ${PROVISIONAL.fixtures}`);
-  if (src.synthetic !== true) p.push("fixtures.synthetic must be true until chain-state fixtures are admitted (#1113)");
+  if (src.synthetic !== true) p.push("fixtures.synthetic must be true: no chain-state fixture has been admitted (#1093)");
   for (const [i, x] of src.legs().entries()) if (!Array.isArray(x?.legs)) p.push(`fixtures.legs()[${i}].legs must be an array`);
   for (const [i, x] of src.positions().entries()) if (!Array.isArray(x?.positions)) p.push(`fixtures.positions()[${i}].positions must be an array`);
   return p;
@@ -639,7 +615,7 @@ export const INVARIANTS = Object.freeze([
   {
     id: "PM-09", area: "Protocol rounding", sut: "position-math",
     statement: "The protocol health factor equals the Aave V3 style reference: base values truncated to 8 places, average threshold truncated, percentMul and wadDiv half up.",
-    applicability: [...PM_APPLIES, "debt is positive", "the reference rounding is the injected one, provisional until DeFiScoring/website#1112 qualifies it against the protocol source"],
+    applicability: [...PM_APPLIES, "debt is positive", "the reference restates the protocol's rounding rules; no comparison with the protocol source is recorded here"],
     units: "WAD (1e18) and basis points", rounding: "trunc 8 places; half up (percentMul, wadDiv)", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference, { minDebt: 1 }),
     check(x, sut, { reference: ref }) {
@@ -1095,7 +1071,7 @@ export function propertyFor(spec, { sut, reference = defaultReference, seed, run
 export const registerCatalogue = () => ({ properties: Object.fromEntries(INVARIANTS.map((s) => [s.id, s])), divergences: DIVERGENCES });
 /** validateRegister against this catalogue. */
 export const validateRegisterEntries = (reg) => validateRegister(reg, registerCatalogue());
-/** Examples for an invariant from a fixture source (provisional until #1113). */
+/** Examples for an invariant from a fixture source: the inputs under its `fixture` name. */
 export function examplesFor(spec, fixtures) {
   const own = spec.examples ? [...spec.examples] : [];
   if (!fixtures || !spec.fixture) return own;
@@ -1113,8 +1089,8 @@ export function runInvariants({ sut, reference = defaultReference, fixtures = nu
   });
   return {
     schema: REPORT_SCHEMA, seed, runs, provenance,
-    reference: { id: reference.id, provisional_until: [...reference.provisional_until] },
-    fixtures: fixtures ? { id: fixtures.id, synthetic: fixtures.synthetic, provisional_until: [...fixtures.provisional_until] } : null,
+    reference: { id: reference.id, arithmetic: reference.arithmetic },
+    fixtures: fixtures ? { id: fixtures.id, synthetic: fixtures.synthetic } : null,
     results, ok: results.every((r) => r.ok),
   };
 }

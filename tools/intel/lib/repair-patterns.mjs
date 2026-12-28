@@ -9,7 +9,7 @@
 //
 // Inputs:
 //   entries   an INT-038 root-cause ledger (JSON array). It is replayed here,
-//             so every rc/2 rule is re-run; a ledger that does not replay
+//             so every confirmation rule is re-run; a ledger that does not replay
 //             qualifies nothing.
 //   links     ids of hypotheses that are confirmed now (a reopened one is not)
 //   changes   per link, the repair's changed files, as read from the pull
@@ -19,7 +19,7 @@
 //
 // What cannot qualify a pattern (rules rp/1):
 //   - a link that is not confirmed, or whose stored evidence no longer passes
-//     rc/2 (re-checked here, not trusted from the ledger state alone);
+//     rc/4 (re-checked here, not trusted from the ledger state alone);
 //   - an unreviewed, self-approved, stale-approved or changes-requested
 //     repair (the INT-038 review gate, applied again);
 //   - a passing-only claim: no trusted reproduction before the fix, or no
@@ -33,14 +33,16 @@
 // Pure: no I/O, no clock, no network. Status: provisional.
 import { createHash } from "node:crypto";
 import { RootCauseLedger, RULES as ROOT_CAUSE_RULES, checkConfirmation, reviewStatus } from "./root-causes.mjs";
-import { credentialShapes } from "./failure-fingerprint.mjs";
+import { unsafeText } from "./failure-fingerprint.mjs";
+import { ADMISSION_CONTRACT, validateSubmission } from "./admission.mjs";
+import { subjectIdFor } from "../memory/negative-knowledge.mjs";
 
 export const CONTRACT_ID = "intel.repair-pattern.v1";
 export const SCHEMA = "intel.repair-pattern-candidate/1";
 export const STATUS = "provisional";
 export const RULES = "rp/1";
 export const DATA_CLASS = "knowledge-candidate";
-export const ADMISSION_CONTRACT = "intel.admission-state.v1";
+export { ADMISSION_CONTRACT };
 
 export const REFUSAL_CODES = Object.freeze([
   "ledger_invalid", "link_unknown", "link_not_confirmed", "link_unverified",
@@ -50,11 +52,6 @@ export const REFUSAL_CODES = Object.freeze([
 export const REJECTION_CODES = Object.freeze(["malformed", "text_unsanitized"]);
 export const CANDIDATE_CODES = Object.freeze(["candidate_malformed", "digest_mismatch", "id_mismatch", "admitted_set"]);
 export const SUBMISSION_CODES = Object.freeze(["submitter_missing", "submitter_malformed", "exclusions_not_expressible"]);
-// Limits of intel.admission-state.v1 (INT-025, PR #1307), repeated here until
-// tools/intel/lib/admission.mjs is on main and can be imported.
-export const SUBMITTER_ROLES = Object.freeze(["processor", "reviewer", "collector", "release", "sync"]);
-const ADMISSION_IDENT = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/;
-const ADMISSION_MAX_EXCLUDED = 64;
 const prefixed = (hex) => `sha256:${hex}`;
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -103,7 +100,7 @@ const changesCode = (files) => files.some((f) => isCodeFile(f) && f.additions + 
 
 function text(s, max) {
   if (typeof s !== "string" || !s.trim() || s.length > max) return "malformed";
-  return credentialShapes(s).length ? "text_unsanitized" : null;
+  return unsafeText(s).length ? "text_unsanitized" : null;
 }
 
 function changesShape(c) {
@@ -144,7 +141,7 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
     if (h.state !== "confirmed") { codes.add("link_not_confirmed"); continue; }
     const entry = ledger.confirmationEntry(id);
     const ev = entry.body.evidence;
-    // Re-run rc/2 on the stored bundle: qualification does not rest on the state field.
+    // Re-run rc/4 on the stored bundle: qualification does not rest on the state field.
     const rc = checkConfirmation(h, ev, entry.actor);
     if (rc.codes.length || h.confirmation.rules !== ROOT_CAUSE_RULES) codes.add("link_unverified");
     const rv = reviewStatus(ev.repair);
@@ -219,10 +216,23 @@ export function verifyCandidate(c) {
   return { ok: codes.length === 0, codes };
 }
 
+/** Everyone who wrote, approved or confirmed the repairs: none of them may admit the pattern. */
+export const barredReviewers = (candidate) => [...new Set(candidate.cases.flatMap((x) => [x.repair.author, x.confirmation.confirmed_by, ...x.repair.approvers]))].sort();
+
+/** A quarantine submission that INT-025's own validator accepts, or what stands in its way. */
+export function checkedSubmission(subject, submitter, people, evidence = []) {
+  const submission = { contract: ADMISSION_CONTRACT, subject, initial_state: "quarantine", submitter: { role: submitter?.role, id: submitter?.id }, evidence, reviewer_must_not_be: people };
+  // The same submission without the people it bars tells which of the two is not accepted.
+  if (!exactKeys(submitter, ["role", "id"]) || validateSubmission({ ...submission, reviewer_must_not_be: [] })) return { ok: false, codes: ["submitter_malformed"] };
+  if (validateSubmission(submission)) return { ok: false, codes: ["exclusions_not_expressible"] };
+  return { ok: true, submission };
+}
+
 /**
  * The submission handed to INT-025 admission, in the shape its
- * validateSubmission() accepts (intel.admission-state.v1, PR #1307): the
- * subject by digest, the evidence digests a reviewer must check, and who may
+ * validateSubmission() accepts (intel.admission-state.v1): the
+ * subject by digest and by the id INT-022 gives it once the processor has
+ * observed it (memory/admissions.mjs observationOf), the evidence digests a reviewer must check, and who may
  * not review it. It starts in `quarantine` and decides nothing.
  *
  * submitter: { role, id }, the identity that supplies the candidate. Admission
@@ -237,9 +247,6 @@ export function admissionSubmission(candidate, { submitter } = {}) {
   const v = verifyCandidate(candidate);
   if (!v.ok) return { ok: false, codes: v.codes };
   if (submitter === undefined || submitter === null) return { ok: false, codes: ["submitter_missing"] };
-  if (!exactKeys(submitter, ["role", "id"]) || !SUBMITTER_ROLES.includes(submitter.role) || typeof submitter.id !== "string" || !ADMISSION_IDENT.test(submitter.id)) return { ok: false, codes: ["submitter_malformed"] };
-  const people = [...new Set(candidate.cases.flatMap((x) => [x.repair.author, x.confirmation.confirmed_by, ...x.repair.approvers]))].sort();
-  if (people.length > ADMISSION_MAX_EXCLUDED || !people.every((p) => ADMISSION_IDENT.test(p))) return { ok: false, codes: ["exclusions_not_expressible"] };
   // One entry per digest: two links may rest on the same evidence bundle.
   const evidence = new Map();
   for (const x of candidate.cases) {
@@ -248,17 +255,7 @@ export function admissionSubmission(candidate, { submitter } = {}) {
       if (!evidence.has(digest)) evidence.set(digest, { kind, digest });
     }
   }
-  return {
-    ok: true,
-    submission: {
-      contract: ADMISSION_CONTRACT,
-      subject: { kind: "repair-pattern", id: candidate.id, digest: prefixed(candidate.digest), data_class: DATA_CLASS },
-      initial_state: "quarantine",
-      submitter: { role: submitter.role, id: submitter.id },
-      evidence: [...evidence.values()],
-      reviewer_must_not_be: people,
-    },
-  };
+  return checkedSubmission({ kind: "repair-pattern", id: subjectIdFor(candidate), digest: prefixed(candidate.digest), data_class: DATA_CLASS }, submitter, barredReviewers(candidate), [...evidence.values()]);
 }
 
 /** The machine-readable contract (tools/intel/contracts/repair-pattern.v1.json). */
@@ -276,7 +273,7 @@ export function describe() {
     admitted: "always false here; admission is INT-025's",
     qualification_rules: [
       "the ledger replays (each entry under the rules it was written by)",
-      "every link is confirmed now and its stored evidence still passes the current rules (rc/2)",
+      "every link is confirmed now and its stored evidence still passes the current rules (rc/4)",
       "the repair passes the review gate (independent approval on head, no changes requested)",
       "trusted reproduction before the fix and trusted pass after it (no passing-only claim)",
       "the change is not test-only",
@@ -291,8 +288,9 @@ export function describe() {
     admission: {
       contract: ADMISSION_CONTRACT,
       initial_state: "quarantine",
-      status: "matches INT-025 PR #1307; provisional until it lands (#1093)",
+      status: "every submission is checked by INT-025's validateSubmission (tools/intel/lib/admission.mjs)",
       submission_fields: ["contract", "subject", "initial_state", "submitter", "evidence", "reviewer_must_not_be"],
+      subject_id: "the INT-022 identity int:knowledge:<32 hex> of (schema, candidate id); INT-025 cannot promote any other id",
       submitter: "{ role, id }, supplied by the caller; never derived from the candidate",
       digests: "sha256:<64 hex>",
       evidence: "one entry per distinct digest",

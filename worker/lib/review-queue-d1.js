@@ -11,7 +11,7 @@
  */
 
 import { GENESIS } from "./reviewer-store.js";
-import { hashOf, rowToItem } from "./review-queue-producers.js";
+import { hashOf, readInBlocks, rowToItem } from "./review-queue-producers.js";
 
 const ATTEMPTS = 4;   // another writer may take the next history number
 
@@ -59,9 +59,11 @@ export class D1ReviewQueue extends ReviewHistory {
 
   /** Items in the given states (or all). The list filters run on the result. */
   async items(states = null) {
-    const st = states
-      ? this.db.prepare(`SELECT * FROM review_queue_items WHERE state IN (${states.map(() => "?").join(", ")}) ORDER BY created_at, id`).bind(...states)
-      : this.db.prepare("SELECT * FROM review_queue_items ORDER BY created_at, id");
+    if (!states) {
+      const rows = await readInBlocks(this.db, "SELECT * FROM review_queue_items WHERE id > ? ORDER BY id LIMIT ?", "", "id");
+      return rows.map(rowToItem).sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
+    }
+    const st = this.db.prepare(`SELECT * FROM review_queue_items WHERE state IN (${states.map(() => "?").join(", ")}) ORDER BY created_at, id`).bind(...states);
     return ((await st.all()).results || []).map(rowToItem);
   }
 

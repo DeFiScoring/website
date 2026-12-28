@@ -15,3 +15,11 @@ Module `worker/lib/risk/staking-ledger.js` (`staking-ledger/1`); test `test/risk
 ## Residual additions (S15 batch 2, 2026-12-16)
 
 `restakingAllocation` states `economic_exposure` equal to the underlying. The allocated total is slashing exposure, not additional capital.
+
+## Penalties that cannot be placed (2026-12-26)
+
+- `terminalRecovery` stays `unresolved`, with the full exposure, when a penalty cannot be placed against the cutoff: `penalty_interval_unreadable`, `penalty_cutoff_unreadable`, `penalty_kind_unknown`, or `penalty_interval_spans_cutoff` when a stated `interval_start` is on or before the cutoff and the end is after it. Leaving the penalty out would report too much recovery.
+- Without `interval_start`, a penalty counts by its end only, so an interval that spans the cutoff cannot be detected.
+- A withdrawal above the shares held, a receipt id used twice, a negative penalty, and a sale discount above 1 are refused with a `RangeError`. A negative discount is a premium.
+
+Independent reference: `scripts/oracle/ledger_oracle.py`, frozen in `test/fixtures/risk-ledger-oracle.json`. Its cases are artificial and are no evidence about a real product.

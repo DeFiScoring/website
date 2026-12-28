@@ -8,8 +8,7 @@
 // and every attempt; and never serves a simulator in production.
 //
 // Also a ratchet for "no module outside worker/lib/chain/ constructs a
-// provider URL": today's offender (worker/lib/providers.js, to become the
-// compatibility layer) is listed; any new one fails.
+// provider URL": the modules that still do are listed; any new one fails.
 import fs from "node:fs";
 import path from "node:path";
 import { D1 } from "./d1.mjs";
@@ -18,6 +17,8 @@ import { defineAdapter, ChainError } from "../worker/lib/chain/interface.js";
 import { createRouter } from "../worker/lib/chain/router.js";
 import { healthGate } from "../worker/lib/chain/health.js";
 import { runConformance } from "./chain-conformance.mjs";
+import { explorerUrl, moralisUrl } from "../worker/lib/chain/managed-urls.js";
+import { ownNodeChecks } from "./lib/own-node-checks.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -134,6 +135,17 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   check("health: an unhealthy endpoint is skipped", (await healthy.read("fixture-evm", "getHead", { tag: "latest" })).endpointId === "B", null);
   const sick = [{ endpoint_id: "A", health: "unhealthy" }], head = async (o) => (await createRouter({ registry, adapters, isHealthy: healthGate(sick, o).isHealthy }).read("fixture-evm", "getHead", { tag: "latest" })).endpointId;
   check("health gate (#209): off by default the order is unchanged (A); switched on, unhealthy A is skipped (B)", await head() === "A" && await head({ enabled: true, unknown: "allow" }) === "B");
+  {
+    const t = (c) => "0x" + c.repeat(64), log = (topics) => ({ blockNumber: 1, blockHash: t("b"), logIndex: 0, topics });
+    let given = [], asked = 0;
+    const a = defineAdapter({ id: "fx-logs", operations: { getLogs: async () => { asked++; return { value: given, block: { number: 2, hash: t("d") } }; } } });
+    const ask = (topics, logs) => { given = logs; return a.getLogs({ fromBlock: 1, toBlock: 2, topics }); };
+    const good = await ask([t("1"), null, t("2")], [log([t("1"), t("9"), t("2").toUpperCase().replace("0X", "0x")])]), empty = await ask([t("1")], []);
+    const ignored = await Promise.all([[t("1"), t("9"), t("3")], [t("4"), t("9"), t("2")], [t("1")], undefined].map((x) => ask([t("1"), null, t("2")], [log(x)])));
+    check("getLogs with topics: matching events and none at all are answers; an event that does not match is refused from any adapter", good.ok && empty.ok && ignored.every((r) => !r.ok && r.error.code === "malformed" && r.error.detail === "log_outside_request"), [good, empty, ignored]);
+    const before = asked, bad = await Promise.all([[], "0x1", [""], [7], [t("1"), undefined], [1, 2, 3, 4, 5].map(() => null)].map((x) => ask(x, [])));
+    check("getLogs with a malformed topic filter is not sent", asked === before && bad.every((r) => !r.ok), bad);
+  }
   const none = await router.read("fixture-evm", "getLogs", { fromBlock: 1, toBlock: 2 });
   check("no endpoint verified for logs → no_eligible_endpoint (unavailable, not empty)",
     !none.ok && none.routing.outcome === "no_eligible_endpoint" && none.error.code === "unavailable", none.routing);
@@ -144,13 +156,10 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   let threw = false; try { await router.read("fixture-evm", "sendRawTransaction", {}); } catch { threw = true; }
   check("router refuses a non-read operation", threw, null);
 
-  // Ratchet: provider URLs are constructed only under worker/lib/chain/ (and
-  // in the legacy providers.js until the compatibility layer lands).
-  // Today's builders (see #109 read-path inventory / #263): providers.js
-  // becomes the compatibility layer; chains.js holds explorer API constants;
-  // etherscan-legacy.js (moved out of index.js, #532) and nft.js call Etherscan/Alchemy
-  // directly. The list may only shrink.
-  const KNOWN = new Set(["worker/lib/providers.js", "worker/lib/chains.js", "worker/lib/etherscan-legacy.js", "worker/lib/nft.js"]);
+  // Ratchet: provider URLs are built only under worker/lib/chain/. providers.js left the list with #1722.
+  // The three that remain: chains.js holds explorer API constants; etherscan-legacy.js (moved out of index.js,
+  // #532) and nft.js call Etherscan and Moralis directly. The list may only shrink.
+  const KNOWN = new Set(["worker/lib/chains.js", "worker/lib/etherscan-legacy.js", "worker/lib/nft.js"]);
   const offenders = [];
   const walk = (d) => { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) walk(p); else if (p.endsWith(".js")) {
     const s = fs.readFileSync(p, "utf8");
@@ -160,6 +169,16 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
   const unexpected = offenders.filter((p) => !KNOWN.has(p));
   check("ratchet: no new module outside worker/lib/chain/ builds a provider URL", unexpected.length === 0, offenders);
   console.log(`  (known legacy URL builders pending the compatibility layer: ${offenders.filter((p) => KNOWN.has(p)).join(", ") || "none"})`);
+
+  {
+    // The addresses as providers.js built them before they moved (#1722).
+    const eth = { chainId: 1, moralis: "eth" };
+    check("managed URLs: the same bytes as before, with and without a query, and with a value that needs escaping",
+      moralisUrl(eth, "/0xab/erc20") === "https://deep-index.moralis.io/api/v2.2/0xab/erc20?chain=eth" && moralisUrl(eth, "/0xab/erc20?limit=5") === "https://deep-index.moralis.io/api/v2.2/0xab/erc20?limit=5&chain=eth"
+      && explorerUrl({ chainId: 8453 }, "k&y", { module: "account", page: 1, tag: "a b" }) === "https://api.etherscan.io/v2/api?chainid=8453&apikey=k%26y&module=account&page=1&tag=a+b", null);
+  }
+
+  await ownNodeChecks(check);
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);

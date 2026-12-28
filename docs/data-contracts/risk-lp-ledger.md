@@ -13,3 +13,11 @@ Module `worker/lib/risk/lp-ledger.js` (`lp-ledger/1`); test `test/risk-lp-ledger
 ## Residual additions (S15, 2026-12-16)
 
 A later `removeLiquidity` adds to an open receivable and never overwrites it. The split stays known only while every part is known. `collect` refuses, changing nothing, with `{ refused: "no_receivable" }` when nothing is owed, or `collection_exceeds_receivable` when the amount is larger than what is owed. The receivable never goes negative.
+
+## Repeated reads and unknown ticks (2026-12-26)
+
+- `portfolioTotal` also blocks with `repeated_read` (the amount would be added twice) and `unlisted_position`.
+- `rangeStatus` returns `in_range: null` and `earning: null` without a whole-number tick and range. No fee accrual is assumed.
+- The pool's fee counter wraps at 2^256. The caller passes the growth difference modulo 2^256, so a negative one is refused, as are negative amounts and prices.
+
+Independent reference: `scripts/oracle/ledger_oracle.py`, frozen in `test/fixtures/risk-ledger-oracle.json`. Its cases are artificial and are no evidence about a real product.

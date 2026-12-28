@@ -1,10 +1,10 @@
 {
   "schema": "intel.backfill-checkpoint",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "status": "provisional",
   "issue": 1080,
   "doc": "docs/intel/backfill.md",
-  "note": "Consumes intel.collector-upload (INT-011, #1079). Since 1.1.0, ci.backfill-run and ci.backfill-attempt carry ci_run and ci_attempt, the ids of the matching INT-007 (#1075) run and attempt records (tools/intel/lib/ci-join.mjs). Since 1.2.0 a retryable failure of one item stops the backfill as failed with its cursor unmoved (CI24-06), and artifact bytes per call are capped (CI24-03).",
+  "note": "Consumes intel.collector-upload (INT-011, #1079). Since 1.1.0, ci.backfill-run and ci.backfill-attempt carry ci_run and ci_attempt, the ids of the matching INT-007 (#1075) run and attempt records (tools/intel/lib/ci-join.mjs). Since 1.2.0 a retryable failure of one item stops the backfill as failed with its cursor unmoved (CI24-06), and artifact bytes per call are capped (CI24-03). Since 1.3.0 an artifact belongs to the attempt that had started when it was created, and an expected name may hold {attempt}; a listing shorter than its own total is a gap; a done checkpoint must be at the end of its range; accepted records can be handed to ingestion.",
   "checkpoint": {
     "fields": [
       "schema_version",
@@ -58,6 +58,8 @@
     "min_window_hours": 1,
     "settle_hours": 24,
     "max_wait_s": 60,
+    "max_pause_s": 86400,
+    "request_timeout_ms": 30000,
     "max_rate_limit_retries": 3,
     "transient_retries": 2,
     "transient_backoff_s": [
@@ -151,12 +153,16 @@
     "attempt-unreadable": "GET attempts/{n} answered 404 or 410",
     "jobs-unreadable": "GET attempts/{n}/jobs answered 404 or 410",
     "jobs-truncated": "more job pages than max_jobs_pages",
+    "jobs-incomplete": "the job listing ended before its own total_count; the attempt has jobs_complete false",
+    "artifacts-incomplete": "the artifact listing ended before its own total_count",
+    "window-incomplete": "the run listing of a window ended before its own total_count",
     "artifacts-unreadable": "GET runs/{id}/artifacts answered 404 or 410",
     "artifacts-truncated": "more artifact pages than max_artifact_pages",
     "absent": "no artifact with an expected name",
     "expired": "the artifact expired (listing or 410)",
     "not-found": "404",
     "window-truncated": "a window at min_window_hours still lists more than list_cap runs",
+    "not-ingested:<code>": "the artifact was collected but its records were not handed to ingestion; <code> is an intel.collector-upload ingest refusal. The local command (tools/intel/local/backfill.mjs) also records how the pipeline left an artifact that did not become evidence: refused, held, waiting or dead, with the reason as cause",
     "rejected:<code>": "the collector refused the artifact; <code> is an intel.collector-upload refusal"
   },
   "store_results": [

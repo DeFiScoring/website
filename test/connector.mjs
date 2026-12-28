@@ -118,8 +118,8 @@ async function enrolled(endpointId) {
 
 try {
   check("session states match the design", SESSION_STATES.join() === "connecting,authenticated,serving,draining,disconnected,revoked,wrong-network", SESSION_STATES);
-  check("the connector's local allowlist is the #205 typed set (reads only; index operations not offered over a node)",
-    LOCAL_ALLOWLIST.every((op) => iface.OPERATIONS[op]) && LOCAL_ALLOWLIST.length === Object.keys(iface.OPERATIONS).length - 3, LOCAL_ALLOWLIST);
+  check("the connector's local allowlist is the #205 typed set (reads only; index operations not offered over a node, fees not through a connector)",
+    LOCAL_ALLOWLIST.every((op) => iface.OPERATIONS[op]) && LOCAL_ALLOWLIST.length === Object.keys(iface.OPERATIONS).length - 4 && !LOCAL_ALLOWLIST.includes("getFeeData"), LOCAL_ALLOWLIST);
 
   // ------------------------------------------------------------- 1. clean session
   const nx = await node(chainX, { id: "x-node" });

@@ -1,8 +1,35 @@
 # S02 handoff: security, identity, authorization and alert delivery, 26 December 2026
 
 Session `DFS-20261226-S02`. It continues `../2026-12-25/S02B-overnight-security.md`.
-Nothing was merged into `main`, nothing was deployed, no setting was changed and no
-issue was closed.
+Nothing was deployed, no setting was changed and no issue was closed. The merges are listed
+in the update below.
+
+## Update, end of the day (`main` at `d740b7258`)
+
+This part replaces the tables and "Next" below where they differ.
+
+- **Merged on the owner's word:** #1590, #1612, #1618, #1625, #1638, #1654, #1664, #1683, and #1642.
+  #1703 was merged into the branch of #1690.
+- **Merged into other branches:** #1600 is inside #1480; #1539 and #1543 are inside #1476. No commit was lost.
+- **New, #1745 (draft, no migration):** the purpose policy decides every customer read on the
+  `/v2` channels from #1438. They are not deployed. `purpose-gate` 48/48.
+- **`main` merged in, related suites pass:** #1476, #1480, #1509, #1576, #1581, #1665.
+  #1476, #1480 and #1509 carry the same limit entry for `worker/index.js`, so their order is free.
+- **The migration hold on #200 stands.** The six branches above carry migrations, so their
+  `CI verdict` is red on purpose. #1476 was marked ready by the owner's account; Session 01
+  asks for it to be a draft again.
+
+**Next**
+
+1. Owner: keep or end the migration hold.
+2. #1745 needs no migration. Its runner line goes through #200.
+3. After the hold: #1689, #1690, then #1509, #1480, #1665, #1576, #1581 and #1476.
+4. After a verified deployment: look at the live site for #1043.
+5. #745 still needs a production store of authorizations, the site's own member pages, the
+   retention figures, and the decisions under #544 and #545.
+6. #1730: the owner says where the private record is and how fixes are published.
+
+The runner lines for `security-config`, `member-route-matrix` and `account-storage-faults` are in #1736.
 
 ## Pull requests
 

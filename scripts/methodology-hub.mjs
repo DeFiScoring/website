@@ -17,7 +17,9 @@
  *   node scripts/methodology-hub.mjs --check   exit 1 if a committed page differs
  *
  * Card links to repository files render as text: the site does not link its
- * source repository (test/claims.mjs). The pages are plain HTML under `layout: default`, so the Jekyll build and
+ * source repository (test/claims.mjs). A reader cannot open a file or an issue,
+ * so those stand only in a card's "For maintainers" section, which the page
+ * folds; buildHub() refuses a card that names one anywhere else. The pages are plain HTML under `layout: default`, so the Jekyll build and
  * the Pages build (scripts/build-site.mjs) render the same output.
  */
 import fs from "node:fs";
@@ -39,6 +41,20 @@ export const CLASS_DIRS = Object.freeze({
   native_crypto: "native", protocol_token: "protocol-token", stablecoin: "stablecoin",
   rwa: "rwa", derivative_position: "derivative", nft_collection: "nft",
 });
+
+/** The card's last, optional section: what only somebody with the repository can use. */
+export const MAINTAINERS = "For maintainers";
+
+/** Issue numbers, record ids, commit ids and repository files, as a card writes them. */
+const INTERNAL_REFERENCE = /#\d+|\bDFS-\d+\S*|\bPR \d+|\b(?:docs|test|worker|scripts|assets|migrations|validation)\/[\w./-]+|\b[\w-]+\.(?:mjs|cjs|js|py|json|md|sql)\b/g;
+export const internalReferences = (text) => [...String(text).matchAll(INTERNAL_REFERENCE)].map((m) => m[0]);
+
+/** Registry codes for direction and horizon, in words. */
+const CODE_WORDS = Object.freeze({
+  higher_is_more_risk: "Higher means more risk", higher_is_safer: "Higher is safer", higher_is_more_creditworthy: "Higher is better",
+  point_in_time: "point in time",
+});
+const inWords = (code) => CODE_WORDS[code] || (/^P\d+D$/.test(code) ? `${code.slice(1, -1)} days` : null);
 
 export const GATE_LABELS = Object.freeze({
   not_started: "Not started", in_research: "In research", artifacts_incomplete: "Artifacts incomplete",
@@ -87,22 +103,41 @@ export function parseGateStatus(md) {
 
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\{/g, "&#123;").replace(/\}/g, "&#125;");
 
-/** Inline markdown: code, bold, links. A repository-relative link resolves to the file on GitHub. */
+/** Inline markdown: code, bold, emphasis, links to this site's pages and to other https sites. */
 export function inline(text, fromFile) {
-  const parts = String(text).split(/(`[^`]*`)/);
-  return parts.map((p) => {
-    if (/^`[^`]*`$/.test(p)) return `<code>${esc(p.slice(1, -1))}</code>`;
-    let s = esc(p);
-    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => {
-      const raw = href.replace(/&amp;/g, "&");
-      // Only external https links stay links. Repository files are not on the
-      // site, and the site does not link its source repository (test/claims.mjs).
-      if (/^https:\/\//.test(raw) && !/github\.com\/DeFiScoring/i.test(raw)) return `<a href="${esc(raw)}">${label}</a>`;
-      return label;
-    });
-    return s;
-  }).join("");
+  // Code is set aside first, so that bold text may contain it and nothing in it is formatted.
+  const code = [];
+  let s = esc(String(text).replace(/\u0000/g, "").replace(/`([^`]*)`/g, (_, c) => `\u0000${code.push(c) - 1}\u0000`));
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?![*\w])/g, "$1<em>$2</em>");
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, href) => {
+    const raw = href.replace(/&amp;/g, "&");
+    // Repository files are not on the site, and the site does not link its
+    // source repository (test/claims.mjs).
+    if ((/^https:\/\//.test(raw) && !/github\.com\/DeFiScoring/i.test(raw)) || /^\/(?!\/)/.test(raw)) return `<a href="${esc(raw)}">${label}</a>`;
+    return label;
+  });
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(code[i])}</code>`);
+}
+
+/**
+ * The "Direction, horizon and bands" section for a reader: codes in words, and
+ * the table of floors (the registry's form, which test/legacy-model-cards.mjs
+ * compares) as named ranges up to the top of the scale.
+ */
+export function readableBands(md, max) {
+  const lines = md.replace(/`([^`]+)`/g, (all, c) => inWords(c) || all).split("\n");
+  const out = [];
+  let above = null;
+  for (const line of lines) {
+    if (/^\| Band \| Floor \|$/.test(line)) { out.push("| Band | Range | Key in the API |"); above = max; continue; }
+    if (above !== null && /^\|[\s:|-]+\|$/.test(line)) { out.push("| :--- | :--- | :--- |"); continue; }
+    const row = above === null ? null : /^\| `([a-z_]+)` \| (\d+) \|$/.exec(line);
+    if (row) { out.push(`| ${row[1].replace(/^./, (x) => x.toUpperCase())} | ${row[2]} – ${above} | \`${row[1]}\` |`); above = Number(row[2]) - 1; continue; }
+    if (above !== null) above = null;
+    out.push(line);
+  }
+  return out.join("\n");
 }
 
 /** Block markdown subset used by the cards: paragraphs, nested `-` lists, pipe tables. */
@@ -185,11 +220,14 @@ export function buildHub({ root = ROOT } = {}) {
     const sections = parseSections(md);
     const missing = PUBLIC_SECTIONS.filter((h) => !(h in sections));
     if (missing.length) problems.push(`${file}: missing sections ${missing.join(", ")}`);
+    // Fixture summary is a test record and stays in the card, so it may name files.
+    for (const h of PUBLIC_SECTIONS) for (const ref of internalReferences(sections[h] || "")) problems.push(`${file}: "${h}" names ${ref}, which a reader cannot open; say what it is, and keep the reference under "${MAINTAINERS}"`);
     const slug = path.basename(file, ".md");
     const entry = {
       slug, file, kind, ...title,
       version_id: `${title.family_id}@${title.version}`,
       sections: PUBLIC_SECTIONS.filter((h) => sections[h]).map((h) => ({ heading: h, id: slugOf(h), markdown: sections[h] })),
+      maintainers: sections[MAINTAINERS] || null,
     };
     if (kind === "legacy") {
       const reg = LEGACY_MODELS.find((m) => m.family.family_id === title.family_id);
@@ -199,6 +237,16 @@ export function buildHub({ root = ROOT } = {}) {
       entry.registry_state = reg ? reg.target_state : null;
       entry.subject = reg ? reg.class_label.replace(/^_/, "") : title.class_label;
       entry.gate = null;
+      entry.scale = reg ? reg.params.scale : null;
+      entry.direction = reg ? reg.params.direction : null;
+      // The registry says which version is registered, and the card says whether
+      // anything still computes it. Only a card that says so is shown as not live.
+      entry.not_computed_since = null;
+      if (/\*\*No route computes it any more\.\*\*/.test(sections.Coverage || "")) {
+        const since = /Until (\d{4}-\d{2}-\d{2}) it was/.exec(sections.Coverage);
+        if (since) entry.not_computed_since = since[1];
+        else problems.push(`${file}: says that no route computes the model, but not since when ("Until <date> it was")`);
+      }
     } else {
       const track = CLASS_TRACKS.find((t) => t.class_label === title.class_label);
       entry.track = track ? track.name : null;
@@ -230,56 +278,85 @@ const HEAD = (fm) => `---\n${Object.entries(fm).map(([k, v]) => `${k}: ${JSON.st
   `{%- comment -%} Generated by scripts/methodology-hub.mjs from the model cards, gate-status.md and the model registry. Do not edit; run the script. {%- endcomment -%}\n` +
   `<link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}">\n<link rel="stylesheet" href="{{ '/assets/css/methodology-hub.css' | relative_url }}">\n`;
 
-const gateCell = (c) => c.gate ? `<span class="mh-gate" data-gate="${esc(c.gate.gate_state)}">${esc(GATE_LABELS[c.gate.gate_state] || c.gate.gate_state)}</span>` : `<span class="mh-na">Not in the class gate</span>`;
+const gateCell = (c) => c.gate ? `<span class="mh-gate" data-gate="${esc(c.gate.gate_state)}">${esc(GATE_LABELS[c.gate.gate_state] || c.gate.gate_state)}</span>` : `<span class="mh-na">Not applicable</span>`;
 
 export function overallText(c) {
-  if (c.kind === "legacy") return c.registry_state === "active" ? "Registered outside the class gate" : "Retired";
+  if (c.kind === "legacy") {
+    if (c.registry_state !== "active") return "Retired";
+    return c.not_computed_since ? `Registered as active; not computed since ${c.not_computed_since}` : "Live (predates the readiness review)";
+  }
   if (!c.gate) return "No overall rating (evidence profile)";
   return c.gate.gate_state === "passed" ? "Published per snapshot" : "Withheld: class model not ready";
 }
 
 function cardLabel(c) {
-  if (c.kind === "legacy") return { "wallet-credit": "Wallet score", "wallet-health-legacy": "Wallet health score (legacy)", "protocol-safety": "Protocol safety score" }[c.family_id] || c.family_id;
+  if (c.kind === "legacy") return { "wallet-credit": "Wallet score", "wallet-health-legacy": "Wallet health score (legacy)", "protocol-safety": "Protocol Safety Score" }[c.family_id] || c.family_id;
   const track = c.track || c.class_label.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase());
   return c.peer_group ? `${track}: ${c.peer_group}` : track;
 }
 
+const scaleText = (c) => c.scale ? `${c.scale.min} to ${c.scale.max}, ${(CODE_WORDS[c.direction] || "").replace(/^H/, "h")}` : "";
+const UNCARDED_LABELS = Object.freeze({ "rwa-asset-heuristic": "Real-world asset rule (first version)" });
+const REVIEW_LINK = `<a href="/methodology/#readiness-review">readiness review</a>`;
+
 export function renderHub(hub) {
   const gated = hub.cards.filter((c) => c.kind === "gated" && c.gate);
   const legacy = hub.cards.filter((c) => c.kind === "legacy");
+  const live = legacy.filter((c) => c.registry_state === "active" && !c.not_computed_since)
+    .sort((a, b) => (b.subject === "wallet") - (a.subject === "wallet"));
+  const older = legacy.filter((c) => !live.includes(c));
   const nClasses = hub.classes.length;
-  const row = (c) => `<tr data-model="${esc(c.slug)}"><th scope="row"><a href="/methodology/models/${esc(c.slug)}/">${esc(cardLabel(c))}</a></th><td data-label="Version"><code>${esc(c.version_id)}</code></td><td data-label="Registry state">${esc(STATE_LABELS[c.registry_state] || c.registry_state)}</td><td data-label="Readiness gate">${gateCell(c)}</td><td data-label="Overall ratings">${esc(overallText(c))}</td></tr>`;
-  const thead = `<thead><tr><th scope="col">Model</th><th scope="col">Version</th><th scope="col">Registry state</th><th scope="col">Readiness gate</th><th scope="col">Overall ratings</th></tr></thead>`;
+  const drafts = gated.every((c) => c.gate.gate_state !== "passed");
+  const table = (caption, cols, rows) => `<div class="mh-scroll" tabindex="0" role="region" aria-label="${esc(caption)} table"><table class="mh-table mh-index">
+      <caption>${esc(caption)}</caption><thead><tr>${["Model", ...cols].map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead>
+      <tbody>${rows.join("")}</tbody>
+    </table></div>`;
+  const tr = (slug, label, cells, href) => `<tr data-model="${esc(slug)}"><th scope="row">${href ? `<a href="${esc(href)}">${esc(label)}</a>` : esc(label)}</th>${cells.map(([h, v]) => `<td data-label="${esc(h)}">${v}</td>`).join("")}</tr>`;
+  const version = (c) => ["Version", `<code>${esc(c.version_id)}</code>`];
+  const card = (c, cells) => tr(c.slug, cardLabel(c), cells, `/methodology/models/${c.slug}/`);
+  const state = (c) => ["Registry state", esc(STATE_LABELS[c.registry_state] || c.registry_state)];
+  const classRow = (c) => card(c, [version(c), state(c), ["Readiness review", gateCell(c)], ["Overall ratings", esc(overallText(c))]]);
+  const liveRow = (c) => card(c, [["Scale", esc(scaleText(c))], ["Status", "Live"], version(c)]);
+  const olderRow = (c) => card(c, [["Status", esc(overallText(c))], version(c)]);
+  const uncardedRow = (u) => tr(u.family_id, UNCARDED_LABELS[u.family_id] || u.family_id, [["Status", `${u.registry_state === "retired" ? "Retired" : esc(STATE_LABELS[u.registry_state] || u.registry_state)}. No model card.`], version(u)]);
+  const classTable = table("Asset class models, by class and peer group", ["Version", "Registry state", "Readiness review", "Overall ratings"], gated.map(classRow));
   return HEAD({
     layout: "default", title: "Model methodology", permalink: "/methodology/models/",
-    description: "Every DeFi Scoring model, its version, readiness-gate state, intended use and limitations, generated from the model cards and the model registry.",
+    description: "Every DeFi Scoring model: the scores that are live, the asset class models that are being prepared, and what is no longer computed, each with its version, intended use and limitations.",
   }) + `
 <div class="rs-page mh-page" id="methodology-hub">
   <nav class="rs-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/methodology/">Methodology</a> <span aria-hidden="true">›</span> <span aria-current="page">Models</span></nav>
   <h1>Model methodology</h1>
-  <p class="rs-lede">Each model has a card. A card says what question the model answers, which quantity it produces and in which direction, which inputs it requires, what it may and may not be used for, and its known limitations. The versions and gate states on these pages come from the model cards and the model registry. They are regenerated on every change, never typed by hand.</p>
+  <p class="rs-lede">Each model has a card. It says what question the model answers, which inputs it needs, what its result may and may not be used for, and its known limitations. Versions and states come from the model registry.</p>
 
-  <div class="mh-status" role="status" data-gate-summary data-passed="${hub.passed}" data-classes="${nClasses}">
-    <p><strong>${hub.passed} of ${nClasses} asset classes</strong> have passed the readiness gate.${hub.passed === 0 ? " No asset risk rating is published: every asset's overall rating is withheld with the reason <code>class_model_not_ready</code>. Measured dimensions can still be shown with their evidence." : ""}</p>
-  </div>
+  <section aria-labelledby="mh-live">
+    <h2 id="mh-live">Scores in use</h2>
+    <p>The wallet score rates one wallet, and the Protocol Safety Score rates one protocol. The <a href="/methodology/#what-the-numbers-mean">methodology</a> says what their numbers and bands mean.</p>
+    ${table("Scores in use", ["Scale", "Status", "Version"], live.map(liveRow))}
+    <p>They were live before the ${REVIEW_LINK} existed, so they did not go through it.</p>
+  </section>
 
   <section aria-labelledby="mh-asset">
-    <h2 id="mh-asset">Asset risk models</h2>
-    <p>Risk severity from 0 to 100, where a higher number means more risk. A class is rated only after its model passes the <a href="/methodology/#asset-risk">readiness gate</a>. Ratings are comparable only within one class and peer group.</p>
-    <div class="mh-scroll" tabindex="0" role="region" aria-label="Asset risk models table"><table class="mh-table mh-index">
-      <caption>Asset risk models, by class and peer group</caption>${thead}
-      <tbody>${gated.map(row).join("")}</tbody>
-    </table></div>
+    <h2 id="mh-asset">Asset class models${hub.passed === 0 ? ": none published yet" : ""}</h2>
+    <p>These will rate the risk of single assets from 0 to 100, where a higher number means more risk.</p>
+    <div class="mh-status" data-gate-summary data-passed="${hub.passed}" data-classes="${nClasses}">
+      <p><strong>${hub.passed} of ${nClasses} asset classes</strong> have passed the ${REVIEW_LINK}, which checks a model's documents and test cases before anything is published.${hub.passed === 0 ? " No asset risk rating is published: every asset's overall rating is withheld." : ""}</p>
+    </div>
+    ${drafts ? `<details class="mh-fold">
+      <summary>Show the ${gated.length} draft models</summary>
+      ${classTable}
+    </details>` : classTable}
   </section>
 
-  <section aria-labelledby="mh-legacy">
-    <h2 id="mh-legacy">Scores outside the readiness gate</h2>
-    <p>These scores were live before the readiness gate existed. They are registered so that every stored result can be traced to a version, and they change only through a new version. The <a href="/methodology/">wallet score methodology</a> is the full description of the wallet score.</p>
-    <div class="mh-scroll" tabindex="0" role="region" aria-label="Scores outside the gate table"><table class="mh-table mh-index">
-      <caption>Scores registered outside the class readiness gate</caption>${thead}
-      <tbody>${legacy.map(row).join("")}${hub.uncarded.map((u) => `<tr data-model="${esc(u.family_id)}"><th scope="row">${esc(u.family_id)}</th><td data-label="Version"><code>${esc(u.version_id)}</code></td><td data-label="Registry state">${esc(STATE_LABELS[u.registry_state] || u.registry_state)}</td><td data-label="Readiness gate"><span class="mh-na">Not in the class gate</span></td><td data-label="Overall ratings">Not served. No model card.</td></tr>`).join("")}</tbody>
-    </table></div>
+  <section aria-labelledby="mh-older">
+    <h2 id="mh-older">Older models</h2>
+    <p>Kept on record so that an old result can be traced to the calculation behind it.</p>
+    <details class="mh-fold">
+      <summary>Show the ${older.length + hub.uncarded.length} older models</summary>
+      ${table("Older models", ["Status", "Version"], [...older.map(olderRow), ...hub.uncarded.map(uncardedRow)])}
+    </details>
   </section>
+
   <section aria-labelledby="mh-changes">
     <h2 id="mh-changes">Changes</h2>
     <p>Each card ends with its change history. The public changelog of model, data-source, coverage and policy changes opens with the first published snapshot. Until then no change has affected a published asset rating. See the <a href="/methodology/history/">model and coverage history</a> and the <a href="/methodology/validation/">validation results</a>.</p>
@@ -290,14 +367,20 @@ export function renderHub(hub) {
 
 export function renderCard(hub, c) {
   const label = cardLabel(c);
-  const facts = [
-    ["Subject", c.kind === "legacy" ? c.subject : `${c.class_label}${c.peer_group ? ` (${c.peer_group})` : ""}`],
+  const facts = c.kind === "legacy" ? [
+    ["Subject", c.subject.replace(/^./, (x) => x.toUpperCase())],
+    ["Scale", scaleText(c)],
+    ["Version", `<code>${esc(c.version_id)}</code>`, true],
+    ["Status", overallText(c)],
+  ] : [
+    ["Subject", `${c.track || c.class_label}${c.peer_group ? ` (${c.peer_group})` : ""}`],
     ["Version", `<code>${esc(c.version_id)}</code>`, true],
     ["Registry state", STATE_LABELS[c.registry_state] || c.registry_state],
-    ["Readiness gate", gateCell(c), true],
+    ["Readiness review", gateCell(c), true],
     ["Overall ratings", overallText(c)],
   ];
-  if (c.gate && c.gate.since) facts.push(["Gate state since", c.gate.since]);
+  if (c.gate && c.gate.since) facts.push(["In this state since", c.gate.since]);
+  const body = (s) => block(s.heading === "Direction, horizon and bands" ? readableBands(s.markdown, c.scale ? c.scale.max : 100) : s.markdown, c.file, s.heading);
   return HEAD({
     layout: "default", title: `${label}: model card`, permalink: `/methodology/models/${c.slug}/`,
     description: `How DeFi Scoring's ${c.version_id} model works: question, quantity, inputs, intended use, limitations and exclusions.`,
@@ -306,10 +389,10 @@ export function renderCard(hub, c) {
   <nav class="rs-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/methodology/">Methodology</a> <span aria-hidden="true">›</span> <a href="/methodology/models/">Models</a> <span aria-hidden="true">›</span> <span aria-current="page">${esc(label)}</span></nav>
   <h1>${esc(label)}</h1>
   <dl class="mh-facts">${facts.map(([k, v, raw]) => `<div><dt>${esc(k)}</dt><dd>${raw ? v : esc(v)}</dd></div>`).join("")}</dl>
-${c.kind === "gated" && c.gate && c.gate.gate_state !== "passed" ? `  <p class="mh-note" role="note">This model has not passed its readiness gate, so it publishes no overall rating. The card describes what it will measure and why it withholds. Thresholds are set only after they are measured.</p>\n` : ""}${c.family_id === "wallet-credit" ? `  <p class="mh-note" role="note">The full wallet score methodology, with pillar weights and bands, is on the <a href="/methodology/">methodology page</a>.</p>\n` : ""}
+${c.kind === "gated" && c.gate && c.gate.gate_state !== "passed" ? `  <p class="mh-note" role="note">This model has not passed its ${REVIEW_LINK}, so it publishes no overall rating. The card describes what it will measure and why it withholds. Thresholds are set only after they are measured.</p>\n` : ""}${c.family_id === "wallet-credit" ? `  <p class="mh-note" role="note">The full wallet score methodology, with pillar weights and bands, is on the <a href="/methodology/">methodology page</a>.</p>\n` : ""}
   <nav class="mh-toc" aria-label="On this page"><ul>${c.sections.map((s) => `<li><a href="#${s.id}">${esc(s.heading)}</a></li>`).join("")}</ul></nav>
-${c.sections.map((s) => `  <section aria-labelledby="${s.id}">\n    <h2 id="${s.id}">${esc(s.heading)}</h2>\n    ${block(s.markdown, c.file, s.heading)}\n  </section>`).join("\n")}
-  <p class="mh-source">Generated from the model card <code>${esc(c.file)}</code>${c.params_file ? ` and its parameter document <code>${esc(c.params_file)}</code>` : ""}. The fixture summary stays in the card. <a href="/methodology/models/">All models</a></p>
+${c.sections.map((s) => `  <section aria-labelledby="${s.id}">\n    <h2 id="${s.id}">${esc(s.heading)}</h2>\n    ${body(s)}\n  </section>`).join("\n")}
+${c.maintainers ? `  <details class="mh-fold mh-maintainers">\n    <summary>${MAINTAINERS}</summary>\n    <p>Files and issue numbers of the project behind this page. They are not published here.</p>\n    ${block(c.maintainers, c.file, MAINTAINERS)}\n  </details>\n` : ""}  <p class="mh-source"><a href="/methodology/models/">All models</a></p>
 </div>
 `;
 }

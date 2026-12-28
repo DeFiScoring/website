@@ -28,6 +28,8 @@ const NET_GUARD_WARN = new Set([]);
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["account-migration", "walletless account migration preserves populated dependent tables"],
+  ["pilot-rehearsal", "pilot rehearsal on synthetic data (#788)"],
+  ["published-links", "published links point at pages that exist (#151)"],
   ["schema-readiness", "schema readiness: ready, pending and drift on SQLite files; histories generated from prerequisites; an unreplayable record is named drift (#82, #559)"],
   ["production-schema-inventory", "production D1 schema inventory and the owner's 0014 runbook: columns, indexes, triggers, no ledger write (#550, #82)"],
   ["migrations-order", "migration ordering and populated upgrade: rows, per-key values and 0014-era queries preserved after every later migration; reviewed transforms only (#82, #594)"],
@@ -40,6 +42,7 @@ const SUITES = [
   ["flow2", "cookie scope, CSRF guard, signature encodings, EIP-1271, retention"],
   ["observations", "price/supply/FX/cap observations: append-only, exact strings, zero vs unavailable, FDV/TVL kept out of caps (#160)"],
   ["score", "portfolio scan, wallet score, price fallbacks, badge"],
+  ["account-age", "the wallet's age: refused lookups asked again or at a node, chains not read are named and not passed off as read, kept dates, what is stored"],
   ["score-boundaries", "scoring thresholds just below, at and just above each boundary, per model version; composite adjustments and clamp (#592)"],
   ["score-mutants", "mutation runner for the boundary suite: detected, survived and setup error kept apart; checkout untouched (#592)"],
   ["source-policy", "capitalization source hierarchy: tiers, independence, divergent definitions, no total-for-circulating (#161)"],
@@ -60,9 +63,10 @@ const SUITES = [
   ["alert-store-workerd", "bounded alert and watchlist batches on local workerd D1 (#226, #228)"],
   ["workerd-flow-util", "keyboard-flow dates offline: seeded day and intel export cutoff at year, leap-day and month ends under a stubbed clock; CSV parsed, not pattern-matched (#565)"],
   ["rank-snapshot", "rank snapshots: tie policy, withheld rows, frozen by trigger, restatement, replay hash (#165)"],
-  ["read-api-v1-caps", "/api/v1 capitalization, rank and history reads over frozen snapshots; a pinned read keeps its FDV, bytes and day cache (#166, #587)"],
+  ["read-api-v1-caps", "/api/v1 capitalization, rank and history reads over frozen snapshots; a pinned read keeps its FDV, bytes and cache time (#166, #587)"],
   ["first-cohort", "first-25 cohort end to end on synthetic data; ranked rows reconcile with the observations they cite (#169, #589)"],
   ["alerts", "webhook delivery signing + SSRF guard, unsupported rule kinds"],
+  ["alert-channels", "alert channels are confirmed with a code sent to them: from the message to the first alert, limits, parallel guesses, failed deliveries"],
   ["scheduled-runs", "every cron writes one job_runs row + log line, also on failure; rule cursor past the cap; run retention"],
   ["ingest", "asset ingestion: own trigger and budget, fixture adapter pages, replay idempotent, resume after abort, isolated from re-score"],
   ["backfill", "backfill: resume after a kill, byte-equal replay, out-of-order pages, gaps, restatements, lease race, reorg rewind, shared budget"],
@@ -100,6 +104,8 @@ const SUITES = [
   ["ids", "canonical identifiers: opaque prefixed IDs, deployment natural keys, no reuse (#149)"],
   ["registry", "asset registry schema: provenance on every table, closed-not-deleted rows, as-of reads, indexed lookups (#150)"],
   ["registry-lifecycle", "registry lifecycle: replayable event logs, tombstones, as-of and as-published resolution (#152)"],
+  ["corrections-admin", "steward route for correction requests: authorization, one batch with the audit row, races, storage failures (#158)"],
+  ["corrections-d1", "stewards deciding different requests about one asset at once, on a real local D1 (#158)"],
   ["reconcile", "provider crosswalk: contract-exact proposals only, conflicts block, outages never delist (#154)"],
   ["registry-parity", "registry seed from in-repo lists: no silent drops, YAML/module parity, idempotent, legacy crosswalk (#159)"],
   ["classification", "asset classes, multi-label primary rule, unclassified outcome, none vs unknown facets (#151)"],
@@ -163,6 +169,21 @@ const SUITES = [
   ["class-gate", "class readiness gate: five signed-off artifacts before promotion, suspension withholds, public status table"],
   ["lineage", "risk lineage: append-only, idempotent replay, disagreement and missingness recorded, one-query chain"],
   ["snapshot", "risk snapshots: validated atomic publication, revisions, aged fallback, reconstruct equals published"],
+  ["build-snapshot", "scheduled rank snapshot builder and the immutable copy of a published snapshot, on synthetic rows (#165)"],
+  ["source-eligibility", "source eligibility and ranking readiness on synthetic vendors (#195)"],
+  ["public-storage-faults", "Stripe webhook, sign-in and public routes while one table or one write fails (#240)"],
+  ["staff-storage-faults", "staff routes while one table or one write fails (#240)"],
+  ["account-storage-faults", "account routes with one table down at a time (#255)"],
+  ["member-route-matrix", "every private member route against every caller who may not use it (#822)"],
+  ["evidence-stores-workerd", "deployment evidence and loss events on local workerd (#506)"],
+  ["attribution", "operator and entity attributions on the shim and local workerd (#513)"],
+  ["channel-policy", "one data-rights, quota and revocation rule on every distribution channel (#872)"],
+  ["api-v2-canonical", "API v2 canonical answers on fixtures (#1025)"],
+  ["workerd-distribution", "distribution channels in local workerd (#872)"],
+  ["news-evidence-probes", "news evidence probes on fixtures (#855)"],
+  ["security-config", "the five owner security settings and their checker (#239)"],
+  ["telemetry-consent", "telemetry and consent (#1032)"],
+  ["approvals-checker", "approvals checker (#1032)"],
   ["model-change", "model change control: review, shadow impact report, canary, guardrail halt, promotion attribution, rollback without deploy"],
   ["overrides", "risk overrides: withhold or less favourable only, mandatory expiry and evidence, fail-closed audit, marked items"],
   ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
@@ -255,6 +276,7 @@ const SUITES = [
   ["alert-missing-data", "missing, stale or conflicting data cannot raise an alert; carried legacy row pinned (#124, #590)"],
   ["legacy-row-class", "stored score rows classified; the owner count query agrees with the classifier (#590)"],
   ["badge-score-cases", "badge label, cache and smoke verdict per stored value and read condition (#591)"],
+  ["page-wallet", "which wallet a page describes: a failing or silent session check is never \"signed out\", none linked is never \"not read\""],
   ["portfolio-rwa-exposure", "portfolio RWA exposure: no invented holding values, no default score (#122)"],
   ["portfolio-measures", "portfolio measures research slice: exact scenario contributions, non-additive marginal concentration, exit capacity with not-assessed legs (#522; synthetic)"],
   ["rwa-asset-score", "the RWA asset score assigns no issuer and publishes no score without dated evidence (#121)"],
@@ -339,6 +361,7 @@ const SUITES = [
   ["security-authz-routes", "route-level authorization: no session, non-admin, cross-account, refusal bodies (#240)"],
   ["security-authz-sharing", "two accounts: export and deletion stay separate in every table, usage ledger and plan tenant checks, revoked key replay (#240)"],
   ["pro-revocation-restore", "a withdrawn Pro consent stays closed after replay and after restoring an older copy (#751)"],
+  ["revoked-reads", "a figure whose licence ended or whose model was withdrawn is gone from every public read: conditional, dated, by id, restored (#751, #754, #195)"],
   ["revocation-ledger", "revocation ledger: append-only, verified on read, idempotent re-apply, restore rehearsal (#531, #751)"],
   ["security-quality", "security and quality workflow: static contract and its step scripts on throwaway repositories (#469)"],
   // Admin stack and node enrollment carried by #359 (S10 carrier; S12 reviews the auth rows).
@@ -357,6 +380,10 @@ const SUITES = [
   ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
   ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
   ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
+  ["label-audit", "every open issue has exactly one label that says who must act; a partial read is never reported as clean (#1728)"],
+  ["closure-register", "the programme closure register matches its page and closes nothing on the wrong kind of evidence (#105)"],
+  ["purpose-gate", "one purpose policy on every outside channel: REST key, assistant tool, batch run, stored result (#745)"],
+  ["process-docs", "the working rules name real scripts and slots; the large-file check on a small repository (#1727)"],
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
   ["browser-scorers", "#523 browser scorer inventory: unlisted scorers, severity labels and wallet band classes fail; RWA copies equal the registered table"],
   ["model-monitoring", "tiers, review-by, activation rule after cutover, exact-fraction indicators, one review item per breach, unset limits stay unknown (#526)"],
@@ -431,6 +458,7 @@ const SUITES = [
   ["test-manifest", "test manifest: every test/ script classified once; runner and workflow steps agree (#556)"],
   ["known-failures", "known-failures register: exact signatures, expiry, mutated registers fail the suites (#568)"],
   ["ci-verdict", "one CI verdict: rule table, prerequisite outcomes, merge-queue evidence, workflow shape (#572)"],
+  ["browser-scope", "browser jobs left out for internal documents only: the decision on real merges, every combination of job results; slowest suites and budget proposals (#1729)"],
   ["ci-intel-schema", "CI intelligence artifact schemas: valid fixtures accepted; malformed, unknown version, missing provenance, forged ids rejected (#1075)"],
   ["ci-intel-emit", "CI intelligence records from the real runner on synthetic suites: same exit code and output, valid artifact, adversarial paths (#1076)"],
   ["ci-intel-coverage", "CI intelligence coverage from real V8 output (hand-counted), not_loaded files, reconciled totals, assertion source lines, rename candidates, execution metadata (#1077)"],
@@ -451,6 +479,12 @@ const SUITES = [
   ["residual-verification", "frozen-fixture checks for #222 snapshot identity, #234 hash coverage and incomplete inputs, #746 restatement, #750 version-bound approval, #752 correction links"],
   ["operational-verification", "frozen-fixture checks: divergence records compared sources and times (#201), review-due rule and override expiry before publication (#235), correction retention, freshness age with budget (#241), delayed vs failed work with owner and recovery action (#148)"],
   ["review-queue-producers", "daily review-queue producers over migration 0053: due evidence and expiring overrides become items once per cause, audit-first, capped per run (#235)"],
+  ["query-plans", "every literal SQL statement of the deployed code is planned; a new scan of a whole table needs a reason on the list (#1732)"],
+  ["wiring-report", "a Worker module that nothing deployed imports needs an entry with a reason; the list may not grow (#1733)"],
+  ["managed-adapter", "the Etherscan and Moralis adapters behind the chain reader: request shape, unit budget, refusals and no key in a message (#1717)"],
+  ["chain-state-inputs", "every chain value a rating reads has a source, a unit and a written answer for a failed read (#1721)"],
+  ["node-rating-matrix", "which rating reads go through the chain reader; a new read or operation needs its row (#1714)"],
+  ["node-failure-acceptance", "simulated node failures: each ends in a stated refusal, never in an invented value (#215)"],
   ["market-data-verification", "market-data residual checks (#153–#172, #512): schema provenance, unrounded quantity and FX precision, rank-change attribution, stability across supply revisions, finalized rows across a backfill"],
   ["reliability-coverage", "reconcile scheduled coverage vs real service outcomes when telemetry is incomplete; error-budget replay; missing telemetry never improves the level (#753)"],
   ["reliability-authority", "current publication authority before cached/conditional/historical reads; revoked packages never endorsed; tenant-isolated private variants (#754)"],
@@ -470,6 +504,9 @@ const SUITES = [
   ["pro-news", "News and governance evidence (#853-#855): permitted use, removal never reappears, grouping by origin, no averaging across windows or families, no look-ahead, holdings once, corrections, no-news state"],
   ["portfolio-membership", "membership versioned across linked, watched and imported accounts; actor, revert, generation (#844)"],
   ["portfolio-cutoff", "sealed portfolio view with one common cutoff; cross-tenant snapshots refused (#847)"],
+  ["portfolio-d1", "portfolios on a real local D1: overlapping edits, plan changes and alert rules (#1024)"],
+  ["portfolio-snapshot-d1", "portfolio snapshots on a real local D1: overlapping seals, corrections and recordings of one snapshot (#847)"],
+  ["portfolio-qualification", "portfolio workflow through the routes: wallets, sealed snapshot, stored run, scenarios, corrections, history (#847)"],
   ["flow-reconcile", "transfers, wallet boundaries, multi-hop swaps, fees and source evidence (#849, #852)"],
   ["loan-health", "isolated loan breaches before any consolidation; numeric ordering (#850)"],
   ["model-compare", "deterministic risk models compared only on identical inputs (#851)"],
@@ -548,6 +585,7 @@ const SUITES = [
   ["payer-ledger-do", "true concurrent reservations against one SQLite-backed Durable Object in a local workerd (Miniflare) (#858)"],
   ["pro-usage", "/dashboard/usage/: the frozen sample equals the usage contracts' output, and the view model keeps the rules the screen relies on (#860)"],
   ["intel-sandbox", "isolated local execution environments (#1129)"],
+  ["ratings-v2-route", "/v2 through worker/index.js: off by default, sandbox data, existing keys, one count per customer (#797, #798)"],
   ["ratings-v2", "proposed /v2 ratings, evidence and stress (#797)"],
   ["refusal-metrics", "Refusal counts by reason for operations (#223)"],
   ["release-evidence-components", "release evidence per component, Worker and Pages (#584)"],
@@ -650,6 +688,13 @@ const SUITES = [
   ["intel-repo-index", "commit-pinned repository index: exclusion policy and reproducible manifests (#1099)"],
   ["intel-code-graph", "symbol and dependency graph against a hand-written oracle (#1100)"],
   ["intel-api-surface", "routes, schemas and migrations compared across revisions (#1101)"],
+  ["intel-testing-verification-specialist", "testing and verification specialist: candidate tests, independent oracles, revision-pinned regression checks; admits nothing (#1126)"],
+  ["intel-secure-coding-specialist", "secure-coding specialist: defensive control review and least-privilege decisions; admits nothing (#1127)"],
+  ["intel-failure-dossier", "one failure joined to its cause, repair, regression fixture and rejected solutions, synthetic (#1106)"],
+  ["intel-improvement-cycle", "improvement cycle end to end, synthetic (#1136)"],
+  ["intel-http-provider", "local HTTP provider against a process that holds no model (#1117)"],
+  ["intel-knowledge", "reviewer decisions on the durable logs: admission, crosswalk, rights, grants, conflicts (#1093)"],
+  ["intel-release-worker", "decision to client: the release Worker in local workerd, the client killed at every step (#1096)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its
@@ -664,6 +709,12 @@ const [maj, min] = process.versions.node.split(".").map(Number);
 if (maj < 22 || (maj === 22 && min < 5)) {
   console.error(`These suites need Node >= 22.5 for node:sqlite (running ${process.versions.node}).`);
   process.exit(1);
+}
+
+// A suite is run on its own by its file. An argument here would be overlooked and start them all.
+if (process.argv.length > 2) {
+  console.error(`test/run.mjs takes no arguments and always runs every suite. To run one: node test/${/^\w[\w-]*$/.test(process.argv[2]) ? process.argv[2] : "<suite>"}.mjs`);
+  process.exit(2);
 }
 
 // Each suite's output is streamed as before; test/lib/run-summary.mjs also

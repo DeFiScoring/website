@@ -80,6 +80,8 @@ async function hit(name, method, path, { body, env = {}, headers = {}, rows } = 
   const res = await worker.fetch(new Request(ORIGIN + path, init), full, { waitUntil() {} });
   const rec = { name, request: `${method} ${path}`, status: res.status, headers: Object.fromEntries([...res.headers].filter(([k]) => !SITE_WIDE.has(k)).sort()), body: unscoped(await res.text()) };
   if (sent.length) rec.sent = sent;
+  // The contracts that a scan asks are public ones (worker/lib/defi-protocols.js), not wallets.
+  if (sent.some((r) => /[?&]to=0x/.test(r.url))) rec.contracts = "identity-hygiene: public-contract";
   if (prompts.length) rec.prompts = prompts;
   for (const b of ["DEFI_CACHE", "PROFILE_CACHE"]) if (full[b] && cacheOf(full[b]).length) rec[b] = cacheOf(full[b]);
   if (rows) rec.rows = (await db.prepare(`SELECT * FROM ${rows} ORDER BY ${TABLES[rows]}`).all()).results;
@@ -147,6 +149,8 @@ try {
   await hit("telemetry: event stored under the keyed hash", "POST", ev, { body: event, rows: "intel_events" });
   await hit("telemetry: same wallet again, out-of-range score and unknown profile dropped", "POST", ev, { body: { ...event, deFiScore: 9000, riskProfile: "Reckless", metadata: [1] }, rows: "intel_events" });
   await hit("telemetry: second chain, oversized metadata dropped", "POST", ev, { body: { eventType: "approvals_scan", hashedWallet: HASH.toUpperCase(), riskProfile: "Aggressive", metadata: { x: "y".repeat(2100) } }, rows: "intel_daily_aggregates" });
+  await hit("telemetry: a profile the site offers now keeps its name", "POST", ev, { body: { ...event, eventType: "profiler_run", deFiScore: undefined, riskProfile: "Balanced" }, rows: "intel_events" });
+  await hit("telemetry: and so does the fourth one", "POST", ev, { body: { ...event, eventType: "profiler_run", deFiScore: undefined, riskProfile: "Degen" }, rows: "intel_events" });
   await hit("telemetry: unknown event", "POST", ev, { body: { ...event, eventType: "click" } });
   await hit("telemetry: not a hash", "POST", ev, { body: { ...event, hashedWallet: "abc" } });
   await hit("telemetry: not JSON", "POST", ev, { body: "{" });
@@ -191,13 +195,15 @@ try {
   const down = { status: 500, body: {} }, dead = new Error("synthetic outage");
 
   // Wallet profile
-  const profile = { wallet: W1, deFiScore: 640, recentActivity: "synthetic" }, pr = "/api/profile";
+  const profile = { wallet: W1, alignmentScore: 64, recentActivity: "synthetic" }, pr = "/api/profile";
   const reply = { response: '```json\n{"riskProfile":"Moderate","summary":"s","recommendations":[{"project":"p","reason":"r","riskLevel":"Low"}]}\n```' };
   const PROFILE_CACHE = new KV();
   await hit("profile: answer is cached", "POST", pr, { body: profile, env: { reply, PROFILE_CACHE } });
   await hit("profile: from the cache", "POST", "/", { body: profile, env: { reply, PROFILE_CACHE } });
   await hit("profile: model answers prose", "POST", "/profile", { body: profile, env: { reply: { response: "hello" }, PROFILE_CACHE: new KV() } });
   await hit("profile: model fails", "POST", pr, { body: profile, env: { reply: dead } });
+  await hit("profile: the field older pages send", "POST", pr, { body: { wallet: W1, deFiScore: 64, recentActivity: "synthetic" }, env: { reply, PROFILE_CACHE } });
+  await hit("profile: alignment above 100", "POST", pr, { body: { ...profile, alignmentScore: 640 }, env: { reply } });
   await hit("profile: missing score", "POST", pr, { body: { wallet: W1 } });
   await hit("profile: not JSON", "POST", pr, { body: "{" });
 
@@ -259,6 +265,8 @@ try {
   await hit("review: proxy with a multi-file implementation, truncated", "POST", au, { body: { address: C1, chain_id: 137 }, env: { ...scan, reply: verdict, AUDIT_MAX_SOURCE_CHARS: "900" } });
   world = { source: () => ({ ...verified, SourceCode: JSON.stringify({ sources: { "a.sol": { content: source } } }) }) };
   await hit("review: model answers prose, not cached", "POST", au, { body: { address: C1 }, env: { ...scan, reply: { response: "no" } } });
+  const KVN = new KV();
+  for (const response of ["null", "[]"]) await hit(`review: model answers ${response}, not cached`, "POST", au, { body: { address: C1 }, env: { ...scan, reply: { response }, DEFI_CACHE: KVN } });
   await hit("review: model fails", "POST", au, { body: { address: C1 }, env: { ...scan, reply: dead } });
   world = { source: () => ({ SourceCode: "" }) };
   await hit("review: unverified source", "POST", au, { body: { address: C1 }, env: { ...scan, reply: verdict } });
@@ -298,6 +306,14 @@ try {
   const cc = "/api/chatbot/consent", cm = "/api/chatbot/message", email = "reader@example.com", KVC = new KV();
   await hit("chatbot: consent stored", "POST", cc, { body: { email: " Reader@Example.com ", consent: true }, rows: "chatbot_leads" });
   await hit("chatbot: consent again counts a session", "POST", cc, { body: { email, consent: true }, rows: "chatbot_leads" });
+  const lead = "lead@example.test", choose = (name, address, body) => hit(name, "POST", cc, { body: { email: address, ...body }, rows: "chatbot_leads" });
+  await choose("chatbot: updates wanted", lead, { marketing: true });
+  await choose("chatbot: updates refused by a new address", "quiet@example.test", { marketing: false });
+  await choose("chatbot: an older page leaves a subscription alone", lead, { consent: true });
+  await choose("chatbot: updates refused later", lead, { marketing: false });
+  await choose("chatbot: a yes does not undo the opt-out", lead, { marketing: true });
+  await choose("chatbot: an older page does not undo it either", lead, { consent: true });
+  await hit("chatbot: updates neither true nor false", "POST", cc, { body: { email, consent: true, marketing: "yes" } });
   await hit("chatbot: bad email", "POST", cc, { body: { email: "x", consent: true } });
   await hit("chatbot: consent not explicit", "POST", cc, { body: { email, consent: "yes" } });
   await hit("chatbot: consent, not JSON", "POST", cc, { body: "{" });
@@ -308,6 +324,9 @@ try {
   await hit("chatbot: final report, transcript cleared", "POST", cm, { body: say("done"), rows: "chatbot_leads", env: { DEFI_CACHE: KVC,
     reply: { response: 'Here: {"riskProfile":"Aggressive","summary":"A long enough summary.","recommendations":[{"project":"p","reason":"r","riskLevel":"?"}]}' } } });
   await hit("chatbot: invalid report is only text", "POST", cm, { body: say("done"), env: { reply: { response: '{"riskProfile":"Wild","summary":"A long enough summary."}' } } });
+  await hit("chatbot: a report with a message id", "POST", cm, { body: say("done", { messageId: "message-01" }), env: { DEFI_CACHE: KVC,
+    reply: { response: '{"riskProfile":"Moderate","summary":"A long enough summary.","recommendations":[{"project":"p","reason":"r","riskLevel":"medium"}]}' } } });
+  await hit("chatbot: the same message sent again gets the same answer without the model", "POST", cm, { body: say("done", { messageId: "message-01" }), env: { DEFI_CACHE: KVC, reply: dead } });
   const KVL = new KV();
   await KVL.put("chatbot:session-01", JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "t" + i }))));
   await hit("chatbot: long transcript trimmed", "POST", cm, { body: say("more"), env: { reply: { response: "ok" }, DEFI_CACHE: KVL } });
@@ -354,5 +373,23 @@ let failed = 0;
 const check = (name, ok, detail) => { if (!ok) failed++; console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + String(detail).slice(0, 600))); };
 check("the fixture has one answer per request, in order", golden.map((g) => g.name).join("|") === out.map((r) => r.name).join("|"), `${golden.length} recorded, ${out.length} sent`);
 out.forEach((r, i) => check(r.name, JSON.stringify(r) === JSON.stringify(golden[i]), `now ${JSON.stringify(r)}\nrecorded ${JSON.stringify(golden[i])}`));
-console.log(`${out.length + 1 - failed}/${out.length + 1} passed`);
+// Who may get product updates, in words: recording the fixture again must not
+// turn a refusal, or no answer, into a subscription unnoticed.
+const UPDATES = [
+  ["chatbot: consent stored", "reader@example.com", 1, "an older page subscribes nobody"],
+  ["chatbot: updates wanted", "lead@example.test", 0, "a yes subscribes the address"],
+  ["chatbot: updates refused by a new address", "quiet@example.test", 1, "a no is stored as opted out"],
+  ["chatbot: an older page leaves a subscription alone", "lead@example.test", 0, "an older page keeps a yes"],
+  ["chatbot: updates refused later", "lead@example.test", 1, "a later no opts the address out"],
+  ["chatbot: a yes does not undo the opt-out", "lead@example.test", 1, "a later yes does not undo an opt-out"],
+  ["chatbot: an older page does not undo it either", "lead@example.test", 1, "an older page does not undo an opt-out"],
+];
+const consents = out.filter((r) => r.request === "POST /api/chatbot/consent" && r.status === 200);
+for (const [name, address, optOut, says] of UPDATES) {
+  const row = (out.find((r) => r.name === name)?.rows || []).find((r) => r.email === address);
+  check(`product updates: ${says}`, row?.marketing_opt_out === optOut, JSON.stringify(row));
+}
+check("product updates: the answer never says what was stored", consents.length === 8 && new Set(consents.map((r) => r.body)).size === 1, consents.map((r) => r.body).join(" "));
+const total = out.length + 1 + UPDATES.length + 1;
+console.log(`${total - failed}/${total} passed`);
 if (failed) process.exit(1);

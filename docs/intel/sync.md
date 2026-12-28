@@ -64,6 +64,21 @@ Context assembly (INT-052) must keep this text quoted and never treat it as inst
 - **After expiry.** `status()`, `search()` and `get()` fail closed with `manifest-expired`. The files are kept, so retrieval resumes once a newer release has been synced.
 - **Refused channel response.** `unauthorized` (401 or 403), `not-found`, `http-error`, `redirect-refused` and `response-oversized` refuse the sync. They never change the active generation.
 
+## The clock
+
+Expiry, key windows and staleness all rest on this machine's clock, so setting it back would revive an expired release or notice. The client keeps the latest time it has seen in `clock.json`. While the clock is more than `clock_skew_s` behind that, `status()`, `search()`, `get()` and `sync()` are refused with `clock-behind`.
+
+- **The clock is behind now.** Set it right. Nothing else is needed.
+- **The clock was once wrong in the future.** The recorded time is then too high, and the client stays at `clock-behind` with a right clock. Set the clock right, run `recoverState()`, which accepts the present time, then `sync()`. Nothing is served in between.
+
+The time is recorded only when the client runs. A clock set back between two runs, to a time after the last of them, is not noticed.
+
+## Records for context assembly
+
+`contextGeneration()` returns the live records as the `generation` that `assembleContext()` (INT-052, `docs/intel/context.md`) takes. It runs the same checks as every read just before it sets `verified`, so ask again for each assembly. Without revocation hooks it is refused as `stale`.
+
+A record names the passage it holds in its signed `data`: `text`, `path`, `commit`, `line_start` and `line_end`. A record without them is passed on without provenance and is excluded there as `provenance_invalid`. `tools/intel/local/passages.mjs` writes these fields, for commits with a collected CI run, see [context.md](context.md#where-a-passage-comes-from).
+
 ## Authentication and transport
 
 - **Token.** It comes from `INTEL_SYNC_TOKEN` at run time; the caller passes it to `httpTransport`. It is never written to disk, logged, or included in an error. The test scans every file the client writes.
@@ -86,10 +101,10 @@ Context assembly (INT-052) must keep this text quoted and never treat it as inst
 | The same generation with another manifest digest | `equivocation` |
 | `previous` names the high-water generation with another digest | `chain-mismatch` |
 | An object, the index or the stored envelope changed on disk | `local-tampered`: retrieval fails closed. A sync of the same manifest re-stages the generation instead of reporting `unchanged`. |
-| `state.json` unreadable or malformed | `state-corrupt`: sync refuses rather than reset the high-water mark. |
+| `state.json` or `clock.json` unreadable or malformed | `state-corrupt`: sync refuses rather than reset the high-water mark. |
 | `state.json` missing while generations are stored | `state-missing`: refused, never treated as a fresh client. |
 
-**Recovery.** After `state-corrupt` or `state-missing`, the operator runs `recoverState()`. It verifies every stored manifest envelope and sets the high-water mark to the highest generation among them; there is no active generation until the next sync. Deleting the whole directory still resets the floor. The device is untrusted, so the rollback floor is a defence against a hostile channel, not against the device owner.
+**Recovery.** After `state-corrupt` or `state-missing`, or `clock-behind` with a right clock, the operator runs `recoverState()`. It verifies every stored manifest envelope and sets the high-water mark to the highest generation among them; there is no active generation until the next sync. Deleting the whole directory still resets the floor. The device is untrusted, so the rollback floor is a defence against a hostile channel, not against the device owner.
 
 ## Reasons
 
@@ -107,7 +122,7 @@ The manifest reasons are:
 
 The object and record reasons are `object-size-mismatch`, `object-digest-mismatch`, `record-malformed` and `record-manifest-mismatch`.
 
-The local reasons are `state-corrupt`, `state-missing`, `sync-in-progress`, `concurrent-update`, `store-error`, `local-tampered` and `no-generation`.
+The local reasons are `state-corrupt`, `state-missing`, `clock-behind`, `sync-in-progress`, `concurrent-update`, `store-error`, `local-tampered` and `no-generation`.
 
 The revocation reasons, used by INT-029, are `revoked` and `stale`.
 
@@ -124,6 +139,47 @@ The defaults and hard caps are in the contract:
 
 An unknown policy field, or a value outside its range, throws at construction.
 
+## The local command
+
+`tools/intel/local/sync.mjs` runs this client.
+
+```
+S="node tools/intel/local/sync.mjs"
+CLIENT="--root DIR --keyring RING.json --channel intel-knowledge"
+$S sync     $CLIENT --workspace W
+$S sync     $CLIENT --url https://HOST/releases/ --token-env INTEL_SYNC_TOKEN
+$S status   $CLIENT
+$S verify   $CLIENT
+$S context  $CLIENT --query "TEXT" --budget 2000 --out FILE [--repo DIR --trusted-ref refs/remotes/origin/main]
+$S rollback $CLIENT --workspace W --to 2
+$S recover  $CLIENT
+```
+
+- `--workspace` reads the workspace's releases bucket through `handleReleaseRead`, with a token made for that run.
+- `--url` accepts `https` only and refuses redirects.
+- `sync` ends with 1 when the channel is offline or refused. The report's `serving` says what the client still serves.
+- `verify` checks every stored generation from its bytes, not only the active one.
+- `context` writes the text to a new private file. The report has only citations and what was left out ([context.md](context.md)).
+- `recover` runs `recoverState()`. Nothing is served until the next `sync`.
+
+**Rollback is the publisher's decision.** The library goes back only when a signed notice revokes the active generation and names a generation this client still holds. `rollback --to N` fetches and applies that notice without taking a new release, and succeeds only if N is active afterwards. There is no way to choose an older generation on the client: that would bring back what a later release removed. If the notice revokes the active generation and names no other that is held, the notice still applies, and nothing is served until the next release.
+
+**A new channel.** If the publisher had to start a new channel ([releases.md](releases.md#when-the-state-is-lost)), use its name with a new `--root`. The old directory serves nothing once its last notice has expired.
+
+### Contract for the hosted channel
+
+Nothing of this is provisioned.
+
+| Part | Contract |
+|---|---|
+| Server | `tools/intel/worker/release.js` with the releases bucket as `INTEL_RELEASES`, read only, and `INTEL_ENVIRONMENT` |
+| Identity | `sync`: it reads releases and revocations, and nothing else |
+| Secret name | Client: `INTEL_SYNC_TOKEN`, in the environment for the run. Server: `INTEL_SYNC_TOKEN_HASHES`, only hashes. Rotated after 30 days, with 3 days of overlap |
+| Client input | The base URL ending in `/releases/`, the channel name and the keyring. The keyring must reach the client by another way than the channel |
+| Order | Notice, manifest, objects. A client that cannot get a valid notice takes nothing |
+
+The owner must provide the bucket binding and route, a token for each client, a way to hand out the keyring, and a request quota.
+
 ## Run the tests
 
 ```bash
@@ -134,6 +190,7 @@ The suite is offline apart from loopback HTTP servers. It is in the `deferred` l
 
 ## Limitations
 
+- **Requests.** Each record is one request. A record that a kept generation already holds is not downloaded again: its bytes are hashed, and go through the same checks as a download. The first sync fetches every record. The proposed quota of 120 requests an hour is too small for that above about 118 records, and no Worker applies it yet (D8 in [owner-readiness.md](owner-readiness.md)).
 - The manifest shape is proposed here until INT-027 lands. If INT-027 changes it, the contract and the client must follow, and the INT-027 suite should then drive the client directly.
 - The release-channel route is not wired into the intel Worker, and nothing is provisioned. Keys, tokens and the operator's token store are owner actions; the identities contract records this as open decision #1096.
 - Retrieval here is keyword matching for verification only. Ranking and context assembly belong to INT-036 and INT-052.

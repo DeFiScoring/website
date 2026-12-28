@@ -7,15 +7,19 @@
  *   node --no-warnings test/intel-knowledge.mjs
  */
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { stageEvidence } from "./lib/intel-evidence.mjs";
 import { MemoryR2 } from "../tools/intel/lib/backup.js";
 import worker from "../tools/intel/worker/index.js";
 import { COMMANDS, OPEN_LIMIT, createKnowledge, loadGrants } from "../tools/intel/lib/knowledge.mjs";
+import { loadExport, planImport } from "../tools/intel/lib/register.mjs";
 import { loadLog, saveLogs } from "../tools/intel/lib/event-log.mjs";
 import { ADMISSION_CONTRACT, admissionRecord, verifyAudit } from "../tools/intel/lib/admission.mjs";
 import { pending } from "../tools/intel/lib/crosswalk.js";
+import { permits } from "../tools/intel/lib/rights.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -35,8 +39,10 @@ const grants = (over = {}) => ({ version: 1, grants: Object.entries(PEOPLE).filt
 
 function system(over = {}) {
   const db = new D1(path.join(root, "tools/intel/infra/migrations"));
+  for (const e of EV) stageEvidence(db.db, e);
   const env = { INTEL_DB: db, INTEL_QUARANTINE: new MemoryR2("q"), INTEL_EVIDENCE: new MemoryR2("e"), INTEL_PROCESSING: {}, INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "0", INTEL_INGEST_STATE: "drain",
     INTEL_COLLECTOR_VERIFY_KEYS: "{}", INTEL_REVIEWER_TOKEN_HASHES: TOKENS, INTEL_REVIEWER_GRANTS: JSON.stringify(grants()), ...over };
+  for (const e of EV) env.INTEL_EVIDENCE.map.set(`sha256/${e.digest.slice(7)}`, { bytes: new Uint8Array(1) });
   const k = createKnowledge({ db, registry: loadGrants(env.INTEL_REVIEWER_GRANTS), environment: "intel-local" });
   const send = async (p, who, body) => {
     const text = typeof body === "string" ? body : JSON.stringify(body);
@@ -76,8 +82,11 @@ console.log("one item, from observation to revocation");
   for (const u of ["storage", "indexing", "rag"]) check(`the rights steward grants ${u}`, (await s.decide("steward-s", right(c.id, u))).code === "ok");
   check("the steward cannot approve", (await s.decide("steward-s", approve(c))).code === "reviewer-not-authorized");
   check("approval of another digest: refused", (await s.decide("reviewer-a", approve(c, { digest: dg("other") }))).code === "digest-mismatch");
+  const row = () => ({ ...s.db.db.prepare("SELECT state, decided_at FROM ei_evidence").get() });
+  check("refused approvals leave the evidence staged", row().state === "staged");
   const ok = await s.decide("reviewer-a", approve(c));
   check("approved", ok.status === 200 && ok.body.item.state === "approved", ok);
+  check("the approval marks its evidence admitted, which keeps its source past the retention time", row().state === "admitted" && row().decided_at > 0, row());
   const st = await s.k.load(), log = st.adm.log;
   check("the stored log replays to an admitted record naming the reviewer", admissionRecord(st.adm, c.item_id).state === "admitted" && admissionRecord(st.adm, c.item_id).reviewer === "reviewer-a" && verifyAudit(log).ok);
   check("the refused attempts are in the audit too, with the authorization answers", log.filter((e) => e.outcome === "refused").length === 7 && st.audit.log.some((e) => e.reason === "unknown-reviewer") && st.audit.log.some((e) => e.reason === "out-of-scope"), log.map((e) => [e.command, e.reason]));
@@ -86,6 +95,54 @@ console.log("one item, from observation to revocation");
   check("a revoked right returns what must be purged", w.status === 200 && w.body.plan.items[0].canonical_id === c.id, w);
   check("the approving role cannot revoke the item; the revocation reviewer can", (await s.decide("reviewer-a", { command: "revoke", item_id: c.item_id, rationale: "r" })).code === "reviewer-not-authorized" && (await s.decide("reviewer-b", { command: "revoke", item_id: c.item_id, rationale: "right withdrawn" })).code === "ok");
   check("a revoked item stays revoked", (await s.decide("reviewer-b", { command: "revoke", item_id: c.item_id, rationale: "again" })).code === "terminal-state" && admissionRecord((await s.k.load()).adm, c.item_id).state === "revoked");
+}
+
+console.log("evidence that was never collected");
+{
+  const s = system(), c = await candidate(s);
+  await s.decide("reviewer-a", { command: "open_review", item_id: c.item_id });
+  for (const use of ["storage", "indexing", "rag"]) await s.decide("steward-s", right(c.id, use));
+  const refused = async (evidence) => (await s.decide("reviewer-a", approve(c, { evidence }))).code;
+  check("an approval on a digest nobody collected is refused", await refused([{ kind: "ci-artifact", digest: dg("invented") }]) === "evidence-not-collected");
+  check("so is one real digest beside an invented one", await refused([...EV, { kind: "ci-artifact", digest: dg("invented") }]) === "evidence-not-collected");
+  check("so is a real digest under another kind", await refused([{ ...EV[0], kind: "test-result" }]) === "evidence-not-collected");
+  stageEvidence(s.db.db, { kind: "ci-artifact", digest: dg("rejected") }, { state: "rejected", n: 2 });
+  check("so is evidence that was rejected", await refused([{ kind: "ci-artifact", digest: dg("rejected") }]) === "evidence-not-collected");
+  const more = { kind: "ci-artifact", digest: dg("more") }, key = `sha256/${EV[0].digest.slice(7)}`, kept = s.env.INTEL_EVIDENCE.map.get(key);
+  stageEvidence(s.db.db, more, { n: 3 });
+  check("so is a recorded one whose object is not in storage", await refused([...EV, more]) === "evidence-not-collected");
+  s.env.INTEL_EVIDENCE.map.set(`sha256/${more.digest.slice(7)}`, { bytes: new Uint8Array(1) });
+  check("an approval cannot leave out what the item was proposed with", await refused([more]) === "evidence-incomplete");
+  s.env.INTEL_EVIDENCE.map.delete(key);
+  check("nor rest on it once its object is lost", await refused(EV) === "evidence-not-collected");
+  s.env.INTEL_EVIDENCE.map.set(key, kept);
+  const id = (await s.k.observe(observation("2"))).canonical_id;
+  const sub = await s.k.submit("intel-processor", { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind: "repair-pattern", id, digest: dg("content-2"), data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: "submitter-p" }, evidence: [] } });
+  check("the processor cannot promote on it either", (await s.k.submit("intel-processor", { command: "promote", item_id: sub.item.item_id, evidence: [{ kind: "ci-artifact", digest: dg("invented") }] })).reason === "evidence-not-collected");
+  // Rejected between the check and the save: the approval has to go with it.
+  const batch = s.db.batch.bind(s.db);
+  s.db.batch = (list) => { s.db.batch = batch; s.db.db.prepare("UPDATE ei_evidence SET state = 'rejected', decided_at = 2 WHERE artifact_digest = ?").run(EV[0].digest.slice(7)); return batch(list); };
+  const raced = await s.k.decide({ id: "reviewer-a", key_id: "k1", issued_at: iso(-1) }, approve(c)).then((r) => r.ok, () => false);
+  check("evidence rejected while the approval is saved: nothing is approved", raced === false && (await s.k.load()).adm.items.get(c.item_id).state === "review");
+}
+
+console.log("derived items");
+{
+  const s = system(), c = await candidate(s), child = (await s.k.observe(observation("child"))).canonical_id;
+  const derive = (who) => s.decide(who, { command: "record_derivation", child, parents: [c.id] });
+  for (const use of ["storage", "indexing", "rag"]) await s.decide("steward-s", right(child, use));
+  const may = async () => { const { ledger, xw } = await s.k.load(); return permits(ledger, xw, child, ["rag"], iso(0)).permitted; };
+  check("control: the item has its own rights", await may());
+  check("a reviewer cannot record a derivation", (await derive("reviewer-a")).code === "not_authorized" && await may());
+  check("the steward can, and the item then has no more rights than its parent", (await derive("steward-s")).status === 200 && !(await may()));
+}
+
+console.log("the collected evidence");
+{
+  const s = system(), c = await candidate(s);
+  await s.decide("reviewer-a", { command: "open_review", item_id: c.item_id });
+  for (const use of ["storage", "indexing", "rag"]) await s.decide("steward-s", right(c.id, use));
+  check("control: the collected evidence is accepted", (await s.decide("reviewer-a", approve(c))).code === "ok");
 }
 
 console.log("identity questions");
@@ -102,8 +159,10 @@ console.log("identity questions");
   check("a reviewer who only revokes cannot merge", (await s.decide("reviewer-b", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "reviewer_not_authorized");
   check("a reviewer merges", (await s.decide("reviewer-a", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "ok");
   check("the reviewer who merged cannot split it", (await s.decide("reviewer-a", { command: "crosswalk", candidate_id: id, decision: "split", reason: "wrong" })).code === "reviewer_is_merge_reviewer");
-  const sp = await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ" });
+  check("a split without evidence is refused", (await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ" })).code === "missing_evidence");
+  const sp = await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ", evidence: [dg("diff")] });
   check("another one splits it, and is told what to look at again", sp.status === 200 && sp.body.recheck.canonical_ids.length === 2, sp);
+  check("open also lists merges that a split left without support", (await s.open()).body.crosswalk.unsupported_merges.length === 0);
 }
 
 console.log("decisions made at the same moment");
@@ -168,12 +227,12 @@ console.log("hostile requests");
   check("a credential in any text is refused before it is stored", rs.every((x) => x.status === 400 && x.code === "contains_secret") && s.rows() === before && !logs.some((l) => l.includes("BEGIN PRIVATE")), rs.map((x) => x.code));
   // Every field of every command with values of the wrong type: refused, never a crash or a grant.
   const odd = [null, 0, true, [], {}, { agent_id: 1 }, { kind: {}, system: [], uri: null }, "\u0000", "x".repeat(3000)];
-  const shapes = { open_review: { item_id: c.item_id }, approve: approve(c), reject: { item_id: c.item_id, rationale: "r" }, revoke: { item_id: c.item_id, rationale: "r" }, crosswalk: { candidate_id: "x", decision: "merge", reason: "r", survivor: "x", alias: "x" }, record_right: { ...right(c.id, "rag"), valid_until: iso(5), note: "n" }, revoke_right: { subject: c.id, uses: ["rag"], reason: "r" } };
+  const shapes = { open_review: { item_id: c.item_id }, approve: approve(c), reject: { item_id: c.item_id, rationale: "r" }, revoke: { item_id: c.item_id, rationale: "r" }, crosswalk: { candidate_id: "x", decision: "merge", reason: "r", survivor: "x", alias: "x" }, record_right: { ...right(c.id, "rag"), valid_until: iso(5), note: "n" }, revoke_right: { subject: c.id, uses: ["rag"], reason: "r" }, record_derivation: { child: c.id, parents: [c.id] } };
   check("the fuzz covers every command", COMMANDS.every((x) => shapes[x]) && Object.keys(shapes).length === COMMANDS.length);
   const out = [];
   s.db.db.prepare("DELETE FROM ei_quota_counters").run();
   for (const [command, shape] of Object.entries(shapes)) for (const f of Object.keys(shape).filter((x) => x !== "command")) for (const v of odd) {
-    const x = await s.k.decide({ id: command.endsWith("right") ? "steward-s" : "reviewer-a", key_id: "k1", issued_at: iso(-1) }, { ...shape, command, [f]: v }).catch((e) => ({ ok: false, reason: `threw ${e.message}` }));
+    const x = await s.k.decide({ id: /right$|derivation$/.test(command) ? "steward-s" : "reviewer-a", key_id: "k1", issued_at: iso(-1) }, { ...shape, command, [f]: v }).catch((e) => ({ ok: false, reason: `threw ${e.message}` }));
     if (/threw/.test(x.reason ?? "")) out.push([command, f, v, x.reason]);
   }
   check("wrong types in every field: an answer, never an exception", out.length === 0, out.slice(0, 6));
@@ -190,6 +249,39 @@ console.log("a damaged log");
   check("a changed event stops every decision and list: 503, nothing saved", r.status === 503 && r.code === "store_error" && (await s.open()).status === 503 && s.rows() === n, r);
 }
 
+{
+  const s = system(), c = await candidate(s);
+  await s.decide("reviewer-a", { command: "reject", item_id: c.item_id, rationale: "does not reproduce" });
+  const heads = (await s.k.load()).heads;
+  const at = (recorded) => createKnowledge({ db: s.db, registry: loadGrants(s.env.INTEL_REVIEWER_GRANTS), environment: "intel-local", recorded });
+  const reads = (k) => k.load().then(() => true, () => false);
+  check("recorded heads: the log they were taken from loads, and so does a longer one", await reads(at(heads)) && (await candidate(s, "2")).ok && await reads(at(heads)));
+  const t = system(), d = await candidate(t);
+  await t.decide("reviewer-a", { command: "reject", item_id: d.item_id, rationale: "does not reproduce" });
+  const kept = (await t.k.load()).heads;
+  t.db.db.exec("DROP TRIGGER trg_ei_event_log_no_delete");
+  t.db.db.prepare("DELETE FROM ei_event_log WHERE stream = 'admission' AND seq = ?").run(kept.admission.seq);
+  const cut = createKnowledge({ db: t.db, registry: loadGrants(t.env.INTEL_REVIEWER_GRANTS), environment: "intel-local", recorded: kept });
+  check("recorded heads: a log whose last decision was removed still verifies on its own, and is refused beside its recorded head", await reads(t.k) && !(await reads(cut)) && await cut.decide({ id: "reviewer-a", key_id: "k1", issued_at: iso(-1) }, { command: "open_review", item_id: d.item_id }).then(() => false, (e) => /shorter than the recorded head/.test(e.message)));
+  check("recorded heads: a different history at the head is refused", !(await reads(at({ ...heads, admission: { ...heads.admission, hash: "f".repeat(64) } }))));
+  for (const [name, r] of [["an unknown stream", { admissions: heads.admission }], ["no hash", { admission: { seq: 1 } }], ["null", null]]) { let threw = false; try { at(r); } catch { threw = true; } check(`recorded heads: ${name} is an error, not ignored`, threw); }
+}
+
+console.log("a retired subject");
+{
+  const s = system(), a = await candidate(s, "a");
+  await s.decide("reviewer-a", { command: "reject", item_id: a.item_id, rationale: "wrong cause" });
+  const again = async (kind, id) => {
+    const sub = await s.k.submit("intel-processor", { command: "submit", submission: { contract: ADMISSION_CONTRACT, subject: { kind, id, digest: a.digest, data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "processor", id: "submitter-p" }, evidence: [] } });
+    return s.k.submit("intel-processor", { command: "promote", item_id: sub.item.item_id, evidence: EV });
+  };
+  check("the rejected subject under another kind is refused", (await again("failure-pattern", a.id)).reason === "duplicate-subject");
+  const copy = await s.k.observe(observation("b", { content_digest: dg("content-a") }));
+  const q = (await s.open()).body.crosswalk.rows[0];
+  await s.decide("reviewer-a", { command: "crosswalk", candidate_id: q.candidate_id, decision: "merge", survivor: copy.canonical_id, reason: "same" });
+  check("so is a second identity merged with it, whichever of the two survives", (await again("repair-pattern", copy.canonical_id)).reason === "duplicate-subject");
+}
+
 console.log("how much is listed");
 {
   const s = system();
@@ -200,5 +292,17 @@ console.log("how much is listed");
 
 check("nothing a reviewer typed reaches the Worker's log", !logs.some((l) => /Evidence reproduced|licence withdrawn|synthetic-reviewer/.test(l)));
 const failed = results.filter((x) => !x).length;
+// ── A whole register export is linked through the store ─────────────────────
+{
+  const s = system(), dir = path.join(root, "test/fixtures/intel-register/v1"), contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/master-register.v2.json"), "utf8"));
+  const files = new Map(fs.readdirSync(dir).filter((f) => f !== "manifest.json").map((f) => [f, new Uint8Array(fs.readFileSync(path.join(dir, f)))]));
+  const bundle = await loadExport({ manifestBytes: new Uint8Array(fs.readFileSync(path.join(dir, "manifest.json"))), files }, contract);
+  const input = { plan: planImport(bundle, contract), manifest: bundle.manifest, contract };
+  const first = await s.k.linkRegister(input), n = s.rows(), again = await s.k.linkRegister(input);
+  check("register: an export is linked and saved in the event log", first.ok && first.linked > 0 && n > 0, first);
+  check("register: linking the same export again saves nothing new", again.ok && again.linked === first.linked && s.rows() === n);
+  check("register: a refused snapshot saves nothing", (await s.k.linkRegister({ ...input, plan: { refused: true, sheets: [] } })).ok === false && s.rows() === n);
+}
+
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

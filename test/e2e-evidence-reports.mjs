@@ -445,6 +445,7 @@ const session = (user_id, role = "user", scope = null) => ({ user_id, role, scop
   function alertDb() {
     const db = new D1(MIGRATIONS);
     db.db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, 1, 1)").run(OWNER, WALLET_B);
+    db.db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'plus', 'active', 1, 1)").run(OWNER);
     db.db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, created_at, updated_at)
       VALUES (?, ?, ?, 'health_factor', ?, '["webhook"]', 3600, 1, 1)`).run(A.rule_id, OWNER, WALLET_B, JSON.stringify(A.params));
     db.db.prepare(`INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at, secret) VALUES (?, ?, 'webhook', ?, 1, 1, ?)`)

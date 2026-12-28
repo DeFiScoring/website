@@ -14,6 +14,7 @@
 //     (compared case-insensitively and with dashes removed, to catch
 //     look-alikes), read from the production wrangler.jsonc at check time;
 //   - no route, custom domain, workers.dev or preview URL, cron or secret;
+//   - compatibility_flags and observability have their one pinned value;
 //   - the top level is the inventory's first environment (intel-production)
 //     and is deployed without --env; env blocks only for the other allowlisted
 //     environments, each checked as a full config against that environment's
@@ -31,6 +32,12 @@ export const ALLOWED_KEYS = new Set([
 // Keys an env block may set: bindings and vars are not inherited by
 // Wrangler environments, so a block that sets them is checked in full.
 const ENV_KEYS = new Set([...ALLOWED_KEYS].filter((k) => !["$schema", "env", "account_id", "main", "compatibility_date", "name"].includes(k)));
+// Settings that change what the Worker sees or where its logs go, held to one
+// value: bindings are not copied into process.env, and nothing is exported.
+export const PINNED = Object.freeze({
+  compatibility_flags: ["nodejs_compat", "nodejs_compat_do_not_populate_process_env"],
+  observability: { enabled: false },
+});
 const SECRETISH = /(SECRET|TOKEN|PASSWORD|PRIVATE|_KEY$|^KEY_|PEPPER|CREDENTIAL)/i;
 
 // A shared-account inventory must carry the owner's dated decision naming it.
@@ -186,6 +193,11 @@ function checkOne(cfg, ctx, at, problems) {
 
   for (const k of Object.keys(cfg)) {
     if (!(isEnv ? ENV_KEYS : ALLOWED_KEYS).has(k)) add("unexpected-key", k, `key ${k} is not allowed in the intelligence config`);
+  }
+
+  // An env block inherits both, so there each may be left out.
+  for (const [k, v] of Object.entries(PINNED)) {
+    if ((k in cfg || !isEnv) && JSON.stringify(cfg[k]) !== JSON.stringify(v)) add("not-pinned", k, `${k} must be exactly ${JSON.stringify(v)}`);
   }
 
   // Name, account, URLs, routes, crons.

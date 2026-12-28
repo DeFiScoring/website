@@ -28,6 +28,7 @@ Everything is denied by default. The config passes only if every rule below hold
 | No symlink anywhere under `tools/intel/`, and `main` and the D1 `migrations_dir` must **really** resolve inside it (real path, not just the lexical path). | `symlink`, `main-outside-intel`, `migrations-outside-intel` |
 | Each binding object carries only its known fields. `preview_database_id`, `remote`, `jurisdiction`, `retry_delay` and the like are refused. `routes` must be an empty array. | `unexpected-field`, `routes` |
 | **Deploy command line** (`-- deploy …`): only `deploy --config <this config> [--env intel-staging] [--dry-run] [--outdir <dir>]`; production takes no `--env`. `--name`, `--route(s)`, `--domain(s)`, `--triggers`, `--schedule(s)`, `--var`, `--keep-vars`, `--compatibility-*` and any other flag would override the checked file, so they are refused. | `deploy-flag`, `deploy-command` |
+| `compatibility_flags` and `observability` have exactly their one value (`PINNED` in `tools/intel/isolation.mjs`): bindings are not copied into `process.env`, and no log is stored or exported. An env block may leave them out, because it inherits them. | `not-pinned` |
 | The inventory itself names no production identifier. | `production-id` |
 | **Preflight only:** no `UNPROVISIONED-` placeholder remains in what the checked deploy uses: the shared top-level settings, plus the top-level bindings and vars (production) or the env block (`--env intel-staging`). | `placeholder` |
 
@@ -44,7 +45,7 @@ node scripts/intel-isolation-check.mjs --preflight --json                       
 node scripts/intel-isolation-check.mjs --preflight --env intel-staging --json    # intel-staging
 ```
 
-This is the deploy preflight. Today it exits 1 by design: nothing has been provisioned, so every id is still a placeholder.
+This is the deploy preflight. Today it exits 0 for `intel-production`, whose resources exist, and 1 for `intel-staging`, whose ids are still placeholders. Passing it is not permission to deploy: INT-005's gate still refuses (`deployment_hold`).
 
 The exit codes are:
 - `0`: clean;
@@ -64,6 +65,8 @@ node scripts/intel-isolation-check.mjs --preflight --account-from-env -- deploy 
 A non-zero exit stops the job. `test/intel-infra.mjs` keeps the preflight's arguments equal to the deploy step's. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2).
 
 In `-- deploy` mode the preflight also refuses the Wrangler variables that change what is deployed without a flag: `WRANGLER_CI_OVERRIDE_NAME`, `CLOUDFLARE_ENV`, `WRANGLER_BUILD_CONDITIONS` and `WRANGLER_BUILD_PLATFORM` (`deploy-env`).
+
+The preflight refuses every file named `.env*` or `.dev.vars*` at the repository root or beside an intel config, whatever its suffix, on disk or tracked by git (`env-file`). Wrangler loads `.env`, `.env.local` and `.env.<env>` from the directory it runs in, so such a file could set those same variables, or the API address, after the check. A `wrangler.toml` or `wrangler.json` at the root takes no part when `--config` is given (tried with Wrangler 4.176), so it is not refused.
 
 `--account-from-env` takes the deploy account from `CLOUDFLARE_ACCOUNT_ID`, which the workflow sets from the `intel-production` environment variable `INTEL_CLOUDFLARE_ACCOUNT_ID` (never a secret). The account id then stays out of this public repository (#1073): a placeholder `account_id` in the config and the inventory is resolved from it instead of being refused. The deploy account must be a 32-character hex id (`deploy-account`), and then, by account mode: in `shared` mode (shipped) it must equal the production account in any letter case, and the config names no `account_id`; in `separate` mode it must not be the production account, and must equal the config's `account_id` once a real one is recorded. The id is never printed.
 

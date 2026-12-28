@@ -11,8 +11,8 @@
  *   GET  /api/defi               -> NEW (T4): Aave V3 + Compound V3 + Uni V3 LP
  *                                   positions per chain via worker/handlers/defi.js.
  *   GET  /api/nfts               -> NEW (T4): NFT collections per chain via
- *                                   worker/handlers/nfts.js (Reservoir → Alchemy
- *                                   → Moralis tier fallback).
+ *                                   worker/handlers/nfts.js (Moralis → Reservoir
+ *                                   tier fallback).
  *   GET  /api/wallet-score       -> NEW (T5): multi-chain composite 300-850 score
  *                                   composing T3+T4 outputs into 5 named pillars.
  *                                   Sibling to the legacy POST /api/health-score.
@@ -38,11 +38,11 @@
  *   env.CACHE_TTL_SECONDS        – var, default "600"  (AI cache)
  *   env.SCORE_CACHE_TTL_SECONDS  – var, default "21600" (protocol cache, 6h)
  *   env.ETHERSCAN_API_KEY        – secret
- *   env.ALCHEMY_KEY              – secret (optional). When set, /api/portfolio
- *                                   prefers Alchemy over Etherscan for richer
- *                                   ERC-20 metadata + faster reads.
- *   env.MORALIS_KEY              – secret (optional). Fallback for chains
- *                                   Alchemy doesn't cover (Gnosis).
+ *   env.RPC_URL_<chainId>        – secret (optional). JSON-RPC address of the
+ *                                   operator's node for a chain; the first
+ *                                   source of its contract reads and balances.
+ *   env.MORALIS_KEY              – secret (optional). Token lists: a node has
+ *                                   no index of the tokens an address holds.
  *   env.COINGECKO_KEY            – secret (optional). Routes price calls to
  *                                   the Pro API (higher rate limit).
  */
@@ -84,21 +84,26 @@ import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
 } from "./handlers/api-keys.js";
 import { anySanctioned, refreshSanctionsList } from "./lib/sanctions.js";
+import { blockedResponse } from "./lib/blocked-response.js";
 import { handleAdminHealth } from "./handlers/admin/health.js";
 import { handleOnchainSnapshot } from "./handlers/onchain-snapshot.js";
 import { handleQuota } from "./handlers/quota.js";
+import { handleRatingsV2 } from "./handlers/ratings-v2.js";
 import {
   handleBillingConfig, handleBillingCheckout, handleBillingPortal,
   handleStripeWebhook,
 } from "./handlers/billing.js";
 import {
   handleAlertRulesList, handleAlertRuleCreate, handleAlertRuleUpdate, handleAlertRuleDelete,
-  handleAlertChannelsList, handleAlertChannelCreate, handleAlertChannelVerify, handleAlertChannelDelete,
+  handleAlertChannelsList, handleAlertChannelCreate, handleAlertChannelCode, handleAlertChannelVerify, handleAlertChannelDelete,
   handleAlertDeliveriesList,
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runSnapshotBuild } from "./handlers/build-snapshot.js";
+import { runRegistryReconciliation } from "./handlers/reconcile-registry.js";
+import { runInclusionEvaluation } from "./handlers/evaluate-inclusion.js";
+import { runScheduledControlEvents } from "./lib/control-events-job.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { scanReviewIncidents, enabled as reviewIncidentsEnabled } from "./handlers/review-incidents.js";
@@ -328,14 +333,7 @@ export default {
       // multiple addresses tripped the check.
       const peekedAddrs = await extractAddressesFromRequest(request);
       if (await anySanctioned(peekedAddrs, env)) {
-        return finalizeResponse(
-          new Response(
-            JSON.stringify({ success: false, error: "Request blocked." }),
-            { status: 403, headers: { "Content-Type": "application/json" } }
-          ),
-          request,
-          env
-        );
+        return finalizeResponse(blockedResponse(request), request, env);
       }
       const peekedAddr = peekedAddrs[0] || null;
       const response = await dispatch(request, env, peekedAddr);
@@ -351,11 +349,11 @@ export default {
     }
   },
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
-  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235)
+  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235), registry jobs (#153, #154; off by default)
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
-  //                     and runSnapshotBuild (rank snapshots, #165; off by default)
+  //                     runSnapshotBuild (rank snapshots, #165) and runScheduledControlEvents (#508), both off by default
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -393,6 +391,9 @@ export default {
       // Recurring report drafts (#782) and removal of saved reports past their date (#234). Each is skipped while its switch is off.
       track("report-drafts", () => runSchedules(env).then((r) => ({ ...r, ok: !r.failed })));
       track("report-retention", () => purgeReportRecords(env));
+      // Registry jobs (#154, #153): `skipped` while their switch is off or no source is registered. A conflict found today counts in tomorrow's decisions.
+      track("reconcile-registry", (run) => runRegistryReconciliation(env, { run }));
+      track("evaluate-inclusion", (run) => runInclusionEvaluation(env, { run }));
       return;
     }
     if (event.cron === "*/5 * * * *") {
@@ -403,14 +404,13 @@ export default {
       track("rescore", () => runScheduledRescore(env, ctx));
       return;
     }
-    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
-    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+    // Asset ingestion (#144): own trigger, budget, job_runs rows and checkpoints. Off (`skipped`) unless INGEST_ENABLED=1.
     if (event.cron === "*/30 * * * *") {
       track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
-      // Rank snapshots (#165) read only what is stored, so they need no order
-      // with ingestion: an incomplete crawl waits for a later tick. Off unless
-      // RANK_SNAPSHOT_JOB_ENABLED=1 (recorded as `skipped`).
+      // Rank snapshots (#165) read only what is stored, so they need no order with ingestion:
+      // an incomplete crawl waits for a later tick. Off (`skipped`) unless RANK_SNAPSHOT_JOB_ENABLED=1.
       track("build-snapshot", (run) => runSnapshotBuild(env, { run }));
+      track("control-events", () => runScheduledControlEvents(env)); // #508: `skipped` unless CONTROL_EVENTS_ENABLED=1
       return;
     }
     // Unknown cron — log and bail rather than guessing.
@@ -515,6 +515,11 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/v2/reports" || url.pathname.startsWith("/api/v2/reports/")) {
       return handleReportsV2(request, env, { session: requireSession, r2: env.PRO_REPORTS_R2, queue: env.PRO_REPORTS_QUEUE });
     }
+    // Ratings, evidence and stress for API keys (#797): sandbox data, off until RATINGS_V2_ENABLED is "true".
+    if (url.pathname.startsWith("/v2/")) {
+      const res = await handleRatingsV2(request, env);
+      if (res) return res;
+    }
     if (request.method === "GET" && url.pathname.startsWith("/onchain/")) {
       return handleOnchain(url.pathname.slice("/onchain/".length), env);
     }
@@ -544,10 +549,10 @@ async function dispatch(request, env, peekedAddr) {
 
     // P1 — diagnostic snapshot for /api/portfolio. Returns provider keys
     // status + per-chain success/failure summary so we can verify after
-    // ALCHEMY_KEY rotation without exposing balances or PII. The route is
+    // a key or node change without exposing balances or PII. The route is
     // public-safe: it accepts an `address` query param, runs the standard
     // scan, but only returns the diagnostic fields (no token list, no
-    // amounts). Lets us answer "did Polygon scan succeed via Alchemy or
+    // amounts). Lets us answer "did Polygon scan succeed via Moralis or
     // fall back to Etherscan?" with one curl.
     if (request.method === "GET" && url.pathname === "/api/portfolio/_diag") {
       const blockedIp = await rateLimit(request, env, "/api/portfolio/_diag", 6, 60); // 6/min/IP
@@ -569,7 +574,7 @@ async function dispatch(request, env, peekedAddr) {
         success: !!body.success,
         address: diagAddr,
         keys_present: {
-          ALCHEMY_KEY: !!env.ALCHEMY_KEY,
+          ...Object.fromEntries(["ETH_RPC_URL", "RPC_URL_1", "RPC_URL_10", "RPC_URL_42161", "RPC_URL_8453", "RPC_URL_137"].map((n) => [n, !!env[n]])),
           MORALIS_KEY: !!env.MORALIS_KEY,
           ETHERSCAN_API_KEY: !!env.ETHERSCAN_API_KEY,
           COINGECKO_KEY: !!env.COINGECKO_KEY,
@@ -611,8 +616,8 @@ async function dispatch(request, env, peekedAddr) {
       return handleDeFi(request, env, corsHeadersFor(request, env));
     }
 
-    // T4 — NFT collections handler. Reservoir (keyless free tier) → Alchemy
-    // → Moralis fallback. Cheaper per call than /api/defi (1 HTTP per chain),
+    // T4 — NFT collections handler. Moralis (when MORALIS_KEY is set) →
+    // Reservoir (keyless). Cheaper per call than /api/defi (1 HTTP per chain),
     // but cached longer (5 min) since NFT holdings move slowly.
     if (request.method === "GET" && url.pathname === "/api/nfts") {
       const blockedIp = await rateLimit(request, env, "/api/nfts", 30, 60);
@@ -874,9 +879,10 @@ async function dispatch(request, env, peekedAddr) {
     //   GET /badge/{0x…}.svg
     // Sourced from the latest persisted health_scores row; never triggers
     // a fresh scan. Same domain we already serve assets from, so it
-    // unfurls correctly in Discord/Slack/etc.
+    // unfurls correctly in Discord/Slack/etc. /badge/ itself is the page that
+    // builds the embed code, so it goes to the static site.
     // -----------------------------------------------------------------------
-    if (request.method === "GET" && url.pathname.startsWith("/badge/")) {
+    if (request.method === "GET" && url.pathname.startsWith("/badge/") && url.pathname !== "/badge/") {
       return handleScoreBadge(request, env, url.pathname.slice("/badge/".length));
     }
 
@@ -906,9 +912,10 @@ async function dispatch(request, env, peekedAddr) {
     // T6 — Alert rules + channels + delivery audit log.
     //   /api/alerts/rules              GET list, POST create
     //   /api/alerts/rules/{id}         PUT update, DELETE remove
-    //   /api/alerts/channels           GET list, POST create
+    //   /api/alerts/channels           GET list, POST create (sends it a code)
     //   /api/alerts/channels/{id}      DELETE remove
-    //   /api/alerts/channels/{id}/verify   POST (with token) marks verified
+    //   /api/alerts/channels/{id}/code     POST sends another code
+    //   /api/alerts/channels/{id}/verify   POST { code } confirms the channel
     //   /api/alerts/deliveries         GET recent audit log
     // -----------------------------------------------------------------------
     // User-scoped wallet watchlist — distinct from the legacy per-wallet
@@ -935,6 +942,10 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/alerts/channels") {
       if (request.method === "GET")  return handleAlertChannelsList(request, env);
       if (request.method === "POST") return handleAlertChannelCreate(request, env);
+    }
+    if (url.pathname.startsWith("/api/alerts/channels/") && url.pathname.endsWith("/code")) {
+      const id = url.pathname.slice("/api/alerts/channels/".length, -"/code".length);
+      if (request.method === "POST") return handleAlertChannelCode(request, env, id);
     }
     if (url.pathname.startsWith("/api/alerts/channels/") && url.pathname.endsWith("/verify")) {
       const id = url.pathname.slice("/api/alerts/channels/".length, -"/verify".length);
@@ -1069,8 +1080,11 @@ async function dispatch(request, env, peekedAddr) {
       return handleAccountDelete(request, env);
     }
 
-    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") &&
-        (url.pathname !== "/api/" || !["GET", "HEAD"].includes(request.method)))) {
+    // Two built pages live under /api/: the API reference and the migration
+    // notes it links to. Every other path here without an owner is a typed 404.
+    const apiPage = ["GET", "HEAD"].includes(request.method) &&
+      (url.pathname === "/api/" || url.pathname === "/api/migration/");
+    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") && !apiPage)) {
       return json({ success: false, error: "not_found" }, 404);
     }
 

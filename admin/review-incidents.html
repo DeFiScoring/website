@@ -11,6 +11,7 @@ sitemap: false
   <meta name="robots" content="noindex,nofollow">
   <title>Review incidents · Admin · DeFi Scoring</title>
   <link rel="stylesheet" href="{{ '/assets/css/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <link rel="stylesheet" href="{{ '/assets/css/footer.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 </head>
 <body class="ds-admin">
   <a class="ds-admin__skip" href="#queue-root">Skip to content</a>
@@ -19,7 +20,7 @@ sitemap: false
       <span class="ds-admin__brand-mark" aria-hidden="true">DS</span>
       <h1 class="ds-admin__brand-text">Admin · Review incidents</h1>
     </div>
-    <nav class="ds-admin__tabs"><a class="ds-admin__tab" href="{{ '/admin/' | relative_url }}">Back to console</a></nav>
+    <nav class="ds-admin__tabs" aria-label="Console"><a class="ds-admin__tab" href="{{ '/admin/' | relative_url }}">Back to console</a></nav>
   </header>
   <main class="ds-admin__main ds-queue" id="queue-root" tabindex="-1"><p>Loading…</p></main>
   <p class="ds-queue__live" id="queue-live" role="status" aria-live="polite"></p>
