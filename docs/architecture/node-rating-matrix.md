@@ -19,10 +19,10 @@ A read that is only specified has a name like `erc20.balance_of`. [The input lis
 | `wallet_score` | lending positions | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
 | `lending` | positions, health factors and pool settings | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
 | `lending` | Morpho markets of a wallet (borrow events) | a node | `getLogs` | `logs` | production can read it through the chain reader, which is off by default |
-| `alerts` | health factor before liquidation | a node | `callAt` | `state_at_block` | production reads it without the chain reader |
-| `alerts` | Compound position | a node | `callAt` | `state_at_block` | production reads it without the chain reader |
-| `alerts` | newest block | a node | `getHead` | `latest_block` | production reads it without the chain reader |
-| `alerts` | new token approvals | a node | `getLogs` | `logs` | production reads it without the chain reader |
+| `alerts` | health factor before liquidation | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `alerts` | Compound position | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `alerts` | block to scan approvals up to | a node | `getHead` | `latest_block` | production can read it through the chain reader, which is off by default |
+| `alerts` | new token approvals | a node | `getLogs` | `logs` | production can read it through the chain reader, which is off by default |
 | `portfolio` | native balance | a node | `getBalanceAt` | `state_at_block` | production reads it without the chain reader |
 | `portfolio` | token list with amounts | an index | `indexTokenHoldings` | `index_token_discovery` | production reads it without the chain reader |
 | `portfolio` | NFT collections | an index | **none yet** |  | production reads it without the chain reader |
@@ -138,7 +138,9 @@ The five answers are separate. None follows from another.
 | `lending` | ethereum | yes | yes | no | no | no |
 | `lending` | optimism, arbitrum, base, polygon | yes | 1 of 2 reads | no | no | no |
 | `lending` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
-| `alerts` | all 11 | no | no | no | no | no |
+| `alerts` | ethereum | yes | no | no | no | no |
+| `alerts` | optimism, arbitrum, base, polygon | 2 of 4 reads | no | no | no | no |
+| `alerts` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `portfolio` | all 11 | no | no | no | no | no |
 | `control_events` | all 11 | no | no | no | no | no |
 | `ingest` | all 11 | no | no | no | no | no |
@@ -178,7 +180,7 @@ Each action says what it needs first. Nothing here is done by merging code.
 
 - Answer the five questions in docs/decisions/rating-source-modes.md.
 - Question 1 asks about managed providers. Alchemy was removed (#1753), so the answer now covers Moralis and Etherscan only.
-- Approve rows one family at a time. On the tier-1 chains, lending and wallet score have a reader.
+- Approve rows one family at a time. On the tier-1 chains, lending, wallet score and alerts have a reader.
 
 **Needs first:** Nothing. It can be decided now. [#1715](https://github.com/DeFiScoring/website/issues/1715), [#1753](https://github.com/DeFiScoring/website/issues/1753)
 

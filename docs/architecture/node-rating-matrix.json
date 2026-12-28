@@ -28,10 +28,10 @@
       "fallback": "The present path scans up to the newest block. A failed range leaves the cursor where it was.",
       "issues": [1720],
       "reads": [
-        {"what": "health factor before liquidation", "op": "callAt", "caller": "worker/handlers/cron.js#ethCall", "path": "present"},
-        {"what": "Compound position", "op": "callAt", "caller": "worker/handlers/cron.js#getCompoundV3Positions", "path": "present"},
-        {"what": "newest block", "op": "getHead", "caller": "worker/handlers/cron.js#getLatestBlockNumber", "path": "present"},
-        {"what": "new token approvals", "op": "getLogs", "caller": "worker/lib/approvals.js#scanApprovalLogs", "path": "present"}
+        {"what": "health factor before liquidation", "op": "callAt", "caller": "worker/handlers/cron.js#ethCall", "path": "reader"},
+        {"what": "Compound position", "op": "callAt", "caller": "worker/handlers/cron.js#getCompoundV3Positions", "path": "reader"},
+        {"what": "block to scan approvals up to", "op": "getHead", "caller": "worker/handlers/cron.js#getLatestBlockNumber", "path": "reader", "needs_final_rule": true},
+        {"what": "new token approvals", "op": "getLogs", "caller": "worker/lib/approvals.js#scanApprovalLogs", "path": "reader", "needs_final_rule": true}
       ]
     },
     "portfolio": {
@@ -150,7 +150,7 @@
       "steps": [
         "Answer the five questions in docs/decisions/rating-source-modes.md.",
         "Question 1 asks about managed providers. Alchemy was removed (#1753), so the answer now covers Moralis and Etherscan only.",
-        "Approve rows one family at a time. On the tier-1 chains, lending and wallet score have a reader."
+        "Approve rows one family at a time. On the tier-1 chains, lending, wallet score and alerts have a reader."
       ],
       "after": "Nothing. It can be decided now.",
       "issues": [1715, 1753]

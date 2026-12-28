@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
+import { APPROVED_RULES } from "../worker/lib/chain/finality-policies.js";
 import { OPERATIONS, capabilityFor } from "../worker/lib/chain/interface.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,7 +32,7 @@ export function scanWorker(root = ROOT) {
   const readers = [], families = new Set();
   for (const f of fs.readdirSync(path.join(root, "worker"), { recursive: true }).map((x) => "worker/" + String(x).split(path.sep).join("/")).filter((x) => x.endsWith(".js")).sort()) {
     const text = fs.readFileSync(path.join(root, f), "utf8");
-    if (!/^worker\/lib\/chain\//.test(f)) for (const m of text.matchAll(/chainReader\(\s*env\s*,\s*\{[^}]*\bfamily:\s*["'](\w+)["']/g)) families.add(m[1]);
+    if (!/^worker\/lib\/chain\//.test(f)) for (const m of text.matchAll(/chainReader\(\s*(?:env|\{[^}]*\})\s*,\s*\{[^}]*\bfamily:\s*["'](\w+)["']/g)) families.add(m[1]);
     if (/^worker\/lib\/(chain\/|(providers|etherscan-legacy|nft)\.js$)/.test(f)) continue;
     if (SOURCES.test(text) || RAW_RPC.test(text)) readers.push(f);
   }
@@ -96,7 +97,8 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites, inputs })
 export function readiness(data, record, family, chain) {
   const reads = data.families[family].reads, row = record.rows.find((r) => r.family === family && r.chain === chain);
   const permitted = Object.values(row.uses).some((u) => u !== "none");
-  const routed = permitted ? reads.filter((r) => r.path === "reader") : [];
+  // An alert scan reads up to a final block, so it uses a node only where a finality rule is approved.
+  const routed = permitted ? reads.filter((r) => r.path === "reader" && (!r.needs_final_rule || APPROVED_RULES.has(chain))) : [];
   const tested = routed.filter((r) => data.simulator_evidence.some((e) => e.family === family && e.op === r.op && e.chains.includes(chain)));
   const share = (part) => (!reads.length ? "no" : part.length === reads.length ? "yes" : part.length ? `${part.length} of ${reads.length} reads` : "no");
   const has = (list) => data[list].some((e) => e.family === family && e.chain === chain);

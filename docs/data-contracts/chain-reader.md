@@ -239,6 +239,41 @@ requests without the reader and 352 in `on`.
 The two index reads cannot be routed yet: each has one provider, and a routing
 revision needs two ([managed-adapter](managed-adapter.md)).
 
+## Alert scans (`scanAlertRules`, every five minutes)
+
+Family `alerts`. One reader serves the tick. Two reads go through it:
+
+| Input | Routed read | Present path |
+|---|---|---|
+| `lending_health` | contract reads at the chain's newest block | node, Etherscan |
+| `approvals` | `getLogs` up to the final block | Etherscan, up to the newest block |
+
+**Approvals wait for the final block, on Ethereum only.** That is the one chain
+with an approved rule (`worker/lib/chain/finality-policies.js`, decision D07 on
+#208). In `on`, an approval alert there comes about 13 to 20 minutes later than
+today, and never for a block that was replaced. The other chains keep today's
+scan and log `no_approved_finality_rule`.
+
+- **Two cursors.** The present cursor (`approval-scan`) stays a block number, so
+  switching off needs no repair. A second row (`approval-scan-final`) keeps the
+  hash of that block, the last final block, and the approvals of about a day.
+- **Going back.** When the hash does not match, which it never does after the
+  present path has run, the scan starts again at the last final block. It skips
+  what the rules have already dealt with, by transaction, token and spender.
+- **Fallback.** Any failure runs the present path in the same tick: nodes down, a
+  final block over an hour old, or no `max_log_range` on record for an endpoint.
+- **A node that stands still** is not asked for a health factor. Its newest block
+  must be at most five minutes old.
+- **When the switch goes to `on`**, an approval of the last minutes can be sent a
+  second time, once: nothing on record says that the present path sent it.
+- **Allowance.** Reader requests come out of `ALERT_LIVE_BUDGET`. In `on` the reader
+  needs at least 300 (`READER_MIN_ALERT_BUDGET`); the default is 30, and with that
+  the scan keeps the present path. The present path is paid for first, so a late
+  failure leaves no loan unread.
+- **Shadow** compares after every alert was sent, with what is left of the allowance.
+- **Log.** `chain_reader_alert_scan` names the source, block and fallbacks per
+  chain. No line names a wallet, token or spender.
+
 ## Not in this slice
 
 A pinned block in the response, endpoint health in routing (`isHealthy` answers

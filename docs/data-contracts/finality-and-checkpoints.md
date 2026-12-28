@@ -55,6 +55,6 @@ There is one checkpointer per (chain, dataset). Its sources are #205 adapters in
 ## Not yet covered
 
 - **D1 persistence** of policies, checkpoints, block lineage and events. This needs a migration slot (requested on #200) and coordination with #109 `job_checkpoints`. The in-memory store has a fixed shape.
-- **The approval cursor:** migrating `cron.js`'s per-wallet KV cursor onto this engine (with #109).
+- **The approval cursor on this engine.** `cron.js` keeps its own cursor in `job_checkpoints`. In mode `on` it reads up to the final block on Ethereum (#1720, [chain-reader](chain-reader.md)).
 - **Router integration** (a shared-router edit, deferred until allocated), and evidence-first rebuild from the #196 store.
 - **Admin read endpoint** for checkpoints, routed through #200.
