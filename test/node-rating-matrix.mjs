@@ -57,7 +57,7 @@ check("ingestion on Ethereum is implemented in part, never complete", readiness(
 const now = ALL_CHAIN_IDS.flatMap((c) => Object.keys(data.families).map((f) => readiness(data, context.record, f, c)));
 check("nothing is approved, reviewed or verified on a node today", now.every((r) => r.approved === "no" && r.reviewed === "no" && r.live === "no"));
 const cell = readiness(data, context.record, "lending", "ethereum");
-check("control events have a chain reader and no job, so they do not count as implemented", ALL_CHAIN_IDS.every((c) => readiness(data, context.record, "control_events", c).implemented === "no"));
+check("control events are read by a job, on Ethereum only, and nobody ran that against a node", ALL_CHAIN_IDS.every((c) => { const r = readiness(data, context.record, "control_events", c); return r.implemented === (c === "ethereum" ? "yes" : "no") && r.live === "no" && r.approved === "no"; }));
 check("both lending reads on Ethereum are implemented and ran against simulated nodes", cell.implemented === "yes" && cell.simulator === "yes", cell);
 check("a chain the source record leaves out is not implemented", readiness(data, context.record, "lending", "bnb").implemented === "no");
 check("an approval scan counts only where a finality rule is approved", readiness(data, context.record, "alerts", "ethereum").implemented === "yes" && readiness(data, context.record, "alerts", "base").implemented === "2 of 4 reads");

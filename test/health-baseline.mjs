@@ -50,8 +50,8 @@ async function fill(env, job, from, to, outcome = "ok") {
   check("empty job_runs → every job-day is no_instrument, never 'absent' or a zero 'full'",
     empty.available && allDays.length === 7 * Object.keys(JOB_CATALOG).length && allDays.every((d) => d.coverage === "no_instrument"),
     allDays.map((d) => d.coverage));
-  check("empty job_runs → complete false and all 77 job-days listed as absent coverage",
-    empty.complete === false && empty.absent.length === 77 && empty.absent.every((a) => a.reason === "no_instrument"), empty.absent.length);
+  check("empty job_runs → complete false and all 84 job-days listed as absent coverage",
+    empty.complete === false && empty.absent.length === 84 && empty.absent.every((a) => a.reason === "no_instrument"), empty.absent.length);
   check("empty job_runs → observations are null, not 0",
     Object.values(empty.jobs).every((j) => j.observed.max_gap_ms === null && j.observed.max_consecutive_failures === null && j.observed.runs === 0),
     Object.values(empty.jobs).map((j) => j.observed));
@@ -142,9 +142,12 @@ async function fill(env, job, from, to, outcome = "ok") {
     ["reconcile-registry", "evaluate-inclusion"].every((j) => b.jobs[j].enabled === false && !b.absent.some((x) => x.job === j && x.reason === "absent")) &&
     (await weekBaseline({ ...env, RECONCILE_ENABLED: "1" }, { now: NOW })).jobs["reconcile-registry"].enabled === true &&
     (await weekBaseline({ ...env, INCLUSION_JOB_ENABLED: "1" }, { now: NOW })).jobs["evaluate-inclusion"].enabled === true, cov("reconcile-registry"));
+  check("the control-event collector switched off by its own switch (#508) → disabled the same way; switched on, its silent days count",
+    b.jobs["control-events"].enabled === false && !b.absent.some((x) => x.job === "control-events" && x.reason === "absent") &&
+    (await weekBaseline({ ...env, CONTROL_EVENTS_ENABLED: "1" }, { now: NOW })).jobs["control-events"].enabled === true, cov("control-events"));
   check("the absent list names each gap: 3 rescore days plus no_instrument days",
     b.absent.filter((a) => a.reason === "absent").map((a) => `${a.job}@${a.day}`).join(",") === "rescore@2026-12-10,rescore@2026-12-11,rescore@2026-12-12" &&
-    b.absent.filter((a) => a.reason === "no_instrument").length === 22, b.absent);
+    b.absent.filter((a) => a.reason === "no_instrument").length === 24, b.absent);
   check("a silence at the end of the window has no later run, so max gap stays at the interval and the absent days carry the signal",
     b.jobs.rescore.observed.max_gap_ms === 15 * MIN, b.jobs.rescore.observed);
   check("alert-scan max gap shows the missing runs: 10 min against a 15 min not-firing threshold",

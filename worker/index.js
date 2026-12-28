@@ -102,6 +102,7 @@ import { runScheduledIngest } from "./handlers/ingest.js";
 import { runSnapshotBuild } from "./handlers/build-snapshot.js";
 import { runRegistryReconciliation } from "./handlers/reconcile-registry.js";
 import { runInclusionEvaluation } from "./handlers/evaluate-inclusion.js";
+import { runScheduledControlEvents } from "./lib/control-events-job.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { runRetentionPrune } from "./lib/retention-prune.js";
@@ -357,7 +358,7 @@ export default {
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
-  //                     and runSnapshotBuild (rank snapshots, #165; off by default)
+  //                     runSnapshotBuild (rank snapshots, #165) and runScheduledControlEvents (#508), both off by default
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -407,14 +408,13 @@ export default {
       track("rescore", () => runScheduledRescore(env, ctx));
       return;
     }
-    // Asset ingestion (#144): its own trigger, budget, job_runs rows and
-    // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
+    // Asset ingestion (#144): own trigger, budget, job_runs rows and checkpoints. Off (`skipped`) unless INGEST_ENABLED=1.
     if (event.cron === "*/30 * * * *") {
       track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
-      // Rank snapshots (#165) read only what is stored, so they need no order
-      // with ingestion: an incomplete crawl waits for a later tick. Off unless
-      // RANK_SNAPSHOT_JOB_ENABLED=1 (recorded as `skipped`).
+      // Rank snapshots (#165) read only what is stored, so they need no order with ingestion:
+      // an incomplete crawl waits for a later tick. Off (`skipped`) unless RANK_SNAPSHOT_JOB_ENABLED=1.
       track("build-snapshot", (run) => runSnapshotBuild(env, { run }));
+      track("control-events", () => runScheduledControlEvents(env)); // #508: `skipped` unless CONTROL_EVENTS_ENABLED=1
       return;
     }
     // Unknown cron — log and bail rather than guessing.

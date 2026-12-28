@@ -26,9 +26,9 @@ A read that is only specified has a name like `erc20.balance_of`. [The input lis
 | `portfolio` | native balance | a node | `getBalanceAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
 | `portfolio` | token list with amounts | an index | `indexTokenHoldings` | `index_token_discovery` | production can read it through the chain reader, which is off by default |
 | `portfolio` | NFT collections | an index | **none yet** |  | production reads it without the chain reader |
-| `control_events` | newest block | a node | `getHead` | `latest_block` | the code reads through the chain reader, and no job calls it yet |
-| `control_events` | block by number, to notice a replaced block | a node | `getBlock` | `latest_block` | the code reads through the chain reader, and no job calls it yet |
-| `control_events` | role, upgrade, pause and oracle events | a node | `getLogs` | `logs` | the code reads through the chain reader, and no job calls it yet |
+| `control_events` | newest block | a node | `getHead` | `latest_block` | production can read it through the chain reader, which is off by default |
+| `control_events` | block by number, to notice a replaced block | a node | `getBlock` | `latest_block` | production can read it through the chain reader, which is off by default |
+| `control_events` | role, upgrade, pause and oracle events | a node | `getLogs` | `logs` | production can read it through the chain reader, which is off by default |
 | `control_events` | `proxy.beacon_implementation` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `control_events` | `proxy.eip1967_slots` (1 fact) | a node | `getStorageAt` | `state_at_block` | specified, and no rating reads it |
 | `control_events` | `contract.code` (1 fact) | a node | `getCodeAt` | `state_at_block` | specified, and no rating reads it |
@@ -137,7 +137,8 @@ The five answers are separate. None follows from another.
 | `alerts` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `portfolio` | ethereum, optimism, arbitrum, base, polygon | 2 of 3 reads | no | no | no | no |
 | `portfolio` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
-| `control_events` | all 11 | no | no | no | no | no |
+| `control_events` | ethereum | yes | no | no | no | no |
+| `control_events` | optimism, arbitrum, base, polygon, bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `ingest` | ethereum | 2 of 3 reads | no | no | no | no |
 | `ingest` | optimism, arbitrum, base, polygon, bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `look_through` | all 11 | no | no | no | no | no |

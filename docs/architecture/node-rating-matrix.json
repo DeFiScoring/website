@@ -49,9 +49,9 @@
       "fallback": "None. A source failure leaves the cursor unchanged and is never read as no events.",
       "issues": [508],
       "specified_for": ["control"], "reads": [
-        {"what": "newest block", "op": "getHead", "caller": "worker/lib/control-events.js#getHead", "path": "reader_unscheduled"},
-        {"what": "block by number, to notice a replaced block", "op": "getBlock", "caller": "worker/lib/control-events.js#getBlock", "path": "reader_unscheduled"},
-        {"what": "role, upgrade, pause and oracle events", "op": "getLogs", "caller": "worker/lib/control-events.js#getLogs", "path": "reader_unscheduled"}
+        {"what": "newest block", "op": "getHead", "caller": "worker/lib/control-events.js#getHead", "path": "reader"},
+        {"what": "block by number, to notice a replaced block", "op": "getBlock", "caller": "worker/lib/control-events.js#getBlock", "path": "reader"},
+        {"what": "role, upgrade, pause and oracle events", "op": "getLogs", "caller": "worker/lib/control-events.js#getLogs", "path": "reader"}
       ]
     },
     "ingest": {
@@ -109,7 +109,6 @@
     "present": "production reads it without the chain reader",
     "reader": "production can read it through the chain reader, which is off by default",
     "not_built": "no code reads it yet",
-    "reader_unscheduled": "the code reads through the chain reader, and no job calls it yet",
     "offline": "only tests and the pilot tools use it"
   },
   "outside_ratings": {
