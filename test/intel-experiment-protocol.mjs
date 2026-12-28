@@ -7,8 +7,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   PROTOCOL_SCHEMA, STATUSES, METHODS, ACTIONS, RESOURCE_ACTIONS, REFUSALS, MANDATORY_GATES,
-  validateProtocol, protocolDigest, authorize, checkDisjoint, canonicalJson,
+  STOP_CONDITIONS, NOTHING_YET, stopCheck, validateProtocol, protocolDigest, authorize, checkDisjoint, canonicalJson,
 } from "../tools/intel/experience/experiment-protocol.mjs";
+import { STATUSES as MODEL_STATUSES } from "../tools/intel/runtime/registry.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -28,11 +29,11 @@ const digest = (digit) => "sha256:" + digit.repeat(64);
   const c = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/experiment-protocol.v1.json"), "utf8"));
   check("contract enums equal the module's", c.schema_name === PROTOCOL_SCHEMA && canonicalJson(c.statuses) === canonicalJson(STATUSES) &&
     canonicalJson(c.methods) === canonicalJson(METHODS) && canonicalJson(c.actions) === canonicalJson(ACTIONS) &&
-    canonicalJson(c.resource_actions) === canonicalJson(RESOURCE_ACTIONS) && canonicalJson(c.refusals) === canonicalJson(REFUSALS) &&
+    canonicalJson(c.resource_actions) === canonicalJson(RESOURCE_ACTIONS) && canonicalJson(c.refusals) === canonicalJson(REFUSALS) && canonicalJson(c.stop_conditions) === canonicalJson(Object.keys(STOP_CONDITIONS)) &&
     canonicalJson(c.mandatory_gates) === canonicalJson(MANDATORY_GATES), c);
   check("contract says design only and no execution", c.design_only === true && /no training/i.test(c.$comment));
   const doc = fs.readFileSync(path.join(root, "docs/intel/experiment-protocol.md"), "utf8");
-  check("docs name every refusal and resource action", [...REFUSALS, ...RESOURCE_ACTIONS].every((r) => doc.includes("`" + r + "`")));
+  check("docs name every refusal and resource action", [...REFUSALS, ...RESOURCE_ACTIONS, ...Object.keys(STOP_CONDITIONS)].every((r) => doc.includes("`" + r + "`")));
 }
 
 /* ---------- the committed protocol is a proposal, nothing more ---------- */
@@ -44,6 +45,9 @@ const digest = (digit) => "sha256:" + digit.repeat(64);
   check("rights for training are pending and disjointness is not yet checked (nothing to check against)", P.datasets.training.rights_status === "pending" && P.datasets.disjointness.checked === false);
   check("it pre-registers base_unchanged and rag_only baselines, a success criterion and the three mandatory gates",
     P.baselines.map((b) => b.id).join() === "base_unchanged,rag_only" && P.evaluation.pre_registered === true && MANDATORY_GATES.every((g) => P.gates.some((x) => x.gate === g && x.mandatory)));
+  check("its baselines are not frozen and its compute estimate is unmeasured, and it says so without a number",
+    P.baselines.every((b) => b.frozen_digest === null) && P.compute.estimate.status === "unmeasured" && ["gpu_hours", "peak_memory_gb", "wall_hours"].every((k) => P.compute.estimate[k] === null));
+  check("it names every stop condition", P.stop_conditions.map((x) => x.id).join() === Object.keys(STOP_CONDITIONS).join());
   for (const a of RESOURCE_ACTIONS) {
     const r = authorize(P, a, { now: NOW });
     check(`committed protocol: ${a} is refused (protocol_not_approved)`, r.allowed === false && r.refusal === "protocol_not_approved", r);
@@ -65,12 +69,15 @@ const digest = (digit) => "sha256:" + digit.repeat(64);
   A.datasets.evaluation.set_digest = "sha256:" + "3".repeat(64);
   const dj = checkDisjoint([digest("a"), digest("b")], [digest("c")]);
   A.datasets.disjointness = { method: "item digest intersection", checked: true, evidence: dj.evidence, overlap: dj.overlap };
-  A.compute = { ...A.compute, gpu_hours: 4, budget_usd: 10, max_runs: 2 };
+  A.compute = { ...A.compute, gpu_hours: 4, budget_usd: 10, max_runs: 2, estimate: { status: "measured", gpu_hours: 1.5, peak_memory_gb: 12, wall_hours: 2, evidence: [digest("8")], basis: "Synthetic amounts." } };
+  A.subject.base_model.licence_status = "rights-qualified";
+  A.baselines = A.baselines.map((b, i) => ({ ...b, frozen_digest: digest(String(i + 4)) }));
   redigest(A);
   check("synthetic approved design is valid", validateProtocol(A).length === 0, validateProtocol(A));
   const DA = { protocol_digest: A.digest, approver: "synthetic-owner", role: "owner", approved_at: "2026-12-19T00:00:00Z" };
   const ap = (action, o = {}) => ({ action, protocol_digest: A.digest, approver: "synthetic-owner", role: "owner", approved_at: "2026-12-19T00:00:00Z", expires_at: "2027-01-19T00:00:00Z", budget_usd: 10, gpu_hours: 4, ...o });
-  const run = (action, o = {}, p = A) => authorize(p, action, { design_approval: DA, approvals: [ap(action)], now: NOW, ...o });
+  const progress = (p, o = {}) => ({ ...NOTHING_YET, protocol_digest: p.digest, approvals_end: "2027-01-19T00:00:00Z", ...o });
+  const run = (action, o = {}, p = A) => authorize(p, action, { design_approval: DA, approvals: [ap(action)], now: NOW, progress: progress(p), ...o });
   const refusal = (name, r, code) => check(name + " → " + code, r.allowed === false && r.refusal === code, r);
 
   check("control: with every precondition met, train is allowed (a decision only; nothing runs)", run("train").allowed === true);
@@ -122,10 +129,37 @@ const digest = (digit) => "sha256:" + digit.repeat(64);
   refusal("an invalid protocol", run("train", {}, { ...clone(A), digest: "sha256:" + "0".repeat(64) }), "protocol_invalid");
   check("approving or withdrawing does not change the design digest; editing the design does",
     protocolDigest({ ...clone(A), status: "withdrawn" }) === A.digest && protocolDigest({ ...clone(A), hypothesis: "x" }) !== A.digest);
+  /* licence, baselines, estimate and stop conditions */
+  const variant = (fn) => { const p = clone(A); fn(p); return redigest(p); };
+  const runOn = (p, action, o = {}) => run(action, { design_approval: { ...DA, protocol_digest: p.digest }, approvals: [ap(action, { protocol_digest: p.digest, ...(o.approval ?? {}) })], ...o }, p);
+  check("licence states come from INT-051", ["rights-qualified", "qualified"].every((x) => MODEL_STATUSES.includes(x)));
+  for (const licence of ["unqualified", ...MODEL_STATUSES.filter((x) => !/qualified$/.test(x))]) for (const action of ["acquire_model", "download_weights", "train"]) {
+    refusal(`${action} with licence status ${licence}`, runOn(variant((p) => { p.subject.base_model.licence_status = licence; }), action), "licence_not_qualified");
+  }
+  const thawed = variant((p) => { p.baselines[1].frozen_digest = null; });
+  refusal("training before a baseline is frozen", runOn(thawed, "train"), "baseline_not_frozen");
+  refusal("evaluating before a baseline is frozen", runOn(thawed, "run_evaluation"), "baseline_not_frozen");
+  const guess = variant((p) => { p.compute.estimate = clone(P.compute.estimate); });
+  refusal("training on an unmeasured estimate", runOn(guess, "train"), "estimate_not_measured");
+  refusal("an acceptance that is not exactly true", runOn(guess, "train", { approval: { accepts_unmeasured_estimate: "yes" } }), "estimate_not_measured");
+  check("an owner may accept a first run without an estimate", runOn(guess, "train", { approval: { accepts_unmeasured_estimate: true } }).allowed === true);
+  refusal("training without stated progress", run("train", { progress: null }), "run_stopped");
+  check("control: nothing met, nothing stops", stopCheck(A, progress(A), NOW).stop === false);
+  const met = { protocol_changed: { protocol_digest: P.digest }, approval_ended: { approvals_end: NOW }, training_data_revoked: { training_revoked: true }, contamination_found: { overlap: 1 },
+    mandatory_gate_failed: { gates_failed: 1 }, candidate_regressed: { verdict: "regressed" }, sample_complete: { pairs: 100 }, budget_reached: { runs: 2 } };
+  for (const [id, o] of [...Object.entries(met), ["budget_reached", { gpu_hours: 4 }], ["budget_reached", { spent_usd: 10 }]]) {
+    const s = stopCheck(A, progress(A, o), NOW), r = run("train", { progress: progress(A, o) });
+    check(`stop condition ${id} (${Object.keys(o)[0]}) stops the run, alone, and refuses the next one`, s.stop && s.reasons.join() === id && r.refusal === "run_stopped" && r.detail === id, [s, r]);
+  }
+  check("every stop condition was exercised", Object.keys(met).sort().join() === Object.keys(STOP_CONDITIONS).sort().join());
+  const missing = Object.keys(progress(A)).filter((k) => { const o = progress(A); delete o[k]; return !stopCheck(A, o, NOW).stop; });
+  check("a fact the host cannot state stops the run", missing.length === 0 && [null, undefined, [], "x"].every((o) => stopCheck(A, o, NOW).reasons.length === Object.keys(STOP_CONDITIONS).length), missing);
+  check("one pair short of the sample, and just under the budget, goes on", stopCheck(A, progress(A, { pairs: 99, runs: 1, gpu_hours: 3.9, spent_usd: 9.9 }), NOW).stop === false);
+  refusal("a run that would exceed what is left", run("train", { progress: progress(A, { gpu_hours: 3 }), request: { gpu_hours: 2, budget_usd: 1 } }), "budget_exceeds_approval");
   let n = 0;
   const evil = { ...clone(A) };
   Object.defineProperty(evil, "status", { enumerable: true, get: () => (n++ < 1 ? "approved_design" : "proposed") });
-  check("the protocol is snapshotted once (an accessor cannot flip status between checks)", (() => { const r = authorize(evil, "train", { design_approval: DA, approvals: [ap("train")], now: NOW }); return r.allowed === true || r.refusal === "protocol_not_approved"; })() && n === 1);
+  check("the protocol is snapshotted once (an accessor cannot flip status between checks)", (() => { const r = authorize(evil, "train", { design_approval: DA, approvals: [ap("train")], now: NOW, progress: progress(A) }); return r.allowed === true || r.refusal === "protocol_not_approved"; })() && n === 1);
 }
 
 /* ---------- validator: what a design must and must not carry ---------- */
@@ -156,6 +190,16 @@ const digest = (digit) => "sha256:" + digit.repeat(64);
     p.datasets.training.item_count = 1;
     p.datasets.disjointness = { method: "item digest intersection", checked: true, evidence: digest("6"), overlap: 0 };
   }, /disjointness/);
+  rej("no stop conditions", (p) => { p.stop_conditions = []; }, /stop_conditions/);
+  rej("a missing stop condition", (p) => { p.stop_conditions = p.stop_conditions.slice(1); }, /stop_conditions/);
+  rej("a stop condition named twice in place of another", (p) => { p.stop_conditions[0] = p.stop_conditions[1]; }, /stop_conditions/);
+  rej("a protocol without a stop_conditions field", (p) => { delete p.stop_conditions; }, /missing stop_conditions/);
+  rej("a baseline that does not say whether it is frozen", (p) => { delete p.baselines[0].frozen_digest; }, /baselines/);
+  rej("two baselines with one name", (p) => { p.baselines[1].id = "base_unchanged"; }, /baselines/);
+  rej("a compute plan without an estimate", (p) => { delete p.compute.estimate; }, /estimate/);
+  rej("a guessed amount in an unmeasured estimate", (p) => { p.compute.estimate.gpu_hours = 3; }, /estimate/);
+  rej("a measured estimate without evidence", (p) => { p.compute.estimate = { status: "measured", gpu_hours: 1, peak_memory_gb: 1, wall_hours: 1, evidence: [], basis: "x" }; }, /estimate/);
+  rej("a measured estimate with a zero amount", (p) => { p.compute.estimate = { status: "measured", gpu_hours: 0, peak_memory_gb: 1, wall_hours: 1, evidence: [digest("8")], basis: "x" }; }, /estimate/);
   rej("an unknown field", (p) => { p.executed = true; }, /unknown field executed/);
   rej("an unknown status such as executed", (p) => { p.status = "executed"; }, /status/);
   { const p = clone(P); p.hypothesis = "changed"; check("rejects a design edit without a new digest", validateProtocol(p).some((x) => /digest/.test(x))); }

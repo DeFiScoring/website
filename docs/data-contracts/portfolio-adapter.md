@@ -1,9 +1,11 @@
 # Portfolio import and read-only analysis adapter (#229, #230, #231)
 
-Status: **fixture-only.** Two pure modules and one golden output. There is no
-D1 adapter, route, migration, page or `test/run.mjs` line. The SUITES line
-and the #229 tables (`portfolios`, `portfolio_sources`, `portfolio_positions`,
-`portfolio_import_runs`) are requested from session 03 on #200.
+Status: **built, off by default.** The import and the look-through are served by
+the routes of [portfolio-v1.md](portfolio-v1.md) and
+[portfolio-risk-v1.md](portfolio-risk-v1.md), which answer only when
+`PORTFOLIO_API_ENABLED` and `PORTFOLIO_RISK_API_ENABLED` are `"true"`. The page is
+`/research/portfolio/import/`. The tables are in `migrations/0041_portfolios.sql`,
+and the suites run in `npm test`.
 
 These modules build on `decimal.js`, `lookthrough.js` and `scenarios.js` from
 PR #310 (which includes the closed #316). This branch carries them by merge
@@ -23,7 +25,7 @@ The resolver is read-only: `byId`, `byContract(chain, contract)` and `bySymbol(s
 
 | Case | Result |
 |---|---|
-| negative, exponent or non-numeric quantity; missing identifier; malformed contract or date | `400 invalid_row` with `rows[{ row, field, code }]`; **nothing imported** |
+| negative, exponent or non-numeric quantity; a comma in the quantity (`has_comma` on `quantity`, also when it split the CSV cell in two); missing identifier; malformed contract or date | `400 invalid_row` with `rows[{ row, field, code }]`; **nothing imported** |
 | only unsupported-chain errors | `422 unsupported_chain` |
 | JSON quantity that is a number | row error `must_be_string`, because `JSON.parse` has already rounded it |
 | contract does not resolve | position kept with `asset_id: null`; warning `unknown_asset` |
@@ -141,7 +143,7 @@ in another currency. Older payloads still render.
 
 ## D1 persistence: `worker/lib/portfolio-store-d1.js` (#229)
 
-Status: **not wired.** The tables are migration `migrations/0041_portfolios.sql`. Session 03 allocated the slot on #200 and moved the proposal there; only its header comment changed. They exist in production once the owner runs `npm run migrate:remote`. No route uses the store yet.
+Status: **used by the portfolio routes above.** The tables are migration `migrations/0041_portfolios.sql`. Session 03 allocated the slot on #200 and moved the proposal there; only its header comment changed. They exist in production once the owner runs `npm run migrate:remote`.
 
 Tables (all `ON DELETE CASCADE` from `users`):
 
@@ -226,6 +228,6 @@ Nothing here signs, approves or connects a wallet:
 - `file` sources are refused (400). Deleting the portfolio or the user
   removes the refresh runs and markers too.
 
-Not done yet: routes, the scheduler tick that calls `refreshSource` (#109),
-the providers-backed adapter, pricing of `native:<chain>` rows by the price
-owner, and the migration slot for the proposed tables (session 03, #200).
+Not done yet: a route that adds an address source, the scheduler tick that calls `refreshSource` (#109),
+the providers-backed adapter, and pricing of `native:<chain>` rows by the price
+owner.

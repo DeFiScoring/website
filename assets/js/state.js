@@ -22,6 +22,8 @@
  *   STATES                       the vocabulary, keyed by state name
  *   block(state, opts)  -> html  the state-block: a card-sized explanation
  *   badge(state, opts)  -> html  the state-badge: an inline label for a cell
+ *   line(state, opts)   -> html  the state-line: a notice above a page's main
+ *                                content, one line that opens to the rest
  *   figure(value, state, fmt)    the formatted value, or the state label when
  *                                the state forbids showing a figure
  *   fromStatus(status|valueObj)  display state for a #119 status (null for
@@ -142,7 +144,9 @@
   //   missing   what is missing ("2 of 5 chains unavailable")
   //   since     when it went missing or when the data dates from (ISO/Date)
   //   rely      what the reader can still rely on
-  //   action    { label, href } a useful next step
+  //   action    { label, href } a useful next step; { label, attr } is a button
+  //             that a page script handles by that data attribute. `primary`
+  //             draws either as the main button of the page
   //   detail    replaces the default sentence
   function block(state, opts) {
     var s = get(state);
@@ -162,11 +166,16 @@
         esc(new Date(opts.since).toISOString()) + '">' + esc(when) + '</time></p>');
     }
     if (opts.rely) parts.push('<p class="defi-state__rely"><span class="defi-state__k">Still reliable:</span> ' + esc(opts.rely) + '</p>');
-    if (opts.action && opts.action.href) {
-      parts.push('<p class="defi-state__action"><a href="' + esc(opts.action.href) + '">' + esc(opts.action.label || "Continue") + '</a></p>');
-    }
+    if (opts.action && (opts.action.href || opts.action.attr)) parts.push('<p class="defi-state__action">' + actionHtml(opts.action) + '</p>');
     parts.push('</div></div>');
     return parts.join("");
+  }
+
+  function actionHtml(a) {
+    var label = esc(a.label || "Continue");
+    if (a.href) return '<a href="' + esc(a.href) + '"' + (a.primary ? ' class="defi-btn defi-btn--primary"' : "") + '>' + label + '</a>';
+    if (!/^data-[a-z-]+$/.test(a.attr)) throw new Error("A block action needs an href or a data attribute, got '" + a.attr + "'.");
+    return '<button type="button" class="defi-btn defi-btn--' + (a.primary ? "primary" : "ghost") + '" ' + a.attr + '>' + label + '</button>';
   }
 
   // Inline label for a table cell, chart tooltip or stat card. The visible
@@ -178,6 +187,21 @@
     var title = opts.title || s.sentence;
     return '<span class="defi-state-badge defi-state-badge--' + s.tone + '" data-state="' + esc(state) +
       '" title="' + esc(title) + '"><span aria-hidden="true">' + esc(s.icon) + '</span> ' + esc(text) + '</span>';
+  }
+
+  // A notice that must not push the page's own content down: the label and what
+  // it means are always in view, the rest opens under them.
+  // opts: title and detail as in block(); more, rely: what opens
+  function line(state, opts) {
+    var s = get(state);
+    opts = opts || {};
+    var head = '<span class="defi-state__icon" aria-hidden="true">' + esc(s.icon) + '</span><span class="defi-line__text"><strong>' + esc(s.label) + '</strong> · ' +
+      (opts.title ? esc(opts.title) + ': ' : "") + esc(opts.detail || s.sentence);
+    var rest = (opts.more ? '<p>' + esc(opts.more) + '</p>' : "") +
+      (opts.rely ? '<p><span class="defi-state__k">Still reliable:</span> ' + esc(opts.rely) + '</p>' : "");
+    var tag = rest ? "details" : "div", name = 'defi-state defi-line defi-state--' + esc(state) + ' defi-state--' + s.tone;
+    return '<' + tag + ' class="' + name + '" data-state="' + esc(state) + '">' +
+      (rest ? '<summary>' + head + ' <span class="defi-line__more">Details</span></span></summary><div class="defi-line__rest">' + rest + '</div>' : head + '</span>') + '</' + tag + '>';
   }
 
   // The figure, or the state's label when the state forbids a figure. Use it
@@ -286,7 +310,7 @@
   }
 
   var api = {
-    STATES: STATES, block: block, badge: badge, figure: figure,
+    STATES: STATES, block: block, badge: badge, line: line, figure: figure,
     fromScan: fromScan, fromScore: fromScore, freshness: freshness,
     fromStatus: fromStatus, isUsable: isUsable,
     STATUS_VERSION: STATUS_VERSION, DATA_STATUSES: DATA_STATUSES, USABLE: USABLE,

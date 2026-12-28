@@ -27,7 +27,7 @@ let fetchImpl = async () => { throw new Error("offline"); };
 const sb = { window: {}, fetch: (...a) => fetchImpl(...a) };
 sb.window.fetch = sb.fetch;
 vm.createContext(sb);
-for (const f of ["access-state.js", "watchlist-changes.js", "asset-watchlist.js", "watch-action.js"]) vm.runInContext(js(f), sb);
+for (const f of ["access-state.js", "asset-watchlist.js", "asset-watchlist-page.js", "watch-action.js"]) vm.runInContext(js(f), sb);
 const W = sb.window.DefiWatchlist, A = sb.window.DefiAccess, DW = sb.window.DefiWatch, WC = sb.window.DefiWatchlistChanges;
 
 // ── Fixtures ─────────────────────────────────────────────────────────────
@@ -46,6 +46,15 @@ const flags = (id) => v(id).flags.map((f) => f.state + ":" + f.text);
 const aur = v(F.ids.AUR);
 check("rated: rank, cap and a dated change since added and since last visit", /^#\d+$/.test(aur.rank) && /^\$[\d,]+$/.test(aur.cap) &&
   /^\d+ → \d+ \([+−±]\d+\) since added 2026-11-24/.test(aur.sinceAdded) && /since last visit 2026-11-24/.test(aur.sinceVisit) && !aur.flags.length, aur);
+{
+  const both = aur.sinceBoth || "", item = items.find((i) => i.asset_id === F.ids.AUR);
+  const last = (change) => W.itemView({ ...item, rating_at_last_visit: { ...item.rating_at_last_visit, ...change } });
+  check("added and last visit compare with the same published rating: one dated sentence for both",
+    /^\d+ → \d+ \([+−±]\d+\) since added and last visit 2026-11-24/.test(both) && both === aur.sinceAdded.replace("since added ", "since added and last visit "), aur);
+  check("another date, figure or band at the last visit: two sentences, none dropped",
+    [{ as_of: "2026-11-30T00:00:00Z" }, { value: item.rating_at_last_visit.value + 1 }, { band: "severe" }].every((c) => { const x = last(c); return x.sinceBoth === null && x.sinceAdded && x.sinceVisit; }) &&
+    W.itemView({ ...item, rating_at_last_visit: null }).sinceBoth === null && W.itemView({ ...item, rating_at_added: null }).sinceBoth === null, null);
+}
 check("withheld (reviewer): flagged withheld, change says not scored", flags(F.ids.FLX).includes("withheld:Not scored") && v(F.ids.FLX).sinceAdded === "not scored now; rated at added 2026-11-24" && !/\d+\/100/.test(v(F.ids.FLX).sinceAdded), [flags(F.ids.FLX), v(F.ids.FLX).sinceAdded]);
 check("stale: cap stale flagged", flags(F.ids.TWC).includes("stale:Cap stale"), flags(F.ids.TWC));
 check("partially assessed: flagged partial", flags(F.ids.TBL).includes("partial:Partially assessed"), flags(F.ids.TBL));
@@ -56,9 +65,10 @@ check("tombstoned: successor named, no rating change invented", kv.tombstoned &&
 
 // ── what the route leaves out, and the summary since the last visit ──────
 const plain = W.itemView({ asset_id: "ast_x", name: "X", symbol: "X", rating: { value: 30, band: "moderate", as_of: "2026-12-01" }, rating_at_added: null });
-check("rank and cap not sent: said so, never 'Unranked' or 'No cap published'", plain.rank === "Not shown here" && plain.cap === "" && !plain.flags.length, plain);
-const unread = W.itemView({ asset_id: "ast_x", rating_unavailable: "integrity_error" });
-check("a rating that could not be read is flagged, with no change text", unread.sinceAdded === null && unread.sinceVisit === null && unread.flags.map((f) => f.text).join() === "Rating could not be read", unread);
+check("rank and cap not sent: said so, never 'Unranked' or 'No cap published'", plain.rank === "Rank not loaded" && plain.cap === "Cap not loaded" && plain.flags.map((f) => f.text).join() === "Rank not loaded", plain);
+check("a ticker that is also the name is shown once", plain.name === "X" && plain.symbol === "", plain);
+const unread = W.itemView({ asset_id: "ast_x", rating_unavailable: "integrity_error", rank_status: "ranked", rank: 1 });
+check("a rating that could not be read is flagged, with no change text", unread.sinceAdded === null && unread.sinceVisit === null && unread.flags.map((f) => f.text).join() === "Rating not loaded", unread);
 const g = (value, more) => ({ value, band: "moderate", as_of: "2026-12-01", ...more });
 const CH = [["a", 30, 45], ["b", 45, 30], ["c", 30, 30], ["d", 30, null], ["e", null, 30], ["f", null, null]].map(([asset_id, was, is]) => ({ asset_id, rating: g(is), rating_at_last_visit: g(was) }));
 CH.push({ asset_id: "g", rating: g(30), rating_at_last_visit: null }, { asset_id: "h", rating_unavailable: "store_unavailable" }, { asset_id: "i", rating: g(1), rating_at_last_visit: g(2), lifecycle: { status: "tombstoned" } });
@@ -88,7 +98,7 @@ check("legacy: reads the old widget's items, skips non-JSON and other keys, writ
 check("legacy: no storage → nothing", W.legacyItems(null).length === 0, null);
 
 // ── Client rules (lint) ──────────────────────────────────────────────────
-const src = js("watchlist-changes.js") + js("asset-watchlist.js") + js("watch-action.js");
+const src = js("asset-watchlist.js") + js("asset-watchlist-page.js") + js("watch-action.js");
 check("client never writes to browser storage", !/localStorage\.(setItem|removeItem|clear)|sessionStorage|indexedDB|document\.cookie\s*=/.test(src), null);
 const urls = [...src.matchAll(/["'](\/api\/[^"']*)["']/g)].map((m) => m[1]);
 check("client calls only /api/v1/watchlists/assets…", urls.length >= 1 && urls.every((u) => u.startsWith("/api/v1/watchlists/assets")), urls);

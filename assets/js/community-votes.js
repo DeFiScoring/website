@@ -11,6 +11,10 @@
  * Quorum / verified rule lives in the Worker (currently total ≥ 25 AND
  * up/total ≥ 0.70). The widget renders a "Verified" badge when the
  * Worker reports `verified: true`.
+ *
+ * The voting wallet is the one the page describes (DefiWallet.pageWallet():
+ * the signed-in account's, else a browser wallet connected in this visit). The
+ * counts are read once that is known, so your own vote is there from the start.
  */
 (function () {
   if (window.__defiVotesInit) return;
@@ -40,6 +44,7 @@
     .defi-votes__btn--down.is-active{background:rgba(239,68,68,.12);color:#fca5a5;border-color:rgba(239,68,68,.5)}
     .defi-votes__notice{font-size:12px;color:var(--defi-text-dim,#94a3b8);font-style:italic}
     .defi-votes__notice--err{color:#fca5a5;font-style:normal}
+    .defi-votes__link{display:inline-flex;align-items:center;min-height:24px;padding:0;border:0;background:none;font:inherit;color:var(--defi-accent);text-decoration:underline;cursor:pointer}
   `;
 
   function injectStyle() {
@@ -67,15 +72,33 @@
     return (window.DEFI_RISK_WORKER_URL ?? "").replace(/\/$/, "");
   }
 
+  let voter = { status: "checking", wallet: null };   // a pageWallet() answer
+  const lastRead = new WeakMap();                      // widget -> its latest read; an earlier answer is dropped
+
+  /** What stands between the visitor and a vote, as HTML. "" when nothing does. */
+  function whyNot() {
+    if (voter.wallet) return "";
+    if (voter.status === "none-linked") return '<button type="button" class="defi-votes__link" data-link-wallet>Link a wallet</button> to cast a vote.';
+    if (voter.status === "unreadable") return "We could not check your account, so you cannot vote right now. Reload the page to try again.";
+    const at = window.location;
+    return '<a class="defi-votes__link" href="/account/?next=' + encodeURIComponent(at.pathname + at.search + at.hash) + '">Sign in</a> to cast a vote.';
+  }
+
+  // The widget is drawn anew with each answer, so a live region inside it would be new as well.
+  function say(text) {
+    if (window.DefiStatus && document.body) window.DefiStatus.announce(document.body, text);
+  }
+
   function render(el, data, status) {
     const slug = el.dataset.defiVotes;
     // No answer is not zero votes (#1043, #138): show no counts and no badge.
     if (!data) {
+      const loading = !!(status && status.loading);
       el.innerHTML = '<div class="defi-votes__head"><div class="defi-votes__heading">' +
         '<h4 class="defi-votes__name">' + escapeHtml(el.dataset.defiVotesLabel || slug) + '</h4>' +
         (el.dataset.defiVotesCat ? '<div class="defi-votes__cat">' + escapeHtml(el.dataset.defiVotesCat) + '</div>' : '') +
-        '</div><span class="defi-votes__badge defi-votes__badge--unverified">Votes unavailable</span></div>' +
-        '<div class="defi-votes__notice defi-votes__notice--err" role="status">' + escapeHtml(status ? status.text : "Community votes could not be loaded.") + '</div>';
+        '</div><span class="defi-votes__badge defi-votes__badge--unverified">' + (loading ? "Loading votes…" : "Votes unavailable") + '</span></div>' +
+        (loading ? "" : '<div class="defi-votes__notice defi-votes__notice--err" role="status">' + escapeHtml(status ? status.text : "Community votes could not be loaded.") + '</div>');
       return;
     }
     const verified = data && data.verified;
@@ -86,14 +109,14 @@
     const quorum = (data && data.quorum) || 25;
     const fillPct = total === 0 ? 0 : Math.round((up / total) * 100);
     const mineVote = data && data.mine && data.mine.vote;
-    const wallet = window.DefiWallet && window.DefiWallet.address;
-    const canVote = !!wallet;
+    const canVote = !!voter.wallet;
     const badgeHtml = verified
       ? '<span class="defi-votes__badge defi-votes__badge--verified">' + shieldSvg() + 'Verified by community</span>'
       : '<span class="defi-votes__badge defi-votes__badge--unverified">' + shieldSvg() + 'Awaiting quorum (' + total + '/' + quorum + ')</span>';
     const noticeHtml = status
       ? '<div class="defi-votes__notice' + (status.error ? ' defi-votes__notice--err' : '') + '">' + escapeHtml(status.text) + '</div>'
-      : (canVote ? '' : '<div class="defi-votes__notice">Connect a wallet to cast a vote.</div>');
+      : canVote ? (mineVote ? '<div class="defi-votes__notice">You voted ' + (mineVote === 1 ? "safe" : "unsafe") + '.</div>' : '')
+      : '<div class="defi-votes__notice">' + whyNot() + '</div>';
 
     const label = el.dataset.defiVotesLabel || slug;
     const cat = el.dataset.defiVotesCat || "";
@@ -124,18 +147,21 @@
     });
   }
 
-  async function load(el) {
+  /** then(data) may add a line about what happened before, once the counts are here (null: they are not). */
+  async function load(el, then) {
     const slug = el.dataset.defiVotes;
     const base = workerBase();
+    const read = {};
+    lastRead.set(el, read);
     if (!slug) {
       render(el, null, { text: "This widget is missing its protocol slug.", error: true });
       return;
     }
     try {
-      const wallet = window.DefiWallet && window.DefiWallet.address;
       const url = base + "/api/votes/" + encodeURIComponent(slug) +
-        (wallet ? "?wallet=" + encodeURIComponent(wallet) : "");
+        (voter.wallet ? "?wallet=" + encodeURIComponent(voter.wallet) : "");
       const res = await fetch(url, { headers: { "Accept": "application/json" } });
+      if (lastRead.get(el) !== read) return;
       if (res.status === 401 || res.status === 403) {
         render(el, null, { text: res.status === 401 ? "Your session has ended. Sign in again to see community votes."
           : "You do not have access to these votes.", error: true });
@@ -143,17 +169,23 @@
       }
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || ("HTTP " + res.status));
-      render(el, data, null);
+      if (lastRead.get(el) === read) render(el, data, then ? then(data) : null);
     } catch (e) {
-      render(el, null, { text: "Community votes could not be loaded: " + e.message + ". This is not zero votes.", error: true });
+      console.warn("[community-votes] " + slug + " not read:", e.message);
+      if (lastRead.get(el) !== read) return;
+      render(el, null, { text: (then ? then(null).text + " " : "") + "Community votes could not be loaded. This is not zero votes. Reload the page to try again.", error: true });
     }
   }
 
+  const DONE = (vote) => ({ text: vote === 0 ? "Vote retracted." : "Thanks — vote recorded.", error: false });
+
   async function onVote(el, slug, vote) {
     const base = workerBase();
-    const wallet = window.DefiWallet && window.DefiWallet.address;
+    const wallet = voter.wallet;
     if (!wallet) return;
+    const hadFocus = el.contains(document.activeElement);
     el.querySelectorAll("[data-vote]").forEach((b) => (b.disabled = true));
+    let result;
     try {
       let res;
       if (vote === 0) {
@@ -169,15 +201,26 @@
       }
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error || ("HTTP " + res.status));
-      render(el, data, { text: vote === 0 ? "Vote retracted." : "Thanks — vote recorded.", error: false });
+      result = DONE(vote);
+      lastRead.delete(el);   // a read still under way knows less than this answer
+      render(el, data, result);
     } catch (e) {
-      // Don't wipe the existing aggregate – just show the error inline and
-      // re-fetch the canonical state from the Worker.
-      const notice = document.createElement("div");
-      notice.className = "defi-votes__notice defi-votes__notice--err";
-      notice.textContent = "Vote failed: " + e.message;
-      el.appendChild(notice);
-      load(el);
+      // A lost answer does not say whether the vote was saved. The counts do:
+      // they come with this wallet's own vote.
+      console.warn("[community-votes] vote on " + slug + " failed:", e.message);
+      result = { text: "We could not confirm your vote.", error: true };
+      await load(el, (data) => {
+        const mine = data && data.mine ? data.mine.vote : 0;
+        if (data) result = mine === vote ? DONE(vote) : { text: vote === 0 ? "Your vote was not retracted. Try again." : "Your vote was not saved. Try again.", error: true };
+        return result;
+      });
+    }
+    say(result.text);
+    // The pressed button was drawn anew; after a retraction it is gone.
+    if (hadFocus && (document.activeElement === document.body || el.contains(document.activeElement))) {
+      const next = el.querySelector('[data-vote="' + vote + '"]') || el.querySelector("[data-vote]") || el;
+      if (next === el) el.tabIndex = -1;
+      next.focus();
     }
   }
 
@@ -187,12 +230,19 @@
     injectStyle();
     targets.forEach((el) => {
       el.classList.add("defi-votes");
-      load(el);
+      render(el, null, { loading: true });
     });
-    // Re-render every widget when the wallet changes so vote buttons enable.
-    document.addEventListener("defi:wallet-changed", () => {
-      document.querySelectorAll("[data-defi-votes]").forEach(load);
-    });
+    const loadAll = () => document.querySelectorAll("[data-defi-votes]").forEach((el) => load(el));
+    const dw = window.DefiWallet;
+    if (dw && typeof dw.onPageWallet === "function") {
+      dw.onPageWallet((page) => {
+        voter = page;
+        if (page.status !== "checking") loadAll();
+      });
+      return;
+    }
+    voter = { status: "signed-out", wallet: null };   // without wallet-connect.js nobody can vote; the counts are public
+    loadAll();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

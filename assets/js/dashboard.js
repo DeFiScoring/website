@@ -2,20 +2,9 @@
  * Wallet connect (EIP-1193) + DefiAPI client backed by REAL on-chain reads
  * via window.DefiOnchain. No fabricated values.
  *
- * API base: the Worker serves this site AND its /api/* routes from one origin
- * (wrangler.jsonc — assets.directory + run_worker_first), so the default ""
- * is the SAME ORIGIN, not "no backend". A relative /api/... reaches the
- * worker; dashboard-watchlist.js and quota-widget.js have always relied on
- * that. Setting window.DEFI_API_BASE points the client at a different origin
- * instead (local wrangler dev, a preview deployment).
- *
- * This distinction is load-bearing. Guards of the form `if (API_BASE)` read
- * the default "" as "no backend configured" and silently routed every score,
- * portfolio and alert read to the client-side fallback — so the dashboard
- * rendered DefiOnchain.preliminaryScore()'s six-factor approximation instead
- * of the worker's five-pillar model, and coverage, per-pillar rationales and
- * the adjustments ledger never reached the UI at all. Do not reintroduce a
- * truthiness check on API_BASE.
+ * API base: "" is the SAME ORIGIN (the Worker serves this site and /api/*), not
+ * "no backend": never test API_BASE for truth, or every read skips the Worker.
+ * window.DEFI_API_BASE points at another origin (wrangler dev, a preview).
  */
 (function () {
   const DEFAULT_API_BASE = "";
@@ -112,13 +101,7 @@
   }
 
   // The 300–850 → label mapping lives in assets/js/score-bands.js, the browser
-  // mirror of worker/lib/score.js's BANDS. It used to be copied inline here
-  // and drifted: this bandFor read 750/670/580 while the backend and the badge
-  // read 720/660/580, so one wallet could show "Excellent" here and "Good" on
-  // its own badge. There is still no bundler to import across the
-  // server/browser boundary, so the copy is structural — what is new is that
-  // test/facts.mjs loads both halves and fails the build if they disagree
-  // about any score from 300 to 850.
+  // copy of BANDS in worker/lib/score.js; test/facts.mjs compares the two.
   //
   // Kept as a named function, and still exported on DefiState below, because
   // several dashboard-*.js files call DefiState.bandFor and none of them
@@ -165,8 +148,9 @@
       // For governance and account age nothing found is a reading too (`real`
       // stays true), so there a neutral value means a failed read, named or not.
       const failed = !real && (!pl || held || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
-      // The engine words an unread pillar like an empty one, so its sentence is
-      // only passed on as a finding. An age that names its unread chains is one. Its "neutral score" ending repeats our note.
+      // The engine words an unread pillar like an empty one, so its sentence is only
+      // passed on as a finding (an age that names its unread chains is one), and
+      // without its "neutral score" ending, which repeats our note.
       const named = key === "account_age" && pl && (pl.chainsUnread || []).length;
       let detail = (failed && !held && !named) || !pl ? "" : String(pl.rationale || pl.finding || "");
       if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
@@ -181,14 +165,9 @@
         detail,
       };
     };
-    // The parenthetical names the pillar's live sources, so it has to track
-    // what the worker actually reads: loan reliability gained Spark and Morpho
-    // Blue, account age went multichain in 2026.09, and liquidity provision
-    // moved from counting positions to valuing them in 2026.10.
-    //
-    // The leading phrase before " (" is also the lookup key into
-    // score-breakdown.js's EXPLAIN_TEMPLATES — keep it exactly equal to a
-    // template key or the factor modal falls back to generic copy.
+    // The parenthetical names the sources the worker reads for the pillar.
+    // The phrase before " (" is the key into score-breakdown.js's
+    // EXPLAIN_TEMPLATES: any other text makes the modal fall back to generic copy.
     const factors = [
       mk("loan_reliability",    "Loan reliability (Aave V3, Spark, Compound V3, Morpho Blue)", "loan reliability"),
       mk("portfolio_health",    "Portfolio health (size + diversification)",                   "portfolio health"),
@@ -212,10 +191,8 @@
     }
     const inactive = factors.filter(function (f) { return !f.real && !f.failed; });
     const unreadable = factors.filter(function (f) { return f.failed; });
-    // Keep the adjustments as structured {name, delta, reason} rows. They used
-    // to be flattened into the notice string here, which meant the ledger — the
-    // step from the weighted pillar score to the final number, including the
-    // −150 liquidation penalty — could never be rendered as anything but prose.
+    // Keep the adjustments as {name, delta, reason} rows: the ledger shows each
+    // step from the weighted pillar score to the final number.
     const adjustments = (Array.isArray(data.adjustments) ? data.adjustments : [])
       .map(function (a) {
         if (typeof a === "string") return { name: a, delta: null, reason: a };
@@ -312,11 +289,8 @@
       } catch (e) {
         console.warn("wallet-score call failed:", e.message);
       }
-      // #173: there is no second server fallback any more. POST
-      // /api/health-score used to answer here with a different, gate-less
-      // model under the same label; it now runs the same engine as
-      // /api/wallet-score, so calling it after that failed would only repeat
-      // the failure.
+      // #173: /api/health-score runs the same engine as /api/wallet-score, so
+      // calling it after that failed would only repeat the failure.
       // S21 (owner decision 2026-12-18): no client-side score either. The
       // browser used to compute an unregistered composite here and show it on
       // the wallet scale. When the scoring service does not answer, the score

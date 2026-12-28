@@ -125,8 +125,8 @@
    /api/health-score call resolves. A scan takes seconds, so that swap lands
    well outside the 500ms hadRecentInput window that excuses click-driven step
    transitions -- it is counted. .defi-ob-backdrop centres the dialog, so any
-   height change moves the dialog's top edge and everything inside it, which is
-   what Cloudflare attributed 0.111 to #defi-ob. Reserving the replacement's
+   height change moves the dialog's top edge and everything inside it
+   (Cloudflare measured 0.111 for #defi-ob). Reserving the replacement's
    exact box makes the swap height-neutral:
      .defi-ob__score-display = 24px padding x2 + a 56px/1 score line = 104px,
      plus its 18px margin-bottom. */

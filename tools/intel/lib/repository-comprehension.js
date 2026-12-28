@@ -32,6 +32,40 @@ function supported({ kind, subject, relation, target_path }, path, text) {
 
 const abstain = (reason) => ({ version: COMPREHENSION_VERSION, status: 'abstained', reason, findings: [], citations: [] });
 
+export const FACT_FIELDS = Object.freeze(['kind', 'subject', 'relation', 'target_path']);
+
+/**
+ * The `data` of an INT-027 knowledge record for one repositoryFacts() record. A released
+ * record holds only flat values, so the fact is written as fact_kind, fact_subject and so on.
+ */
+export function factRecordData({ text, provenance, repository_fact }) {
+  const { repository, commit, path, line_start, line_end } = provenance;
+  return { text, repository, commit, path, line_start, line_end, ...Object.fromEntries(FACT_FIELDS.map((k) => [`fact_${k}`, repository_fact[k]])) };
+}
+
+/**
+ * The generation of an INT-028 sync client with the facts of the hit records, for
+ * comprehendRepository(). contextGeneration() leaves out the fact and the repository, so they are
+ * read from the same signed record: one whose digest is not the generation's gets no fact.
+ * Returns { ok, generation } or { ok: false, reason }.
+ */
+export async function releasedFacts(client, hits) {
+  const release = await client.contextGeneration();
+  if (!release.ok) return release;
+  const facts = new Map();
+  for (const id of new Set((Array.isArray(hits) ? hits : []).map((hit) => hit?.record_id))) {
+    const found = await client.get(id);
+    if (found.ok) facts.set(id, found.hit);
+  }
+  const records = release.generation.records.map((record) => {
+    const hit = facts.get(record.record_id);
+    if (!hit || !record.provenance || hit.provenance.object_digest !== record.ref) return record;
+    return { ...record, provenance: { ...record.provenance, repository: hit.data.repository },
+      repository_fact: Object.fromEntries(FACT_FIELDS.map((k) => [k, hit.data[`fact_${k}`]])) };
+  });
+  return { ok: true, generation: { ...release.generation, records } };
+}
+
 /**
  * Answer a typed question from relationship facts in a verified release.
  * The release producer supplies graph and symbol facts with their source

@@ -7,22 +7,21 @@
 //
 //   node tools/intel/code/graph.mjs --rev <commit-ish> [--repo DIR] [--include a/,b/] [--out FILE]
 //
-// structuralExtractor implements the INT-035 extractor interface (name,
-// version, extract(path, text)), so build(snapshot, { extractor:
-// structuralExtractor }) replaces the regular-expression stand-in.
+// The code index (index.mjs) takes its symbols and imports from the same
+// parsers through structuralExtractor (extract.mjs), re-exported here.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseModule, PARSER } from "./js-parse.mjs";
-import { extract as referenceExtract, referenceExtractor } from "./extract.mjs";
+import { LIQUID_PARSER, isLiquidPage, parseLiquid } from "./extract.mjs";
 import { canonical, candidates, sha256 } from "./index.mjs";
 import { pinnedSnapshot, outsideRepo } from "./repo-index.mjs";
 
 export const SCHEMA = "intel.code-graph.v1";
-export const LIQUID_PARSER = Object.freeze({ name: "intel-liquid-includes", version: "1" });
+export { LIQUID_PARSER, parseLiquid };
+export { structuralExtractor } from "./extract.mjs";
 const JS = /\.(?:mjs|cjs|js)$/;
-const PAGE = /\.(?:html|md|xml|markdown)$/;
 // Built-in names that resolve without the node: prefix. A fixed list, because
 // the graph must not depend on the Node version that runs it.
 const BUILTIN = new Set(("assert assert/strict async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns dns/promises domain events fs fs/promises http http2 https inspector module net os path path/posix path/win32 perf_hooks process punycode querystring readline readline/promises repl stream stream/consumers stream/promises stream/web string_decoder sys timers timers/promises tls trace_events tty url util util/types v8 vm wasi worker_threads zlib").split(" "));
@@ -30,53 +29,12 @@ const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 // ---------------------------------------------------------------- parsing
 
-/** Jekyll edges: {% include x %}, {% include_relative x %}, front matter layout. */
-export function parseLiquid(file, text) {
-  const imports = [];
-  const lineOf = (off) => text.slice(0, off).split("\n").length;
-  const colOf = (off) => off - (text.lastIndexOf("\n", off - 1) + 1) + 1;
-  const add = (kind, specifier, s, e) => imports.push({ specifier, kind, bindings: [], start: { line: lineOf(s), col: colOf(s) }, end: { line: lineOf(e - 1), col: colOf(e - 1) }, ...(specifier === null ? { computed: true } : {}) });
-  const fm = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
-  const layout = fm && /^layout:[ \t]*(["']?)([\w./-]+)\1[ \t]*(?:#.*)?$/m.exec(fm[1]);
-  if (layout && !["null", "none", "false"].includes(layout[2])) {
-    const s = fm[0].indexOf(fm[1]) + layout.index;
-    add("layout", `/_layouts/${layout[2]}${/\.\w+$/.test(layout[2]) ? "" : ".html"}`, s, s + layout[0].length);
-  }
-  // Tags inside {% raw %} or {% comment %} are text.
-  const live = text.replace(/\{%-?\s*(raw|comment)\s*-?%\}[\s\S]*?\{%-?\s*end\1\s*-?%\}/g, (m) => m.replace(/[^\n]/g, " "));
-  for (const m of live.matchAll(/\{%-?\s*(include|include_relative)\s+(?:"([^"]+)"|'([^']+)'|([^\s%]+))[\s\S]*?%\}/g)) {
-    const name = m[2] ?? m[3] ?? m[4], computed = name.includes("{{") || name.includes("{%");
-    add("include", computed ? null : m[1] === "include" ? `/_includes/${name}` : `./${name}`, m.index, m.index + m[0].length);
-  }
-  return { module: "liquid", symbols: [], imports: imports.sort((a, b) => a.start.line - b.start.line || a.start.col - b.start.col), exports: [], errors: [] };
-}
-
 /** { language, parser, ...structure } for a supported file, else null. */
 export function parseFile(file, text) {
   if (JS.test(file)) return { language: "js", parser: PARSER, ...parseModule(text) };
-  // Jekyll renders a page only if it has front matter; includes and layouts always.
-  if (PAGE.test(file) && (/^_(?:includes|layouts)\//.test(file) || /^---[ \t]*\r?\n/.test(text))) return { language: "liquid", parser: LIQUID_PARSER, ...parseLiquid(file, text) };
+  if (isLiquidPage(file, text)) return { language: "liquid", parser: LIQUID_PARSER, ...parseLiquid(file, text) };
   return null;
 }
-
-/**
- * The INT-035 extractor interface. JavaScript is parsed here; other files keep
- * the reference extractor's result (Markdown headings), and the version names
- * both, because either one changing must rebuild the index.
- */
-export const structuralExtractor = Object.freeze({
-  name: PARSER.name,
-  version: `${PARSER.version}+${referenceExtractor.name}.${referenceExtractor.version}`,
-  extract(file, text) {
-    if (!JS.test(file)) return referenceExtract(file, text);
-    const r = parseModule(text);
-    return {
-      language: "js",
-      symbols: r.symbols.map((s) => ({ name: s.name, kind: s.kind, line: s.start.line, end_line: s.end.line, exported: s.exported })),
-      imports: r.imports.filter((i) => i.specifier !== null).map((i) => ({ specifier: i.specifier, line: i.start.line, kind: i.kind })),
-    };
-  },
-});
 
 // ------------------------------------------------------------- resolution
 
