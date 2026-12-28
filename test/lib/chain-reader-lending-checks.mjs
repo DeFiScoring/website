@@ -8,19 +8,21 @@ import { getAllDeFiPositions } from "../../worker/lib/defi.js";
 import { COMPOUND_V3_MARKETS } from "../../worker/lib/defi-protocols.js";
 import { D1 } from "../d1.mjs";
 import { approvedRecord, bindingOf, seedRegistry } from "./chain-reader-registry.mjs";
-import { contractAnswer, createWorld, fixtureChains, GOLDEN_CASES, LEGACY_ENV, PUBLIC_ONLY_ENV, stableBody, TIER1, WALLET } from "./chain-reader-world.mjs";
+import { borrowLogs, contractAnswer, createWorld, fixtureChains, GOLDEN_CASES, LEGACY_ENV, PUBLIC_ONLY_ENV, stableBody, TIER1, WALLET } from "./chain-reader-world.mjs";
 
 const read = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
 // The market addresses are public contracts; the fixture names them by chain.
 const GOLDEN = JSON.parse(read("test/fixtures/chain-reader/defi-golden.json").replace(/<market:(\w+)>/g, (_, chain) => COMPOUND_V3_MARKETS[chain][0].address));
 const IDS = TIER1.map((c) => c.id);
 const FLAGS = { CHAIN_READER_FAMILIES: "lending", CHAIN_READER_CHAINS: IDS.join(","), ENVIRONMENT: "production" };
+const seeded = (n) => () => { n = (n + 0x6d2b79f5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 const isNode = (h) => h.host.endsWith(".node.test.invalid");
 
 export async function lendingChecks(check) {
   const realFetch = globalThis.fetch;
   const chains = fixtureChains();
-  const db = await seedRegistry({ chains });
+  const READS = ["latest_block", "state_at_block", "logs"];
+  const db = await seedRegistry({ chains, capabilities: READS, logRow: { earliest_block: 0 } });
   const record = approvedRecord();
 
   /** One request. `nodes(label, chainId)` gives the behaviour of fx-a / fx-b on a chain. */
@@ -36,8 +38,11 @@ export async function lendingChecks(check) {
     try {
       const res = await handleDeFi(new Request(`https://x.test/api/defi?tier=1&wallet=${WALLET}`),
         { ...env, ...(database ? { HEALTH_DB: database } : {}), ...bindings, ...(mode ? { ...FLAGS, CHAIN_READER_MODE: mode } : {}), ...flags }, {}, { log: (l) => lines.push(l), ...options });
-      const text = stableBody(await res.text());
-      return { status: res.status, headers: Object.fromEntries(res.headers), body: text, json: JSON.parse(text), hits: w.hits, lines };
+      const text = stableBody(await res.text()), answered = w.hits.slice();
+      // A node slower than the time limit is still being asked. Those requests must end inside this world, not in the next one.
+      const slow = Math.max(...Object.values(w.state.node).map((n) => n.delayMs ?? 0));
+      for (let n = -1; slow && n !== w.hits.length;) { n = w.hits.length; await new Promise((r) => setTimeout(r, slow + 200)); }
+      return { status: res.status, headers: Object.fromEntries(res.headers), body: text, json: JSON.parse(text), hits: answered, lines };
     } finally { globalThis.fetch = realFetch; }
   }
   const same = (r, name) => r.status === GOLDEN[name].status && JSON.stringify(r.headers) === JSON.stringify(GOLDEN[name].headers) && r.body === GOLDEN[name].body;
@@ -67,7 +72,7 @@ export async function lendingChecks(check) {
   {
     const wrongNumber = () => "0x" + "7".padStart(64, "0").repeat(6);
     const cases = {
-      match: {}, mismatch: { nodes: () => ({ callAnswer: wrongNumber }) }, down: { nodes: () => ({ down: true }) },
+      match: {}, mismatch: { nodes: () => ({ callAnswer: wrongNumber, borrows: () => [] }) }, down: { nodes: () => ({ down: true }) },
       slow: { nodes: () => ({ delayMs: 400 }), options: { record, limits: { shadowMs: 60 } } },
       "wrong network": { nodes: () => ({ endpoint: { wrongNetwork: true } }) },
     };
@@ -90,8 +95,7 @@ export async function lendingChecks(check) {
   /* ---------- what a shadow log covers ---------- */
   {
     // A seeded generator (mulberry32), so that a run can be repeated.
-    let n = 212;
-    const random = () => { n = (n + 0x6d2b79f5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
+    const random = seeded(212);
     const compared = (r) => r.lines.filter((l) => l.event === "chain_reader_shadow" && l.match !== null).map((l) => `${l.chain} ${l.label}`);
     const whole = new Set(compared(await ask({ mode: "shadow", options: { record, random, limits: { maxShadowReads: 1000, shadowMs: 20000 } } })));
     const seen = new Set(), sizes = [];
@@ -125,6 +129,70 @@ export async function lendingChecks(check) {
     check("/api/defi on: values from the public RPC are named legacy_public and marked unverified_source", numbers(pub) === GOLDEN.managed.body && pub.json.chains.every((c) => c.source.effective === "legacy_public" && c.unverified_source === true), sources(pub));
   }
 
+  /* ---------- the Morpho borrow events ---------- */
+  {
+    const isScan = (h) => isNode(h) && h.method === "eth_getLogs", explorer = (r) => r.hits.some((h) => h.method === "getLogs");
+    const morpho = (r) => r.json.chains[0].protocols.find((p) => p.protocol === "morpho-blue");
+    const eth = (r) => sources(r)[0], others = (r) => sources(r).slice(1).every((s, i) => JSON.stringify(s) === JSON.stringify({ requested: "chain_reader", effective: `fx-a:${IDS[i + 1]}` }));
+    const r = await ask({ mode: "on" });
+    check("Morpho on: the borrow events come from the node in one scan, and the explorer is not asked", r.hits.filter(isScan).length === 1 && !explorer(r) && morpho(r).hasPosition === true, r.hits.filter((h) => /getLogs/i.test(h.method)));
+
+    // A node that lost its old events answers with none. That must not read as a wallet without debt.
+    const none = () => ({ borrows: () => [] }), bad = [];
+    for (const [k, logRow] of Object.entries({ "no first block declared": {}, "events from block 1 on": { earliest_block: 1 }, "a range that is too short": { earliest_block: 0, max_log_range: 20 } })) {
+      const x = await ask({ mode: "on", nodes: none, database: await seedRegistry({ chains, capabilities: READS, logRow }) });
+      if (x.hits.some(isScan) || numbers(x) !== GOLDEN.managed.body || eth(x).effective !== "legacy_etherscan" || eth(x).mixed !== true || eth(x).reason !== "no_routable_endpoint" || !others(x)) bad.push([k, eth(x)]);
+    }
+    check("Morpho on: a node that does not declare every event since the first block is not asked for them; the present path answers, and the contract reads stay with the node", bad.length === 0, bad);
+    const wide = await ask({ mode: "on", database: await seedRegistry({ chains, capabilities: READS, logRow: { earliest_block: 0, max_log_range: 21 } }) });
+    check("Morpho on: a declared range that just covers all blocks is enough", wide.hits.some(isScan) && !explorer(wide) && numbers(wide) === GOLDEN.managed.body, eth(wide));
+    const second = await ask({ mode: "on", database: await seedRegistry({ chains, capabilities: READS, logRow: (p) => (p === "fx-b" ? { earliest_block: 0 } : { earliest_block: 1 }) }) });
+    check("Morpho on: when only the standby has every event, only the standby is asked for them", second.hits.filter(isScan).map((h) => h.host.split(".")[0]).join() === "fx-b-ethereum" && !explorer(second) && numbers(second) === GOLDEN.managed.body, eth(second));
+    const noRow = await ask({ mode: "on", database: await seedRegistry({ chains }) });
+    check("Morpho on: without a route for events only that read goes to the present path", numbers(noRow) === GOLDEN.managed.body && eth(noRow).effective === "legacy_etherscan" && noRow.hits.some((h) => h.host === "fx-a-ethereum.node.test.invalid" && h.method === "eth_call") && !noRow.hits.some((h) => h.host.includes(".public.")), eth(noRow));
+
+    const odd = { "another wallet's events": (a) => borrowLogs(a).map((l) => ({ ...l, topics: [l.topics[0], l.topics[1], "0x" + "cd".repeat(20).padStart(64, "0"), l.topics[3]] })),
+      "events of another contract": (a) => borrowLogs(a).map((l) => ({ ...l, address: "0x" + "9".repeat(40) })),
+      "events of a later block": (a) => borrowLogs(a).map((l) => ({ ...l, blockNumber: "0x63" })), "no list": () => null };
+    const wrong = [];
+    for (const [k, borrows] of Object.entries(odd)) { const x = await ask({ mode: "on", nodes: () => ({ borrows }) }); if (numbers(x) !== GOLDEN.managed.body || eth(x).effective !== "legacy_etherscan" || !explorer(x)) wrong.push([k, eth(x)]); }
+    check(`Morpho on: ${Object.keys(odd).join(", ")}: refused, and the present path answers`, wrong.length === 0, wrong);
+
+    const lost = await ask({ mode: "on", nodes: () => ({ borrows: () => null }), set: { publicRpc: "down", etherscan: "down" } });
+    check("Morpho on: events that nobody could read give an unread position, never a wallet without debt", morpho(lost).readFailed === true && morpho(lost).unknown === true && lost.json.healthSummary.complete === false, morpho(lost));
+    const all = { record, limits: { maxShadowReads: 1000, shadowMs: 20000 } }, line = (x) => x.lines.filter((l) => l.event === "chain_reader_shadow" && l.label.startsWith("eth_getLogs"));
+    const equal = await ask({ mode: "shadow", options: all }), fewer = await ask({ mode: "shadow", nodes: none, options: all });
+    check("Morpho shadow: the events are compared, a node that lost them is a mismatch, and the answer is the present one", same(equal, "managed") && same(fewer, "managed") && line(equal).length === 1 && line(equal)[0].match === true && line(fewer)[0].match === false, [line(equal), line(fewer)]);
+  }
+
+  /* ---------- two requests at once ---------- */
+  {
+    // Three requests in one isolate: one whose nodes stand at the newest block, one whose nodes are three blocks
+    // behind, and one, for another wallet, whose nodes are on another network, which switches its chains off.
+    const OTHER = "0x" + "cd".repeat(20), w = createWorld({ chains }), KINDS = { up: {}, behind: { lag: 3 }, wrong: { wrongNetwork: true } }, bound = {}, seen = [];
+    for (const [k, endpoint] of Object.entries(KINDS)) for (const id of IDS) for (const p of ["fx-a", "fx-b"]) {
+      (bound[k] ||= {})[bindingOf(`${p}:${id}`)] = w.addNode(`${k}-${p}-${id}`, id, endpoint); w.state.node[`${k}-${p}-${id}`].delayMs = 2;
+    }
+    const one = async (k) => {
+      const res = await handleDeFi(new Request(`https://x.test/api/defi?tier=1&wallet=${k === "wrong" ? OTHER : WALLET}`), { ...LEGACY_ENV, ...FLAGS, CHAIN_READER_MODE: "on", HEALTH_DB: db, ...bound[k] }, {}, { record, log: (l) => seen.push([k, l.reason]) });
+      return stableBody(await res.text());
+    };
+    const blocks = (k) => [...new Set(w.hits.filter((h) => h.host.startsWith(k + "-") && h.block).map((h) => Number(h.block)))].join();
+    globalThis.fetch = w.fetch;
+    try {
+      const names = Object.keys(KINDS), alone = [];
+      for (const k of names) alone.push(await one(k));
+      const at = names.map(blocks), logged = seen.splice(0).length;
+      w.hits.length = 0;
+      const together = await Promise.all(names.map(one));
+      const src = (t) => JSON.parse(t).chains.map((c) => c.source.effective.split(":")[0]);
+      check("requests at once never share a reader or a trace: each gives the bytes it gives alone, names its own source, logs its own reasons and reads at its own block",
+        together.every((t, i) => t === alone[i]) && src(together[0]).every((s) => s === "fx-a") && src(together[1]).every((s) => s === "fx-a") && src(together[2]).every((s) => s.startsWith("legacy_"))
+          && names.map(blocks).join("|") === at.join("|") && Number(at[0]) === Number(at[1]) + 3 && at[2] === "" && seen.length === logged && seen.length > 0 && seen.every(([k]) => k === "wrong") && seen.some(([, why]) => why === "wrong_network"),
+        [together.map(src), names.map(blocks), at, seen.slice(0, 6)]);
+    } finally { globalThis.fetch = realFetch; }
+  }
+
   /* ---------- the shared cache of Comet's market settings (DEFI_CACHE) ---------- */
   {
     const kvStub = () => { const m = new Map(); return { m, get: async (k, type) => (m.has(k) ? (type === "json" ? JSON.parse(m.get(k)) : m.get(k)) : null), put: async (k, v) => { m.set(k, v); } }; };
@@ -134,7 +202,7 @@ export async function lendingChecks(check) {
     const noReader = async (kv) => { globalThis.fetch = createWorld({ chains }).fetch; try { return JSON.stringify(await getAllDeFiPositions(withKv(kv), WALLET, TIER1)); } finally { globalThis.fetch = realFetch; } };
     // A node that is on the right network and reports a tenth of the liquidation factor.
     const lowFactor = (_p, id) => ({ callAnswer: ({ params: [{ to, data }] }) => {
-      const v = contractAnswer({ id, tier1Index: IDS.indexOf(id) }, to, data);
+      const v = contractAnswer({ id, index: IDS.indexOf(id) }, to, data);
       return data.startsWith("0xc8c7fe6b") ? v.slice(0, 2 + 5 * 64) + (85n * 10n ** 15n).toString(16).padStart(64, "0") + v.slice(2 + 6 * 64) : v;
     } });
 
@@ -183,8 +251,8 @@ export async function lendingChecks(check) {
       const r = await ask({ ...opts, database: counting });
       return { statements, node: r.hits.filter(isNode).length, legacy: r.hits.filter((h) => !isNode(h)).length };
     };
-    const on = await cost({ mode: "on" }), off = await cost({}), shadow = [];
-    for (let i = 0; i < 30; i++) shadow.push(await cost({ mode: "shadow", options: { record, limits: { shadowMs: 20000 } } }));
+    const on = await cost({ mode: "on" }), off = await cost({}), random = seeded(1718), shadow = [];
+    for (let i = 0; i < 30; i++) shadow.push(await cost({ mode: "shadow", options: { record, random, limits: { shadowMs: 20000 } } }));
     const top = (k) => Math.max(...shadow.map((s) => s[k]));
     const doc = read("docs/data-contracts/chain-reader.md"), row = (name) => (doc.match(new RegExp(`^\\| \`${name}\` \\|(.*)\\|$`, "m"))?.[1] ?? "").split("|").map((c) => Number(c.replace(/[^0-9]/g, "")));
     const said = { off: row("off"), shadow: row("shadow"), on: row("on") };
@@ -200,7 +268,8 @@ export async function lendingChecks(check) {
     check("the lending modules call no provider URL themselves", direct.length === 0, direct);
     const calls = [defi, morpho].flatMap((s) => [...s.matchAll(/(?:await |=> |\n\s+|\? |return )(ethCall|nodeRpcBatch|readMany)\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)/g)].map((m) => m[0]));
     const without = calls.filter((c) => !/\bctx\)$/.test(c) && !c.includes("eth_getLogs"));
-    check(`every contract read of the lending modules is handed the reader (${calls.length} calls; the Morpho log scan stays on the present path)`, calls.length >= 24 && without.length === 0, without);
+    without.push(...(/discoverMarkets\(chain, env, wallet, ctx\)/.test(morpho) && /reader\.logs\(/.test(morpho) ? [] : ["the Morpho log scan"]));
+    check(`every contract read of the lending modules is handed the reader (${calls.length} calls; and the Morpho log scan)`, calls.length >= 24 && without.length === 0, without);
     check("the route passes no reader option, so nothing but the three variables and the record can switch it on", /return handleDeFi\(request, env, corsHeadersFor\(request, env\)\);/.test(read("worker/index.js")) && !/CHAIN_READER/.test(read("wrangler.jsonc")));
   }
 }

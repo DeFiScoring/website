@@ -1,5 +1,6 @@
 import { CHAIN_IDS, etherscanCall } from "../lib/etherscan-legacy.js";
 import { json } from "../lib/json-response.js";
+import { chainReader, inputSources } from "../lib/chain/reader.js";
 
 // CoinGecko platform IDs for the chains in CHAIN_IDS — used to batch-price
 // ERC-20 tokens by contract address. Keys must match the CHAIN_IDS values.
@@ -15,19 +16,24 @@ function pad32Hex(addr) {
 const TX_PAGE = 100;
 
 // Read balanceOf(wallet) for a list of token contracts on a single chain.
-// Sequential to stay under Etherscan's free-tier 5 calls/sec limit; for the
+// With a chain reader (`via`), each balance may come from it. Sequential to stay under Etherscan's free-tier 5 calls/sec limit; for the
 // typical EOA this is < 20 tokens. One token that cannot be read does not blank
 // the whole portfolio: it is counted as `unread`, never taken for zero.
-async function getErc20BalancesViaEtherscan(env, chainId, wallet, tokens) {
+async function getErc20BalancesViaEtherscan(env, chainId, wallet, tokens, via) {
   const out = [];
   let unread = 0;
   const data = ERC20_BALANCE_OF_SELECTOR + pad32Hex(wallet);
   for (const t of tokens) {
     try {
-      const hex = await etherscanCall(env, chainId, {
-        module: "proxy", action: "eth_call",
-        to: t.contract, data, tag: "latest",
-      });
+      const ask = async (served) => {
+        const answer = await etherscanCall(env, chainId, {
+          module: "proxy", action: "eth_call",
+          to: t.contract, data, tag: "latest",
+        });
+        served("legacy_etherscan");
+        return answer;
+      };
+      const hex = await (via ? via(t.contract, data, ask) : ask(() => {}));
       if (typeof hex !== "string" || !/^0x[0-9a-fA-F]*$/.test(hex)) throw new Error("no balance in the answer");
       const raw = hex === "0x" ? 0n : BigInt(hex);
       if (raw === 0n) continue;
@@ -59,10 +65,14 @@ async function getTokenPricesByContract(platform, contracts) {
   } catch (_e) { return {}; }
 }
 
-export async function handleOnchain(wallet, env) {
+/** `readerOptions` is for tests; the route passes none. */
+export async function handleOnchain(wallet, env, readerOptions = {}) {
   if (!/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
     return json({ success: false, error: "Invalid wallet address" }, 400);
   }
+  // Off by default (lib/chain/reader.js). It can read the balances; the transaction lists need an index.
+  const made = await chainReader(env, { ...readerOptions, family: "portfolio" }), reader = made.mode === "off" ? null : made;
+  const balances = reader?.input("token_balances");
   const out = { wallet, chains: {} };
   for (const [name, chainId] of Object.entries(CHAIN_IDS)) {
     try {
@@ -96,11 +106,12 @@ export async function handleOnchain(wallet, env) {
           decimals: t.tokenDecimal,
         });
       }
-      const { held: balances, unread } = await getErc20BalancesViaEtherscan(env, chainId, wallet, Array.from(catalog.values()));
+      const { held, unread } = await getErc20BalancesViaEtherscan(env, chainId, wallet, Array.from(catalog.values()),
+        balances && ((to, data, legacy) => balances.call(name, to, data, legacy)));
       // Price lookup is best-effort; tokens without a price still surface
       // (with value_usd = 0) so the user sees them in the heatmap.
-      const prices = await getTokenPricesByContract(COINGECKO_PLATFORM[chainId], balances.map((b) => b.contract));
-      const tokens = balances.map((b) => {
+      const prices = await getTokenPricesByContract(COINGECKO_PLATFORM[chainId], held.map((b) => b.contract));
+      const tokens = held.map((b) => {
         const price = prices[b.contract] || 0;
         return { ...b, price_usd: price, value_usd: b.balance * price };
       });
@@ -121,5 +132,7 @@ export async function handleOnchain(wallet, env) {
       out.chains[name] = { chain_id: chainId, error: e.message };
     }
   }
-  return json({ success: true, data: out, timestamp: new Date().toISOString() });
+  const sources = reader ? inputSources(reader, ["token_balances"], Object.keys(CHAIN_IDS).map((id) => ({ id }))) : [];
+  if (reader) await reader.settle();
+  return json({ success: true, data: out, timestamp: new Date().toISOString(), ...(sources.length ? { input_sources: sources } : {}) });
 }

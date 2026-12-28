@@ -24,13 +24,58 @@ export const APPROVAL_TOPIC =
 // sign these as "max uint256", but some UIs shave a few low bits, so an
 // exact-max check would miss real unlimited grants.
 const UNLIMITED_FLOOR = 1n << 255n;
-const FAILED = { ok: false, approvals: [], revoked: [] };
+const FAILED = { ok: false, approvals: [], revoked: [], ids: [] };
 const PAGE = 1000; // the most events one answer of the explorer holds
+
+/** The log filter for approvals granted by `wallet`. */
+export const approvalTopics = (wallet) => [APPROVAL_TOPIC, '0x' + '0'.repeat(24) + wallet.toLowerCase().slice(2)];
+
+/**
+ * The approvals in a list of logs, oldest first: { approvals, revoked, ids }.
+ * Each approval has one id. A block that replaces another can hold the same
+ * transaction at another height and log index, so the id is made of what stays
+ * the same. It is not in the approval, because a rule stores that.
+ */
+export function readApprovalLogs(chain, logs) {
+  const last = new Map(); // pair → its last event, or null when that was a revocation
+  for (const log of logs) {
+    const topics = log.topics || [];
+    // ERC-721 Approval shares the signature but indexes the tokenId as a
+    // fourth topic; ERC-20 has exactly three topics with the amount in data.
+    if (topics.length !== 3) continue;
+    if (String(topics[0] || '').toLowerCase() !== APPROVAL_TOPIC) continue;
+    let amount = 0n;
+    try { amount = BigInt(log.data || '0x0'); } catch { continue; }
+    const event = {
+      chain: chain.id,
+      token: String(log.address || '').toLowerCase(),
+      spender: ('0x' + String(topics[2] || '').slice(-40)).toLowerCase(),
+    };
+    const pair = approvalPair(event);
+    last.delete(pair); // the list keeps the order of the last events
+    // A zero-amount Approval is a revocation — good news, not an alert.
+    if (amount === 0n) { last.set(pair, null); continue; }
+    const unlimited = amount >= UNLIMITED_FLOOR, blockNumber = Number(log.blockNumber) || null;
+    last.set(pair, {
+      approval: {
+        ...event,
+        unlimited,
+        // The evaluator surfaces high+medium by default and drops 'low';
+        // any non-zero grant to a spender is at least worth mentioning.
+        risk: unlimited ? 'high' : 'medium',
+        blockNumber,
+      },
+      id: `${String(log.transactionHash || `block-${blockNumber}`).toLowerCase()}:${pair}`,
+    });
+  }
+  const kept = [...last.values()].filter(Boolean);
+  return { approvals: kept.map((e) => e.approval), ids: kept.map((e) => e.id), revoked: [...last.keys()].filter((pair) => !last.get(pair)) };
+}
 
 /**
  * Scan one chain for ERC-20 approvals granted by `wallet` in [fromBlock, toBlock].
  *
- * Returns { ok, approvals, revoked, readTo }. `readTo` is the last block that was
+ * Returns { ok, approvals, revoked, ids, readTo }. `readTo` is the last block that was
  * read in full: a full answer holds only the oldest events, and any token
  * contract can write such events, so the rest is for the next scan. `revoked` names the pairs whose last
  * event took the approval back, as approvalPair() writes them. ok:false means
@@ -40,12 +85,12 @@ const PAGE = 1000; // the most events one answer of the explorer holds
  * advance past events.
  */
 export async function scanApprovalLogs(chain, env, wallet, fromBlock, toBlock) {
-  const topic1 = '0x' + '0'.repeat(24) + wallet.toLowerCase().slice(2);
+  const [topic0, topic1] = approvalTopics(wallet);
   try {
     const r = await etherscanCall(chain, env, {
       module: 'logs', action: 'getLogs',
       fromBlock, toBlock,
-      topic0: APPROVAL_TOPIC, topic1, topic0_1_opr: 'and',
+      topic0, topic1, topic0_1_opr: 'and',
     });
     if (!Array.isArray(r)) return FAILED;
     let readTo = toBlock, events = r;
@@ -57,38 +102,7 @@ export async function scanApprovalLogs(chain, env, wallet, fromBlock, toBlock) {
       // One block with more events than an answer holds cannot be read further.
       if (whole.length) { events = whole; readTo = newest - 1; } else readTo = newest;
     }
-    const last = new Map(); // pair → its last event, or null when that was a revocation
-    for (const log of events) {
-      const topics = log.topics || [];
-      // ERC-721 Approval shares the signature but indexes the tokenId as a
-      // fourth topic; ERC-20 has exactly three topics with the amount in data.
-      if (topics.length !== 3) continue;
-      if (String(topics[0] || '').toLowerCase() !== APPROVAL_TOPIC) continue;
-      let amount = 0n;
-      try { amount = BigInt(log.data || '0x0'); } catch { continue; }
-      const event = {
-        chain: chain.id,
-        token: String(log.address || '').toLowerCase(),
-        spender: ('0x' + String(topics[2] || '').slice(-40)).toLowerCase(),
-      };
-      const pair = approvalPair(event);
-      last.delete(pair); // the list keeps the order of the last events
-      // A zero-amount Approval is a revocation — good news, not an alert.
-      if (amount === 0n) { last.set(pair, null); continue; }
-      const unlimited = amount >= UNLIMITED_FLOOR;
-      last.set(pair, {
-        ...event,
-        unlimited,
-        // The evaluator surfaces high+medium by default and drops 'low';
-        // any non-zero grant to a spender is at least worth mentioning.
-        risk: unlimited ? 'high' : 'medium',
-        blockNumber: Number(log.blockNumber) || null,
-      });
-    }
-    return {
-      ok: true, approvals: [...last.values()].filter(Boolean),
-      revoked: [...last.keys()].filter((pair) => !last.get(pair)), readTo,
-    };
+    return { ok: true, ...readApprovalLogs(chain, events), readTo };
   } catch (e) {
     return { ...FAILED, error: String((e && e.message) || e) };
   }
