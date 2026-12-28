@@ -144,6 +144,34 @@ try {
   check("build-snapshot (#165): switched on with nothing declared, it still builds nothing and disturbs no other job",
     built(on).length === 1 && built(on)[0].outcome === "skipped" && !on.escaped && JSON.stringify(on.others.filter((r) => r.job !== "build-snapshot")) === JSON.stringify(calm.others.filter((r) => r.job !== "build-snapshot")), on.others);
 
+  /* ---------- 7. the registry jobs share the daily trigger (#154, #153) ---------- */
+  // Anything a job would write, or ask a provider for, has to show up here.
+  const daily = async (extra, drop = []) => {
+    const e = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV({ now: () => clock }), RELEASE_SHA: "test-sha", ENVIRONMENT: "production", ...extra };
+    for (const t of drop) await e.HEALTH_DB.exec(`DROP TABLE ${t}`);
+    const pending = [], q = { log: console.log, warn: console.warn, error: console.error }, realFetch = globalThis.fetch;
+    let escaped = null, calls = 0;
+    console.log = console.warn = console.error = () => {};
+    globalThis.fetch = async () => { calls++; throw new Error("no network in this test"); };
+    try {
+      await worker.scheduled({ cron: "17 3 * * *", scheduledTime: clock }, e, { waitUntil(p) { pending.push(p); } });
+      await Promise.all(pending);
+    } catch (err) { escaped = err; } finally { Object.assign(console, q); globalThis.fetch = realFetch; }
+    const all = async (sql) => (await e.HEALTH_DB.prepare(sql).all()).results;
+    return { escaped, calls, rows: await all("SELECT job, outcome, items_attempted a, items_succeeded s, items_failed f, error_class, detail FROM job_runs ORDER BY job"),
+      written: drop.length ? null : (await all("SELECT (SELECT COUNT(*) FROM crosswalk_runs) + (SELECT COUNT(*) FROM inclusion_decisions) AS n"))[0].n };
+  };
+  const REGISTRY_JOBS = ["reconcile-registry", "evaluate-inclusion"];
+  const of = (w, job) => w.rows.filter((r) => r.job === job), rest = (w) => JSON.stringify(w.rows.filter((r) => !REGISTRY_JOBS.includes(r.job)));
+  const off = await daily({});
+  check("registry jobs (#154, #153): each is recorded once on the daily tick, as skipped, while its switch is off",
+    REGISTRY_JOBS.every((j) => of(off, j).length === 1 && of(off, j)[0].outcome === "skipped") && !off.escaped, off.rows);
+  const live = await daily({ RECONCILE_ENABLED: "1", INCLUSION_JOB_ENABLED: "1" });
+  check("…switched on without a licensed source, each says so, asks no provider, writes nothing and disturbs no other job",
+    of(live, "reconcile-registry")[0]?.outcome === "skipped" && /no_sources/.test(of(live, "reconcile-registry")[0].detail) &&
+    of(live, "evaluate-inclusion")[0]?.outcome === "skipped" && /no_source_register/.test(of(live, "evaluate-inclusion")[0].detail) &&
+    live.calls === 0 && live.written === 0 && !live.escaped && rest(live) === rest(off), live);
+
   /* ---------- the prune deletes in blocks, up to a cap per run (#1732) ---------- */
   {
     const e = { HEALTH_DB: new D1("./migrations") }, sql = e.HEALTH_DB.db;
