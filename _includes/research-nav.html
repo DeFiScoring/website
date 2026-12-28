@@ -1,0 +1,36 @@
+{%- comment -%}
+  Section nav of the research pages, right under the breadcrumb: the pages a
+  reader can use today without choosing a subject first. A page joins the list
+  when its data is served (docs/navigation-map.md). Parameter:
+    current   index, changelog or compare on that page; leave out elsewhere
+  This page is text, not a link: following it would drop the reader's filters.
+  Compare is a link only while the index holds a selection of two or more. The
+  script reads that selection, and puts the filters and the date on both links
+  by the breadcrumb's rule; include it after research-crumbs.html.
+{%- endcomment -%}
+<nav class="rs-nav" aria-label="Research pages" data-rs-nav>
+{%- if include.current == "index" %}<span aria-current="page">Asset index</span>{% else %}<a href="/research/" data-nav="index">Asset index</a>{% endif %}
+{% if include.current == "changelog" %}<span aria-current="page">Changelog</span>{% else %}<a href="/research/changelog/">Changelog</a>{% endif %}
+{% if include.current == "compare" %}<span aria-current="page">Compare</span>{% else %}<a href="/research/compare/" data-nav="compare" hidden>Compare (<span data-nav="count"></span>)<span class="defi-sr-only"> assets</span></a>{% endif -%}
+</nav>
+<script>
+(function (w) {
+  "use strict";
+  var nav = document.querySelector("[data-rs-nav]");
+  function part(name) { return nav.querySelector('[data-nav="' + name + '"]'); }
+  function update() {
+    // The index holds its view in its own address; the other pages remember it.
+    var href = w.DefiTrail ? w.DefiTrail.here() : "/research/" + location.search, index = part("index"), compare = part("compare");
+    if (index) index.href = href;
+    if (!compare) return;
+    var q = new URLSearchParams(href.split("?")[1]), ids = (q.get("compare") || "").split(",").filter(Boolean), asOf = q.get("as_of");
+    compare.hidden = ids.length < 2;
+    part("count").textContent = ids.length;
+    compare.href = "/research/compare/?ids=" + ids.map(encodeURIComponent).join("%2C") + (asOf ? "&as_of=" + encodeURIComponent(asOf) : "");
+  }
+  update();
+  document.addEventListener("defi:query", update, true); // sent by the index, does not bubble
+  ["pageshow", "popstate"].forEach(function (t) { w.addEventListener(t, update); });
+  ["pointerover", "pointerdown", "focusin"].forEach(function (t) { nav.addEventListener(t, update); });
+})(globalThis);
+</script>

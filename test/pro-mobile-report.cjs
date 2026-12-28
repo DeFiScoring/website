@@ -154,7 +154,7 @@ for (const p of ["dashboard/reports", "dashboard/client-reports"]) H.requireBuil
       book.positions.find((p) => p.id === "h1").asset = "OWN-ASSET";
       await handOver(s, book); await press(s, "Preview report");
       const text = await doc(s), screen = await s.page.locator("#pro-reports").innerText();
-      ok("correct_client_and_cutoff", "composer, preview and document show the cutoff of the book handed over", (screen.match(/2026-11-20/g) || []).length >= 2 && /2026-11-20/.test(text) && !/2026-12-01/.test(screen + text), screen.slice(0, 400));
+      ok("correct_client_and_cutoff", "composer, preview and document show the cutoff of the book handed over", (screen.match(/2026-11-20|20 Nov 2026/g) || []).length >= 2 && /2026-11-20|20 Nov 2026/.test(text) && !/2026-12-01|\b1 Dec 2026/.test(screen + text), screen.slice(0, 400));
       ok("correct_client_and_cutoff", "it is not called sample data", !/simulated|sample/i.test(await s.page.locator("#pro-composer").innerText()));
       await s.ctx.close();
     }

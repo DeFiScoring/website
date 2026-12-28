@@ -407,7 +407,8 @@ const scriptSrcs = (html) =>
 for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.html", "_includes/health-score.html"]) {
   const html = read(page);
   const tags = scriptSrcs(html);
-  const used = CONSUMERS.filter((c) => tags.some((t) => t.file === c));
+  // landing.js reads the bands only for the gauge; elsewhere it is the menu.
+  const used = CONSUMERS.filter((c) => tags.some((t) => t.file === c) && (c !== "landing.js" || html.includes("data-ds-gauge")));
   if (!used.length) continue;
   const vocab = tags.find((t) => t.file === "score-bands.js");
   check(`${page} loads score-bands.js`, !!vocab, { used });

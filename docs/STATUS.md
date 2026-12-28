@@ -1,15 +1,15 @@
 # Status
 
-**As of 27 December 2026, 10:00 UTC.** The integrator rewrites this file in
+**As of 27 December 2026, 23:07 UTC.** The integrator rewrites this file in
 place. Between two updates, the
 [register on #200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8013148767)
 is newer. If the two differ, the register counts.
 
 | | |
 |---|---|
-| `main` | `79c4a56f6` |
+| `main` | `bcd89d0d9` |
 | Production | `f4eb06da2`, of 25 December (read from `https://defiscoring.com/release.json`) |
-| Last deploy | Refused, as every one since 25 December: the evidence for the pending migrations is not on `main` |
+| Last deploy | Refused, as every one since 25 December: the evidence for the pending migrations is not on `main`. All its tests, the three browser jobs included, passed ([run 52165687788](https://github.com/DeFiScoring/website/actions/runs/52165687788)) |
 | Migrations on `main` | 73, of which 59 are pending in production (ledger read on 26 December, 23:07 UTC) |
 | Next free migration slot | 0091 |
 
@@ -33,18 +33,19 @@ says so on #200:
 **From 2 until the end of the deploy, nothing at all may merge,** auto-merge
 included: a merge replaces the running deploy.
 
-### Other holds
+### Before the first deploy
 
-| Pull request | Waits for |
-|---|---|
-| [#1753](https://github.com/DeFiScoring/website/pull/1753), removes Alchemy | The first verified deploy, or the owner's word that `MORALIS_KEY` and the four nodes are set. Without them the new version stores no wallet score |
+[#1753](https://github.com/DeFiScoring/website/pull/1753) is merged and removes
+Alchemy. Without `MORALIS_KEY`, `RPC_URL_10`, `RPC_URL_42161`, `RPC_URL_8453`
+and `RPC_URL_137` on the live Worker, the new version stores no wallet score.
+Not read: whether they are set.
 
 ## Merge order
 
 1. Green pull requests without a migration, tested together first:
    `scripts/pr-queue.mjs` prints which are ready, waiting or refused, with the
    reason. Its header has the commands.
-2. The score pages: #1689 is merged. Then #1699, #1746 and #1747, in this order.
+2. The pages: #1689, #1699 and #1746 are merged. #1747 is next; its base is now `main`.
 3. After the hold: the 16 waiting migrations as one rehearsed set
    ([#1723](https://github.com/DeFiScoring/website/issues/1723)).
 

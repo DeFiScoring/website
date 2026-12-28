@@ -162,10 +162,11 @@
 
   function headCell(spec, state, col, pinned) {
     var a = ' scope="col"' + classes(spec, col, pinned) + ' data-col="' + esc(col.key) + '"' + cellAttrs(col.headAttrs);
-    if (!sortableCol(spec, col)) return "<th" + a + ">" + (col.head || esc(col.label)) + "</th>";
+    var head = col.head || esc(col.label);
+    if (!sortableCol(spec, col)) return "<th" + a + ">" + head + "</th>";
     var as = ariaSort(spec, state, col);
     return "<th" + a + ' data-sort="' + esc(col.sort) + '"' + (as ? ' aria-sort="' + as + '"' : "") +
-      '><button type="button" class="' + (spec.plain ? esc(spec.sortClass || "") : "dt-sort") + '">' + esc(col.label) +
+      '><button type="button" class="' + (spec.plain ? esc(spec.sortClass || "") : "dt-sort") + '">' + head +
       (spec.plain ? "" : '<span class="dt-sort__dir" aria-hidden="true"></span>') + "</button></th>";
   }
 

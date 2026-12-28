@@ -28,6 +28,7 @@
 // The record it returns is a candidate. It admits no knowledge and moves no
 // subject to a level. Pure: no I/O, no clock, no network. Status: provisional.
 import { createHash } from "node:crypto";
+import installedContract from "../contracts/qualification.v1.json" with { type: "json" };
 import { utcMs } from "../lib/utc-time.mjs";
 import { VERIFICATION_SCHEMA, sealVerification } from "../github/submit.mjs";
 import { assess, promote } from "../qualify/gates.mjs";
@@ -40,7 +41,7 @@ export const SCHEMA = "intel.improvement-cycle/1";
 export const STATUS = "provisional";
 export const STAGES = Object.freeze(["gap", "evaluation", "correction", "measurement", "closure", "promotion"]);
 export const GAP_KINDS = Object.freeze(["regressed_skill", "failing_skill"]);
-export const OUTCOMES = Object.freeze(["refused", "gap_open", "gap_closed", "promotion_eligible"]);
+export const OUTCOMES = Object.freeze(["refused", "gap_open", "gap_closed", "promotion_rehearsal", "promotion_eligible"]);
 export const CODES = Object.freeze([
   "malformed", "revoked", "revocation_unknown",
   "gaps_malformed", "gaps_digest_mismatch", "gap_not_found", "gap_kind_not_measurable", "citation_false", "gap_not_reproduced", "report_not_reproduced",
@@ -89,7 +90,8 @@ export function checkCycle(input) {
     outcome = "gap_closed";
     promotion = promotionStage(input, facts);
     stages.push({ stage: "promotion", status: promotion.ok ? "passed" : "refused", code: promotion.ok ? null : promotion.reason, detail: null });
-    if (promotion.ok) outcome = "promotion_eligible";
+    // The caller supplies the contract. Only the installed one decides; any other is a rehearsal.
+    if (promotion.ok) outcome = canon(input.qualification.contract) === canon(installedContract) ? "promotion_eligible" : "promotion_rehearsal";
   } catch (e) {
     if (!stages.some((s) => s.status === "refused")) stages.push({ stage: STAGES[stages.length], status: "refused", code: e instanceof Stop ? e.code : "malformed", detail: e instanceof Stop ? e.detail : null });
   }

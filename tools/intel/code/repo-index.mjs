@@ -169,6 +169,7 @@ export function pinnedSnapshot(repo, rev, { policy = DEFAULT_POLICY, include = [
     commit: ix.commit,
     tree: ix.tree,
     policy_sha256: ix.policy.ref.sha256,
+    scope: include.includes("") ? [""] : [...new Set(include)].sort(),
     paths: () => paths,
     blob: (p) => (visible.has(p) ? ix.files.get(p).blob : undefined),
     // An excluded or out-of-scope path is refused, never read.

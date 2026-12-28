@@ -32,6 +32,8 @@ const codes = (r) => checkSourceModes(r, { admission: ADMISSION }).map((p) => p.
   check(`record: ${Object.keys(RECORD.families).length} families on all ${ALL_CHAIN_IDS.length} chains, every cell present and valid`, codes(RECORD).length === 0 && RECORD.rows.length === Object.keys(RECORD.families).length * 11, codes(RECORD));
   check("record: it is proposed, no approval is recorded and no row is approved", RECORD.status === "proposed" && RECORD.approval === null && RECORD.rows.every((r) => r.approved === false) && RECORD.questions.every((q) => q.answer === null));
   check("record: the committed view is current and says the values are not approved", read("docs/decisions/rating-source-modes.md") === renderSourceModes(RECORD) && /Nothing in this record is approved/.test(renderSourceModes(RECORD)));
+  const linked = (value) => value === "docs/decisions/rating-source-modes.json";
+  check("record: decision D02 and the data plane record link to it", linked(JSON.parse(read("docs/decisions/source-activation-packet.json")).decisions.find((d) => d.id === "D02-strict-mode-adoption").see) && linked(JSON.parse(read("docs/architecture/data-plane.json")).node_independence.sources_per_rating));
   const edit = (fn) => { const r = clone(RECORD); fn(r); return codes(r); };
   const cell = (r, f, c) => r.rows.find((x) => x.family === f && x.chain === c);
   const cases = {
