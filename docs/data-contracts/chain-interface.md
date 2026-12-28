@@ -15,7 +15,7 @@ Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
 | `getNonceAt` | `{ address, block \| blockHash }` | integer | `state_at_block` |
 | `getCodeAt` | `{ address, block \| blockHash }` | `{ code }` or `{ none: true }` | `state_at_block` |
 | `getStorageAt` | `{ address, slot, block \| blockHash }` | opaque string: one whole word | `state_at_block` |
-| `getLogs` | `{ fromBlock, toBlock, address?, topics? }` | `[{ blockNumber, blockHash, logIndex, … }]` | `logs` |
+| `getLogs` | `{ fromBlock, toBlock, address?, topics? }` | `[{ blockNumber, blockHash, logIndex, transactionHash?, … }]` | `logs` |
 | `indexTokenHoldings` | `{ address }` | `[{ token, amount }]` | `index_token_discovery` |
 | `indexTransfers` | `{ address }` | `[…]` | `index_transfer_history` |
 | `indexFirstTransaction` | `{ address }` | `{ blockNumber, timestamp }` or `{ none: true }` | `index_first_tx` |

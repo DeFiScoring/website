@@ -203,8 +203,79 @@ Before switching `shadow` or `on`, check two limits of the Worker's plan per
 invocation: D1 queries and subrequests. On a plan with 50 of either, neither
 mode fits. Listing fewer chains lowers both numbers.
 
+## Wallet score reads (`GET /api/wallet-score`)
+
+Family `wallet_score`. `scoreAndPersistWallet` makes one reader per score, also
+for `POST /api/health-score`. Four inputs go through it, each under its own name:
+
+| Input | Routed read | Present path |
+|---|---|---|
+| `native_balance` | `getBalanceAt` at the chain's block | node, Moralis, Etherscan |
+| `token_balances` | `indexTokenHoldings` | Moralis, Etherscan |
+| `lending` | contract reads at the same block | node, Etherscan |
+| `account_age` | `indexFirstTransaction` | Etherscan |
+
+Snapshot votes and prices are not chain reads and stay as they are.
+
+- **`input_sources`.** In `on`, the answer gains one row per input and chain:
+  `source` as above, `read_status`, `block` and `trace`. `trace` is a digest over
+  the trace records ([input-trace](input-trace.md)) of the routed reads, null when
+  there were none. The digest holds no address. The rows are not stored.
+- **`legacy_moralis`** is a third legacy name. `cache` stands for a first
+  transaction remembered in `DEFI_CACHE`, which does not say who gave it. That
+  entry is shared with the present path and is written in `on` as well.
+- **A token without decimals** sends the whole token list to the present path:
+  its contract would be asked through another source than the one named.
+- **One missing index source** stops that input only. The chain's other reads go on.
+- **A failed input stays failed.** The score is then not stored, as before.
+- **Shadow** compares after the score is stored, so it cannot change it.
+
+**Scheduled rescores stay on the present path.** One score may cost 300 routed
+reads of 3 requests, and a rescore has 80 requests in all. A scan with fewer than
+1,000 requests left gets no reader (`READER_MIN_BUDGET`). To use the reader there,
+raise `RESCORE_SUBREQUEST_BUDGET` first. For the fixture wallet a score takes 97
+requests without the reader and 352 in `on`.
+
+The two index reads cannot be routed yet: each has one provider, and a routing
+revision needs two ([managed-adapter](managed-adapter.md)).
+
+## Alert scans (`scanAlertRules`, every five minutes)
+
+Family `alerts`. One reader serves the tick. Two reads go through it:
+
+| Input | Routed read | Present path |
+|---|---|---|
+| `lending_health` | contract reads at the chain's newest block | node, Etherscan |
+| `approvals` | `getLogs` up to the final block | Etherscan, up to the newest block |
+
+**Approvals wait for the final block, on Ethereum only.** That is the one chain
+with an approved rule (`worker/lib/chain/finality-policies.js`, decision D07 on
+#208). In `on`, an approval alert there comes about 13 to 20 minutes later than
+today, and never for a block that was replaced. The other chains keep today's
+scan and log `no_approved_finality_rule`.
+
+- **Two cursors.** The present cursor (`approval-scan`) stays a block number, so
+  switching off needs no repair. A second row (`approval-scan-final`) keeps the
+  hash of that block, the last final block, and the approvals of about a day.
+- **Going back.** When the hash does not match, which it never does after the
+  present path has run, the scan starts again at the last final block. It skips
+  what the rules have already dealt with, by transaction, token and spender.
+- **Fallback.** Any failure runs the present path in the same tick: nodes down, a
+  final block over an hour old, or no `max_log_range` on record for an endpoint.
+- **A node that stands still** is not asked for a health factor. Its newest block
+  must be at most five minutes old.
+- **When the switch goes to `on`**, an approval of the last minutes can be sent a
+  second time, once: nothing on record says that the present path sent it.
+- **Allowance.** Reader requests come out of `ALERT_LIVE_BUDGET`. In `on` the reader
+  needs at least 300 (`READER_MIN_ALERT_BUDGET`); the default is 30, and with that
+  the scan keeps the present path. The present path is paid for first, so a late
+  failure leaves no loan unread.
+- **Shadow** compares after every alert was sent, with what is left of the allowance.
+- **Log.** `chain_reader_alert_scan` names the source, block and fallbacks per
+  chain. No line names a wallet, token or spender.
+
 ## Not in this slice
 
 A pinned block in the response, endpoint health in routing (`isHealthy` answers
 true), the connector adapter, and any change to a stored rating. The
-[managed adapter](managed-adapter.md) is built, but no rating calls it.
+[managed adapter](managed-adapter.md) serves only the wallet score.

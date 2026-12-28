@@ -330,6 +330,7 @@ export function createHttpsRpcAdapter({
         } else {
           Object.assign(out, { topics: l.topics.map(lower), data: l.data });
         }
+        if (isHash(l.transactionHash)) out.transactionHash = lower(l.transactionHash);
         return out;
       });
       return { value, block: pin(to), finality: "at_block" };

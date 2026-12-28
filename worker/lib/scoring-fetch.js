@@ -14,6 +14,12 @@ export function scoringBudgetExhausted() {
   return scoringBudget.getStore()?.exhausted === true;
 }
 
+/** How many requests the scan may still make. Without a budget there is no limit here. */
+export function scoringBudgetLeft() {
+  const budget = scoringBudget.getStore();
+  return budget ? Math.max(0, budget.limit - budget.used) : Infinity;
+}
+
 export async function scoringFetch(url, init) {
   const budget = scoringBudget.getStore();
   if (budget) {
@@ -25,4 +31,9 @@ export async function scoringFetch(url, init) {
     if (budget.timeoutMs) return fetch(url, { ...init, signal: init?.signal || AbortSignal.timeout(budget.timeoutMs) });
   }
   return fetch(url, init);
+}
+
+/** scoringFetch for a caller with an allowance of its own: `take` runs before each request and throws to refuse it. */
+export function meteredFetch(take) {
+  return (...args) => { take(); return scoringFetch(...args); };
 }
