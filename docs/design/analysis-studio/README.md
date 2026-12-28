@@ -6,7 +6,7 @@ The editable phone and desktop frames use the shared #716 palette, labelled stat
 node scripts/analysis-studio-preview.mjs /tmp/analysis-studio
 ```
 
-Open `standalone.html` in the output folder. The built file is self-contained. For development, the matching `index.html`, script and styles can be served from that same folder on localhost. No production route, navigation item, entitlement or feature flag is enabled.
+Open `standalone.html` in the output folder. The built file is self-contained. For development, the matching `index.html`, script and styles can be served from that same folder on localhost. The product page `/dashboard/analysis/` uses the same controller, view and styles (`assets/js/pro/analysis-studio.js`, `analysis-studio-view.js`, `assets/css/analysis-studio.css`) behind the `analysis_studio` flag, which is off. It offers the included calculation only: it cannot quote, start or charge a hosted run.
 
 ## Frames and entry paths
 

@@ -17,7 +17,7 @@ Every line must be true. If one fails, the exercise runs on invented data only.
 | Source rights | Each one is marked permitted in the rights matrix | No licence row permits any use (#195) |
 | Service boundary | Someone who did not write it has reviewed it | Not reviewed |
 | Report gate | The personal Pro report has passed release review | Pending owner ([launch matrix](launch-matrix.md)) |
-| Privacy gate | Retention is set and tenant separation is qualified | Retention period unset (#802); #822 open |
+| Privacy gate | Retention is set and tenant separation is qualified | Retention period set to 180 days on 26 December 2026 (#802), not running yet; #822 open |
 | Comprehension | The #805 study has passed | Not run |
 | Authorization | The owner has dated separate approvals for contact and for spending | Not given |
 

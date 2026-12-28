@@ -4,12 +4,14 @@
 // frozen contract output in usage-sample.js. Nothing here reserves, charges or
 // sends anything: accepting a price shows the receipt the contracts produced
 // for that acceptance. The sample state lives in the URL (?scenario=) so a
-// reload or a shared link opens the same state.
+// reload or a shared link opens the same state. The pickers for that state and
+// for the sample account are for reviewers and show with ?review=1.
 // ----------------------------------------------------------------------------
 
 import { USAGE_SAMPLE as S } from "./usage-sample.js";
 import { rightsRows, quoteRows, acceptanceState, expiresIn, receiptRows, statementView, parseCeiling, recurringActions, reasonText, moneyText, usdOf, STATE_TABLE } from "./usage-view.js";
 import { esc } from "./export.js";
+import { dateText, isReview } from "./readable.js";
 import { walletCapacity } from "./wallet-capacity.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -34,6 +36,7 @@ const PAYERS = {
   north: { name: "Book North owner", books: { north: "Book North", archive: "Personal archive" } },
   studio: { name: "Studio payer", books: { studio: "Shared Studio book" } },
 };
+document.querySelectorAll("[data-review]").forEach((el) => { el.hidden = !isReview(); });
 const sel = $("#pu-scenario");
 sel.innerHTML = Object.entries(SCENARIOS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("");
 const qs = new URLSearchParams(location.search);
@@ -200,7 +203,7 @@ function renderQuote() {
     ["Estimated cost", `${est.text}${est.note ? ` (${est.note})` : ""}`],
     ["Hard maximum", `<span class="pu-big">${esc(max.text)}</span>${max.note ? ` (${esc(max.note)})` : ""}`],
     ["Price valid for", esc(expiresIn(quote, now))],
-    ["Expires (UTC)", `<time datetime="${esc(quote.expires_at)}">${esc(quote.expires_at.slice(0, 16).replace("T", " "))}</time>`],
+    ["Expires", `<time datetime="${esc(quote.expires_at)}">${esc(dateText(quote.expires_at))}</time>`],
     ["AI allowance left this month", esc(left)],
     ["Estimated tokens", `${totals.in.toLocaleString("en-US")} in, ${totals.out.toLocaleString("en-US")} out`],
     ...modelRates.map(([model, rates]) => [model, esc(rates)]),
@@ -314,7 +317,7 @@ function renderStatement() {
   const v = statementView(access === "viewer" ? S.viewer_statement : S.statement);
   if (!v.ok) { $("#pu-stm").innerHTML = `<p class="pr-muted">${esc(v.message)} You can still open and export the reports shared with you.</p>`; return; }
   $("#pu-stm").innerHTML =
-    `<div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-stm-lines"><caption class="sr-only">Statement lines</caption><thead><tr><th scope="col">Line</th><th scope="col">Amount</th><th scope="col">Note</th></tr></thead><tbody>` +
+    `<div class="pr-table-wrap"><table class="pr-table defi-cards" id="pu-stm-lines"><caption class="sr-only">Statement lines</caption><thead><tr><th scope="col">Line</th><th scope="col">Amount</th><th scope="col">Note</th></tr></thead><tbody>` +
     v.lines.map((l) => `<tr><th scope="row" data-label="Line">${esc(l.kind)}</th><td data-label="Amount">${esc(l.value)}</td><td data-label="Note">${esc(l.note)}</td></tr>`).join("") +
     `</tbody></table></div>` +
     `<dl class="pr-kv"><dt>Hosted AI this month, exact</dt><dd>${esc(v.total_exact)}</dd><dt>Rounded once, for the statement</dt><dd><span class="pu-big">${esc(v.total_rounded)}</span></dd></dl>` +
@@ -335,9 +338,9 @@ function renderHistory() {
   const state = { refunded: "Settled with reversal", settled: "Settled", released: "Canceled before dispatch", uncertain: "Pending reconciliation" };
   const rows = S.history.map((run) => {
     const amount = run.state === "uncertain" ? `USD ${usdOf(run.maximum)} held · pending reconciliation` : `USD ${usdOf(run.captured)} billed`;
-    return `<tr><th scope="row">${esc(run.id)}</th><td data-label="Date (UTC)">${esc(run.at.slice(0, 10))}</td><td data-label="Status">${esc(state[run.state] ?? run.state)}</td><td data-label="Amount">${esc(amount)}</td></tr>`;
+    return `<tr><th scope="row">${esc(run.id)}</th><td data-label="Date (UTC)">${esc(dateText(run.at.slice(0, 10)))}</td><td data-label="Status">${esc(state[run.state] ?? run.state)}</td><td data-label="Amount">${esc(amount)}</td></tr>`;
   }).join("");
-  content.innerHTML = `<div class="pr-table-wrap"><table class="pr-table pu-cards"><caption class="sr-only">Hosted AI runs in the selected book</caption><thead><tr><th scope="col">Run</th><th scope="col">Date (UTC)</th><th scope="col">Status</th><th scope="col">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>
+  content.innerHTML = `<div class="pr-table-wrap"><table class="pr-table defi-cards"><caption class="sr-only">Hosted AI runs in the selected book</caption><thead><tr><th scope="col">Run</th><th scope="col">Date (UTC)</th><th scope="col">Status</th><th scope="col">Amount</th></tr></thead><tbody>${rows}</tbody></table></div>
     <button class="pr-btn" type="button" id="pu-duplicate">Replay the sample request</button><p class="pr-muted" id="pu-duplicate-status" role="status"></p>`;
   $("#pu-duplicate").addEventListener("click", () => {
     if (S.duplicate_request.replay) $("#pu-duplicate-status").textContent = `The original run ${S.duplicate_request.job_id} was returned. No new run or charge.`;
@@ -407,7 +410,7 @@ function renderRecurring() {
   $("#pu-rec-hist tbody").innerHTML = S.recurring.ticks.map((t) => {
     const ai = t.action === "reserved" ? "Hold reserved" : t.action === "ai_skipped" ? `Skipped: ${reasonText(t.reason)}${t.alerts === "continued" ? " Included alerts continued." : ""}` : reasonText(t.reason);
     const draft = t.draft && !t.draft.issued && !t.draft.sent ? "Unissued · unsent" : "Unavailable";
-    return `<tr><th scope="row" data-label="Week">${esc(t.period || t.at.slice(0, 10))}</th><td data-label="AI section">${esc(ai)}</td><td data-label="Amount">${t.action === "reserved" ? "USD " + esc(S.recurring.consent.max_per_run) + " held" : "USD 0 (not billable)"}</td><td data-label="Draft">${esc(draft)}</td></tr>`;
+    return `<tr><th scope="row" data-label="Week">${esc(t.period || dateText(t.at.slice(0, 10)))}</th><td data-label="AI section">${esc(ai)}</td><td data-label="Amount">${t.action === "reserved" ? "USD " + esc(S.recurring.consent.max_per_run) + " held" : "USD 0 (not billable)"}</td><td data-label="Draft">${esc(draft)}</td></tr>`;
   }).join("");
   const status = $("#pu-rec-status");
   status.className = "pr-state pr-state--" + (rec.status === "active" ? "good" : rec.status === "paused" ? "warn" : "unknown");

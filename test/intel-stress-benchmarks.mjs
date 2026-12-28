@@ -31,6 +31,7 @@ import { checkProperty, replay } from "../tools/intel/finance/property.js";
 import * as O from "../tools/intel/finance/stress-oracles.js";
 import * as S from "../tools/intel/finance/stress-scenarios.js";
 import { q, qAdd, qSub, qMul, qDiv, qCmp, qSum } from "../tools/intel/finance/invariants.js";
+import { CONTRACT_VERSION as NUMREF_VERSION } from "../tools/intel/lib/numref.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CORE = process.argv.includes("--core");
@@ -72,8 +73,8 @@ const valid = (family) => (p) => O.validateParams(family, p).length === 0;
 
 // ================================================================ benchmarks: hand-derived and seeded cases
 {
-  check("Benchmarks: file schema, status and provisional markers", bench.schema === S.BENCHMARK_SCHEMA && bench.status === "synthetic"
-    && bench.reference.provisional_until === "DeFiScoring/website#1112" && bench.fixtures.provisional_until === "DeFiScoring/website#1113");
+  check("Benchmarks: file schema, status and arithmetic marker", bench.schema === S.BENCHMARK_SCHEMA && bench.status === "synthetic"
+    && bench.reference.arithmetic === S.defaultReference.arithmetic && bench.generated_cases.every((c) => c.provenance.arithmetic === S.defaultReference.arithmetic));
   for (const fam of S.FAMILIES) {
     const hand = bench.hand_cases.filter((c) => c.family === fam);
     check(`Benchmarks: at least 4 hand-derived ${fam} cases`, hand.length >= 4, hand.length);
@@ -868,13 +869,13 @@ async function fullSuite() {
     check("contract: assumption vocabulary and per-family assumption sets match", eqJ(c.assumptions.vocabulary, S.ASSUMPTIONS) && eqJ(c.assumptions.per_family, S.FAMILY_ASSUMPTIONS));
     check("contract: result schema (fields per family) and param fields match", eqJ(c.result.fields, S.RESULT_FIELDS) && eqJ(c.scenario.params, O.PARAM_FIELDS));
     check("contract: bounds match", eqJ(c.scenario.bounds, O.BOUNDS));
-    check("contract: interfaces and provisional markers match", eqJ(c.interfaces.reference.shape, S.REFERENCE_INTERFACE) && eqJ(c.interfaces.fixtures.shape, S.FIXTURE_INTERFACE)
-      && c.interfaces.reference.provisional_until === "DeFiScoring/website#1112" && c.interfaces.fixtures.provisional_until === "DeFiScoring/website#1113");
-    check("contract: the default reference is marked provisional and well formed", S.validateReference(S.defaultReference).length === 0 && S.defaultReference.provisional_until.includes("DeFiScoring/website#1112"));
-    check("contract: an unmarked built-in reference or an incomplete one is refused", S.validateReference({ ...S.defaultReference, provisional_until: [] }).length > 0 && S.validateReference({ id: "x" }).length > 0);
-    const synth = { id: "synthetic-stress/1", provisional_until: ["DeFiScoring/website#1113"], synthetic: true, scenarios: () => bench.hand_cases };
-    check("contract: a synthetic fixture source is accepted; a non-synthetic or unmarked one is refused (#1113)", S.validateFixtureSource(synth).length === 0
-      && S.validateFixtureSource({ ...synth, synthetic: false }).length > 0 && S.validateFixtureSource({ ...synth, provisional_until: [] }).length > 0);
+    check("contract: interfaces and markers match", eqJ(c.interfaces.reference.shape, S.REFERENCE_INTERFACE) && eqJ(c.interfaces.fixtures.shape, S.FIXTURE_INTERFACE)
+      && c.interfaces.reference.arithmetic === S.defaultReference.arithmetic);
+    check("contract: the default reference computes with INT-044's module and is well formed", S.validateReference(S.defaultReference).length === 0 && S.defaultReference.arithmetic === NUMREF_VERSION);
+    check("contract: a reference with other arithmetic or an incomplete one is refused", S.validateReference({ ...S.defaultReference, arithmetic: "own/1" }).length > 0 && S.validateReference({ id: "x" }).length > 0);
+    const synth = { id: "synthetic-stress/1", synthetic: true, scenarios: () => bench.hand_cases };
+    check("contract: a synthetic fixture source is accepted; one that is not marked synthetic is refused", S.validateFixtureSource(synth).length === 0
+      && [false, undefined, "yes"].every((synthetic) => S.validateFixtureSource({ ...synth, synthetic }).length > 0));
     check("contract: every scenario carries every field the contract requires", [...bench.hand_cases, ...bench.generated_cases].every((s) => c.scenario.required.every((f) => f in s)));
     check("contract: every computed oracle result carries the result fields and basis", S.FAMILIES.every((f) => { const r = O.runOracle(f, bench.hand_cases.find((h) => h.family === f).params); return c.result.common.every((k) => k in r) && S.RESULT_FIELDS[f].every((k) => k in r); }));
     check("contract: no predictive claim — the basis states it", /not a probability, forecast or expected loss/.test(O.BASIS) && /not a probability, forecast or expected loss/i.test(c.claims));
@@ -918,7 +919,7 @@ async function fullSuite() {
     const doc = fs.readFileSync(path.join(root, "docs/intel/stress-benchmarks.md"), "utf8");
     check("docs: every hand case is derived in the doc", bench.hand_cases.every((c) => doc.includes(`### ${c.id}`)), bench.hand_cases.filter((c) => !doc.includes(`### ${c.id}`)).map((c) => c.id));
     check("docs: every mutant is listed", MUT.every((m) => doc.includes(m.id)));
-    check("docs: provisional interfaces name #1112 and #1113", /provisional until DeFiScoring\/website#1112/i.test(doc) && /provisional until DeFiScoring\/website#1113/i.test(doc));
+    check("docs: the page names the arithmetic module and says what it lacks", doc.includes("numref.js") && doc.includes("no clearing vector") && !/provisional until/i.test(doc));
     check("docs: no predictive claim is stated, no repository-host links, no live-data wording", /not a probability, a forecast or an expected loss/i.test(doc) && !/github\.com\/DeFiScoring/i.test(doc) && !/real[- ]time/i.test(doc));
     check("docs: failure modes cover non-unique clearing, cycles and numerical issues", /non-unique/i.test(doc) && /cycle/i.test(doc) && /numerical/i.test(doc));
     const cl = fs.readFileSync(path.join(root, "_changelog/1115-stress-benchmarks.md"), "utf8");
@@ -932,7 +933,7 @@ async function fullSuite() {
     try {
       report = await M.runMutants({
         root, mutants: MUT,
-        copy: ["package.json", "tools/intel/finance", "validation/lib", "scripts/validation/stress-propagation.mjs", "worker/lib", "test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs"],
+        copy: ["package.json", "tools/intel/finance", "tools/intel/lib/numref.js", "validation/lib", "scripts/validation/stress-propagation.mjs", "worker/lib", "test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs"],
         command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs", "--core"], env: { DEFI_NET_GUARD: "enforce" }, areaEnv: "INTEL_ONLY_AREA", timeoutMs: 120_000 },
       });
     } catch (e) { report = { setup_error: e.message, results: [] }; }

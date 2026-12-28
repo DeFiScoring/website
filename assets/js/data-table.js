@@ -162,10 +162,11 @@
 
   function headCell(spec, state, col, pinned) {
     var a = ' scope="col"' + classes(spec, col, pinned) + ' data-col="' + esc(col.key) + '"' + cellAttrs(col.headAttrs);
-    if (!sortableCol(spec, col)) return "<th" + a + ">" + (col.head || esc(col.label)) + "</th>";
+    var head = col.head || esc(col.label);
+    if (!sortableCol(spec, col)) return "<th" + a + ">" + head + "</th>";
     var as = ariaSort(spec, state, col);
     return "<th" + a + ' data-sort="' + esc(col.sort) + '"' + (as ? ' aria-sort="' + as + '"' : "") +
-      '><button type="button" class="' + (spec.plain ? esc(spec.sortClass || "") : "dt-sort") + '">' + esc(col.label) +
+      '><button type="button" class="' + (spec.plain ? esc(spec.sortClass || "") : "dt-sort") + '">' + head +
       (spec.plain ? "" : '<span class="dt-sort__dir" aria-hidden="true"></span>') + "</button></th>";
   }
 
@@ -256,4 +257,35 @@
     // For data-table-controls.js.
     parts: { esc: esc, isMissing: isMissing, rawValue: rawValue, density: density, defaultState: defaultState, canClientSort: canClientSort },
   };
+
+  // The markup makes every scrolling region a Tab stop, so that it can be
+  // scrolled by keyboard. Where nothing scrolls the stop does nothing, so it is
+  // taken away, and given back when a narrower window, larger text or new
+  // content makes the region scroll. Pages insert the HTML when they like: the
+  // regions are found here. A browser without the observers keeps every stop.
+  (function () {
+    var doc = root.document;
+    if (!doc || !root.MutationObserver || !root.ResizeObserver) return;
+    var known = new WeakSet();
+    function fit(r) {
+      var css = root.getComputedStyle(r), scrolls = function (how) { return how === "auto" || how === "scroll"; };
+      var can = (scrolls(css.overflowX) && r.scrollWidth > r.clientWidth) || (scrolls(css.overflowY) && r.scrollHeight > r.clientHeight);
+      if (can) r.setAttribute("tabindex", "0");
+      else if (r !== doc.activeElement) r.removeAttribute("tabindex"); // the focus is not taken from under the reader
+    }
+    var sizes = new root.ResizeObserver(function (list) {
+      list.forEach(function (e) { var r = e.target.nodeName === "TABLE" ? e.target.parentNode : e.target; if (r && known.has(r)) fit(r); });
+    });
+    function find() {
+      [].forEach.call(doc.querySelectorAll('[role="region"] > table'), function (table) {
+        var r = table.parentNode;
+        if (known.has(table) || !(known.has(r) || r.getAttribute("tabindex") === "0")) return;
+        if (!known.has(r)) { known.add(r); sizes.observe(r); }
+        known.add(table); sizes.observe(table);
+      });
+    }
+    new root.MutationObserver(find).observe(doc, { childList: true, subtree: true });
+    doc.addEventListener("focusout", function (e) { if (known.has(e.target)) root.setTimeout(fit, 0, e.target); });
+    find();
+  })();
 })(typeof window !== "undefined" ? window : globalThis);

@@ -18,15 +18,16 @@ migrations to it is INT-002 (#1070) work, and it needs owner authorization.
 ## Tables
 
 All times are unix milliseconds (UTC). Digests are 64-character lowercase hex
-SHA-256. Rows are never deleted: every table has a `BEFORE DELETE` trigger
-that aborts.
+SHA-256. Records are never deleted: their tables have a `BEFORE DELETE` trigger
+that aborts. Two tables are working state and have none: `ei_quota_counters`,
+where expired windows are removed, and `ei_upkeep`.
 
 | Table | Migration | Holds | Mutability |
 |---|---|---|---|
 | `ei_schema_versions` | 0001 | One row per applied migration. | Insert only. A second apply of the same migration fails on `UNIQUE`. |
 | `ei_artifacts` | 0001 | One row per distinct byte sequence per private bucket (`quarantine`, `evidence`, `releases`). `object_key` must equal `sha256/<digest>`. Also stores size, media type and the INT-007 record `schema_id`. | Immutable. |
 | `ei_provenance` | 0001 | Where an artifact came from. Uses the INT-016 (#1084) manifest fields: repository, commit, workflow run, run attempt, artifact name, collector identity. | Append-only. `(repository, workflow_run_id, run_attempt, artifact_name)` is unique. |
-| `ei_evidence` | 0001 | An evidence-bucket artifact staged for review. | `staged → admitted` or `staged → rejected`, exactly once. Identity columns never change. Admitted evidence is immutable. |
+| `ei_evidence` | 0001 | An evidence-bucket artifact staged for review. | `staged → admitted` (by the approval that cites it) or `staged → rejected`, exactly once. Identity columns never change. Admitted evidence is immutable. |
 | `ei_candidates` | 0002 | Proposed knowledge (role `processor`), bound to the content digest in the evidence bucket. | Append-only. `(kind, content_digest)` is unique. |
 | `ei_candidate_evidence` | 0002 | Which evidence a candidate cites. | Append-only. Only **admitted** evidence may be cited. |
 | `ei_admission_decisions` | 0002 | The decision log for a candidate: `admitted`, `rejected` or `revoked`. The current decision is the row with the highest `seq`. | Append-only. `seq` is contiguous from 1. `revoked` may only follow `admitted`. The reviewer (role `reviewer`) is never the proposer. |
@@ -67,6 +68,12 @@ view is refused so the decision is made again. A cut-off end is found only by
 comparing with a head recorded elsewhere, such as a signed release or a backup
 manifest. `tools/intel/lib/knowledge.mjs` writes to it: a decision that adds to
 several streams is saved in all of them or in none.
+
+Migration 0006 closes gaps in those guards:
+- SQLite runs no delete trigger for the row that `INSERT OR REPLACE` removes, so tables with a single writer refuse an insert of a key that exists. Tables whose writers resend a row with `ON CONFLICT DO NOTHING` cannot have that check: `ei_artifacts`, `ei_provenance`, `ei_evidence`, the quarantine lists and `ei_queue_findings`. The queue's messages, effects and dead letters change by upsert. The suite checks that no intel code uses `REPLACE`;
+- a named row cannot be stored without its id, and an update cannot remove it;
+- the reviewer is compared with the proposer without case or outer spaces;
+- `ei_schema_versions` cannot be changed or deleted.
 
 The role names follow INT-004 (#1072, `tools/intel/contracts/identities.v1.json`
 in PR #1142). The schema records roles and ids only. It holds no credentials.

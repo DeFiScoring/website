@@ -232,7 +232,7 @@ function makeCall(env, base = ORIGIN) {
   {
     const SAFE = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
     const ownerKey = 21;
-    let rpcCalls = 0;
+    let rpcCalls = 0, asked = 0, nodeDown = false;
     // Stand in for the chain: a contract that returns the ERC-1271 magic value
     // when the inner signature recovers to its owner.
     const env = makeEnv({
@@ -243,6 +243,7 @@ function makeCall(env, base = ORIGIN) {
       const u = String(input?.url || input);
       if (new URL(u).origin === "https://rpc.test.invalid") {
         rpcCalls++;
+        if (nodeDown) return new Response("", { status: 503 });
         const body = JSON.parse(init.body);
         const data = body.params[0].data;
         const to = body.params[0].to;
@@ -252,6 +253,12 @@ function makeCall(env, base = ORIGIN) {
         }
         return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, error: { message: "revert" } }),
           { headers: { "content-type": "application/json" } });
+      }
+      if (new URL(u).hostname === "api.etherscan.io") {
+        asked++;
+        const q = new URL(u).searchParams;
+        if (nodeDown && q.get("to").toLowerCase() === SAFE && q.get("data").startsWith("0x1626ba7e")) return Response.json({ jsonrpc: "2.0", id: 1, result: "0x1626ba7e" + "0".repeat(56) });
+        return Response.json({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
       }
       return realFetch(input, init);
     };
@@ -273,6 +280,20 @@ function makeCall(env, base = ORIGIN) {
       { message: m2, signature: signRaw(m2, ownerKey) });
     check("EIP-1271 rejection still denies sign-in",
       !v2.json.success && v2.json.error === "signature_address_mismatch", v2.json);
+
+    // The node is asked before the explorer, so a busy explorer decides nothing. Where the node fails,
+    // the explorer is the next to ask.
+    env.ETHERSCAN_API_KEY = "stub";
+    for (const [name, address, want, down] of [["a contract wallet gets in through the node", SAFE, true, false],
+      ["a wrong signer stays out", BAD, false, false], ["the node is down and the explorer answers: the wallet gets in", SAFE, true, true]]) {
+      asked = rpcCalls = 0; nodeDown = down;
+      const nb = await c.call("GET", "/api/auth/nonce?address=" + address);
+      const mb = siwe({ address: nb.json.address_checksum, nonce: nb.json.nonce });
+      const vb = await c.call("POST", "/api/auth/verify", { message: mb, signature: signRaw(mb, ownerKey) });
+      check(`EIP-1271 with a node and an explorer: ${name}`,
+        rpcCalls > 0 && asked === (down ? 1 : address === BAD ? rpcCalls : 0) && vb.json.success === want &&
+        (want ? vb.json.auth_method === "eip1271" : vb.json.error === "signature_address_mismatch"), { v: vb.json, asked, rpcCalls });
+    }
 
     globalThis.fetch = realFetch;
   }
@@ -340,6 +361,42 @@ function makeCall(env, base = ORIGIN) {
     const sessions = await env.HEALTH_DB.prepare("SELECT COUNT(*) c FROM sessions").first();
     check("retention prune clears expired nonces", nonces.c === 0, nonces);
     check("retention prune clears expired sessions", sessions.c === 0, sessions);
+  }
+
+  // =========================================================================
+  // 8. Finding the account of a wallet (#1732)
+  // =========================================================================
+  {
+    const env = makeEnv(), db = env.HEALTH_DB;
+    const signIn = async (k) => {
+      const c = makeCall(env), n = await c.call("GET", "/api/auth/nonce?address=" + addrFor(k));
+      const m = siwe({ address: n.json.address_checksum, nonce: n.json.nonce });
+      const run = [], prepare = db.prepare.bind(db);
+      db.prepare = (sql) => { if (/^SELECT id, primary_wallet[^?]* FROM users\s+WHERE primary_wallet/.test(sql)) run.push(sql); return prepare(sql); };
+      const v = await c.call("POST", "/api/auth/verify", { message: m, signature: signRaw(m, k) }).finally(() => { db.prepare = prepare; });
+      return { user: v.json.user, run, me: (await c.call("GET", "/api/auth/me")).json.user };
+    };
+    const scansUsers = (sql) => db.db.prepare("EXPLAIN QUERY PLAN " + sql).all().some((r) => /^SCAN users/.test(r.detail));
+    const users = async () => (await db.prepare("SELECT COUNT(*) AS c FROM users").first()).c;
+
+    const first = await signIn(51), again = await signIn(51);
+    check("a returning account is found by one statement that does not scan users",
+      first.user.is_new && !again.user.is_new && again.user.id === first.user.id && again.run.length === 1 && !scansUsers(again.run[0]), again);
+    check("the check sees the scan of the second statement", first.run.length === 2 && scansUsers(first.run[1]), first.run);
+
+    await db.prepare("UPDATE users SET primary_wallet = ? WHERE id = ?").bind(toChecksumAddress(addrFor(51)), first.user.id).run();
+    await db.prepare("DELETE FROM wallet_connections WHERE user_id = ?").bind(first.user.id).run();
+    const mixed = await signIn(51);
+    check("an account stored in mixed case signs in to the same account, and no second one is made",
+      mixed.user.id === first.user.id && !mixed.user.is_new && mixed.me?.id === first.user.id && mixed.run.length === 2 && (await users()) === 1, mixed);
+
+    await db.prepare("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, is_primary, connected_at, last_seen_at) VALUES (?, ?, '', '', 0, 1, 1)").bind(first.user.id, toChecksumAddress(addrFor(52))).run();
+    const linked = await signIn(52);
+    check("a linked wallet stored in mixed case is found by the first statement", linked.user.id === first.user.id && linked.run.length === 1, linked);
+
+    await db.prepare("UPDATE users SET suspended_at = 1 WHERE id = ?").bind(first.user.id).run();
+    const refused = [await signIn(51), await signIn(52)];
+    check("a suspended account stays refused through both statements", refused.every((r) => !r.user && !r.me) && (await users()) === 1, refused);
   }
 
   const failed = results.filter((r) => !r.ok);

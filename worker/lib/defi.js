@@ -8,7 +8,7 @@
 // not an error. An RPC timeout returns { error } on the row, not a 500.
 // ----------------------------------------------------------------------------
 
-import { ethCall, abiEncodeSingleAddr, abiHexWord, abiPadAddr, alchemyRpcBatch } from './providers.js';
+import { ethCall, abiEncodeSingleAddr, abiHexWord, abiPadAddr, nodeRpcBatch, canBatch } from './providers.js';
 import {
   tickToSqrtPrice, sqrtPriceX96ToSqrtPrice, positionValueUsd, abiWordToInt,
 } from './univ3-math.js';
@@ -21,6 +21,7 @@ import {
   COMPOUND_V3_MARKETS,
   UNI_V3_POSITION_MANAGER,
   UNI_V3_NPM_CHAINS,
+  UNI_V3_UNREAD_CHAINS,
   YIELD_TOKENS,
   YIELD_CONTRACT_INDEX,
 } from './defi-protocols.js';
@@ -55,7 +56,7 @@ const UNI_V3_MAX_ENUMERATE = 20;
 
 // Valuing a position needs the pool it belongs to, that pool's current price,
 // and both tokens' decimals. The factory is at the same address on every chain
-// the canonical V3 deployment reached.
+// in UNI_V3_NPM_CHAINS.
 const UNI_V3_FACTORY   = '0x1F98431c8aD98523631AE4a59f267346ea31F984';
 const SEL_GET_POOL     = '0x1698ee82'; // getPool(address,address,uint24)
 const SEL_SLOT0        = '0x3850c7bd'; // slot0()
@@ -372,8 +373,8 @@ export async function getCompoundV3Positions(chain, env, wallet, ctx = {}) {
  * capital is currently deployed.
  *
  * Costs two subrequests regardless of position count: one batched
- * tokenOfOwnerByIndex sweep, one batched positions() sweep. Alchemy-only,
- * because Etherscan's proxy endpoint has no batch equivalent and doing this
+ * tokenOfOwnerByIndex sweep, one batched positions() sweep. Only with a
+ * node (canBatch), because Etherscan's proxy endpoint has no batch equivalent and doing this
  * one call at a time would cost up to 40 subrequests per chain.
  *
  * Returns null when the data can't be had, so callers can fall back to the
@@ -390,7 +391,7 @@ async function getUniV3ActivePositions(chain, env, wallet, nftCount, ctx) {
       data: SEL_TOKEN_OF_OWNER_BY_IDX + abiPadAddr(wallet) + i.toString(16).padStart(64, '0'),
     }, 'latest'],
   }));
-  const idResults = await alchemyRpcBatch(chain, env, idCalls, ctx);
+  const idResults = await nodeRpcBatch(chain, env, idCalls, ctx);
 
   const tokenIds = [];
   for (const hex of idResults) {
@@ -408,7 +409,7 @@ async function getUniV3ActivePositions(chain, env, wallet, nftCount, ctx) {
       data: SEL_UNI_V3_POSITIONS + id.toString(16).padStart(64, '0'),
     }, 'latest'],
   }));
-  const posResults = await alchemyRpcBatch(chain, env, posCalls, ctx);
+  const posResults = await nodeRpcBatch(chain, env, posCalls, ctx);
 
   // positions() returns 12 words:
   //   0 nonce, 1 operator, 2 token0, 3 token1, 4 fee,
@@ -453,7 +454,7 @@ async function getUniV3ActivePositions(chain, env, wallet, nftCount, ctx) {
  *
  * then one price lookup for the distinct tokens.
  *
- * Requires the Alchemy batch endpoint. Without it the caller keeps the count
+ * Requires a node that takes batches (canBatch). Without it the caller keeps the count
  * and says the value is unknown — an unpriced position must never be treated
  * as a worthless one.
  *
@@ -461,7 +462,7 @@ async function getUniV3ActivePositions(chain, env, wallet, nftCount, ctx) {
  * valued at all.
  */
 async function valueUniV3Positions(chain, env, positions, ctx, fiat = 'USD') {
-  if (!positions?.length || !chain.alchemy || !env.ALCHEMY_KEY) return null;
+  if (!positions?.length || !canBatch(chain, env, ctx)) return null;
 
   // 1 — resolve each position's pool.
   const poolCalls = positions.map((p) => ({
@@ -472,7 +473,7 @@ async function valueUniV3Positions(chain, env, positions, ctx, fiat = 'USD') {
             p.fee.toString(16).padStart(64, '0'),
     }, 'latest'],
   }));
-  const poolResults = await alchemyRpcBatch(chain, env, poolCalls, ctx).catch(() => []);
+  const poolResults = await nodeRpcBatch(chain, env, poolCalls, ctx).catch(() => []);
 
   const withPool = [];
   poolResults.forEach((hex, i) => {
@@ -489,7 +490,7 @@ async function valueUniV3Positions(chain, env, positions, ctx, fiat = 'USD') {
   const slotCalls = pools.map((pool) => ({
     method: 'eth_call', params: [{ to: pool, data: SEL_SLOT0 }, 'latest'],
   }));
-  const slotResults = await alchemyRpcBatch(chain, env, slotCalls, ctx).catch(() => []);
+  const slotResults = await nodeRpcBatch(chain, env, slotCalls, ctx).catch(() => []);
   const sqrtByPool = {};
   slotResults.forEach((hex, i) => {
     if (typeof hex !== 'string' || hex === '0x') return;
@@ -502,7 +503,7 @@ async function valueUniV3Positions(chain, env, positions, ctx, fiat = 'USD') {
   const decCalls = tokens.map((t) => ({
     method: 'eth_call', params: [{ to: t, data: SEL_DECIMALS }, 'latest'],
   }));
-  const decResults = await alchemyRpcBatch(chain, env, decCalls, ctx).catch(() => []);
+  const decResults = await nodeRpcBatch(chain, env, decCalls, ctx).catch(() => []);
   const decimalsByToken = {};
   decResults.forEach((hex, i) => {
     if (typeof hex !== 'string' || hex === '0x') return;
@@ -548,12 +549,17 @@ async function valueUniV3Positions(chain, env, positions, ctx, fiat = 'USD') {
 }
 
 export async function getUniV3LpCount(chain, env, wallet, ctx = {}) {
+  // Uniswap is there, but its contracts are not read: say so, never "no positions".
+  if (UNI_V3_UNREAD_CHAINS.includes(chain.id)) {
+    return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true,
+             unknown: true, reason: 'chain_not_scanned' };
+  }
   if (!UNI_V3_NPM_CHAINS.includes(chain.id)) {
     return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: false };
   }
   const data = abiEncodeSingleAddr(SEL_BALANCE_OF, wallet);
   const r = await ethCall(chain, env, UNI_V3_POSITION_MANAGER, data, ctx);
-  const canEnumerate = !!(chain.alchemy && env.ALCHEMY_KEY);
+  const canEnumerate = canBatch(chain, env, ctx);
   if (!r || r === '0x') {
     // null: every provider failed, so the count is unread, not zero (#760).
     // Flagged only where the primary provider is configured; without it a
@@ -561,6 +567,10 @@ export async function getUniV3LpCount(chain, env, wallet, ctx = {}) {
     // lpCountUnread says so, and keeps the empty count from reading as zero.
     return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true,
              ...(r ? {} : canEnumerate ? { lpCountFailed: true } : { lpCountUnread: true }) };
+  }
+  // Not a count: the block explorer can pass its rate-limit message back as if it were the result.
+  if (!hasWords(r, 1) || !r.startsWith('0x')) {
+    return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true, lpCountUnread: true };
   }
   const count = Number(abiHexWord(r, 0));
 
@@ -586,7 +596,7 @@ export async function getUniV3LpCount(chain, env, wallet, ctx = {}) {
     // active count of 0 means no position even though it holds NFTs.
     hasPosition: live ? live.activeLpCount > 0 : count > 0,
     lpCount:     count,
-    // null when un-resolvable (no Alchemy key, or the reads failed) — the
+    // null when un-resolvable (no node, or the reads failed) — the
     // scorer must be able to tell "none live" from "we couldn't check".
     activeLpCount:   live ? live.activeLpCount : null,
     positionsRead:   live ? live.positionsRead : null,

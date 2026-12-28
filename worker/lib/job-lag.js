@@ -36,10 +36,13 @@ export const JOB_CATALOG = Object.freeze({
   "review-queue": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#235" },
   "report-drafts": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#782" },
   "report-retention": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#234" },
+  "reconcile-registry": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#154" },
+  "evaluate-inclusion": { cron: "17 3 * * *", interval_ms: DAY, owner_issue: "#153" },
   "alert-scan": { cron: "*/5 * * * *", interval_ms: 5 * MIN, owner_issue: "#148" },
   "rescore": { cron: "*/15 * * * *", interval_ms: 15 * MIN, owner_issue: "#143" },
   "ingest": { cron: "*/30 * * * *", interval_ms: 30 * MIN, owner_issue: "#144" },
   "build-snapshot": { cron: "*/30 * * * *", interval_ms: 30 * MIN, owner_issue: "#165" },
+  "control-events": { cron: "*/30 * * * *", interval_ms: 30 * MIN, owner_issue: "#508" },
 });
 
 export const DEFAULT_THRESHOLDS = Object.freeze({

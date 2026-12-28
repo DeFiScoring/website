@@ -51,6 +51,7 @@
     "evidence_runtime_kinds": ["local-http", "local-process"],
     "qualification_eligible": "measured AND authorization_verified; runtime_kind is self-declared and can only remove eligibility",
     "evidence_status": ["not_capability_evidence", "candidate_pending_independent_review"],
+    "evidence": "evaluationEvidence(record, { model_id, digest }) gives the INT-051 qualify evidence; synthetic unless measured, eligible and on a non-synthetic dataset",
     "never": "the harness never sets qualified, never writes a model registry and never creates an evidence_ref"
   },
   "authorization": {

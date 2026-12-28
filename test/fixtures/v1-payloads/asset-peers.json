@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"2f624958b8afa7e5729ef5b3c0a285e8\""
+    "etag": "\"87e33016c3894b9c0d60f4cb76015362\""
   },
   "body": {
     "data": {
@@ -37,7 +37,8 @@
             "as_of": null,
             "model_version": null,
             "snapshot_id": null
-          }
+          },
+          "critical_condition": null
         },
         {
           "asset_id": "ast_5ybmkambz1ehmjathtse1p0cs2",
@@ -54,7 +55,8 @@
             "as_of": null,
             "model_version": null,
             "snapshot_id": null
-          }
+          },
+          "critical_condition": null
         },
         {
           "asset_id": "ast_43v2ambmjx7rxzhj7qbg7c5yht",
@@ -71,7 +73,8 @@
             "as_of": null,
             "model_version": null,
             "snapshot_id": null
-          }
+          },
+          "critical_condition": null
         },
         {
           "asset_id": "ast_02053gr4j9xgxs3snbjpe9346r",
@@ -88,7 +91,8 @@
             "as_of": null,
             "model_version": null,
             "snapshot_id": null
-          }
+          },
+          "critical_condition": null
         }
       ],
       "ranking_cohort": "fungible",
@@ -117,6 +121,7 @@
       "others": [
         {
           "asset_id": "string",
+          "critical_condition": "null",
           "name": "null",
           "peer_group_id": "null",
           "peer_group_name": "null",

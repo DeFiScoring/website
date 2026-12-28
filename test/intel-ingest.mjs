@@ -251,6 +251,19 @@ fs.rmSync(dir, { recursive: true, force: true });
   r0.headers.set("content-length", "10");
   let res = await mk().fetch(r0, env);
   check("direct: body longer than Content-Length → 413 by the running cap", res.status === 413, res.status);
+  {
+    // Broken off by the client, before or after the first bytes: a refusal like any other, nothing used up.
+    for (const [name, start] of [["at once", 0], ["after some bytes", 1]]) {
+      const lines = []; let reserved = 0, puts = 0;
+      const h = mk({ sink: (l) => lines.push(l), nonces: { reserve() { reserved++; return true; } }, quarantine: () => ({ put: async () => { puts++; return { ok: false, reason: "store_error" }; } }) });
+      const rq = await req(new ReadableStream({ pull(c) { if (start && !this.sent) { this.sent = true; c.enqueue(new Uint8Array(3)); } else c.error(new Error("connection lost, detail")); } }));
+      rq.headers.set("content-length", "10");
+      const r = await h.fetch(rq, env).catch((e) => ({ status: "threw " + e.message }));
+      const j = r.json ? await r.json() : null, l = lines.length === 1 ? JSON.parse(lines[0]) : {};
+      check(`direct: body stream fails ${name} → 400 with a request id and one log line; no nonce used, nothing stored`, r.status === 400 && j.error.code === "bad_content_length" && !JSON.stringify(j).includes("detail") && j.request_id === l.request_id
+        && r.headers.get("x-request-id") === l.request_id && l.code === "body_unreadable" && reserved === 0 && puts === 0, [r.status, j, lines]);
+    }
+  }
   for (const [name, cl, status] of [["non-numeric length", "12abc", 400], ["negative length", "-1", 400], ["11-digit length", "99999999999", 400]]) {
     const r1 = await req("x"); r1.headers.set("content-length", cl);
     res = await mk().fetch(r1, env);

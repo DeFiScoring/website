@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import * as R from "../tools/intel/lib/reviewer-authz.mjs";
 import * as A from "../tools/intel/lib/admission.mjs";
 import { canonicalJson } from "../tools/intel/lib/crosswalk.js";
+import { sameActor } from "../tools/intel/lib/identity.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -115,6 +116,11 @@ check("contract: carries no person, token or secret", !/@|token\s*[:=]|sk_live|B
   for (const cmd of R.DECISION_COMMANDS.filter((c) => c !== "revoke")) check(`self-approval: the submitter cannot ${cmd} their own item`, ask("eng-1", cmd, mine).reason === "self-approval");
   check("self-approval: the check ignores case (ENG-1 is eng-1)", ask("eng-1", "approve", item("repair-pattern", "knowledge-candidate", { submitter: { role: "collector", id: "ENG-1" } })).reason === "self-approval");
   check("self-approval: a second name of the same party does not help", ["eng-1@v2", "agent:eng-1", "github:ENG-1"].every((id) => ask("eng-1", "approve", item("repair-pattern", "knowledge-candidate", { submitter: { role: "collector", id } })).reason === "self-approval"));
+  const noreply = (local) => [local, "users.noreply.github.com"].join("@"); // the rule is for this one domain; no address is committed
+  const roles = ["reviewer", "approver", "submitter", "author", "owner", "operator", "evaluator", "verifier", "processor", "collector", "release", "sync", "steward", "service", "svc", "gitlab"];
+  check("self-approval: nor does the name of a role or service in front, or a GitHub noreply address", [...roles.map((r) => `${r}:eng-1`), noreply("12345+eng-1"), noreply("12345+eng-1[bot]")].every((id) => sameActor(id, "eng-1") && !sameActor(id, "eng-2")), roles.filter((r) => !sameActor(`${r}:eng-1`, "eng-1")));
+  check("identity: two noreply addresses with one account number in common are still two people", !sameActor(noreply("12345+eng-1"), noreply("12345+eng-2")));
+  check("registry: a grant from the same person under a role name is a self-grant, and a second grant under one is refused", !R.validateRegistry(C, { version: 1, grants: [grant("eng-1", ["engineering-reviewer"], { granted_by: "owner:eng-1" })] }).ok && !R.validateRegistry(C, { version: 1, grants: [grant("eng-1", ["engineering-reviewer"]), grant("reviewer:eng-1", [], { duties: ["release-signer"] })] }).ok);
   check("separation: nor for a processor or an excluded person", ask("eng-2", "approve", item("repair-pattern", "knowledge-candidate", { processors: ["eng-2@v3"] })).reason === "separation-of-duties" && ask("eng-2", "approve", item("repair-pattern", "knowledge-candidate", { reviewer_must_not_be: ["agent:eng-2"] })).reason === "separation-of-duties");
   {
     const g = (id, o = {}) => ({ id, roles: ["engineering-reviewer"], granted_by: "owner-designate", granted_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-31T00:00:00Z", ...o });
@@ -186,7 +192,7 @@ check("malformed: unknown command, bad time, bad actor id and missing item are m
 {
   const audit = R.createAuthzAudit();
   const deps = {
-    resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }),
+    evidenceCollected: () => ({ collected: true }), resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }),
     authorizeDecision: R.reviewerGate(C, REG, { identities: IDS, environment: ENV, credentialFor: () => CRED, audit }),
   };
   const adm = A.createAdmission();

@@ -117,6 +117,12 @@ files.
       `npm ci`. Record `git rev-parse HEAD`.
 - [ ] `node scripts/release-schema-gate.mjs` (no arguments) prints the same
       file count as `ls migrations | wc -l` (73 on `d740b725`).
+- [ ] Our nodes and the token-list key are ready (owner). The version you are
+      about to deploy stores no wallet score without `MORALIS_KEY` and the four
+      nodes `RPC_URL_10`, `RPC_URL_42161`, `RPC_URL_8453` and `RPC_URL_137`
+      (`SECRETS.md`, "What a complete wallet scan needs"): history, badges and
+      score alerts get nothing new. `npx wrangler secret list` shows which names
+      are set. Set the missing ones in step 7, **after** the upload.
 - [ ] No deploy is running: Actions → "Deploy to Cloudflare" has no run in
       progress, so nothing activates a new Worker version mid-migration.
 - [ ] A quiet window. If you have to roll back with Time Travel, every write
@@ -297,12 +303,24 @@ upload because a later merge superseded it, the later run takes over. If no run
 starts, use Actions → "Deploy to Cloudflare" → Run workflow → branch
 `main`, `verify_only` unchecked.
 
+If the preconditions asked for a provider key, set it as soon as
+the `upload` job has finished: part C of `docs/smoke-checklist.md`. Such a
+change serves at once, without a further deploy.
+
 Checks after the run:
 
 - the run's jobs `test`, `build`, `candidate`, `upload`, `verify` and
   `release-record` all succeed, and the release record's end state is
   `published-verified`;
 - the `candidate` log shows the schema state `ready`;
+- with our nodes and `MORALIS_KEY` set,
+  `https://defiscoring.com/api/wallet-score?wallet=<any public address with
+  transactions>` answers without `incomplete_inputs`. `account_age` may list
+  Optimism and Base under `chainsUnread`: a free Etherscan key leaves them out,
+  and a node keeps no list of an address's transactions. Scores are still
+  stored, and those ages are lower bounds;
+- a watcher may get one score alert about a wallet whose last stored age was too
+  young. That is a correction of our number, not an event in the wallet;
 - next day, after 03:17 UTC, read-only:
 
 ```bash

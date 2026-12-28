@@ -139,6 +139,27 @@ async function readCapped(body, cap) {
 }
 
 /**
+ * One request's answers: { finish(status, body, fields), refuse(code, extra, fields) }.
+ * Every answer of the Worker is made here, so each one has a request id, the
+ * response headers and exactly one log line.
+ */
+export function createResponder({ now = () => Date.now(), sink = (l) => console.log(l) } = {}) {
+  const log = createLogger(sink);
+  const t0 = now();
+  const requestId = crypto.randomUUID();
+  const finish = (status, body, fields = {}, retryAfter = null) => {
+    log("ingest.request", { request_id: requestId, status, duration_ms: now() - t0, contract: CONTRACT_VERSION, ...fields });
+    const headers = { "content-type": "application/json", "cache-control": "no-store", "x-request-id": requestId, "x-content-type-options": "nosniff" };
+    if (status === 401) headers["www-authenticate"] = 'IntelSignature realm="intel-ingest"';
+    if (status === 405) headers.allow = "POST";
+    if (Number.isSafeInteger(retryAfter) && retryAfter > 0) headers["retry-after"] = String(retryAfter);
+    return new Response(JSON.stringify({ ...body, request_id: requestId }), { status, headers });
+  };
+  const refuse = (code, extra = {}, fields = {}, retryAfter = null) => finish(ERROR_STATUS[code], { error: { code, ...extra } }, { code: fields.code || code, ...fields }, retryAfter);
+  return { finish, refuse };
+}
+
+/**
  * createIngestHandler(deps) → { fetch(request, env) }
  *   registry    frozen record-schema registry (INT-007 schemas; validate.js)
  *   keyring     verifier keyring loaded with signature.js loadKeyring (public keys only),
@@ -158,25 +179,14 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
   if (!registry || typeof registry.get !== "function") throw new TypeError("createIngestHandler needs a schema registry");
   if (typeof quarantine !== "function") throw new TypeError("createIngestHandler needs a quarantine factory");
   const lim = resolveLimits(limits);
-  const log = createLogger(sink);
+  createLogger(sink); // refuses a sink that is not a function now, not at the first request
   const windows = {};
   if (skew_s !== undefined) windows.skew_s = skew_s;
   if (max_age_s !== undefined) windows.max_age_s = max_age_s;
 
   return {
     async fetch(request, env) {
-      const t0 = now();
-      const requestId = crypto.randomUUID();
-      let retryAfter = null;
-      const finish = (status, body, fields = {}) => {
-        log("ingest.request", { request_id: requestId, status, duration_ms: now() - t0, contract: CONTRACT_VERSION, ...fields });
-        const headers = { "content-type": "application/json", "cache-control": "no-store", "x-request-id": requestId, "x-content-type-options": "nosniff" };
-        if (status === 401) headers["www-authenticate"] = 'IntelSignature realm="intel-ingest"';
-        if (status === 405) headers.allow = "POST";
-        if (Number.isSafeInteger(retryAfter) && retryAfter > 0) headers["retry-after"] = String(retryAfter);
-        return new Response(JSON.stringify({ ...body, request_id: requestId }), { status, headers });
-      };
-      const refuse = (code, extra = {}, fields = {}) => finish(ERROR_STATUS[code], { error: { code, ...extra } }, { code: fields.code || code, ...fields });
+      const { finish, refuse } = createResponder({ now, sink });
 
       const e = checkEnvironment(env);
       if (!e.ok) return refuse(e.code, {}, { code: e.reason });
@@ -194,7 +204,9 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
       if (cl === null) return refuse("length_required");
       if (!/^\d{1,10}$/.test(cl)) return refuse("bad_content_length");
       if (Number(cl) > lim.maxBatchBytes) return refuse("batch_too_large", {}, { bytes: Number(cl) });
-      const read = await readCapped(request.body, lim.maxBatchBytes);
+      let read;
+      // A body that breaks off is not the declared one. No nonce is used yet, so the same request may be sent again.
+      try { read = await readCapped(request.body, lim.maxBatchBytes); } catch { return refuse("bad_content_length", {}, { code: "body_unreadable" }); }
       if (!read.ok) return refuse("batch_too_large");
       const bytes = read.bytes;
 
@@ -217,10 +229,10 @@ export function createIngestHandler({ registry, keyring, nonces, quarantine, adm
         let a;
         try { a = await admit({ identity: v.identity, key_id: v.key_id, bytes: bytes.byteLength, now: now() }); } catch { a = { ok: false, reason: "store-unavailable" }; }
         if (!a || a.ok !== true) {
-          retryAfter = a?.retry_after_s ?? null;
-          if (a?.reason === "store-unavailable") return refuse("store_unavailable", {}, { ...who, code: "quota_store" });
-          if (a?.reason === "overloaded") return refuse("overloaded", {}, { ...who, code: "backpressure" });
-          return refuse("too_many_requests", {}, { ...who, code: a?.reason === "deferred" ? "backpressure" : "quota" });
+          const wait = a?.retry_after_s ?? null;
+          if (a?.reason === "store-unavailable") return refuse("store_unavailable", {}, { ...who, code: "quota_store" }, wait);
+          if (a?.reason === "overloaded") return refuse("overloaded", {}, { ...who, code: "backpressure" }, wait);
+          return refuse("too_many_requests", {}, { ...who, code: a?.reason === "deferred" ? "backpressure" : "quota" }, wait);
         }
       }
 

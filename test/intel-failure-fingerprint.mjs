@@ -15,8 +15,10 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
   ALGORITHM, NOISE, normalizeMessage, credentialShapes, basisOf, fingerprintOf, readArtifact, annotateArtifact,
-  FailureCatalogue, describe,
+  FailureCatalogue, describe, unsafeText, identifiesFailure,
 } from "../tools/intel/lib/failure-fingerprint.mjs";
+import { NOISE as INT010_NOISE } from "../tools/intel/lib/failures.mjs";
+import { safeText } from "../tools/intel/ci/safe-text.mjs";
 import { validateArtifact, testKey, assertionKey, record } from "../tools/intel/ci/schema.mjs";
 import { artifact, jsonl, beta, alphaPass, REPO, OTHER_REPO, C1, C2, C3 } from "./fixtures/intel-failure-fingerprint/build.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
@@ -174,6 +176,23 @@ const MAIN = { run_id: "2002", attempt: 1, commit: C2, event: "push", trust: "tr
   const fp = after.filter((r) => r.schema === "ci-intel/failure/1").map((r) => r.fingerprint);
   check("annotate: every failure carries its fingerprint", fp.length === 2 && fp.every((f) => /^[0-9a-f]{64}$/.test(f)) && fp.includes(one(BASE)), fp);
   check("annotate: an already-annotated artifact reads to the same fingerprints", JSON.stringify(readArtifact(ann.text).occurrences.map((o) => o.fingerprint)) === JSON.stringify(readArtifact(t).occurrences.map((o) => o.fingerprint)));
+}
+
+/* ---------- the neighbours on main: INT-010, INT-015 and the emitter ---------- */
+{
+  check("noise: the rules are INT-010's, one by one and in the same order", JSON.stringify(NOISE.map(([, re, to]) => [String(re), to])) === JSON.stringify(INT010_NOISE.map(([re, to]) => [String(re), to])), INT010_NOISE.map(String));
+  // Assembled here, so that no credential shape is written in this file.
+  const secrets = { stripe: "sk" + "_live_" + "a1B2".repeat(7), google: "AI" + "za" + "b3C4d".repeat(7), npm: "npm" + "_" + "x9Y8".repeat(9) };
+  for (const [name, s] of Object.entries(secrets)) {
+    const r = readArtifact(text({ ...BASE, tests: [beta(`rejects: used ${s} here`)] }));
+    check(`refuse: a ${name} key gets no fingerprint, though the fixed shapes miss it`, credentialShapes(s).length === 0 && r.occurrences.length === 0 && r.refused[0].code === "message_unsanitized" && !JSON.stringify(r).includes(s), r.refused);
+  }
+  check("accept: ordinary messages and names are not taken for secrets", ["rejects: expected 3 got 4", "worker/lib/aLongCamelCaseIdentifierName42.js: not found", "sha256 " + "0a".repeat(32)].every((m) => unsafeText(m).length === 0));
+  const suiteOnly = (message, assertion = null) => readArtifact(text({ ...BASE, tests: [{ ...beta(), failures: [{ assertion, kind: assertion === null ? "crash" : "assertion", message }] }] })).occurrences[0].basis;
+  const held = safeText("password=hunter2hunter2");
+  check("the emitter's marker for a withheld text is recognised", /^\(text withheld: /.test(held) && identifiesFailure(suiteOnly(held)) === false && identifiesFailure(suiteOnly(held, 1)) === false, held);
+  check("an exit code alone does not name a suite-level failure", ["exit code 1", "exit code -1", "Process completed with exit code 2."].every((m) => identifiesFailure(suiteOnly(m)) === false));
+  check("a reason does, and so does a failed assertion", identifiesFailure(suiteOnly("TypeError: x is not a function")) && identifiesFailure(suiteOnly("exit code 1", 1)));
 }
 
 /* ---------- contract and CLI ---------- */

@@ -14,7 +14,7 @@ import {
   PROTOCOL, DEFAULT_LIMITS, payload, sign, verify, randomId, decode, hasTargetKey, byteLength,
 } from "../../worker/lib/chain/connector/protocol.js";
 
-export const LOCAL_ALLOWLIST = Object.freeze(Object.keys(OPERATIONS).filter((op) => !op.startsWith("index")));
+export const LOCAL_ALLOWLIST = Object.freeze(Object.keys(OPERATIONS).filter((op) => !op.startsWith("index") && op !== "getFeeData"));
 
 /**
  * createReferenceConnector(options)

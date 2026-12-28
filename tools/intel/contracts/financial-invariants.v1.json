@@ -71,24 +71,24 @@
     "reference": {
       "shape": {
         "id": "string",
-        "provisional_until": "array",
+        "arithmetic": "string",
         "positionTotals": "function",
         "protocolHealth": "function",
         "scopeTotals": "function",
         "scopeOf": "function"
       },
       "default_id": "intel-fininv-rational/1",
-      "provisional_until": "DeFiScoring/website#1112"
+      "arithmetic": "intel-numref/1",
+      "rules": "Stated in tools/intel/finance/invariants.js: numref has no health factor, collateral eligibility or lending scope."
     },
     "fixtures": {
       "shape": {
         "id": "string",
-        "provisional_until": "array",
         "synthetic": "boolean",
         "legs": "function",
         "positions": "function"
       },
-      "provisional_until": "DeFiScoring/website#1113",
+      "amounts": "Token amounts come from test/fixtures/intel/chain through tools/intel/lib/chainacct.js. Those fixtures hold no price and no liquidation threshold, so both are invented in the suite.",
       "synthetic_only": true
     }
   },
@@ -243,7 +243,7 @@
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
         "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)",
         "debt is positive",
-        "the reference rounding is the injected one, provisional until DeFiScoring/website#1112 qualifies it against the protocol source"
+        "the reference restates the protocol's rounding rules; no comparison with the protocol source is recorded here"
       ],
       "units": "WAD (1e18) and basis points",
       "rounding": "trunc 8 places; half up (percentMul, wadDiv)",

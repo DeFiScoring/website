@@ -1,4 +1,4 @@
-import { mountAnalysisStudio } from '../../../worker/lib/analysis-studio.js';
+import { mountAnalysisStudio } from '../../../assets/js/pro/analysis-studio.js';
 import { ENTRIES, fixtureService } from './fixture.js';
 
 const params = new URLSearchParams(location.search);

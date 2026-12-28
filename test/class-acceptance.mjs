@@ -145,7 +145,7 @@ const H = 3600000, DAY = 86400000;
     tr(47, { token_id: 88, buyer: "0xB", seller: "0xA", price: 4 }), tr(46, { token_id: 88, buyer: "0xC", seller: "0xB", price: 4 }), // onward resale, not circular
     tr(44, { token_id: 77, buyer: "0xA", seller: "0xB", price: 30 }), tr(45, { token_id: 77, buyer: "0xB", seller: "0xA", price: 30 }), // circular pair
   ];
-  const opts = { reward_venues: NFT.wash.reward_venues, zero_fee_min_price: NFT.wash.zero_fee_min_price };
+  const opts = { reward_venues: NFT.wash.reward_venues, zero_fee_min_price: NFT.wash.zero_fee_min_price, circle_max_sales: NFT.wash.circle_max_sales };
   const w = washFilter(trades, opts);
   const raw = salesSummary(trades, 1000), filt = salesSummary(w.kept, 1000);
   const excluded = trades.filter((_, i) => w.flags.has(i));

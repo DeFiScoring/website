@@ -30,7 +30,7 @@
   ],
   "release_id": "rel_ + first 32 hex of sha256(canonical manifest without release_id)",
   "generation": "integer >= 1; the first release is 1 with previous null; each later release is greater than the one it links to",
-  "previous": "null or { generation, manifest_digest } of the release it supersedes",
+  "previous": "null or { generation, manifest_digest } of the release it supersedes; the builder is also given that manifest, and its admission_log must be the start of the log the build reads",
   "window": "created_at < expires_at <= created_at + max_validity_days; times are whole-second UTC (YYYY-MM-DDTHH:MM:SSZ)",
   "admission_log": "{ length, head }: the INT-025 log the build read",
   "entry_fields": [

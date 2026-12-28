@@ -34,6 +34,7 @@
         headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
       var j = null;
       try { j = await res.json(); } catch (e) { j = null; }
+      if (!j && res.ok && res.status !== 204) throw new Error("unreadable answer");
       return { ok: res.ok, status: res.status, body: j || {} };
     } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
   }
@@ -76,7 +77,7 @@
 
     function render(r) {
       if (r.status === 401) return A.html(r, { feature: "Saving views" }).replace("Sign in to use this", "Sign in to save views") + copyBlock();
-      if (!r.ok || !Array.isArray(r.body.views)) return '<p class="rs-sub" data-vw-state="unavailable">Saved views are not available right now. The link below still opens exactly this screen.</p>' + copyBlock();
+      if (!r.ok || !Array.isArray(r.body.views)) return '<p class="rs-sub" data-vw-state="unavailable">Saved views are not available ' + (r.status === 404 ? "yet" : "right now") + '. The link below still opens exactly this screen.</p>' + copyBlock();
       var views = r.body.views, q = r.body.quota;
       var asOf = byRun(kind) && !view.dataset.run ? "" : view.dataset.asOf || "";
       var h = views.length ? '<ul class="vw-list">' + views.map(function (v) {
@@ -173,6 +174,12 @@
       // A stored run has its own date and depth.
       else if (byRun(kind)) { p = unpin(kind, p); delete p.depth; p[VS.SCHEMAS[kind].pin.key] = view.dataset.run; }
       var r = await api("POST", "", { kind: kind, name: name, params: p, params_schema_version: VS.SCHEMAS[kind].version, pin_mode: pin, as_of: asOf });
+      if (r.status === 0 || r.status >= 500) {
+        cache = null;
+        var now = await list(), hit = now.ok && Array.isArray(now.body.views) && now.body.views.find(function (x) { return x.kind === kind && x.name === name; });
+        if (hit) r = { ok: true, body: { id: hit.id } };
+        else if (!now.ok) { msg.innerHTML = '<p class="aw-err" role="alert">No answer arrived, so we cannot tell whether the view was saved. Open this menu again to see.</p>'; say("We cannot tell whether the view was saved."); return; }
+      }
       if (r.ok) {
         cache = null;
         var id = r.body.id;
