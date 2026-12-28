@@ -695,6 +695,19 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   }
 }
 
+// --- the wallet score (#545, decided 2026-12-26): the name stays, the comparison and the lending claims do not ---
+{
+  // A sentence may say what the score is not for; it may not offer the score for that use.
+  const BANNED = /\bFICO\b|\bcreditworthy\b|\bunderwrit\w*|\blenders?\b[^.<]{0,40}\brisk|better LTVs?|loan approval|lending table/i;
+  const files = ["_config.yml", "index.html", "pricing/index.html", "api.md", "api/migration.md", "methodology.md", "badge/index.html",
+    "dashboard/score.html", "audits/index.html", "assets/js/api-keys.js", "assets/js/onboarding.js", "assets/js/score-breakdown.js"];
+  const hits = files.flatMap((f) => { const m = read(f).match(BANNED); return m ? [`${f}: ${m[0]}`] : []; });
+  check("no page compares the wallet score with a consumer score or offers it for lending", !hits.length, hits);
+  check("the check catches the wording that was removed", ["A familiar FICO-style score", "higher means more creditworthy", "before you underwrite", "Lenders pricing risk", "Unlock better LTVs"].every((x) => BANNED.test(x))
+    && !BANNED.test("The index has not been validated against outcomes and is not a basis for a lending decision."), null);
+  check("home, API and method pages say that the score is not validated against outcomes", ["index.html", "api.md", "methodology.md"].every((f) => /not been validated against outcomes/.test(read(f))), null);
+}
+
 // --- RWA pages (#129): no FICO comparison, no audit or guarantee wording ----
 {
   const rwaFiles = ["dashboard/rwa-asset-score.html", "dashboard/audit-toolkit.html", "dashboard/portfolio-rwa-exposure.html",

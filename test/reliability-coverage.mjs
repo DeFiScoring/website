@@ -7,6 +7,7 @@
 //   node test/reliability-coverage.mjs
 // ----------------------------------------------------------------------------
 import { dedupeEligibility, reconcile, serviceLevel, sampleDiagnostics, OUTCOME, EXCLUSION, monitoringState, MONITORING, BLIND_SPOT, scrubDiagnostic, diagnosticsFor, retainDiagnostics, DIAGNOSTIC_ALLOWLIST } from "../worker/lib/reliability/coverage-reconcile.js";
+import { slotCoverage } from "../worker/lib/reliability/slot-coverage.js";
 import { replayBudget, claimForWindow, WINDOW_STATE } from "../worker/lib/reliability/slo-budget.js";
 
 const results = [];
@@ -64,7 +65,7 @@ function mulberry32(a) {
   check("E1/A: eligible total matches oracle", counts.eligible === oGood + oBad + oWith, { counts, oGood, oBad, oWith });
   check("E1/A: good/bad/withheld match oracle exactly", counts.good === oGood && counts.bad === oBad && counts.withheld === oWith, counts);
   check("E1/A: duplicated instrumentation does not inflate counts", counts.eligible === truth.good + truth.bad + truth.withheld, { got: counts.eligible, want: truth });
-  check("E1/A: excluded total is the deduped synthetic/unsupported/skipped set", excluded.size >= truth.excluded && oExc === truth.excluded, { excluded: excluded.size, truth: truth.excluded });
+  check("E1/A: excluded total is the deduped synthetic/unsupported/skipped set", excluded.size === truth.excluded && [...excluded.keys()].every((id) => !requests.has(id)) && oExc === truth.excluded, { excluded: excluded.size, truth: truth.excluded });
   check("E1/A: excluded reasons are typed", [...excluded.values()].every((v) => Object.values(EXCLUSION).includes(v)), null);
 
   // Empty eligibility yields no data, never a rate.
@@ -210,6 +211,38 @@ function mulberry32(a) {
   const g = { logical_id: "a", outcome: OUTCOME.GOOD }, b = { logical_id: "a", outcome: OUTCOME.BAD }, count = (s) => reconcile(dedupeEligibility(s).requests, (r) => r.outcome);
   check("E1/F: copies of one request that disagree give an unknown outcome, in either order", [[g, b], [b, g]].every((s) => { const c = count(s); return c.eligible === 1 && c.good === 0 && c.unknown === 1; }), [count([g, b]), count([b, g])]);
   check("E1/F: copies that agree are one good request", count([g, { ...g }]).good === 1 && count([g, { ...g }]).unknown === 0);
+}
+
+// ---- G. Gaps found by an independent review (2026-12-27) ----
+{
+  const rec = (o = {}) => ({ logical_id: "a", outcome: OUTCOME.GOOD, ...o });
+  const copies = dedupeEligibility([rec(), rec(), rec(), rec({ logical_id: "b", is_synthetic: true }), rec({ logical_id: "b", is_synthetic: true })]);
+  check("E1/G: a copy is counted as a copy, never as an exclusion, and keeps the original reason",
+    copies.requests.size === 1 && copies.excluded.size === 1 && copies.excluded.get("b") === EXCLUSION.SYNTHETIC_CHECK && copies.duplicates.get("a") === 2 && copies.duplicates.get("b") === 1, [...copies.excluded]);
+  const mixed = [[rec(), rec({ is_synthetic: true })], [rec({ is_synthetic: true }), rec()]].map((s) => { const d = dedupeEligibility(s); return { ...reconcile(d.requests, (r) => r.outcome), ex: d.excluded.size }; });
+  check("E1/G: copies that disagree on eligibility stay eligible with an unknown outcome, in either order", mixed.every((c) => c.eligible === 1 && c.good === 0 && c.unknown === 1 && c.ex === 0), mixed);
+  const reasons = [[rec({ unsupported: true }), rec({ is_synthetic: true })], [rec({ is_synthetic: true }), rec({ unsupported: true })]].map((s) => dedupeEligibility(s).excluded.get("a"));
+  check("E1/G: …and copies with two exclusion reasons give one reason in either order", reasons[0] === reasons[1], reasons);
+
+  const leaks = ["MARKERBODY", "q=secret", "7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDpvcMwJeK", "vitalik.eth", { wallet: "0xabcdef012345" }, ["x"], "wallet 0xabcdef", "a".repeat(200), true];
+  const kept = DIAGNOSTIC_ALLOWLIST.flatMap((k) => leaks.map((v) => [k, v, scrubDiagnostic({ [k]: v })[k]])).filter(([, , out]) => out !== "[redacted]");
+  check("E1/G: no body, query, wallet, name, nested value or long text passes through any allowed attribute", kept.length === 0, kept.slice(0, 5));
+  const row = { logical_id: "req-12", at: "2026-12-01T00:00:00.000Z", route_class: "asset_rating", outcome: "good", reason: "ok", latency_ms: 12.5, job: "warm-prices", slot: "2026-12-01T00:00Z" };
+  check("E1/G: a proper row passes unchanged", JSON.stringify(scrubDiagnostic(row)) === JSON.stringify(Object.fromEntries(DIAGNOSTIC_ALLOWLIST.map((k) => [k, row[k]]))), scrubDiagnostic(row));
+
+  const cfg = { budget: 10, burnThreshold: 0.2 };
+  const gone = replayBudget([...Array.from({ length: 29 }, (_, index) => ({ index, eligible: null, bad: null })), { index: 29, eligible: 100, bad: 0 }], cfg);
+  check("E1/G: one clean window after 29 missing ones gives no claim for the period", gone.finalState === WINDOW_STATE.HEALTHY && gone.periodClaim === null && gone.withheldClaims.length === 29, gone);
+  const full = replayBudget([{ index: 0, eligible: 100, bad: 4 }, { index: 1, eligible: 0, bad: 0 }, { index: 2, eligible: 50, bad: 1 }], cfg);
+  check("E1/G: a completely measured period has one, and a period with no demand has none", JSON.stringify(full.periodClaim) === '{"good":145,"eligible":150,"within_budget":true}' && replayBudget([{ index: 0, eligible: 0, bad: 0 }], cfg).periodClaim === null, full);
+  const broken = [{ bad: NaN }, { bad: -1 }, { bad: 101 }, { eligible: "100" }, { eligible: 1.5, bad: 0 }, { unknown: 20 }, { unknown: "?" }].map((o) => ({ index: 0, eligible: 100, bad: 1, ...o }));
+  check("E1/G: counts that cannot be right, or requests of unknown outcome, give no claim and an unknown window",
+    broken.every((w) => claimForWindow(w) === null && replayBudget([w], cfg).finalState === WINDOW_STATE.UNKNOWN), broken.map((w) => claimForWindow(w)));
+
+  const slot = "2026-12-01T00:00:00.000Z", at = Date.parse("2026-12-01T02:00:00Z");
+  const seen = (observed_at) => slotCoverage([slot], [{ run_id: "r", slot, status: "completed", assets: { x: { observed_at } } }], { now: at, assets: ["x"] });
+  check("E1/G: a slot whose observation time is unreadable or in the future is not covered and gives no age",
+    ["soon", "2026-12-02T00:00:00Z"].every((o) => seen(o).counts.covered === 0 && seen(o).fact_age_s.x === null) && seen("2026-12-01T01:00:00Z").fact_age_s.x === 3600, seen("soon"));
 }
 
 const failed = results.filter((r) => !r.ok);

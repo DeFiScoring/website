@@ -16,7 +16,7 @@ DeFi Scoring publishes **two separate scores**. They answer different questions,
 
 | Score | Range | Direction | Subject | Endpoint |
 | :--- | :--- | :--- | :--- | :--- |
-| **Wallet Score** | 300 – 850 | Higher = more creditworthy | A single wallet address | `GET /api/wallet-score` |
+| **Wallet Score** | 300 – 850 | Higher = stronger on-chain record | A single wallet address | `GET /api/wallet-score` |
 | **Protocol Safety Score** | 0 – 100 | Higher = safer | A DeFi protocol | `GET /api/score/{slug}` |
 
 Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100). Asset risk ratings, which run on a demo model and are not published, are described in [section 7](#asset-risk).
@@ -27,7 +27,7 @@ Most of this page documents the **wallet score**, which is what the dashboard, t
 
 Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
 
-The wallet score is a FICO-style index computed from on-chain activity only. There is no off-chain data, no KYC, no self-reported input, and no manual override.
+The wallet score is a rule-based index computed from on-chain activity only. It has not been validated against outcomes and is not a basis for a lending decision. There is no off-chain data, no KYC, no self-reported input, and no manual override.
 
 ### 1.1 Chain coverage
 
@@ -256,7 +256,7 @@ These four thresholds are defined once in the scoring engine and mirrored everyw
 **A wallet we cannot score returns `scored: false` and `score: null` — never an invented number.**
 </div>
 
-Credit bureaus settled this decades ago: a thin file is *unscorable*, not *poor*. Emitting a low number for an address we know nothing about would be a fabrication, and it would be indistinguishable from a genuine low score.
+A wallet with almost no history is *unscorable*, not *poor*. Emitting a low number for an address we know nothing about would be a fabrication, and it would be indistinguishable from a genuine low score.
 
 Two conditions produce an unscored result:
 
@@ -293,7 +293,7 @@ The dates each version was in use, and the coverage and corrections of published
 - **Account age stops at Tier 1.** All five Tier 1 chains are queried, but a wallet whose entire history predates its Tier 1 activity — living only on Gnosis, Linea, zkSync Era or another Tier 2 chain — is still under-rated.
 - **An account age can be a lower bound.** When a Tier 1 chain was not read, the age counts from the oldest date found on the others, and the wallet may be older. The rationale then says "At least" and names the chains.
 - **Uniswap V3 positions are read on four chains.** Ethereum, Optimism, Arbitrum and Polygon. On Base and BNB Chain the Uniswap contracts have other addresses, which the scan does not read yet. A position there is reported as **not checked** and does not count towards the score, so a wallet that provides liquidity only on Base keeps the neutral 50.
-- **LP valuation needs a batch RPC endpoint.** Valuing positions costs six batched reads per chain; without an Alchemy key the worker cannot batch them affordably and the pillar falls back to counting positions. The rationale says which basis was used, so a count-based score is never mistaken for a statement about capital.
+- **LP valuation needs a node.** Valuing positions costs six batched reads per chain; without a node for a chain the worker cannot batch them affordably and the pillar falls back to counting positions. The rationale says which basis was used, so a count-based score is never mistaken for a statement about capital.
 - **Point-in-time.** The score reflects the moment of the scan. A health factor can deteriorate within a single block.
 - **Prices depend on third-party feeds.** When every price tier is unavailable, tokens are still detected but unpriced, and portfolio health degrades to `real: false`.
 - **No Sybil resistance.** The score describes an address, not a person. One person may hold many addresses, and one address may be controlled by many people.
@@ -364,7 +364,7 @@ Contract-level pattern analysis is available separately through the AI contract 
 | Source | Used for |
 | :--- | :--- |
 | **Etherscan v2 API** | Native and token balances, contract calls, first-transaction age, source verification |
-| **Alchemy** | Where it is set up: balances, contract calls, event logs, and the first-transaction date of a chain the explorer did not answer for |
+| **Our own nodes** | Where one is set up: native balances, contract calls and event logs |
 | **Aave V3 contracts** | Health factor, collateral, debt (read directly on-chain) |
 | **Spark (SparkLend) contracts** | Health factor, collateral, debt (read directly on-chain — same ABI as Aave V3) |
 | **Morpho Blue contracts** | Per-market position, market state and oracle price (read on-chain); markets discovered from the wallet's `Borrow` logs |

@@ -9,6 +9,7 @@ import {
   NARRATIVE_STATES, NARRATIVE_LABEL, generateNarrative, parseModelJson, stripScores, narrativeCacheKey, fromCache, displayFor, inputHash,
   UNAVAILABLE_REASONS, narrativeContext, checkAgainstClassification, CLASSIFICATION_VOCABULARY, attachNarrative,
 } from "../worker/lib/ai-narrative.js";
+import { handleProfile } from "../worker/handlers/profile.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -218,6 +219,34 @@ check("input hash is deterministic and input-sensitive", (await inputHash("a")) 
   check("S05-080: every generateNarrative call in this suite passes a stub or no binding", [...read("test/ai-narrative.mjs").matchAll(/generateNarrative\(\{ call: ([^,]+),/g)].every((m) => /^(stub\(|undefined|\(\) => new Promise)/.test(m[1])));
   const again = await generateNarrative({ call: stub({ response: hostile }), json: true, validate: auditShape, input: rated, ...M });
   check("S05-080: the same stub and input give the same envelope", JSON.stringify(again) === JSON.stringify(env));
+}
+
+// ── the wallet-profile prompt says what its number is ──────────────────────
+{
+  const kv = () => { const m = new Map(); return { m, get: async (k) => (m.has(k) ? JSON.parse(m.get(k)) : null), put: async (k, v) => { m.set(k, v); } }; };
+  const reply = { response: JSON.stringify({ riskProfile: "Moderate", summary: "s", recommendations: [{ project: "p", reason: "r", riskLevel: "Low" }] }) };
+  const cache = kv();
+  const ask = async (body) => {
+    const prompts = [];
+    const res = await handleProfile(new Request("https://example.test/api/profile", { method: "POST", body: JSON.stringify(body) }), { AI: { run: async (_m, input) => { prompts.push(input.messages.map((m) => m.content).join("\n")); return reply; } }, PROFILE_CACHE: cache });
+    return { status: res.status, body: await res.json(), prompts };
+  };
+  const wallet = "0x" + "11".repeat(20);
+  const now = await ask({ wallet, alignmentScore: 40, recentActivity: "a" });
+  check("profile prompt: the alignment score is named and given out of 100",
+    now.status === 200 && now.prompts.length === 1 && now.prompts[0].includes("Alignment with the chosen target profile: 40 out of 100"), now.prompts);
+  check("profile prompt: nothing in it calls the number a credit score or sets it on a scale to 850", !/credit|850/i.test(now.prompts[0]), now.prompts);
+  const old = await ask({ wallet, deFiScore: 40, recentActivity: "a" });
+  check("profile prompt: a page that still sends the old field is answered, with no scale claimed for its number",
+    old.status === 200 && old.prompts.length === 1 && old.prompts[0].includes("Score sent by the page: 40 (its scale is not known") && !/credit|850|out of 100/i.test(old.prompts[0]), old);
+  check("profile cache: the two wordings do not share an answer, and the same request is answered from the cache",
+    cache.m.size === 2 && (await ask({ wallet, alignmentScore: 40, recentActivity: "a" })).body.cached === true, [...cache.m.keys()]);
+  const bad = [];
+  for (const v of [101, -1, "40", {}, true]) { const r = await ask({ wallet, alignmentScore: v }); bad.push([r.status, r.prompts.length]); }
+  check("profile: an alignment score that is not a number from 0 to 100 is refused before the model is called", bad.every(([s, n]) => s === 400 && n === 0), bad);
+  check("profile: 0 is a score, not a missing one", (await ask({ wallet, alignmentScore: 0 })).prompts[0].includes(": 0 out of 100"));
+  const missing = await ask({ wallet });
+  check("profile: a request without a score names the field that is missing", missing.status === 400 && missing.body.error === "wallet and alignmentScore are required", missing);
 }
 
 const failed = results.filter((r) => !r.ok);

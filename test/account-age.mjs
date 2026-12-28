@@ -40,8 +40,8 @@ const TEXT = {
 /* ---------- the stand-in ---------- */
 
 // What a chain answers. The explorer: the days since the first transaction, null for a chain without one, a
-// key of TEXT, { http } or { result }, and a list for one answer per try (the last one stays). The node: the
-// same for `from` and `to`, or { http }. "hangs" never answers, { after, then } answers late. A chain not
+// key of TEXT, { http } or { result }, and a list for one answer per try (the last one stays). `node`
+// sets up our nodes. "hangs" never answers, { after, then } answers late. A chain not
 // named has no transactions. `unread` names the chains whose balances or lending positions give no answer.
 let explorer, node, holds, others, noBalances, noLending, noVotes, sent, clock, waits;
 const realWait = EXPLORER_RETRY.wait;
@@ -51,7 +51,7 @@ function world(w = {}) {
   ({ explorer = {}, node = null, holds = true, others = "up" } = w);
   ({ balances: noBalances = [], lending: noLending = [], votes: noVotes = false } = w.unread || {});
   sent = []; waits = []; clock = 0;
-  return { ETHERSCAN_API_KEY: "synthetic", ...(node ? { ALCHEMY_KEY: "synthetic" } : {}), DEFI_CACHE: w.cache || new KV() };
+  return { ETHERSCAN_API_KEY: "synthetic", ...(node ? Object.fromEntries(TIER1.map((c) => [`RPC_URL_${c.chainId}`, `https://node-${c.chainId}.invalid/`])) : {}), DEFI_CACHE: w.cache || new KV() };
 }
 
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -71,12 +71,6 @@ function explorerSays(a, init) {
   if (!TEXT[a]) throw new Error("no such answer: " + JSON.stringify(a));
   return J({ status: "0", message: "NOTOK", result: TEXT[a] });
 }
-function nodeSays(a) {
-  if (a == null) return { result: { transfers: [] } };
-  if (typeof a === "number") return { result: { transfers: [{ metadata: { blockTimestamp: new Date(secondsAgo(a) * 1000).toISOString() } }] } };
-  return a;
-}
-
 const ZEROS = "0x" + "0".repeat(64 * 6);   // enough words for every contract read of a scan: no position
 // The worker takes any error for a failed read, so a mistake in here is written down as well.
 const mistakes = [];
@@ -86,29 +80,23 @@ globalThis.fetch = (input, init = {}) => answer(input, init).catch((e) => {
 });
 async function answer(input, init) {
   const url = new URL(String(input?.url || input)), q = url.searchParams, host = url.hostname;
-  const rpc = typeof init.body === "string" && host.endsWith(".g.alchemy.com") ? JSON.parse(init.body) : null;
+  const rpc = typeof init.body === "string" && /^node-\d+\.invalid$/.test(host) ? JSON.parse(init.body) : null;
   if (host === "api.etherscan.io" && q.get("action") === "txlist") {
     const chain = CHAINS.find((c) => String(c.chainId) === q.get("chainid")).id;
     const script = [explorer[chain] ?? null].flat(), tries = sent.filter((s) => s.to === "explorer" && s.chain === chain).length;
     sent.push({ to: "explorer", chain, at: clock });
     return explorerSays(script[Math.min(tries, script.length - 1)], init);
   }
-  if (Array.isArray(rpc) && rpc[0].method === "alchemy_getAssetTransfers") {
-    const chain = CHAINS.find((c) => host === `${c.alchemy}.g.alchemy.com`).id, says = node[chain] ?? {};
-    sent.push({ to: "node", chain, at: clock, rpc });
-    if (says === "hangs") return hang(init);
-    if (says.http) return new Response("", { status: says.http });
-    return J(rpc.map((c) => ({ jsonrpc: "2.0", id: c.id, ...nodeSays(c.params[0].fromAddress ? says.from : says.to) })));
-  }
+  if (rpc && others !== "down" && ![rpc].flat().every((c) => ["eth_getBalance", "eth_call", "eth_getLogs"].includes(c.method))) throw new Error("the node was asked for " + JSON.stringify(rpc));
   sent.push({ to: "other" });
   if (others === "down") return new Response("", { status: 503 });
-  const at = CHAINS.find((c) => (host === "api.etherscan.io" ? String(c.chainId) === q.get("chainid") : host === `${c.alchemy}.g.alchemy.com`))?.id;
+  const at = CHAINS.find((c) => (host === "api.etherscan.io" ? String(c.chainId) === q.get("chainid") : host === `node-${c.chainId}.invalid`))?.id;
   const kind = [rpc].flat()[0]?.method || q.get("action");
-  if (at && ({ balance: noBalances, tokentx: noBalances, eth_getBalance: noBalances, alchemy_getTokenBalances: noBalances, eth_call: noLending }[kind] || []).includes(at)) return new Response("", { status: 503 });
+  if (at && ({ balance: noBalances, tokentx: noBalances, eth_getBalance: noBalances, eth_call: noLending }[kind] || []).includes(at)) return new Response("", { status: 503 });
   if (noVotes && host === "hub.snapshot.org") return new Response("", { status: 503 });
   if (rpc) {
-    const answers = { eth_getBalance: holds && host.startsWith("eth-") ? "0xde0b6b3a7640000" : "0x0",
-      alchemy_getTokenBalances: { tokenBalances: [] }, eth_call: ZEROS, eth_getLogs: [] };
+    const answers = { eth_getBalance: holds && host === "node-1.invalid" ? "0xde0b6b3a7640000" : "0x0",
+      eth_call: ZEROS, eth_getLogs: [] };
     const one = (c) => ({ jsonrpc: "2.0", id: c.id, result: answers[c.method] });
     return J(Array.isArray(rpc) ? rpc.map(one) : one(rpc));
   }
@@ -148,7 +136,7 @@ for (const [answer, want] of [
 }
 eq("the same text for a contract read is the same refusal", explorerRefusal(new Error("etherscan-rpc: " + TEXT.busy)), "busy");
 eq("a refusal by another provider, or no error at all, is none of them",
-  [new Error("alchemy http 429"), new Error("alchemy: " + TEXT.busy), new Error("subrequest_budget_exhausted"), undefined].map(explorerRefusal), [null, null, null, null]);
+  [new Error("node http 429"), new Error("node: " + TEXT.busy), new Error("subrequest_budget_exhausted"), undefined].map(explorerRefusal), [null, null, null, null]);
 const inDays = (days) => String(secondsAgo(-days));
 for (const [name, result] of [["a text instead of the list", "synthetic"], ["a transaction without its time", [{ hash: "0x1" }]], ["a time of zero", [{ timeStamp: "0" }]],
   ["a time ten days ahead", [{ timeStamp: inDays(10) }]], ["a time in milliseconds", [{ timeStamp: secondsAgo(400) + "000" }]], ["a time in microseconds", [{ timeStamp: secondsAgo(400) + "000000" }]]]) {
@@ -190,82 +178,36 @@ for (const [name, result] of [["a text instead of the list", "synthetic"], ["a t
   }
 }
 
-/* ---------- the node as second source ---------- */
+/* ---------- a node is no source for this date ---------- */
 {
-  const both = { from: 300, to: 900 };
-  for (const answer of ["busy", "spent", "plan", { http: 503 }]) {
-    const env = world({ explorer: { [ETH]: answer, [OP]: 20 }, node: { [ETH]: both } });
-    const r = await getFirstTxTimestamps(TIER1, env, W);
-    check(`explorer ${JSON.stringify(answer)}: the node is asked at once, for that chain only, and nothing waits`,
-      same(read(r), [900, 20, null, null, null]) && same(asked("node"), [ETH]) && same(asked("explorer"), IDS) && !waits.length, { r: read(r), sent, waits });
-  }
-  const env = world({ explorer: { [ETH]: "busy" }, node: { [ETH]: both } });
-  await getFirstTxTimestamps([TIER1[0]], env, W);
-  const common = { fromBlock: "0x0", toBlock: "latest", category: ["external"], order: "asc", maxCount: "0x1", excludeZeroValue: false, withMetadata: true };
-  eq("one batch of two calls: the oldest external transfer from the address and the oldest one to it",
-    sent.find((s) => s.to === "node")?.rpc.map((c) => [c.method, c.params]),
-    [["alchemy_getAssetTransfers", [{ ...common, fromAddress: W }]], ["alchemy_getAssetTransfers", [{ ...common, toAddress: W }]]]);
-
-  for (const [name, says, want] of [
-    ["the older direction counts, sent", { from: 900, to: 300 }, 900],
-    ["the older direction counts, received", { from: 300, to: 900 }, 900],
-    ["one direction empty: the date of the other", { from: null, to: 300 }, 300],
-    ["both directions empty: no history", {}, null],
-    ["one direction failed", { from: 900, to: { error: { code: -32000, message: "synthetic" } } }, "not read: busy"],
-    ["no list of transfers", { from: 900, to: { result: {} } }, "not read: busy"],
-    ["a transfer without its time", { from: 900, to: { result: { transfers: [{ hash: "0x1" }] } } }, "not read: busy"],
-    ["a time that is no date", { from: { result: { transfers: [{ metadata: { blockTimestamp: "soon" } }] } } }, "not read: busy"],
-    ["a time ten days ahead", { from: -10, to: 900 }, "not read: busy"],
-    ["an error status", { http: 500 }, "not read: busy"],
-  ]) {
-    const env = world({ explorer: { [ETH]: "busy" }, node: { [ETH]: says } });
-    eq(`the node: ${name}`, read(await getFirstTxTimestamps([TIER1[0]], env, W)), [want]);
-  }
-  eq("node and explorer both failed: only the busy explorer is asked again, the node once", [asked("explorer"), asked("node"), waits], [[ETH, ETH, ETH], [ETH], [1100, 1100]]);
-
-  const left = await getFirstTxTimestamps([TIER1[1]], world({ explorer: { [OP]: "plan" }, node: { [OP]: { http: 500 } } }), W);
-  check("left out by the plan, and the node failed: a failed read, not a chain nobody can read", !left[0].ok && left[0].refusal === null && !waits.length, left);
-  for (const [name, says] of [["HTTP 403", { http: 403 }], ["no such method", { from: { error: { code: -32601, message: "synthetic" } }, to: { error: { code: -32601, message: "synthetic" } } }]]) {
-    const both = await getFirstTxTimestamps([TIER1[1]], world({ explorer: { [OP]: "plan" }, node: { [OP]: says } }), W);
-    check(`left out by the plan, and by the node as well (${name}): nobody here can read it`, !both[0].ok && both[0].refusal === "plan" && !waits.length, both);
-    const busy = await getFirstTxTimestamps([TIER1[1]], world({ explorer: { [OP]: "busy" }, node: { [OP]: says } }), W);
-    check(`...but a busy explorer stays a failed read (${name})`, busy[0].refusal === "busy", busy);
-  }
-  const none = await getFirstTxTimestamps([GNOSIS], world({ explorer: { gnosis: "plan" }, node: {} }), W);
-  check("a chain the node does not serve is not asked there", none[0].refusal === "plan" && !asked("node").length, { none, sent });
+  // A node keeps no index of the transactions of an address, so no call to it can answer.
+  const env = world({ explorer: { [ETH]: "busy", [OP]: "plan", [BASE]: 20 }, node: {} });
+  const r = await getFirstTxTimestamps(TIER1, env, W);
+  check("with our nodes set up: only the explorer is asked, and a chain its plan leaves out stays named as that",
+    same(read(r), ["not read: busy", "not read: plan", null, 20, null]) && sent.every((s) => s.to === "explorer") && same(asked("explorer"), [...IDS, ETH, ETH]), { r: read(r), sent });
 }
 
 /* ---------- the limits: the scheduled run's requests, and the time ---------- */
 {
   const busy = Object.fromEntries(IDS.map((id) => [id, "busy"]));
   let budget = { limit: 3, used: 0 };
-  let r = await withScoringBudget(budget, () => getFirstTxTimestamps(TIER1, world({ explorer: busy, node: {} }), W));
-  check("the run's requests used up in the first round: no node, no pause, nothing more",
-    r.every((x) => !x.ok) && sent.length === 3 && !asked("node").length && !waits.length, { r: read(r), sent, waits });
+  let r = await withScoringBudget(budget, () => getFirstTxTimestamps(TIER1, world({ explorer: busy }), W));
+  check("the run's requests used up in the first round: no pause, nothing more",
+    r.every((x) => !x.ok) && sent.length === 3 && !waits.length, { r: read(r), sent, waits });
   budget = { limit: 6, used: 0 };
   r = await withScoringBudget(budget, () => getFirstTxTimestamps(TIER1, world({ explorer: busy }), W));
   check("used up while asking again: the lookup stops there", r.every((x) => !x.ok) && sent.length === 6 && budget.used === 6 && waits.length < 4, { r: read(r), sent, waits });
 
   const { wait, limitMs } = EXPLORER_RETRY;
-  Object.assign(EXPLORER_RETRY, { wait: realWait, limitMs: 1000 });   // two thirds of a second for the node, also on a slow machine
-  r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "hangs", [OP]: 20 }, node: { [ETH]: { to: 900 } } }), W);
-  eq("an explorer that hangs leaves the node time to answer", read(r), [900, 20, null, null, null]);
   // One chain that hangs or is slow, and another one that was only busy. The pauses are the stand-in's.
   Object.assign(EXPLORER_RETRY, { wait, limitMs: 1500 });
   r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: ["busy", 2294], [BASE]: "hangs", [POL]: 200 } }), W);
   eq("a chain that hangs does not keep the busy one from its next try", [read(r), asked("explorer").slice(5)], [[2294, null, null, "not read: null", 200], [ETH]]);
   r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: ["busy", 2294], [BASE]: { after: 800, then: 3000 } } }), W);
   eq("a slow chain keeps its request until the limit", [read(r), asked("explorer").slice(5)], [[2294, null, null, 3000, null], [ETH]]);
-  r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: ["busy", 2294] }, node: { [ETH]: "hangs" } }), W);
-  eq("a node that hangs does not keep the busy explorer from its next try", [read(r)[0], asked("explorer").slice(5)], [2294, [ETH]]);
-  const t1 = performance.now();
-  r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "hangs" }, node: { [ETH]: { to: 900 } } }), W);
-  check("everything read: the lookup ends, and the request still open is given up", read(r)[0] === 900 && performance.now() - t1 < 1400, { r: read(r), took: performance.now() - t1 });
   Object.assign(EXPLORER_RETRY, { wait: realWait, limitMs: 100 });
   r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "hangs", [OP]: 20 } }), W);
-  eq("without a node a chain that hangs is not read; the others keep their answers", read(r), ["not read: null", 20, null, null, null]);
-  r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "hangs", [OP]: 20 }, node: { [ETH]: "hangs" } }), W);
-  eq("a node that hangs as well ends with the limit", read(r), ["not read: null", 20, null, null, null]);
+  eq("a chain that hangs is not read; the others keep their answers", read(r), ["not read: null", 20, null, null, null]);
   const t0 = performance.now();
   r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "busy" } }), W);
   const took = performance.now() - t0;
@@ -336,11 +278,10 @@ for (const [name, says, want, failed] of [
   eq("a complete reading has the fields it always had, and no others", Object.keys(full.age),
     ["weight", "real", "value", "ageDays", "firstTxAt", "firstTxChain", "cached", "chainsQueried", "chainsAnswered", "rationale"]);
 
-  // Every lookup refused, a node for all chains: the case that used to leave the history and the badge empty.
-  const s = await scan(world({ explorer: Object.fromEntries(IDS.map((id) => [id, "busy"])), node: { [ETH]: { from: 2294, to: 2290 }, [OP]: { to: 20 } } }));
-  check("scan, explorer busy, the node answers: the true age, complete and stored, without a pause",
-    s.age.rationale === "2294 days since first transaction (oldest on Ethereum)." && !("chainsUnread" in s.age) && !s.failed.length && s.stored && !waits.length,
-    { age: s.age, failed: s.failed, stored: s.stored, waits });
+  // The whole scan with our nodes: the same age, and the nodes answered the other reads.
+  const s = await scan(world({ explorer: { [ETH]: 2294 }, node: {} }));
+  check("scan, our nodes set up and every chain answered: complete and stored",
+    s.age.rationale === "2294 days since first transaction (oldest on Ethereum)." && !s.failed.length && s.stored, { age: s.age, failed: s.failed, stored: s.stored });
 }
 
 /* ---------- the kept record ---------- */
@@ -404,9 +345,6 @@ for (const [name, says, want, failed] of [
   eq("the next wallet does not ask them, so a busy explorer cannot turn them into failed reads",
     [asked("explorer"), a.chainsQueried, a.chainsUnread, a.rationale, waits],
     [[ETH, ARB, POL], 3, unread("chain_not_scanned", OP, BASE), "At least 120 days since first transaction (oldest on Ethereum). Optimism and Base are not checked.", []]);
-  a = await pillarAccountAge(world({ cache, explorer: says, node: { [OP]: { to: 900 } } }), W);
-  eq("with a node set up they are asked at once, and the age is complete", [asked("explorer"), asked("node"), a.rationale],
-    [[OP, BASE], [OP, BASE], "900 days since first transaction (oldest on Optimism)."]);
 }
 
 /* ---------- a wallet with nothing to score ---------- */
@@ -431,9 +369,9 @@ for (const [name, says, want, failed] of [
       result.scored === false && result.reason === "no_onchain_history" && untouched && result.explanation === NONE + sentence, result);
   }
   // A wallet can hold tokens that it never sent, so without its balances nobody can call it empty.
-  for (const alchemy of [null, {}]) {
-    const { result, untouched } = await scan(world({ explorer: { [OP]: "plan", [BASE]: "plan" }, node: alchemy && { [OP]: { http: 403 }, [BASE]: { http: 403 } }, unread: { balances: IDS, lending: IDS } }));
-    check(`no balance could be read${alchemy ? ", with a node" : ""}, and some chains answer "no transactions": unavailable, and it says why`,
+  for (const nodes of [null, {}]) {
+    const { result, untouched } = await scan(world({ explorer: { [OP]: "plan", [BASE]: "plan" }, node: nodes, unread: { balances: IDS, lending: IDS } }));
+    check(`no balance could be read${nodes ? ", with a node" : ""}, and some chains answer "no transactions": unavailable, and it says why`,
       result.scored === false && result.reason === "data_unavailable" && untouched && result.explanation === "Too little could be read for this wallet, so no score can be computed right now. " +
         "Not read: its transaction history on Optimism and Base; its balances; its DeFi positions. Try again shortly.", result);
   }

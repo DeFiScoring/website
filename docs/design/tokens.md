@@ -67,12 +67,13 @@ are data status.
 
 ## Not migrated yet
 
-The baseline is 1092 literals in 58 files (1331 at the start). Largest
+The baseline is 985 literals in 56 files (1331 at the start). Largest
 remaining: `dashboard.css`, `landing.css` (component rules), `admin.css`
 and inline styles in some scripts. A literal moves to a token only when the
 token's role fits the property (a border takes a border token), not just
 because the values are equal today: equal dark values can differ in light.
-The heatmap in `charts-forms.js` keeps its continuous `hsl()` green-to-red scale. It is not
+The heatmap in `charts-forms.js` keeps its continuous `hsl()` green-to-red scale for rated
+holdings; an unrated one uses surface and text tokens. The scale is not
 a Chart.js chart, its band cut-offs belong to #178 and its form to the chart
 catalogue (#534), so it stays in the baseline until those decide it.
 

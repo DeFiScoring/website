@@ -576,7 +576,7 @@ else {
 section("T20 evaluation keeps the same held-out cases across template and model comparisons");
 {
   const E = await load(S15, "worker/lib/heldout-eval.js");
-  const SV = await load(S15, "worker/lib/analysis-studio-view.js");
+  const SV = await load(S15, "assets/js/pro/analysis-studio-view.js");
   if (!E) skip("T20 held-out evaluation (#866)", "PU_S15_ROOT not set");
   else {
     const { cases, key } = E.generateCases();

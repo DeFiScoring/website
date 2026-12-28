@@ -60,7 +60,7 @@ Each part keeps the producer's `source_digest` and the `input_digests` behind it
 | Blocker | Meaning |
 |---|---|
 | `candidate_invalid` | Unknown kind, malformed, digest mismatch, or the generation fails verification for a reason other than revocation |
-| `candidate_contains_revoked` | The candidate, one of its lessons, a lesson's source, the adapter's protocol or its training generation is revoked |
+| `candidate_contains_revoked` | The candidate, one of its lessons, a lesson's source, a crosswalk id of either (`record_ids`), the adapter's protocol or its training generation is revoked |
 | `evidence_missing` | One of the four evidence parts is absent |
 | `evidence_invalid` | An evidence part's digest does not match its content (edited after digesting), or its list of gates, tests or fixtures is not a list of objects |
 | `evidence_revoked` | An evidence part's digest, or the digest of the report it came from, is in the revocation notice |
@@ -172,7 +172,7 @@ node --no-warnings --import ./test/lib/net-guard.mjs test/intel-promotion.mjs
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-promotion-evidence.mjs
 ```
 
-The second suite runs the real INT-029, INT-040, INT-064, INT-066 and INT-067 modules on synthetic inputs, through the adapters, to a decision. The first suite's 107 checks use three synthetic generations built with `consolidate.build` and synthetic
+The second suite runs the real INT-029, INT-040, INT-064, INT-066 and INT-067 modules on synthetic inputs, through the adapters, to a decision. The first suite uses three synthetic generations built with `consolidate.build` and synthetic
 evidence and approvals.
 
 ## Limitations

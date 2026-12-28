@@ -4,7 +4,7 @@
 - **Tests:** `test/economic-admission.mjs` (suite prints its count).
 - **Fixture:** `test/fixtures/admission/packets.json`.
 - **Proposed tables:** `test/fixtures/admission/proposed-economic-coverage.sql`. This is not a migration; a slot is requested on #200.
-- **Contract:** `1.0.0`. **Matrix:** `admission-matrix/1`.
+- **Contract:** `1.1.0`. **Matrix:** `admission-matrix/1`.
 
 **Status: fixture only.** The deployment, implementation and configuration ids are fixture labels, not real addresses or hashes. No real Aave V3 position or issuer route is qualified here; the no-go is recorded below. Records whose evidence is `synthetic` resolve with `fixture_only: true` and `usable: false` unless a test passes `allowSynthetic`. A fixture verdict therefore cannot switch on production data.
 
@@ -28,11 +28,11 @@ It also carries:
 
 | Verdict | When |
 |---|---|
-| `unsupported` | No record matches **every** key field. The reason names the first mismatch: `other_network`, `other_deployment`, `other_version`, `other_configuration`, `other_asset_or_share_class`, `route_not_covered`, `holder_unsupported`, `purpose_not_covered`. Also returned when no record is in force at `at`. |
-| `withdrawn` | The record was withdrawn at or before `at`. The reason is recorded. |
-| `suspended` | A material upgrade of the same chain and deployment to another implementation, after the record took effect and at or before `at`. `detail.suspended_from` is the upgrade time. |
-| `suspended`, `upgrade_unresolved` | Such an upgrade whose materiality is not stated or whose date cannot be read. Only `material: false`, or a date outside the interval, leaves the use admitted. |
-| `candidate` | Something is missing (`detail.gaps`): evidence manifest, implementation evidence, known fee behaviour, a reconciled packet, a recorded review, a next review date, or the review is overdue. A review or evidence with no readable date, or a date after `at`, counts as missing (`review_date_invalid`, `evidence_date_invalid`). A reinstatement also needs evidence collected and a review recorded after the upgrade. The upgrade history decides that a record is a reinstatement; `reinstates` alone also does, from its own effective start. |
+| `unsupported` | No record matches **every** key field. The reason names the first mismatch: `other_network`, `other_deployment`, `other_version`, `other_configuration`, `other_asset_or_share_class`, `route_not_covered`, `holder_unsupported`, `purpose_not_covered`. Also returned when no record is in force at `at`, and when the use leaves a key field out (`claim_incomplete`, with `detail.missing`). Hex addresses and hashes are compared without regard to letter case. |
+| `withdrawn` | The record was withdrawn at or before `at`. The reason is recorded. Of two records with one key and one start, a withdrawn one decides. |
+| `suspended` | A material change of the same chain and deployment to another implementation, or to another `config_hash` when the change states one, at or before `at`. A change from before the record took effect counts too, unless a later one came back to what the record covers. `detail.suspended_from` is the time of the change. |
+| `suspended`, `upgrade_unresolved` | Such an upgrade whose materiality, chain or deployment is not stated or whose date cannot be read. Only `material: false`, or a date after `at`, leaves the use admitted. |
+| `candidate` | Something is missing (`detail.gaps`): evidence manifest, implementation evidence, known fee behaviour, a reconciled packet, a recorded review, a next review date, or the review is overdue. A review or evidence with no readable date, or a date after `at`, counts as missing (`review_date_invalid`, `evidence_date_invalid`), and so does a review from before the evidence (`review_before_evidence`). The route's own terms must be recorded (`terms_missing`) and the other route's must not (`terms_mixed`). Two records with one key and one start (`records_conflict`), or a record with an unreadable effective date (`effective_date_invalid`), admit nothing. A reinstatement also needs evidence collected and a review recorded after the upgrade, or after the withdrawal of an earlier record for the same use. The upgrade history decides that a record is a reinstatement; `reinstates` alone also does, from its own effective start. |
 | `admitted` | None of the above. |
 
 `blocked_by` is separate from the verdict:
@@ -51,7 +51,8 @@ Evidence that does not state `synthetic: false` is treated as synthetic. A withd
 `opening + in − out − fees + rounding = closing`
 
 The check is exact. It also requires:
-- a receipt for every movement, and no receipt used by two movements;
+- a receipt reference for every movement, and no receipt used by two movements, in any letter case;
+- the unit's stated decimals, no amount finer than them, and no negative balance;
 - a direction of `in` or `out` for every movement (anything else is refused, not counted as an outflow);
 - known fee behaviour, and every fee a non-negative decimal;
 - rounding no finer than the unit's decimals, and no larger than one native unit. A non-zero rounding needs the stated `decimals`.
@@ -61,6 +62,7 @@ Before 2026-12-17 (DFS-20261218-S02), a rounding of `5`, a negative fee, a missp
 `reconcileRedemption` keeps the six stages apart: eligibility, claim, request, entitlement, transfer and settled receipt.
 - A request with no settlement receipt is `pending`.
 - A missing or negative amount, or a receipt or request with no readable time, is `unreconciled`.
+- A settlement receipt with no `ref`, or with a `status` other than `success`, a request for nothing, or one below a stated `minimum`, is `unreconciled`.
 - Otherwise: entitlement = request − fee, transfer = entitlement, receipt = transfer, and the receipt must not come before the request.
 
 ## Matrix `admission-matrix/1` (fixture)

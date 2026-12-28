@@ -32,6 +32,8 @@ const codes = (r) => checkSourceModes(r, { admission: ADMISSION }).map((p) => p.
   check(`record: ${Object.keys(RECORD.families).length} families on all ${ALL_CHAIN_IDS.length} chains, every cell present and valid`, codes(RECORD).length === 0 && RECORD.rows.length === Object.keys(RECORD.families).length * 11, codes(RECORD));
   check("record: it is proposed, no approval is recorded and no row is approved", RECORD.status === "proposed" && RECORD.approval === null && RECORD.rows.every((r) => r.approved === false) && RECORD.questions.every((q) => q.answer === null));
   check("record: the committed view is current and says the values are not approved", read("docs/decisions/rating-source-modes.md") === renderSourceModes(RECORD) && /Nothing in this record is approved/.test(renderSourceModes(RECORD)));
+  const linked = (value) => value === "docs/decisions/rating-source-modes.json";
+  check("record: decision D02 and the data plane record link to it", linked(JSON.parse(read("docs/decisions/source-activation-packet.json")).decisions.find((d) => d.id === "D02-strict-mode-adoption").see) && linked(JSON.parse(read("docs/architecture/data-plane.json")).node_independence.sources_per_rating));
   const edit = (fn) => { const r = clone(RECORD); fn(r); return codes(r); };
   const cell = (r, f, c) => r.rows.find((x) => x.family === f && x.chain === c);
   const cases = {
@@ -72,7 +74,7 @@ async function mk({ flags = {}, views = {}, database = db, record = APPROVED, wr
   return { reader, lines, ends };
 }
 const countingDb = (d) => { const o = { n: 0, prepare(q) { o.n++; return d.prepare(q); } }; return o; };
-const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async (served) => { f.calls++; if (value !== null) served(tier); return value; }; f.calls = 0; return f; };
+const legacyOf = (value = LEGACY, tier = "legacy_etherscan") => { const f = async (served) => { f.calls++; if (value !== null) served(tier); return value; }; f.calls = 0; return f; };
 
 /* ---------- off ---------- */
 {
@@ -165,7 +167,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
     const { reader, lines } = await mk(opts), legacy = legacyOf();
     const t = Date.now(), values = [await reader.call("ethereum", TOKEN, BALANCE, legacy), await reader.call("ethereum", TOKEN, BALANCE, legacy)];
     const s = reader.sourceOf("ethereum");
-    out.push({ want, ok: values.every((v) => v === LEGACY) && legacy.calls === 2 && s.source.effective === "legacy_alchemy" && s.source.reason === want
+    out.push({ want, ok: values.every((v) => v === LEGACY) && legacy.calls === 2 && s.source.effective === "legacy_etherscan" && s.source.reason === want
       && lines.filter((l) => l.event === "chain_reader_fallback").length === 1 && lines.find((l) => l.event === "chain_reader_fallback").reason === want && Date.now() - t < 1500, s, lines });
   }
   check(`on: ${cases.length} kinds of failure give the legacy value with their reason, logged once per chain (${[...new Set(cases.map((c) => c[0]))].join(", ")})`, out.every((o) => o.ok), out.filter((o) => !o.ok));
@@ -179,7 +181,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   const nv = await nothing.reader.call("ethereum", TOKEN, BALANCE, legacyOf(null));
   check("on: when neither the reader nor the legacy path answers, the value stays null and the source is none", nv === null && nothing.reader.sourceOf("ethereum").source.effective === "none", nothing.reader.trace());
   const pub = await mk({ database: empty });
-  await pub.reader.call("ethereum", TOKEN, BALANCE, legacyOf(LEGACY, "legacy_alchemy"));
+  await pub.reader.call("ethereum", TOKEN, BALANCE, legacyOf(LEGACY, "legacy_etherscan"));
   await pub.reader.call("ethereum", TOKEN, BALANCE, legacyOf(LEGACY, "legacy_public"));
   const ps = pub.reader.sourceOf("ethereum");
   check("on: a chain with one answer from the public RPC names that source and is marked unverified", ps.source.effective === "legacy_public" && ps.source.mixed === true && ps.unverified_source === true, ps);
@@ -187,7 +189,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   const batch = await mk();
   const calls = [{ to: TOKEN, data: BALANCE }, { to: TOKEN, data: "0x313ce567" }];
   const good = await batch.reader.callMany("ethereum", calls, async () => { throw new Error("not reached"); });
-  const bad = await batch.reader.callMany("ethereum", [...calls, { to: TOKEN, data: "0xffffffff" }], async (served) => { served("legacy_alchemy"); return ["L", "L", "L"]; });
+  const bad = await batch.reader.callMany("ethereum", [...calls, { to: TOKEN, data: "0xffffffff" }], async (served) => { served("legacy_etherscan"); return ["L", "L", "L"]; });
   check("on: a batch is answered whole by the reader or whole by the legacy path, never half and half", good.length === 2 && good[0] === LEGACY && bad.join() === "L,L,L" && batch.reader.sourceOf("ethereum").source.mixed === true, [good, bad]);
   let threw = null;
   try { await nothing.reader.callMany("ethereum", calls, async () => { throw new Error("legacy batch failed"); }); } catch (e) { threw = e.message; }
@@ -216,7 +218,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   const next = await forked("one-block-batch"), calls = next.data;
   await next.reader.callMany("ethereum", calls, async () => ["L", "L"]);
   next.c.reorg(1);
-  check("on: a batch after a reorg comes whole from the present path", (await next.reader.callMany("ethereum", calls, async (served) => { served("legacy_alchemy"); return ["L", "L"]; })).join() === "L,L");
+  check("on: a batch after a reorg comes whole from the present path", (await next.reader.callMany("ethereum", calls, async (served) => { served("legacy_node"); return ["L", "L"]; })).join() === "L,L");
 
   // Two endpoints that are both up and disagree about the newest block.
   const other = createChain({ seed: "one-block-other", networkId: "eip155:1" });
@@ -233,7 +235,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf());
   await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf(null));
   const holes = await mk({ limits: { maxReads: 0 } });
-  const hv = await holes.reader.callMany("ethereum", [{ to: TOKEN, data: BALANCE }, { to: TOKEN, data: "0x313ce567" }], async (served) => { served("legacy_alchemy"); return [LEGACY, null]; });
+  const hv = await holes.reader.callMany("ethereum", [{ to: TOKEN, data: BALANCE }, { to: TOKEN, data: "0x313ce567" }], async (served) => { served("legacy_node"); return [LEGACY, null]; });
   check("trace: a batch of the present path in which one call failed is partial, not mixed", hv[1] === null && holes.reader.trace().ethereum.read_status === "partial", holes.reader.trace());
   const none = await mk({ database: new D1("./migrations") });
   let threw = null;
@@ -285,7 +287,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
     await database.prepare("UPDATE provider_endpoints SET enrollment_state = 'quarantined', traffic_bps = 0 WHERE id = 'fx-b:ethereum'").bind().run();
     const { reader, ends } = await mk({ database, flags });
     const v = await reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead")), s = reader.sourceOf("ethereum").source;
-    if (v !== "0xdead" || s.effective !== "legacy_alchemy" || s.reason !== "no_routable_endpoint" || (ends["fx-a:ethereum"]?.stats.requests ?? 0) !== 0) bad.push([name, v, s]);
+    if (v !== "0xdead" || s.effective !== "legacy_etherscan" || s.reason !== "no_routable_endpoint" || (ends["fx-a:ethereum"]?.stats.requests ?? 0) !== 0) bad.push([name, v, s]);
   }
   check(`on: an endpoint whose provider declares a credential is not asked without a usable one (${Object.keys(cases).join(", ")}): the legacy value, no_routable_endpoint`, bad.length === 0, bad);
   const next = await mk({ database: await declared(null) });

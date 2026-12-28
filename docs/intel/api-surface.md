@@ -70,7 +70,7 @@ node --import ./test/lib/net-guard.mjs test/intel-api-surface.mjs
 
 Each breaking API change and incompatible migration above has a synthetic base and head whose expected findings are written by hand. Adversarial cases: a guard left only in a comment, moved into a branch, or called without using its result; SQL that tries to leave the database or never ends; excluded files; edited surfaces. Against this repository, the statically read `V1_ROUTES` equals the imported one, and every `/api/admin/` route has an unconditional guard.
 
-The suite is in the `deferred` lane of `test/manifest.json` until its runner line is added (requested on #200).
+The suite runs in `npm test` (lane `runner` in `test/manifest.json`).
 
 ## Limitations
 

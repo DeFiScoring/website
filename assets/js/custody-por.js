@@ -15,7 +15,7 @@
 (function () {
   if (window.DefiCustodyPoR) return;
   // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
-  const R = () => window.DefiRwaResearch;
+  const R = window.DefiRwaResearch;
 
   // -------- Curated custody / PoR dossier -------------------------------
   // Each entry mirrors the issuer keys used by legal-compliance.js so the
@@ -62,8 +62,8 @@
       sources: ["Deloitte monthly attestations", "Circle weekly reserve disclosures", "BlackRock Circle Reserve Fund"],
     },
     "Paxos": {
-      custodian: "Paxos Trust (NYDFS-chartered)",
-      custodyType: "NYDFS limited-purpose trust",
+      custodian: "Paxos Trust",
+      custodyType: "Limited-purpose trust",
       porProvider: "Withum monthly attestations",
       porStatus: "Verified",
       porFrequency: "Monthly",
@@ -72,7 +72,7 @@
       scoreBase: 805,
       metrics: { "Insurance coverage": 90, "Audit frequency": 94, "Cold storage / segregation": 95, "Redemption reliability": 92, "Reserve transparency": 92 },
       attestationHistory: [770, 780, 788, 794, 798, 802, 805],
-      sources: ["Withum monthly attestations", "NYDFS examinations", "Paxos reserve reports"],
+      sources: ["Withum monthly attestations", "Paxos reserve reports"],
     },
     "Tether": {
       custodian: "Cantor Fitzgerald + multiple bank counterparties",
@@ -89,7 +89,7 @@
     },
     "Franklin": {
       custodian: "BNY Mellon (cash) · Franklin Templeton transfer agency",
-      custodyType: "Qualified custodian + '40 Act fund (BENJI)",
+      custodyType: "Qualified custodian, registered fund (BENJI)",
       porProvider: "Daily NAV publication",
       porStatus: "Verified",
       porFrequency: "Daily NAV · annual audit",
@@ -154,9 +154,9 @@
     },
   };
 
-  let activeIssuer = null;
-  let inflight = null;
-  let lastResult = null;   // typed result published to DefiRwaReport
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "custody-por", title: "Custody & Proof-of-Reserves", table: CUSTODY_DATA,
+    required: ["scoreBase", "metrics", "attestationHistory"] };
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
 
@@ -179,13 +179,6 @@
   }
 
   // -------- rendering ----------------------------------------------------
-  function renderShell(container) {
-    container.innerHTML = `
-      <div class="defi-card" style="text-align:center;padding:30px 20px">
-        <div class="defi-empty" style="border:none;padding:0">Verifying real-world asset backing &amp; custodian Proof-of-Reserves…</div>
-      </div>`;
-  }
-
   function buildHtml(issuerKey, issuerDisplay, r, matched) {
     const c = color(r.score);
     const b = porBadge(r.porStatus);
@@ -299,67 +292,22 @@
   }
 
   // -------- public render ------------------------------------------------
-  async function render(force) {
-    const container = document.getElementById("custody-por-container");
-    if (!container) return;
-    if (inflight && !force) return inflight;
-
-    renderShell(container);
-
-    inflight = (async () => {
-      try {
-        const g = R().gate({ table: CUSTODY_DATA, chosen: activeIssuer, required: ["scoreBase", "metrics", "attestationHistory"] });
-        if (!g.ok) {
-          container.innerHTML = R().stateHtml("Custody & Proof-of-Reserves", g, CUSTODY_DATA);
-          R().bindChooser(container, setIssuer);
-          lastResult = R().publish("custodyPor", R().result(g, null));
-          return;
-        }
-        const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, g.key, result, true);
-        lastResult = R().publish("custodyPor", R().result(g, result.score));
-        const btn = document.getElementById("custody-refresh-btn");
-        if (btn) btn.addEventListener("click", () => render(true));
-        renderMetricsChart(result.metrics, g);
-        renderHistoryChart(result.attestationHistory, g);
-      } catch (err) {
-        console.warn("[custody-por] render failed:", err);
-        container.innerHTML = `
-          <div class="defi-card" style="text-align:center;padding:30px 20px">
-            <div style="color:#fca5a5;font-size:14px">Could not verify custody data right now.</div>
-            <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(err && err.message || String(err))}</div>
-          </div>`;
-      } finally {
-        inflight = null;
-      }
-    })();
-    return inflight;
+  function show(container, g) {
+    const result = calculate(g.key);
+    container.innerHTML = R.recordBanner(g, PAGE) + buildHtml(g.key, g.key, result, true);
+    document.getElementById("custody-refresh-btn").addEventListener("click", view.render);
+    renderMetricsChart(result.metrics, g);
+    renderHistoryChart(result.attestationHistory, g);
+    return result.score;
   }
 
-  function setIssuer(name) { activeIssuer = name || null; return render(true); }
-
-  function init() {
-    if (!document.getElementById("custody-por-container")) return;
-    render(false);
-    window.addEventListener("defi:rwa:issuer", (e) => {
-      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
-      const newIssuer = R().issuerFromEvent(e);
-      if (newIssuer !== activeIssuer) {
-        activeIssuer = newIssuer;
-        render(true);
-      }
-    });
-    if (window.DefiWallet && typeof window.DefiWallet.on === "function") {
-      window.DefiWallet.on("change", () => render(true));
-    }
+  if (!R) {
+    const box = document.getElementById("custody-por-container");
+    if (box) box.innerHTML = `<p class="defi-card" role="alert">This page did not load completely, so no record can be shown. Reload the page to try again.</p>`;
+    return;
   }
-
-  window.DefiCustodyPoR = { render: () => render(false), refresh: () => render(true), setIssuer,
-    result: () => lastResult, records: CUSTODY_DATA };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  const view = R.mount(PAGE, { box: "custody-por-container", key: "custodyPor", show });
+  window.DefiCustodyPoR = { render: view.render, refresh: view.render, setIssuer: view.setIssuer,
+    result: view.result, records: CUSTODY_DATA };
+  view.start();
 })();
