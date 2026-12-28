@@ -20,3 +20,4 @@
   It deletes in blocks, with a limit for one run.
 - While recording is on, the review page asks the reviewer what the review led to. The answer is
   optional. Opening the file of an approved report again is counted once per approval.
+- The privacy policy names what is recorded about client report reviews, how long, and what is left out.

@@ -2762,7 +2762,7 @@
        "kind": "live_provider",
        "missing": "The recording is built and switched off, so nothing real is measured.",
        "owner": "designated owner",
-       "next": "Approve the privacy text that names this data, then set the key and switch it on."
+       "next": "Set the key and switch it on. The privacy page names this data."
       }
      ]
     },

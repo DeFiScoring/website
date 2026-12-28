@@ -22,6 +22,9 @@ We aim to collect the minimum amount of data necessary to provide our services.
 - **Account sign-in.** When you choose email sign-in, we store the verified mailbox as an account sign-in method. When you choose Google, we use the verified Google account identifier and check the email verification claim. A linked wallet stores its public address and ownership proof. Signing in by email does not subscribe you to alerts.
 - **Usage data.** We use **Cloudflare** to optimise performance and security. Cloudflare may automatically collect metadata such as your IP address, browser type, and time spent on pages to prevent DDoS attacks and improve site speed.
 - **Direct communication.** If you contact us via email or GitHub, we collect your email address and the content of your message to respond to your inquiry.
+- **Client report reviews.** When a report is sent for review, approved, withdrawn, replaced or opened again after approval, we record which of these happened and when. If the reviewer says what the review led to, we also record that answer, how many evidence records the report lists, and whether any were withheld. We use this only to count finished reviews.
+
+  The record uses codes in place of the account, client and report. We hold the key that links these codes to an account. We do not record client names, holdings, amounts or report text here. We delete each record after 180 days, or earlier if the owner of the client area deletes their account.
 
 ## 2. How We Use Your Information
 

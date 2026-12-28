@@ -320,7 +320,7 @@ Queue growth was missing from the usage board and is added with this register.
 | 1 | One synthetic review traced from scope to retrieval, with the kind of proof at each step | Repository record: `docs/validation/risk/S2-S3-802-803-usage-reconstruction.md`<br>Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 | 2 | A valid disposition with retrievable evidence counts once; retries and visits do not | Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 | 3 | Out-of-order events rebuild to identical counts; a withdrawn item stays historical | Fixture test: `test/risk-review-telemetry.mjs`<br>Fixture test: `test/risk-review-telemetry-d1.mjs` | Nothing. Met. |
-| 4 | Completed and retrievable reviews are measured by eligible workspace-week | Fixture test: `test/risk-review-telemetry.mjs` | **Live provider or production:** The recording is built and switched off, so nothing real is measured. *Owner: designated owner.* Next: Approve the privacy text that names this data, then set the key and switch it on. |
+| 4 | Completed and retrievable reviews are measured by eligible workspace-week | Fixture test: `test/risk-review-telemetry.mjs` | **Live provider or production:** The recording is built and switched off, so nothing real is measured. *Owner: designated owner.* Next: Set the key and switch it on. The privacy page names this data. |
 | 5 | Second tenant and retention expiry tested; no customer data in telemetry | Fixture test: `test/risk-review-telemetry-d1.mjs`<br>Owner decision: `docs/decisions/owner-packets.md` (2026-12-26) | Nothing. Met. |
 | 6 | The experiment register starts with no assumed passes | Fixture test: `test/risk-review-telemetry.mjs` | Nothing. Met. |
 
