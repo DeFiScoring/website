@@ -319,12 +319,9 @@
       }
       btn.disabled = true; btn.textContent = "Connecting…";
       try {
-        // Route through the wallet modal — on desktop it shows the wallet
-        // picker (MetaMask, Coinbase, Trust, Phantom, Rabby, …); on mobile
-        // Safari/Chrome it deeplinks into the wallet's in-app dApp browser
-        // where window.ethereum is then injected. Without this we'd hit
-        // "no_wallet_extension" on every iOS user since Safari has no
-        // extensions.
+        // Through the wallet modal: on desktop it shows the wallet picker; on a
+        // phone it opens the wallet's own browser, where window.ethereum exists.
+        // Without it every iOS user would get "no_wallet_extension".
         if (!window.DefiWallet || typeof window.DefiWallet.connect !== "function") {
           throw new Error("Wallet picker is still loading — try again in a moment.");
         }

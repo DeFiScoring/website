@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  buildHub, pages, parseTitle, parseSections, parseGateStatus, inline, block, esc, overallText, PUBLIC_SECTIONS, OUT_DIR,
+  buildHub, pages, parseTitle, parseSections, parseGateStatus, inline, block, esc, overallText, internalReferences, readableBands, MAINTAINERS, PUBLIC_SECTIONS, OUT_DIR,
 } from "../scripts/methodology-hub.mjs";
 import { CLASS_TRACKS, BANNED_CARD_WORDS } from "../worker/lib/class-gate.js";
 import { LEGACY_MODELS } from "../worker/lib/model-registry.js";
@@ -58,6 +58,45 @@ for (const c of hub.cards) {
     check(`${c.slug}: gate not passed → overall rating withheld, no severity value`, overallText(c) === "Withheld: class model not ready" && !/data-severity|class="rs-sev/.test(html));
 }
 
+// ── a reader can use what the page shows ────────────────────────────────────
+const FOLDED = /<details class="mh-fold mh-maintainers">[\s\S]*?<\/details>/;
+const openText = (html) => html.replace(/<link [^>]*>/g, "").replace(/\{%-? comment[\s\S]*?endcomment -?%\}/, "").replace(/&#\d+;/g, "").replace(FOLDED, "");
+for (const [f, html] of Object.entries(want)) {
+  const text = html.replace(/<code>[^<]*<\/code>/g, "");
+  check(`${f}: no Markdown mark is left in the text`, !/\*\*|\]\(/.test(text), (text.match(/.{0,30}(?:\*\*|\]\().{0,30}/) || [])[0]);
+  const refs = internalReferences(openText(html));
+  check(`${f}: no repository file, issue number or record id outside "${MAINTAINERS}"`, refs.length === 0, refs);
+}
+check(`every card has its "${MAINTAINERS}" notes folded, after the last section and outside the list of sections`, hub.cards.every((c) => {
+  const html = want[`${OUT_DIR}/${c.slug}/index.html`], at = html.search(FOLDED);
+  return c.maintainers && at > html.lastIndexOf("</section>") && !/<details[^>]*\bopen\b/.test(html) && !c.sections.some((s) => s.heading === MAINTAINERS);
+}));
+check("the reference check knows each kind, and leaves percentages, versions and links to the site alone",
+  internalReferences("see #118, DFS-20261218-S13, PR 265, `docs/a.md`, `score.js` and worker/lib/x.js").length === 6
+  && internalReferences("80%, 2026.11, wallet-credit@2026.11, [bands](/methodology/#bands), GET /api/wallet-score").length === 0);
+const order = ["Scores in use</h2>", "Asset class models: none published yet</h2>", "Older models</h2>"].map((t) => hubHtml.indexOf(t));
+check("hub: live scores come first, then the class models, then the older ones", order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), order);
+const livePart = hubHtml.slice(hubHtml.indexOf('id="mh-live"'), hubHtml.indexOf('id="mh-asset"')), olderPart = hubHtml.slice(hubHtml.indexOf('id="mh-older"'));
+check("hub: the live scores are the wallet score and the protocol score, each with its scale and direction",
+  [...livePart.matchAll(/data-model="([^"]+)"/g)].map((m) => m[1]).sort().join() === "protocol-safety,wallet-credit"
+  && /300 to 850, higher is better/.test(livePart) && /0 to 100, higher is safer/.test(livePart));
+check("hub: draft and older models are folded", [...hubHtml.matchAll(/<details class="mh-fold">/g)].length === 2 && !/<details[^>]*\bopen\b/.test(hubHtml));
+{
+  // The registry still lists it as active: the page says so, and that nothing computes it.
+  const old = hub.cards.find((c) => c.family_id === "wallet-health-legacy"), text = overallText(old);
+  check("the legacy health score is shown as registered and no longer computed, not as live or retired",
+    old.registry_state === "active" && text === `Registered as active; not computed since ${old.not_computed_since}` && olderPart.includes(text) && !/\bLive\b|Retired/.test(text), text);
+}
+check("a model that the registry holds without a card is listed under the older models",
+  hub.uncarded.length > 0 && hub.uncarded.every((u) => olderPart.includes(`data-model="${u.family_id}"`)));
+check("readableBands: codes in words, floors as ranges up to the top of the scale",
+  readableBands("`higher_is_safer`, horizon `P30D`.\n\n| Band | Floor |\n| :--- | ---: |\n| `green` | 80 |\n| `red` | 0 |\n\nEnd.", 100)
+  === "Higher is safer, horizon 30 days.\n\n| Band | Range | Key in the API |\n| :--- | :--- | :--- |\n| Green | 80 – 100 | `green` |\n| Red | 0 – 79 | `red` |\n\nEnd.");
+check("no card page shows a direction or horizon code in its direction section", hub.cards.every((c) => {
+  const html = want[`${OUT_DIR}/${c.slug}/index.html`], s = html.slice(html.indexOf('<h2 id="direction-horizon-and-bands">'));
+  return !/higher_is_|point_in_time|<code>P\d+D/.test(s.slice(0, s.indexOf("</section>")));
+}));
+
 // ── claims, privacy, safety ─────────────────────────────────────────────────
 const all = Object.values(want).join("\n");
 const generated = all.replace(/<section[\s\S]*?<\/section>/g, ""); // our own copy, outside card text
@@ -71,6 +110,10 @@ check("inline: javascript: links render as text", inline("[x](javascript:void)",
 check("inline: repository-relative and repository links render as text", inline("[c](../classes/x.json)", "docs/models/cards/a.md") === "c" && inline("[r](https://github.com/DeFiScoring/website/x)", "f") === "r");
 check("inline: an external https link stays a link", inline("[e](https://example.org/a)", "f") === '<a href="https://example.org/a">e</a>');
 check("no page links to the DeFiScoring source repository", !/github\.com\/DeFiScoring/i.test(all));
+check("inline: a page of this site is linked, another host written like a path is not",
+  inline("[b](/methodology/#bands)", "f") === '<a href="/methodology/#bands">b</a>' && inline("[h](//example.org/a)", "f") === "h");
+check("inline: bold and emphasis may contain code",
+  inline("**No footprint (`a_b`):** *one* 2 * 3 * 4", "f") === "<strong>No footprint (<code>a_b</code>):</strong> <em>one</em> 2 * 3 * 4");
 check("inline: code spans are escaped and not formatted", inline("`a **b** <c>`", "f") === "<code>a **b** &lt;c&gt;</code>");
 check("block: pipe table gets caption and column headers", /<caption>Bands<\/caption><thead><tr><th scope="col">a<\/th><th scope="col">b<\/th>/.test(block("| a | b |\n|---|---|\n| 1 | 2 |", "f", "Bands")));
 check("block: nested list", block("- a\n  - b\n- c", "f", "x") === "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>");
@@ -90,6 +133,11 @@ const wc = path.join(tmp, "docs/models/cards/legacy/wallet-credit.md");
 fs.writeFileSync(wc, fs.readFileSync(wc, "utf8").replace("wallet-credit@2026.11", "wallet-credit@2099.01"));
 err = null; try { buildHub({ root: tmp }); } catch (e) { err = e; }
 check("a wallet card version that differs from the registry and SCORE_MODEL_VERSION refuses to generate", err && err.problems.some((p) => /registered 2026\.11/.test(p)) && err.problems.some((p) => /SCORE_MODEL_VERSION/.test(p)), err && err.message);
+fs.cpSync(path.join(root, "docs/models"), path.join(tmp, "docs/models"), { recursive: true });
+const named = path.join(tmp, "docs/models/cards/rwa.md");
+fs.writeFileSync(named, fs.readFileSync(named, "utf8").replace("## Intended use\n", "## Intended use\nSee `docs/data-status.md` (#119). "));
+err = null; try { buildHub({ root: tmp }); } catch (e) { err = e; }
+check("a card that names a file or an issue in a public section refuses to generate", err && err.problems.length === 2 && err.problems.every((p) => /rwa\.md: "Intended use" names (docs\/data-status\.md|#119)/.test(p)), err && err.message);
 fs.cpSync(path.join(root, "docs/models"), path.join(tmp, "docs/models"), { recursive: true });
 const gs = path.join(tmp, "docs/models/gate-status.md");
 fs.writeFileSync(gs, fs.readFileSync(gs, "utf8").replace(/^\| `rwa` .*\n/m, ""));

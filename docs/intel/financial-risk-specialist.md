@@ -36,8 +36,10 @@ decision with both hashes, literal approval and an empty blocker list.
 `reviewable` refers to the confirmed report and policy. Model admission
 and promotion remain with the independent review and change-control process.
 
-INT-048 is in #1198, so the pinned implementation uses a synthetic adapter for
-verification. Until a trusted adapter is wired, validation review refuses.
+`test/intel-model-validation.mjs` runs the specialist with the real gate of
+`tools/intel/finance/validation-report.js`, on synthetic reports. No adapter is
+wired in the repository, because no signed report of a real model exists, and
+without one validation review refuses.
 This module runs no inference and makes no claims about real counterparties.
 
 ## Verification

@@ -13,7 +13,7 @@
 
 ## Levels L0–L5
 
-The level definitions belong to the qualification tracker, which this session could not read. The levels, gates, thresholds and minimum denominators below are a **proposal**. The owner reconciles them with the tracker and then sets `status: "accepted"`; until then, nothing can be promoted.
+The level definitions belong to the qualification tracker. They were transcribed later into `qualification-targets.v1.json`, and they differ from the ones here; see [qualification-targets.md](qualification-targets.md). The levels, gates, thresholds and minimum denominators below are a **proposal**. The owner reconciles them with the tracker and then sets `status: "accepted"`; until then, nothing can be promoted.
 
 | Level | Name | Mandatory gates | Source |
 |---|---|---|---|
@@ -92,6 +92,7 @@ The L4 negative gate uses the 21 required IDs pinned in the qualification contra
 
 | Reason | When |
 |---|---|
+| `no_mandatory_gate` | The level lists no mandatory gate, so nothing could show it was reached |
 | `contract_provisional` | The contract is not accepted |
 | `assessment_contract_mismatch` | The assessment was made under a different contract |
 | `wrong_subject` | The assessment is of another subject than the one to promote |

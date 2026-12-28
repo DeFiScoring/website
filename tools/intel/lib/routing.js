@@ -18,15 +18,19 @@
  *     so routing is deterministic. Nothing is routed by default.
  *
  *   createScheduler({ registry, hardware, runtime, limits, policy, now })
+ *     registry may be a function, read again at every routing decision.
  *     Runs routed tasks on an injected runtime adapter (INT-049) under limits:
  *     global and per-model concurrency, a bounded queue, a memory budget for
  *     resident models, per-task timeouts, cancellation (AbortSignal) and a halt
  *     switch. Overload is refused immediately (fail fast, never unbounded
  *     queueing); every outcome is a result object, never an unhandled throw.
  *
- * The runtime adapter interface (until INT-049 defines it):
- *   runtime.generate({ model_id, prompt, max_tokens, signal })
- *     → Promise<{ text, tokens_in, tokens_out }>; must honour `signal`.
+ * The runtime adapter:
+ *   runtime.generate({ model_id, model_digest, prompt, max_tokens, signal })
+ *     → Promise<{ text, tokens_in, tokens_out, finish_reason? }>; must honour `signal`.
+ * runtimeAdapter() in tools/intel/runtime/local-run.mjs puts an INT-049 runtime
+ * behind it, and createLocalRunner() there joins the real registry (INT-051),
+ * hardware budget (INT-050) and context (INT-052) to this scheduler.
  * `createMockRuntime()` below is for tests only: it never loads a model.
  */
 
@@ -124,7 +128,7 @@ const DEFAULT_LIMITS = Object.freeze({ max_concurrent: 2, max_queue: 8, per_mode
 
 /**
  * A bounded scheduler. submit() always resolves to a result:
- *   { outcome, task_id, model_id?, code?, text?, tokens_in?, tokens_out?, queued_ms, run_ms }
+ *   { outcome, task_id, model_id?, model_digest?, code?, text?, finish_reason?, tokens_in?, tokens_out?, queued_ms, run_ms }
  */
 export function createScheduler({ registry, hardware, runtime, limits = {}, policy = {}, now = () => Date.now() } = {}) {
   const L = { ...DEFAULT_LIMITS, ...limits };
@@ -133,6 +137,8 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
   if (L.memory_budget_mb != null && !isInt(L.memory_budget_mb)) throw new Error('invalid limit memory_budget_mb');
   const memoryBudget = () => Math.min(L.memory_budget_mb ?? Infinity, memoryHeadroom(hardware, policy) ?? 0);
   if (!runtime || typeof runtime.generate !== 'function') throw new Error('runtime adapter required');
+  // A registry that cannot be read routes nothing.
+  const models = () => { try { return typeof registry === 'function' ? registry() : registry; } catch { return null; } };
 
   const queue = []; // { job }
   const running = new Map(); // task_id → job
@@ -183,7 +189,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       const job = queue[i];
       // Re-route at start: the registry may have changed while the job waited (a revoked
       // licence or capability, a lowered ceiling). A job whose route no longer holds is refused.
-      const r = route(job.task, { registry, hardware, policy });
+      const r = route(job.task, { registry: models(), hardware, policy });
       if (!r.ok || r.memory_mb > memoryBudget()) { queue.splice(i, 1); job.route = null; finish(job, { outcome: 'refused', code: r.ok ? 'insufficient_memory' : r.code, detail: 'revalidated_at_start' }); continue; }
       job.route = r;
       if (canStart(job)) { queue.splice(i, 1); start(job); } else i++;
@@ -227,7 +233,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       if (!out || typeof out.text !== 'string' || !isInt(out.tokens_in) || !isInt(out.tokens_out)) { finish(job, { outcome: 'runtime_error', code: 'malformed_runtime_output' }); }
       // The token count is the adapter's own claim; the size of the text is not.
       else if (out.tokens_out > job.task.max_output_tokens || new TextEncoder().encode(out.text).length > job.task.max_output_tokens * MAX_BYTES_PER_TOKEN) { finish(job, { outcome: 'output_limit_exceeded', code: 'output_limit_exceeded', tokens_out: out.tokens_out }); }
-      else finish(job, { outcome: 'completed', text: out.text, tokens_in: out.tokens_in, tokens_out: out.tokens_out, human_review: job.route.human_review, evidence_ref: job.route.evidence_ref });
+      else finish(job, { outcome: 'completed', text: out.text, tokens_in: out.tokens_in, tokens_out: out.tokens_out, finish_reason: out.finish_reason ?? null, model_digest: job.route.model_digest, human_review: job.route.human_review, evidence_ref: job.route.evidence_ref });
       release();
     }, (err) => {
       late();
@@ -253,7 +259,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       if (signal != null && typeof signal.addEventListener !== 'function') return finish(job, { outcome: 'refused', code: 'invalid_signal' });
       if (signal?.aborted) return finish(job, { outcome: 'cancelled', code: 'cancelled_before_start' });
       if (isInt(task?.context_tokens) && new TextEncoder().encode(prompt).length > task.context_tokens * MAX_BYTES_PER_TOKEN) return finish(job, { outcome: 'refused', code: 'prompt_exceeds_context_tokens' });
-      const r = route(task, { registry, hardware, policy });
+      const r = route(task, { registry: models(), hardware, policy });
       if (!r.ok) return finish(job, { outcome: 'refused', code: r.code, detail: r.detail ?? null });
       if (r.memory_mb > memoryBudget()) return finish(job, { outcome: 'refused', code: 'insufficient_memory' });
       if (running.has(task.task_id) || queue.some((q) => q.task.task_id === task.task_id)) return finish(job, { outcome: 'refused', code: 'duplicate_task_id' });

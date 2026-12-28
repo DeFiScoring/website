@@ -344,7 +344,8 @@
       return;
     }
     if (t.closest("#defi-wallet-picker-toggle")) { togglePicker(); return; }
-    if (t.closest("#defi-wallet-picker-add")) { closePicker(); doAddWallet(); return; }
+    // [data-link-wallet] is the same action offered inside a page.
+    if (t.closest("#defi-wallet-picker-add, [data-link-wallet]")) { closePicker(); doAddWallet(); return; }
     if (t.closest("#defi-wallet-picker-signout")) { closePicker(); doSignOut(); return; }
     var pick = t.closest("[data-pick]");
     if (pick) { doPick(pick.dataset.pick); return; }

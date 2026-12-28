@@ -8,10 +8,12 @@
 // Rules it keeps:
 //  - every figure has a low to high range with its basis, or says why it has none;
 //  - a refused run prints no figure;
-//  - the disclaimer and the horizon come before every result.
+//  - the disclaimer and the horizon come before every result;
+//  - a share is a percentage on the page and a fraction in the request.
 // ----------------------------------------------------------------------------
 
 import { esc } from "./export.js";
+import { dateText } from "./readable.js";
 
 const DEC = /^-?\d+(\.\d+)?$/;
 const MINUS = "−";
@@ -35,6 +37,19 @@ export function round(value, dp) {
   const whole = t.slice(0, t.length - dp).replace(/\B(?=(\d{3})+$)/g, ",");
   return (neg && n !== 0n ? MINUS : "") + whole + (dp ? "." + t.slice(t.length - dp) : "");
 }
+/** Moves the decimal point n places; exact, with no trailing zeros. What is not a number comes back as it was. */
+function shift(value, n) {
+  const s = String(value ?? "").trim();
+  if (!DEC.test(s)) return s;
+  const { neg, i, f } = parts(s), all = i.padStart(1 - n, "0") + f.padEnd(n, "0"), at = Math.max(i.length, 1 - n) + n;
+  const whole = all.slice(0, at).replace(/^0+(?=\d)/, ""), rest = all.slice(at).replace(/0+$/, "");
+  return (neg && /[1-9]/.test(whole + rest) ? "-" : "") + whole + (rest ? "." + rest : "");
+}
+/** "0.05" is entered and printed as "5". */
+export const toPercent = (v) => shift(v, 2);
+export const toShare = (v) => shift(String(v ?? "").replace(/\s*%\s*$/, ""), -2);
+const isShare = (p) => /^fraction/.test(p?.unit || "");
+
 /** A figure in its unit. A non-zero amount that rounds to zero is said to be small, not shown as 0. */
 export function figure(value, unit) {
   if (value == null || !DEC.test(String(value))) return "no value";
@@ -92,8 +107,9 @@ export function holdingsOf(lookthrough) {
 }
 
 const ranged = (p) => p.kind === "decimal";
-const bounds = (p) => [p.min != null ? `from ${p.min}` : "", p.max != null ? `to ${p.max}` : ""].filter(Boolean).join(" ");
-const unitHint = (p) => (/^fraction/.test(p.unit) ? `${human(p.unit)}: 0.05 is 5%.` : `In ${p.unit}.`);
+const asEntered = (p, v) => (v != null && isShare(p) ? toPercent(v) : v);
+const bounds = (p) => [p.min != null ? `from ${asEntered(p, p.min)}` : "", p.max != null ? `to ${asEntered(p, p.max)}` : ""].filter(Boolean).join(" ") + (isShare(p) ? "%" : "");
+const unitHint = (p) => (isShare(p) ? `In percent${p.unit.replace(/^fraction/, "")}: enter 5 for 5%.` : `In ${p.unit}.`);
 
 /** The fields of one template. Ids are sl-p-<key>, with -low and -high for a range. */
 export function formHtml(template, assets = []) {
@@ -104,7 +120,7 @@ export function formHtml(template, assets = []) {
     }
     if (ranged(p)) {
       const input = (suffix, text, value) => `<div><label class="pr-label" for="${id}${suffix}">${text}</label><input class="pr-input" id="${id}${suffix}" inputmode="decimal" autocomplete="off" value="${esc(value ?? "")}" aria-describedby="${id}-hint sl-err"></div>`;
-      return `<fieldset class="sl-set"><legend class="pr-label">${label}</legend><div class="sl-three">${input("", "Value", p.default)}${input("-low", "Low", p.range?.[0])}${input("-high", "High", p.range?.[1])}</div>
+      return `<fieldset class="sl-set"><legend class="pr-label">${label}</legend><div class="sl-three">${input("", isShare(p) ? "Value, %" : "Value", asEntered(p, p.default))}${input("-low", isShare(p) ? "Low, %" : "Low", asEntered(p, p.range?.[0]))}${input("-high", isShare(p) ? "High, %" : "High", asEntered(p, p.range?.[1]))}</div>
         <p class="pr-muted" id="${id}-hint">${esc(unitHint(p))} Allowed ${esc(bounds(p))}. Leave low and high empty to use one value.</p></fieldset>`;
     }
     if (p.kind === "id" && p.prefix === "ast_" && assets.length) {
@@ -146,36 +162,60 @@ export function buildRequest(template, portfolio, read) {
       parameters[p.key] = v;
       continue;
     }
-    const low = get(id + "-low"), high = get(id + "-high");
-    if (!DEC.test(v)) return bad(id, `Enter “${name}” as a number, such as ${p.default ?? "0.1"}.`);
+    const asSent = isShare(p) ? toShare : String;
+    const low = asSent(get(id + "-low")), high = asSent(get(id + "-high")), value = asSent(v);
+    if (!DEC.test(value)) return bad(id, `Enter “${name}” as a number, such as ${asEntered(p, p.default ?? "0.1")}.`);
     if (!low !== !high) return bad(id + (low ? "-high" : "-low"), `Enter both low and high for “${name}”, or neither.`);
     for (const [s, x] of [["-low", low], ["-high", high]]) if (x && !DEC.test(x)) return bad(id + s, `Enter “${name}” as a number.`);
-    for (const [s, x] of [["", v], ["-low", low], ["-high", high]]) {
+    for (const [s, x] of [["", value], ["-low", low], ["-high", high]]) {
       if (x && ((p.min != null && cmp(x, p.min) < 0) || (p.max != null && cmp(x, p.max) > 0))) return bad(id + s, `“${name}” must be ${bounds(p)}.`);
     }
-    if (low && (cmp(low, v) > 0 || cmp(v, high) > 0)) return bad(id, `“${name}” must lie between its low and high.`);
-    const untouched = p.default != null && p.range && low && cmp(v, p.default) === 0 && cmp(low, p.range[0]) === 0 && cmp(high, p.range[1]) === 0;
-    if (!untouched) parameters[p.key] = low ? { value: v, low, high } : v;
+    if (low && (cmp(low, value) > 0 || cmp(value, high) > 0)) return bad(id, `“${name}” must lie between its low and high.`);
+    const untouched = p.default != null && p.range && low && cmp(value, p.default) === 0 && cmp(low, p.range[0]) === 0 && cmp(high, p.range[1]) === 0;
+    if (!untouched) parameters[p.key] = low ? { value, low, high } : value;
   }
   return { ok: true, body: { template_id: template.id, template_version: template.version, subject: { type: "portfolio", id: portfolio }, horizon, parameters } };
 }
 
+/* ---------- choosing a portfolio ---------- */
+
+/**
+ * The card above the settings, from the answer to GET /api/v1/portfolios.
+ * opts: { chosen, page, signIn }: the open portfolio, the address of the
+ * portfolios page (only where it is built) and the sign-in address.
+ */
+export function chooserHtml({ status, body = {} }, { chosen = null, page = "", signIn = "/account/" } = {}) {
+  if (status === 401) return `<div data-choose="signed-out"><p>Sign in to run a scenario on your own portfolio.</p><p><a class="pr-btn pr-btn--primary" href="${esc(signIn)}">Sign in</a></p></div>`;
+  if (status === 404) return chosen ? "" : `<div data-choose="unavailable"><p>Choosing one of your portfolios is not available yet.</p></div>`;
+  if (status !== 200 || !Array.isArray(body.portfolios)) return `<div data-choose="error"><p class="pr-warn">Your portfolios could not be read. Nothing was changed. Check your connection, then try again.</p><button type="button" class="pr-btn" data-act="reread">Try again</button></div>`;
+  const list = body.portfolios;
+  if (!list.length) return `<div data-choose="none"><p>You have no portfolio yet. A scenario needs one.</p>${page ? `<p><a class="pr-btn pr-btn--primary" href="${esc(page)}">Create a portfolio</a></p>` : `<p class="pr-muted">Creating a portfolio is not available yet.</p>`}</div>`;
+  const known = list.some((p) => p.portfolio_id === chosen), names = list.map((p) => p.name);
+  // Two portfolios may carry one name: the date tells them apart.
+  const label = (p) => p.name + (names.filter((n) => n === p.name).length > 1 && p.created_at ? `, created ${dateText(p.created_at)}` : "");
+  return `<form data-choose="list" method="get" class="sl-choose"><label class="pr-label" for="sl-portfolio">${known ? "Portfolio" : "Choose a portfolio"}</label>
+    <select class="pr-input" id="sl-portfolio" name="portfolio" required>${known || list.length === 1 ? "" : `<option value="">Choose a portfolio</option>`}${list.map((p) => `<option value="${esc(p.portfolio_id)}"${p.portfolio_id === chosen ? " selected" : ""}>${esc(label(p))}</option>`).join("")}</select>
+    <button type="submit" class="pr-btn${known ? "" : " pr-btn--primary"}">${known ? "Change portfolio" : "Use this portfolio"}</button></form>`;
+}
+
 /* ---------- result ---------- */
 
-/** Every figure states a range with its basis, or that it has none and why. */
-export function rangeText(r) {
+/** Every figure states a range with its basis, or that it has none and why. shares: the parameters the basis may name as fractions. */
+export function rangeText(r, shares = new Set()) {
   if (r.value == null) return `${r.status === "not_defined" ? "Not defined" : "Range not available"}: ${r.reason || "no reason was given"}`;
   if (r.low == null || r.high == null) return `Range not available: ${r.reason || "one end has no value"}`;
   if (/^exact: does not depend/.test(r.range_basis || "")) return "Exact: the shock does not change it";
   if (cmp(r.low, r.high) === 0) return "Range not available: the scenario was given one value, not a range";
-  return `${figure(r.low, r.unit)} to ${figure(r.high, r.unit)}. Basis: ${r.range_basis}`;
+  return `${figure(r.low, r.unit)} to ${figure(r.high, r.unit)}. Basis: ${String(r.range_basis).replace(/(\w+) ([\d.]+)–([\d.]+)/g, (all, key, low, high) => (shares.has(key) ? `${paramLabel(key).toLowerCase()} ${toPercent(low)}% to ${toPercent(high)}%` : all))}`;
 }
 
 const sourceText = (s) => (s === "request" ? "you" : /^template:provisional/.test(s || "") ? "template default, provisional" : s || "not stated");
 const assumptionText = (a, labels) => {
+  const share = isShare(a), one = (v) => (share && DEC.test(String(v)) ? toPercent(v) + "%" : v);
   const show = (v) => (Array.isArray(v) ? v.map((x) => nameOf(labels, x)).join(", ") : v !== null && typeof v === "object" ? JSON.stringify(v) : nameOf(labels, String(v)));
-  const range = a.low != null && a.high != null && a.low !== a.high ? ` (${a.low} to ${a.high})` : "";
-  return `<li><strong>${esc(paramLabel(a.key))}:</strong> ${esc(show(a.value))}${esc(range)}${a.unit && !/^(enum|assumption|canonical asset ids?)$/.test(a.unit) ? ` <span class="pr-muted">${esc(a.unit)}</span>` : ""}<br><span class="pr-muted">Source: ${esc(sourceText(a.source))}</span></li>`;
+  const range = a.low != null && a.high != null && a.low !== a.high ? ` (${one(a.low)} to ${one(a.high)})` : "";
+  const unit = share ? a.unit.replace(/^fraction ?/, "") : a.unit;
+  return `<li><strong>${esc(paramLabel(a.key))}:</strong> ${esc(show(one(a.value)))}${esc(range)}${unit && !/^(enum|assumption|canonical asset ids?)$/.test(unit) ? ` <span class="pr-muted">${esc(unit)}</span>` : ""}<br><span class="pr-muted">Source: ${esc(sourceText(a.source))}</span></li>`;
 };
 const STATUS = {
   computed: ["good", "Complete: every affected holding has a value"],
@@ -186,6 +226,7 @@ const STATUS = {
 
 /** opts: { labels, sample, input_run, already_stored, portfolio } */
 export function resultHtml(run, opts = {}) {
+  const shares = new Set(run.assumptions.filter(isShare).map((a) => a.key));
   const L = opts.labels || {}, [tone, words] = STATUS[run.status] || ["bad", `Unrecognised status “${run.status}”`];
   const stale = opts.input_run?.positions_changed_since === true || run.affected.some((a) => a.status === "stale");
   const table = (caption, heads, rows) => `<div class="pr-table-wrap"><table class="pr-table pr-stack"><caption class="sr-only">${caption}</caption><thead><tr>${heads.map((x) => `<th scope="col">${x}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
@@ -193,12 +234,12 @@ export function resultHtml(run, opts = {}) {
   return `<div data-run-status="${esc(run.status)}">
     <p><span class="pr-sample">${opts.sample ? "Sample scenario" : "Scenario"}</span> <strong>${esc(run.template?.name || "Combined scenario")}</strong></p>
     <p class="pr-warn" data-disclaimer>${esc(run.disclaimer)}</p>
-    <p><strong>Horizon:</strong> ${esc(run.horizon.value)} ${esc(run.horizon.unit)}. <strong>Holdings as of:</strong> ${esc(String(run.as_of).slice(0, 16).replace("T", " "))} UTC.</p>
+    <p><strong>Horizon:</strong> ${esc(run.horizon.value)} ${esc(run.horizon.unit)}. <strong>Holdings as of:</strong> ${esc(dateText(run.as_of))}.</p>
     <p class="pr-state pr-state--${tone}">${esc(words)}</p>
     ${stale ? `<p class="pr-warn" data-stale>These inputs are out of date: holdings or prices changed after this look-through was made.</p>` : ""}
     <h3 class="pr-h3">Assumptions</h3><ul class="pr-list" data-assumptions>${run.assumptions.map((a) => assumptionText(a, L)).join("")}</ul>
     <h3 class="pr-h3">Results</h3>
-    ${table("Scenario results", ["Measure", "Value", "Range"], run.results.map((r) => `<tr data-metric="${esc(r.metric)}"><th scope="row">${esc(metricLabel(r.metric))}</th>${cell("Value", r.value == null ? "No value" : esc(figure(r.value, r.unit)))}${cell("Range", esc(rangeText(r)))}</tr>`))}
+    ${table("Scenario results", ["Measure", "Value", "Range"], run.results.map((r) => `<tr data-metric="${esc(r.metric)}"><th scope="row">${esc(metricLabel(r.metric))}</th>${cell("Value", r.value == null ? "No value" : esc(figure(r.value, r.unit)))}${cell("Range", esc(rangeText(r, shares)))}</tr>`))}
     ${run.breaches?.length ? `<h3 class="pr-h3">Past your threshold</h3><ul class="pr-list" data-breaches>${run.breaches.map((b) => `<li>${esc(metricLabel(b.metric))}, threshold ${esc(b.threshold)}</li>`).join("")}</ul>` : ""}
     <h3 class="pr-h3">Affected holdings</h3>
     ${run.affected.length ? table("Affected holdings", ["Holding", "How", "Value before"], run.affected.map((a) => `<tr><th scope="row">${esc(route(a.path, L))}</th>${cell("How", a.direct ? "Held directly" : "Through another asset")}${cell("Value before", esc(a.value == null ? "No value" : figure(a.value, "USD")))}</tr>`))
@@ -222,11 +263,11 @@ export function missingText(m, labels) {
 }
 
 /** { state, title, detail, missing?, field?, link? } for an answer that is not a run. Never carries a figure of the scenario. */
-export function refusal({ status, body = {} }, labels) {
+export function refusal({ status, body = {} }, labels, template) {
   const e = body.error?.code || body.error;
-  if (status === 401) return { state: "signed-out", title: "Sign in to use your own portfolio", detail: "The sample stays open without an account.", link: { href: "/account/", label: "Sign in" } };
+  if (status === 401) return { state: "signed-out", title: "Sign in to use your own portfolio", detail: "The sample does not need an account.", link: { href: "/account/", label: "Sign in" } };
   if (status === 402) return { state: "upgrade", title: "Your plan does not include scenario runs", detail: "Running a scenario on your own portfolio needs Pro or higher.", link: { href: "/pricing/", label: "Compare plans" } };
-  if (status === 404) return { state: "not-found", title: "Portfolio or run not found", detail: "Check the link, or open the portfolio again from your account." };
+  if (status === 404) return { state: "not-found", title: "Portfolio or run not found", detail: "Check the link, or choose another portfolio." };
   if (status === 409) return { state: "retired", title: "This scenario version was retired", detail: "Reload the page to use the current version. Runs you already have stay readable." };
   if (status === 422) {
     const missing = (body.missing || []).map((m) => missingText(m, labels));
@@ -239,7 +280,8 @@ export function refusal({ status, body = {} }, labels) {
   if (status === 429) return { state: "busy", title: "Too many requests", detail: "Wait a minute, then try again." };
   if (status === 400) {
     const key = body.parameter || String(body.field || "").replace(/^parameters\./, "").split(".")[0];
-    const range = body.min != null && body.max != null ? ` Allowed from ${body.min} to ${body.max}.` : "";
+    const p = template?.parameters.find((x) => x.key === key);
+    const range = body.min != null && body.max != null ? ` Allowed ${bounds({ ...p, min: body.min, max: body.max })}.` : "";
     return { state: "invalid", title: "Check the scenario settings", detail: key ? `“${paramLabel(key)}” was not accepted.${range}` : "The request was not accepted.", field: key === "horizon" ? "sl-horizon" : key ? `sl-p-${key}` : null };
   }
   return { state: "error", title: "The scenario could not be run", detail: status === 0 ? "Check your connection, then try again." : "This is a problem on our side. Try again later." };

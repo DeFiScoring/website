@@ -199,7 +199,9 @@ All four are deterministic, and none calls a model.
 ## Hardware, runtime and model metadata
 
 `hardware` records `platform`, `arch`, `cpu_model`, `cpu_count`,
-`total_memory_mb` and `node_version`, from `node:os` and `process.version`. The
+`total_memory_mb` and `node_version`, from the INT-050 collector and
+`process.version`. In a container, memory and CPUs are what the process may
+use, not the host's. The CPU name is the cleaned INT-050 name. The
 hostname, username, home directory, network interfaces and paths are left out,
 because they identify a host or a person. A test checks that the hostname is
 absent. `runtime` records `{ kind, name }` and `model` records
@@ -232,8 +234,10 @@ exactly `true`. No verifier, `false`, a throw or a truthy non-boolean all refuse
 the run with `authorization_unverified`, and the runtime is never called.
 
 The intended verifier checks the reference against the owner's approval
-register and the model registry (INT-049/051). Neither exists yet, so there is
-no default verifier. The CLI therefore fails closed: it refuses every
+register. That register does not exist, so there is no default verifier. The
+model registry (INT-051) does exist and is a second gate: behind
+`runtimeAdapter()` (`tools/intel/runtime/local-run.mjs`) a model is evaluated
+only when its rights are reviewed and its loaded revision matches. The CLI therefore fails closed: it refuses every
 `--runtime` with `authorization_unverified` (exit 3) before importing the
 module, even with a well-formed reference. It checks that `--authorization` is
 present and well formed first, also before import. Tests check both with a
@@ -250,7 +254,9 @@ None of these steps has been done.
    authorized. This harness does neither.
 2. INT-062 admits a held-out dataset. Until then only the synthetic suite
    exists, and it is a harness fixture.
-3. An INT-049 runtime adapter module exports `createRuntime()` returning
+3. The INT-049 runtime runs behind `runtimeAdapter()` in
+   `tools/intel/runtime/local-run.mjs`. For the CLI, an adapter module exports
+   `createRuntime()` returning
    `{ kind: "<runtime>", name, generate({ model_id, prompt, max_tokens, params, signal }) }`,
    and it honours `signal`.
 4. Run the benchmark:
@@ -303,7 +309,7 @@ concurrency and memory limits do not apply here.
   Canaries only flag contamination after the fact.
 - The harness checks the authorization reference's format. Whether it names a
   real, current approval is decided by an injected verifier, and none exists
-  yet (INT-049/051). Until it does, the CLI runs no non-mock runtime and no
+  yet: it needs the owner's approval register. Until it does, the CLI runs no non-mock runtime and no
   record is eligible.
 - `runtime.kind` is self-declared. A runtime that falsely claims `mock` only makes
   its results ineligible. A fake adapter that claims a non-mock kind, run by a

@@ -11,7 +11,7 @@
 //      \--withdraw / refute-----+--withdraw--> withdrawn
 //   confirmed --reopen (recurrence after the repair)--> under_test
 //
-// Confirmation rules (rc/3). The evidence bundle binds:
+// Confirmation rules (rc/4). The evidence bundle binds:
 //   history       the default branch's first-parent commits, oldest first,
 //                 as the caller read them (authenticity is the caller's; see
 //                 docs/intel/failure-intelligence.md)
@@ -23,6 +23,8 @@
 // and confirm is refused unless
 //   - the bundle's basis hashes to the hypothesis fingerprint and every
 //     occurrence and pass belongs to that basis;
+//   - the fingerprint names one failure: a suite that only says "exit code 1",
+//     or whose text was withheld, may fail for another reason each time;
 //   - the repair is merged, its merge commit is on the history, and someone
 //     other than its author approved its head commit, with no reviewer's
 //     latest review requesting changes;
@@ -47,15 +49,15 @@
 // builds on.
 import { createHash } from "node:crypto";
 import { sameActor } from "./identity.mjs";
-import { FailureCatalogue, fingerprintOf, basisOf, credentialShapes } from "./failure-fingerprint.mjs";
+import { FailureCatalogue, fingerprintOf, basisOf, credentialShapes, identifiesFailure, unsafeText } from "./failure-fingerprint.mjs";
 
 export const CONTRACT_ID = "intel.root-causes.v1";
 export const STATUS = "provisional";
-export const RULES = "rc/3";
+export const RULES = "rc/4";
 // The rules an entry was judged by, from its `v`. An older entry replays under
 // its own rules; new ones are always written under the current rules.
-const RULES_BY_VERSION = { 1: "rc/1", 2: "rc/2", 3: RULES };
-const ENTRY_VERSION = 3;
+const RULES_BY_VERSION = { 1: "rc/1", 2: "rc/2", 3: "rc/3", 4: RULES };
+const ENTRY_VERSION = 4;
 export const STATES = Object.freeze(["proposed", "under_test", "confirmed", "refuted", "withdrawn"]);
 export const TYPES = Object.freeze(["propose", "begin_test", "confirm", "refute", "withdraw", "reopen", "refused"]);
 const FROM = Object.freeze({
@@ -70,7 +72,7 @@ const TO = Object.freeze({ begin_test: "under_test", confirm: "confirmed", refut
 // Codes of refusals that are logged (the request was well formed but broke a rule).
 export const REFUSAL_CODES = Object.freeze([
   "unknown_hypothesis", "state_not_allowed", "duplicate_hypothesis", "not_proposer",
-  "evidence_fingerprint_mismatch", "evidence_inconsistent",
+  "evidence_fingerprint_mismatch", "evidence_inconsistent", "failure_not_identified",
   "repair_not_merged", "repair_merge_not_in_history", "repair_repository_mismatch",
   "repair_unreviewed", "repair_self_approved", "repair_review_stale", "repair_changes_requested",
   "reproduction_missing", "reproduction_untrusted_only",
@@ -222,7 +224,7 @@ function bundleShape(b, version = ENTRY_VERSION) {
 }
 
 /**
- * The rc/3 confirmation rules over one bundle. Returns { codes, summary }.
+ * The rc/4 confirmation rules over one bundle. Returns { codes, summary }.
  * `codes` is empty when the bundle confirms the hypothesis.
  */
 export function checkConfirmation(hypothesis, bundle, confirmer, version = ENTRY_VERSION) {
@@ -233,6 +235,7 @@ export function checkConfirmation(hypothesis, bundle, confirmer, version = ENTRY
   let basisOk = false;
   try { basisOk = fingerprintOf(b.basis) === b.fingerprint && canon(basisOf(b.basis)) === canon(b.basis); } catch { basisOk = false; }
   if (!basisOk || b.fingerprint !== hypothesis.fingerprint) add("evidence_fingerprint_mismatch");
+  if (version >= 4 && basisOk && !identifiesFailure(b.basis)) add("failure_not_identified");
   const passKind = b.basis.assertion_key ? "assertion" : "test";
   const passKey = b.basis.assertion_key ?? b.basis.test_key;
   const ids = new Set();
@@ -274,9 +277,9 @@ export function checkConfirmation(hypothesis, bundle, confirmer, version = ENTRY
 // A review submitted after the confirmation was not there to rely on.
 const lateReviews = (repair, at) => (repair.reviews.some((r) => r.state !== "COMMENTED" && Date.parse(r.submitted_at) > Date.parse(at)) ? ["review_after_confirmation"] : []);
 
-function statementCheck(s) {
+function statementCheck(s, replay) {
   if (!isStr(s, 500)) return "malformed";
-  if (credentialShapes(s).length) return "statement_unsanitized";
+  if ((replay ? credentialShapes(s) : unsafeText(s)).length) return "statement_unsanitized";
   return null;
 }
 
@@ -401,11 +404,11 @@ export class RootCauseLedger {
     if (type === "propose") {
       // A new proposal names no hypothesis; a stored one carries the id it was given (re-derived below).
       if ((!replay && inputs.hypothesis !== null) || !isStr(body.fingerprint, 64) || !HEX64.test(body.fingerprint)) return reject("malformed");
-      const sc = statementCheck(body.statement) || suspectsCheck(body.suspects);
+      const sc = statementCheck(body.statement, replay) || suspectsCheck(body.suspects);
       if (sc) return reject(sc);
     } else {
       if (!isStr(inputs.hypothesis, 28) || !HYP.test(inputs.hypothesis)) return reject("malformed");
-      if (type === "refute") { const sc = statementCheck(body.reason); if (sc) return reject(sc); }
+      if (type === "refute") { const sc = statementCheck(body.reason, replay); if (sc) return reject(sc); }
       if (type === "confirm") { const sc = bundleShape(body.evidence, inputs.v); if (sc) return reject(sc); }
       if (type === "reopen" && (!historyShape(body.history) || !Array.isArray(body.occurrences) || !body.occurrences.every((o) => exactKeys(o, OCC_KEYS)))) return reject("malformed");
     }
@@ -510,6 +513,7 @@ export function describe() {
     },
     confirmation_rules: [
       "basis hashes to the hypothesis fingerprint; every occurrence and pass belongs to that basis",
+      "the fingerprint names one failure: not a withheld text, and not a suite-level failure that gives no reason or only an exit code",
       "repair merged; merge commit on the supplied first-parent history",
       "an approval by someone other than the author on the repair's head commit; no reviewer's latest review requests changes",
       "reproduction: an occurrence on a trusted default-branch run at a history commit before the merge commit",
