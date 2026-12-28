@@ -108,6 +108,14 @@ export function createEndpoint(chain, opts = {}) {
     return { ok: true };
   };
 
+  const contractState = (op, n, value) => {
+    const latencyMs = gate(op);
+    if (chain.family !== "evm") return { unsupported: "contract_state", latencyMs };
+    if (!caps.state_at_block) return { unsupported: "state_at_block", latencyMs };
+    const av = stateAvailable(n);
+    return av.ok ? { value: value(), latencyMs } : { missing: av.reason, latencyMs };
+  };
+
   const ep = {
     id, chain,
     get capabilities() { return { ...caps }; },
@@ -178,6 +186,8 @@ export function createEndpoint(chain, opts = {}) {
       const av = stateAvailable(n); if (!av.ok) return { missing: av.reason, latencyMs };
       return { value: chain.nonce(address, n), latencyMs };
     },
+    code(address, n) { return contractState("code", n, () => chain.code(address, n)); },
+    storage(address, slot, n) { return contractState("storage", n, () => chain.storage(address, slot, n)); },
     call(to, fn, args, n) {
       const latencyMs = gate("call");
       if (chain.family !== "evm") return { unsupported: "contract_call", latencyMs };

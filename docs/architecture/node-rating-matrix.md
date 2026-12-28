@@ -9,6 +9,8 @@ Which source may be used where is decided in [rating-source-modes](../decisions/
 
 A plain node answers questions about blocks, contracts, balances and events. It has **no index of addresses**: it cannot list the tokens, the NFTs or the first transaction of a wallet. Those reads need an indexed source, also when every node works.
 
+A read that is only specified has a name like `erc20.balance_of`. [The input list](../data-contracts/chain-state-inputs.md) says which facts it gives, in which unit, and what happens when it is missing.
+
 | Family | Read | Needs | Operation | Capability | Today |
 |---|---|---|---|---|---|
 | `wallet_score` | native balance | a node | `getBalanceAt` | `state_at_block` | production reads it without the chain reader |
@@ -27,9 +29,58 @@ A plain node answers questions about blocks, contracts, balances and events. It 
 | `control_events` | newest block | a node | `getHead` | `latest_block` | the code reads through the chain reader, and no job calls it yet |
 | `control_events` | block by number, to notice a replaced block | a node | `getBlock` | `latest_block` | the code reads through the chain reader, and no job calls it yet |
 | `control_events` | role, upgrade, pause and oracle events | a node | `getLogs` | `logs` | the code reads through the chain reader, and no job calls it yet |
-| `ingest` | not specified yet ([#144](https://github.com/DeFiScoring/website/issues/144), [#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
-| `look_through` | not specified yet ([#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
-| `treasury` | not specified yet ([#1721](https://github.com/DeFiScoring/website/issues/1721)) | | | | |
+| `control_events` | `proxy.beacon_implementation` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `control_events` | `proxy.eip1967_slots` (1 fact) | a node | `getStorageAt` | `state_at_block` | specified, and no rating reads it |
+| `control_events` | `contract.code` (1 fact) | a node | `getCodeAt` | `state_at_block` | specified, and no rating reads it |
+| `control_events` | `control.holder` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `control_events` | `multisig.threshold` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `control_events` | `timelock.delay` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `control_events` | `control.paused` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `erc20.total_supply` (4 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `erc20.balance_of` (6 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `stablecoin.freeze_authority` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `stablecoin.freeze_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
+| `ingest` | `oracle.asset_source` (2 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `feed.latest_answer` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `control.pause_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
+| `ingest` | `chain.finalized_head` (1 fact) | a node | `getHead` | `finalized_block` | specified, and no rating reads it |
+| `ingest` | `chain.block_header` (2 facts) | a node | `getBlock` | `latest_block` | specified, and no rating reads it |
+| `ingest` | `vault.share_rate` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `pool.v3_state` (3 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `pool.v3_position` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `staking.withdrawal_queue` (2 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `control.holder` (4 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `staking.operators` (2 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `multisig.threshold` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `nft.standard` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `nft.total_supply` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `token.transfer_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
+| `ingest` | `nft.metadata` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `timelock.delay` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `native.balance` (1 fact) | a node | `getBalanceAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `index.token_holdings` (1 fact) | an index | `indexTokenHoldings` | `index_token_discovery` | specified, and no rating reads it |
+| `ingest` | `pool.v2_ownership` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `contract.code` (1 fact) | a node | `getCodeAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `lending.reserve_state` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `lending.reserve_config` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `lending.reserve_deficit` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `pool.v3_ticks` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | `pool.v3_liquidity_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
+| `ingest` | `staking.total_pooled` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `erc20.balance_of` (3 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `vault.share_rate` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `morpho.market` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `morpho.market_params` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `morpho.position` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `vault.withdraw_queue` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `vault.market_config` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `erc20.total_supply` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `morpho.oracle_price` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `look_through` | `morpho.market_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
+| `treasury` | `erc20.balance_of` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `treasury` | `native.balance` (1 fact) | a node | `getBalanceAt` | `state_at_block` | specified, and no rating reads it |
+| `treasury` | `token.transfer_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
+| `treasury` | `index.transfers` (1 fact) | an index | `indexTransfers` | `index_transfer_history` | specified, and no rating reads it |
 | `protocol_score` | age of a contract (first transaction) | an index | `indexFirstTransaction` | `index_first_tx` | production reads it without the chain reader |
 | `protocol_score` | whether the source code is verified | an explorer | **none yet** |  | production reads it without the chain reader |
 | `gas` | gas price | a node | **none yet** |  | production reads it without the chain reader |
@@ -129,7 +180,15 @@ Each action says what it needs first. Nothing here is done by merging code.
 
 **Needs first:** Nothing. It can be decided now. [#1715](https://github.com/DeFiScoring/website/issues/1715), [#1753](https://github.com/DeFiScoring/website/issues/1753)
 
-### 4. Decide the final block for the chains other than Ethereum
+### 4. Decide who answers when an index read fails
+
+**Who:** owner. **Why:** A node cannot list the tokens of a wallet or its first transaction. Without Alchemy each of these reads has one source in the chain reader, so it cannot route them.
+
+- Answer A, B or C in docs/decisions/index-read-fallback.md. Recommended: A, one source, and unknown when it fails.
+
+**Needs first:** Nothing. It can be decided now. [#1717](https://github.com/DeFiScoring/website/issues/1717), [#1753](https://github.com/DeFiScoring/website/issues/1753)
+
+### 5. Decide the final block for the chains other than Ethereum
 
 **Who:** owner. **Why:** Only Ethereum has an approved rule (D07). Every other chain publishes nothing from a node until it has one.
 
@@ -137,7 +196,7 @@ Each action says what it needs first. Nothing here is done by merging code.
 
 **Needs first:** Nothing. It can be decided now. [#208](https://github.com/DeFiScoring/website/issues/208)
 
-### 5. Qualify one real endpoint in comparison mode
+### 6. Qualify one real endpoint in comparison mode
 
 **Who:** infrastructure operator. **Why:** Every result so far comes from a simulator. That shows the code, not a node.
 
@@ -146,7 +205,7 @@ Each action says what it needs first. Nothing here is done by merging code.
 - Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.
 - Hand the result to somebody who did not build the reader, and record the review in this file.
 
-**Needs first:** The first four actions. [#1718](https://github.com/DeFiScoring/website/issues/1718), [#215](https://github.com/DeFiScoring/website/issues/215)
+**Needs first:** The first five actions. [#1718](https://github.com/DeFiScoring/website/issues/1718), [#215](https://github.com/DeFiScoring/website/issues/215)
 
 ## Chain reads outside the ratings
 

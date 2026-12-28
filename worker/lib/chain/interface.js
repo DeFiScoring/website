@@ -71,6 +71,19 @@ export const OPERATIONS = Object.freeze({
     value: isBlockNo,
     pinned: true,
   },
+  getCodeAt: {
+    capability: "state_at_block",
+    request: (r) => r && isStr(r.address) && blockRef(r),
+    // `none` is a confirmed absence of code, distinct from an unknown (an error).
+    value: (v) => v && (v.none === true ? v.code === undefined : isStr(v.code)),
+    pinned: true,
+  },
+  getStorageAt: {
+    capability: "state_at_block",
+    request: (r) => r && isStr(r.address) && isStr(r.slot) && blockRef(r),
+    value: isStr,   // one whole word; an empty slot is a word of zeros, never ""
+    pinned: true,
+  },
   getLogs: {
     capability: "logs",
     request: (r) => r && isBlockNo(r.fromBlock) && isBlockNo(r.toBlock) && r.fromBlock <= r.toBlock,

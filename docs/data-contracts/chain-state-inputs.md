@@ -4,7 +4,7 @@
 
 Issue #1721. Read by the ingestion work (#144). Data: [chain-state-inputs.json](chain-state-inputs.json). Suite: `test/chain-state-inputs.mjs`.
 
-The facts each rating engine needs, and the read that gives each one. A list, not a collector: no row says that a read runs today. It has 111 rows: 75 chain reads, 33 facts that a node cannot give, and 3 facts that no operation reads yet.
+The facts each rating engine needs, and the read that gives each one. A list, not a collector: no row says that a read runs today. It has 111 rows: 78 chain reads, 33 facts that a node cannot give.
 
 ## How to read a row
 
@@ -13,16 +13,6 @@ The facts each rating engine needs, and the read that gives each one. A list, no
 - **Freshness:** no budget is approved, so every row says "not decided" and names the issue that decides.
 - **Finality:** `published` needs a finalized block and an approved finality rule. `interactive` is a private view, and never supports a published rating.
 - **When missing:** what the engine does today, with the code or field in its source. A failed read must reach the engine as missing, never as 0.
-
-## Facts that no operation reads yet
-
-The egress list allows the two calls below, but `interface.js` has no operation for them. A new operation is a change to the chain interface, not to this list.
-
-| Fact | Needs | Row |
-| --- | --- | --- |
-| Implementation and admin of an EIP-1967 proxy | A storage read at a block (eth_getStorageAt) | `control.proxy_slot` |
-| Hash of the deployed code | A code read at a block (eth_getCode) | `control.code_hash` |
-| Whether the reviewed code is the deployed code | A code read at a block (eth_getCode) | `protocol.audit_correspondence` |
 
 ## Stablecoin class model
 
@@ -128,7 +118,7 @@ The egress list allows the two calls below, but `interface.js` has no operation 
 | Fact | Unit | Read | Dataset | Freshness | Finality | When missing | Owner |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Quantity held by an address | token base units, with the token's decimals | `callAt` `balanceOf(address)`, `decimals()` | `missing` | not decided (#146) | `published` | The revision is not valid and is not evaluated (`quantity must be a non-negative decimal string`) | #749 |
-| Units received per vault share. The adapter must refuse the claim when the read fails, not leave the rate out. | exact ratio of base units | `callAt` `convertToAssets(uint256)`, `decimals()` | `missing` | not decided (#146) | `published` | A rate that is not a number makes the revision invalid. An absent rate is read as 1, which is a wrong value (`rate must be a non-negative decimal`) | #749 |
+| Units received per vault share | exact ratio of base units | `callAt` `convertToAssets(uint256)`, `decimals()` | `missing` | not decided (#146) | `published` | The position is unresolved. An absent rate is never read as 1 (`rate_not_stated`) | #749 |
 | Capacity that several holdings share | units of the facility's asset | `callAt` `balanceOf(address)`, `decimals()` | `missing` | not decided (#146) | `published` | The revision is not valid and is not evaluated (`capacity must be a non-negative decimal`) | #749 |
 | Value of one unit at the common time | currency units per token unit | Not a chain read: `market_feed` | `missing` | not decided (#146) | — | The revision is not valid and is not evaluated (`unit_value must be a non-negative decimal string`) | #749 |
 | Reviewed relations between assets | relation with its evidence | Not a chain read: `curated_research` | `missing` | not decided (#146) | — | The revision is not valid and is not evaluated (`evidence is required`) | #749 |
@@ -145,7 +135,7 @@ The egress list allows the two calls below, but `interface.js` has no operation 
 | Markets that a vault allocates to | list of market ids | `callAt` `withdrawQueueLength()`, `withdrawQueue(uint256)` | `missing` | not decided (#146) | `published` | A market that is not supplied withholds the result (`unknown_market_configuration`) | #749 |
 | Supply cap per market | asset base units | `callAt` `config(bytes32)` | `missing` | not decided (#146) | `published` | The cap is shown as absent. The allocation is unchanged (`allocations_vs_caps`) | #749 |
 | Vault shares issued | share base units, with the vault's decimals | `callAt` `totalSupply()`, `decimals()` | `missing` | not decided (#146) | `published` | The look-through is withheld (`vault_shares_inconsistent`) | #749 |
-| Vault shares of the holder. The engine reads an absent holder as 0. The adapter must fail on a failed read, not leave the holder out. | share base units, with the vault's decimals | `callAt` `balanceOf(address)`, `decimals()` | `missing` | not decided (#146) | `published` | The look-through is withheld when shares do not add up (`vault_shares_inconsistent`) | #749 |
+| Vault shares of the holder | share base units, with the vault's decimals | `callAt` `balanceOf(address)`, `decimals()` | `missing` | not decided (#146) | `published` | The look-through is withheld when shares do not add up, or when a holder was not read and the list does not account for every share (`vault_shares_inconsistent`) | #749 |
 | Collateral price of the market | loan units per collateral unit, scaled by 1e36 | `callAt` `price()` | `missing` | not decided (#146) | `published` | Collateral value and health are withheld (`missing_quote`) | #749 |
 | Every supply, borrow, repayment and liquidation of the market. A missing event that leaves the sums intact cannot be seen. The reader must prove the range is complete. | asset base units and shares per event | `getLogs` `AccrueInterest(bytes32,uint256,uint256,uint256)`, `Supply(bytes32,address,address,uint256,uint256)`, `Withdraw(bytes32,address,address,address,uint256,uint256)`, `Borrow(bytes32,address,address,address,uint256,uint256)`, `Repay(bytes32,address,address,uint256,uint256)`, `SupplyCollateral(bytes32,address,address,uint256)`, `WithdrawCollateral(bytes32,address,address,address,uint256)`, `Liquidate(bytes32,address,address,uint256,uint256,uint256,uint256,uint256)` | `missing` | not decided (#146) | `published` | The second calculation is withheld, so nothing may be published (`unknown_event`) | #749 |
 
@@ -176,8 +166,8 @@ The egress list allows the two calls below, but `interface.js` has no operation 
 | Change scheduled and executed | dated events | `getLogs` `CallScheduled(bytes32,uint256,address,uint256,bytes,bytes32,uint256)`, `CallExecuted(bytes32,uint256,address,uint256,bytes)` | `missing` | not decided (#146) | `published` | The deployment reads source_unavailable. It never reads as no event (`source_unavailable`) | #506 |
 | Price source changed | dated events | `getLogs` `AssetSourceUpdated(address,address)`, `PriceOracleUpdated(address)` | `missing` | not decided (#146) | `published` | The deployment reads source_unavailable. It never reads as no event (`source_unavailable`) | #506 |
 | Implementation behind a beacon | contract address | `callAt` `implementation()` | `missing` | not decided (#146) | `published` | The deployment state is proxy-unresolved (`proxy-unresolved`) | #506 |
-| Implementation and admin of an EIP-1967 proxy. Upgrade events show changes since the start block. They do not prove the current value of the slot. | contract address | **No operation yet.** A storage read at a block (eth_getStorageAt) | `missing` | not decided (#146) | — | The deployment state is proxy-unresolved (`proxy-unresolved`) | #506 |
-| Hash of the deployed code | keccak-256 of runtime code | **No operation yet.** A code read at a block (eth_getCode) | `missing` | not decided (#146) | — | The field is unknown, and an audit is not-assessed against it (`implementation_code_hash`) | #506 |
+| Implementation and admin of an EIP-1967 proxy. Upgrade events show changes since the start block. They do not prove the current value of the slot. | contract address | `getStorageAt` `eip1967.proxy.implementation`, `eip1967.proxy.admin`, `eip1967.proxy.beacon` | `missing` | not decided (#146) | `published` | The deployment state is proxy-unresolved (`proxy-unresolved`) | #506 |
+| Hash of the deployed code | keccak-256 of runtime code | `getCodeAt` | `missing` | not decided (#146) | `published` | The field is unknown, and an audit is not-assessed against it (`implementation_code_hash`) | #506 |
 | Holder of the upgrade, admin, pause and emergency roles | holder address or role | `callAt` `owner()`, `hasRole(bytes32,address)` (example; the name differs per contract) | `missing` | not decided (#146) | `published` | The facet is unknown. It never reads as none (`upgrade_authority`) | #506 |
 | Threshold and signers of a multisig holder | signatures required, and signers | `callAt` `getThreshold()`, `getOwners()` | `missing` | not decided (#146) | `published` | The facet is unknown. It never reads as none (`multisig_threshold`) | #506 |
 | Delay of the timelock | seconds | `callAt` `getMinDelay()` | `missing` | not decided (#146) | `published` | The facet is unknown. It never reads as none (`timelock_delay`) | #506 |
@@ -191,7 +181,7 @@ The egress list allows the two calls below, but `interface.js` has no operation 
 | Fact | Unit | Read | Dataset | Freshness | Finality | When missing | Owner |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Control observations per deployment. The rows of the control engine supply this factor. It has no collector of its own. | holder address, seconds and signatures | `callAt` `owner()`, `hasRole(bytes32,address)` (example; the name differs per contract) | `missing` | not decided (#146) | `published` | The factor is insufficient. A required factor also withholds the rating (`control_evidence_missing`) | #505 |
-| Whether the reviewed code is the deployed code | keccak-256 of runtime code | **No operation yet.** A code read at a block (eth_getCode) | `missing` | not decided (#146) | — | The factor is insufficient. A required factor also withholds the rating (`evidence_missing`) | #505 |
+| Whether the reviewed code is the deployed code | keccak-256 of runtime code | `getCodeAt` | `missing` | not decided (#146) | `published` | The factor is insufficient. A required factor also withholds the rating (`evidence_missing`) | #505 |
 | Price source per asset | list of contract addresses | `callAt` `getSourceOfAsset(address)` (example; the name differs per contract) | `missing` | not decided (#146) | `published` | The factor is insufficient. A required factor also withholds the rating (`evidence_missing`) | #505 |
 | Bridges, custodians and upstream protocols | list with evidence | Not a chain read: `curated_research` | `missing` | not decided (#146) | — | The factor is insufficient. A required factor also withholds the rating (`evidence_missing`) | #505 |
 | Recorded loss events | dated events with a source | Not a chain read: `curated_research` | `missing` | not decided (#146) | — | The factor is insufficient. A required factor also withholds the rating (`not_reviewed`) | #505 |
@@ -235,3 +225,4 @@ Collect each of these once. The same call always has the same name.
 | `token.transfer_events` | `getLogs` `Transfer(address,address,uint256)` | `nft.holders`, `treasury.receipts` |
 | `timelock.delay` | `callAt` `getMinDelay()` | `protocol_token.timelock_delay`, `control.timelock_delay` |
 | `native.balance` | `getBalanceAt` | `protocol_token.treasury_native`, `treasury.native_balance` |
+| `contract.code` | `getCodeAt` | `control.code_hash`, `protocol.audit_correspondence` |

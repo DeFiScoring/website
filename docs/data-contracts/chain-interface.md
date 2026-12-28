@@ -13,6 +13,8 @@ Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
 | `callAt` | `{ to, data, block \| blockHash }` | opaque string | `state_at_block` |
 | `getBalanceAt` | `{ address, block \| blockHash }` | decimal string | `state_at_block` |
 | `getNonceAt` | `{ address, block \| blockHash }` | integer | `state_at_block` |
+| `getCodeAt` | `{ address, block \| blockHash }` | `{ code }` or `{ none: true }` | `state_at_block` |
+| `getStorageAt` | `{ address, slot, block \| blockHash }` | opaque string: one whole word | `state_at_block` |
 | `getLogs` | `{ fromBlock, toBlock, … }` | `[{ blockNumber, blockHash, logIndex, … }]` | `logs` |
 | `indexTokenHoldings` | `{ address }` | `[{ token, amount }]` | `index_token_discovery` |
 | `indexTransfers` | `{ address }` | `[…]` | `index_transfer_history` |
