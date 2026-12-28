@@ -611,6 +611,43 @@ H.requireBuilt("dashboard/reports/index.html");
     await ctx.close();
   }
 
+  // --- offline packet (#870) ---
+  {
+    const { ctx, page, errors } = await open({ width: 390, height: 844, api: api("pro") });
+    const { readPacket } = await import("../assets/js/pro/offline-reader.js");
+    const pick = async (name, text) => { await page.setInputFiles("#pr-check-file", { name, mimeType: "application/json", buffer: Buffer.from(text) }); await page.waitForSelector("#pr-check-result [data-packet]"); return page.locator("#pr-check-result").innerText(); };
+    await page.getByRole("button", { name: "Lending stress" }).click();
+    await page.getByRole("button", { name: "Preview report" }).click();
+    await page.locator("#pr-packet summary").focus(); await page.keyboard.press("Enter");
+    ok("offline packet: the warning is read before the download", /cannot be recalled/.test(await page.locator("#pr-packet").innerText()));
+    await page.click("[data-export=packet]");
+    ok("offline packet: a layout without the assets says why there is no file", /needs the Exposure and Loans sections/.test(await page.locator("#pr-export-status").innerText()));
+    await page.click("#pr-close");
+    await page.click("#pr-drop");
+    await page.getByRole("button", { name: "Personal risk review" }).click();
+    await page.getByRole("button", { name: "Preview report" }).click();
+    await page.locator("#pr-packet summary").click();
+    calls.length = 0;
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click("[data-export=packet]")]);
+    const text = fs.readFileSync(await dl.path(), "utf8"), read = readPacket(text);
+    ok("offline packet: the reader recomputes the report's figures", /^defiscoring-offline-2026-12-01-[0-9a-f]{12}\.json$/.test(dl.suggestedFilename()) && read.matches_published && read.recomputed.subtotal_usd === "13750.00" && read.recomputed.loans[0].health_factor === "1.2500", read);
+    ok("offline packet: the sample is labelled as simulated", /imulated/.test(read.simulated || ""), read.simulated);
+    await page.locator("#pr-check summary").focus(); await page.keyboard.press("Enter");
+    const good = await pick("packet.json", text);
+    ok("packet check: the figures of a good file, its date, and that it may not be current", /13750\.00 USD/.test(good) && /1\.2500/.test(good) && /2026-12-01/.test(good) && /cannot tell whether they are still current/.test(good), good);
+    const bad = await pick("packet.json", text.replace('"12500"', '"12501"'));
+    ok("packet check: a changed file shows no figure", /checksum does not match/.test(bad) && !/13750|12501|1\.25/.test(bad), bad);
+    ok("offline packet: nothing is uploaded", calls.length === 0, calls);
+    for (const width of [320, 390, 1440]) { await page.setViewportSize({ width, height: 844 }); ok(`offline packet: no overflow at ${width}px`, (await H.horizontalOverflow(page)) <= 0); }
+    ok("offline packet: no page errors", errors.length === 0, errors);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open({ width: 390, height: 844, api: api("free") });
+    ok("packet check: works without a paid plan", await page.locator("#pr-check").count() === 1 && await page.locator("[data-export=packet]").count() === 0);
+    await ctx.close();
+  }
+
   // --- account change ---
   {
     const { ctx, page } = await open({ width: 1280, height: 900, api: api("pro") });
