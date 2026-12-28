@@ -403,7 +403,8 @@
     "shared_read": "control.pause_events",
     "events": [
      "Paused(address)",
-     "Unpaused(address)"
+     "Unpaused(address)",
+     "ReservePaused(address,bool)"
     ]
    },
    "dataset": "rwa.gate_events",
