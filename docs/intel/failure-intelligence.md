@@ -10,6 +10,7 @@ flowchart LR
   F --> C[INT-038 root causes<br/>hypothesis ≠ confirmed cause]
   C --> P[INT-039 repair patterns<br/>candidates only]
   P --> A[INT-025 independent admission]
+  A --> O[INT-042 offer<br/>only where the repair fits the revision]
 ```
 
 | Stage | Issue | Module | Contract | Tests |
@@ -18,6 +19,8 @@ flowchart LR
 | Root causes | INT-038, #1106 | `tools/intel/lib/root-causes.mjs`, CLI `root-causes-cli.mjs` | `root-causes.v1.json` (`intel.root-causes.v1`) | `test/intel-root-causes.mjs` |
 | Failure dossier | #1106 to #1109 | `tools/intel/lib/failure-dossier.mjs` | none (`intel.failure-dossier.v1`, below) | `test/intel-failure-dossier.mjs` |
 | Repair patterns | INT-039, #1107 | `tools/intel/lib/repair-patterns.mjs`, CLI `repair-patterns-cli.mjs` | `repair-pattern.v1.json` (`intel.repair-pattern.v1`) | `test/intel-repair-patterns.mjs` |
+
+The records of INT-010 (#1078, [failures.md](failures.md)) are another view, from the GitHub API, and no input to this chain. `tools/intel/local/failures.mjs` captures them.
 
 Where the stages sit in the INT-001 architecture:
 - They consume records that INT-011 to INT-017 have collected, validated, classified and quarantined.
@@ -62,7 +65,7 @@ The fingerprint is `sha256(canonical JSON ["ci-intel", "ffp/1", test_key, assert
 
 Left out on purpose: run id, attempt, commit, job name, ordinal, times, record ids and provenance. These change from run to run and would stop a repeated failure from deduplicating. They are kept on the occurrence instead.
 
-**Noise rules.** They are the INT-010 `NOISE` list (PR #1161): ISO and clock times, durations, UUIDs, hex SHAs of 7 to 64 characters that contain both a digit and a letter, Actions run URLs, temporary paths and local ports. Whitespace collapses. Plain numbers are kept. When #1161 lands, both modules should import one list; the test pins the rule count and placeholders, so any drift is visible.
+**Noise rules.** They are the INT-010 `NOISE` list (`tools/intel/lib/failures.mjs`): ISO and clock times, durations, UUIDs, hex SHAs of 7 to 64 characters that contain both a digit and a letter, Actions run URLs, temporary paths and local ports. Whitespace collapses. Plain numbers are kept. The list is a copy, so that a change there cannot change `ffp/1` silently. The suite compares the two rule by rule.
 
 ### Deduplication and distinctness
 
@@ -79,17 +82,21 @@ Each group lists its commits and a trust mix: trusted default branch, untrusted 
 ### Refusals and sanitisation
 
 - **Invalid artifact.** If INT-007 validation fails (forged id, unknown field such as an invented `root_cause`, broken reference), the whole artifact contributes nothing. Errors name the line, code and field, never a value.
-- **`message_unsanitized`.** The message matches a credential shape: private key, GitHub token, JWT, AWS key, Slack token, URL credentials, a bearer or basic value, a secret assignment, or an email address. Redaction is INT-015's job (#1083, PR #1155); this library refuses instead of redacting, so a secret is never hashed or stored. The refusal names the shape, never the text. Redaction markers such as `[REDACTED:github-token]` are accepted.
+- **`message_unsanitized`.** The message matches a credential shape: private key, GitHub token, JWT, AWS key, Slack token, URL credentials, a bearer or basic value, a secret assignment, or an email address. It also refuses whatever INT-015's detectors (`redaction.js`) would redact, such as a Stripe, Google or npm key. INT-015's entropy guess is left out, because it takes ordinary names for secrets. This library refuses instead of redacting, so a secret is never hashed or stored. The refusal names the shape, never the text. Redaction markers such as `[REDACTED:github-token]` are accepted.
 - **`assertion_not_failed`.** The failure cites an assertion whose outcome is `passed`. INT-007 accepts that link, but it is not a credible assertion identity.
 
 `root_cause` is always null at this stage.
+
+### Fingerprints that name no failure
+
+A suite-level failure that only says `exit code 1` has the same fingerprint every time, whatever went wrong. So has a failure whose text the emitter withheld (`(text withheld: ...)`). The runs are still grouped, but `identifiesFailure(basis)` is false: INT-038 refuses to confirm a cause for such a group, and no repair is offered for it. INT-010 gives these failures no `fp1:` fingerprint at all.
 
 ### Failure modes and limitations
 
 - **Values in the message.** A timestamp, duration or SHA inside an assertion's expected or actual value is normalised. Two runs of the same assertion that differ only in such a value deduplicate; different assertions still stay apart through `assertion_key`.
 - **Assertion names with values.** The assertion key includes the assertion name, so a check whose name embeds a value (for example `balance is 1000`) gets a new key whenever that value changes. That is distinct by design.
 - **Renames.** Renaming a suite or file, or reordering repeated assertion names, changes the keys. A renamed failure is a new fingerprint. Linking renames belongs to INT-034 (#1102), which is unclaimed.
-- **Coverage of the credential check.** It is a refusal net, not a complete detector. INT-015 stays the control.
+- **Coverage of the credential check.** It is a refusal net, not a complete detector. INT-015 stays the control. Text already in a ledger is judged by the shapes above only, so that a new detector cannot make an old ledger unreadable.
 - **Hash collisions.** A real SHA-256 collision is not expected. The collision guard is tested white-box only.
 - **Storage.** In memory only. D1 persistence waits for INT-019 (#1143, open), which has no fingerprint table yet.
 
@@ -99,7 +106,7 @@ Each group lists its commits and a trust mix: trusted default branch, untrusted 
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-failure-fingerprint.mjs
 ```
 
-The suite makes 53 checks on synthetic artifacts (`test/fixtures/intel-failure-fingerprint/build.mjs`, `example/*` repositories, invented commits). It covers:
+The suite works on synthetic artifacts (`test/fixtures/intel-failure-fingerprint/build.mjs`, `example/*` repositories, invented commits). It covers:
 - dedup across a retry, another run, commit, event and ordinal, and an ingest replay;
 - order independence;
 - seven distinct-failure variants;
@@ -150,15 +157,16 @@ Each method has one of three outcomes:
 - **Refused.** The request is well formed but breaks a rule. It is appended as a `refused` entry with reason codes, so refused attempts are auditable.
 - **Rejected.** The request is malformed or unsafe: bad shape, time going backwards, an unknown bundle field, or a credential-shaped statement. Nothing is appended, so nothing unsafe is stored.
 
-### Confirmation rules (`rc/3`)
+### Confirmation rules (`rc/4`)
 
-Each entry records the rules it was written under in `v`: 1 is `rc/1`, 2 is `rc/2`, 3 is `rc/3`. An older ledger still loads, each entry judged by its own rules. New entries always follow `rc/3`, and an entry with a lower `v` than the one before it is refused. `rc/2` added `occurrence_outside_history` and remembers a recurrence from a refused confirmation. `rc/3` compares people by `identity.mjs`, so `octo` and `octo[bot]` are one party. A cause confirmed under older rules must be confirmed again before a repair pattern can cite it (`link_unverified`).
+Each entry records the rules it was written under in `v`: 1 is `rc/1`, 2 is `rc/2`, 3 is `rc/3`, 4 is `rc/4`. An older ledger still loads, each entry judged by its own rules. New entries always follow `rc/4`, and an entry with a lower `v` than the one before it is refused. `rc/2` added `occurrence_outside_history` and remembers a recurrence from a refused confirmation. `rc/3` compares people by `identity.mjs`, so `octo` and `octo[bot]` are one party. `rc/4` added `failure_not_identified`. A cause confirmed under older rules must be confirmed again before a repair pattern can cite it (`link_unverified`).
 
 `confirm` takes an evidence bundle built by `buildEvidence`. The bundle is stored whole in the entry. The rules are re-run on it at confirmation and again every time the ledger is loaded.
 
 | Rule | Refusal code |
 |---|---|
 | The bundle's basis hashes to the hypothesis fingerprint (INT-037 `ffp/1`) | `evidence_fingerprint_mismatch` |
+| The fingerprint names one failure: not a withheld text, and not a suite-level failure that gives no reason or only an exit code | `failure_not_identified` |
 | Every occurrence has that fingerprint; every pass is of the same assertion (or the same suite, for a suite-level failure); no duplicates | `evidence_inconsistent` |
 | The repair PR is in the same repository as the evidence | `repair_repository_mismatch` |
 | The repair PR is merged | `repair_not_merged` |
@@ -219,7 +227,7 @@ What this library does not check:
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-root-causes.mjs
 ```
 
-The suite makes 93 checks on synthetic artifacts and synthetic reviews, covering:
+The suite works on synthetic artifacts and synthetic reviews, covering:
 - every refusal code on its own, and several at once;
 - GitHub review ordering;
 - independence;
@@ -264,7 +272,7 @@ CLI: `node tools/intel/lib/repair-patterns-cli.mjs derive <request.json>`, `veri
 |---|---|
 | The ledger replays: every entry is judged again by the rules it was written under | `ledger_invalid` |
 | Each link is a known hypothesis that is confirmed now. Reopened, withdrawn, refuted or untested links do not count | `link_unknown`, `link_not_confirmed` |
-| The link's stored evidence still passes `rc/3`, and it was confirmed under those rules. This is re-checked here, not taken from the state | `link_unverified` |
+| The link's stored evidence still passes `rc/4`, and it was confirmed under those rules. This is re-checked here, not taken from the state | `link_unverified` |
 | **Review gate**, applied again: an independent approval on the head commit and no outstanding changes requested | `repair_unreviewed`, `repair_self_approved`, `repair_review_stale`, `repair_changes_requested` |
 | **No passing-only claims:** a trusted failure before the fix *and* a trusted pass after it | `passing_only` |
 | The change has at least one added or removed line in a file that is neither a test nor a document. Documents, changelog notes, a rename or a mode change repair nothing. A change of comments only is **not** detected, because the input holds line counts and not text: a loosened test beside an edited comment therefore passes this rule. Replaying the regression fixture does see it (`fix_changes_no_subject_code`, `docs/intel/regression-fixtures.md`); without a fixture the independent review has to catch it. A lockfile does count, because a dependency change alters what runs | `no_code_change` |
@@ -299,7 +307,7 @@ INT-034 suspects are never read, so they never appear in a candidate.
 ### Admission handoff
 
 `admissionSubmission` produces a submission that:
-- names the subject by id and digest;
+- names the subject by digest and by its INT-022 identity (`int:knowledge:...`). INT-025 promotes no other id, so the processor first records the candidate as an observation (`observationOf()` in `tools/intel/memory/admissions.mjs`);
 - enters INT-025 in `quarantine`;
 - names the submitter, which the caller must supply;
 - cites the confirmation and evidence digests a reviewer must check, once each;
@@ -314,16 +322,17 @@ Every digest is written `sha256:<64 hex>`, and no other field is added.
 | `exclusions_not_expressible` | An excluded person cannot be named in INT-025's contract (a login such as `dependabot[bot]`, or more than 64 people). Nobody is dropped from the list to make it fit |
 | The `verifyCandidate` codes | The candidate was edited or is malformed |
 
-The shape matches INT-025's validator in PR #1307 (`intel.admission-state.v1`, Session 09). It stays provisional until that PR lands; from then on this suite also runs INT-025's own validator.
+Every submission goes through INT-025's own `validateSubmission` (`tools/intel/lib/admission.mjs`). The suite also takes a synthetic candidate through the real crosswalk, rights, admission and reviewer code: each person who took part in the repair is refused as reviewer, an independent one admits it, and a revocation withdraws it.
 
 ### Failure modes and limitations
 
 - **Pattern = observed cases.** A candidate generalises nothing beyond the cases it lists. Grouping similar repairs across different paths is left to reviewers and later work.
 - **Test-path rule.** It is a heuristic for this repository's layout. A code change that is effectively test-only (for example, a mock under `worker/`) is not caught.
 - **Changed-file data.** It is caller-supplied, as GitHub returns it, and is checked only against the PR number, head commit and repository bound in the ledger.
-- **Defence in depth.** The `rc/3` re-check and review gate cannot be reached through public inputs, because INT-038's replay already refuses such ledgers. The suite exercises them white-box by stubbing the loader.
-- **Admission adapter.** It is provisional until INT-025 lands. A repair authored by a bot account cannot be submitted, because INT-025's identifiers do not allow `[bot]`.
-- **Regression fixtures.** INT-040 (#1108, PR #1177) builds replayable fixtures from historical failures. A later change could attach one to a case as further before/after evidence; that is not done here.
+- **Defence in depth.** The `rc/4` re-check and review gate cannot be reached through public inputs, because INT-038's replay already refuses such ledgers. The suite exercises them white-box by stubbing the loader.
+- **Bot accounts.** A repair authored by a bot account cannot be submitted, because INT-025's identifiers do not allow `[bot]`.
+- **Regression fixtures.** A candidate does not cite its INT-040 fixture. The dossier joins the two, and the offer (`docs/intel/repair-replay.md`) replays the fixture.
+- **Whether it applies.** `applicability` records where the pattern was seen. Whether it fits another revision is decided by the offer, not here.
 
 ### Tests
 
@@ -331,7 +340,7 @@ The shape matches INT-025's validator in PR #1307 (`intel.admission-state.v1`, S
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-repair-patterns.mjs
 ```
 
-The suite makes 89 checks (90 once INT-025's validator is on main) over synthetic ledgers with three failures repaired by three PRs. It covers:
+The suite works on synthetic ledgers with three failures repaired by three PRs. It covers:
 - the happy path and multi-link candidates;
 - unreviewed, self-approved, stale and changes-requested repairs, each refused by INT-038 and forged into a re-hashed ledger (`ledger_invalid`);
 - passing-only, untrusted-only and no-pass-after claims, refused and forged the same way;
@@ -347,7 +356,7 @@ I ran the suite against 18 hand-made mutants of the module, and later 10 of the 
 
 ## Failure dossier: the joined story
 
-`dossier({ fingerprint, entries, patterns, fixtures, verdicts, rejected, admissions, context })` joins one INT-037 fingerprint to its confirmed cause, reviewed repair, regression fixture and rejected solutions. It joins only through keys the stores verify:
+`dossier({ fingerprint, entries, patterns, fixtures, verdicts, rejected, admission, context })` joins one INT-037 fingerprint to its confirmed cause, reviewed repair, regression fixture and rejected solutions. It joins only through keys the stores verify:
 
 | From | To | Key |
 |---|---|---|
@@ -356,7 +365,21 @@ I ran the suite against 18 hand-made mutants of the module, and later 10 of the 
 | Repair | INT-040 regression fixture | The repair's merge commit is the fixture's `revisions.fixing` |
 | Fixture | INT-041 rejected solution | The record's `problem.regression_fixture` |
 
-It never joins on an issue number, a path, wording or an `fp1:` value (INT-010's fingerprint, a different hash). Hypotheses that are not confirmed are listed apart. A pattern is `admitted` only with an INT-025 record for its digest from a reviewer who is neither the submitter nor anyone who wrote, approved or confirmed the repair. A fixture has `guards_repair: true` only when a replay returned `reproduced`.
+It never joins on an issue number, a path, wording or an `fp1:` value (INT-010's fingerprint, a different hash). Hypotheses that are not confirmed are listed apart, a refuted one with its reason. A pattern is `admitted` only with an INT-025 record for its digest from a reviewer who is neither the submitter nor anyone who wrote, approved or confirmed the repair, under any of their names. A fixture has `guards_repair: true` only when a replay returned `reproduced`.
+
+**Admissions** come from the INT-025 log itself (`admission: { log, head, notice }`), which is replayed here. A caller cannot hand in a record. An edited log is refused (`admission_log_invalid`). A log cannot show that its end was cut off, and that is where a revocation would be: give the `head` that was recorded elsewhere, and a cut log is refused too (`admission_log_cut`). `admission.head_checked` and `admission.notice_checked` say what was checked. What a revocation notice (INT-029) names counts as revoked.
+
+**`standing`** says how far each solution got. No standing implies the next one:
+
+| Standing | Meaning |
+|---|---|
+| `proposed` | Somebody asked to confirm this repair, but it was not merged |
+| `attempted` | The repair was merged, but its confirmation was refused, or the failure came back after it |
+| `rejected` | An INT-041 rejected solution |
+| `verified` | The reviewed repair of a cause that is confirmed now, or a pattern derived from it |
+| `qualified` | A repair pattern with an independent INT-025 admission |
+
+`attempts` keeps every proposed and attempted repair with the reasons (`codes`), so a repair that failed is not lost when a later one is confirmed.
 
 **`gaps`** says what the story lacks: `no_confirmed_cause`, `no_repair_pattern`, `no_admitted_pattern`, `no_regression_fixture`, `fixture_not_replayed`, `fixture_not_reproduced`.
 

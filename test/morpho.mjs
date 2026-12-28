@@ -83,9 +83,9 @@ check("the addresses are not all the same (they are per-chain deployments)",
 
 // --- discovery -------------------------------------------------------------
 const realFetch = globalThis.fetch;
-const CHAIN = { id: "ethereum", name: "Ethereum", chainId: 1, alchemy: "eth-mainnet",
+const CHAIN = { id: "ethereum", name: "Ethereum", chainId: 1,
                 coingecko: "ethereum", defillama: "ethereum" };
-const ENV = { ETHERSCAN_API_KEY: "stub", ALCHEMY_KEY: "stub" };
+const ENV = { ETHERSCAN_API_KEY: "stub", RPC_URL_1: "https://node-1.invalid/", RPC_URL_8453: "https://node-8453.invalid/" };
 const WALLET = "0x00000000000000000000000000000000000000a1";
 const MARKET_A = "0x" + "a".repeat(64);
 const MARKET_B = "0x" + "b".repeat(64);
@@ -144,7 +144,7 @@ check("the list is overridable without a code change",
 check("a blank override falls back to the default",
   morphoScanChains({ MORPHO_SCAN_CHAINS: "  " }).join() === MORPHO_SCAN_CHAINS.join(), null);
 
-const BASE = { id: "base", name: "Base", chainId: 8453, alchemy: "base-mainnet" };
+const BASE = { id: "base", name: "Base", chainId: 8453 };
 const skipped = await getMorphoPosition(BASE, ENV, WALLET);
 check("a deployed-but-unscanned chain reports NOT CHECKED, not 'no position'",
   skipped.unknown === true && skipped.reason === "chain_not_scanned", skipped);
@@ -294,7 +294,7 @@ check("the riskiest position sets the band even when it is the Morpho one",
     const fine = await through({ status: "0", message: "No records found", result: [] }, two);
     check("the node is not asked when the first source answers", fine.found.ok && fine.found.ids.length === 0 && fine.seen.node.length === 0, fine);
     const keyless = await through({}, two, { env: { ETHERSCAN_API_KEY: "stub" }, status: 503 });
-    check("without a node key the discovery fails as before", keyless.found.ok === false && keyless.seen.node.length === 0, keyless);
+    check("without a node the discovery fails as before", keyless.found.ok === false && keyless.seen.node.length === 0, keyless);
   }
   const src = (p) => failedInputs({ defiByChain: [{ chain: "ethereum", protocols: [p] }] }).map((f) => f.source).join();
   check("a failed market discovery is a failed input", src(unknown) === "morpho-blue:read", unknown);

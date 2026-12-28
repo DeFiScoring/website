@@ -347,8 +347,8 @@ check("api.md names it Protocol Safety Score and says higher means safer",
   api.includes("Protocol Safety Score") && /Protocol Safety Score[^.]*higher means safer/.test(api));
 check("methodology.md says higher = safer for the Protocol Safety Score",
   /\*\*Protocol Safety Score\*\* \| 0 – 100 \| Higher = safer/.test(meth) && meth.includes("**Higher means safer.**"));
-check("methodology.md says higher = more creditworthy for the wallet score",
-  /\*\*Wallet Score\*\* \| 300 – 850 \| Higher = more creditworthy/.test(meth));
+check("methodology.md says higher = stronger on-chain record for the wallet score",
+  /\*\*Wallet Score\*\* \| 300 – 850 \| Higher = stronger on-chain record/.test(meth));
 check("methodology.md does not call the protocol number a \"risk score\"", !/protocol risk score/i.test(meth));
 
 // ── 7. JSON Schema: the committed file is the rendered one, and it agrees with the validator ──

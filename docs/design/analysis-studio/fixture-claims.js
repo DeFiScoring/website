@@ -1,6 +1,6 @@
 // The preview build verifies the redacted fixture with the same Worker rules.
 import { verifyClaims, checkEditor, RISK_LEDGER_SCHEMA } from '../../../worker/lib/claim-verify.js';
-import { SPECIALISTS } from '../../../worker/lib/analysis-studio-view.js';
+import { SPECIALISTS } from '../../../assets/js/pro/analysis-studio-view.js';
 const BOOK = 'book_north';
 const CUTOFF = Date.parse('2026-12-15T12:00:00Z');
 const BASIS = { unit: 'ratio', denominator: 'debt_value_usd', method: 'loan-health/1', as_of: CUTOFF };

@@ -18,7 +18,7 @@ const T = H.counter();
 const ok = T.check;
 const VPS = [{ name: "320px", width: 320, height: 640 }, { name: "390px", width: 390, height: 844 }, { name: "768px", width: 768, height: 1024 },
   { name: "1280px", width: 1280, height: 900 }, { name: "200% zoom", width: 640, height: 400 }];
-let world, answer, past;
+let world, answer, past, reissued, gone, off;
 
 // over(url) may return { status, body } or "abort"; anything else is the real handler.
 async function open(browser, base, vp, url, { over = () => null, cleared = true } = {}) {
@@ -51,7 +51,7 @@ async function sound(o, vp, what) {
   ok(`${vp.name} ${what}: no sideways page scroll`, !wide, wide);
   ok(`${vp.name} ${what}: no script error, no demo fixture read, no demo label`, !o.errors.length && !o.fixtures.length && !(await o.page.$('[data-state="demo"]')), { e: o.errors, f: o.fixtures });
   const t = await text(o.page);
-  ok(`${vp.name} ${what}: no undefined, null, NaN or "[object" on the page`, !/\bundefined\b|\bNaN\b|\[object|\bnull\b/.test(t), t.match(/.{30}(undefined|NaN|\[object|\bnull\b).{10}/));
+  ok(`${vp.name} ${what}: no undefined, null, NaN, "[object" or raw status code on the page`, !/\bundefined\b|\bNaN\b|\[object|\bnull\b|HTTP \d/.test(t), t.match(/.{30}(undefined|NaN|\[object|\bnull\b|HTTP \d).{0,10}/));
 }
 
 async function journey(browser, base, vp) {
@@ -59,7 +59,11 @@ async function journey(browser, base, vp) {
   await sound(o, vp, "index");
   const t = await text(page);
   const row = await page.$eval(`#rs-table tr[data-asset="${world.rated}"]`, (e) => e.innerText);
-  ok(`${vp.name} index: a rated row shows its figure, direction, band and date; an unrated one says "Not scored"`, /\/100, higher = more risk/.test(row) && /(Low|Moderate|Elevated|High|Severe) risk/.test(row) && row.includes(world.riskDay) && /Not scored/.test(t) && !/(^|\s)0%/.test(t), row);
+  ok(`${vp.name} index: a rated row shows its figure, band and date; an unrated one says "Not scored"`, /\d+\/100/.test(row) && /(Low|Moderate|Elevated|High|Severe) risk/.test(row) && row.includes(world.riskDay) && /Not scored/.test(t) && !/(^|\s)0%/.test(t), row);
+  // The class of this asset was recorded after the ranking was published.
+  const cls = await page.$eval(`#rs-table tr[data-asset="${world.rated}"]`, (tr) => [tr.querySelector('[data-label="Classes"]').textContent, [...tr.querySelectorAll(".rs-more dt")].find((d) => d.textContent === "Classes").nextElementSibling.textContent]);
+  ok(`${vp.name} index: an asset without a recorded class says so, not an empty cell`, cls.every((c) => c === "Not recorded"), cls);
+  ok(`${vp.name} index: the severity header says what the figure means`, (await page.locator('#rs-table th[data-key="severity"]').getByRole("button", { name: "Risk severity (0–100, higher = more risk)", exact: true }).count()) === 1);
   ok(`${vp.name} index: the summary names the model behind the ratings`, /protocol-token-risk@/.test(await page.innerText("#rs-strip")) && !/not part of this list/.test(t));
   ok(`${vp.name} index: severity can be filtered and sorted`, !(await page.isDisabled("#rs-band")) && !(await page.isDisabled("#rs-status")) && !!(await page.$('#rs-table th[data-key="severity"] button')));
   const overlap = await page.evaluate(() => [...document.querySelectorAll("#rs-table tbody tr")].filter((tr) => {
@@ -93,6 +97,8 @@ async function asset(browser, base, vp) {
   await sound(o, vp, "asset");
   const t = await text(page);
   ok(`${vp.name} asset: the lead names the dimensions that set the rating`, /The worst dimension sets this rating: /.test(t) && !/No dimension has enough evidence/.test(t));
+  const facts = await page.innerText(".ra-facts");
+  ok(`${vp.name} asset: its class reads as words`, /Classes\s+Protocol token/i.test(facts) && !/protocol_token/.test(facts), facts);
   ok(`${vp.name} asset: every part is served`, !/not served by the read API/.test(t), t.match(/not served.{0,20}/g));
   const peer = await page.waitForSelector(`[data-section="peers"] [data-peer="${world.stale}"]`, { timeout: 8000 }).then((e) => e.innerText(), () => "");
   ok(`${vp.name} asset: names its peer group and its one peer, with the peer's rating state`, /Protocol tokens: governance/.test(await text(page)) && /PL2/.test(peer) && !/null|undefined|\bNaN\b/.test(peer) && (await page.$$('[data-section="peers"] [data-peer]')).length === 1, peer);
@@ -100,6 +106,8 @@ async function asset(browser, base, vp) {
   ok(`${vp.name} asset: both downloads are links to this snapshot, with readable text`, dl.length === 2 && dl.every((d) => d.h.endsWith(world.riskSnapshot) && d.c !== d.b), dl);
   const thin = await page.$$eval("#ra-dims-table td, #ra-evidence-table td, #ra-evidence-table th", (c) => c.filter((e) => e.offsetParent && e.getBoundingClientRect().width < 60).length);
   ok(`${vp.name} asset: no table cell is squeezed below 60px`, thin === 0, thin);
+  const beyond = await page.$$eval("#ra-dims-table, #ra-evidence-table", (t) => t.map((e) => e.closest(".dt-scroll")).map((e) => e.scrollWidth - e.clientWidth));
+  ok(`${vp.name} asset: both tables fit without sideways scrolling`, beyond.length === 2 && beyond.every((n) => n <= 0), beyond);
   const [link] = await page.$$eval("a.defi-cite__link", (a) => a.map((x) => x.getAttribute("href")));
   await page.goto(base + link);
   await settled(page);
@@ -124,8 +132,15 @@ async function states(browser, base, vp) {
   // The empty cohort is not a dead end: another one can be picked.
   o = await open(browser, base, vp, "/research/?cohort=nft");
   ok(`${vp.name} index with no published ranking: the cohort list is filled and set`, JSON.stringify(await o.page.$$eval("#rs-cohort option", (x) => x.map((e) => e.value))) === '["fungible","rwa-distributed","rwa-represented","nft"]' && await o.page.inputValue("#rs-cohort") === "nft");
+  const days = () => o.page.$$eval("#rs-asof option", (x) => x.map((e) => (e.selected ? "*" : "") + e.text + "=" + e.value).join("|"));
+  ok(`${vp.name} index with no published ranking: the snapshot list says so`, await days() === "*None published=", await days());
+  if (await o.page.isVisible("#rs-fold")) await o.page.click("#rs-fold"); // the lists are folded on a narrow screen
   await o.page.selectOption("#rs-cohort", "fungible"); await o.page.waitForSelector("#rs-table");
   ok(`${vp.name} index: picking another cohort loads it`, /ranked/.test(await text(o.page)));
+  // Another cohort's dates are not offered here, where choosing one would lead nowhere.
+  const listed = await days();
+  await o.page.selectOption("#rs-cohort", "nft"); await o.page.waitForSelector('#rs-results [data-state="empty"]');
+  ok(`${vp.name} index, back to the cohort without a ranking: the dates of the other one are gone`, listed === "*2026-11-02 (most recent)=" && await days() === "*None published=", { listed, now: await days() });
   await o.ctx.close();
 
   o = await open(browser, base, vp, "/research/?status=rated&sort=-severity");
@@ -315,6 +330,60 @@ async function changes(browser, base, vp) {
   await o.ctx.close();
 }
 
+// A rating served without its dimensions, for a reason that is no reviewer's; and an address with a stray mark.
+async function bare(browser, base, vp) {
+  const over = async (u) => {
+    if (!/\/evidence$/.test(u.pathname)) return null;
+    const r = await answer(world, u.pathname + u.search), b = await r.json(), s = b.data.snapshot;
+    s.dimensions = []; s.rating = { ...s.rating, status: "withheld", value: null, band: null, reasons: ["insufficient_coverage"], withheld_reason: "insufficient_coverage" };
+    return { status: 200, body: JSON.stringify(b) };
+  };
+  const o = await open(browser, base, vp, `/research/asset/?id=${world.rated}.%20`, { over });
+  const part = await o.page.$eval('[aria-labelledby="ra-drivers-h"]', (e) => e.innerText).catch(() => "");
+  ok(`${vp.name} asset: an identifier followed by a full stop and a space still opens the asset`, Boolean(await o.page.$(".ra-rating")), (await text(o.page)).slice(0, 200));
+  ok(`${vp.name} asset without dimensions: not said to be held by a reviewer, nor its evidence to be missing`, /carries no dimensions/.test(part) && !/reviewer/.test(part) && !/reviewer withholds|No evidence has been collected/.test(await text(o.page)), part);
+  await sound(o, vp, "asset without dimensions");
+  await o.ctx.close();
+}
+
+// A rating that was replaced, left out of the newest snapshot, or whose model version was withdrawn.
+async function ended(browser, base, vp) {
+  const from = (w) => async (u) => { const r = await answer(w, u.pathname + u.search); return { status: r.status, body: await r.text() }; };
+  const note = (page) => page.$$eval("[data-not-in-force]", (n) => n.map((e) => e.innerText.trim()).join(" | "));
+  let o = await open(browser, base, vp, "/research/asset/?id=" + reissued.A, { over: from(reissued) });
+  const links = await o.page.$$eval(".ra-tl a", (a) => a.filter((x) => /snapshot=/.test(x.href)).map((x) => [x.innerText, x.getAttribute("href")]));
+  ok(`${vp.name} history: a rating and its reissue of the same day have links of their own, told apart by their words`, links.length === 2 && links[0][0] !== links[1][0] && links.some((l) => l[1].includes(reissued.first)) && links.some((l) => l[1].includes(reissued.second)), links);
+  await o.page.goto(base + links.find((l) => l[1].includes(reissued.first))[1]);
+  await settled(o.page);
+  const link = await o.page.$eval("[data-permalink]", (a) => a.getAttribute("href"));
+  ok(`${vp.name} replaced rating: opened itself, says when it was published and that a newer one exists`, link.includes(reissued.first) && /published 2026-12-01/.test(await text(o.page)) && /A newer rating/.test(await text(o.page)), link);
+  await sound(o, vp, "replaced rating");
+  await o.page.goto(base + "/research/rating/?id=" + reissued.A + "&snapshot=" + reissued.second);
+  await settled(o.page);
+  ok(`${vp.name} reissued record: the day it was published is not its own date, and its details lead to the same snapshot`, /published|2026-12-08/.test(await text(o.page)) && /2026-12-08/.test(await text(o.page)) && (await o.page.getAttribute("[data-detail]", "href")).endsWith("&snapshot=" + reissued.second));
+  await sound(o, vp, "reissued record");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/asset/?id=" + gone.B + "&as_of=2026-12-01", { over: from(gone) });
+  ok(`${vp.name} left out of the newest snapshot: the dated page says it is not in force now`, /Not in force now\. No rating of this asset is in force\./.test(await note(o.page)), await note(o.page));
+  await sound(o, vp, "dated page, not in force");
+  await o.page.goto(base + "/research/rating/?id=" + gone.B + "&snapshot=" + gone.first);
+  await settled(o.page);
+  ok(`${vp.name} left out of the newest snapshot: the record and its citation say so`, Boolean(await o.page.$('[data-banner="not-in-force"]')) && /no longer in force/.test(await o.page.$eval("#research-rating", (e) => e.textContent)));
+  await sound(o, vp, "record, not in force");
+  await o.page.goto(base + `/research/compare/?ids=${gone.A},${gone.B}&as_of=2026-12-01`);
+  await settled(o.page);
+  ok(`${vp.name} left out of the newest snapshot: the dated comparison marks that asset only`, (await note(o.page)) === "Not in force now", await note(o.page));
+  await sound(o, vp, "dated comparison, not in force");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/", { over: from(off) });
+  const row = await o.page.innerText(`#rs-table tr[data-asset="${off.rated}"]`);
+  ok(`${vp.name} index: a rating of a withdrawn model version says so and that it is not in force`, /Model version withdrawn, not in force/.test(row), row);
+  await sound(o, vp, "index, withdrawn");
+  await o.ctx.close();
+}
+
 async function compare(browser, base, vp) {
   const url = (ids) => "/research/compare/?ids=" + ids.join(",");
   let o = await open(browser, base, vp, url([world.rated, world.stale])), page = o.page;
@@ -352,6 +421,8 @@ async function compare(browser, base, vp) {
   H.requireBuilt("research/asset/index.html");
   const L = await import("./lib/research-live-world.mjs");
   world = await L.buildLiveWorld(); answer = L.answer;
+  reissued = await L.buildEndedWorld({ reissue: true }); gone = await L.buildEndedWorld({ reissue: false });
+  off = await L.buildLiveWorld(); L.withdrawModel(off, off.rated);
   const P = await import("./lib/timeline-world.mjs");
   past = { ...(await P.buildTimelineWorld()), now: P.NOW };
   const { assertLabel } = await import("../worker/lib/classification.js");
@@ -364,7 +435,7 @@ async function compare(browser, base, vp) {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
     await Promise.all([VPS.slice(0, 2), VPS.slice(2, 4), VPS.slice(4)].map(async (g) => {
-      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await late(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); }
+      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await late(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); await ended(browser, base, vp); await bare(browser, base, vp); }
     }));
   } finally {
     await browser.close();

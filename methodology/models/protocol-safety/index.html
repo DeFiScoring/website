@@ -1,6 +1,6 @@
 ---
 layout: "default"
-title: "Protocol safety score: model card"
+title: "Protocol Safety Score: model card"
 permalink: "/methodology/models/protocol-safety/"
 description: "How DeFi Scoring's protocol-safety@legacy-2026 model works: question, quantity, inputs, intended use, limitations and exclusions."
 ---
@@ -9,41 +9,41 @@ description: "How DeFi Scoring's protocol-safety@legacy-2026 model works: questi
 <link rel="stylesheet" href="{{ '/assets/css/methodology-hub.css' | relative_url }}">
 
 <div class="rs-page mh-page" id="methodology-card" data-model="protocol-safety" data-version="protocol-safety@legacy-2026">
-  <nav class="rs-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/methodology/">Methodology</a> <span aria-hidden="true">›</span> <a href="/methodology/models/">Models</a> <span aria-hidden="true">›</span> <span aria-current="page">Protocol safety score</span></nav>
-  <h1>Protocol safety score</h1>
-  <dl class="mh-facts"><div><dt>Subject</dt><dd>protocol</dd></div><div><dt>Version</dt><dd><code>protocol-safety@legacy-2026</code></dd></div><div><dt>Registry state</dt><dd>Active</dd></div><div><dt>Readiness gate</dt><dd><span class="mh-na">Not in the class gate</span></dd></div><div><dt>Overall ratings</dt><dd>Registered outside the class gate</dd></div></dl>
+  <nav class="rs-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">›</span> <a href="/methodology/">Methodology</a> <span aria-hidden="true">›</span> <a href="/methodology/models/">Models</a> <span aria-hidden="true">›</span> <span aria-current="page">Protocol Safety Score</span></nav>
+  <h1>Protocol Safety Score</h1>
+  <dl class="mh-facts"><div><dt>Subject</dt><dd>Protocol</dd></div><div><dt>Scale</dt><dd>0 to 100, higher is safer</dd></div><div><dt>Version</dt><dd><code>protocol-safety@legacy-2026</code></dd></div><div><dt>Status</dt><dd>Live (predates the readiness review)</dd></div></dl>
 
   <nav class="mh-toc" aria-label="On this page"><ul><li><a href="#coverage">Coverage</a></li><li><a href="#question-and-quantity">Question and quantity</a></li><li><a href="#direction-horizon-and-bands">Direction, horizon and bands</a></li><li><a href="#dimensions-and-features">Dimensions and features</a></li><li><a href="#required-and-optional-inputs">Required and optional inputs</a></li><li><a href="#intended-use">Intended use</a></li><li><a href="#uses-it-must-not-be-put-to">Uses it must not be put to</a></li><li><a href="#exclusions">Exclusions</a></li><li><a href="#known-limitations-and-failure-modes">Known limitations and failure modes</a></li><li><a href="#validation-status">Validation status</a></li><li><a href="#change-history">Change history</a></li></ul></nav>
   <section aria-labelledby="coverage">
     <h2 id="coverage">Coverage</h2>
-    <p>Protocols listed on DeFiLlama, by slug: subject type <code>protocol</code>, registry class label <code>_protocol</code>. Registry version <code>protocol-safety@legacy-2026</code>, outside the class readiness gate.</p>
+    <p>Protocols listed on DeFiLlama, by slug: subject type <code>protocol</code>, registry class label <code>_protocol</code>. Registry version <code>protocol-safety@legacy-2026</code>, registered without a readiness review.</p>
 <p>Served by <code>GET /api/score/&#123;slug&#125;</code>. It is also read by the exposure scanner (<code>POST /api/exposure</code>) and by the protocol score view.</p>
-<p><strong>The served model has moved on from the registered one.</strong> Since #119 (PR #265), an unobserved input earns no points and the score is withheld below a coverage threshold. The registry still names <code>legacy-2026</code>, and the payload carries no model id. Registering the abstaining model as a new version is open decision 3 in <code>docs/data-status.md</code>.</p>
+<p><strong>The served model has moved on from the registered one.</strong> Since 2026-12-14, an unobserved input earns no points and the score is withheld below a coverage threshold. The registry still names <code>legacy-2026</code>, and the payload carries no model id. Registering the served model as a version of its own is not decided yet.</p>
   </section>
   <section aria-labelledby="question-and-quantity">
     <h2 id="question-and-quantity">Question and quantity</h2>
-    <p>How many basic, observable safety signals does this protocol show right now: age, audits, TVL relative to market cap, TVL stability, and verified non-proxy source? Quantity: <code>risk_severity</code> on a legacy 0 to 100 scale. Unlike the asset ratings, a higher number means safer (#180).</p>
+    <p>How many basic, observable safety signals does this protocol show right now: age, audits, TVL relative to market cap, TVL stability, and verified non-proxy source? Quantity: <code>risk_severity</code> on a legacy 0 to 100 scale. Unlike the asset ratings, a higher number means safer.</p>
   </section>
   <section aria-labelledby="direction-horizon-and-bands">
     <h2 id="direction-horizon-and-bands">Direction, horizon and bands</h2>
-    <p><code>higher_is_safer</code>, horizon <code>point_in_time</code>. The score is <code>round(0.4·Trust + 0.3·Liveness + 0.3·Security)</code>.</p>
-<p>Bands are inclusive floors with no hysteresis (<code>band()</code> in <code>worker/lib/protocol-score.js</code>):</p>
-<div class="mh-scroll" tabindex="0" role="region" aria-label="Direction, horizon and bands table"><table class="mh-table"><caption>Direction, horizon and bands</caption><thead><tr><th scope="col">Band</th><th scope="col">Floor</th></tr></thead><tbody><tr><td><code>green</code></td><td>80</td></tr><tr><td><code>yellow</code></td><td>50</td></tr><tr><td><code>red</code></td><td>0</td></tr></tbody></table></div>
+    <p>Higher is safer, horizon point in time. The score is <code>round(0.4·Trust + 0.3·Liveness + 0.3·Security)</code>.</p>
+<p>Bands are inclusive floors with no hysteresis:</p>
+<div class="mh-scroll" tabindex="0" role="region" aria-label="Direction, horizon and bands table"><table class="mh-table"><caption>Direction, horizon and bands</caption><thead><tr><th scope="col">Band</th><th scope="col">Range</th><th scope="col">Key in the API</th></tr></thead><tbody><tr><td>Green</td><td>80 – 100</td><td><code>green</code></td></tr><tr><td>Yellow</td><td>50 – 79</td><td><code>yellow</code></td></tr><tr><td>Red</td><td>0 – 49</td><td><code>red</code></td></tr></tbody></table></div>
   </section>
   <section aria-labelledby="dimensions-and-features">
     <h2 id="dimensions-and-features">Dimensions and features</h2>
-    <p>Three pillars, each 0 to 100 (<code>PILLAR_WEIGHTS</code> in <code>worker/lib/protocol-score.js</code>):</p>
+    <p>Three pillars, each 0 to 100:</p>
 <div class="mh-scroll" tabindex="0" role="region" aria-label="Dimensions and features table"><table class="mh-table"><caption>Dimensions and features</caption><thead><tr><th scope="col">Pillar</th><th scope="col">Weight</th></tr></thead><tbody><tr><td><code>trust</code></td><td>0.4</td></tr><tr><td><code>liveness</code></td><td>0.3</td></tr><tr><td><code>security</code></td><td>0.3</td></tr></tbody></table></div>
-<p>They are built from six components. Each component's weight in the composite is its pillar's weight times its share of the pillar (<code>COMPONENT_WEIGHTS</code>):</p>
+<p>They are built from six components. Each component's weight in the composite is its pillar's weight times its share of the pillar:</p>
 <div class="mh-scroll" tabindex="0" role="region" aria-label="Dimensions and features table"><table class="mh-table"><caption>Dimensions and features</caption><thead><tr><th scope="col">Component</th><th scope="col">Pillar</th><th scope="col">Max points</th><th scope="col">Weight</th></tr></thead><tbody><tr><td><code>age</code></td><td>trust</td><td>50</td><td>0.2</td></tr><tr><td><code>audits</code></td><td>trust</td><td>50</td><td>0.2</td></tr><tr><td><code>tvl_ratio</code></td><td>liveness</td><td>50</td><td>0.15</td></tr><tr><td><code>tvl_stability</code></td><td>liveness</td><td>50</td><td>0.15</td></tr><tr><td><code>source_verified</code></td><td>security</td><td>60</td><td>0.18</td></tr><tr><td><code>non_proxy</code></td><td>security</td><td>40</td><td>0.12</td></tr></tbody></table></div>
-<p>**Component rules (<code>methodology.md</code> §3.1–3.3):**</p>
+<p><strong>Component rules</strong>, as in the methodology (<a href="/methodology/#trust--40">trust</a>, <a href="/methodology/#liveness--30">liveness</a>, <a href="/methodology/#security--30">security</a>):</p>
 <ul><li><code>age</code>: linear over the first 730 days.</li><li><code>audits</code>: 50 for two or more audits, 25 for one.</li><li><code>tvl_ratio</code>: TVL to market cap, capped at 2. A non-zero TVL without a market cap earns 25 and is labelled <code>partial</code>.</li><li><code>tvl_stability</code>: 50 when flat or growing, falling to 0 at a 20% seven-day decline.</li><li><code>source_verified</code>: 60 when the source is verified.</li><li><code>non_proxy</code>: 40 when the contract is not a proxy.</li></ul>
   </section>
   <section aria-labelledby="required-and-optional-inputs">
     <h2 id="required-and-optional-inputs">Required and optional inputs</h2>
     <p>Every component reports a data status, and an unobserved component earns no points. Coverage is the summed weight of the usable components.</p>
 <div class="mh-scroll" tabindex="0" role="region" aria-label="Required and optional inputs table"><table class="mh-table"><caption>Required and optional inputs</caption><thead><tr><th scope="col">Coverage, or upstream state</th><th scope="col">What is served</th><th scope="col">Cached?</th></tr></thead><tbody><tr><td>below <code>MIN_COVERAGE</code> (0.5)</td><td><code>score: null</code>, <code>band: null</code>, <code>status: insufficient</code>, <code>reason: coverage_below_minimum</code></td><td>no</td></tr><tr><td>at or above 0.5, below 1</td><td>the points actually earned, <code>status: partial</code></td><td>6 hours</td></tr><tr><td>upstream body unreadable</td><td>HTTP 502, <code>unavailable</code></td><td>no</td></tr></tbody></table></div>
-<p>The 0.5 threshold is provisional (decision 2).</p>
+<p>The 0.5 threshold is provisional.</p>
   </section>
   <section aria-labelledby="intended-use">
     <h2 id="intended-use">Intended use</h2>
@@ -59,15 +59,20 @@ description: "How DeFi Scoring's protocol-safety@legacy-2026 model works: questi
   </section>
   <section aria-labelledby="known-limitations-and-failure-modes">
     <h2 id="known-limitations-and-failure-modes">Known limitations and failure modes</h2>
-    <ul><li><strong>Few signals:</strong> it reads four public signals, so a young, unaudited but sound protocol reads red.</li><li><strong>Explorer outage:</strong> when DeFiLlama answers and the explorer does not, the route returns a <code>partial</code> score at exactly 0.5 coverage and caches it for six hours (decision 8).</li><li><strong>Status not carried downstream:</strong> the exposure scanner reads that cached score without its status (#124).</li><li><strong>Failed read looks like nothing found:</strong> a failed explorer read and an explorer answer of &quot;nothing found&quot; currently look the same.</li><li><strong>Not pinned by boundary tests:</strong> the component thresholds are not pinned by a boundary suite (#592 limits).</li></ul>
+    <ul><li><strong>Few signals:</strong> it reads four public signals, so a young, unaudited but sound protocol reads red.</li><li><strong>Explorer outage:</strong> when DeFiLlama answers and the explorer does not, the route returns a <code>partial</code> score at exactly 0.5 coverage and caches it for six hours.</li><li><strong>Status not carried downstream:</strong> the exposure scanner reads that cached score without its status.</li><li><strong>Failed read looks like nothing found:</strong> a failed explorer read and an explorer answer of &quot;nothing found&quot; currently look the same.</li><li><strong>Not pinned by boundary tests:</strong> the component thresholds are not covered by a test of each boundary.</li></ul>
   </section>
   <section aria-labelledby="validation-status">
     <h2 id="validation-status">Validation status</h2>
-    <p>Not yet validated against outcomes. The pillar weights, component points, band floors and the 0.5 coverage threshold are rules chosen by design. They were not fitted to, or tested against, any record of exploits, insolvencies or losses (#118, #248). The score is a rule-based index of observable signals. It does not state a probability of default, loss or exploit.</p>
+    <p>Not yet validated against outcomes. The pillar weights, component points, band floors and the 0.5 coverage threshold are rules chosen by design. They were not fitted to, or tested against, any record of exploits, insolvencies or losses. The score is a rule-based index of observable signals. It does not state a probability of default, loss or exploit.</p>
   </section>
   <section aria-labelledby="change-history">
     <h2 id="change-history">Change history</h2>
-    <ul><li><code>legacy-2026</code>: the fixed-weight composite registered by #176.</li><li>#119 (PR #265, merged 2026-12-14): unobserved components earn no points, and the score is withheld below 0.5 coverage. This is served, but not yet registered as its own version (decision 3).</li><li>This card was added 2026-12-14 (#524).</li></ul>
+    <ul><li><code>legacy-2026</code>: the fixed-weight composite.</li><li>2026-12-14: unobserved components earn no points, and the score is withheld below 0.5 coverage. This is served, but not yet registered as its own version.</li><li>This card was added 2026-12-14.</li></ul>
   </section>
-  <p class="mh-source">Generated from the model card <code>docs/models/cards/legacy/protocol-safety.md</code>. The fixture summary stays in the card. <a href="/methodology/models/">All models</a></p>
+  <details class="mh-fold mh-maintainers">
+    <summary>For maintainers</summary>
+    <p>Files and issue numbers of the project behind this page. They are not published here.</p>
+    <ul><li>The abstaining model is #119 (PR #265). Registering it as a new version is open decision 3 in <code>docs/data-status.md</code>; the 0.5 threshold is decision 2 and the partial-score cache decision 8.</li><li><code>band()</code>, <code>PILLAR_WEIGHTS</code>, <code>COMPONENT_WEIGHTS</code> and <code>MIN_COVERAGE</code> are in <code>worker/lib/protocol-score.js</code>. <code>legacy-2026</code> was registered by #176; its direction was fixed by #180.</li><li>The exposure scanner reading a score without its status is #124. Boundary tests are limited to what #592 covers.</li><li>Outcome validation is #118 and #248. This card was added by #524.</li></ul>
+  </details>
+  <p class="mh-source"><a href="/methodology/models/">All models</a></p>
 </div>

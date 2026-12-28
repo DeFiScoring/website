@@ -1,0 +1,452 @@
+{
+ "browser": "Chromium 158.0.8127.88",
+ "data": "synthetic",
+ "passed": 74,
+ "total": 74,
+ "results": [
+  {
+   "issue": "#757",
+   "kind": "working path",
+   "name": "390 px: sent, not confirmed, held back, failed and confirmed by staff each have their own words",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "working path",
+   "name": "1440 px: sent, not confirmed, held back, failed and confirmed by staff each have their own words",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "reflow",
+   "name": "no sideways scroll of the page at 320, 360, 375, 390, 430, 768, 1440 px",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "reflow",
+   "name": "320 px at 200% text",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "refused",
+   "name": "a history that cannot be read is not an empty one",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "working path",
+   "name": "staff 1440 px: the unconfirmed send is called that, and can be settled but not sent again",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "working path",
+   "name": "staff 1440 px: destinations are shortened",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "reflow",
+   "name": "staff 1440 px: no sideways scroll of the page",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "reflow",
+   "name": "staff 1440 px: every action is on the screen without scrolling sideways",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "working path",
+   "name": "staff 390 px: the unconfirmed send is called that, and can be settled but not sent again",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "working path",
+   "name": "staff 390 px: destinations are shortened",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "reflow",
+   "name": "staff 390 px: no sideways scroll of the page",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "reflow",
+   "name": "staff 390 px: every action is on the screen without scrolling sideways",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "refused",
+   "name": "staff who may only read see the same list and no action",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "keyboard",
+   "name": "Tab reaches “It arrived” with a visible mark",
+   "pass": true
+  },
+  {
+   "issue": "#757",
+   "kind": "recovery",
+   "name": "settling it records who, why and the original event",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "working path",
+   "name": "390 px signed out: a sample portfolio marked simulated, with its coverage and date",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "working path",
+   "name": "1440 px signed out: a sample portfolio marked simulated, with its coverage and date",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "working path",
+   "name": "320 px signed out: a sample portfolio marked simulated, with its coverage and date",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "working path",
+   "name": "320×568: a first action is on the first screen",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "keyboard",
+   "name": "Tab reaches Reports in the phone bar with a visible mark",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "working path",
+   "name": "390×844: Reports opens in one action",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "recovery",
+   "name": "Back returns to the page with its filter",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "refused",
+   "name": "on the Free plan the page says what a report needs and offers no export",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "reflow",
+   "name": "no sideways scroll of the page at 320, 360, 375, 390, 430, 768, 1440 px",
+   "pass": true
+  },
+  {
+   "issue": "#809",
+   "kind": "reflow",
+   "name": "320 px at 200% text",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "working path",
+   "name": "390 px: the count of assessed loans says it is not the whole book, and no debt is not infinity",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "working path",
+   "name": "390 px: −15% gives a health factor of 1.0625 and a buffer of 500",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "working path",
+   "name": "1440 px: the count of assessed loans says it is not the whole book, and no debt is not infinity",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "working path",
+   "name": "1440 px: −15% gives a health factor of 1.0625 and a buffer of 500",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "keyboard",
+   "name": "Tab reaches the first loan with a visible mark",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "keyboard",
+   "name": "−20% is reached and pressed: the threshold",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "refused",
+   "name": "a change that is not a number is explained and not applied",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "working path",
+   "name": "the report holds the scenario that was on screen",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "recovery",
+   "name": "Back returns to the inbox",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "reflow",
+   "name": "no sideways scroll of the page at 320, 360, 375, 390, 430, 768, 1440 px",
+   "pass": true
+  },
+  {
+   "issue": "#810",
+   "kind": "reflow",
+   "name": "320 px at 200% text",
+   "pass": true
+  },
+  {
+   "issue": "#812",
+   "kind": "working path",
+   "name": "390 px: one liquidity position known, nineteen unknown",
+   "pass": true
+  },
+  {
+   "issue": "#812",
+   "kind": "incomplete",
+   "name": "390 px: what was not read has a reason and no health factor",
+   "pass": true
+  },
+  {
+   "issue": "#812",
+   "kind": "working path",
+   "name": "1440 px: one liquidity position known, nineteen unknown",
+   "pass": true
+  },
+  {
+   "issue": "#812",
+   "kind": "incomplete",
+   "name": "1440 px: what was not read has a reason and no health factor",
+   "pass": true
+  },
+  {
+   "issue": "#812",
+   "kind": "keyboard",
+   "name": "the arrow keys open Coverage",
+   "pass": true
+  },
+  {
+   "issue": "#812",
+   "kind": "recovery",
+   "name": "loading again keeps Coverage open",
+   "pass": true
+  },
+  {
+   "issue": "#812",
+   "kind": "reflow",
+   "name": "no sideways scroll of the page at 320, 360, 375, 390, 430, 768, 1440 px",
+   "pass": true
+  },
+  {
+   "issue": "#812",
+   "kind": "reflow",
+   "name": "320 px at 200% text",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "working path",
+   "name": "390 px: each of 5 classes shows dated evidence and a field withheld with its reason",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "incomplete",
+   "name": "390 px: peers with another method are listed without a rank, and a delisted one is kept",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "working path",
+   "name": "1440 px: each of 5 classes shows dated evidence and a field withheld with its reason",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "incomplete",
+   "name": "1440 px: peers with another method are listed without a rank, and a delisted one is kept",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "keyboard",
+   "name": "Tab reaches “Add to report” with a visible mark",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "working path",
+   "name": "the printed report has every field of the phone's table",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "recovery",
+   "name": "Back returns to the asset classes",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "working path",
+   "name": "the export of the real-world asset pages makes its files here, signed out, without a request",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "reflow",
+   "name": "no sideways scroll of the page at 320, 360, 375, 390, 430, 768, 1440 px",
+   "pass": true
+  },
+  {
+   "issue": "#814",
+   "kind": "reflow",
+   "name": "320 px at 200% text",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "incomplete",
+   "name": "390 px: a cycle withholds the conclusion and is named",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "working path",
+   "name": "390 px: the junior claim is used up first",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "working path",
+   "name": "390 px: pending and restricted amounts are not cash",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "incomplete",
+   "name": "1440 px: a cycle withholds the conclusion and is named",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "working path",
+   "name": "1440 px: the junior claim is used up first",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "working path",
+   "name": "1440 px: pending and restricted amounts are not cash",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "keyboard",
+   "name": "Tab reaches “Add to report” with a visible mark",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "working path",
+   "name": "the report has the look-through with its unresolved leg",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "recovery",
+   "name": "Back returns to the look-through",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "reflow",
+   "name": "no sideways scroll of the page at 320, 360, 375, 390, 430, 768, 1440 px",
+   "pass": true
+  },
+  {
+   "issue": "#815",
+   "kind": "reflow",
+   "name": "320 px at 200% text",
+   "pass": true
+  },
+  {
+   "issue": "#816",
+   "kind": "incomplete",
+   "name": "390 px: without a dated rate the amounts are withheld, not shown in dollars",
+   "pass": true
+  },
+  {
+   "issue": "#816",
+   "kind": "incomplete",
+   "name": "1440 px: without a dated rate the amounts are withheld, not shown in dollars",
+   "pass": true
+  },
+  {
+   "issue": "#816",
+   "kind": "keyboard",
+   "name": "Tab reaches the deletion with a visible mark",
+   "pass": true
+  },
+  {
+   "issue": "#816",
+   "kind": "working path",
+   "name": "the receipt says what was removed and what is kept, until when and why",
+   "pass": true
+  },
+  {
+   "issue": "#816",
+   "kind": "refused",
+   "name": "a deletion that did not run says that nothing was deleted",
+   "pass": true
+  },
+  {
+   "issue": "#816",
+   "kind": "recovery",
+   "name": "nine interrupted states each say where the person returns",
+   "pass": true
+  },
+  {
+   "issue": "#816",
+   "kind": "reflow",
+   "name": "no sideways scroll of the page at 320, 360, 375, 390, 430, 768, 1440 px",
+   "pass": true
+  },
+  {
+   "issue": "#816",
+   "kind": "reflow",
+   "name": "320 px at 200% text",
+   "pass": true
+  }
+ ]
+}

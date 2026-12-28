@@ -19,6 +19,11 @@ import {
   deriveCandidate, verifyCandidate, admissionSubmission, isTestPath, describe, REFUSAL_CODES, DATA_CLASS, isProsePath } from "../tools/intel/lib/repair-patterns.mjs";
 import { RootCauseLedger, Observations, buildEvidence } from "../tools/intel/lib/root-causes.mjs";
 import { artifact, jsonl, beta, alphaPass, REPO, C1, C2, C3 } from "./fixtures/intel-failure-fingerprint/build.mjs";
+import { validateSubmission } from "../tools/intel/lib/admission.mjs";
+import { canonicalIdFor } from "../tools/intel/lib/crosswalk.js";
+import { patternAdmission } from "../tools/intel/lib/failure-dossier.mjs";
+import { admissionsFrom } from "../tools/intel/memory/admissions.mjs";
+import { admissionSystem } from "./fixtures/intel-admission/admit.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -322,8 +327,6 @@ for (const [name, over, code] of reviewCases) {
   check("verify: another id → id_mismatch", verifyCandidate(idm).codes.join() === "id_mismatch");
   const extra = clone(C); extra.approved_by = "rev-b";
   check("verify: an extra field → candidate_malformed", verifyCandidate(extra).codes.join() === "candidate_malformed");
-  // The submission shape of intel.admission-state.v1 as of PR #1307. Once
-  // tools/intel/lib/admission.mjs is on main, its own validator runs as well.
   const S = { role: "collector", id: "svc-collector" };
   const D = /^sha256:[0-9a-f]{64}$/;
   const keysAre = (o, k) => Object.keys(o).sort().join() === [...k].sort().join();
@@ -335,7 +338,7 @@ for (const [name, over, code] of reviewCases) {
 
   const sub = admissionSubmission(C, { submitter: S });
   check("admission: exactly the contract's fields, every digest sha256:-prefixed", sub.ok && shapeOk(sub.submission), sub);
-  check("admission: enters INT-025 in quarantine, bound to the candidate's digest", sub.ok && sub.submission.initial_state === "quarantine" && sub.submission.subject.digest === `sha256:${C.digest}` && sub.submission.subject.id === C.id && sub.submission.contract === "intel.admission-state.v1", sub);
+  check("admission: enters INT-025 in quarantine, bound to the candidate's digest", sub.ok && sub.submission.initial_state === "quarantine" && sub.submission.subject.digest === `sha256:${C.digest}` && sub.submission.subject.id === canonicalIdFor("knowledge", C.schema, C.id) && sub.submission.contract === "intel.admission-state.v1", sub);
   check("admission: cites the confirmation and evidence digests", sub.submission?.evidence.map((e) => e.digest).join() === [C.cases[0].confirmation.entry, C.cases[0].confirmation.evidence_digest].map((h) => `sha256:${h}`).join(), sub.submission?.evidence);
   check("admission: the repair author, confirmer and approvers may not review it",
     ["dev-a", "lead-d", "rev-b"].every((p) => sub.submission?.reviewer_must_not_be.includes(p)), sub.submission?.reviewer_must_not_be);
@@ -353,11 +356,17 @@ for (const [name, over, code] of reviewCases) {
   const crowd = (n) => { const c = clone(C); c.cases[0].repair.approvers = Array.from({ length: n }, (_, i) => `rev-${i}`); return admissionSubmission(reseal(c), { submitter: S }); };
   check("admission: 64 exclusions are kept, 65 are refused, none are cut", crowd(62).submission?.reviewer_must_not_be.length === 64 && crowd(63).codes?.join() === "exclusions_not_expressible", crowd(62).submission?.reviewer_must_not_be.length);
 
-  const real = path.join(root, "tools/intel/lib/admission.mjs");
-  if (fs.existsSync(real)) {
-    const { validateSubmission } = await import(real);
-    check("admission: INT-025's own validator accepts the submissions", [sub, dedup, crowd(62)].every((x) => validateSubmission(x.submission) === null));
+  check("admission: INT-025's own validator accepts the submissions", [sub, dedup, crowd(62)].every((x) => validateSubmission(x.submission) === null));
+
+  // The whole way through the real INT-022, INT-023, INT-025 and INT-026 code.
+  const sys = admissionSystem(["dev-a", "rev-b", "lead-d"]), records = async () => admissionsFrom(await sys.admission()).admissions;
+  for (const p of ["dev-a", "rev-b", "lead-d"]) {
+    const other = { ...clone(C), summary: `Reviewed by ${p}.` }, c = reseal(other), r = await sys.admit(c, admissionSubmission(c, { submitter: S }).submission, { reviewer: p });
+    check(`admission, end to end: ${p} took part in the repair and is refused as reviewer`, r.reason === "reviewer-not-independent" && patternAdmission(c, await records()) === null, r);
   }
+  const done = await sys.admit(C, sub.submission);
+  check("admission, end to end: the candidate gets its INT-022 identity and an independent reviewer admits it", done.seen.canonical_id === sub.submission.subject.id && patternAdmission(C, await records())?.reviewer === "reviewer-a", done);
+  check("admission, end to end: a revocation withdraws it", (await sys.revoke(done.item_id)).ok && patternAdmission(C, await records()) === null);
 }
 
 /* ---------- contract and CLI ---------- */

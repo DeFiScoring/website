@@ -38,8 +38,8 @@ sitemap: false
     DeFi credit scores tell you <em>what</em> a protocol's risk looks like. Audits
     tell you <em>why</em>. We track the latest published audits from firms like
     Trail of Bits, OpenZeppelin, ChainSecurity and ABDK and link each one back
-    to the protocol's live composite score so you can underwrite with both the
-    quantitative and qualitative picture in front of you.
+    to the protocol's live composite score so you see the
+    quantitative and qualitative picture together.
   </p>
 </div>
 
@@ -53,7 +53,7 @@ sitemap: false
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">
         {% for audit in group.items %}
-          <a href="{{ audit.url | relative_url }}" style="display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--defi-border,rgba(148,163,184,.2));border-radius:8px;text-decoration:none;color:inherit;transition:background .15s" onmouseover="this.style.background='rgba(148,163,184,.06)'" onmouseout="this.style.background=''">
+          <a href="{{ audit.url | relative_url }}" style="display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--defi-border,rgba(148,163,184,.2));border-radius:8px;text-decoration:none;color:inherit;transition:background .15s" class="audit-link">
             <div>
               <div style="font-weight:600;font-size:13px">{{ audit.auditor }}</div>
               <div style="font-size:11px;color:var(--defi-text-dim);margin-top:2px">

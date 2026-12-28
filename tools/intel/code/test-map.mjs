@@ -87,7 +87,7 @@ export function mapTests({ index, records, suites = {}, requirements = { ids: nu
 
   // Exported symbols by name, over the whole revision.
   const symbolsByName = new Map();
-  for (const [p, f] of Object.entries(index.files)) for (const s of f.symbols) if (s.kind !== "heading") {
+  for (const [p, f] of Object.entries(index.files)) if (f.language === "js") for (const s of f.symbols) {
     if (!symbolsByName.has(s.name)) symbolsByName.set(s.name, []);
     symbolsByName.get(s.name).push({ path: p, name: s.name, kind: s.kind, line: s.line, end_line: s.end_line, exported: s.exported });
   }
@@ -228,7 +228,7 @@ export function invalidated(map, delta, { index, changedPaths = [] } = {}) {
   const all = METADATA_PATHS.some((p) => direct.has(p));
   const hit = new Set([...delta.affected, ...changedPaths]);
   const defined = new Set();
-  for (const p of direct) for (const s of own(index.files, p)?.symbols ?? []) if (s.kind !== "heading") defined.add(s.name);
+  for (const p of direct) { const f = own(index.files, p); if (f?.language === "js") for (const s of f.symbols) defined.add(s.name); }
   const stale = (a) => all || hit.has(a.source_path)
     || a.files.some((f) => hit.has(f.path)) || a.symbols.some((s) => hit.has(s.path))
     || a.unresolved.some((u) => u.candidates?.some((c) => direct.has(c.path)))

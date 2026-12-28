@@ -1,25 +1,25 @@
 {
  "schema": "intel.regression-fixture/1",
- "id": "rf1:4fe7278011e77d0542096678dc74404974d71c0473f8644c44e12bb667c5554d",
+ "id": "rf1:1b1065106c6764b7bcebadd3bffa4c656ba6f7a241a8c968112ce8fcd09ad867",
  "slug": "quota-concurrent-overadmission",
  "title": "Concurrent quota consumption admits more calls than the tier limit",
  "knowledge_state": "knowledge-candidate",
  "failure": {
-  "summary": "consumeQuota() reads `used`, then writes `used = excluded.used`; concurrent calls each read the same count and are all admitted.",
+  "summary": "consumeQuota() read `used`, then wrote `used = excluded.used`; concurrent calls each read the same count and were all admitted.",
   "issues": [
    "#843"
   ],
   "fingerprint": null,
-  "fingerprint_note": "Found by an acceptance suite; no CI failure record. INT-010 (#1161) not merged."
+  "fingerprint_note": "Found by an acceptance suite; no CI failure record."
  },
  "revisions": {
   "failing": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
-  "fixing": null,
-  "failing_basis": "the audited main commit; the defect is still present there"
+  "fixing": "d593701717878ef23bfe4fbd97167b5c55bd3eb6",
+  "failing_basis": "the main commit audited when the fixture was recorded"
  },
  "reproducibility": {
-  "declared": "open",
-  "note": "Reproduces on the D1 shim. Not fixed on main at audit; the fixture turns into a regression guard once a fixing revision is recorded."
+  "declared": "reproducible",
+  "note": "Reproduces on the D1 shim. Recorded as `open`; the fixing revision was added on 2026-12-27, after replaying both revisions."
  },
  "subject": {
   "paths": [
@@ -58,7 +58,8 @@
   "audited_commit": "681edb54f7464e1d98710e9273fdd44efe4f5d99",
   "source_refs": [
    "docs/release-evidence/2026-12-16-portfolio-e2e.md",
-   "#200 comment 7767393817"
+   "#200 comment 7767393817",
+   "commit d593701717878ef23bfe4fbd97167b5c55bd3eb6 (#231)"
   ]
  },
  "sanitization": {

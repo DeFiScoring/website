@@ -1,8 +1,9 @@
 /* INT-020 (#1088): content-addressed R2 artifact storage, tools/intel/lib/cas.mjs.
  *
- * Every storage scenario runs twice: against the in-memory double
- * (tools/intel/lib/r2-memory.mjs) and against Miniflare's local R2
- * (workerd; no network, no account). The double must not be kinder than R2.
+ * Every storage scenario runs three times: against the in-memory double
+ * (tools/intel/lib/r2-memory.mjs), against the local workspace's bucket
+ * (tools/intel/local/workspace.mjs) and against Miniflare's local R2
+ * (workerd; no network, no account). The first two must not be kinder than R2.
  * Covered: SHA-256 keys; deduplication of identical bytes; R2 checksum
  * rejection of a bad upload; no overwrite, including under a race; readback
  * verification; corruption detected and never served; adversarial digests and
@@ -14,12 +15,14 @@
  * Offline, synthetic bytes only. Standalone: node test/intel-r2-cas.mjs
  */
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import * as CAS from "../tools/intel/lib/cas.mjs";
 import { createCas, storeArtifact, recordArtifact, reconcile, sha256Hex, keyFor, parseKey, CasError } from "../tools/intel/lib/cas.mjs";
 import { MemoryR2 } from "../tools/intel/lib/r2-memory.mjs";
+import { r2Over } from "../tools/intel/local/workspace.mjs";
 
 process.env.CLOUDFLARE_CF_FETCH_ENABLED = "false";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -66,6 +69,13 @@ const memory = {
   fresh: async () => new MemoryR2(),
   tamper: async (b, key, bytes) => b.tamper(key, bytes),
   count: async (b) => b.objects.size,
+  dispose: async () => {},
+};
+const workspace = {
+  label: "workspace",
+  fresh: async () => r2Over(new DatabaseSync(":memory:")),
+  tamper: async (b, key, bytes) => { await b.put(key, bytes); },
+  count: async (b) => (await b.list({ limit: 1000 })).objects.length,
   dispose: async () => {},
 };
 
@@ -137,7 +147,7 @@ async function scenarios(be) {
   }
 }
 
-for (const be of [memory, await miniflare().catch((e) => { check("Miniflare R2 starts locally", false, e.message); return null; })].filter(Boolean)) {
+for (const be of [memory, workspace, await miniflare().catch((e) => { check("Miniflare R2 starts locally", false, e.message); return null; })].filter(Boolean)) {
   try { await scenarios(be); } finally { await be.dispose(); }
 }
 

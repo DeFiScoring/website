@@ -19,6 +19,7 @@ import { assertLabel } from "../worker/lib/classification.js";
 import { peerGroupOf, comparability, handleV1Compare, MAX_SPREAD_HOURS } from "../worker/handlers/v1/compare.js";
 import { handleV1 } from "../worker/handlers/v1/index.js";
 import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
+import { handleV1Ratings } from "../worker/handlers/v1/ratings.js";
 import { ratingsInForce, ratingOf } from "../worker/lib/ratings-in-force.js";
 import { buildTimelineWorld, T, NOW as TNOW } from "./lib/timeline-world.mjs";
 
@@ -66,7 +67,18 @@ await label(w.unrated, "stablecoin", "fiat_backed");
   check("peers: ranks are the published ranks", [...d.peers, ...d.others].every((x) => x.rank === by.get(x.asset_id).rank));
   const ev = (await get(`/api/v1/assets/${w.stale}/evidence`)).data.snapshot, rs = d.peers[0].rating_summary;
   check("peers: the rating shown is the one on the peer's own record", rs.snapshot_id === ev.snapshot_id && rs.status === ev.rating.status && rs.value === ev.rating.value && rs.model_version === ev.model_version, { rs, ev: ev.rating });
-  check("peers: an asset without a rating says so, with no figure", d.others.find((x) => x.asset_id === w.unrated).rating_summary.status === "not_published" && d.others.find((x) => x.asset_id === w.unrated).rating_summary.value === null);
+  // #174: a severity travels with its quantity, direction and horizon on every surface, and the four agree.
+  {
+    const id = w.rated, one = (await get(`/api/v1/compare?ids=${w.rated},${w.stale}`)).data.subjects.find((x) => x.asset_id === id);
+    const own = (await get(`/api/v1/assets/${id}/evidence`)).data.snapshot.rating, peer = (await get(`/api/v1/assets/${w.stale}/peers`)).data.peers.find((x) => x.asset_id === id).rating_summary;
+    const list = (await (await handleV1Ratings(new Request("https://x.test/api/v1/ratings"), { HEALTH_DB: w.db }, { now: () => Date.parse(new Date(NOW).toISOString()) })).json()).data.find((x) => x.subject.subject_id === id);
+    const said = [own, one.rating, peer, list].map((r) => [r.value, r.quantity, r.direction, r.horizon].join("|"));
+    check("#174: evidence, compare, peers and ratings state one severity with quantity, direction and horizon", own.value != null && !!own.horizon && own.quantity === "risk_severity" && own.direction === "higher_is_more_risk" && new Set(said).size === 1, said);
+    const cc = [(await get(`/api/v1/assets/${id}/evidence`)).data.snapshot, one, (await get(`/api/v1/assets/${w.stale}/peers`)).data.peers.find((x) => x.asset_id === id), list].map((x) => JSON.stringify(x.critical_condition));
+    check("#525: the same four reads state one critical condition", !!JSON.parse(cc[0])?.state && new Set(cc).size === 1, cc);
+    check("#174: a compared dimension states them too", one.dimensions.length > 0 && one.dimensions.every((x) => x.quantity === "risk_severity" && x.direction === "higher_is_more_risk" && x.horizon === own.horizon), one.dimensions);
+  }
+  check("peers: an asset without a rating says so, with no figure", d.others.find((x) => x.asset_id === w.unrated).rating_summary.status === "not_published" && d.others.find((x) => x.asset_id === w.unrated).rating_summary.value === null && d.others.find((x) => x.asset_id === w.unrated).critical_condition === null);
   const before = (await get(`/api/v1/assets/${w.rated}/peers?as_of=${new Date(LABELLED - DAY).toISOString()}`)).data;
   check("peers: a date before the labels has no group and no later rating", before.status === "no_peer_group" && before.others.length > 0 && before.others.every((x) => x.rating_summary.status === "not_published"), before);
   check("peers: unknown asset 404, malformed 400, bad date 400, no write", (await get("/api/v1/assets/ast_00000000000000000000000000/peers")).status === 404 && (await get("/api/v1/assets/nope/peers")).status === 400 &&

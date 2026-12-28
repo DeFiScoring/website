@@ -738,7 +738,7 @@
    "file": "0087_answer_challenges.sql",
    "status": "planned",
    "owner_issue": 806,
-   "pr": 1669,
+   "pr": 1809,
    "note": "claimed by DFS-20261225-S08B on #200 (issuecomment-8076010255); answer_challenges and answer_challenge_events: challenged assistant answers and their human review; triggers keep the history and refuse a self-review; additive, written only when ANSWER_REVIEW_ENABLED is \"true\", unset"
   },
   {
@@ -5912,6 +5912,22 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "query-plans",
+   "test": "test/query-plans.mjs",
+   "pr": 1817,
+   "status": "main",
+   "note": "runner line added by the integrator (#1732, 2026-12-27)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "wiring-report",
+   "test": "test/wiring-report.mjs",
+   "pr": 1817,
+   "status": "main",
+   "note": "runner line added by the integrator (#1733, 2026-12-27)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "cron-completion",
    "test": "test/cron-completion.mjs",
    "pr": 945,
@@ -6157,6 +6173,14 @@
    "pr": 994,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "ratings-v2-route",
+   "test": "test/ratings-v2-route.mjs",
+   "pr": 1808,
+   "status": "main",
+   "note": "reserved by DFS-20261226-INT on #200 (2026-12-26)"
   },
   {
    "file": "test/run.mjs",
@@ -6517,6 +6541,38 @@
    "pr": 1326,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "label-audit",
+   "test": "test/label-audit.mjs",
+   "pr": 1776,
+   "status": "main",
+   "note": "runner line added by the integrator (#1728, 2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "closure-register",
+   "test": "test/closure-register.mjs",
+   "pr": 1776,
+   "status": "main",
+   "note": "runner line added by the integrator (#105, 2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "purpose-gate",
+   "test": "test/purpose-gate.mjs",
+   "pr": 1776,
+   "status": "main",
+   "note": "runner line added by the integrator (#745, 2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "process-docs",
+   "test": "test/process-docs.mjs",
+   "pr": 1776,
+   "status": "main",
+   "note": "runner line added by the integrator (#1727, 2026-12-26)"
   },
   {
    "file": "test/run.mjs",

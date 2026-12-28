@@ -1,5 +1,5 @@
 // Validation S2 (#802): completed-review measurement without client holdings. Synthetic events.
-import { validateEvent, project, workspaceWeeks, applyRetention, weekOf, seedExperiments, updateExperiment, readinessTrace } from "../worker/lib/risk/review-telemetry.js";
+import { validateEvent, project, startedReviews, workspaceWeeks, applyRetention, weekOf, seedExperiments, updateExperiment, readinessTrace } from "../worker/lib/risk/review-telemetry.js";
 
 const results = [];
 function check(name, cond, detail) {
@@ -72,6 +72,24 @@ const events = [
   const tr = readinessTrace([{ step: "scope", proof: "integration_test" }, { step: "export", proof: "contract" }, { step: "retrieval", proof: "demo" }]);
   check("readiness: a demo alone cannot establish readiness", tr[0].ready && !tr[1].ready && !tr[2].ready);
 }
+{ // Started and not completed (#802, criterion 4).
+  const at = T(7), W = weekOf(at), ws = "ws_AAAA1";
+  const ev = (n, type, review, extra = {}) => ({ tenant: "ten_AAAA", workspace: ws, review, event_id: "u" + n, type, at, ...extra });
+  const good = { decision: "dc_0001", scope_hash: "sh_0001", manifest: "mf_0001", manifest_permitted: true, manifest_items: 2, disposition: "no_change" };
+  const list = [ev(1, "disposition", "rv_0001", good), ev(2, "evidence_attached", "rv_0002"), ev(3, "scope_selected", "rv_0003"), ev(4, "scope_selected", "rv_0004"),
+    ev(5, "scope_selected", "rv_0005"), ev(6, "scope_selected", "rv_0006"), ev(7, "withdrawn", "rv_0006", { decision: "dc_0006" }), ev(8, "disposition", "rv_0007", { ...good, decision: "dc_0007", disposition: undefined })];
+  const measure = (reports, events = list) => workspaceWeeks(project(events), [{ workspace: ws, week: W, observed: true, reports }], startedReviews(events))[0];
+  const w = measure([{ review: "rv_0003", state: "failed" }, { review: "rv_0004", state: "stale" }, { review: "rv_0005", state: "unsupported" }, { review: "rv_0008", state: "failed" }, { review: "rv_0001", state: "failed" }]);
+  check("a week counts failed, partial, unsupported and stale reviews apart from completed ones", w.completed === 1 && JSON.stringify(w.unfinished) === JSON.stringify({ failed: 2, partial: 2, unsupported: 1, stale: 1, unknown: 0 }), w);
+  check("a withdrawn review is neither completed nor a failure, and a completed one is not counted twice", w.completed_rate === 1 / 7, w);
+  check("a state nobody recognizes, or none, is unknown", measure([{ review: "rv_0003", state: "fine" }]).unfinished.unknown === 3, measure([]));
+  check("a week in which nothing was started has no rate, and says none rather than unknown", (() => { const x = workspaceWeeks(project([]), [{ workspace: ws, week: W, observed: true }], [])[0];
+    return x.state === "none" && x.completed_rate === null && x.unfinished.unknown === 0; })());
+  check("without the started reviews the figure is absent, not zero", workspaceWeeks(project(list), [{ workspace: ws, week: W, observed: true }])[0].unfinished === null);
+  check("an unobserved week has no figure at all", workspaceWeeks(project(list), [{ workspace: ws, week: W, observed: false }], startedReviews(list))[0].unfinished === null);
+  check("a duplicate or an event in another order changes nothing", JSON.stringify(measure([], [...list, ...list].reverse())) === JSON.stringify(measure([])));
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

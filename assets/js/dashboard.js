@@ -2,20 +2,9 @@
  * Wallet connect (EIP-1193) + DefiAPI client backed by REAL on-chain reads
  * via window.DefiOnchain. No fabricated values.
  *
- * API base: the Worker serves this site AND its /api/* routes from one origin
- * (wrangler.jsonc — assets.directory + run_worker_first), so the default ""
- * is the SAME ORIGIN, not "no backend". A relative /api/... reaches the
- * worker; dashboard-watchlist.js and quota-widget.js have always relied on
- * that. Setting window.DEFI_API_BASE points the client at a different origin
- * instead (local wrangler dev, a preview deployment).
- *
- * This distinction is load-bearing. Guards of the form `if (API_BASE)` read
- * the default "" as "no backend configured" and silently routed every score,
- * portfolio and alert read to the client-side fallback — so the dashboard
- * rendered DefiOnchain.preliminaryScore()'s six-factor approximation instead
- * of the worker's five-pillar model, and coverage, per-pillar rationales and
- * the adjustments ledger never reached the UI at all. Do not reintroduce a
- * truthiness check on API_BASE.
+ * API base: "" is the SAME ORIGIN (the Worker serves this site and /api/*), not
+ * "no backend": never test API_BASE for truth, or every read skips the Worker.
+ * window.DEFI_API_BASE points at another origin (wrangler dev, a preview).
  */
 (function () {
   const DEFAULT_API_BASE = "";
@@ -112,13 +101,7 @@
   }
 
   // The 300–850 → label mapping lives in assets/js/score-bands.js, the browser
-  // mirror of worker/lib/score.js's BANDS. It used to be copied inline here
-  // and drifted: this bandFor read 750/670/580 while the backend and the badge
-  // read 720/660/580, so one wallet could show "Excellent" here and "Good" on
-  // its own badge. There is still no bundler to import across the
-  // server/browser boundary, so the copy is structural — what is new is that
-  // test/facts.mjs loads both halves and fails the build if they disagree
-  // about any score from 300 to 850.
+  // copy of BANDS in worker/lib/score.js; test/facts.mjs compares the two.
   //
   // Kept as a named function, and still exported on DefiState below, because
   // several dashboard-*.js files call DefiState.bandFor and none of them
@@ -165,8 +148,9 @@
       // For governance and account age nothing found is a reading too (`real`
       // stays true), so there a neutral value means a failed read, named or not.
       const failed = !real && (!pl || held || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
-      // The engine words an unread pillar like an empty one, so its sentence is
-      // only passed on as a finding. An age that names its unread chains is one. Its "neutral score" ending repeats our note.
+      // The engine words an unread pillar like an empty one, so its sentence is only
+      // passed on as a finding (an age that names its unread chains is one), and
+      // without its "neutral score" ending, which repeats our note.
       const named = key === "account_age" && pl && (pl.chainsUnread || []).length;
       let detail = (failed && !held && !named) || !pl ? "" : String(pl.rationale || pl.finding || "");
       if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
@@ -181,14 +165,9 @@
         detail,
       };
     };
-    // The parenthetical names the pillar's live sources, so it has to track
-    // what the worker actually reads: loan reliability gained Spark and Morpho
-    // Blue, account age went multichain in 2026.09, and liquidity provision
-    // moved from counting positions to valuing them in 2026.10.
-    //
-    // The leading phrase before " (" is also the lookup key into
-    // score-breakdown.js's EXPLAIN_TEMPLATES — keep it exactly equal to a
-    // template key or the factor modal falls back to generic copy.
+    // The parenthetical names the sources the worker reads for the pillar.
+    // The phrase before " (" is the key into score-breakdown.js's
+    // EXPLAIN_TEMPLATES: any other text makes the modal fall back to generic copy.
     const factors = [
       mk("loan_reliability",    "Loan reliability (Aave V3, Spark, Compound V3, Morpho Blue)", "loan reliability"),
       mk("portfolio_health",    "Portfolio health (size + diversification)",                   "portfolio health"),
@@ -212,10 +191,8 @@
     }
     const inactive = factors.filter(function (f) { return !f.real && !f.failed; });
     const unreadable = factors.filter(function (f) { return f.failed; });
-    // Keep the adjustments as structured {name, delta, reason} rows. They used
-    // to be flattened into the notice string here, which meant the ledger — the
-    // step from the weighted pillar score to the final number, including the
-    // −150 liquidation penalty — could never be rendered as anything but prose.
+    // Keep the adjustments as {name, delta, reason} rows: the ledger shows each
+    // step from the weighted pillar score to the final number.
     const adjustments = (Array.isArray(data.adjustments) ? data.adjustments : [])
       .map(function (a) {
         if (typeof a === "string") return { name: a, delta: null, reason: a };
@@ -312,11 +289,8 @@
       } catch (e) {
         console.warn("wallet-score call failed:", e.message);
       }
-      // #173: there is no second server fallback any more. POST
-      // /api/health-score used to answer here with a different, gate-less
-      // model under the same label; it now runs the same engine as
-      // /api/wallet-score, so calling it after that failed would only repeat
-      // the failure.
+      // #173: /api/health-score runs the same engine as /api/wallet-score, so
+      // calling it after that failed would only repeat the failure.
       // S21 (owner decision 2026-12-18): no client-side score either. The
       // browser used to compute an unregistered composite here and show it on
       // the wallet scale. When the scoring service does not answer, the score
@@ -434,4 +408,84 @@
   document.dispatchEvent(new CustomEvent("defi:state-ready")); // wallet-picker.js
 
   document.addEventListener("DOMContentLoaded", () => { bind(); renderWalletUI(); });
+})();
+
+// The menu drawer below 720px.
+(function () {
+  var sidebar = document.getElementById('defi-sidebar');
+  var openBtn = sidebar && document.querySelector('[data-defi-sidebar-open]');
+  if (!openBtn) return;
+  var body = document.body;
+  var closeEls = document.querySelectorAll('[data-defi-sidebar-close]');
+  // The open drawer covers the page with a backdrop, so the keyboard has
+  // to follow it: focus moves in on open, Tab cycles inside it, and closing
+  // returns focus to the menu button. Otherwise focus stayed on the hidden
+  // hamburger and Tab walked through the page behind the backdrop.
+  var FOCUSABLE = 'a[href], button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+  // The drawer only exists below the 720px breakpoint (dashboard.css).
+  // Above it the sidebar is the static desktop nav, so neither the open
+  // state nor the Tab trap may outlive a resize or rotation across it.
+  var drawerMq = window.matchMedia('(max-width: 720px)');
+  function tabbables() {
+    return Array.prototype.filter.call(sidebar.querySelectorAll(FOCUSABLE), function (el) {
+      return el.getClientRects().length > 0;
+    });
+  }
+  function open() {
+    body.classList.add('defi-sidebar-open');
+    openBtn.setAttribute('aria-expanded', 'true');
+    var first = sidebar.querySelector('.defi-sidebar__close') || tabbables()[0];
+    if (first) first.focus();
+  }
+  function close(restoreFocus) {
+    var wasOpen = body.classList.contains('defi-sidebar-open');
+    body.classList.remove('defi-sidebar-open');
+    openBtn.setAttribute('aria-expanded', 'false');
+    if (wasOpen && restoreFocus) openBtn.focus();
+  }
+  openBtn.addEventListener('click', open);
+  function onLayoutChange() {
+    // Focus stays where it is: the sidebar is visible in the wide layout.
+    if (!drawerMq.matches) close(false);
+  }
+  if (drawerMq.addEventListener) drawerMq.addEventListener('change', onLayoutChange);
+  else if (drawerMq.addListener) drawerMq.addListener(onLayoutChange);
+  closeEls.forEach(function (el) { el.addEventListener('click', function () { close(true); }); });
+  // A nav link is about to navigate away; there is nothing to return to.
+  sidebar.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { close(false); }); });
+  document.addEventListener('keydown', function (e) {
+    if (!body.classList.contains('defi-sidebar-open') || !drawerMq.matches) return;
+    if (e.key === 'Escape') { close(true); return; }
+    if (e.key !== 'Tab') return;
+    var items = tabbables();
+    if (!items.length) return;
+    var first = items[0], last = items[items.length - 1];
+    var active = document.activeElement;
+    if (items.indexOf(active) === -1) {
+      e.preventDefault(); (e.shiftKey ? last : first).focus();
+    } else if (e.shiftKey && active === first) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault(); first.focus();
+    }
+  });
+})();
+
+// The sticky top bar is anything from 78 to 270px tall, depending on the page,
+// the plan and the width, and grows when the session loads. Measured here so
+// that dashboard.css can keep focused controls clear of it.
+(function () {
+  var bar = window.ResizeObserver && document.querySelector('.defi-topbar');
+  if (!bar) return;
+  new ResizeObserver(function () {
+    document.documentElement.style.setProperty('--defi-topbar-h', bar.offsetHeight + 'px');
+  }).observe(bar, { box: 'border-box' });
+})();
+
+// Icons. This file is deferred, so the page is never "loading" here: paint once
+// the icon library, also deferred, has run, and again when everything has loaded.
+(function () {
+  function paint() { if (window.lucide && lucide.createIcons) lucide.createIcons(); }
+  document.addEventListener("DOMContentLoaded", paint);
+  window.addEventListener("load", paint);
 })();

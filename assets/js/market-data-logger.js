@@ -88,3 +88,29 @@
 
   window.DefiIntel = { log: log, getConsent: getConsent, setConsent: setConsent };
 })();
+
+// The question in _includes/dashboard/intel-consent.html.
+(function () {
+  function init() {
+    var banner = document.getElementById("defi-consent-banner");
+    if (!banner || !window.DefiIntel) return;
+    function refresh() {
+      var hasWallet = !!(window.DefiWallet && window.DefiWallet.address);
+      var decided = window.DefiIntel.getConsent();
+      banner.hidden = !(hasWallet && decided !== "on" && decided !== "off" && decided !== "denied");
+    }
+    banner.addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-intel-consent]");
+      if (!btn) return;
+      window.DefiIntel.setConsent(btn.getAttribute("data-intel-consent"));
+      banner.hidden = true;
+    });
+    refresh();
+    // Re-evaluate when the wallet connects/disconnects.
+    window.addEventListener("defi:wallet-changed", refresh);
+    // Poll for a short window in case wallet-connect.js doesn't emit the event.
+    var tries = 0;
+    var iv = setInterval(function () { refresh(); if (++tries > 20) clearInterval(iv); }, 500);
+  }
+  document.addEventListener("DOMContentLoaded", init);
+})();

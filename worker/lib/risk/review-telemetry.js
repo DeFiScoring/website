@@ -18,7 +18,8 @@
 //
 // D1 storage: migration 0055 (review_events, review_decisions) and the store
 // in worker/lib/risk/review-telemetry-d1.js, which persists validated events
-// and rebuilds the projection with project() below. Not bound or routed.
+// and rebuilds the projection with project() below. The writer is
+// review-telemetry-writer.js, off by default.
 // Contract: docs/data-contracts/risk-review-telemetry.md.
 // ----------------------------------------------------------------------------
 
@@ -110,17 +111,62 @@ export function project(events, { tenant } = {}) {
   };
 }
 
+/** Why a started review was not completed. Anything else, or nothing, is "unknown". */
+export const UNFINISHED = Object.freeze(["failed", "partial", "unsupported", "stale", "unknown"]);
+
+/**
+ * Reviews started in each week, from the events alone: [{ workspace, week, review, state }].
+ * A review with evidence and no valid decision is "partial". One with a scope only is
+ * "unknown". A withdrawn one keeps its own state and is not a failure.
+ */
+export function startedReviews(events, { tenant } = {}) {
+  const p = project(events, { tenant });
+  const id = (x) => JSON.stringify([x.workspace, x.review]);
+  const completed = new Set(p.completed.map(id)), withdrawn = new Set(events.filter((e) => e.type === "withdrawn" && validateEvent(e).ok && (!tenant || e.tenant === tenant)).map(id));
+  const first = new Map(), evidence = new Set();
+  for (const e of events) {
+    if (!validateEvent(e).ok || (tenant && e.tenant !== tenant) || !["scope_selected", "change_observed", "evidence_attached", "disposition"].includes(e.type)) continue;
+    const k = id(e), old = first.get(k);
+    if (!old || Date.parse(e.at) < Date.parse(old.at)) first.set(k, { workspace: e.workspace, review: e.review, at: e.at });
+    if (e.type === "evidence_attached" || e.type === "disposition") evidence.add(k);
+  }
+  return [...first].map(([k, r]) => ({ workspace: r.workspace, week: weekOf(r.at), review: r.review,
+    state: completed.has(k) ? "completed" : withdrawn.has(k) ? "withdrawn" : evidence.has(k) ? "partial" : "unknown" }));
+}
+
 /**
  * Completed and retrievable reviews per eligible workspace-week. Division
  * by zero is suppressed, and weeks without observation are disclosed.
- * eligible: [{ workspace, week, observed: bool }]
+ * eligible: [{ workspace, week, observed: bool, reports?: [{ review, state }] }]
+ *
+ * `started` (see startedReviews) adds the reviews that were started that week and
+ * not completed. `reports` names the state of a report behind such a review, which
+ * the events do not carry: failed, unsupported or stale. Without `started`,
+ * `unfinished` is null: not measured, which is different from none.
  */
-export function workspaceWeeks(projection, eligible) {
-  return eligible.map((w) => {
-    if (!w.observed) return { ...w, state: "unobserved", completed: null, retrievable: null };
-    const c = projection.completed.filter((d) => d.workspace === w.workspace && weekOf(d.at) === w.week).length;
-    const r = projection.retrievable.filter((d) => d.workspace === w.workspace && weekOf(d.at) === w.week).length;
-    return { ...w, state: c ? "completed" : "none", completed: c, retrievable: r, retrievable_rate: c ? r / c : null };
+export function workspaceWeeks(projection, eligible, started = null) {
+  return eligible.map(({ reports = [], ...w }) => {
+    if (!w.observed) return { ...w, state: "unobserved", completed: null, retrievable: null, unfinished: null, completed_rate: null };
+    const mine = (d) => d.workspace === w.workspace;
+    const c = projection.completed.filter((d) => mine(d) && weekOf(d.at) === w.week).length;
+    const r = projection.retrievable.filter((d) => mine(d) && weekOf(d.at) === w.week).length;
+    let unfinished = null, completed_rate = null;
+    if (started) {
+      const report = new Map(reports.map((x) => [x.review, UNFINISHED.includes(x.state) ? x.state : "unknown"]));
+      const open = new Map(started.filter((x) => mine(x) && x.week === w.week).map((x) => [x.review, x.state]));
+      // A report that failed before the review recorded anything still counts as started.
+      for (const review of report.keys()) if (!open.has(review) && !started.some((x) => mine(x) && x.review === review)) open.set(review, "unknown");
+      unfinished = Object.fromEntries(UNFINISHED.map((s) => [s, 0]));
+      let done = 0;
+      for (const [review, state] of open) {
+        if (state === "completed") done++;
+        else if (state !== "withdrawn") unfinished[report.get(review) ?? state]++;
+      }
+      const all = done + Object.values(unfinished).reduce((a, b) => a + b, 0);
+      completed_rate = all ? done / all : null;
+    }
+    const any = unfinished && Object.values(unfinished).some(Boolean);
+    return { ...w, state: c ? "completed" : any ? "unfinished" : "none", completed: c, retrievable: r, retrievable_rate: c ? r / c : null, unfinished, completed_rate };
   });
 }
 

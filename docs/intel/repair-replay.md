@@ -1,8 +1,8 @@
 # Repair retrieval and held-out historical replay (INT-042)
 
-Issue: DeFiScoring/website#1110. Status: **provisional**. This builds on INT-041 (PR #1184, rejected
-solutions) and on the INT-040 layout (PR #1177). INT-036 (#1104) and INT-039 (#1107) are not built,
-so this work uses its own stand-in interfaces (see "Dependencies").
+Issue: DeFiScoring/website#1110. Status: **provisional**. This builds on INT-041 (rejected
+solutions) and INT-040 (regression fixtures). The held-out replay uses stand-ins for INT-036 (#1104)
+and INT-039 (#1107), because it is frozen (see "Dependencies").
 
 This is internal engineering-intelligence tooling. It is offline, involves no model, and makes no
 network calls. Everything is measured on this repository's own history. **Nothing here qualifies a
@@ -18,6 +18,48 @@ Given a failure description and a cutoff time, the retriever returns:
 
 The held-out replay asks whether the retriever would have surfaced useful earlier repairs for real
 past fixes, using only what existed before each fix.
+
+## Offering a repair at a revision
+
+The retriever ranks by words, and matching words do not show that a repair fits. So its result is a
+reading list. `tools/intel/replay/offer.mjs` answers the other question: which repair patterns
+(INT-039) apply to this failure at this commit?
+
+```bash
+node tools/intel/replay/offer.mjs request.json --repo <clone>
+```
+
+The request holds the target revision, the INT-037 fingerprint, INT-007 artifacts, the INT-038
+ledger, patterns, the INT-025 log with its head, fixtures and rejected solutions. Nothing is
+offered at all when the failure itself is not established:
+
+| Refusal | When |
+|---|---|
+| `malformed`, `revision_unknown`, `artifact_invalid`, `ledger_invalid` | An input is not valid, or the clone does not have the commit |
+| `failure_unknown`, `failure_not_at_revision` | No artifact records this failure, or none does at the target commit |
+| `failure_not_identified` | The fingerprint names no single failure, such as a bare `exit code 1` |
+| `admission_log_invalid`, `admission_log_cut`, `admission_head_missing` | The log was edited, was cut short, or came without a head to compare with |
+
+Each pattern is then offered, or withheld with every reason that applies:
+
+| Withheld | When |
+|---|---|
+| `pattern_invalid`, `not_admitted` | The pattern was edited, or has no independent admission, or it was revoked |
+| `repository_differs`, `failure_class_differs` | Another repository, failure kind or test assertion. The same words from another check do not count |
+| `cause_not_confirmed_now`, `confirmation_differs`, `repair_differs` | The cause behind it is not confirmed now by the confirmation it cites |
+| `repair_not_in_history`, `changes_differ_from_history` | git does not have the repair, or the repair changed other files than the pattern says |
+| `repair_already_present` | The target already holds the change, so it did not prevent this failure |
+| `code_differs_from_before_repair` | The code has moved on: git cannot apply the change as it is |
+| `fixture_not_reproduced`, `defect_absent_at_revision` | The repair's regression fixture does not replay, or passes at the target: this is another defect |
+
+An offer says how it matched: `same_failure`, or `same_check` when the assertion is the same and the
+message is not. Its `gaps` name a missing fixture, and `unchecked_constraints` are the pattern's own
+conditions for a person to judge. Rejected solutions about the same code, and earlier proposed or
+attempted repairs, are listed apart and never as offers. The command changes nothing in the clone.
+
+**Limits.** That a change applies does not prove that it repairs. git places a change by its
+surrounding lines, so a copy of the same lines elsewhere in the file can match. No admitted pattern
+exists for this repository yet, so only synthetic requests have been answered.
 
 ## Data (`tools/intel/replay/data/`)
 
@@ -222,12 +264,14 @@ node --no-warnings --import ./test/lib/net-guard.mjs test/intel-repair-replay.mj
 
 ## Dependencies
 
+These are the inputs of the held-out replay. The offer above uses the real modules.
+
 | Issue | Interface | Stand-in used here |
 |---|---|---|
 | INT-036 (#1104) | indexed engineering history | `build-corpus.mjs` reads git directly and freezes the result |
 | INT-039 (#1107) | approved repair patterns | commits that touch `worker/`. These are knowledge candidates for evaluation only, not admitted repairs |
-| INT-040 (#1108, PR #1177) | regression fixtures | not consumed yet. Fixture verdicts could later serve as stronger relevance labels |
-| INT-041 (#1109, PR #1184) | rejected solutions | consumed directly: a separate `rejected` list, with the cutoff applied to `recorded_at` |
+| INT-040 (#1108) | regression fixtures | not consumed by the replay. Fixture verdicts could later serve as stronger relevance labels |
+| INT-041 (#1109) | rejected solutions | consumed directly: a separate `rejected` list, with the cutoff applied to `recorded_at` |
 | INT-025 (#1093) | admission | records are served only with an admission, or with `includeCandidates` as used by the evaluator |
 
 ## Failure modes
