@@ -143,7 +143,9 @@ const fail = (code) => () => { throw new ChainError(code, "stub"); };
     const good = await ask([t("1"), null, t("2")], [log([t("1"), t("9"), t("2").toUpperCase().replace("0X", "0x")])]), empty = await ask([t("1")], []);
     const ignored = await Promise.all([[t("1"), t("9"), t("3")], [t("4"), t("9"), t("2")], [t("1")], undefined].map((x) => ask([t("1"), null, t("2")], [log(x)])));
     check("getLogs with topics: matching events and none at all are answers; an event that does not match is refused from any adapter", good.ok && empty.ok && ignored.every((r) => !r.ok && r.error.code === "malformed" && r.error.detail === "log_outside_request"), [good, empty, ignored]);
-    const before = asked, bad = await Promise.all([[], "0x1", [""], [7], [t("1"), undefined], [1, 2, 3, 4, 5].map(() => null)].map((x) => ask(x, [])));
+    const anyOf = [[t("1"), t("2")]], either = await ask(anyOf, [log([t("1")]), log([t("2"), t("9")])]), neither = await ask(anyOf, [log([t("1")]), log([t("3")])]);
+    check("getLogs with a list of topics: any of them matches, another one is refused", either.ok && either.value.length === 2 && !neither.ok && neither.error.detail === "log_outside_request", { either, neither });
+    const before = asked, bad = await Promise.all([[], "0x1", [""], [7], [t("1"), undefined], [1, 2, 3, 4, 5].map(() => null), [[]], [[t("1"), null]]].map((x) => ask(x, [])));
     check("getLogs with a malformed topic filter is not sent", asked === before && bad.every((r) => !r.ok), bad);
   }
   const none = await router.read("fixture-evm", "getLogs", { fromBlock: 1, toBlock: 2 });

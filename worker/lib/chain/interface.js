@@ -24,9 +24,9 @@ export const RETRYABLE = Object.freeze(["unavailable", "rate_limited", "timeout"
 export const FINALITY = Object.freeze(["latest", "finalized", "at_block"]);
 
 const isBlockNo = (n) => Number.isSafeInteger(n) && n >= 0;
-// Event topics by position; null leaves a position open.
-const isTopicFilter = (t) => Array.isArray(t) && t.length >= 1 && t.length <= 4 && t.every((x) => x === null || isStr(x));
-const hasTopics = (l, filter) => Array.isArray(l?.topics) && filter.every((t, i) => t === null || String(l.topics[i]).toLowerCase() === t.toLowerCase());
+// Event topics by position; null leaves a position open, a list accepts any of its values.
+const isTopicFilter = (t) => Array.isArray(t) && t.length >= 1 && t.length <= 4 && t.every((x) => x === null || isStr(x) || (Array.isArray(x) && x.length > 0 && x.every(isStr)));
+const hasTopics = (l, filter) => Array.isArray(l?.topics) && filter.every((t, i) => t === null || [t].flat().some((x) => String(l.topics[i]).toLowerCase() === x.toLowerCase()));
 const isStr = (s) => typeof s === "string" && s.length > 0;
 const isDec = (s) => typeof s === "string" && /^(0|[1-9][0-9]*)$/.test(s);
 const blockRef = (r) => r && (isBlockNo(r.block) || isStr(r.blockHash));

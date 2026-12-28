@@ -1,0 +1,39 @@
+{
+  "schema": "control-event-deployments/1",
+  "issue": "#508",
+  "decision": {
+    "date": "2026-12-28",
+    "by": "owner",
+    "choice": "Start with Aave V3 and Morpho on Ethereum.",
+    "still_open": ["the log source for the family control_events (docs/decisions/rating-source-modes.json)", "the first block", "switching the collector on"]
+  },
+  "sources": {
+    "aave_addresses": "npm @aave-dao/aave-address-book 5.4.1, src/AaveV3Ethereum.sol",
+    "aave_events": "npm @aave-dao/aave-v3-origin 3.6.0, src/contracts",
+    "morpho_events": "npm @morpho-org/morpho-blue 1.0.0, src/libraries/EventsLib.sol",
+    "morpho_address": "worker/lib/defi-protocols.js (MORPHO_BLUE), confirmed by the published examples in npm @morpho-org/blue-sdk-viem 7.10.1"
+  },
+  "deployments": [
+    {"id": "aave-v3:ethereum:addresses-provider", "protocol": "aave-v3", "chain_id": 1, "address": "0x2f39d218133AFaB8F2B819B1066c7E434Ad94E9e", "note": "identity-hygiene: public-contract",
+     "what": "address book of the core market: names the pool, the configurator, the oracle and the administrators", "source": "aave_addresses",
+     "emits": ["OwnershipTransferred(address,address)", "PoolUpdated(address,address)", "PoolConfiguratorUpdated(address,address)", "PriceOracleUpdated(address,address)", "PriceOracleSentinelUpdated(address,address)", "ACLManagerUpdated(address,address)", "ACLAdminUpdated(address,address)", "AddressSet(bytes32,address,address)", "AddressSetAsProxy(bytes32,address,address,address)"]},
+    {"id": "aave-v3:ethereum:pool", "protocol": "aave-v3", "chain_id": 1, "address": "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2", "note": "identity-hygiene: public-contract",
+     "what": "pool proxy", "source": "aave_addresses", "emits": ["Upgraded(address)"]},
+    {"id": "aave-v3:ethereum:pool-configurator", "protocol": "aave-v3", "chain_id": 1, "address": "0x64b761D848206f447Fe2dd461b0c635Ec39EbB27", "note": "identity-hygiene: public-contract",
+     "what": "configurator proxy: pauses reserves and upgrades their tokens", "source": "aave_addresses",
+     "emits": ["Upgraded(address)", "ReservePaused(address,bool)", "ATokenUpgraded(address,address,address)", "VariableDebtTokenUpgraded(address,address,address)"]},
+    {"id": "aave-v3:ethereum:acl-manager", "protocol": "aave-v3", "chain_id": 1, "address": "0xc2aaCf6553D20d1e9d78E365AAba8032af9c85b0", "note": "identity-hygiene: public-contract",
+     "what": "roles: risk, pool and emergency administrators", "source": "aave_addresses", "emits": ["RoleGranted(bytes32,address,address)", "RoleRevoked(bytes32,address,address)"]},
+    {"id": "aave-v3:ethereum:oracle", "protocol": "aave-v3", "chain_id": 1, "address": "0x54586bE62E3c3580375aE3723C145253060Ca0C2", "note": "identity-hygiene: public-contract",
+     "what": "price source of each asset", "source": "aave_addresses", "emits": ["AssetSourceUpdated(address,address)", "FallbackOracleUpdated(address)"]},
+    {"id": "morpho-blue:ethereum:morpho", "protocol": "morpho-blue", "chain_id": 1, "address": "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb", "note": "identity-hygiene: public-contract",
+     "what": "the one Morpho contract: no proxy, no roles, no pause. A change of owner is its only control event here", "source": "morpho_address", "emits": ["SetOwner(address)"]}
+  ],
+  "not_covered": [
+    "Aave: frozen reserves, caps, collateral settings and rates (risk parameters, not control)",
+    "Aave: proposals and delays in its governance contracts",
+    "Aave: the Lido, EtherFi and Horizon markets on Ethereum, and every other chain",
+    "Morpho: fees, and newly allowed rate models and loan-to-value limits",
+    "Morpho: vaults. Each is its own contract with its own owner and curator"
+  ]
+}

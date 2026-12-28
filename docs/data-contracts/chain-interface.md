@@ -22,7 +22,7 @@ Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
 | `indexFirstTransaction` | `{ address }` | `{ blockNumber, timestamp }` or `{ none: true }` | `index_first_tx` |
 
 `topics` filters events by position, as a node does: up to four opaque strings,
-null where any value fits. The HTTPS adapter takes only 32-byte values. An answer that holds an event
+null where any value fits, or a list where any of its values fits. The HTTPS adapter takes only 32-byte values. An answer that holds an event
 outside the filter is refused as `malformed`, from every adapter.
 
 There is no send, sign, mempool, debug or admin operation, and `defineAdapter`

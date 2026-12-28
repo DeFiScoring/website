@@ -8,16 +8,17 @@ The `protocol_event` alert kind had no source: the scheduled job always built `s
 
 | Family | Signatures | Provisional severity |
 |---|---|---|
-| `implementation_change` | `Upgraded(address)`, `BeaconUpgraded(address)` | high |
-| `admin_change` | `AdminChanged(address,address)` | high |
-| `ownership_transfer` | `OwnershipTransferred(address,address)` | high |
+| `implementation_change` | `Upgraded(address)`, `BeaconUpgraded(address)`; Aave V3: `PoolUpdated`, `PoolConfiguratorUpdated`, `AddressSet`, `AddressSetAsProxy`, `ATokenUpgraded`, `VariableDebtTokenUpgraded` | high |
+| `admin_change` | `AdminChanged(address,address)`; Aave V3: `ACLAdminUpdated`, `ACLManagerUpdated` | high |
+| `ownership_transfer` | `OwnershipTransferred(address,address)`; Morpho: `SetOwner(address)` | high |
 | `role_change` | `RoleGranted(bytes32,address,address)`, `RoleRevoked(bytes32,address,address)` | medium |
-| `pause` | `Paused(address)`, `Unpaused(address)` | high |
+| `pause` | `Paused(address)`, `Unpaused(address)`; Aave V3: `ReservePaused(address,bool)`, one per reserve, for pause and unpause | high |
 | `timelock_operation` | `CallScheduled(…)`, `CallExecuted(…)` (OpenZeppelin `TimelockController`) | medium |
-| `oracle_configuration` | `AssetSourceUpdated(address,address)`, `PriceOracleUpdated(address)` | high |
+| `oracle_configuration` | `AssetSourceUpdated(address,address)`, `PriceOracleUpdated(address)`; Aave V3: `PriceOracleUpdated(address,address)`, `PriceOracleSentinelUpdated`, `FallbackOracleUpdated` | high |
 
 - **Matching.** A log matches a family when its first topic is the keccak-256 of one of the family's signatures and its address is the deployment's.
-- **Other logs** are counted as `unclassified_logs` and not stored.
+- **Only listed events are asked for.** The log request names every listed topic, so the other events of a busy contract are not sent. A source that ignores the filter is `source_unavailable`. Another log that still arrives is counted as `unclassified_logs` and not stored.
+- **A contract may use names of its own.** Before a deployment is listed, compare its published events with this table. Otherwise it reads `monitored` and never reports anything.
 - **Severity** only decides which armed `protocol_event` rules an event can match. The rule thresholds and refusal copy belong to #227.
 
 ## Observation
@@ -112,9 +113,18 @@ Alert-latency and precision targets are **to be set after baseline measurement**
 - **Log source.** `runScheduledControlEvents` opens the chain reader (`worker/lib/chain/reader.js`, family `control_events`) after the five checks above, and reads through `adapterFor(chain, "logs")`. A chain has a log source only when the source-mode record approves one for publication, the chain is listed and a routing revision for `logs` is active. A source in shadow is not asked: its deployments read `not_monitored` (`no_log_source`). Every read of a chain in one run goes to one endpoint, and `source_id` is that endpoint's id. A source that refuses a block range as too large is asked for half of it, for the rest of the run.
 - **Scheduling.** The `*/30` tick in `worker/index.js` runs the job as `control-events`, after ingestion and the snapshot builder. `JOB_CATALOG` (`worker/lib/job-lag.js`) watches it, and `worker/lib/health-baseline.js` reads its switch, so a collector that is off does not count as a gap. With `CONTROL_EVENTS_ENABLED` unset every tick records one `skipped` run, reads no table and sends no request. `test/control-events-schedule.mjs` runs the job through the reader on simulated chains.
 
+## Deployments
+
+On 28 December 2026 the owner chose Aave V3 and Morpho on Ethereum. `docs/decisions/control-event-deployments.json` lists the six contracts, the source of each address, the events each publishes, and what is not covered. Nothing reads that file in production.
+
+To switch on, after a log source is approved:
+
+1. `node scripts/control-event-catalogue.mjs --start-block <newest final block>` prints the list. The job reads at most 10,000 blocks per contract and tick, and events before the first block are not collected.
+2. The owner sets it as `CONTROL_EVENTS_CATALOGUE`, then `CONTROL_EVENTS_ENABLED` to `1`.
+
 ## Not in this version
 
-- **Catalogue and log sources.** The list of deployments to watch, and which chains have a registered log source, still need to be chosen. The primary-source evidence on #508 found no single source for every catalogued protocol.
+- **Log source.** Which chains have a registered log source still needs to be chosen. The primary-source evidence on #508 found no single source for every catalogued protocol.
 - **Control facts.** Closing and reopening the matching control fact in the deployment-evidence contract is left to that contract's owner. The event's `evidence_ref` is the input it needs.
 
 ## Rollback

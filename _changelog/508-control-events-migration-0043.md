@@ -25,3 +25,8 @@ Nothing runs in production from this change alone.
   `CONTROL_EVENTS_ENABLED` is unset each tick records one `skipped` run, reads
   no table and sends no request. The lag view and the weekly baseline list the
   job. The two schedule patches are no longer needed.
+- The owner chose the first deployments: Aave V3 and Morpho on Ethereum, six
+  contracts (`docs/decisions/control-event-deployments.json`). The collector now
+  knows the events these contracts publish under names of their own, such as
+  `ReservePaused` and `SetOwner`. It asks a node for the listed events only.
+  Still off, and no log source is approved.

@@ -34,13 +34,17 @@ export const EVENT_STATES = Object.freeze(["observed", "superseded_by_reorg"]);
 // Severity is provisional (#227 owns rule thresholds); it only decides which
 // armed protocol_event rules an event can match.
 export const FAMILIES = Object.freeze({
-  implementation_change: { severity: "high", signatures: ["Upgraded(address)", "BeaconUpgraded(address)"] },
-  admin_change: { severity: "high", signatures: ["AdminChanged(address,address)"] },
-  ownership_transfer: { severity: "high", signatures: ["OwnershipTransferred(address,address)"] },
+  implementation_change: { severity: "high", signatures: ["Upgraded(address)", "BeaconUpgraded(address)",
+    // Aave V3: the address book of a market, and the tokens of a reserve.
+    "PoolUpdated(address,address)", "PoolConfiguratorUpdated(address,address)", "AddressSet(bytes32,address,address)", "AddressSetAsProxy(bytes32,address,address,address)",
+    "ATokenUpgraded(address,address,address)", "VariableDebtTokenUpgraded(address,address,address)"] },
+  admin_change: { severity: "high", signatures: ["AdminChanged(address,address)", "ACLAdminUpdated(address,address)", "ACLManagerUpdated(address,address)"] },
+  ownership_transfer: { severity: "high", signatures: ["OwnershipTransferred(address,address)", "SetOwner(address)"] }, // SetOwner: Morpho
   role_change: { severity: "medium", signatures: ["RoleGranted(bytes32,address,address)", "RoleRevoked(bytes32,address,address)"] },
-  pause: { severity: "high", signatures: ["Paused(address)", "Unpaused(address)"] },
+  pause: { severity: "high", signatures: ["Paused(address)", "Unpaused(address)", "ReservePaused(address,bool)"] },
   timelock_operation: { severity: "medium", signatures: ["CallScheduled(bytes32,uint256,address,uint256,bytes,bytes32,uint256)", "CallExecuted(bytes32,uint256,address,uint256,bytes)"] },
-  oracle_configuration: { severity: "high", signatures: ["AssetSourceUpdated(address,address)", "PriceOracleUpdated(address)"] },
+  oracle_configuration: { severity: "high", signatures: ["AssetSourceUpdated(address,address)", "PriceOracleUpdated(address)", "PriceOracleUpdated(address,address)",
+    "PriceOracleSentinelUpdated(address,address)", "FallbackOracleUpdated(address)"] },
 });
 
 const hex = (b) => "0x" + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -48,6 +52,9 @@ export const topicOf = (signature) => hex(keccak_256(new TextEncoder().encode(si
 export const TOPICS = Object.freeze(Object.fromEntries(
   Object.entries(FAMILIES).flatMap(([family, f]) => f.signatures.map((s) => [topicOf(s), { family, event: s.slice(0, s.indexOf("(")), signature: s }])),
 ));
+
+// Asked of the source, so a busy contract's other events are neither sent nor looked up block by block.
+const ANY_FAMILY = Object.freeze([Object.freeze(Object.keys(TOPICS))]);
 
 /** In-memory store with the shape a D1 store must keep. */
 export function createMemoryControlEventStore() {
@@ -162,7 +169,7 @@ async function collectOne(d, adapter, store, o, run) {
   let ranges = 0, span = o.maxRange;
   while (cursor.block < target && ranges < o.maxRangesPerRun) {
     const from = cursor.block + 1, to = Math.min(target, cursor.block + span);
-    const logs = await adapter.getLogs({ fromBlock: from, toBlock: to, address: d.address });
+    const logs = await adapter.getLogs({ fromBlock: from, toBlock: to, address: d.address, topics: ANY_FAMILY });
     // A source that takes fewer blocks at a time is asked for half as many, for the rest of the run.
     if (logs.error?.code === "range_too_large" && to > from) { span = Math.floor((to - from + 1) / 2); continue; }
     if (!logs.ok) return unavailable(`logs:${logs.error?.code || "error"}`, cursor);
