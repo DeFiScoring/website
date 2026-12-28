@@ -48,7 +48,7 @@
 .as-grid { display: grid; gap: 1rem; align-items: start; margin-block-start: 1rem; }
 .as-card { min-inline-size: 0; background: var(--as-surface); border: 1px solid var(--as-border); border-radius: .85rem; padding: clamp(.8rem, 2.3vw, 1.6rem); }
 .as-setup, .as-review { display: grid; gap: 1rem; }
-.as-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+.as-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr)); gap: .4rem; }
 .as-mode { min-inline-size: 0; display: grid; align-content: start; gap: .2rem; }
 .as-mode strong { font-size: .9375rem; }
 .as-mode span { font-size: .8125rem; color: var(--as-muted); }
@@ -72,7 +72,7 @@
 .as-review-block { padding-block-start: .9rem; border-block-start: 1px solid var(--as-border); }
 .as-exposures, .as-pin, .as-disagreements { list-style: none; padding: 0; margin: 0; display: grid; gap: .45rem; }
 .as-exposures li { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; border: 1px solid var(--as-border); border-radius: .55rem; background: var(--as-deeper); padding: .6rem .75rem; }
-.as-exposures li > div:last-child { text-align: end; }
+.as-exposures li > div:last-child { flex: none; max-inline-size: 60%; overflow-wrap: anywhere; text-align: end; }
 .as-exposures li small, .as-table small, .as-quote small, .as-dispute small { display: block; }
 .as-exposures li > div:last-child strong { font-size: 1.15rem; font-variant-numeric: var(--tok-numeric); }
 .as-table { width: 100%; border-collapse: collapse; font-size: .875rem; overflow-wrap: break-word; }
@@ -99,9 +99,9 @@
 @media (max-width: 22rem) {
   .as { padding-inline: .75rem; }
   .as-mode span { display: none; }
-  .as-mode { padding-inline: .45rem; }
   .as-dispute dl, .as-quote dl { gap: .35rem; }
 }
 @media (max-width: 24rem) { .as-table { table-layout: fixed; overflow-wrap: anywhere; } }
-@media (max-width: 30rem) { .as-mode { padding-inline: .55rem; } }
+@media (max-width: 30rem) { .as .as-mode { padding-inline: .3rem; overflow-wrap: normal; } .as-mode strong { font-size: .8125rem; } .as-mode span { font-size: .75rem; } }
 @media (prefers-reduced-motion: reduce) { .as *, .as-entry * { scroll-behavior: auto !important; } }
+@media (max-width: 22rem) { .as .as-mode { padding-inline: .1rem; text-align: center; } .as .as-mode strong { font-size: .75rem; } }

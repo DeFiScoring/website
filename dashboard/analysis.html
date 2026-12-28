@@ -1,0 +1,28 @@
+---
+layout: dashboard
+title: Analysis – DeFi Scoring
+permalink: /dashboard/analysis/
+dashboard_section: analysis
+dashboard_title: Analysis
+dashboard_subtitle: Choose what to calculate, who may see the data and what it may cost, before anything runs.
+description: "Deterministic analysis of one portfolio snapshot, with scope and cost shown first."
+sitemap: false
+noindex: true
+---
+{% if site.analysis_studio %}
+<!-- Analysis (#865). Behind the `analysis_studio` flag. The included choice runs
+     the price scenario of /api/v1/scenarios on an own portfolio, or shows the
+     frozen sample. Hosted specialists are not offered here. -->
+{% include dashboard/pro-styles.html %}
+<link rel="stylesheet" href="{{ '/assets/css/analysis-studio.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<p id="an-note" class="pr-muted" data-sample-note hidden></p>
+<div id="an-root" aria-busy="true" data-stress-lab="{{ site.stress_lab }}"><p data-state="loading">Loading the analysis…</p></div>
+<p class="sr-only" role="status" aria-live="polite" id="an-status"></p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/analysis-app.js' | relative_url }}"></script>
+{% else %}
+<section aria-labelledby="an-off">
+  <h2 id="an-off">Analysis is not available yet</h2>
+  <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
+</section>
+{% endif %}

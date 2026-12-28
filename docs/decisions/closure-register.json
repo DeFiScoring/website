@@ -4300,14 +4300,22 @@
       {
        "class": "emulated_browser",
        "ref": "docs/design/analysis-studio/README.md"
+      },
+      {
+       "class": "fixture_test",
+       "ref": "test/analysis-page.mjs"
+      },
+      {
+       "class": "emulated_browser",
+       "ref": "test/analysis-page-browser.mjs"
       }
      ],
      "blockers": [
       {
        "kind": "engineering",
-       "missing": "The studio is a tested prototype. No page of the product has an Analyze action.",
-       "owner": "product engineering",
-       "next": "Build it behind an off-by-default flag, after the price book and settlement terms of #860 are settled."
+       "missing": "The page is built (/dashboard/analysis/, off by default) with the included calculation on an own portfolio. Its two suites are not in the required run yet, and hosted specialists are not offered.",
+       "owner": "integration coordinator, then product owner",
+       "next": "Add the runner line and the browser step, then decide whether to switch analysis_studio on. Hosted runs wait for the price book and settlement terms of #860."
       }
      ]
     },
