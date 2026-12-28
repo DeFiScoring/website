@@ -60,6 +60,9 @@ d1/<table>.jsonl              one canonical JSON row per line, sorted by primary
 r2/objects/<sha256>           the bytes of every object, named by digest
 ```
 
+- **One moment.** A source with a broken foreign key is refused
+  (`fk_violation`), and so is one that was written to while it was read
+  (`source_changed`). Stop both Workers first.
 - **D1 tables.** Each row is written with sorted keys and no whitespace, in
   primary-key order. Values are encoded as follows:
   - integers beyond 2^53 become `{"$int": "…"}`;
@@ -119,6 +122,8 @@ these is true:
    `prod`, `production` or `live`.
 3. A name does not contain an isolation marker token: `intel`, `rehearsal` or
    `local`.
+4. A name or id equals one that the live intelligence Workers use (the two
+   configs in `tools/intel/infra/`), whatever its case and punctuation.
 
 A token is a lower-cased run of `[a-z0-9]`.
 
@@ -127,7 +132,8 @@ any user table, or any target bucket holding an object, gets
 `target_not_empty`. A target with no store for one of the manifest's buckets
 gets `bucket_missing`. A
 refused restore writes nothing. A restore that fails part-way rolls back the
-D1 transaction before any object is written.
+D1 transaction. If a bucket failed, `objects_written` says how many objects are
+already there; the target is then not empty, so use a new one.
 
 ## 4. Recovery procedure
 
@@ -141,6 +147,8 @@ restore into an isolated target only:
    checked only against itself, and the restore report then carries the warning
    `manifest_not_pinned`. A fully re-sealed forgery passes that check;
    the test `forgery: a fully re-sealed bundle passes …` shows this.
+   Whatever the pin, the bundle's SQL runs only if every statement is one
+   `CREATE` of the intel object it is filed under (`ddl_not_allowed`).
 2. **Check the bundle before touching any target.** Run
    `verifyBundle(bundle, { expectedManifestSha256 })`. It checks:
    - the schema id, the manifest hash and the pin;
@@ -161,8 +169,8 @@ restore into an isolated target only:
       backup. This also means trigger-enforced invariants are **not**
       re-validated on restore. The hash chain and the pin protect them; table
       `CHECK`, `UNIQUE` and `NOT NULL` constraints still apply;
-   5. commits;
-   6. writes every object with its SHA-256 checksum;
+   5. writes every object with its SHA-256 checksum;
+   6. commits, so a database never looks restored without its objects;
    7. verifies the result.
 5. **Verify**, again at any later time: `verifyRestore(manifest, { db, r2 })`.
    It re-derives everything from the target and checks:
@@ -231,3 +239,43 @@ retention of past bundles are separate work that needs owner authorization.
 No live job exists. The rehearsal (section 6) runs in well under a second on
 synthetic data. Its time says nothing yet about meeting the 4-hour RTO on
 real volumes; that needs a timed rehearsal at realistic size.
+
+## A restore exercise on a workspace
+
+The rehearsal above uses made-up rows in memory. This exercise uses a
+[local workspace](local.md), so files on disk, with whatever it holds.
+
+1. Back up. Write down `manifest_sha256` and keep it apart from the bundle.
+
+   ```bash
+   node tools/intel/local/backup.mjs create --workspace <dir> --out <bundle-dir>
+   ```
+
+2. Check the bundle against that value.
+
+   ```bash
+   node tools/intel/local/backup.mjs verify --from <bundle-dir> --pin <sha256>
+   ```
+
+3. Restore into a new directory. An existing one is never written into.
+
+   ```bash
+   node tools/intel/local/backup.mjs restore --from <bundle-dir> --pin <sha256> --workspace <new-dir> --heads <heads-dir>
+   ```
+
+4. Compare. `register.mjs status` lists snapshots, identities and heads; `register.mjs link` compares each register row with its raw file and must create nothing.
+
+With `--heads`, a bundle older than the newest [recorded heads](log-heads.md)
+is refused, because decisions made after it would be lost without a word. To
+accept that loss, restore without `--heads`, look at what is missing, and start
+a new heads directory with `--first-heads`.
+
+A restore that fails or is stopped leaves no usable workspace.
+`test/intel-local-backup.mjs` runs all of this, with damaged, exchanged and old
+bundles, and with a reviewed merge and its split (#1166), which come back
+exactly and also follow from the event log alone.
+
+**Finish interrupted runs first.** `create` reports `waiting_receipts` when a
+collected batch still waits to be processed. A bundle holds no ingest keys, so
+after a restore such a receipt can never be verified. Collect that run again,
+then make the backup.

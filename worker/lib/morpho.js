@@ -36,7 +36,7 @@
  * the first is a gap in our data, the second is a fact about the wallet.
  */
 
-import { etherscanCall, alchemyRpcBatch, ethCall, abiHexWord } from './providers.js';
+import { etherscanCall, nodeRpcBatch, canBatch, ethCall, abiHexWord, onceMoreWhenBusy } from './providers.js';
 import { MORPHO_BLUE } from './defi-protocols.js';
 
 // keccak256("Borrow(bytes32,address,address,address,uint256,uint256)")
@@ -57,24 +57,22 @@ const WAD = 10n ** 18n;
 // budget on one chain.
 const MAX_MARKETS = 8;
 
-const DISCOVERY_RETRY_MS = 1100;
-
 /**
  * Which chains we spend a discovery call on.
  *
  * Discovery costs one getLogs per chain and CANNOT be avoided — Morpho Blue
- * publishes no on-chain index of a user's markets. The Tier-1 scan already
- * sits at 48 of Cloudflare's 50 subrequests, so scanning all five chains
- * (+5) would break every scan rather than add coverage.
+ * publishes no on-chain index of a user's markets. And the first source of
+ * these logs is the explorer, which answers a few calls a second for the
+ * whole scan: four more would take the place of others.
  *
- * So we spend the headroom where the protocol actually is: Morpho Blue's TVL
+ * So we spend the call where the protocol actually is: Morpho Blue's TVL
  * is overwhelmingly on Ethereum. Chains we skip are reported as NOT CHECKED,
  * never as "no position" — the distinction this codebase keeps everywhere
  * else, and the one that matters most here, because a wallet borrowing on
  * Base would otherwise be silently recorded as having no Morpho debt.
  *
- * Widening this list needs subrequest headroom in the scan first; it is not a
- * matter of editing the array.
+ * Widening this list costs requests in every scan, and RESCORE_SUBREQUEST_BUDGET
+ * counts them; it is not a matter of editing the array.
  */
 export const MORPHO_SCAN_CHAINS = ['ethereum'];
 
@@ -95,50 +93,54 @@ function pad32(hex) {
  * an empty list. Collapsing the two would report "no Morpho debt" for a wallet
  * we simply could not read.
  */
-export async function discoverMarkets(chain, env, wallet) {
+export async function discoverMarkets(chain, env, wallet, { reader } = {}) {
   const morpho = MORPHO_BLUE[chain.id];
   if (!morpho) return { ok: true, ids: [], deployed: false };
 
   // Borrow indexes (id, onBehalf, receiver) → topic1 = id, topic2 = onBehalf.
   const topic2 = '0x' + '0'.repeat(24) + wallet.toLowerCase().slice(2);
-  const ask = () => etherscanCall(chain, env, {
-    module: 'logs', action: 'getLogs',
-    fromBlock: 0, toBlock: 'latest',
-    address: morpho,
-    topic0: BORROW_TOPIC, topic2, topic0_2_opr: 'and',
-  });
-  // The same logs from a node. On a plan that limits the block range it refuses, and that is a failed
-  // read like any other.
-  const askNode = async () => {
-    const [logs] = await alchemyRpcBatch(chain, env, [{ method: 'eth_getLogs', params: [{
-      fromBlock: '0x0', toBlock: 'latest', address: morpho, topics: [BORROW_TOPIC, null, topic2],
-    }] }]);
-    if (!Array.isArray(logs)) throw new Error('alchemy: no log list');
+  const ask = async () => {
+    const logs = await etherscanCall(chain, env, {
+      module: 'logs', action: 'getLogs',
+      fromBlock: 0, toBlock: 'latest',
+      address: morpho,
+      topic0: BORROW_TOPIC, topic2, topic0_2_opr: 'and',
+    });
+    if (!Array.isArray(logs)) throw new Error('etherscan answered no log list');
     return logs;
   };
-  try {
-    // This call leaves with the rest of the scan, so it is the one that a per-second limit loses. The
-    // node is asked next. If it cannot answer, a refusal is asked once more, in the next second. An
-    // outage is not.
-    const r = await ask().then((logs) => {
-      if (!Array.isArray(logs)) throw new Error('etherscan answered no log list');
-      return logs;
-    }).catch((e) => askNode().catch(async () => {
-      if (!/^etherscan: /.test(e?.message || '')) throw e;
-      await new Promise((done) => setTimeout(done, DISCOVERY_RETRY_MS));
-      return ask();
-    }));
-    if (!Array.isArray(r)) return { ok: false, ids: [], deployed: true };
+  // The same logs from the operator's node. A node that limits the block range refuses, and that is a
+  // failed read like any other.
+  const askNode = async () => {
+    const [logs] = await nodeRpcBatch(chain, env, [{ method: 'eth_getLogs', params: [{
+      fromBlock: '0x0', toBlock: 'latest', address: morpho, topics: [BORROW_TOPIC, null, topic2],
+    }] }]);
+    if (!Array.isArray(logs)) throw new Error('node: no log list');
+    return logs;
+  };
+  // Newest first: if a wallet exceeds MAX_MARKETS we want its current activity, not its oldest.
+  const marketsIn = (logs) => {
     const seen = new Set();
-    // Newest first: if a wallet exceeds MAX_MARKETS we want its current
-    // activity, not its oldest.
-    for (const log of r.slice().reverse()) {
+    for (const log of logs.slice().reverse()) {
       const topics = log.topics || [];
       if (String(topics[0] || '').toLowerCase() !== BORROW_TOPIC) continue;
       const id = String(topics[1] || '').toLowerCase();
       if (/^0x[0-9a-f]{64}$/.test(id)) seen.add(id);
     }
-    const ids = [...seen];
+    return [...seen];
+  };
+  const present = async (served = () => {}) => {
+    // This call leaves with the rest of the scan, so it is the one that a per-second limit loses. The
+    // node is asked next. If it cannot answer, an explorer that was only busy is asked once more.
+    let by = 'legacy_etherscan';
+    const logs = await onceMoreWhenBusy(() => ask().catch((e) => askNode().then((r) => { by = 'legacy_public'; return r; }, () => { throw e; })), ask);
+    served(by);
+    return marketsIn(logs);
+  };
+  try {
+    const ids = reader
+      ? await reader.logs(chain.id, { address: morpho, topics: [BORROW_TOPIC, null, topic2] }, marketsIn, present)
+      : await present();
     return {
       ok: true, deployed: true,
       ids: ids.slice(0, MAX_MARKETS),
@@ -149,10 +151,10 @@ export async function discoverMarkets(chain, env, wallet) {
   }
 }
 
-/** Batch helper that degrades to serial ethCall when no batch endpoint exists. */
+/** Batch helper that degrades to serial ethCall when no node is set up. */
 async function readMany(chain, env, calls, ctx) {
-  if (chain.alchemy && env.ALCHEMY_KEY) {
-    return alchemyRpcBatch(chain, env, calls.map((c) => ({
+  if (canBatch(chain, env, ctx)) {
+    return nodeRpcBatch(chain, env, calls.map((c) => ({
       method: 'eth_call', params: [{ to: c.to, data: c.data }, 'latest'],
     })), ctx).catch(() => []);
   }
@@ -210,7 +212,7 @@ export async function getMorphoPosition(chain, env, wallet, ctx = {}) {
              reason: 'chain_not_scanned' };
   }
 
-  const found = await discoverMarkets(chain, env, wallet);
+  const found = await discoverMarkets(chain, env, wallet, ctx);
   if (!found.ok) {
     // Could not scan. Say so — do not imply the wallet has no Morpho debt.
     return { ...base, deployed: true, hasPosition: false, unknown: true,

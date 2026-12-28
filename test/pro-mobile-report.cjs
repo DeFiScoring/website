@@ -75,7 +75,9 @@ for (const p of ["dashboard/reports", "dashboard/client-reports"]) H.requireBuil
     };
     const library = async (s) => { await s.page.goto(`${base}/dashboard/reports/`); await s.page.waitForSelector("#pro-library h2"); };
     // Another page hands its book over in this browser's session storage.
+    // The device clock stands six hours after the book's cutoff: a book older than a day needs the dated mode first.
     const handOver = async (s, input) => {
+      await s.page.clock.setFixedTime(Date.parse(input.cutoff) + 6 * 3600e3);
       const h = { schema: "report-handoff/1", input, view: { book_id: input.book_id, cutoff: input.cutoff, selected: input.positions.map((p) => ({ id: p.id, kind: p.kind, label: p.asset })), excluded: [] } };
       await library(s);
       await s.page.evaluate((v) => sessionStorage.setItem("defiscoring.pro.handoff", JSON.stringify(v)), h);
@@ -152,7 +154,7 @@ for (const p of ["dashboard/reports", "dashboard/client-reports"]) H.requireBuil
       book.positions.find((p) => p.id === "h1").asset = "OWN-ASSET";
       await handOver(s, book); await press(s, "Preview report");
       const text = await doc(s), screen = await s.page.locator("#pro-reports").innerText();
-      ok("correct_client_and_cutoff", "composer, preview and document show the cutoff of the book handed over", (screen.match(/2026-11-20/g) || []).length >= 2 && /2026-11-20/.test(text) && !/2026-12-01/.test(screen + text), screen.slice(0, 400));
+      ok("correct_client_and_cutoff", "composer, preview and document show the cutoff of the book handed over", (screen.match(/2026-11-20|20 Nov 2026/g) || []).length >= 2 && /2026-11-20|20 Nov 2026/.test(text) && !/2026-12-01|\b1 Dec 2026/.test(screen + text), screen.slice(0, 400));
       ok("correct_client_and_cutoff", "it is not called sample data", !/simulated|sample/i.test(await s.page.locator("#pro-composer").innerText()));
       await s.ctx.close();
     }

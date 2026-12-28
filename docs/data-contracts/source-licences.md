@@ -5,6 +5,8 @@ Nothing is purchased, signed or switched on by this file. No row says what a pro
 
 Machine-readable register: [`source-licences.json`](source-licences.json). Check: `worker/lib/licence-register.js`. Tests: `test/licence-register.mjs`.
 
+What search excerpts say about each source, the decisions they ask for, and which blocked issues can go on without them: [source-decision-matrix.md](source-decision-matrix.md). Excerpts are not terms that were read, so no answer below changes.
+
 ## 1. Requirements sheet
 
 Rights needed for the M1 first-25 slice (#111), and later for the top 100.
@@ -50,7 +52,6 @@ Sourced from the code at `df2de95` (`grep` over `worker/` for upstream hosts). "
 | `lic-coingecko-public-api` | api.coingecko.com (keyless), pro-api (optional key) | price, FX, token price | pages, exports, legacy API, wallet score inputs | not read | **Owner decision.** Either confirm the tier permits current display and API use, or withhold price fields from export and API |
 | `lic-defillama-coins` | coins.llama.fi (keyless) | price fallback | same as above when primary fails | not read | Same as primary. Never presented as corroboration (shares an upstream) |
 | `lic-defillama-api` | api.llama.fi (keyless) | protocol TVL, `mcap` | dashboard, protocol score, `/api` | not read | Attribute ("TVL from DefiLlama" is already shown); confirm API redistribution |
-| `lic-alchemy-nft` | Alchemy NFT API (key) | NFT holdings, floor | wallet NFT view | not read | Confirm display rights; floor values withheld from export until confirmed |
 | `lic-moralis` | deep-index.moralis.io (key) | NFT/token balances | wallet views | not read | As above |
 | `lic-reservoir` | api*.reservoir.tools (keyless) | NFT holdings, floor | wallet NFT view | not read; current availability of the service also unverified | Confirm the service is still offered; if not, remove the tier (owner: S04/S06 domain) |
 | `lic-etherscan-family` | Etherscan and chain explorers (key) | wallet history, contract metadata | wallet score inputs, approvals | not read | Inputs only. Raw responses are not republished |
@@ -61,6 +62,16 @@ Sourced from the code at `df2de95` (`grep` over `worker/` for upstream hosts). "
 ## 4. Register and enforcement
 
 - Register: `source-licences.json`, schema `source-licences/1`. It has licence id, source, endpoints, scope of use, redistribution class (`none`, `display_only`, `display_and_export`, `api`), attribution, effective and expiry dates, upstream lineage, `decision_ref` and reviewer. The document references are stored privately and never appear here.
+- Each row also has `terms`: the links read, the date (`read_on`) and one answer per use besides showing the value. Code: `worker/lib/source-rights.js`.
+
+  | Right | Use | Requirement | Asked by |
+  |---|---|---|---|
+  | `derive` | compute and publish scores, ranks, capitalizations | R7 | publication gate, source eligibility |
+  | `store_raw` | keep the response bytes | R6 | the ingestion gate, before any request to a live source |
+  | `keep_after_end` | keep what was stored once the licence has ended | R11 | nothing yet; reported by source eligibility |
+  | `model_training` | fit or calibrate a model on the data | not in §1 | nothing yet; reported by source eligibility |
+
+  Answers are `not_read`, `unclear`, `refused` and `permitted`. A missing answer is `not_read`, and only `permitted` permits. Any answer but `not_read` needs a link and a date. An answer is not a grant: the row must also be `active`, which needs the owner's decision. All ten rows are `not_read` today.
 - States: proposed, under_review, active, expiring (30 days before expiry), expired, terminated, rejected (needs a `decision_ref`). [source-eligibility.md](source-eligibility.md) turns them into one answer per source. **A row can be `active` only with an owner `decision_ref` and an effective date.** `registerProblems()` refuses anything else, so a grant cannot be invented in code.
 - Publish-time check (`worker/lib/licence-register.js`): `fieldDecision` / `derivedDecision` / `applyLicences` return `permitted`, `permitted_with_attribution` or `withheld` with a reason. The same function serves `page`, `export` and `api`, so a field is withheld the same way on every channel. `withheldFieldsFor()` produces the `withheldFields` set that `/api/v1` already accepts (`worker/handlers/v1/assets.js`).
 - Fixtures (`test/licence-register.mjs`): the four #195 cases (display-only vs API, expired licence withheld everywhere, shared upstream not independent), plus fail-closed edges. **45/45 pass.** The suite line in `test/run.mjs` is handed to S03, which owns the suite list.

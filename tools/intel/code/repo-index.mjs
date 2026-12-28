@@ -49,8 +49,7 @@ export function compilePolicy(doc = DEFAULT_POLICY) {
   const detectors = (doc.content?.detectors ?? []).map((id) => {
     const d = byId.get(id);
     if (!d) throw new Error(`unknown_detector:${id}`);
-    // Without the leading word boundary, as in context.js: NAME_ghp_... is a token too.
-    return { id, re: new RegExp(d.re.source.replace(/^\\b/, ""), d.re.flags.replace("g", "")), allow: d.allow };
+    return { id, re: new RegExp(d.re.source, d.re.flags.replace("g", "")), allow: d.allow };
   });
   const pathRules = (doc.paths ?? []).map((r) => ({ rule: r.rule, cls: r.class, res: r.patterns.map((p) => new RegExp(p, r.ignore_case ? "i" : "")) }));
   const waivers = new Set((doc.content?.waivers ?? []).map((w) => {
@@ -170,6 +169,7 @@ export function pinnedSnapshot(repo, rev, { policy = DEFAULT_POLICY, include = [
     commit: ix.commit,
     tree: ix.tree,
     policy_sha256: ix.policy.ref.sha256,
+    scope: include.includes("") ? [""] : [...new Set(include)].sort(),
     paths: () => paths,
     blob: (p) => (visible.has(p) ? ix.files.get(p).blob : undefined),
     // An excluded or out-of-scope path is refused, never read.

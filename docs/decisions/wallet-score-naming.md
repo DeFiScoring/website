@@ -1,6 +1,6 @@
 # Decision card: wallet score naming and permitted use claims (#545)
 
-**State:** undecided. Today's copy stands, and no new credit, lending or underwriting claim may be added (claims suite).
+**State:** decided on 2026-12-26: option 2, qualify. The outcome is at the end; the sections in between are the evidence as it was prepared.
 **Deciding role:** the designated owner. Product and risk research prepare the evidence.
 **Prepared:** 2026-12-15, S10, from main `4f50091a`.
 **Related:** #539 positioning (it takes this card's outcome as an input), #540 claims policy, #174 quantity names, #180 legacy scales, #524 wallet model card, #248/#249 validation, #46.
@@ -60,7 +60,7 @@ The search excludes `docs/`, `test/`, `validation/` and fixtures. It found 46 li
 - **Qualify.** `test/claims.mjs` rejects "FICO" and "underwrit*" and any lender or protocol use claim in site copy. The name "credit score" stays allowed.
 - **Rename.** `test/claims.mjs` and `test/facts.mjs` pin the new label. API field names, the scale and bands are asserted unchanged (`api.md:656`, the legacy-contract suites).
 
-## Until decided
+## Until decided (history)
 - No new lending, underwriting or consumer-score claim is added. The #540 claims lint enforces this.
 - No copy is rewritten under this card. A follow-up implementation issue is opened once the owner decides.
 
@@ -68,12 +68,14 @@ The search excludes `docs/`, `test/`, `validation/` and fixtures. It found 46 li
 
 | Field | Value |
 |---|---|
-| Option chosen | |
-| Date | |
-| Deciding role | |
-| Use claims allowed now | |
-| Evidence needed for stronger claims | |
-| Legal review | obtained / not obtained (accepted risk) |
-| Keywords and structured data | change / keep |
-| `wallet_creditworthiness` quantity name | change via #174 / keep |
-| Follow-up issue | |
+| Option chosen | 2, qualify: keep the name "credit score"; remove the FICO comparison and the lending claims until outcomes are validated |
+| Date | 2026-12-26 |
+| Deciding role | Designated owner ([record](https://github.com/DeFiScoring/website/issues/200)) |
+| Use claims allowed now | None about lending, underwriting or credit decisions |
+| Evidence needed for stronger claims | Outcome validation (#248, #249). The owner has not named a threshold |
+| Legal review | **Not stated.** Obtain it, or record that the risk is accepted |
+| Keywords and structured data | Changed with the copy: the comparison and the lending terms are gone |
+| `wallet_creditworthiness` quantity name | Not decided. It stays, as a contract name, until #174 changes it |
+| Follow-up issue | None needed: the copy, the registers and the check changed together |
+
+`test/claims.mjs` refuses "FICO", "creditworthy" and lending use claims in the site's copy.

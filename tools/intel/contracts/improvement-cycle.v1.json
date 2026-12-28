@@ -24,6 +24,7 @@
     "refused",
     "gap_open",
     "gap_closed",
+    "promotion_rehearsal",
     "promotion_eligible"
   ],
   "codes": [

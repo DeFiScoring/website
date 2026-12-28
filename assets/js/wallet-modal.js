@@ -117,13 +117,16 @@
     .defi-wm__btn:disabled{opacity:.5;cursor:wait}
     .defi-wm__icon{width:32px;height:32px;border-radius:8px;flex-shrink:0;background:rgba(148,163,184,.15);object-fit:contain}
     .defi-wm__name{flex:1}
-    .defi-wm__pill{font-size:10px;font-weight:600;color:var(--defi-accent,#5b8cff);background:rgba(91,140,255,.12);padding:2px 8px;border-radius:999px;white-space:nowrap}
+    .defi-wm__pill{font-size:12px;font-weight:600;color:var(--defi-accent,#5b8cff);background:rgba(91,140,255,.12);padding:2px 8px;border-radius:999px;white-space:nowrap}
     .defi-wm__pill--ok{color:#2bd4a4;background:rgba(43,212,164,.12)}
     .defi-wm__pill--muted{color:#9aa5cf;background:rgba(154,165,207,.1)}
     .defi-wm__empty{padding:24px 8px;text-align:center;color:var(--defi-text-dim,#94a3b8);font-size:13px;line-height:1.6}
     .defi-wm__empty a{color:var(--defi-accent,#5b8cff);text-decoration:none;font-weight:600}
     .defi-wm__empty a:hover{text-decoration:underline}
-    .defi-wm__footer{margin-top:12px;font-size:11px;color:var(--defi-text-dim,#94a3b8);text-align:center;line-height:1.5}
+    .defi-wm__alt{margin:0;font-size:13px;text-align:center}
+    .defi-wm__alt a{display:inline-block;padding:10px 8px 2px;color:var(--defi-accent);line-height:1.5}
+    .defi-wm__footer{margin-top:12px;font-size:12px;color:var(--defi-text-dim,#94a3b8);text-align:center;line-height:1.5}
+    .defi-wm__footer a{color:inherit;text-decoration:underline}
     .defi-wm__error{margin-top:10px;font-size:12px;color:#fca5a5;text-align:center}
     @keyframes defi-wm-fade{from{opacity:0}to{opacity:1}}
   `;
@@ -152,7 +155,7 @@
         <div class="defi-wm__body">
           <ul class="defi-wm__list" id="defi-wm-list"></ul>
           <div class="defi-wm__error" id="defi-wm-err" role="alert"></div>
-          <div class="defi-wm__footer">By connecting, you confirm that you have read and agree to the project terms. Sign-in requires a separate signed message. Your wallet address is shared when you sign in or run a scan.</div>
+          <div class="defi-wm__footer">By connecting, you confirm that you have read and agree to the <a href="/terms/">project terms</a>. Sign-in requires a separate signed message. Your wallet address is shared when you sign in or run a scan.</div>
         </div>
       </div>`;
     document.body.appendChild(overlay);
@@ -253,7 +256,8 @@
         <div class="defi-wm__icon" style="display:flex;align-items:center;justify-content:center">⚡</div>
         <span class="defi-wm__name">${esc(autoLabel)}</span>
         ${autoPill}
-      </button>`;
+      </button>
+      ${auto ? "" : '<p class="defi-wm__alt"><a href="/dashboard/score/?wallet=">No wallet? Check any address</a></p>'}`;
     autoLi.querySelector("button").addEventListener("click", async () => {
       if (!auto) {
         errSlot.textContent = "No browser wallet found. Pick one from the list to install it.";
@@ -392,7 +396,7 @@
       close(addr);
     } catch (e) {
       console.warn("[wallet-modal] connect failed:", e);
-      errSlot.textContent = "Connect failed: " + (e && e.message ? e.message : String(e));
+      errSlot.textContent = "The wallet did not connect. Open it to see if a request is waiting there, then try again.";
       buttons.forEach((b) => { b.disabled = false; });
     }
   }
@@ -417,7 +421,7 @@
       close(addr);
     } catch (e) {
       console.warn("[wallet-modal] connect failed:", e);
-      errSlot.textContent = "Connect failed: " + (e && e.message ? e.message : String(e));
+      errSlot.textContent = "The wallet did not connect. Open it to see if a request is waiting there, then try again.";
       buttons.forEach((b) => { b.disabled = false; });
     }
   }

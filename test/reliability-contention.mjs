@@ -151,6 +151,11 @@ function check(name, cond, detail) {
   const dup = simulate({ cycles: 2, arrivals: (c) => (c === 0 ? [{ job_id: "x1", lane: "pro_report", tenant: "tenant-a", idempotency_key: "exp-1" }, { job_id: "x2", lane: "pro_report", tenant: "tenant-a", idempotency_key: "exp-1" }] : []) });
   check("E6/5: a duplicate Pro export in the driver runs once", dup.traces.reduce((s, t) => s + t.served.pro_report, 0) === 1, null);
 }
+{
+  const job = (tenant, job_id) => ({ job_id, lane: "pro_report", tenant, idempotency_key: "exp-1" });
+  const two = simulate({ cycles: 4, arrivals: (c) => (c === 0 ? [job("tenant-a", "x1"), job("tenant-b", "y1"), job("tenant-b", "y2")] : []) });
+  check("E6/5: two tenants that use the same idempotency key each get their job, once", two.traces.reduce((s, t) => s + t.served.pro_report, 0) === 2, two.traces.map((t) => t.served));
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);

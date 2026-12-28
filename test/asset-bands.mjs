@@ -347,7 +347,7 @@ check("methodology says bands are not probabilities", /not probabilities/i.test(
 const surfaces = ["methodology.md", "assets/js/defi-onchain.js", "assets/js/ai-auditor.js", "assets/js/score-bands.js"];
 const unscoredLabel = surfaces.filter((f) => /["*>]Unscored["*<]/.test(read(f)));
 check('no surface labels the absent state "Unscored"', unscoredLabel.length === 0, unscoredLabel);
-check('methodology band table uses "Not scored"', meth.includes("**Not scored** | — | See §1.7"));
+check('methodology band table uses "Not scored"', meth.includes("**Not scored** | — | [See §1.7](#when-we-do-not-produce-a-score) |"));
 check("spec states the abstention contract version and hash", spec.includes("Contract version: `" + ABSTENTION_CONTRACT.version + "`") && spec.includes(ABSTENTION_CONTRACT.hash));
 check("spec describes non_compensating and standalone", spec.includes("`non_compensating`") && spec.includes("`aggregation_non_compensating_undeclared`") && spec.includes("`standalone`"));
 check('the legacy API value score_band: "unscored" is still documented', read("api.md").includes('"unscored"'));

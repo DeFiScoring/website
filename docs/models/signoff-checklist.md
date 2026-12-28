@@ -180,13 +180,14 @@ For each class the owner:
 - [ ] `params.bridge.security_model_severity.optimistic`
 - [ ] `params.bridge.security_model_severity.multisig`
 
-## nft (#192, draft #437): 26 unset thresholds
+## nft (#192, draft #437): 27 unset thresholds
 
 - [ ] `params.window.days`
 - [ ] `params.activity.min_trades`
 - [ ] `params.wash.lower_confidence_gap`
 - [ ] `params.wash.withhold_gap`
 - [ ] `params.wash.zero_fee_min_price`
+- [ ] `params.wash.circle_max_sales`
 - [ ] `params.wash.reward_venues`
 - [ ] `params.sales.healthy_supply_share`
 - [ ] `params.sales.no_sales_severity`

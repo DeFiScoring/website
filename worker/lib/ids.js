@@ -26,7 +26,7 @@
 
 import { keccak_256 } from '@noble/hashes/sha3.js';
 
-export const IDS_CONTRACT_VERSION = '1.0.0';
+export const IDS_CONTRACT_VERSION = '1.0.1';
 
 export const ID_KINDS = Object.freeze({
   asset: 'ast',
@@ -37,6 +37,9 @@ export const ID_KINDS = Object.freeze({
 });
 const KIND_BY_PREFIX = Object.freeze(
   Object.fromEntries(Object.entries(ID_KINDS).map(([k, p]) => [p, k])));
+
+// A table is asked only for its own names: "constructor" and "__proto__" are not kinds or namespaces.
+const own = (table, name) => (Object.hasOwn(table, name) ? table[name] : undefined);
 
 // Public paths keyed by canonical ID. Human-readable slugs are aliases that
 // redirect to these; they are never the identity.
@@ -89,8 +92,8 @@ function defaultRandom() {
  *             contract), so a collision is rejected, not retried silently.
  */
 export function mintId(kind, { random = defaultRandom, isTaken = () => false } = {}) {
-  const prefix = ID_KINDS[kind];
-  if (!prefix) throw new TypeError(`unknown id kind: ${kind}`);
+  const prefix = own(ID_KINDS, kind);
+  if (!prefix) throw new TypeError(`unknown id kind: ${String(kind)}`);
   const id = `${prefix}_${encodeBody(random())}`;
   if (isTaken(id)) {
     const e = new Error(`id ${id} was already issued and cannot be reused`);
@@ -102,8 +105,8 @@ export function mintId(kind, { random = defaultRandom, isTaken = () => false } =
 
 /** Format an existing body under a kind (e.g. when reading from storage). */
 export function formatId(kind, body) {
-  const prefix = ID_KINDS[kind];
-  if (!prefix) throw new TypeError(`unknown id kind: ${kind}`);
+  const prefix = own(ID_KINDS, kind);
+  if (!prefix) throw new TypeError(`unknown id kind: ${String(kind)}`);
   const b = String(body || '').toLowerCase();
   if (!BODY_RE.test(b)) throw new TypeError('malformed id body');
   return `${prefix}_${b}`;
@@ -118,7 +121,7 @@ export function parseId(input) {
   const m = /^([a-z]{3})_([0-9a-z]+)$/i.exec(input.trim());
   if (!m) return { status: PARSE_STATUS.malformed };
   const prefix = m[1].toLowerCase();
-  const kind = KIND_BY_PREFIX[prefix];
+  const kind = own(KIND_BY_PREFIX, prefix);
   if (!kind) return { status: PARSE_STATUS.unknownPrefix, prefix };
   const body = m[2].toLowerCase();
   if (!BODY_RE.test(body)) return { status: PARSE_STATUS.malformed, kind };
@@ -216,12 +219,12 @@ function normalizeEvmAddress(a) {
 export function normalizeDeployment({ chainNamespace, chainReference, assetNamespace, assetReference } = {}) {
   const ns = String(chainNamespace ?? '').trim().toLowerCase();
   if (!/^[-a-z0-9]{3,8}$/.test(ns)) return { status: PARSE_STATUS.malformed };
-  const fam = CHAIN_NAMESPACES[ns];
+  const fam = own(CHAIN_NAMESPACES, ns);
   if (!fam) return { status: PARSE_STATUS.unsupportedChainNamespace, chainNamespace: ns };
   const ref = fam.reference(String(chainReference ?? '').trim());
   if (!ref) return { status: PARSE_STATUS.malformed };
   const ans = String(assetNamespace ?? '').trim().toLowerCase();
-  const norm = fam.assets[ans];
+  const norm = own(fam.assets, ans);
   if (!norm) return { status: PARSE_STATUS.malformed };
   const aref = norm(String(assetReference ?? '').trim());
   if (!aref) return { status: PARSE_STATUS.malformed };

@@ -25,13 +25,13 @@ The id (`ls1:`) covers the kind, claim and scope. The digest covers everything e
 ## Rules
 
 1. **Admission (INT-025).** A lesson enters only with an INT-025 admission record
-   (`admissionRecord()` in PR #1307) of kind `lesson`, in state `admitted`, bound to its id and
+   (`admissionRecord()`) of kind `lesson`, in state `admitted`, bound to its id and
    digest. INT-025's state machine calls that state `approved`, but its records say `admitted`;
    only that exact word admits. The reviewer must be neither the submitter nor the recorder; this
    comparison ignores case and surrounding spaces. A `revoked` record for the same id always wins,
    whatever its case, kind or digest.
 2. **Rights (INT-023).** Use `rag` must be granted at build time. The adapter grants only when
-   `evaluate()` returns `permitted: true`.
+   `evaluate()` returns `permitted: true`, for the lesson and for each source in the crosswalk.
 3. **Validity.** A lesson that is expired or not yet valid at build time is excluded.
 4. **Revocation (INT-029).** A lesson is excluded when its id is revoked, when one of
    its sources is revoked, or when anything it depends on is revoked or missing (transitively).
@@ -50,6 +50,23 @@ The id (`ls1:`) covers the kind, claim and scope. The digest covers everything e
    with a reason.
 7. **Snapshots and determinism.** Lessons are snapshotted once, as plain data. Input order does not
    change the digest.
+
+## The real logs
+
+`tools/intel/experience/knowledge-adapter.mjs` reads what `knowledge.mjs` `load()` returns: the
+INT-022 crosswalk, the INT-023 rights ledger and the INT-025 admission log.
+
+- In those logs an item is named by its **crosswalk id** (`int:knowledge:…`), and a signed notice
+  names it that way too. So a lesson is first observed with `lessonObservation()`.
+- `lessonInputs(lessons, state)` returns `admissions`, `rights` and `revoked` for `build()`. It
+  replays the admission log. An approval counts only if the INT-026 reviewer gate allowed it.
+- Each entry carries `record_ids`: the crosswalk ids of the lesson and of its sources. A notice that
+  names one of them revokes the lesson, in the next build and in a generation already built.
+- An item revoked in the log counts at once, before a notice about it is published.
+
+**Open decision.** `reviewer-authz.v1.json` has no knowledge kind `lesson`, so the real reviewer gate
+refuses every lesson. No lesson can be admitted until the owner says which role may review one. The
+tests use an in-memory copy of that contract with the kind added.
 
 `verifyGeneration(gen, notice?)` checks:
 - the digest;
@@ -95,15 +112,19 @@ this check when rolling back.
 |---|---|---|
 | INT-025 (#1093) | landed via #1326 | the flat record its `admissionRecord()` returns |
 | INT-029 (#1097) | landed via #1311 | the signed notice payload, mapped by `notice-adapter.mjs` to `{schema, sequence, issued_at, expires_at, revoked[]}` |
-| INT-023 (#1091) | PR #1156 landed through #1150 | a `rights(id, use, at)` decision function |
-| INT-039 (#1107) | PR #1183 merged into its implementation stack | lesson kind `repair_pattern` |
+| INT-022 (#1090) | on main | the crosswalk ids of a lesson and its sources |
+| INT-023 (#1091) | on main | `evaluate()`, behind a `rights(id, use, at)` function |
+| INT-026 (#1094) | on main; has no kind `lesson` | the reviewer gate's result in the admission log |
+| INT-039 (#1107) | on main | lesson kind `repair_pattern` |
 | INT-041 (#1109) | landed via #1184 | lesson kind `rejected_solution`, always `avoid` |
 | INT-067 (#1135) | on main | used by INT-072, not here |
 
 ## Limitations
 
-- **Synthetic verification.** The tests use synthetic lessons modelled on this repository's
-  history. Authoritative admission and revocation integrations depend on INT-025 and INT-029.
+- **Synthetic verification.** The tests run the real crosswalk, rights, admission, reviewer and
+  notice modules on synthetic lessons. No real lesson has been reviewed.
+- **A source outside the crosswalk cannot be named by a signed notice** if it is written like `#759`.
+  Such a source is revoked only through the lesson itself. Cite crosswalk ids where they exist.
 - **Contradictions are only made visible.** They are not resolved. Resolving one needs a newer
   admitted lesson plus revocation of the losing side.
 - **Conflicts are found by exact subject string.** Two subjects that mean the same thing but are

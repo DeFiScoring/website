@@ -9,6 +9,8 @@
 //     .list({ q, period, scope, revision, status })   newest first
 //     .get(id) .save(draft) .rename(id, name) .duplicate(id) .discard(id, { confirm })
 //     .storageInfo()                                  where drafts live
+//     .templates() .saveTemplate(t) .renameTemplate(id, name) .deleteTemplate(id)
+//                                                     personal templates: layout and settings only
 //   draftFromView(view, { template, now })            carry subjects, cutoff and exclusions
 //   switchBook(draft, bookId)                         clears scope, recipients and notes
 //   TEMPLATES
@@ -148,11 +150,43 @@ export function createLibrary({ storage, accountId, now = () => new Date().toISO
     return save({ ...d, status: "superseded" });
   }
 
+  /* Personal templates: a named layout with its settings. Never a book, a figure, a note or a recipient. */
+  const templatesKey = `${ns}:templates`;
+  function templates() {
+    if (!storage) return { ok: false, reason: "storage_denied", templates: [] };
+    try {
+      const list = JSON.parse(storage.getItem(templatesKey) || "[]");
+      return { ok: true, templates: (Array.isArray(list) ? list : []).filter((t) => t && typeof t.id === "string" && typeof t.name === "string" && t.layout) };
+    } catch (e) { return { ok: false, reason: classify(e), templates: [] }; }
+  }
+  function writeTemplates(id, name, change) {
+    const cur = templates();
+    if (!cur.ok) return { ok: false, reason: cur.reason };
+    const clean = String(name || "").trim().slice(0, 60);
+    if (!clean) return { ok: false, reason: "name_required" };
+    if (cur.templates.some((t) => t.id !== id && t.name.toLowerCase() === clean.toLowerCase())) return { ok: false, reason: "name_taken" };
+    return change(cur.templates, clean);
+  }
+  const saveTemplate = ({ name, template_id, layout, scenarios = [], output_mode = "standard", currency = null }) =>
+    writeTemplates(null, name, (list, clean) => {
+      const t = { id: "tp_" + rnd(), name: clean, template_id, layout, scenarios, output_mode, currency };
+      const w = write(templatesKey, [...list, t]);
+      return w.ok ? { ok: true, template: t } : w;
+    });
+  const renameTemplate = (id, name) => writeTemplates(id, name, (list, clean) =>
+    (list.some((t) => t.id === id) ? write(templatesKey, list.map((t) => (t.id === id ? { ...t, name: clean } : t))) : { ok: false, reason: "not_found" }));
+  function deleteTemplate(id) {
+    const cur = templates();
+    if (!cur.ok) return { ok: false, reason: cur.reason };
+    if (!cur.templates.some((t) => t.id === id)) return { ok: false, reason: "not_found" };
+    return write(templatesKey, cur.templates.filter((t) => t.id !== id));
+  }
+
   function storageInfo() {
     return { location: storage ? "this browser only (local storage)" : "unavailable", synced: false, namespace: ns };
   }
 
-  return { list, get, save, rename, duplicate, discard, supersede, storageInfo, namespace: ns };
+  return { list, get, save, rename, duplicate, discard, supersede, templates, saveTemplate, renameTemplate, deleteTemplate, storageInfo, namespace: ns };
 }
 
 /**

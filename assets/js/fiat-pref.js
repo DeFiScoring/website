@@ -1,8 +1,9 @@
 // P5 — Fiat preference dropdown.
 // Renders a small <select> into the topbar; persists choice in
 // localStorage["defi.fiat"] (the same key dashboard.js + dashboard-home.js
-// already read), and dispatches `defi:fiat-changed` so home/portfolio/risk
-// renderers can re-fetch with the new currency.
+// already read), and dispatches `defi:fiat-changed`. The home and portfolio
+// pages listen for it and read again in the new currency; the layout loads this
+// file on those two only.
 //
 // Worker side: handlers/portfolio.js already accepts `?fiat=<ISO4217>` and
 // asks CoinGecko to quote in that currency directly, so no client-side FX
@@ -40,15 +41,8 @@
     var current = read();
     var sel = document.createElement("select");
     sel.id = "defi-fiat-pref-select";
-    sel.className = "defi-fiat-pref__select";
+    sel.className = "defi-select defi-fiat-pref__select";
     sel.setAttribute("aria-label", "Display currency");
-    sel.style.cssText =
-      "background:rgba(255,255,255,0.06);color:var(--defi-text,#e7e7ee);" +
-      "border:1px solid rgba(255,255,255,0.12);border-radius:6px;" +
-      "padding:4px 8px;font-size:12px;font-weight:600;cursor:pointer;" +
-      "appearance:none;-webkit-appearance:none";
-    // #139: no outline:none here. The browser's own focus ring is the visible
-    // indicator; an inline style cannot carry a :focus-visible replacement.
 
     OPTIONS.forEach(function (o) {
       var opt = document.createElement("option");

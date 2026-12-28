@@ -3,6 +3,7 @@
 // Compare two saved reports and plan the next review (#782). Comparisons and
 // reminders use only this device. A server schedule is separate: it needs the
 // saved-drafts consent, prepares an empty draft per period and sends nothing.
+// A prepared draft opens on the Reports page, which builds it on this device.
 // ----------------------------------------------------------------------------
 
 import { $, deviceStorage, download, draw, esc, memberId, say, warn, when, words } from "./page-kit.js";
@@ -10,6 +11,8 @@ import { causeText, comparisonCSV, comparisonJSON, createClient, dueReminder, er
 import { comparePeriods } from "./compare.js";
 import { createLibrary, TEMPLATES } from "./library.js";
 import { nextPeriodOf } from "./periods.js";
+import { layoutId, layoutOf, templateOf } from "./scheduled-draft.js";
+import { SECTION_LABELS } from "./composer.js";
 
 const api = createClient((...a) => fetch(...a));
 const storage = deviceStorage();
@@ -45,12 +48,11 @@ function compare() {
   if (a.revision.digest === b.revision.digest) { out.innerHTML = warn("Choose two different reports."); return; }
   if (a.revision.book_id !== b.revision.book_id) { out.innerHTML = warn("These reports are about different books, so they cannot be compared."); return; }
   const c = shown = comparePeriods(a.revision, b.revision);
-  const cur = [a.revision, b.revision].find((r) => r.digest === c.pinned.from.digest).currency, cur2 = [a.revision, b.revision].find((r) => r.digest === c.pinned.to.digest).currency;
   const cell = (label, v) => `<td data-label="${label}">${v == null ? "" : esc(v)}</td>`;
   const excluded = (side, title) => `<h4 class="pr-h3">${title}</h4>${c.exclusions[side].length ? `<ul class="pr-list">${c.exclusions[side].map((x) => `<li>${esc(x.position_id)}: ${esc(x.status)}, ${esc(words(x.reason))}</li>`).join("")}</ul>` : `<p class="pr-muted">Nothing was left out.</p>`}`;
   out.innerHTML = `<h3 class="pr-h3" id="rp-res-h" tabindex="-1">What changed</h3>
     <table class="pr-table pr-stack"><thead><tr><th scope="col">Report</th><th scope="col">Cutoff</th><th scope="col">Assessed holdings</th><th scope="col">Debt</th><th scope="col">Coverage</th></tr></thead><tbody>
-    ${[["Earlier", c.pinned.from, c.totals.from, cur], ["Later", c.pinned.to, c.totals.to, cur2]].map(([n, p, t, u]) => `<tr><th scope="row">${n}</th><td data-label="Cutoff">${when(p.cutoff)}</td>${cell("Assessed holdings", `${t.assessed_value} ${u}`)}${cell("Debt", `${t.debt_value} ${u}`)}${cell("Coverage", t.coverage)}</tr>`).join("")}</tbody></table>
+    ${[["Earlier", c.pinned.from, c.totals.from], ["Later", c.pinned.to, c.totals.to]].map(([n, p, t]) => `<tr><th scope="row">${n}</th><td data-label="Cutoff">${when(p.cutoff)}</td>${cell("Assessed holdings", `${t.assessed_value} ${t.currency}`)}${cell("Debt", `${t.debt_value} ${t.currency}`)}${cell("Coverage", t.coverage)}</tr>`).join("")}</tbody></table>
     ${c.trend.shown ? `<p id="rp-trend"><strong>${esc(c.trend.pct)}%</strong> change in assessed holdings. This includes deposits and withdrawals; it is not a return.</p>`
       : `<p class="pr-warn" id="rp-trend"><strong>No percentage is shown</strong> because ${esc(c.trend.reasons.map(trendReason).join("; "))}.</p>`}
     <h4 class="pr-h3">Causes</h4>${c.attribution.length ? `<table class="pr-table pr-stack"><thead><tr><th scope="col">Item</th><th scope="col">Cause</th><th scope="col">Earlier</th><th scope="col">Later</th><th scope="col">Difference</th></tr></thead><tbody>
@@ -115,38 +117,78 @@ function renderReminder() {
 /* ---------------- schedules on the server ---------------- */
 
 const STATE = { active: "On", paused: "Paused", cancelled: "Cancelled" };
-async function renderServer(message = "", focus) {
+const OFFLINE = "The server could not be reached, so we cannot tell whether this was saved. Look at the list, then try again.";
+// What the person chose stays chosen when the section is drawn again, after a failed request too.
+const choice = { cadence: "monthly", template: "personal_risk_review" };
+
+/** Section orders of saved reports that differ from the built-in templates: [layout id, label]. */
+function ownLayouts() {
+  const known = new Set(TEMPLATES.map((t) => layoutId(t.sections))), out = [];
+  // The person's own templates first, then the orders of saved reports. A schedule keeps only the sections.
+  const saved = lib.templates().templates.map((t) => [t, `Your template “${t.name}”`]);
+  for (const [d, text] of [...saved, ...drafts.map((d) => [d, `Section order of “${d.name}”`])]) {
+    const key = layoutId(layoutOf(d));
+    if (!key || known.has(key) || out.length === 10) continue;
+    known.add(key);
+    out.push([key, text]);
+  }
+  return out;
+}
+const templateText = (id) => { const t = templateOf(id); return !t ? "" : t.own ? `Your own section order: ${t.sections.map((s) => SECTION_LABELS[s]).join(", ")}` : t.label; };
+const draftLink = (p) => `<a class="pr-btn" style="display:inline-flex;align-items:center" href="/dashboard/reports/?scheduled=${encodeURIComponent(p.draft_id)}">Open draft for ${esc(p.period_key)}</a>`;
+function draftLinks(x) {
+  const all = x.periods.filter((p) => p.draft_id).reverse(), older = all.slice(3);
+  return all.length ? `<div class="pr-actions">${all.slice(0, 3).map(draftLink).join("")}</div>${older.length ? `<details><summary>Older drafts (${older.length})</summary><div class="pr-actions">${older.map(draftLink).join("")}</div></details>` : ""}` : "";
+}
+const missedText = (x) => (x.missed.length ? `<br><span class="pr-state pr-state--warn">Not prepared for ${esc(x.missed.join(", "))}${x.missed_earlier ? ` and ${x.missed_earlier} earlier` : ""}</span>` : "");
+
+/** `focus` lists where focus goes, first match wins. `done` is what has just succeeded. */
+async function renderServer(message = "", focus = [], done = "") {
+  const land = () => { const to = focus.map((f) => $(f)).find(Boolean); if (to) { if (!to.matches("button")) to.tabIndex = -1; to.focus(); } };
+  const reload = async () => { if (await renderServer("", ["#rp-again", "#rp-server-h"])) say("Schedules loaded."); };
+  const again = `<button type="button" class="pr-btn" id="rp-again">Try again</button>`;
   const head = `<h2 class="pr-h" id="rp-server-h">Prepare a draft for me</h2>`;
   const [s, k] = await Promise.all([api.call("GET", "/schedules"), api.call("GET", "/consents")]);
   if (!s.ok) {
-    draw($("#rp-server"), `${head}<p>${esc(s.error === "feature_disabled" ? "Schedules on our servers are not switched on yet. The reminder above works without them." : s.message)}</p>${s.error === "feature_disabled" ? "" : `<button type="button" class="pr-btn" id="rp-again">Try again</button>`}`);
-    $("#rp-again")?.addEventListener("click", () => renderServer());
-    return;
+    draw($("#rp-server"), `${head}${message}<p>${esc(done ? `${done} The list could not be loaded.` : s.error === "feature_disabled" ? "Schedules on our servers are not switched on yet. The reminder above works without them." : message ? "The list could not be loaded either." : s.message)}</p>${s.error === "feature_disabled" ? "" : again}`);
+    $("#rp-again")?.addEventListener("click", reload);
+    land();
+    return false;
   }
   const scope = k.ok ? k.body.scopes.find((x) => x.scope === "sync") : null;
   const consent = k.ok && k.body.receipts.some((r) => r.scope === "sync" && !r.book_id && !r.revoked_at);
   const rows = s.body.schedules;
   draw($("#rp-server"), `${head}<p class="pr-muted">Our server saves one empty draft when a period closes. You still build, check and send the report yourself. Nothing is watched in between.</p>${message}
-    ${!scope ? warn("The permission could not be read, so schedules cannot be changed right now.") : consent ? `<p class="pr-ok">You allow saved drafts on our servers. <button type="button" class="pr-btn" id="rp-revoke">Withdraw permission</button></p>`
+    ${!scope ? warn("The permission could not be read, so schedules cannot be changed right now.") + again : consent ? `<p class="pr-ok">You allow saved drafts on our servers. <button type="button" class="pr-btn" id="rp-revoke">Withdraw permission</button></p>`
       : `<p>${esc(scope.text)}</p><button type="button" class="pr-btn" id="rp-consent">I agree</button>`}
     <ul class="pr-list" id="rp-schedules">${rows.map((x) => { const t = x.state === "active" ? nextPeriodOf(Date.now(), x.cadence, x.tz) : null; const skipped = t && x.periods.some((p) => p.period_key === t.key && p.state === "skipped");
       return `<li data-id="${esc(x.schedule_id)}"><strong>${esc(CADENCE[x.cadence])}</strong>, ${esc(x.tz)} · ${esc(STATE[x.state])}${x.paused_reason ? ` (${esc(errorText(x.paused_reason))})` : ""}<br>
-      Last draft: ${x.last_success_cutoff ? when(x.last_success_cutoff) : "none yet"}${x.missed.length ? `<br><span class="pr-state pr-state--warn">Not prepared for ${esc(x.missed.join(", "))}</span>` : ""}${skipped ? `<br>${esc(t.key)} will be skipped` : ""}
-      ${x.state === "cancelled" ? "" : `<div class="pr-actions">${x.state === "active" ? `<button type="button" class="pr-btn" data-act="pause">Pause</button>${t && !skipped ? `<button type="button" class="pr-btn" data-act="skip" data-period="${esc(t.key)}">Skip ${esc(t.key)}</button>` : ""}` : `<button type="button" class="pr-btn" data-act="resume">Resume</button>`}<button type="button" class="pr-btn" data-act="cancel">Cancel schedule</button></div>`}</li>`; }).join("")}</ul>
-    ${consent ? `<label class="pr-label" for="rp-scad">How often</label><select class="pr-input" id="rp-scad">${cadences("monthly")}</select>
-      <label class="pr-label" for="rp-tpl">Template</label><select class="pr-input" id="rp-tpl">${options(TEMPLATES.map((t) => [t.id, t.label]), "personal_risk_review")}</select>
-      <p class="pr-muted">Time zone: ${esc(zone)}</p><button type="button" class="pr-btn pr-btn--primary" id="rp-add">Add schedule</button>` : ""}`, focus);
+      ${esc(templateText(x.template_id))}<br>Last draft: ${x.last_success_cutoff ? when(x.last_success_cutoff) : "none yet"}${missedText(x)}${skipped ? `<br>${esc(t.key)} will be skipped` : ""}
+      ${draftLinks(x)}${x.state === "cancelled" ? "" : `<div class="pr-actions">${x.state === "active" ? `<button type="button" class="pr-btn" data-act="pause">Pause</button>${t && !skipped ? `<button type="button" class="pr-btn" data-act="skip" data-period="${esc(t.key)}">Skip ${esc(t.key)}</button>` : ""}` : `<button type="button" class="pr-btn" data-act="resume">Resume</button>`}<button type="button" class="pr-btn" data-act="cancel">Cancel schedule</button></div>`}</li>`; }).join("")}</ul>
+    ${consent ? `<label class="pr-label" for="rp-scad">How often</label><select class="pr-input" id="rp-scad">${cadences(choice.cadence)}</select>
+      <label class="pr-label" for="rp-tpl">Template</label><select class="pr-input" id="rp-tpl" aria-describedby="rp-tpl-d">${options([...TEMPLATES.map((t) => [t.id, t.label]), ...ownLayouts()], choice.template)}</select>
+      <p class="pr-muted" id="rp-tpl-d">From your own template or a saved report only the order of sections is sent, without its name, settings or figures.</p><p class="pr-muted">Time zone: ${esc(zone)}</p><button type="button" class="pr-btn pr-btn--primary" id="rp-add">Add schedule</button>` : ""}`);
+  $("#rp-again")?.addEventListener("click", reload);
   const act = async (btn, method, path, body, done) => {
     btn.disabled = true;
+    const same = btn.id ? `#${btn.id}` : `#rp-schedules [data-id="${btn.closest("li").dataset.id}"] [data-act="${btn.dataset.act}"]`;
     const r = await api.call(method, path, body);
-    await renderServer(r.ok ? "" : warn(r.message), "#rp-server-h");
-    if (r.ok) say(done);
+    // After a failure focus returns to the same button, so trying again is one key press.
+    if (r.ok) { await renderServer("", ["#rp-again", "#rp-server-h"], done); say(done); }
+    else await renderServer(warn(r.error === "offline" ? OFFLINE : r.message), [same, "#rp-again", "#rp-server-h"]);
   };
   $("#rp-consent")?.addEventListener("click", (e) => act(e.currentTarget, "POST", "/consents", { scope: "sync", text_digest: scope.text_digest }, "Permission given."));
   $("#rp-revoke")?.addEventListener("click", (e) => act(e.currentTarget, "DELETE", "/consents/sync", undefined, "Permission withdrawn. Schedules pause at the next run."));
-  $("#rp-add")?.addEventListener("click", (e) => act(e.currentTarget, "POST", "/schedules", { cadence: $("#rp-scad").value, tz: zone, template_id: $("#rp-tpl").value }, "Schedule added."));
+  $("#rp-scad")?.addEventListener("change", (e) => { choice.cadence = e.target.value; });
+  $("#rp-tpl")?.addEventListener("change", (e) => { choice.template = e.target.value; });
+  $("#rp-add")?.addEventListener("click", (e) => {
+    const t = templateOf($("#rp-tpl").value);
+    act(e.currentTarget, "POST", "/schedules", { cadence: $("#rp-scad").value, tz: zone, ...(t.own ? { layout: t.sections } : { template_id: t.id }) }, "Schedule added.");
+  });
   for (const b of document.querySelectorAll("#rp-schedules [data-act]")) b.addEventListener("click", () =>
     act(b, "POST", `/schedules/${encodeURIComponent(b.closest("li").dataset.id)}/state`, { action: b.dataset.act, period_key: b.dataset.period }, { pause: "Schedule paused.", resume: "Schedule resumed.", skip: "That period will be skipped.", cancel: "Schedule cancelled." }[b.dataset.act]));
+  land();
+  return true;
 }
 
 const usable = () => lib.list().drafts.filter((d) => d.input && d.revision_digest);
