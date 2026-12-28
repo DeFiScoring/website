@@ -117,14 +117,16 @@ Alert-latency and precision targets are **to be set after baseline measurement**
 
 On 28 December 2026 the owner chose Aave V3 and Morpho on Ethereum. `docs/decisions/control-event-deployments.json` lists the six contracts, the source of each address, the events each publishes, and what is not covered. Nothing reads that file in production.
 
-To switch on, after a log source is approved:
+On the same day the owner approved the source: **the owner's own Ethereum nodes only**. A managed provider may be compared, never collected from, so when no own node answers the deployments read `source_unavailable` or `not_monitored`. A routing revision needs two endpoints, so two own nodes are needed, each verified for `latest_block` and `logs`.
+
+To switch on, after the migrations and a check against the real nodes:
 
 1. `node scripts/control-event-catalogue.mjs --start-block <newest final block>` prints the list. The job reads at most 10,000 blocks per contract and tick, and events before the first block are not collected.
 2. The owner sets it as `CONTROL_EVENTS_CATALOGUE`, then `CONTROL_EVENTS_ENABLED` to `1`.
 
 ## Not in this version
 
-- **Log source.** Which chains have a registered log source still needs to be chosen. The primary-source evidence on #508 found no single source for every catalogued protocol.
+- **Other chains.** They have no approved log source.
 - **Control facts.** Closing and reopening the matching control fact in the deployment-evidence contract is left to that contract's owner. The event's `evidence_ref` is the input it needs.
 
 ## Rollback

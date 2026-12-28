@@ -1,7 +1,7 @@
 <!-- Generated from node-rating-matrix.json by scripts/node-rating-matrix.mjs. Do not edit by hand. -->
 # What each rating reads from a chain, and how far it is
 
-**No rating is approved to use a node**, and **no real node has been tested**. A result against the simulator shows the code, not a node. This page is an inventory, not a permission.
+**Approved to use a node: `control_events` on ethereum, and nothing else.** That is a decision, not a test, and **no real node has been tested**. A result against the simulator shows the code, not a node. This page is an inventory, not a permission.
 
 Which source may be used where is decided in [rating-source-modes](../decisions/rating-source-modes.md). Which network is admitted is decided in [network-qualification](../decisions/network-qualification.md).
 
@@ -137,7 +137,7 @@ The five answers are separate. None follows from another.
 | `alerts` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `portfolio` | ethereum, optimism, arbitrum, base, polygon | 2 of 3 reads | no | no | no | no |
 | `portfolio` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
-| `control_events` | ethereum | yes | no | no | no | no |
+| `control_events` | ethereum | yes | no | no | no | yes |
 | `control_events` | optimism, arbitrum, base, polygon, bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `ingest` | ethereum | 2 of 3 reads | no | no | no | no |
 | `ingest` | optimism, arbitrum, base, polygon, bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |

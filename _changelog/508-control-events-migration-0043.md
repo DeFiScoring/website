@@ -29,4 +29,7 @@ Nothing runs in production from this change alone.
   contracts (`docs/decisions/control-event-deployments.json`). The collector now
   knows the events these contracts publish under names of their own, such as
   `ReservePaused` and `SetOwner`. It asks a node for the listed events only.
-  Still off, and no log source is approved.
+  Still off.
+- The owner approved the source for control events on Ethereum: our own nodes
+  only. It is the first approved row of the source record; every other row
+  stays a proposal.

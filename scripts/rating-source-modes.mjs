@@ -65,7 +65,7 @@ export function renderSourceModes(record) {
     "# Source modes per rating family and chain",
     "",
     record.status === "approved"
-      ? `Status: **approved** by ${record.approval.by} on ${record.approval.on} (${record.approval.reference}). A row counts only when its own \`approved\` field is true.`
+      ? `Status: **approved in part** by ${record.approval.by} on ${record.approval.on} (${record.approval.reference}). Approved: ${record.rows.filter((r) => r.approved).map((r) => `**${r.family} on ${r.chain}** (${cellText(r)})`).join(", ") || "no row"}. Every other row is a proposal, and the chain reader runs it in \`shadow\` at most, whatever the flag says.`
       : "Status: **proposed. Nothing in this record is approved.** Every value below is a proposal for the owner. While the status is `proposed`, the chain reader runs a permitted family and chain in `shadow` at most, whatever the flag says.",
     "",
     `Record: [rating-source-modes.json](rating-source-modes.json), revision \`${record.revision}\`. Read by \`worker/lib/chain/reader.js\`; contract: [chain-reader.md](../data-contracts/chain-reader.md).`,
@@ -75,7 +75,7 @@ export function renderSourceModes(record) {
     ...Object.entries(record.sources).map(([k, v]) => `- \`${k}\`: ${v}`),
     ...Object.entries(record.uses).map(([k, v]) => `- **${k}**: ${v}`),
     "",
-    `## ${record.status === "approved" ? "Values" : "Proposed values (not approved)"}`,
+    `## ${record.status === "approved" ? "Values: a cell counts only without \"not approved\"" : "Proposed values (not approved)"}`,
     "",
     `| Family | ${chains.join(" | ")} |`,
     `|---|${chains.map(() => "---").join("|")}|`,
