@@ -467,9 +467,9 @@
   var sidebar = document.getElementById('defi-sidebar');
   // The menu button of the phone header, or More in the bottom bar where
   // that replaces it. Focus goes back to the one that was pressed.
-  var openBtns = document.querySelectorAll('[data-defi-sidebar-open]');
+  var openBtns = sidebar ? document.querySelectorAll('[data-defi-sidebar-open]') : [];
   var opener = openBtns[0];
-  if (!opener || !sidebar) return;
+  if (!opener) return;
   var body = document.body;
   var closeEls = document.querySelectorAll('[data-defi-sidebar-close]');
   // The open drawer covers the page with a backdrop, so the keyboard has

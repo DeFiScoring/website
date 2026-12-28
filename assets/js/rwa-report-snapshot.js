@@ -38,7 +38,7 @@
   const MODULES = [
     ["assetRisk",           "Module 1 · Asset & Protocol Risk",             "RWA Asset Risk Score"],
     ["issuerDueDiligence",  "Module 2 · Issuer & Protocol Due Diligence",   "Issuer Due Diligence"],
-    ["legalCompliance",     "Module 3 · Issuer Structure & Transfer Rules", "Issuer structure"],
+    ["legalCompliance",     "Module 3 · Issuer Structure & Transfer Rules", "Issuer Structure"],
     ["custodyPor",          "Module 4 · Custody & Proof-of-Reserves",       "Custody & PoR"],
     ["oracleIntegrity",     "Module 5 · Oracle & Data Integrity",           "Oracle & Data Integrity"],
     ["liquidityRedemption", "Module 6 · Liquidity & Redemption Risk",       "Liquidity & Redemption"],

@@ -710,7 +710,36 @@ function withheldExplanation(reason, unread, accountAge) {
     (later ? 're-scan later, or after using the wallet.' : 'use the wallet and re-scan.');
 }
 
-export async function pillarAccountAge(env, wallet) {
+/**
+ * getFirstTxTimestamps through the chain reader. The chains whose routed read gives no
+ * answer are asked together in one present lookup, which keeps its pauses. In
+ * `shadow` that is all of them, before any routed read.
+ */
+async function firstTxThroughReader(reader, chains, env, address) {
+  const waiting = [];
+  let open = chains.length;
+  const decided = () => {
+    if (--open || !waiting.length) return;
+    getFirstTxTimestamps(waiting.map((w) => w.chain), env, address)
+      .then((rs) => waiting.forEach((w, i) => w.go(rs[i])), (e) => waiting.forEach((w) => w.fail(e)));
+  };
+  return Promise.all(chains.map(async (chain) => {
+    let asked = false;
+    const found = await reader.readAs(chain.id, 'indexFirstTransaction', { address },
+      (v) => (v.none ? { ok: true, firstTxAt: null } : isTxTime(v.timestamp * 1000) ? { ok: true, firstTxAt: v.timestamp * 1000 } : undefined),
+      async (note) => {
+        asked = true;
+        const { chain: _, ...r } = await new Promise((go, fail) => { waiting.push({ chain, go, fail }); decided(); });
+        if (r.ok) note('legacy_etherscan');
+        return r;
+      });
+    if (!asked) decided();
+    return { chain, ...found };
+  }));
+}
+
+/** `reader`: the chain reader for this input (`reader.input(name)`, lib/chain/reader.js), or nothing. */
+export async function pillarAccountAge(env, wallet, { reader = null } = {}) {
   if (!env.ETHERSCAN_API_KEY) {
     return { real: false, value: 50, rationale: 'No Etherscan key — neutral score.' };
   }
@@ -738,7 +767,8 @@ export async function pillarAccountAge(env, wallet) {
   const toAsk = missing.filter((c) => !leftOut.has(c.id));
 
   // One call per chain, all in flight together. Only a refused one costs more.
-  const results = toAsk.length ? await getFirstTxTimestamps(toAsk, env, addr) : [];
+  const results = !toAsk.length ? []
+    : reader ? await firstTxThroughReader(reader, toAsk, env, addr) : await getFirstTxTimestamps(toAsk, env, addr);
   const answered = results.filter((r) => r.ok);
   const refusedByPlan = results.filter((r) => r.refusal === 'plan').map((r) => r.chain.id);
   if (refusedByPlan.length) {
