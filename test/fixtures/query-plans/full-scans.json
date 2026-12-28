@@ -8,6 +8,8 @@
   {"table":"alert_rule_state","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
   {"table":"chain_credentials","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
   {"table":"chains","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
+  {"table":"control_event_runs","statements":1,"reason":"Accepted: listRuns reads the whole table and only tests call it. The scheduled job reads by deployment, by key or after a sequence number.","issue":"#508"},
+  {"table":"control_events","statements":1,"reason":"Accepted: listEvents reads the whole table and only tests call it. The scheduled job reads by deployment, by key or after a sequence number.","issue":"#508"},
   {"table":"correction_requests","statements":5,"reason":"To fix: the table has no index for this condition.","issue":"#1732"},
   {"table":"coverage_metrics","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
   {"table":"crosswalk_findings","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
