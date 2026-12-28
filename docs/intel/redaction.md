@@ -69,6 +69,7 @@ test suite times each on its worst cases.
 |------------------------|----------|---------|
 | `private_key`          | restricted | PEM `BEGIN … PRIVATE KEY` blocks, also unterminated |
 | `github_token`         | restricted | `gh[pousr]_…`, `github_pat_…` |
+| `gitlab_token`         | restricted | `glpat-…`, `glrt-…`, `gldt-…`, `glcbt-…` and the other GitLab prefixes + 20 or more |
 | `aws_access_key_id`    | restricted | `AKIA`/`ASIA` + 16 or more |
 | `slack_token`          | restricted | `xox?-…` |
 | `stripe_key`           | restricted | `sk_/rk_/pk_` + `live_/test_` |

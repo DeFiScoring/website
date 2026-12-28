@@ -162,7 +162,7 @@
     "expired": "the artifact expired (listing or 410)",
     "not-found": "404",
     "window-truncated": "a window at min_window_hours still lists more than list_cap runs",
-    "not-ingested:<code>": "the artifact was collected but its records were not handed to ingestion; <code> is an intel.collector-upload ingest refusal",
+    "not-ingested:<code>": "the artifact was collected but its records were not handed to ingestion; <code> is an intel.collector-upload ingest refusal. The local command (tools/intel/local/backfill.mjs) also records how the pipeline left an artifact that did not become evidence: refused, held, waiting or dead, with the reason as cause",
     "rejected:<code>": "the collector refused the artifact; <code> is an intel.collector-upload refusal"
   },
   "store_results": [

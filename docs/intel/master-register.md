@@ -181,13 +181,42 @@ These are measured against the last snapshot in which **that sheet** was importe
 - **Not linked.** `not_linked` lists every blocked sheet and rejected row id with a reason. A row with a blank id cannot be named; the reconciliation report counts it.
 - **Rights.** The `Rights / restrictions` column is text and grants nothing. A row has no usage right until a rights steward records one.
 
-The crosswalk's event log is a stream of `ei_event_log` in the intelligence database. `createKnowledge({ db }).linkRegister({ plan, manifest, contract })` links an export and saves the whole register in one transaction. No command or schedule calls it or `importSnapshot` on the real database yet: only the offline `check` runs from the command line.
+The crosswalk's event log is a stream of `ei_event_log` in the intelligence database. `createKnowledge({ db }).linkRegister({ plan, manifest, contract })` links an export and saves the whole register in one transaction. `tools/intel/local/register.mjs` runs both on a local workspace ([local.md](local.md)):
+
+```bash
+node tools/intel/local/register.mjs init --workspace <dir>
+```
+
+```bash
+node tools/intel/local/register.mjs import --workspace <dir> --export <export-dir>
+```
+
+```bash
+node tools/intel/local/register.mjs link --workspace <dir> --heads <another-dir>
+```
+
+`link` never reads an export directory. It reads each stored snapshot back from the evidence bucket, checks the digests, plans the rows again and compares them with the database. A snapshot that differs in anything is refused, and then nothing is linked.
+
+No command or schedule runs either of them on a hosted database.
+
+### Contract for a hosted import
+
+| | |
+|---|---|
+| Where | The processor's side (`intel-engine`), which alone writes `INTEL_DB` and `INTEL_EVIDENCE` ([identities.md](identities.md)). The Worker has no route for it today |
+| Input | The same manifest and CSV files, handed over by the owner. No Google credential |
+| Steps | `loadExport`, `importSnapshot`, then the comparison in `storedSnapshot` and `createKnowledge({ recorded }).linkRegister`, then the new heads are recorded ([log-heads.md](log-heads.md)) |
+| Repeating | Safe at any step: a known manifest digest is `already-imported`, and an unchanged row adds no event |
+| Refusals | A secret-like value, a digest that differs, another contract version, a log that does not hold the recorded heads |
+| Needs the owner | A first export of the real register, and an id column for Coverage Intelligence |
 
 ## Tests
 
 ```bash
 node test/intel-master-register.mjs
 ```
+
+`test/intel-local-register.mjs` covers the local commands.
 
 What the suite covers:
 

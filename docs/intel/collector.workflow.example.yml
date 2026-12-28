@@ -38,11 +38,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      # The collector CLI is not part of INT-011: the library is
-      # tools/intel/lib/collector.mjs, and the upload target is INT-013.
+      # The command, what it needs and its exit codes: docs/intel/collector.md.
+      # INTEL_INGEST_URL and INTEL_COLLECTOR_KEY_ID are variables of the
+      # intel-collector environment. Neither exists yet; without them it exits 2.
       - name: Collect
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          INTEL_ARTIFACTS: "tests.yml=ci-intel-{attempt},intel-coverage.yml=ci-intel-coverage-{attempt}"
+          INTEL_INGEST_URL: ${{ vars.INTEL_INGEST_URL }}
+          INTEL_COLLECTOR_KEY_ID: ${{ vars.INTEL_COLLECTOR_KEY_ID }}
           INTEL_COLLECTOR_SIGNING_KEY: ${{ secrets.INTEL_COLLECTOR_SIGNING_KEY }}
-        run: echo "collector CLI lands with INT-013; run $RUN_ID"
+        run: node --no-warnings tools/intel/local/collect.mjs --repo "$GITHUB_REPOSITORY" --run "$RUN_ID" --attempt "$RUN_ATTEMPT" --artifact "$INTEL_ARTIFACTS" --ingest-url "$INTEL_INGEST_URL" --key-id "$INTEL_COLLECTOR_KEY_ID"

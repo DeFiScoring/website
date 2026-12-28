@@ -87,6 +87,9 @@ export const REASONS = Object.freeze([
   "role-not-allowed",
   "evidence-required",
   "invalid-evidence",
+  "evidence-not-collected",
+  "evidence-check-unavailable",
+  "evidence-incomplete",
   "rationale-required",
   "rationale-contains-secret",
   "self-approval",
@@ -214,6 +217,7 @@ function effect(adm, e) {
  * logged. deps: {
  *   resolveIdentity(subject) -> { status: "resolved" | "pending" | "unknown" }   (INT-022)
  *   rightsPermit(subject, uses, at) -> { permitted: bool }                    (INT-023)
+ *   evidenceCollected(evidence) -> { collected: bool }: every cited artifact is on record (INT-019)
  *   authorizeDecision({ command, actor, item, at }) -> { allow, reason }       (INT-026, optional)
  *   requiredUses: [use]                                                         (default storage, indexing, rag)
  * }
@@ -276,7 +280,11 @@ export function apply(adm, cmd, deps = {}) {
   if (cmd.command === "promote" || cmd.command === "revise" || cmd.command === "approve") {
     const ev = evidenceOk(cmd.evidence);
     if (ev) return refuse(ev, { from });
+    // A digest is only a claim until the artifact it names is on record.
+    if (typeof deps.evidenceCollected !== "function") return refuse("evidence-check-unavailable", { from });
+    if (safeCall(() => deps.evidenceCollected(normEvidence(cmd.evidence)))?.collected !== true) return refuse("evidence-not-collected", { from });
     fields.evidence = normEvidence(cmd.evidence);
+    fields.gates = { evidence: "collected" };
   }
   if (["approve", "reject", "revoke"].includes(cmd.command)) {
     if (!text(cmd.rationale)) return refuse("rationale-required", { from });
@@ -290,7 +298,7 @@ export function apply(adm, cmd, deps = {}) {
     const r = safeCall(() => deps.resolveIdentity(item.subject));
     if (!r || r.status !== "resolved") return refuse("identity-unresolved", { from });
     if (retiredElsewhere(adm, item, deps)) return refuse("duplicate-subject", { from });
-    fields.gates = { identity: "resolved" };
+    fields.gates = { ...fields.gates, identity: "resolved" };
   }
   if (cmd.command === "revise") {
     if (typeof cmd.digest !== "string" || !DIGEST.test(cmd.digest)) return refuse("malformed-command", { from });
@@ -299,13 +307,14 @@ export function apply(adm, cmd, deps = {}) {
   }
   if (cmd.command === "approve") {
     if (cmd.digest !== item.digest) return refuse("digest-mismatch", { from });
+    if (dropsEvidence(cmd.evidence, item)) return refuse("evidence-incomplete", { from });
     fields.digest = item.digest;
     if (retiredElsewhere(adm, item, deps)) return refuse("duplicate-subject", { from });
     if (typeof deps.rightsPermit !== "function") return refuse("rights-check-unavailable", { from });
     const uses = Array.isArray(deps.requiredUses) && deps.requiredUses.length ? [...deps.requiredUses] : [...DEFAULT_REQUIRED_USES];
     const r = safeCall(() => deps.rightsPermit(item.subject, uses, cmd.at));
     if (!r || r.permitted !== true) return refuse("rights-not-permitted", { from });
-    fields.gates = { rights: "permitted", uses };
+    fields.gates = { ...fields.gates, rights: "permitted", uses };
   }
   if (actor.role === "reviewer" && typeof deps.authorizeDecision === "function") {
     const r = safeCall(() => deps.authorizeDecision({ command: cmd.command, actor, item: snapshotItem(item), at: cmd.at, digest: cmd.digest ?? item.digest }));
@@ -317,6 +326,9 @@ export function apply(adm, cmd, deps = {}) {
   effect(adm, entry);
   return { ok: true, reason: "applied", entry, item: snapshotItem(item) };
 }
+
+/** An approval may add evidence, but not pass over what the item was proposed with. */
+const dropsEvidence = (cited, item) => item.evidence.some((e) => !cited.some((c) => c.kind === e.kind && c.digest === e.digest));
 
 /** Is another item for this subject, under another kind or a merged identity, rejected or revoked? */
 function retiredElsewhere(adm, item, deps) {
@@ -366,7 +378,11 @@ export function admissionRecord(adm, itemId) {
 
 /** What an applied entry must record for its command, or the first thing it lacks. The rules of apply(). */
 function entryGap(e, item) {
-  if (["promote", "revise", "approve"].includes(e.command)) { const ev = evidenceOk(e.evidence); if (ev) return ev; }
+  if (["promote", "revise", "approve"].includes(e.command)) {
+    const ev = evidenceOk(e.evidence);
+    if (ev) return ev;
+    if (e.gates?.evidence !== "collected") return "evidence-not-collected";
+  }
   if (["approve", "reject", "revoke"].includes(e.command) && !text(e.rationale)) return "rationale-required";
   if (e.command === "promote") {
     if (!ADMISSIBLE_CLASSES.includes(item.subject.data_class)) return "data-class-not-admissible";
@@ -378,6 +394,7 @@ function entryGap(e, item) {
   }
   if (e.command === "approve") {
     if (e.digest !== item.digest) return "digest-mismatch";
+    if (dropsEvidence(e.evidence, item)) return "evidence-incomplete";
     if (e.gates?.rights !== "permitted" || !Array.isArray(e.gates.uses) || !e.gates.uses.length) return "rights-not-permitted";
   }
   return null;

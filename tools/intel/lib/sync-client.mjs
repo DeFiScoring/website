@@ -641,6 +641,20 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     try { return await syncLocked(); } finally { releaseLock(); }
   }
 
+  /** An object that a kept generation already holds, if its bytes still have the digest. Otherwise it is downloaded. */
+  async function heldObject(s, hex, size) {
+    for (const ref of [s.active, ...s.retained]) {
+      if (!ref) continue;
+      try {
+        const file = path.join(dirs.gens, genDirName(ref.generation, ref.manifest_sha256), "objects", hex), st = fs.lstatSync(file);
+        if (!st.isFile() || st.size !== size) continue;
+        const bytes = new Uint8Array(fs.readFileSync(file));
+        if (bytes.length === size && (await sha256Hex(bytes)) === hex) return { ok: true, bytes };
+      } catch { /* not there */ }
+    }
+    return null;
+  }
+
   async function syncLocked() {
     try {
       cleanupStaging();
@@ -697,7 +711,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
       const fetched = [];
       for (const o of m.objects) {
         const hex = DIGEST_RE.exec(o.digest)[1];
-        const r = await transport.get(PATHS.object(hex), { maxBytes: o.size });
+        const r = (await heldObject(s, hex, o.size)) ?? await transport.get(PATHS.object(hex), { maxBytes: o.size });
         if (!r.ok) {
           const offline = r.reason === REASONS.TRANSPORT_UNAVAILABLE;
           return { ok: false, outcome: offline ? OUTCOMES.OFFLINE : OUTCOMES.REFUSED, reason: r.reason === REASONS.RESPONSE_OVERSIZED ? REASONS.OBJECT_SIZE : r.reason };
