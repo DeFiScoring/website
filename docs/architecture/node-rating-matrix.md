@@ -36,28 +36,22 @@ A read that is only specified has a name like `erc20.balance_of`. [The input lis
 | `control_events` | `multisig.threshold` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `control_events` | `timelock.delay` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `control_events` | `control.paused` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
-| `ingest` | `erc20.total_supply` (4 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
-| `ingest` | `erc20.balance_of` (6 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
+| `ingest` | state of registered contracts at a final block | a node | `callAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `ingest` | native balance of a named address at a final block | a node | `getBalanceAt` | `state_at_block` | production can read it through the chain reader, which is off by default |
+| `ingest` | the reads that are only specified, listed below | a node | **none yet** |  | no code reads it yet |
 | `ingest` | `stablecoin.freeze_authority` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `stablecoin.freeze_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
 | `ingest` | `oracle.asset_source` (2 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
-| `ingest` | `feed.latest_answer` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `control.pause_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
 | `ingest` | `chain.finalized_head` (1 fact) | a node | `getHead` | `finalized_block` | specified, and no rating reads it |
 | `ingest` | `chain.block_header` (2 facts) | a node | `getBlock` | `latest_block` | specified, and no rating reads it |
-| `ingest` | `vault.share_rate` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
-| `ingest` | `pool.v3_state` (3 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `pool.v3_position` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `staking.withdrawal_queue` (2 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `control.holder` (4 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `staking.operators` (2 facts) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
-| `ingest` | `multisig.threshold` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `nft.standard` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
-| `ingest` | `nft.total_supply` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `token.transfer_events` (1 fact) | a node | `getLogs` | `logs` | specified, and no rating reads it |
 | `ingest` | `nft.metadata` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
-| `ingest` | `timelock.delay` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
-| `ingest` | `native.balance` (1 fact) | a node | `getBalanceAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `index.token_holdings` (1 fact) | an index | `indexTokenHoldings` | `index_token_discovery` | specified, and no rating reads it |
 | `ingest` | `pool.v2_ownership` (1 fact) | a node | `callAt` | `state_at_block` | specified, and no rating reads it |
 | `ingest` | `contract.code` (1 fact) | a node | `getCodeAt` | `state_at_block` | specified, and no rating reads it |
@@ -144,12 +138,19 @@ The five answers are separate. None follows from another.
 | `portfolio` | ethereum, optimism, arbitrum, base, polygon | 2 of 3 reads | no | no | no | no |
 | `portfolio` | bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `control_events` | all 11 | no | no | no | no | no |
-| `ingest` | all 11 | no | no | no | no | no |
+| `ingest` | ethereum | 2 of 3 reads | no | no | no | no |
+| `ingest` | optimism, arbitrum, base, polygon, bnb, avalanche, gnosis, linea, scroll, zksync | no | no | no | no | no |
 | `look_through` | all 11 | no | no | no | no | no |
 | `treasury` | all 11 | no | no | no | no | no |
 | `protocol_score` | all 11 | no | no | no | no | no |
 | `gas` | all 11 | no | no | no | no | no |
 | `lending_pilot` | all 11 | no | no | no | no | no |
+
+A family counts as implemented on a chain only where the source record proposes a source for it. The code for `gas` can use the reader, and the record gives it no source on any chain.
+
+Suites with the simulator results. A suite that `npm test` does not run yet (lane `deferred` in `test/manifest.json`) gives no result here.
+
+- `chain-reader`: lending `callAt` (ethereum, optimism, arbitrum, base, polygon); lending `getLogs` (ethereum)
 
 ## What the owner and the operator have to do
 
@@ -211,7 +212,7 @@ Each action says what it needs first. Nothing here is done by merging code.
 - Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.
 - Hand the result to somebody who did not build the reader, and record the review in this file.
 
-**Needs first:** The first five actions. [#1718](https://github.com/DeFiScoring/website/issues/1718), [#215](https://github.com/DeFiScoring/website/issues/215)
+**Needs first:** The first two actions. Comparing serves nothing, so it does not wait for the decisions. [#1718](https://github.com/DeFiScoring/website/issues/1718), [#215](https://github.com/DeFiScoring/website/issues/215)
 
 ## Chain reads outside the ratings
 

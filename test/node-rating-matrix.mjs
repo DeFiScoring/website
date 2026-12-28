@@ -2,6 +2,7 @@
 // checked against the code, the source record and the seeded registry.
 import { readFileSync } from "node:fs";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
+import { CHAIN_STATE_READS } from "../worker/lib/ingest-chain-state.js";
 import { DATA, PAGE, specifiedReads, chainFacts, checkMatrix, kindOf, loadContext, readiness, renderMatrix } from "../scripts/node-rating-matrix.mjs";
 
 const results = [];
@@ -27,7 +28,6 @@ one("a read without an operation and without a kind fails", wrong((d) => { delet
 one("an operation the chain interface does not have fails", wrong((d) => { d.families.lending.reads[1].op = "sendTransaction"; d.simulator_evidence.pop(); }), /^lending, Morpho.*needs an operation/);
 one("an index read cannot be relabelled as a node read", wrong((d) => { d.families.wallet_score.reads[2].kind = "node"; }), /the kind follows from the operation/);
 one("a caller that does not make the read fails", wrong((d) => { d.families.alerts.reads[3].caller = "worker/lib/approvals.js#noSuchRead"; }), /does not mention noSuchRead/);
-check("an approval scan counts only where a finality rule is approved", readiness(data, context.record, "alerts", "ethereum").implemented === "yes" && readiness(data, context.record, "alerts", "base").implemented === "2 of 4 reads");
 one("a family that claims the reader without code fails", wrong((d) => { d.families.control_events.reads[0].path = "reader"; }), /^control_events: no code makes a chain reader/);
 one("a family that got a reader and does not say so fails", checkMatrix(data, { ...context, scan: { ...context.scan, families: [...context.scan.families, "control_events"] } }), /^control_events: the code makes a chain reader/);
 one("a new file that reads a chain must be listed", checkMatrix(data, { ...context, scan: { ...context.scan, readers: [...context.scan.readers, "worker/handlers/new-read.js"] } }), /^worker\/handlers\/new-read\.js: reads a chain/);
@@ -38,6 +38,8 @@ check("a complete review entry is accepted", wrong((d) => { d.independent_review
 one("a review without a date fails", wrong((d) => { d.independent_reviews.push({ ...review, on: "soon" }); }), /needs reviewer_role, a date and a reference/);
 one("a simulator result is no evidence for a real node", wrong((d) => { d.live_verifications.push({ family: "lending", chain: "ethereum", operator_role: "operator", on: "2026-12-26", reference: "simulator run 4" }); }), /is not evidence here/);
 
+one("a read that is not built and names a caller fails", wrong((d) => { d.families.ingest.reads[2].caller = "worker/lib/ingest-chain-state.js#getLogs"; }), /^ingest, the reads.*so it is built/);
+check("the scan finds every family that makes a reader, also with a wrapped environment", context.scan.families.join() === "alerts,gas,ingest,lending,portfolio,wallet_score", context.scan.families);
 one("an engine that the input list does not have fails", wrong((d) => { d.families.treasury.specified_for = ["no_such_engine"]; }), /^treasury: engine no_such_engine is not in the input list$/);
 
 /* ---------- specified reads count for nothing yet ---------- */
@@ -45,7 +47,11 @@ const specified = specifiedReads(data.families.treasury, context.inputs), rows =
 check("every chain fact of the treasury is in the matrix once", specified.flatMap((r) => r.facts).sort().join() === rows.map((r) => r.id).sort().join(), specified);
 check("facts that a node cannot give are not listed as reads", !specified.some((r) => r.facts.includes("treasury.fx_rate")));
 check("an index read stays an index read when it is only specified", kindOf(specified.find((r) => r.op === "indexTransfers")) === "index");
-check("a family with nothing but specified reads is not implemented anywhere", ["ingest", "look_through", "treasury"].every((f) => ALL_CHAIN_IDS.every((c) => readiness(data, context.record, f, c).implemented === "no")));
+check("a family with nothing but specified reads is not implemented anywhere", ["look_through", "treasury"].every((f) => ALL_CHAIN_IDS.every((c) => readiness(data, context.record, f, c).implemented === "no")));
+
+const later = specifiedReads(data.families.ingest, context.inputs).map((r) => r.name), made = data.families.ingest.reads.flatMap((r) => r.shared_reads || []);
+check("ingestion: the matrix names exactly the shared reads that its adapter makes, and lists the others as specified", made.slice().sort().join() === Object.keys(CHAIN_STATE_READS).sort().join() && later.length > 10 && !later.some((n) => made.includes(n)) && later.includes("control.holder"), [made, later]);
+check("ingestion on Ethereum is implemented in part, never complete", readiness(data, context.record, "ingest", "ethereum").implemented === "2 of 3 reads" && readiness(data, context.record, "ingest", "base").implemented === "no");
 
 /* ---------- the five answers stay separate ---------- */
 const now = ALL_CHAIN_IDS.flatMap((c) => Object.keys(data.families).map((f) => readiness(data, context.record, f, c)));
@@ -53,6 +59,8 @@ check("nothing is approved, reviewed or verified on a node today", now.every((r)
 const cell = readiness(data, context.record, "lending", "ethereum");
 check("both lending reads on Ethereum are implemented and ran against simulated nodes", cell.implemented === "yes" && cell.simulator === "yes", cell);
 check("a chain the source record leaves out is not implemented", readiness(data, context.record, "lending", "bnb").implemented === "no");
+check("an approval scan counts only where a finality rule is approved", readiness(data, context.record, "alerts", "ethereum").implemented === "yes" && readiness(data, context.record, "alerts", "base").implemented === "2 of 4 reads");
+check("a family with a reader and no source in the record is not implemented, and the page says why", readiness(data, context.record, "gas", "ethereum").implemented === "no" && /The code for `gas` can use the reader/.test(renderMatrix(data, context)));
 const record = structuredClone(context.record), row = record.rows.find((r) => r.family === "lending" && r.chain === "ethereum");
 row.approved = true;
 check("an approved row in a record that is only proposed is not approved", readiness(data, record, "lending", "ethereum").approved === "no");

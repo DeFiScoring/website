@@ -58,7 +58,13 @@
       "read_class": "published",
       "fallback": "None. A failed read is unavailable, and nothing is stored.",
       "issues": [144, 1721],
-      "specified_for": ["stablecoin", "rwa", "native", "derivative", "nft", "protocol_token", "protocol"], "reads": []
+      "specified_for": ["stablecoin", "rwa", "native", "derivative", "nft", "protocol_token", "protocol"],
+      "reads": [
+        {"what": "state of registered contracts at a final block", "op": "callAt", "caller": "worker/lib/ingest-chain-state.js#callAt", "path": "reader", "needs_final_rule": true,
+         "shared_reads": ["erc20.total_supply", "erc20.balance_of", "nft.total_supply", "vault.share_rate", "feed.latest_answer", "pool.v3_state", "morpho.oracle_price", "multisig.threshold", "timelock.delay", "proxy.beacon_implementation", "control.paused"]},
+        {"what": "native balance of a named address at a final block", "op": "getBalanceAt", "caller": "worker/lib/ingest-chain-state.js#getBalanceAt", "path": "reader", "needs_final_rule": true, "shared_reads": ["native.balance"]},
+        {"what": "the reads that are only specified, listed below", "op": null, "kind": "node", "caller": null, "path": "not_built"}
+      ]
     },
     "look_through": {
       "read_class": null,
@@ -102,6 +108,7 @@
   "paths": {
     "present": "production reads it without the chain reader",
     "reader": "production can read it through the chain reader, which is off by default",
+    "not_built": "no code reads it yet",
     "unscheduled": "the code reads through an adapter, and no job calls it",
     "offline": "only tests and the pilot tools use it"
   },
@@ -189,7 +196,7 @@
         "Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.",
         "Hand the result to somebody who did not build the reader, and record the review in this file."
       ],
-      "after": "The first five actions.",
+      "after": "The first two actions. Comparing serves nothing, so it does not wait for the decisions.",
       "issues": [1718, 215]
     }
   ]

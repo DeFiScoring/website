@@ -12,8 +12,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
-import { APPROVED_RULES } from "../worker/lib/chain/finality-policies.js";
 import { OPERATIONS, capabilityFor } from "../worker/lib/chain/interface.js";
+import { APPROVED_RULES } from "../worker/lib/chain/finality-policies.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const DATA = "docs/architecture/node-rating-matrix.json";
@@ -44,7 +44,7 @@ export const kindOf = (read) => (read.op ? (capabilityFor(read.op, { tag: "lates
 
 /** Calls that the engines of a family need and no code of the Worker makes yet, from the input list (#1721). One line per shared call. */
 export function specifiedReads(family, inputs) {
-  const rows = inputs.rows.filter((r) => family.specified_for?.includes(r.engine) && r.read.kind !== "not_a_chain_read" && !family.reads.some((x) => x.op && x.op === r.read.operation));
+  const rows = inputs.rows.filter((r) => family.specified_for?.includes(r.engine) && r.read.kind !== "not_a_chain_read" && !family.reads.some((x) => (x.shared_reads ? x.shared_reads.includes(r.read.shared_read) : x.op && x.op === r.read.operation)));
   return [...Map.groupBy(rows, (r) => r.read.shared_read ?? r.id)].map(([name, rs]) => ({ name, op: rs[0].read.operation ?? null, kind: rs[0].read.operation ? undefined : "node", facts: rs.map((r) => r.id) }));
 }
 
@@ -66,6 +66,7 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites, inputs })
       if (r.op ? !Object.hasOwn(OPERATIONS, r.op) : !KINDS.includes(r.kind)) bad(where, "needs an operation of the chain interface, or a kind when there is none");
       if (r.op && r.kind) bad(where, "the kind follows from the operation; remove it");
       if (!Object.hasOwn(data.paths, r.path)) bad(where, "unknown path");
+      if (r.path === "not_built") { if (r.caller !== null) bad(where, "has a caller, so it is built"); continue; }
       const [file, symbol] = String(r.caller).split("#");
       named.add(file);
       if (!exists(file)) bad(where, `${file} does not exist`);
@@ -97,7 +98,7 @@ export function checkMatrix(data, { record, scan, root = ROOT, suites, inputs })
 export function readiness(data, record, family, chain) {
   const reads = data.families[family].reads, row = record.rows.find((r) => r.family === family && r.chain === chain);
   const permitted = Object.values(row.uses).some((u) => u !== "none");
-  // An alert scan reads up to a final block, so it uses a node only where a finality rule is approved.
+  // A read that needs a final block uses a node only where a finality rule is approved.
   const routed = permitted ? reads.filter((r) => r.path === "reader" && (!r.needs_final_rule || APPROVED_RULES.has(chain))) : [];
   const tested = routed.filter((r) => data.simulator_evidence.some((e) => e.family === family && e.op === r.op && e.chains.includes(chain)));
   const share = (part) => (!reads.length ? "no" : part.length === reads.length ? "yes" : part.length ? `${part.length} of ${reads.length} reads` : "no");
@@ -168,6 +169,10 @@ export function renderMatrix(data, context) {
     for (const c of ALL_CHAIN_IDS) { const key = Object.values(readiness(data, record, name, c)).join(" | "); groups.set(key, [...(groups.get(key) || []), c]); }
     for (const [key, chains] of groups) L.push(`| \`${name}\` | ${chains.length === ALL_CHAIN_IDS.length ? "all 11" : chains.join(", ")} | ${key} |`);
   }
+  const unused = families.filter(([n, f]) => f.reads.some((r) => r.path === "reader") && ALL_CHAIN_IDS.every((c) => readiness(data, record, n, c).implemented === "no")).map(([n]) => `\`${n}\``);
+  L.push("", "A family counts as implemented on a chain only where the source record proposes a source for it." + (unused.length ? ` The code for ${unused.join(", ")} can use the reader, and the record gives it no source on any chain.` : ""), "",
+    "Suites with the simulator results. A suite that `npm test` does not run yet (lane `deferred` in `test/manifest.json`) gives no result here.", "",
+    ...[...new Set(data.simulator_evidence.map((e) => e.suite))].map((s) => `- \`${s}\`: ${data.simulator_evidence.filter((e) => e.suite === s).map((e) => `${e.family} \`${e.op}\` (${e.chains.join(", ")})`).join("; ")}`));
   L.push("", "## What the owner and the operator have to do", "", "Each action says what it needs first. Nothing here is done by merging code.", "");
   data.owner_actions.forEach((a, i) => L.push(`### ${i + 1}. ${a.title}`, "", `**Who:** ${a.who}. **Why:** ${a.why}`, "", ...a.steps.map((s) => `- ${s}`), "", `**Needs first:** ${a.after} ${a.issues.map(link).join(", ")}`, ""));
   L.push("## Chain reads outside the ratings", "", ...Object.entries(data.outside_ratings).map(([f, why]) => `- \`${f}\`: ${why}.`), "",
