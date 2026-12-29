@@ -113,8 +113,11 @@ const contains = (a, b) => { try { git("merge-base", "--is-ancestor", a, b); ret
 const content = contentFindings(copies, contains);
 notes.push(...content.notes); errors.push(...content.errors);
 let allocation = [];
+let retiredSlots = [];
 if (indexSpec) {
-  const al = checkAllocation(JSON.parse(git("show", indexSpec)), files, copies);
+  const index = JSON.parse(git("show", indexSpec));
+  retiredSlots = (index.migrations ?? []).filter((m) => m.status === "retired").map((m) => m.slot);
+  const al = checkAllocation(index, files, copies);
   allocation = al.rows; errors.push(...al.errors);
 }
 
@@ -123,7 +126,7 @@ try {
   for (const [name, f] of files) writeFileSync(path.join(dir, name), f.sql);
   if (writeDir) { mkdirSync(writeDir, { recursive: true }); for (const [name, f] of files) writeFileSync(path.join(writeDir, name), f.sql); }
   const migs = loadDir(dir);
-  const ord = checkOrdering(migs.map((m) => m.name));
+  const ord = checkOrdering(migs.map((m) => m.name), retiredSlots);
   const up = checkPopulatedUpgrade(migs);
   const report = {
     base: baseSha, index: indexSpec ?? null, heads, allocation, content_notes: notes,
@@ -137,12 +140,12 @@ try {
     for (const h of heads) console.log(`  #${h.pr} @ ${h.sha.slice(0, 8)} (merge-base ${h.mergeBase.slice(0, 8)}): ${h.migrations.join(", ") || "no migrations"}${h.simulated_renames.length ? `  [SIMULATED rename ${h.simulated_renames.join("; ")}]` : ""}`);
     if (allocation.length) {
       console.log(`allocation (${indexSpec}):`);
-      for (const a of allocation) console.log(`  ${a.ok ? "✓" : "✗"} ${a.slot} ${a.file} index:#${a.index_pr} carrier:${a.carrier ?? "none"}${a.squatters.length ? ` squatters:${a.squatters.join(",")}` : ""}${!a.carrier && a.other_numbers.length ? ` found-as:${a.other_numbers.join(",")}` : ""}`);
+      for (const a of allocation) console.log(`  ${a.ok ? "✓" : "✗"} ${a.slot} ${a.file} index:#${a.index_pr} carrier:${a.retired ? "retired (no file)" : a.carrier ?? "none"}${a.squatters.length ? ` squatters:${a.squatters.join(",")}` : ""}${!a.carrier && a.other_numbers.length ? ` found-as:${a.other_numbers.join(",")}` : ""}`);
     }
     if (notes.length) { console.log("content:"); for (const n of notes) console.log(`  · ${n}`); }
     console.log("apply order:");
     for (const o of report.order.filter((o) => Number(o.slice(0, 4)) > 14)) console.log(`  ${o}`);
-    console.log("ordering:"); for (const e of ord.errors) console.log(`  ✗ ${e}`); if (!ord.errors.length) console.log("  ✓ unique, contiguous");
+    console.log("ordering:"); for (const e of ord.errors) console.log(`  ✗ ${e}`); if (!ord.errors.length) console.log(retiredSlots.length ? "  ✓ unique, contiguous except explicitly retired slots" : "  ✓ unique, contiguous");
     for (const e of errors) console.log(`  ✗ ${e}`);
     console.log(`populated upgrade (${up.tables} tables at the end):`);
     for (const s of report.upgrade) console.log(`  ${s.ok ? "✓" : "✗"} ${s.name}${s.notes.length ? "\n      " + s.notes.join("\n      ") : ""}`);

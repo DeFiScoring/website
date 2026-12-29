@@ -163,14 +163,16 @@ export const PRODUCTION_PREVIOUS = {
 export const PROBES_0010_EXCLUDED = ["alert deliveries audit (admin)", "watched wallets + rescore queue", "api key lookup + usage", "stripe idempotency"];
 
 /** @param {string[]} names file names (not paths) */
-export function checkOrdering(names) {
+export function checkOrdering(names, retiredSlots = []) {
   const errors = [];
+  const retired = new Set(retiredSlots.map(Number));
   const byNum = new Map();
   for (const n of names) {
     if (!n.endsWith(".sql")) continue;
     const m = NAME.exec(n);
     if (!m) { errors.push(`bad name: ${n} (want NNNN_lower_snake.sql)`); continue; }
     const num = Number(m[1]);
+    if (retired.has(num)) errors.push(`retired slot ${pad(num)} is occupied by ${n}`);
     if (!byNum.has(num)) byNum.set(num, []);
     byNum.get(num).push(n);
   }
@@ -181,6 +183,7 @@ export function checkOrdering(names) {
   const gaps = [];
   let expect = 1;
   for (const num of nums) {
+    while (expect < num && retired.has(expect)) expect++;
     if (num !== expect) gaps.push(`gap: expected ${pad(expect)}, next is ${pad(num)}`);
     expect = num + 1;
   }
@@ -742,6 +745,13 @@ export function contentFindings(copies, contains) {
 export function checkAllocation(index, files, copies = new Map()) {
   const rows = [], errors = [];
   for (const m of index.migrations || []) {
+    if (m.status === "retired") {
+      const occupied = [...files.keys()].filter((n) => n.slice(0, 4) === m.slot);
+      rows.push({ slot: m.slot, file: m.file, index_pr: m.pr ?? null, carrier: null,
+        retired: true, squatters: occupied.map((n) => `${n} (${files.get(n).from})`), other_numbers: [], ok: !occupied.length });
+      if (occupied.length) errors.push(`index ${m.slot}: retired slot occupied by ${occupied.join(", ")}`);
+      continue;
+    }
     if (m.status === "main") {
       if (!files.has(m.file)) errors.push(`index ${m.slot}: ${m.file} is recorded on main but the base lacks it`);
       continue;
@@ -795,6 +805,10 @@ function selfTest() {
   const gap = checkOrdering([...main.map((m) => m.name), "0016_skip.sql"]);
   ok(gap.errors.some((e) => e === "gap: expected 0015, next is 0016"), "a gap at 0015 fails");
   ok(checkOrdering(["0001_init.sql", "1_x.sql", "0002-Bad.sql"]).errors.length === 2, "malformed names fail");
+  ok(checkOrdering(["0001_init.sql", "0003_next.sql"], ["0002"]).errors.length === 0, "an explicitly retired gap is allowed");
+  ok(checkOrdering(["0001_init.sql", "0004_next.sql"], ["0002"]).errors.some((e) => /expected 0003/.test(e)), "retirement does not conceal another missing slot");
+  ok(checkOrdering(["0001_init.sql", "0002_reused.sql", "0003_next.sql"], ["0002"]).errors.some((e) => /retired slot 0002 is occupied/.test(e)), "a retired prefix cannot be used");
+
 
   console.log("populated upgrade");
   const base = checkPopulatedUpgrade(main);
@@ -1101,6 +1115,11 @@ function selfTest() {
     const fl = (names) => new Map(names.map(([n, from]) => [n, { from }]));
     ok(checkAllocation(idx, fl([["0001_init.sql", "main"], ["0030_step_up.sql", "#360"], ["0034_risk_overrides.sql", "#364"]])).errors.length === 0,
        "a composition matching the index passes (carrier may differ from the index PR)");
+    const retiredIndex = { migrations: [{ slot: "0002", file: "0002_retired.sql", status: "retired" }] };
+    ok(checkAllocation(retiredIndex, fl([])).errors.length === 0, "a retired allocation requires no file");
+    for (const n of ["0002_retired.sql", "0002_reused.sql"]) {
+      ok(checkAllocation(retiredIndex, fl([[n, "#123"]])).errors.some((e) => /retired slot occupied/.test(e)), `retired allocation rejects ${n}`);
+    }
     const stale = checkAllocation(idx, fl([["0001_init.sql", "main"], ["0034_step_up.sql", "#360"], ["0034_risk_overrides.sql", "#364"]]));
     ok(stale.errors.some((e) => /index 0030: 0030_step_up.sql not carried.*found as 0034_step_up.sql/.test(e))
        && stale.errors.some((e) => /index 0034: also occupied by 0034_step_up.sql/.test(e))
