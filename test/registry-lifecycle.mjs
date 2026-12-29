@@ -440,7 +440,10 @@ function projection(db) {
   const cs = await fix({ definition: "total", subject: { subject_type: "asset", subject_id: B } }), after = sql("SELECT * FROM supply_observations ORDER BY rowid");
   check("supply: a restatement is appended for the same series whatever the arguments say, and the old row is byte-identical", cs.status === "applied" && after.length === 2 && JSON.stringify(after[0]) === JSON.stringify(old) && after[1].supersedes === s1.obs_id && after[1].definition === "circulating" && after[1].subject_id === A && after[1].amount_base === "900" && after[1].ingested_at === T + 11 * D, [cs, after]);
   await refused("supply: a figure is replaced once; the next correction names the newer one", fix({ amount_base: "800" }), /changed while/);
-  check("supply: the public log gets the two observation ids and no amount", sql("SELECT before_json, after_json FROM registry_events WHERE op = 'correct-supply'").every((e) => !/amount|900|1000/.test(e.before_json + e.after_json.replace(/"effective_at":\d+/, ""))));
+  // Compared whole, not searched for digits: a random observation id can hold "900" or "1000".
+  const logged = sql("SELECT before_json, after_json FROM registry_events WHERE op = 'correct-supply'").map((e) => [JSON.parse(e.before_json), JSON.parse(e.after_json)]);
+  check("supply: the public log gets the two observation ids and no amount", JSON.stringify(logged) === JSON.stringify([[{ supply_obs_id: s1.obs_id, definition: "circulating" },
+    { supply_obs_id: after[1].obs_id, definition: "circulating", effective_at: T + D }]]), logged);
   check("supply: it is not a change of the asset's status", (await resolveAsset(db, A, { asOf: T + 12 * D, knownAt: T + 12 * D })).lifecycle === "active");
 
   // A wrong relationship
