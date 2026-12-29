@@ -1,43 +1,41 @@
 # Source decision matrix (#195)
 
-Prepared 2026-12-27 for the designated owner. **This file decides nothing.** All ten rows of [`source-licences.json`](source-licences.json) stay `under_review`, and every answer there stays `not_read`.
+Prepared 2026-12-27 for the designated owner, updated 2026-12-29. **This file decides nothing.** All nine rows of [`source-licences.json`](source-licences.json) stay `under_review`.
 
 ## How far this evidence goes
 
-The network rules of this workspace block the providers' sites, so **no terms page was opened**. The text below comes from excerpts that a search index showed on 2026-12-27. An excerpt can be old, cut short or taken out of context. It helps to choose what to read first. It is not evidence for a grant.
-
-| Mark | Meaning |
-|---|---|
-| Allows, Limits, Forbids | What an excerpt says. To be confirmed on the page |
-| – | No excerpt answered it. Treat as not permitted |
+- **Sources in use:** their terms pages were read on 2026-12-29. Quotes, links and dates: [licence-terms-read-2026-12-29.md](licence-terms-read-2026-12-29.md).
+- **Candidates:** read on the same day: [licence-terms-read-2026-12-29-candidates.md](licence-terms-read-2026-12-29-candidates.md). The Chainlink terms page showed no text, and no public terms were found for the paid Coin Metrics products.
+- **How:** a browser assistant opened the pages, and the quotes are as reported.
 
 ## Sources in use today
 
-| Source (licence id) | Display | Storage | Derived scores and ranks | Export and API | Model training | Attribution | After the end |
-|---|---|---|---|---|---|---|---|
-| CoinGecko (`lic-coingecko-public-api`) | – | Limits: refresh within 24 hours. Paid plans may cache while active | – | Limits: redistribution needs a custom Enterprise licence | – | Requires "Powered by CoinGecko" | Allows keeping dated reports |
-| DefiLlama (`lic-defillama-api`, `lic-defillama-coins`) | Limits: the terms name personal, non-commercial use | – | – | Forbids republishing without written consent. A commercial licence is offered | – | Requests it | – |
-| Etherscan (`lic-etherscan-family`) | Limits: within a broader product, on Advanced plans or higher | Limits: no bulk copy, mirror or archive | – | Forbids raw redistribution | **Forbids without written permission** | Requires "Powered by Etherscan.io APIs" | – |
-| Alchemy (`lic-alchemy-nft`) | Limits: only inside a product that adds its own function | – | Forbids "derivative works" | Forbids resale and redistribution | – | – | – |
-| Moralis (`lic-moralis`) | Limits: not to be made available to third parties | – | – | Limits: no sublicence | – | – | Client data is deleted |
-| Reservoir (`lic-reservoir`) | **News reports say the NFT API closed in October 2025.** Nothing to license | | | | | | |
-| PublicNode (`lic-public-rpc`) | Limits: the site terms name personal use. The RPC pages say production use is allowed | – | – | – | – | – | – |
-| Snapshot (`lic-snapshot-hub`) | – | – | – | – | – | – | – |
-| Sanctions list (`lic-sanctions-feed`) | Not displayed | – | Screening only | Not exported | Not used | – | – |
+| Source (licence id) | What the terms ask for before commercial use | What stays open |
+|---|---|---|
+| CoinGecko (`lic-coingecko-public-api`) | A paid plan, the credit, a refresh within 24 hours, deletion of all data at the end. A separate agreement for our API | Scores and ranks, history, exports |
+| DefiLlama (`lic-defillama-api`, `lic-defillama-coins`) | Written permission or a data licence, also for display | Everything else, and whose terms cover its prices |
+| Etherscan (`lic-etherscan-family`) | The Advanced plan or higher, the credit, no bulk export, no model training, deletion at the end | Whether a public score is covered |
+| Moralis (`lic-moralis`) | Nothing found that allows publication | Display, scores, storage |
+| PublicNode (`lic-public-rpc`) | Nothing for display in our own pages. Consent to resell access | Exports, scores |
+| Snapshot (`lic-snapshot-hub`) | Permission: the terms name personal use | Whether votes may feed a score |
+| Sanctions list (`lic-sanctions-feed`) | Nothing for the OFAC lists: public domain | Any other list that is configured |
+| Reservoir (`lic-reservoir`) | **Closed on 15 October 2025.** Nothing to license | |
 
-Two entries contradict themselves, so the written terms decide: DefiLlama (its documentation calls the data open and free) and PublicNode.
+**One conflict with our own design:** CoinGecko and Etherscan ask for deletion at the end. The archive (#245) and replay keep history. With these sources it needs a written exception, or an archive that can delete one source.
 
 ## Candidates
 
-| Source | What the excerpts say | Fits which need |
+| Source | What its terms say about our use | Fits which need |
 |---|---|---|
-| CoinMarketCap | Commercial plans allow use inside a product, not redistribution as a data service. Fixed attribution text. Personal terms require deletion at the end | Price and supply for pages. Not the public API |
-| Kaiko | Rights follow each contract and exchange licence | Everything, by negotiation |
-| Coin Metrics Community | CC BY-NC: no commercial use | Research only, if that is confirmed |
-| Pyth | Free plan: no redistribution. Paid plans: display, then limited redistribution | Corroborating price |
-| Chainlink data feeds | No terms for reading a feed were found | Corroborating price |
-| OpenSea | No commercial use without permission. Removed data must be deleted within 24 hours | NFT sales, by permission |
-| ECB reference rates | Free reuse when the figures are unchanged and the ECB is named | **Currency conversion. The least restricted source found** |
+| CoinMarketCap | Display in one product for private users, with a credit. Temporary storage. Not through our own API. Capitalizations computed from its supply are unclear | Price and **circulating supply**, after written answers |
+| Kaiko | Display to customers. Scores for customers need consent. No downloads | Everything, by contract |
+| Coin Metrics Community | No commercial use | **None on our site.** The paid terms are not public |
+| Pyth | A business plan allows display, and derived data that does not reveal the prices | Corroborating price |
+| Chainlink data feeds | No rule on publishing values was found | Corroborating price, after an answer |
+| OpenSea | No commercial use without written permission | NFT sales, by permission |
+| ECB reference rates | Free with the ECB named and changes stated. Keeping raw history is unclear | **Currency conversion. The only candidate whose terms allow display on our site as published** |
+
+**Supply is the open gap.** CoinMarketCap is the only candidate read that documents a circulating supply, and its terms do not clearly allow an archive or a published capitalization.
 
 No candidate was found for depth at a venue or for traded volume. #512 needs both for two of its checks.
 
@@ -45,12 +43,12 @@ No candidate was found for depth at a venue or for traded volume. #512 needs bot
 
 | # | Decision | What it opens |
 |---|---|---|
-| 1 | Allow the terms pages to be read from this workspace, or have a person read them | Every row. Nothing can become `active` before |
+| 1 | Which providers to ask, with the [questions](licence-terms-read-2026-12-29.md#questions-for-the-providers) prepared | Every row. The terms alone settle none of the market data sources |
 | 2 | Which channels matter first: pages only, or also export and the public API | The API is the costly one: most excerpts forbid or restrict redistribution |
 | 3 | Primary price source and plan; an independent second one | #169, #170, #183 |
 | 4 | An attributable supply source. None is fetched today | Every capitalization |
 | 5 | What happens to stored history when a contract ends | #245, #744 |
-| 6 | Remove the Reservoir tier once its closure is confirmed | One dead request less per wallet |
+| 6 | Remove the Reservoir tier. Its closure is confirmed | One dead request less per wallet |
 
 Until then every field that depends on these sources is withheld where the licence check applies.
 

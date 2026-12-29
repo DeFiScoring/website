@@ -1,6 +1,6 @@
 # Source licences: requirements, candidates, current use and register (#195)
 
-Status: **decision pending (designated owner)**. Prepared by S15 on 2026-12-14 at `df2de95`.
+Status: **decision pending (designated owner)**. Prepared by S15 on 2026-12-14 at `df2de95`. **The terms of the sources in use were read on 2026-12-29:** [quotes, links and dates](licence-terms-read-2026-12-29.md). They supersede "not read" in section 3. The candidates in section 2 were read on the same day: [quotes, links and dates](licence-terms-read-2026-12-29-candidates.md).
 Nothing is purchased, signed or switched on by this file. No row says what a provider's terms allow unless those terms were read and dated here.
 
 Machine-readable register: [`source-licences.json`](source-licences.json). Check: `worker/lib/licence-register.js`. Tests: `test/licence-register.mjs`.
@@ -27,21 +27,21 @@ Rights needed for the M1 first-25 slice (#111), and later for the top 100.
 
 ## 2. Candidate comparison (primary and independent corroborating)
 
-**Terms read: none.** On 2026-12-14 S15 tried the official terms pages listed below. This session's network policy blocks every one of those hosts (`ENOTFOUND` at the proxy), so no page was read. Under the #195 acceptance rule ("no row asserts terms that were not read"), every cell below is **not read**. The candidates are named only so the reading can be done. None is pre-selected.
+**Read on 2026-12-29, through a browser assistant.** Before that, on 2026-12-14, S15 tried the official terms pages listed below. This session's network policy blocks every one of those hosts (`ENOTFOUND` at the proxy), so no page was read. Under the #195 acceptance rule ("no row asserts terms that were not read"), every cell stayed **not read** until then. The candidates are named only so the reading can be done. None is pre-selected.
 
 | Candidate | Role considered | Terms page to read | Date read | Permits R5–R11? | Open questions for the vendor |
 |---|---|---|---|---|---|
-| CoinGecko (keyless + paid API) | primary price; current | coingecko.com/en/api_terms; coingecko.com/en/methodology | not read (host blocked 2026-12-14) | not read | Does the keyless tier allow commercial use? Which plan allows API redistribution (R9) and stored history (R6, R11)? |
-| CoinMarketCap API | primary price + supply | coinmarketcap.com/api/terms/ | not read | not read | Supply methodology; redistribution plan; attribution |
-| Kaiko | primary (institutional) | kaiko.com legal pages | not read | not read | Derived-data rights; export rights |
-| Coin Metrics | corroborating supply/price | coinmetrics.io/terms-of-use/ | not read | not read | Whether Community data carries a licence that excludes commercial use |
-| Chainlink data feeds (on-chain) | corroborating price, separate lineage | docs.chain.link/data-feeds; chain.link/terms | not read | not read | Terms for reading feeds off-chain and republishing them |
-| Pyth (on-chain) | corroborating price, separate lineage | pyth.network terms / data licence | not read | not read | Whether redistribution of published prices is permitted |
-| DefiLlama (TVL, coins) | current TVL; current price fallback | defillama.com/terms; docs.llama.fi | not read | not read | Licence of the API data. Does the coins endpoint carry upstream vendor terms? |
+| CoinGecko (keyless + paid API) | primary price; current | coingecko.com/en/api_terms; coingecko.com/en/methodology | 2026-12-29 | No, not all. [sources in use](licence-terms-read-2026-12-29.md) | Does the keyless tier allow commercial use? Which plan allows API redistribution (R9) and stored history (R6, R11)? |
+| CoinMarketCap API | primary price + supply | coinmarketcap.com/api/terms/ | 2026-12-29 | No, not all. [candidates](licence-terms-read-2026-12-29-candidates.md) | Supply methodology; redistribution plan; attribution |
+| Kaiko | primary (institutional) | kaiko.com legal pages | 2026-12-29 | Only by contract. [candidates](licence-terms-read-2026-12-29-candidates.md) | Derived-data rights; export rights |
+| Coin Metrics | corroborating supply/price | coinmetrics.io/terms-of-use/ | 2026-12-29 | Community: no. Paid: terms not public. [candidates](licence-terms-read-2026-12-29-candidates.md) | Whether Community data carries a licence that excludes commercial use |
+| Chainlink data feeds (on-chain) | corroborating price, separate lineage | docs.chain.link/data-feeds; chain.link/terms | 2026-12-29 | Not settled; terms page empty. [candidates](licence-terms-read-2026-12-29-candidates.md) | Terms for reading feeds off-chain and republishing them |
+| Pyth (on-chain) | corroborating price, separate lineage | pyth.network terms / data licence | 2026-12-29 | No, not all. [candidates](licence-terms-read-2026-12-29-candidates.md) | Whether redistribution of published prices is permitted |
+| DefiLlama (TVL, coins) | current TVL; current price fallback | defillama.com/terms; docs.llama.fi | 2026-12-29 | Not without permission. [sources in use](licence-terms-read-2026-12-29.md) | Licence of the API data. Does the coins endpoint carry upstream vendor terms? |
 
 Independence (#194): the current price fallback (`coins.llama.fi`) is requested **by the primary's own identifiers** (`coingecko:<id>`, `worker/lib/prices.js`). The register records `coingecko` among its upstreams, so `independence()` reports the pair as **not independent**. A corroborating source must have a lineage with no shared upstream. Of the candidates above, only an on-chain oracle could meet that, and only once its own upstream exchanges are documented.
 
-To complete this section: an operator on a network that can reach these hosts reads each page and fills in the "Date read" and "Permits" cells, quoting each page. Any cell without a quote stays "not read".
+To complete this section, the providers answer the questions prepared in the two files.
 
 ## 3. Current-use review (every upstream the code calls today)
 
@@ -71,7 +71,7 @@ Sourced from the code at `df2de95` (`grep` over `worker/` for upstream hosts). "
   | `keep_after_end` | keep what was stored once the licence has ended | R11 | nothing yet; reported by source eligibility |
   | `model_training` | fit or calibrate a model on the data | not in §1 | nothing yet; reported by source eligibility |
 
-  Answers are `not_read`, `unclear`, `refused` and `permitted`. A missing answer is `not_read`, and only `permitted` permits. Any answer but `not_read` needs a link and a date. An answer is not a grant: the row must also be `active`, which needs the owner's decision. All ten rows are `not_read` today.
+  Answers are `not_read`, `unclear`, `refused` and `permitted`. A missing answer is `not_read`, and only `permitted` permits. Any answer but `not_read` needs a link and a date. An answer is not a grant: the row must also be `active`, which needs the owner's decision. Seven of the nine rows have answers since 2026-12-29, all `unclear` or `refused`. None is `permitted`.
 - States: proposed, under_review, active, expiring (30 days before expiry), expired, terminated, rejected (needs a `decision_ref`). [source-eligibility.md](source-eligibility.md) turns them into one answer per source. **A row can be `active` only with an owner `decision_ref` and an effective date.** `registerProblems()` refuses anything else, so a grant cannot be invented in code.
 - Publish-time check (`worker/lib/licence-register.js`): `fieldDecision` / `derivedDecision` / `applyLicences` return `permitted`, `permitted_with_attribution` or `withheld` with a reason. The same function serves `page`, `export` and `api`, so a field is withheld the same way on every channel. `withheldFieldsFor()` produces the `withheldFields` set that `/api/v1` already accepts (`worker/handlers/v1/assets.js`).
 - Fixtures (`test/licence-register.mjs`): the four #195 cases (display-only vs API, expired licence withheld everywhere, shared upstream not independent), plus fail-closed edges. **45/45 pass.** The suite line in `test/run.mjs` is handed to S03, which owns the suite list.
@@ -85,7 +85,7 @@ Sourced from the code at `df2de95` (`grep` over `worker/` for upstream hosts). "
 |---|---|
 | Decision needed | Select primary + corroborating sources, **or** "defer; M1 publishes only fields permitted today" |
 | Evidence attached | §1 requirements, §3 current-use rows, register + check + fixtures |
-| Evidence missing | Every terms page in §2/§3 read and dated (blocked here by network policy); supply source |
+| Evidence missing | Answers from the providers; the terms of Chainlink and of the paid Coin Metrics products; a supply source |
 | Who | Designated owner (decision); data engineer (wiring after decision) |
-| Next executable step | From a network that allows the listed hosts, read each terms page and fill in §2/§3 with quotes and dates. Then the owner records the decision with a date in `decision_ref` |
+| Next executable step | Ask the providers the prepared questions. Then the owner records the decision with a date in `decision_ref` |
 | Not to do | Mark any row `active` without that record; publish prices or supply under assumed terms |
