@@ -33,7 +33,7 @@ Prepared 2026-12-27 for the designated owner, updated 2026-12-29. **This file de
 | Pyth | A business plan allows display, and derived data that does not reveal the prices | Corroborating price |
 | Chainlink data feeds | No rule on publishing values was found | Corroborating price, after an answer |
 | OpenSea | No commercial use without written permission | NFT sales, by permission |
-| ECB reference rates | Free with the ECB named and changes stated | **Currency conversion. The only candidate whose terms fit already** |
+| ECB reference rates | Free with the ECB named and changes stated. Keeping raw history is unclear | **Currency conversion. The only candidate whose terms allow display on our site as published** |
 
 **Supply is the open gap.** CoinMarketCap is the only candidate read that documents a circulating supply, and its terms do not clearly allow an archive or a published capitalization.
 

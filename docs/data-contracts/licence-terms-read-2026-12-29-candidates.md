@@ -14,9 +14,9 @@ Read the same way as [the sources in use](licence-terms-read-2026-12-29.md): a b
 | Pyth, business plan | Limited | Unclear | Limited, may be distributed | Forbidden for raw data | Forbidden for raw data | Forbidden without consent | Keep notices | Limited: delete at once |
 | Chainlink data feeds | Unclear | Silent | Silent | Silent | Silent | Silent | Silent | Silent |
 | OpenSea | Forbidden without permission | Limited | Unclear | Forbidden without permission | Forbidden without permission | Silent | Required | Limited |
-| ECB reference rates | Limited: name the ECB | Permitted | Limited: say so | Limited | Limited, paid API unclear | Silent | Required | Silent |
+| ECB reference rates | Limited: name the ECB | Unclear: no period stated | Limited: say so | Limited | Limited, paid API unclear | Silent | Required | Silent |
 
-**The ECB rates are the only candidate whose published terms fit our use, with conditions.** Every other one needs a contract or an answer from the provider.
+**The ECB rates are the only candidate whose published terms allow display and computed rates on our site, with conditions.** Keeping a history of the raw rates is not settled there either. Every other candidate needs a contract or an answer from the provider.
 
 ## CoinMarketCap
 
@@ -48,6 +48,7 @@ Plans: Basic (free), Builder, Startup, Growth and Professional are "standard". E
 Pages: [licence of the Community data](https://github.com/coinmetrics/data/blob/master/LICENSE), [API access](https://github.com/coinmetrics/product-docs/blob/master/docs/access-our-data/api/README.md), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/legalcode.en) (no dates). The old terms address now leads to a product page of Talos.
 
 - **Community:** "for non-commercial use", under CC BY-NC 4.0: "for NonCommercial purposes only". This rules it out for our site.
+- **After the end:** the rights "terminate automatically" on a breach (6(a)). They return if it is cured within 30 days of its discovery (6(b)).
 - **Paid products:** no public contract was found. All points are unclear.
 
 ## Kaiko
@@ -94,6 +95,7 @@ Pages: [terms](https://opensea.io/tos) (20 October 2026), [API overview](https:/
 Pages: [copyright](https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html), [reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) (no dates).
 
 - **Use:** "make free use" of information taken directly from the ECB, reproduced accurately.
+- **Storage:** the wording is broad, but names no cache, archive or period. Keeping raw rates as history is therefore unclear, not expressly permitted.
 - **Credit:** "the ECB must be cited as the source".
 - **Derived:** a change, such as a computed rate, "must be stated explicitly".
 - **Sold documents:** tell the buyer that the data can be "obtained free of charge". Whether this covers a paid API is not stated.
@@ -109,4 +111,4 @@ Only the owner contacts a provider.
 4. **Chainlink:** may feed values, and results made from them, be published?
 5. **Coin Metrics:** what are the paid terms for supply data?
 6. **OpenSea:** is there a commercial licence for sales data, and does it cover scores?
-7. **ECB:** does the rule on sold documents apply to a paid API?
+7. **ECB:** does the rule on sold documents apply to a paid API? May raw rates be kept as history without a time limit?
