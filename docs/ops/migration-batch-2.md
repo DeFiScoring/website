@@ -101,11 +101,17 @@ the larger set, and a second file in a taken slot is refused as a duplicate.
 Not rehearsed: a remote D1, and the full test suite on the combined tree. It comes
 when the holders have resolved the conflicts above.
 
-To repeat it, with the pull request heads fetched:
+To repeat it, after reviewing the current pull request heads (pin each as
+`PR@sha` for recorded evidence):
 
 ```bash
-node scripts/migration-candidates.mjs 1476 1480 1509 1544 1581 1585 1599 1665 1707 1713 1809 --write-dir ../batch
+node scripts/migration-candidates.mjs 1476 1480 1509 1544 1576 1581 1585 1599 1665 1707 1713 1809 --base origin/main --index origin/main:docs/contract-index.json --write-dir ../batch
 ```
+
+The candidate command composes the seed stages and fixture SQL from the same
+refs as the migrations, reports their source commits and hashes, and refuses
+conflicting fixture edits. Do not copy fixture files into the working tree or
+weaken the populated checks when a candidate fails.
 
 ```bash
 node scripts/migration-rehearsal-d1.mjs --batch ../batch

@@ -706,6 +706,73 @@ export function changedTables(sql) {
   return [...out].sort();
 }
 
+// Read the literal seed declaration from a Git blob, without importing or
+// evaluating candidate JavaScript. Unknown syntax is a rehearsal error.
+export function parseCandidateSeedStages(source) {
+  const match = source.match(/^export const SEED_STAGES = \[\s*\n([\s\S]*?)^\];\s*$/m);
+  if (!match) throw new Error("missing literal SEED_STAGES declaration");
+  const stages = [], names = new Set();
+  for (const line of match[1].split("\n")) {
+    if (!line.trim() || /^\s*\/\//.test(line)) continue;
+    const m = line.match(/^\s*\{ after: (\d+), file: "(populated-\d{4}(?:-[a-z0-9-]+)?\.sql)" \},\s*$/);
+    if (!m || Number(m[1]) !== Number(m[2].slice(10, 14))) throw new Error(`invalid literal seed stage: ${line.trim()}`);
+    if (names.has(m[2])) throw new Error(`duplicate seed stage ${m[2]}`);
+    names.add(m[2]); stages.push({ after: Number(m[1]), file: m[2] });
+  }
+  if (!stages.length) throw new Error("empty SEED_STAGES declaration");
+  return stages;
+}
+
+/** Compose fixture changes relative to each head's merge-base. Existing main
+ * stages cannot be silently removed or moved. Identical copies are harmless;
+ * conflicting independent edits require an explicit integration decision.
+ * read(ref, path) returns exact Git blob text, and never executes branch code.
+ */
+export function composeCandidateFixtures(base, heads, read, contains) {
+  const cache = new Map(), errors = [];
+  const readStages = (ref) => {
+    if (!cache.has(ref)) {
+      try {
+        const stages = parseCandidateSeedStages(read(ref, "test/migrations-order.mjs"));
+        cache.set(ref, new Map(stages.map(s => [s.file, { ...s, sql: read(ref, `test/fixtures/migrations/${s.file}`), ref }])));
+      } catch (e) { throw new Error(`seed fixtures at ${ref}: ${e.message}`); }
+    }
+    return cache.get(ref);
+  };
+  const fixture = new Map(readStages(base));
+  for (const { pr, sha, mergeBase } of heads) {
+    const old = readStages(mergeBase), next = readStages(sha);
+    for (const [file, s] of old) {
+      if (!next.has(file) || next.get(file).after !== s.after) errors.push(`#${pr}: removes or moves seed stage ${file}`);
+    }
+    for (const [file, s] of fixture) {
+      if (s.ref !== base && contains(s.ref, sha) && !next.has(file)) errors.push(`#${pr}: removes stacked seed stage ${file}`);
+    }
+    for (const [file, s] of next) {
+      const before = old.get(file), prev = fixture.get(file);
+      const stacked = prev && prev.ref !== base && contains(prev.ref, sha);
+      if (!stacked && before && before.sql === s.sql && before.after === s.after) continue;
+      if (prev && prev.sql === s.sql && prev.after === s.after) continue;
+      if (prev && (prev.after !== s.after || (prev.sql !== before?.sql && !stacked))) {
+        errors.push(`#${pr}: conflicting seed fixture ${file} (already selected from ${prev.ref})`);
+        continue;
+      }
+      fixture.set(file, s);
+    }
+  }
+  // Keep the relative order of every ref's same-cutoff stages. Do not silently
+  // move a newly added fixture ahead of or behind one it depends on.
+  const stages = [...fixture.values()].sort((a, b) => a.after - b.after);
+  const positions = new Map(stages.map((s, i) => [s.file, i]));
+  for (const ref of [base, ...heads.map(h => h.sha)]) {
+    const ordered = [...readStages(ref).values()].sort((a, b) => a.after - b.after);
+    for (let i = 1; i < ordered.length; i++) if (ordered[i-1].after === ordered[i].after && positions.get(ordered[i-1].file) > positions.get(ordered[i].file)) {
+      errors.push(`seed stage order conflict at ${ref}: ${ordered[i-1].file} before ${ordered[i].file}`);
+    }
+  }
+  return { stages, errors };
+}
+
 export function loadDir(dir) {
   return readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()
     .map((name) => ({ name, sql: readFileSync(path.join(dir, name), "utf8") }));
@@ -1126,6 +1193,43 @@ function selfTest() {
        && stale.errors.some((e) => /0034_step_up.sql \(#360\) has no slot/.test(e)), "an unapplied renumber fails three ways");
     ok(checkAllocation(idx, fl([["0030_step_up.sql", "#360"], ["0034_risk_overrides.sql", "#364"]]))
        .errors.some((e) => /recorded on main but the base lacks it/.test(e)), "an index slot on main missing from the base fails");
+  }
+  console.log("candidate seed fixture composition");
+  {
+    const f = "populated-0010.sql", g = "populated-0021.sql", h = "populated-0010-extra.sql";
+    const declare = files => `export const SEED_STAGES = [\n${files.map(file => `  { after: ${Number(file.slice(10, 14))}, file: "${file}" },`).join("\n")}\n];\n`;
+    const refs = {
+      base: { [f]: "baseline\n" }, one: { [f]: "edited\n", [g]: "new\n" },
+      same: { [f]: "edited\n", [g]: "new\n" }, other: { [f]: "different\n" },
+      stack: { [f]: "edited again\n", [g]: "new\n" }, removed: { [g]: "new\n" },
+      revert: { [f]: "baseline\n", [g]: "new\n" }, dropStack: { [f]: "edited\n" },
+      reversed: { [h]: "extra\n", [f]: "baseline\n" },
+    };
+    const read = (ref, file) => {
+      if (file === "test/migrations-order.mjs") return declare(Object.keys(refs[ref]));
+      const sql = refs[ref][path.basename(file)];
+      if (sql === undefined) throw new Error("missing fixture");
+      return sql;
+    };
+    const head = (sha, pr = 1, mergeBase = "base") => ({ sha, pr, mergeBase });
+    const contains = (a, b) => a === "one" && ["stack", "revert", "dropStack"].includes(b);
+    const compose = (...heads) => composeCandidateFixtures("base", heads, read, contains);
+    const one = compose(head("one"));
+    ok(one.errors.length === 0 && one.stages[0].sql === "edited\n" && one.stages[1].file === g && one.stages[1].ref === "one", "candidate fixture changes and new stages are applied from exact blobs");
+    ok(compose(head("one"), head("same", 2)).errors.length === 0, "identical fixture copies in unrelated PRs are accepted");
+    ok(compose(head("one"), head("other", 2)).errors.some(e => /conflicting seed fixture/.test(e)), "divergent fixture edits from separate PRs fail");
+    const stack = compose(head("one"), head("stack", 2));
+    ok(stack.errors.length === 0 && stack.stages[0].sql === "edited again\n", "a later stacked fixture edit is carried");
+    ok(compose(head("one"), head("revert", 2)).stages[0].sql === "baseline\n", "a stacked reversion to the base fixture is not ignored");
+    ok(compose(head("one"), head("dropStack", 2)).errors.some(e => /removes stacked seed stage/.test(e)), "a stacked removal of a new fixture fails");
+    ok(compose(head("removed")).errors.some(e => /removes or moves seed stage/.test(e)), "candidate removal of an existing stage fails");
+    ok(compose(head("reversed")).errors.some(e => /seed stage order conflict/.test(e)), "same-cutoff ordering conflict fails");
+    const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re.test(e.message); } };
+    ok(throws(() => parseCandidateSeedStages(declare([f, f])), /duplicate seed stage/), "duplicate fixture declarations fail");
+    ok(throws(() => parseCandidateSeedStages(declare([f]).replace("after: 10", "after: 11")), /invalid literal seed stage/), "stage cutoff must agree with filename");
+    ok(throws(() => parseCandidateSeedStages(declare([f]).replace(f, "../escape.sql")), /invalid literal seed stage/), "unsafe fixture paths fail");
+    ok(throws(() => composeCandidateFixtures("base", [], (ref, file) => file.endsWith(".mjs") ? declare([f]) : (() => { throw new Error("missing fixture"); })(), contains), /seed fixtures at base: missing fixture/), "missing seed blobs fail with ref context");
+    ok(JSON.stringify(parseCandidateSeedStages(readFileSync(fileURLToPath(import.meta.url), "utf8"))) === JSON.stringify(SEED_STAGES), "literal parser matches the actual declared stage list");
   }
   return fails;
 }
