@@ -82,7 +82,8 @@ async function world(db) {
     const arts = [];
     for (const k of ["1", "2"]) {
       const job = await createIssueJob(db, { org_id: owner, idempotency_key: `idem-${t}-000${k}`, book_id: book, review_id, revision_digest: digest, formats: ["json"], archive: true, now: T0 });
-      const done = await processIssueJob(db, job.job.id, { now: T0, r2, signer, recheck: approvalRecheck(db), render: async () => new TextEncoder().encode(JSON.stringify({ synthetic: t, copy: k })) });
+      // Recheck at the same simulated instant as issuance, not today's clock.
+      const done = await processIssueJob(db, job.job.id, { now: T0, r2, signer, recheck: approvalRecheck(db, T0), render: async () => new TextEncoder().encode(JSON.stringify({ synthetic: t, copy: k })) });
       const row = await db.prepare("SELECT artifact_id FROM pro_issued WHERE job_id = ?").bind(job.job.id).first();
       arts.push({ done, id: row?.artifact_id });
     }
@@ -162,7 +163,7 @@ async function world(db) {
   const W = await world(db);
   const A = W.a;
   let charges = 0;
-  const deps = { now: T2, r2, signer, recheck: approvalRecheck(db), charge: async () => { charges++; }, render: async () => new TextEncoder().encode("{}") };
+  const deps = { now: T2, r2, signer, recheck: approvalRecheck(db, T2), charge: async () => { charges++; }, render: async () => new TextEncoder().encode("{}") };
   const before = bucket.size;
   const job = await createIssueJob(db, { org_id: A.owner, idempotency_key: "idem-a-replay", book_id: A.book, review_id: A.review_id, revision_digest: A.digest, formats: ["json", "csv"], archive: true, now: T1 });
   await B.revokeConsent(db, { user_id: A.owner, scope: "archive", book_id: A.book, now: T2 });
@@ -316,7 +317,7 @@ const R = {};
   const log = await readLog(db), head = attest(log);
   const issueCopy = async (d, key, review_id, revision_digest) => {
     const { job } = await createIssueJob(d, { org_id: W.a.owner, idempotency_key: `idem-a-${key}`, book_id: W.a.book, review_id, revision_digest, formats: ["json"], archive: true, now: T0 });
-    await processIssueJob(d, job.id, { now: T0, r2, signer, recheck: approvalRecheck(d), render: async () => new TextEncoder().encode(JSON.stringify({ synthetic: "a", copy: key })) });
+    await processIssueJob(d, job.id, { now: T0, r2, signer, recheck: approvalRecheck(d, T0), render: async () => new TextEncoder().encode(JSON.stringify({ synthetic: "a", copy: key })) });
     return (await d.prepare("SELECT artifact_id FROM pro_issued WHERE job_id = ?").bind(job.id).first()).artifact_id;
   };
   const notices = async (d) => (await d.prepare("SELECT notice_id, correction_id, grant_id, state FROM pro_notices ORDER BY notice_id").all()).results;
