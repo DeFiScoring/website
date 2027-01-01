@@ -409,14 +409,23 @@ const publicScore = async (respond, { fresh = false, signal } = {}) => {
   return { ...await box.DefiScoreLookup.publicScore(W, fresh, signal), asked };
 };
 const says = (body, status = 200) => () => ({ ok: status === 200, status, json: async () => structuredClone(body) });
-const partial = { ...s3, pillars: govDown, adjustments: [{ name: "aave_safe_lender", delta: 50, reason: "HF > 2.0 (2.41)" }], inputs_failed: [{ input: "governance", chain: null, source: "snapshot" }] };
+// Deliberately include the bonus amount's digits in a legitimate timestamp.
+// The public contract preserves that exact timestamp, not the bonus text.
+const partial = { ...s3, timestamp: "2026-12-30T16:37:52.410Z", pillars: govDown, adjustments: [{ name: "aave_safe_lender", delta: 50, reason: "HF > 2.0 (2.41)" }], inputs_failed: [{ input: "governance", chain: null, source: "snapshot" }] };
 const pub = await publicScore(says(partial));
 check("public score: the number, its date and model, and each pillar's value, weight and state, equal to the reader's own page",
-  pub.state === "scored" && pub.score === gov.data.score && pub.coverage === gov.data.coverage && pub.model === s3.model && pub.updated_at === s3.timestamp &&
+  pub.state === "scored" && pub.score === gov.data.score && pub.coverage === gov.data.coverage && pub.model === s3.model && pub.updated_at === partial.timestamp &&
   JSON.stringify(pub.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])) === JSON.stringify(gov.data.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])), pub);
-check("public score: nothing that quotes the wallet's holdings is handed on (engine sentences, bonuses, notices)",
-  Object.keys(pub).sort().join() === "asked,coverage,factors,missing,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "bound,failed,name,partly,real,short,value,weight") &&
-  !Object.values(partial.pillars).some((p) => JSON.stringify(pub).includes(p.rationale)) && !/2\.41/.test(JSON.stringify(pub)), pub);
+const publicOnly = (value) => {
+  const { updated_at, ...rest } = value;
+  const content = JSON.stringify(rest);
+  return updated_at === partial.timestamp &&
+    Object.keys(value).sort().join() === "asked,coverage,factors,missing,model,reason,score,state,updated_at" && value.factors.every((f) => Object.keys(f).sort().join() === "bound,failed,name,partly,real,short,value,weight") &&
+    !Object.values(partial.pillars).some((p) => content.includes(p.rationale)) && !/2\.41/.test(content);
+};
+check("public score: nothing that quotes the wallet's holdings is handed on (engine sentences, bonuses, notices)", publicOnly(pub), pub);
+check("public score: timestamp collision is accepted only in the exact date; bonus text elsewhere and a changed date fail",
+  /2\.41/.test(pub.updated_at) && !publicOnly({ ...pub, missing: partial.adjustments[0].reason }) && !publicOnly({ ...pub, updated_at: partial.adjustments[0].reason }));
 check("public score: one request to the public route, with no session of its own", pub.asked.length === 1 && pub.asked[0].url === "/api/wallet-score?wallet=" + W && pub.asked[0].credentials === undefined && pub.asked[0].cache === "default", pub.asked);
 check("public score: asking again skips the copy the browser keeps", (await publicScore(says(s3), { fresh: true })).asked[0].cache === "reload");
 check("public score: a missing date stays missing", (await publicScore(says({ ...s3, timestamp: undefined }))).updated_at === null);
