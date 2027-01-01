@@ -24,7 +24,11 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 const ctx = repoContext();
-const run = (log, exitCode, over = {}) => analyzeDryRun({ log, exitCode, ...ctx, ...over });
+// Replay immutable recordings against the lockfile version at capture time.
+// The live gate below still reads the actual current package-lock.json. A
+// dependency bump must not turn every historical negative into fail-version.
+const recordedCli = "4.176.0";
+const run = (log, exitCode, over = {}) => analyzeDryRun({ log, exitCode, ...ctx, lockCli: recordedCli, ...over });
 const msgs = (r) => r.problems.map((p) => p.message).join(" | ");
 
 // ---- the repository's own config ----
@@ -39,9 +43,15 @@ check("parseJsonc: block comments and trailing commas",
 
 // ---- positive fixture ----
 let r = run(fx("pass.txt"), 0);
-check("positive: recorded dry-run of this commit passes", r.ok && r.state === "pass", r.problems);
+check("positive: recorded dry-run against its capture version passes", r.ok && r.state === "pass", r.problems);
 check("positive: CLI version and bundle size read from the log",
   r.cli === "4.176.0" && r.size && /KiB/.test(r.size.total) && /KiB/.test(r.size.gzip), { cli: r.cli, size: r.size });
+const current = analyzeDryRun({ log: fx("pass.txt"), exitCode: 0, ...ctx });
+check("version: recorded CLI is accepted by the current lock only when versions match",
+  !!ctx.lockCli && (ctx.lockCli === recordedCli ? current.ok : !current.ok && current.state === "fail-version" && msgs(current).includes(`package-lock.json has ${ctx.lockCli}`)), current.problems);
+const mismatch = run(fx("pass.txt"), 0, { lockCli: "9.99.99" });
+check("version: a successful recording with a different required version still fails",
+  !mismatch.ok && mismatch.state === "fail-version" && msgs(mismatch).includes(`ran wrangler ${recordedCli}, package-lock.json has 9.99.99`), mismatch.problems);
 
 // ---- the three negative fixtures #131 names, each with its own message ----
 const unknown = run(fx("unknown.txt"), 0);
