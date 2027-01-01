@@ -445,7 +445,8 @@ await setSub("active", NOWMS + 86400e3);
 }
 paidPlan(dbG, "solo");
 await B.createBook(dbG, { book_id: "bk_g", org_id: "solo", owner_user_id: "solo", kind: "client", purpose: "client_review", now: NOW });
-await B.grantMandate(dbG, { mandate_id: "md_g", book_id: "bk_g", user_id: "rvg", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
+const REVIEWER_EXPIRY = "2027-01-01T00:00:00Z";
+await B.grantMandate(dbG, { mandate_id: "md_g", book_id: "bk_g", user_id: "rvg", role: "reviewer", purpose: "client_review", expires_at: REVIEWER_EXPIRY, now: NOW });
 const revG = buildRevision({ ...clone(EX), book_id: "bk_g", audience: "client" }).revision;
 const { review_id: rvg } = await B.openReview(dbG, { book_id: "bk_g", revision_digest: revG.digest, manifest_digest: revG.digest, author: "solo", now: NOW });
 await B.transition(dbG, { review_id: rvg, to: "submitted", actor: "solo", now: NOW });
@@ -577,9 +578,18 @@ check("handler: with a consent receipt the archived job is accepted", archived.s
   const spoofJob = await dbG.prepare("SELECT revision_digest FROM pro_issue_jobs WHERE job_id = ?").bind(spoof.body.id).first();
   check("check 9: the job is bound to the approved revision, whatever digest the request names", spoof.status < 300 && spoofJob.revision_digest === revG.digest, spoofJob);
 
-  const consumer = { ...deps, recheck: approvalRecheck(dbG) };
+  // Both the simulated issue job and its approval checks use the fixture clock.
+  const consumer = { ...deps, recheck: approvalRecheck(dbG, NOW) };
   const ok1 = await processIssueJob(dbG, plain.body.id, consumer);
   check("check 9: the consumer's approval recheck lets an approved review's job finalize", ok1.ok && ok1.state === "finalized", ok1);
+  const approvedJob = await dbG.prepare("SELECT * FROM pro_issue_jobs WHERE job_id = ?").bind(plain.body.id).first();
+  let recheckAt = NOW;
+  const timedRecheck = approvalRecheck(dbG, () => recheckAt);
+  const beforeExpiry = await timedRecheck(approvedJob);
+  recheckAt = REVIEWER_EXPIRY;
+  const atExpiry = await timedRecheck(approvedJob);
+  check("check 9: the approval recheck reads the injected clock again and refuses the reviewer at mandate expiry",
+    beforeExpiry.ok && !atExpiry.ok && atExpiry.reason === "reviewer_not_authorized", { beforeExpiry, atExpiry });
   const pending = await callG("POST", "", { body: issueBody("k11", false), flags: fl, extra: withGrant });
   await B.transition(dbG, { review_id: rvg, to: "withdrawn", actor: "rvg", now: NOW });
   const late = await processIssueJob(dbG, pending.body.id, consumer);
@@ -588,8 +598,8 @@ check("handler: with a consent receipt the archived job is accepted", archived.s
   const fake = { job_id: "job_x", review_id: rvSub, book_id: "bk_g", revision_digest: "sha256:" + "11".repeat(32) };
   const wrongRev = { ...fake, review_id: rvg, revision_digest: "sha256:" + "22".repeat(32) };
   check("check 9: the recheck refuses an unapproved review, a different revision and a review of another book",
-    (await approvalRecheck(dbG)(fake)).reason === "approval_required" && (await approvalRecheck(dbG)(wrongRev)).ok === false &&
-    (await approvalRecheck(dbG)({ ...fake, book_id: "bk_other" })).reason === "approval_missing");
+    (await consumer.recheck(fake)).reason === "approval_required" && (await consumer.recheck(wrongRev)).ok === false &&
+    (await consumer.recheck({ ...fake, book_id: "bk_other" })).reason === "approval_missing");
 }
 
 // Residual check 10: the signing manifest identifies the exact issued bytes.
