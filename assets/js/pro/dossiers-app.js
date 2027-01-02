@@ -7,17 +7,18 @@
 // attachments.js freezes it and the Reports page reads the hand-off once.
 // ----------------------------------------------------------------------------
 
-import { buildDossier, affectedPositions, openBook, evidenceSection, AUDIT_NOTE } from "./dossier.js";
+import { buildDossier, affectedPositions, controlText, openBook, evidenceSection, AUDIT_NOTE } from "./dossier.js";
 import { classSection, comparePeers, CLASS_TEMPLATES } from "./asset-sections.js";
 import { lookThroughClaims, availability, applyWaterfall } from "./exposure.js";
 import { protocolAttachment, classAttachment, lookthroughAttachment, attachmentHandoff } from "./attachments.js";
 import { esc } from "./export.js";
+import { codeText, dateText } from "./readable.js";
 import { decideUse, newsComparison, itemTimes, outputItems, registerState, removeSource } from "./news-sources.js";
 import { incidentState, sideBySide, applyCorrection, onArticleChanged, newsIncidentAttachment } from "./news-impact.js";
 import { governanceStage } from "./claim-groups.js";
 import { SOURCES, ITEMS, NEWS_BOOK, NEWS_CLAIMS, NEWS_LINEAGE, NEWS_CORRECTION, NEWS_HISTORY, STATEMENT, OBSERVATION, GOVERNANCE, fixtureLicenceCheck } from "./news-samples.js";
 import {
-  SAMPLE_NOTICE, INBOX_BOOK, RESEARCH_AT, DOSSIER_INPUT, DOSSIER_BOOKS, DOSSIER_EVENT, CLASS_SUBJECTS, CLASS_PEERS, LOOKTHROUGH,
+  SAMPLE_NOTICE, INBOX_BOOK, RESEARCH_AT, DOSSIERS, DOSSIER_BOOKS, CLASS_SUBJECTS, CLASS_PEERS, LOOKTHROUGH,
 } from "./screen-samples.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -66,31 +67,49 @@ function toReport(att, statusId) {
 }
 
 /* ---------------- #813 protocol ---------------- */
-const protoState = { viewer: "you" };
+const FAMILIES = { lending: "Lending", dex: "Exchange pool", staking: "Staking", vault: "Vault" };
+const protoState = { viewer: "you", family: "lending", event: null };
+/** One protocol for both tabs, so that they never speak of different ones. */
+const familySelect = (id) => `<label class="pr-label" for="${id}">Sample protocol</label>
+  <select id="${id}" class="pr-input" style="max-width:340px">${Object.entries(FAMILIES).map(([k, t]) => `<option value="${k}"${k === protoState.family ? " selected" : ""}>${t}: ${esc(DOSSIERS[k].protocol)}</option>`).join("")}</select>`;
+function onFamily(id, heading) {
+  $("#" + id).onchange = (e) => { protoState.family = e.target.value; protoState.event = null; renderProtocol(); renderContracts(); $("#" + id).focus(); say($(heading).textContent); };
+}
+const whole = (e) => e.market ?? "the whole protocol";
 function renderProtocol() {
-  const d = buildDossier(DOSSIER_INPUT, { at: RESEARCH_AT });
-  const aff = affectedPositions(DOSSIER_EVENT, DOSSIER_BOOKS, protoState.viewer);
-  const paramState = (p) => ({ effective: tag("good", "In effect"), scheduled: tag("warn", "Scheduled — not in effect"), replaced: tag("unknown", "Replaced"), proposed: tag("warn", "Proposed — not in effect") })[p.state];
-  const deployState = { current: tag("good", "Current"), scheduled: tag("warn", "Scheduled — not in effect"), superseded: tag("unknown", "Superseded") };
-  const figure = (k) => d.liquidity[k] != null ? esc(d.liquidity[k]) : d.conflicts.some((c) => c.field === k) ? tag("warn", "Withheld: sources disagree") : tag("unknown", "Unknown");
-  const affectedBooks = [...new Set(aff.affected.map((a) => a.book_id))].map((id) => openBook(id, DOSSIER_BOOKS, protoState.viewer, DOSSIER_EVENT)).filter(Boolean);
+  const d = buildDossier(DOSSIERS[protoState.family], { at: RESEARCH_AT });
+  // The event in question: the chosen one, else the latest proposal, else the latest entry.
+  const proposal = d.control_timeline.findLastIndex((e) => e.kind === "parameter_proposed");
+  const chosen = protoState.event ?? (proposal >= 0 ? proposal : d.control_timeline.length - 1), event = d.control_timeline[chosen];
+  const aff = affectedPositions(event, DOSSIER_BOOKS, protoState.viewer);
+  const evidenceText = (x) => `${x.value == null ? `${tag("warn", "Withheld: sources disagree")} ${x.values.map(esc).join(" vs ")}` : esc([x.value, x.unit].filter(Boolean).join(" "))}${[x.market, x.detail].filter(Boolean).length ? ` — ${esc([x.market, x.detail].filter(Boolean).join(", "))}` : ""}${x.at ? ` <span class="pr-muted">(${esc(dateText(x.at))})</span>` : ""}${x.state === "before_current_version" ? ` ${tag("warn", "Before the current version")}` : ""}`;
+  const applies = { unknown: tag("unknown", "Unknown"), not_applicable: "Does not apply", applies: "Applies" };
+  const paramState = (p) => ({ effective: tag("good", "In effect"), scheduled: tag("warn", "Scheduled — not in effect"), replaced: tag("unknown", "Replaced"), proposed: tag("warn", "Proposed — not in effect"), conflicting: tag("warn", "Withheld: records disagree") })[p.state];
+  const deployState = { current: tag("good", "Current"), scheduled: tag("warn", "Scheduled — not in effect"), superseded: tag("unknown", "Superseded"), conflicting: tag("warn", "Withheld: sources disagree") };
+  const figure = (k) => d.liquidity[k] != null ? esc(d.liquidity[k]) : d.figures_not_applicable.includes(k) ? "Does not apply" : d.conflicts.some((c) => c.field === k) ? tag("warn", "Withheld: sources disagree") : tag("unknown", "Unknown");
+  const affectedBooks = [...new Set(aff.affected.map((a) => a.book_id))].map((id) => openBook(id, DOSSIER_BOOKS, protoState.viewer, event)).filter(Boolean);
   $("#panel-protocol").innerHTML = `
-  <h3 class="pr-h3">${esc(d.protocol)} · ${esc(d.kind)} market family</h3>
+  ${familySelect("pd-family")}
+  <h3 class="pr-h3" id="pd-proto-h">${esc(d.protocol)} · ${esc(FAMILIES[d.kind])}</h3>
   <p class="pr-muted">Current implementation: <code>${esc(d.current_implementation || "unknown")}</code>. Assurance made against an earlier implementation is withheld, not carried forward.</p>
   ${table("Deployment intervals", ["Implementation", "From", "To", "Status"], d.deployments.map((x) => tr([`<code>${esc(x.implementation)}</code>`, esc(x.effective_from), esc(x.effective_to || "—"), deployState[x.state]])))}
   ${table("Assessments", ["Assessment", "Implementation", "Date", "Status"], d.assessments.map((a) => tr([esc(a.id), `<code>${esc(a.implementation)}</code>`, esc(a.date), a.status === "withheld" ? `${tag("unknown", "Withheld")} ${esc(label(a.reason))}` : tag("good", "Current")])))}
-  ${table("Parameters", ["Parameter", "Value", "Date", "State"], d.parameters.map((p) => tr([esc(p.name), esc(p.value), esc(p.effective_at || p.proposed_at || "—"), paramState(p)])))}
+  ${table("Parameters", ["Parameter", "Market", "Value", "Date", "State"], d.parameters.map((p) => tr([esc(p.name), esc(p.market ?? "All"), esc(p.value), esc(p.effective_at || p.proposed_at || "—"), paramState(p)])))}
   ${table("Size and liquidity — separate figures, not interchangeable", ["Figure", "Value (USD)"], [["TVL", "tvl"], ["Available withdrawals", "available_withdrawals"], ["Credit limits", "credit_limits"], ["Debt outstanding", "debt_outstanding"]].map(([k, id]) => tr([esc(k), figure(id)])))}
-  <p class="pr-muted">${esc(d.liquidity.note)}</p>
+  <p class="pr-muted">${d.liquidity.at ? `As of ${esc(dateText(d.liquidity.at))}. ` : ""}${esc(d.liquidity.note)}</p>
   ${d.conflicts.length ? `<p class="pr-warn" id="pd-conflict">Sources disagree: ${d.conflicts.map((c) => `${esc(label(c.field))} ${c.values.map(esc).join(" vs ")}`).join("; ")}. No single value is chosen.</p>` : ""}
   ${table("Audits", ["Reference", "Date", "Covers the current version?"], d.audits.map((a) => tr([esc(a.ref), esc(a.date), a.covers_current ? tag("good", "Yes") : tag("unknown", "No — earlier implementation")])))}
   <p class="pr-muted">${esc(AUDIT_NOTE)}</p>
-  ${table("Risk dimensions for this market family", ["Dimension", "Applicability"], d.dimensions.map((x) => tr([esc(label(x.id)), x.applicability === "unknown" ? tag("unknown", "Unknown") : esc(x.applicability)])))}
+  ${table("Risk dimensions for this market family", ["Dimension", "Applies?", "Evidence"], d.dimensions.map((x) => tr([esc(codeText(x.id)), applies[x.applicability] + (x.contradicted ? ` ${tag("warn", "Records conflict")}` : ""), x.evidence.length ? `<ul class="pd-evidence">${x.evidence.map((e) => `<li>${evidenceText(e)}</li>`).join("")}</ul>` : x.applicability === "not_applicable" ? "—" : tag("unknown", "No evidence")])))}
+  ${table("Price sources by market", ["Market", "Source", "From", "To", "Status"], d.oracles.map((o) => tr([esc(o.market), esc(o.source), esc(o.effective_from), esc(o.effective_to || "—"), deployState[o.state]])))}
   <p class="pr-muted">Admin and ownership concentration: ${tag("unknown", label(d.ownership_concentration.state))} (${esc(label(d.ownership_concentration.reason || ""))}).</p>
   ${d.incidents.length ? table("Incidents", ["Incident", "Date"], d.incidents.map((x) => tr([esc(x.title), esc(x.at)]))) : `<p class="pr-muted">No incident is on record for this sample.</p>`}
   <h4 class="pr-h3">Control timeline</h4>
-  <ol class="pr-list" id="pd-timeline">${d.control_timeline.map((e) => `<li>${esc(e.at)} — ${esc(label(e.kind))}: ${esc(e.detail)}</li>`).join("")}</ol>
-  <fieldset class="pr-card"><legend class="pr-h3">Affected books for the ${esc(label(DOSSIER_EVENT.kind))} on ${esc(DOSSIER_EVENT.market)}</legend>
+  <ol class="pr-list" id="pd-timeline">${d.control_timeline.map((e) => `<li>${esc(dateText(e.at.slice(0, 10)))} — ${esc(codeText(e.kind))} (${esc(whole(e))}): ${esc(e.detail)}</li>`).join("")}</ol>
+  <fieldset class="pr-card"><legend class="pr-h3">Affected books</legend>
+    <label class="pr-label" for="pd-event">Event</label>
+    <select id="pd-event" class="pr-input" style="max-width:100%">${d.control_timeline.map((e, i) => `<option value="${i}"${i === chosen ? " selected" : ""}>${esc(dateText(e.at.slice(0, 10)))} — ${esc(codeText(e.kind))}: ${esc(e.detail)}</option>`).join("")}</select>
+    <p class="pr-muted">Concerns ${esc(whole(event))}.</p>
     <label class="pr-label" for="pd-viewer">View as</label>
     <select id="pd-viewer" class="pr-input" style="max-width:320px">
       <option value="you"${protoState.viewer === "you" ? " selected" : ""}>You (member of the sample book)</option>
@@ -102,8 +121,26 @@ function renderProtocol() {
   </fieldset>
   <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pd-proto-report">Add dated evidence section to report</button></div>
   <p class="pr-muted" id="pd-proto-status"></p>`;
+  onFamily("pd-family", "#pd-proto-h");
+  $("#pd-event").onchange = (e) => { protoState.event = Number(e.target.value); renderProtocol(); $("#pd-event").focus(); say($("#pd-affected").textContent.trim()); };
   $("#pd-viewer").onchange = (e) => { protoState.viewer = e.target.value; renderProtocol(); $("#pd-viewer").focus(); say($("#pd-affected").textContent.trim()); };
   $("#pd-proto-report").onclick = () => toReport(protocolAttachment(evidenceSection(d, { cutoff: RESEARCH_AT }), { book_id: INBOX_BOOK.book_id }), "#pd-proto-status");
+}
+
+/* ---------------- #813 contracts and who controls them ---------------- */
+function renderContracts() {
+  const d = buildDossier(DOSSIERS[protoState.family], { at: RESEARCH_AT });
+  const proxy = (c) => (c.proxy_pattern === "unknown" ? tag("unknown", "Not known") : c.proxy_pattern === "not_a_proxy" ? "No" : `Yes (${esc(label(c.proxy_pattern))})`);
+  const version = (c) => (c.implementation === "not_applicable" ? "Its own code" : c.implementation === "unknown" ? tag("unknown", "Unknown") : `<code>${esc(c.implementation)}</code>`);
+  const reading = (c) => (c.state === "value" || c.state === "none" ? esc(controlText(c.facet, c)) : tag(c.state === "conflicting" ? "warn" : "unknown", controlText(c.facet, c)))   // an absent control is a fact, not good news;
+  $("#panel-contracts").innerHTML = `
+  ${familySelect("pd-contract-family")}
+  <h3 class="pr-h3" id="pd-contracts-h">${esc(d.protocol)} · contracts and who can change them</h3>
+  ${table("Contracts", ["Contract", "Address", "Can be replaced?", "Version in use", "Observed"], d.contracts.map((c) => tr([esc(c.role), `<code style="overflow-wrap:anywhere">${esc(c.address)}</code>`, proxy(c), version(c), c.observed_at ? esc(dateText(c.observed_at)) : "—"])))}
+  ${table("Controls", ["Contract", "Control", "What is known", "Observed", "Sources"], d.controls.map((c) => tr([esc(c.role), esc(codeText(c.facet)), reading(c), c.observed_at ? esc(dateText(c.observed_at.slice(0, 10))) : "—", esc(c.sources.join(", "))])))}
+  <p class="pr-muted">“Checked and absent” and “not assessed” are different. The number of signers says nothing about whether they are independent of each other.</p>
+  <p class="pr-muted">A change of any of these is on the control timeline of the Protocol tab, with the positions it touches.</p>`;
+  onFamily("pd-contract-family", "#pd-contracts-h");
 }
 
 /* ---------------- #814 class sections ---------------- */
@@ -333,6 +370,6 @@ function renderNews() {
   };
 }
 
-renderProtocol(); renderClass(); renderExposure(); renderNews();
+renderProtocol(); renderContracts(); renderClass(); renderExposure(); renderNews();
 const start = tabs.find((t) => t.id === "tab-" + location.hash.slice(1));
 if (start) selectTab(start, false);

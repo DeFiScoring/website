@@ -255,22 +255,84 @@ export const ADMIN_ROLES = ["operator", "reviewer", "ops_viewer", "member"];
 
 /* ---------------- #813–#815 research samples (synthetic) ---------------- */
 
-/** #813: a lending protocol whose implementation changed after its assessment. */
+const pair = (p) => "0x" + p.repeat(20);   // repeated-byte addresses belong to nobody
+const ctl = (contract, facet, value, day, over = {}) => ({ contract, facet, value_state: value === null ? "unknown" : "value", value, observed_at: `${day}T00:00:00Z`, recorded_at: `${day}T01:00:00Z`, source_class: "chain_state", source_ref: "sample:reader-1", ...over });
+/** #813: a lending protocol whose implementation, price source and timelock changed after its assessment. */
 export const RESEARCH_AT = "2026-12-10";
 export const DOSSIER_INPUT = {
   protocol: "syn-lend", kind: "lending",
   deployments: [{ implementation: "0ximplA", effective_from: "2026-01-01" }, { implementation: "0ximplB", effective_from: "2026-11-01" }],
   assessments: [{ id: "as1", implementation: "0ximplA", date: "2026-06-01" }],
-  parameters: [{ name: "Liquidation threshold", value: "0.80", effective_at: "2026-01-01" }, { name: "Liquidation threshold", value: "0.75", proposed_at: "2026-12-05" }],
-  liquidity: { tvl: "100000000", available_withdrawals: "12000000", credit_limits: "5000000", debt_outstanding: "60000000", sources: [{ tvl: "100000000" }, { tvl: "98000000" }] },
+  parameters: [{ name: "Liquidation threshold", value: "0.80", effective_at: "2026-01-01", market: "syn-lend:weth", dimension: "liquidation_params" }, { name: "Liquidation threshold", value: "0.75", proposed_at: "2026-12-05", market: "syn-lend:weth", dimension: "liquidation_params" },
+    { name: "Liquidation threshold", value: "0.90", effective_at: "2026-11-05", market: "syn-lend:usdc", dimension: "liquidation_params" }],
+  liquidity: { at: "2026-12-09", tvl: "100000000", available_withdrawals: "12000000", credit_limits: "5000000", debt_outstanding: "60000000", sources: [{ tvl: "100000000" }, { tvl: "98000000" }] },
   audits: [{ ref: "AUD-1", date: "2025-12-01", implementation: "0ximplA" }],
+  oracles: [{ market: "syn-lend:weth", source: "feed-A", effective_from: "2026-01-01" }, { market: "syn-lend:weth", source: "feed-B", effective_from: "2026-11-20" }, { market: "syn-lend:usdc", source: "feed-C", effective_from: "2026-01-01" },
+    { market: "syn-lend:dai", source: "feed-D", effective_from: "2026-10-01" }, { market: "syn-lend:dai", source: "feed-E", effective_from: "2026-10-01" }],
+  measures: [
+    { dimension: "utilization", market: "syn-lend:weth", value: "83.3", unit: "%", at: "2026-12-09", source: "reader-1" },
+    { dimension: "utilization", market: "syn-lend:usdc", value: "61.0", unit: "%", at: "2026-12-09", source: "reader-1" }, { dimension: "utilization", market: "syn-lend:usdc", value: "64.5", unit: "%", at: "2026-12-09", source: "reader-2" },
+  ],
+  applicability: { utilization: "applies", liquidity_available: "applies", debt_outstanding: "applies", oracle: "applies", liquidation_params: "applies" },
+  contracts: [
+    { id: "pool", role: "Lending pool", address: pair("a1"), observed_at: "2026-12-09", proxy_pattern: "transparent", implementation: "0ximplB" },
+    { id: "feed", role: "Price adapter", address: pair("b2"), observed_at: "2026-12-09", market: "syn-lend:weth", proxy_pattern: "unknown" },
+    { id: "token", role: "Deposit token", address: pair("c3"), observed_at: "2026-12-09", proxy_pattern: "not_a_proxy" },
+    { id: "pool-2", role: "Second lending pool", address: pair("a7"), observed_at: "2026-12-31", proxy_pattern: "transparent", implementation: "0ximplC" },
+  ],
+  controls: [
+    ctl("pool", "upgrade_authority", "sample council", "2026-01-05", { holder_type: "multisig" }),
+    ctl("pool", "timelock_delay", 172800, "2026-01-05"), ctl("pool", "timelock_delay", 86400, "2026-12-02", { closes_prior: true }),
+    ctl("pool", "multisig_threshold", 4, "2026-11-15"), ctl("pool", "multisig_threshold", 3, "2026-11-15", { source_ref: "sample:reader-2" }),
+    ctl("pool", "pause_power", null, "2026-11-15", { value_state: "unknown" }),
+    ctl("feed", "upgrade_authority", "sample operator", "2026-11-21", { holder_type: "eoa" }), ctl("feed", "timelock_delay", null, "2026-11-21", { value_state: "none" }),
+  ],
+};
+/** One sample for each family. Each leaves something unknown, and one thing that looks settled but is not. */
+export const DOSSIERS = {
+  lending: DOSSIER_INPUT,
+  dex: {
+    protocol: "syn-swap", kind: "dex", deployments: [{ implementation: "0xpoolA", effective_from: "2026-02-01" }],
+    assessments: [{ id: "as2", implementation: "0xpoolA", date: "2026-03-01" }],
+    parameters: [{ name: "Fee", value: "0.30%", effective_at: "2026-02-01", market: "syn-swap:eth-usdc", dimension: "fee_tier" }],
+    liquidity: { at: "2026-12-09", tvl: "42000000", not_applicable: ["credit_limits", "debt_outstanding"] },
+    measures: [
+      { dimension: "pool_depth", market: "syn-swap:eth-usdc", detail: "within 1% of the price", value: "1900000", unit: "USD", at: "2026-12-09", source: "reader-1" },
+      { dimension: "pool_depth", market: "syn-swap:eth-usdc", detail: "within 5% of the price", value: "7400000", unit: "USD", at: "2026-12-09", source: "reader-1" },
+      { dimension: "price_impact", market: "syn-swap:eth-usdc", detail: "sale of 1,000,000 USD", value: "0.62", unit: "%", at: "2026-12-09", source: "reader-1" },
+    ],
+    oracles: [{ market: "syn-swap:eth-usdc", source: "pool average price", effective_from: "2026-02-01" }],
+    applicability: { pool_depth: "applies", fee_tier: "applies", price_impact: "applies", oracle: "not_applicable" },
+    contracts: [{ id: "pool", role: "Trading pool", address: pair("d4"), observed_at: "2026-12-09", proxy_pattern: "not_a_proxy" }],
+    controls: [ctl("pool", "upgrade_authority", null, "2026-02-02", { value_state: "none" })],
+  },
+  staking: {
+    protocol: "syn-stake", kind: "staking", deployments: [{ implementation: "0xstakeA", effective_from: "2026-01-10" }, { implementation: "0xstakeB", effective_from: "2027-01-20" }],
+    liquidity: { at: "2026-12-09", tvl: "310000000", not_applicable: ["credit_limits", "debt_outstanding"] },
+    measures: [{ dimension: "withdrawal_queue", value: "9", unit: "days", at: "2026-12-08", source: "reader-1" }],
+    applicability: { withdrawal_queue: "applies", slashing_conditions: "applies" },
+    incidents: [{ title: "One operator was slashed", at: "2026-08-14" }],
+    contracts: [{ id: "vault", role: "Staking contract", address: pair("e5"), observed_at: "2026-12-09", proxy_pattern: "uups", implementation: "0xstakeA" }],
+    controls: [ctl("vault", "upgrade_authority", "sample governance", "2026-01-11", { holder_type: "governance" }), ctl("vault", "timelock_delay", 604800, "2026-01-11")],
+  },
+  vault: {
+    protocol: "syn-vault", kind: "vault", deployments: [{ implementation: "0xvaultA", effective_from: "2026-04-01" }, { implementation: "0xvaultB", effective_from: "2026-12-01" }],
+    parameters: [{ name: "Deposit cap", value: "25000000", effective_at: "2026-04-01", dimension: "caps" }, { name: "Deposit cap", value: "40000000", proposed_at: "2026-12-03", effective_at: "2026-12-17", dimension: "caps" }],
+    liquidity: { at: "2026-12-09", tvl: "18000000", available_withdrawals: "3000000", not_applicable: ["credit_limits", "debt_outstanding"], sources: [{ available_withdrawals: "3000000" }, { available_withdrawals: "2600000" }] },
+    measures: [
+      { dimension: "strategy_exposure", detail: "syn-lend:weth", value: "70", unit: "%", at: "2026-11-20", source: "reader-1" },
+      { dimension: "pending_exits", value: "2200000", unit: "USD", at: "2026-12-09", source: "reader-1" },
+    ],
+    applicability: { curator_authority: "applies", caps: "applies", strategy_exposure: "applies", pending_exits: "applies" },
+    contracts: [{ id: "vault", role: "Vault", address: pair("f6"), observed_at: "2026-12-09", proxy_pattern: "eip1967", implementation: "0xvaultB" }],
+    controls: [ctl("vault", "admin_role", "sample curator", "2026-04-02", { holder_type: "eoa" })],
+  },
 };
 /** Books for "open the affected book": the viewer is a member of one only. */
 export const DOSSIER_BOOKS = [
-  { id: "bk_sample", members: ["you"], positions: [{ id: "p1", market: "syn-lend:weth" }] },
+  { id: "bk_sample", members: ["you"], positions: [{ id: "p1", market: "syn-lend:weth" }, { id: "p2", market: "syn-lend:usdc" }, { id: "p3", market: "syn-swap:eth-usdc" }] },
   { id: "bk_other", members: ["someone-else"], positions: [{ id: "p9", market: "syn-lend:weth" }] },
 ];
-export const DOSSIER_EVENT = { market: "syn-lend:weth", at: "2026-12-05T00:00:00Z", kind: "parameter_proposed" };
 
 const rev = (value, extra = {}) => ({ value, at: "2026-12-01", evidence_id: `ev_${String(value).replace(/[^A-Za-z0-9]/g, "")}`, ...extra });
 /** #814: one subject per class, each with one field withheld for its class's typical reason. */

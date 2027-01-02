@@ -16,6 +16,8 @@
 // ----------------------------------------------------------------------------
 
 import { sha256Hex } from "./canon.js";
+import { controlText } from "./dossier.js";
+import { codeText as words } from "./readable.js";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A date-only value is read as the start of that UTC day; anything else is passed through. */
@@ -43,20 +45,29 @@ export function incidentAttachment(s, { book_id }) {
   };
 }
 
-/** #813: implementation, assessments, parameters (proposed is never effective), liquidity figures, audits, conflicts. */
+/** #813: implementation, assessments, parameters (proposed is never effective), liquidity figures, audits, price sources, readings, contracts and controls, conflicts. */
 export function protocolAttachment(s, { book_id }) {
   const L = s.liquidity || {};
   const rows = [
     { label: "Current implementation", value: s.implementation, state: s.implementation ? "current" : "unknown" },
     // A row's own time never lies after the section's. A later start is written out as text.
-    ...s.deployments.map((x) => ({ label: `Implementation ${x.implementation}`, value: `from ${x.effective_from} to ${x.effective_to ?? "—"}`, state: x.state, at: x.state === "scheduled" ? null : toIso(x.effective_from), reason: x.state === "scheduled" ? "Scheduled — not in effect" : null })),
+    ...s.deployments.map((x) => ({ label: `Implementation ${x.implementation}`, value: `from ${x.effective_from} to ${x.effective_to ?? "—"}`, state: x.state, at: x.state === "scheduled" ? null : toIso(x.effective_from), reason: x.state === "scheduled" ? "Scheduled — not in effect" : x.state === "conflicting" ? "Sources disagree" : null })),
     ...s.incidents.map((x) => ({ label: "Incident", value: x.title, state: x.state ?? "reported", at: toIso(x.at) })),
     ...s.assessments.map((a) => ({ label: `Assessment ${a.id} (${a.implementation})`, value: a.date, state: a.status, at: toIso(a.date), reason: a.reason || null })),
-    ...s.parameters.map((p) => ({ label: `Parameter ${p.name}`, value: p.value, state: p.state, at: toIso(p.state === "scheduled" ? p.proposed_at : p.effective_at || p.proposed_at),
+    ...s.parameters.map((p) => ({ label: `Parameter ${[p.name, p.market].filter(Boolean).join(", ")}`, value: p.value, state: p.state, at: toIso(p.state === "scheduled" ? p.proposed_at : p.effective_at || p.proposed_at),
       reason: p.state === "effective" ? null : p.state === "scheduled" ? `${p.label}, starts ${p.effective_at}` : p.label })),
     ...[["tvl", "TVL"], ["available_withdrawals", "Available withdrawals"], ["credit_limits", "Credit limits"], ["debt_outstanding", "Debt outstanding"]]
-      .map(([k, label]) => ({ label, value: L[k] ?? null, state: L[k] != null ? "reported" : s.conflicts.some((c) => c.field === k) ? "withheld" : "unknown", reason: L[k] == null && s.conflicts.some((c) => c.field === k) ? "Sources disagree" : null })),
+      .map(([k, label]) => ({ label, value: L[k] ?? null, state: L[k] != null ? "reported" : s.figures_not_applicable?.includes(k) ? "does_not_apply" : s.conflicts.some((c) => c.field === k) ? "withheld" : "unknown", reason: L[k] == null && s.conflicts.some((c) => c.field === k) ? "Sources disagree" : null })),
     ...s.audits.map((a) => ({ label: `Audit ${a.ref}`, value: a.date, state: a.covers_current ? "covers_current_version" : "does_not_cover_current_version", at: toIso(a.date) })),
+    ...(s.oracles ?? []).map((o) => ({ label: `Price source of ${o.market}`, value: `${o.source}, from ${o.effective_from} to ${o.effective_to ?? "—"}`, state: o.state, at: o.state === "scheduled" ? null : toIso(o.effective_from), reason: o.state === "scheduled" ? "Scheduled — not in effect" : o.state === "conflicting" ? "Sources disagree" : null })),
+    ...(s.measures ?? []).map((m) => ({ label: [words(m.dimension), m.market, m.detail].filter(Boolean).join(", "), value: m.value == null ? null : [m.value, m.unit].filter(Boolean).join(" "), state: m.state === "conflicting" ? "withheld" : m.state, at: toIso(m.at),
+      reason: m.state === "conflicting" ? `Sources disagree: ${m.values.join(" vs ")}` : m.state === "before_current_version" ? "Measured before the current version" : null })),
+    ...(s.contracts ?? []).map((c) => ({ label: `Contract: ${c.role}`, value: c.implementation === "unknown" || c.implementation === "not_applicable" ? null : c.implementation, state: c.proxy_pattern === "not_a_proxy" ? "not_a_proxy" : c.implementation === "unknown" ? "unknown" : "proxy", at: toIso(c.observed_at),
+      reason: c.proxy_pattern === "unknown" ? "Not known whether it can be replaced" : null })),
+    ...(s.controls ?? []).map((c) => ({ label: `${c.role}: ${words(c.facet).toLowerCase()}`, value: c.state === "value" ? controlText(c.facet, c) : null, state: c.state === "value" ? "reported" : c.state === "conflicting" ? "withheld" : c.state, at: toIso(c.observed_at), reason: c.state === "value" ? null : controlText(c.facet, c) })),
+    ...(s.dimensions ?? []).filter((d) => d.contradicted || d.applicability === "unknown" || !d.has_evidence && d.applicability !== "not_applicable").map((d) => ({ label: `Risk dimension: ${words(d.id).toLowerCase()}`, value: null, state: d.contradicted ? "conflicting" : "unknown",
+      reason: d.contradicted ? "Recorded as not applicable, but there is evidence for it" : d.applicability === "unknown" ? `Not known whether it applies${d.has_evidence ? "" : ", and no evidence"}` : "No evidence" })),
+    ...(s.ownership_concentration ? [{ label: "Admin and ownership concentration", value: s.ownership_concentration.value ?? null, state: s.ownership_concentration.state, reason: s.ownership_concentration.reason ? words(s.ownership_concentration.reason) : null }] : []),
     ...s.conflicts.map((c) => ({ label: `Conflicting sources: ${c.field}`, value: c.values.join(" vs "), state: "conflicting" })),
   ].map(clean);
   return {

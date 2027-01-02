@@ -500,7 +500,12 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const aff = await P.locator("#pd-affected").innerText();
       ok("#813 dossier: a viewer without book access sees no account information; focus stays on the control", /No book you can open is affected/.test(aff) && !/bk_|p1|p9/.test(aff) && (await P.evaluate(() => document.activeElement.id)) === "pd-viewer");
       await P.locator("#tab-protocol").focus(); await P.keyboard.press("ArrowRight");
-      ok("dossiers: arrow key moves to Asset classes and the hash follows", (await P.locator("#tab-class").getAttribute("aria-selected")) === "true" && /#class$/.test(P.url()));
+      ok("#813 arrow key moves to Contracts: absent, not assessed and disputed controls read differently", await (async () => {
+        const c = await P.locator("#panel-contracts").innerText();
+        return (await P.locator("#tab-contracts").getAttribute("aria-selected")) === "true" && /#contracts$/.test(P.url()) && /None — checked and absent/.test(c) && /Unknown — not assessed/.test(c) && /Withheld: sources disagree/.test(c) && /86400 seconds \(24 hours\)/.test(c);
+      })());
+      await P.keyboard.press("ArrowRight");
+      ok("dossiers: the next arrow key moves to Asset classes and the hash follows", (await P.locator("#tab-class").getAttribute("aria-selected")) === "true" && /#class$/.test(P.url()));
       await P.keyboard.press("End");
       ok("dossiers: End selects the last tab, News impact", (await P.locator("#tab-news").getAttribute("aria-selected")) === "true" && /#news$/.test(P.url()));
       // Denied path: the browser refuses session storage, so nothing is carried and the page says so.
@@ -516,6 +521,22 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-proto-report").click()]);
       const doc = await previewDoc(P);
       ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 10 Dec 2026, 00:00 UTC/.test(doc) && /Proposed — not in effect/.test(doc) && /Simulated sample dated 2026-12-10/.test(doc) && !/from=/.test(P.url()));
+      await r.ctx.close();
+    }
+    {
+      const r = await open("/dashboard/dossiers/#protocol", 390, 844);
+      const P = r.page, affected = () => P.locator("#pd-affected").innerText();
+      const pick = (text) => P.locator("#pd-event option", { hasText: text }).first().getAttribute("value").then((v) => P.locator("#pd-event").selectOption(v));
+      const lend = await P.locator("#panel-protocol").innerText();
+      ok("#813 dossier: two price sources from one date read as a dispute; each parameter names its market", /feed-D[\s\S]{0,80}Withheld: sources disagree/.test(lend) && /feed-D vs feed-E/.test(lend) && /syn-lend:usdc\s+0\.90/.test(lend), lend.slice(0, 1500));
+      await pick("0ximplB");
+      ok("#813 dossier: an event of the whole protocol touches both of its markets; focus stays", /2 position\(s\)/.test(await affected()) && /p1[\s\S]*p2/.test(await affected()) && !/p3|p9|bk_other/.test(await affected()) && (await P.evaluate(() => document.activeElement.id)) === "pd-event", await affected());
+      await P.locator("#pd-family").focus(); await P.keyboard.press("ArrowDown");
+      await P.waitForFunction(() => /syn-swap/.test(document.querySelector("#pd-proto-h").textContent));
+      const dex = await P.locator("#panel-protocol").innerText();
+      ok("#813 dossier: the keyboard changes the protocol; pool depth and a conflict of records show, debt does not apply", /1900000 USD/.test(dex) && /Records conflict/.test(dex) && /Debt outstanding[\s\S]{0,40}Does not apply/.test(dex) && (await P.evaluate(() => document.activeElement.id)) === "pd-family");
+      await P.locator("#tab-contracts").click();
+      ok("#813 dossier: the Contracts tab follows the chosen protocol", /syn-swap/.test(await P.locator("#pd-contracts-h").innerText()) && (await P.locator("#pd-contract-family").inputValue()) === "dex");
       await r.ctx.close();
     }
     {
@@ -676,14 +697,14 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok(`flows at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
       await r.ctx.close();
     }
-    for (const w of [320, 360, 390, 430, 768, 1440]) {
-      const r = await open("/dashboard/dossiers/#exposure", w, 900);
+    for (const tab of ["exposure", "protocol", "contracts"]) for (const w of [320, 360, 390, 430, 768, 1440]) {
+      const r = await open(`/dashboard/dossiers/#${tab}`, w, 900);
       await r.page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
       await r.page.waitForTimeout(100);
-      ok(`dossiers at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
+      ok(`dossiers ${tab} at ${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
       await r.ctx.close();
     }
-    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/?review=1#admin", "/dashboard/workspace/?review=1#admin/U027", "/dashboard/workspace/#plan", "/dashboard/workspace/#scope", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
+    for (const u of ["/dashboard/inbox/#coverage", "/dashboard/workspace/?review=1#admin", "/dashboard/workspace/?review=1#admin/U027", "/dashboard/workspace/#plan", "/dashboard/workspace/#scope", "/dashboard/dossiers/#protocol", "/dashboard/dossiers/#contracts", "/dashboard/dossiers/#class"]) for (const w of [320, 390, 1440]) {
       const r = await open(u, w, 900);
       await r.page.waitForTimeout(150);
       const ov = await H.horizontalOverflow(r.page);

@@ -8,7 +8,9 @@ import { buildInbox, parseShock, stressPosition, comparisonDraft } from "../asse
 import { buildRevision } from "../assets/js/pro/revision.js";
 import { offeredRules, createCaseBook } from "../assets/js/pro/alert-cases.js";
 import { createLedger } from "../assets/js/pro/coverage-ledger.js";
-import { buildDossier, affectedPositions, openBook, evidenceSection, AUDIT_NOTE } from "../assets/js/pro/dossier.js";
+import { buildDossier, affectedPositions, controlFact, openBook, evidenceSection, AUDIT_NOTE, DIMENSIONS } from "../assets/js/pro/dossier.js";
+import { DOSSIERS, DOSSIER_BOOKS, RESEARCH_AT } from "../assets/js/pro/screen-samples.js";
+import { controlState, validateControlObservation, CONTROL_FACET_NAMES, PROXY_PATTERNS } from "../worker/lib/deployment-evidence.js";
 import { classSection, comparePeers, CLASS_TEMPLATES } from "../assets/js/pro/asset-sections.js";
 import { lookThroughClaims, applyWaterfall, availability } from "../assets/js/pro/exposure.js";
 import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, draftLocationLabel, currencyOnReturn, dataRightsReceipt, teamRoster, notificationSettings, enterpriseSignInReadiness } from "../assets/js/pro/scope.js";
@@ -174,7 +176,7 @@ const d = buildDossier({
   deployments: [{ implementation: "0ximplA", effective_from: "2026-01-01" }, { implementation: "0ximplB", effective_from: "2026-11-01" }],
   assessments: [{ id: "as1", implementation: "0ximplA", date: "2026-06-01" }],
   parameters: [{ name: "LT", value: "0.8", effective_at: "2026-01-01" }, { name: "LT", value: "0.75", proposed_at: "2026-12-05" }],
-  liquidity: { tvl: "100000000", available_withdrawals: "12000000", credit_limits: "5000000", debt_outstanding: "60000000", sources: [{ tvl: "100000000" }, { tvl: "98000000" }] },
+  liquidity: { at: "2026-12-09", tvl: "100000000", available_withdrawals: "12000000", credit_limits: "5000000", debt_outstanding: "60000000", sources: [{ tvl: "100000000" }, { tvl: "98000000" }] },
   audits: [{ ref: "AUD-1", date: "2025-12-01", implementation: "0ximplA" }],
 }, { at: "2026-12-10" });
 check("#813 changed implementation: old and new intervals, stale assurance withheld", d.deployments[0].effective_to === "2026-11-01" && d.current_implementation === "0ximplB" && d.assessments[0].status === "withheld");
@@ -193,7 +195,7 @@ check("#813 dated evidence section for a report", evidenceSection(d, { cutoff: "
     deployments: [{ implementation: "C", effective_from: "2027-01-15" }, { implementation: "A", effective_from: "2026-01-01" }, { implementation: "B", effective_from: "2026-11-01" }],
     assessments: [{ id: "old", implementation: "A", date: "2026-06-01" }, { id: "now", implementation: "B", date: "2026-11-05" }, { id: "none", date: "2026-11-06" }, { id: "later", implementation: "B", date: "2026-12-20" }],
     parameters: [{ name: "LT", value: "0.80", effective_at: "2026-01-01" }, { name: "LT", value: "0.78", effective_at: "2026-10-01" }, { name: "LT", value: "0.70", proposed_at: "2026-12-01", effective_at: "2027-01-01" }, { name: "Cap", value: "5", effective_at: "2026-02-01" }],
-    liquidity: { tvl: "10", debt_outstanding: "6", sources: [{ tvl: "10" }, { tvl: "9" }] },
+    liquidity: { at: "2026-12-09", tvl: "10", debt_outstanding: "6", sources: [{ tvl: "10" }, { tvl: "9" }] },
     audits: [{ ref: "AUD-9", date: "2025-12-01" }], incidents: [{ title: "Oracle paused", at: "2026-09-01" }],
   };
   const at = (day, over = {}) => buildDossier({ ...input, ...over }, { at: day });
@@ -209,6 +211,82 @@ check("#813 dated evidence section for a report", evidenceSection(d, { cutoff: "
   check("#813 a section for an earlier cutoff is refused from a later dossier, and built at that date it shows the version of then", threw === "TypeError" && early.implementation === "A" && early.deployments[1].state === "scheduled");
   const member = openBook("bk_mine", books, "me", { market: "syn-lend:weth" });
   check("#813 a book opens for its member with the affected position marked, and for nobody else", member.positions[0].affected === true && openBook("bk_theirs", books, "me", {}) === null && openBook("bk_mine", books, "nobody", {}) === null && openBook("bk_absent", books, "me", {}) === null);
+}
+
+{ // Price sources, readings, contracts and controls joined to the dossier.
+  const build = (k, over = {}, at = RESEARCH_AT) => buildDossier({ ...DOSSIERS[k], ...over }, { at });
+  const L = build("lending"), dim = (x, id) => x.dimensions.find((d) => d.id === id);
+  check("#813 there is a sample for each market family, with that family's dimensions only", Object.keys(DIMENSIONS).every((k) => DOSSIERS[k]?.kind === k && build(k).dimensions.map((d) => d.id).join() === DIMENSIONS[k].join()));
+  const weth = (at) => build("lending", {}, at).oracles.filter((o) => o.market === "syn-lend:weth").map((o) => `${o.source}:${o.state}`).join();
+  check("#813 a changed price source closes the old interval of that market only", weth("2026-11-19") === "feed-A:current,feed-B:scheduled" && weth("2026-11-20") === "feed-A:superseded,feed-B:current" && L.oracles.find((o) => o.market === "syn-lend:usdc").effective_to === null);
+  const use = L.measures.filter((m) => m.dimension === "utilization");
+  check("#813 two readings at one time that differ give no value; one alone does", use[0].value === "83.3" && use[1].value === null && use[1].state === "conflicting" && use[1].values.join() === "61.0,64.5", use);
+  const m = (rows) => build("vault", { measures: rows.map((r) => ({ dimension: "pending_exits", source: "s", ...r })) }).measures;
+  check("#813 a newer reading replaces an older one without a conflict, and a later one is not known yet", m([{ value: "1", at: "2026-12-02" }, { value: "2", at: "2026-12-05", source: "t" }, { value: "3", at: "2026-12-11" }]).map((x) => `${x.value}:${x.state}`).join() === "2:measured");
+  check("#813 a reading from before the current version says so; one on its first day does not", m([{ value: "1", at: "2026-11-30" }])[0].state === "before_current_version" && m([{ value: "1", at: "2026-12-01" }])[0].state === "measured");
+  check("#813 a dimension without evidence is unknown, never zero", dim(build("staking"), "validator_concentration").evidence.length === 0 && dim(build("staking"), "validator_concentration").applicability === "unknown");
+  check("#813 evidence for a dimension recorded as not applicable is a conflict", dim(build("dex"), "oracle").contradicted && !dim(L, "oracle").contradicted && !dim(build("dex", { oracles: [] }), "oracle").contradicted);
+  check("#813 a proposed or scheduled value is never evidence for its dimension", dim(L, "liquidation_params").evidence.map((e) => e.value).join() === "0.80,0.90" && dim(build("vault"), "caps").evidence.map((e) => e.value).join() === "25000000");
+  check("#813 TVL is evidence for no dimension", Object.keys(DOSSIERS).every((k) => { const x = build(k, { conflicts: [] }); return !JSON.stringify(x.dimensions).includes(`"${DOSSIERS[k].liquidity.tvl}"`); }));
+
+  // The browser reads control records by the rules of the #506 module. Same records, same answer.
+  const full = (o) => ({ protocol_id: "prt_sample", chain_id: "eip155:1", address: "0x" + "a1".repeat(20), ...o });
+  const all = Object.values(DOSSIERS).flatMap((x) => x.controls.map((o) => ({ ...o, address: x.contracts.find((c) => c.id === o.contract)?.address })));
+  const bad = all.flatMap((o) => { const { contract, ...rec } = o; return validateControlObservation({ ...full(rec), address: o.address, protocol_id: "prt_00000000000000000000000000" }).problems.filter((p) => p !== "protocol_id_not_prt"); });
+  check("#813 every sample control is a valid #506 observation of a listed contract", !bad.length && all.every((o) => o.address && CONTROL_FACET_NAMES.includes(o.facet)) && Object.values(DOSSIERS).every((x) => x.contracts.every((c) => PROXY_PATTERNS.includes(c.proxy_pattern))), bad);
+  const states = [["value", 4], ["value", 3], ["none", null], ["unknown", null]], days = ["2026-12-01", "2026-12-02"], differ = [];
+  let cases = 0;
+  const obs = (i, src, day, closes) => ({ contract: "c", facet: "signer_count", value_state: states[i][0], value: states[i][1], observed_at: `${day}T00:00:00Z`, recorded_at: `${day}T01:00:00Z`, source_class: "chain_state", source_ref: src, ...(closes ? { closes_prior: true } : {}) });
+  for (const at of ["2026-11-30T00:00:00Z", "2026-12-01T12:00:00Z", "2026-12-03T00:00:00Z"]) for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) for (const src of ["r1", "r2"]) for (const d1 of days) for (const closes of [false, true]) {
+    const rows = [obs(a, "r1", d1), obs(b, src, "2026-12-02", closes)], mine = controlFact(rows, at), theirs = controlState(rows, { as_of: at }); cases++;
+    if (mine.state !== theirs.state || (mine.value ?? null) !== (theirs.value ?? null)) differ.push([rows.map((r) => [r.value_state, r.value, r.source_ref, r.observed_at, r.closes_prior]), at, mine.state, theirs.state]);
+  }
+  check(`#813 the screen and the #506 module agree on ${cases} combinations of two observations`, cases === 384 && !differ.length, differ.slice(0, 3));
+  const fact = (k, contract, facet) => build(k).controls.find((c) => c.contract === contract && c.facet === facet);
+  check("#813 absent, not assessed, in dispute and changed stay four different things", fact("lending", "feed", "timelock_delay").state === "none" && fact("lending", "pool", "pause_power").state === "unknown" && fact("lending", "pool", "multisig_threshold").state === "conflicting" && fact("lending", "pool", "timelock_delay").value === 86400);
+  const events = L.control_timeline.filter((e) => e.kind === "control_observed").map((e) => e.detail);
+  check("#813 a shortened delay is two events, a dispute between sources one, and the unknown none", events.filter((e) => /timelock delay: \d/.test(e)).length === 2 && events.filter((e) => /multisig threshold/.test(e)).join() === "Lending pool, multisig threshold: Withheld: sources disagree" && !events.some((e) => /pause/.test(e)), events);
+  check("#813 a contract whose proxy state is not recorded is unknown, not fixed", build("lending", { contracts: [{ id: "x", role: "X" }] }).contracts[0].proxy_pattern === "unknown" && L.contracts[2].implementation === "not_applicable");
+
+  // Found by an independent check (2027-01-02): in each of these the dossier said more than its records show.
+  const dai = (x) => x.oracles.filter((o) => o.market === "syn-lend:dai").map((o) => `${o.source}:${o.state}`).join(), ev = (x, id) => dim(x, id).evidence;
+  check("#813 two price sources for one market from one date: neither is current, and the evidence has no value", dai(L) === "feed-D:conflicting,feed-E:conflicting" && ev(L, "oracle").filter((e) => e.market === "syn-lend:dai").map((e) => [e.value, e.state, e.values.join()].join("|")).join() === "|conflicting|feed-D,feed-E", ev(L, "oracle"));
+  const src = (rows) => build("dex", { oracles: rows.map(([source, effective_from]) => ({ market: "m:x", source, effective_from })) }).oracles.map((o) => `${o.source}:${o.state}:${o.effective_to}`).join();
+  check("#813 one source given twice is no dispute; a later source ends an old dispute; a coming one is scheduled", src([["a", "2026-01-01"], ["a", "2026-01-01T00:00:00Z"]]) === "a:current:null" && src([["a", "2026-01-01"], ["b", "2026-01-01"], ["c", "2026-02-01"]]) === "a:superseded:2026-02-01,b:superseded:2026-02-01,c:current:null" && src([["a", "2027-01-01"], ["b", "2027-01-01"]]) === "a:scheduled:null,b:scheduled:null");
+  check("#813 two implementations from one date: the version is unknown, and nothing is covered by it", (() => { const x = build("vault", { deployments: [{ implementation: "P", effective_from: "2026-01-01" }, { implementation: "Q", effective_from: "2026-01-01" }], assessments: [{ id: "a", implementation: "Q", date: "2026-02-01" }] }); return x.current_implementation === null && x.assessments[0].status === "withheld"; })());
+  check("#813 a superseded or scheduled price source is no evidence", ev(L, "oracle").filter((e) => e.market === "syn-lend:weth").map((e) => e.value).join() === "feed-B" && ev(build("lending", {}, "2026-11-19"), "oracle").filter((e) => e.market === "syn-lend:weth").map((e) => e.value).join() === "feed-A");
+
+  check("#813 a parameter of one market does not replace that of another", L.parameters.filter((p) => p.effective_at).map((p) => `${p.market}:${p.value}:${p.state}`).join() === "syn-lend:weth:0.80:effective,syn-lend:usdc:0.90:effective");
+  const par = build("vault", { parameters: ["5", "6", "6"].map((value) => ({ name: "Deposit cap", value, effective_at: "2026-05-01", dimension: "caps" })) });
+  check("#813 two values of one parameter from one date: neither is in effect", par.parameters.every((p) => p.state === "conflicting") && ev(par, "caps").map((e) => [e.value, e.values.join()].join("|")).join() === "|5,6" && /Withheld/.test(evidenceSection(par, { cutoff: RESEARCH_AT }).parameters[0].label), ev(par, "caps"));
+
+  for (const k of ["tvl", "available_withdrawals", "credit_limits", "debt_outstanding"]) {
+    const x = build("lending", { liquidity: { at: "2026-12-09", [k]: "10", sources: [{ [k]: "10" }, { [k]: "99" }] } }), id = { available_withdrawals: "liquidity_available", credit_limits: "credit_limits", debt_outstanding: "debt_outstanding" }[k];
+    check(`#813 two sources that differ about ${k} give no figure and no measured evidence`, x.liquidity[k] === null && x.conflicts.map((c) => c.field).join() === k && (!id || ev(x, id).map((e) => [e.value, e.state].join("|")).join() === "|conflicting"), x.liquidity);
+  }
+  check("#813 the sample vault shows such a dispute", build("vault").liquidity.available_withdrawals === null && build("vault").conflicts[0].values.join() === "3000000,2600000");
+
+  const old = build("lending", {}, "2026-01-01");
+  check("#813 a dossier of 1 January holds no contract record, version or figure from later", !old.contracts.length && !JSON.stringify(old.contracts).includes("0ximplB") && old.liquidity.tvl === null && old.liquidity.available_withdrawals === null && !old.conflicts.length && !ev(old, "liquidity_available").length, [old.contracts, old.liquidity]);
+  check("#813 a contract recorded after the dossier's date is not in the sample", DOSSIERS.lending.contracts.some((c) => c.id === "pool-2") && !L.contracts.some((c) => c.id === "pool-2"));
+  const con = (over, at) => build("lending", { contracts: [{ id: "pool", role: "P", proxy_pattern: "transparent", implementation: "0ximplB", observed_at: "2026-10-15", ...over }] }, at).contracts[0];
+  check("#813 a version that is not in effect at the date is unknown, one that is shows, and a record without a date proves nothing", con({}, "2026-10-20").implementation === "unknown" && con({}).implementation === "0ximplB" && con({ implementation: "0ximplA" }).implementation === "unknown" && con({ observed_at: undefined }).implementation === "unknown" && con({ observed_at: undefined, proxy_pattern: "not_a_proxy" }).proxy_pattern === "unknown" && con({ implementation: "0xother" }).implementation === "0xother");
+  check("#813 figures without a date are unknown; what does not apply still says so", (() => { const x = build("dex", { liquidity: { tvl: "5", not_applicable: ["credit_limits"] } }); return x.liquidity.tvl === null && x.figures_not_applicable.join() === "credit_limits"; })());
+
+  const u = m([{ value: "83", unit: "%", at: "2026-12-02" }, { value: "83", unit: "bps", at: "2026-12-02", source: "t" }])[0];
+  check("#813 83 % and 83 bps are not one reading", u.value === null && u.state === "conflicting" && u.values.join() === "83 %,83 bps", u);
+  const cur = (rows, over = {}) => dim(build("vault", { controls: rows.map(([facet, value, o = {}]) => ({ contract: "vault", facet, value_state: value === null ? "none" : "value", value, observed_at: "2026-12-02T00:00:00Z", recorded_at: "2026-12-02T01:00:00Z", source_ref: "r1", ...o })), ...over }), "curator_authority");
+  const gone = cur([["admin_role", null]]), none = cur([["admin_role", null]], { applicability: { curator_authority: "not_applicable" } });
+  check("#813 a curator role that was checked and is absent is said, and agrees with “does not apply”", gone.evidence.map((e) => `${e.value}|${e.state}`).join() === "None — checked and absent|absent" && !none.contradicted && cur([["admin_role", "k"]], { applicability: { curator_authority: "not_applicable" } }).contradicted, gone);
+  check("#813 only the admin role speaks for the curator", cur([["upgrade_authority", "k"], ["timelock_delay", 5]]).evidence.length === 0);
+  const two = cur([["admin_role", "k", { holder_type: "eoa" }], ["admin_role", "k", { holder_type: "multisig", source_ref: "r2" }]]);
+  check("#813 two sources that differ only about the kind of holder are in dispute, and the dispute is shown", two.evidence.map((e) => `${e.value}|${e.state}`).join() === "null|conflicting", two);
+  check("#813 an event of protocol “acme” does not touch a market of protocol “acme:v2”", affectedPositions({ protocol: "acme" }, [{ id: "b", members: ["me"], positions: [{ id: "x", market: "acme:v2:weth" }, { id: "y", market: "acme:weth" }, { id: "z", market: "acme" }] }], "me").affected.map((a) => a.position_id).join() === "y");
+
+  const hit = (k, test, who = "you") => affectedPositions(build(k).control_timeline.find(test), DOSSIER_BOOKS, who).affected.map((a) => a.position_id).join();
+  check("#813 an event of one market touches that market; one of the protocol touches all of its markets and no other protocol's", hit("lending", (e) => e.kind === "price_source" && e.detail === "feed-B") === "p1" && hit("lending", (e) => e.detail === "0ximplB") === "p1,p2" && hit("dex", (e) => e.kind === "implementation") === "p3" && hit("vault", (e) => e.kind === "implementation") === "");
+  check("#813 no event of any sample shows a viewer without access anything", Object.keys(DOSSIERS).every((k) => build(k).control_timeline.every((e) => { const a = affectedPositions(e, DOSSIER_BOOKS, "nobody"); return !a.affected.length && !/bk_|"p\d"/.test(JSON.stringify(a)); })));
+  check("#813 an event that names neither market nor protocol touches nothing", affectedPositions({}, DOSSIER_BOOKS, "you").affected.length === 0 && openBook("bk_sample", DOSSIER_BOOKS, "you", undefined).positions.every((p) => !p.affected));
 }
 
 /* ============ #814 class sections ============ */

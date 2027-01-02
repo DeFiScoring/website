@@ -17,7 +17,7 @@ import {
   incidentAttachment, protocolAttachment, classAttachment, lookthroughAttachment, attachmentDraft, attachmentHandoff, toIso,
 } from "../assets/js/pro/attachments.js";
 import {
-  CASE_EVENTS, CASE_DELIVERIES, INBOX_BOOK, DOSSIER_INPUT, RESEARCH_AT, CLASS_SUBJECTS, CLASS_PEERS, LOOKTHROUGH,
+  CASE_EVENTS, CASE_DELIVERIES, INBOX_BOOK, DOSSIER_INPUT, DOSSIERS, RESEARCH_AT, CLASS_SUBJECTS, CLASS_PEERS, LOOKTHROUGH,
 } from "../assets/js/pro/screen-samples.js";
 
 const results = [];
@@ -91,11 +91,19 @@ const dossier = buildDossier(DOSSIER_INPUT, { at: RESEARCH_AT });
 const prot = protocolAttachment(evidenceSection(dossier, { cutoff: RESEARCH_AT }), { book_id: BOOK });
 {
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [prot] }));
+  check("#813 in a report, sources in dispute are withheld with the reason, and each parameter names its market", prot.rows.filter((r) => r.label === "Price source of syn-lend:dai").map((r) => `${r.state}|${r.reason}`).join() === "conflicting|Sources disagree,conflicting|Sources disagree" && prot.rows.find((r) => r.label === "Parameter Liquidation threshold, syn-lend:usdc")?.value === "0.90" && !prot.rows.some((r) => /Second lending pool/.test(r.label)));
   check("#813 protocol evidence: revision built, dated at the dossier cutoff", R.r.ok && prot.as_of === "2026-12-10T00:00:00Z");
   check("#813 renders in the appendix with its date and source route", R.model.attachments[0].section === "appendix" && /as of 10 Dec 2026, 00:00 UTC · from \/dashboard\/dossiers\/#protocol/.test(R.html));
   check("#813 stale assessment withheld; proposed threshold not in effect", prot.rows.some((r) => /Assessment as1/.test(r.label) && r.state === "withheld") && prot.rows.some((r) => r.state === "proposed" && r.reason === "Proposed — not in effect"));
   check("#813 TVL, available withdrawals, credit limits and debt are separate rows", ["TVL", "Available withdrawals", "Credit limits", "Debt outstanding"].every((l) => prot.rows.filter((r) => r.label === l).length === 1));
   check("#813 audit does not cover the current version; no safety claim", prot.rows.some((r) => r.state === "does_not_cover_current_version") && /not a general safety guarantee/.test(prot.notes.join(" ")) && !/\bsafe\b/i.test(JSON.stringify(prot.rows)));
+  const row = (a, l) => a.rows.find((r) => r.label === l);
+  check("#813 price sources, readings, contracts and controls are rows with their own dates", row(prot, "Utilization, syn-lend:weth").value === "83.3 %" && row(prot, "Utilization, syn-lend:weth").at === "2026-12-09T00:00:00Z" && /feed-B/.test(R.html) && row(prot, "Lending pool: timelock delay").value === "86400 seconds (24 hours)" && row(prot, "Price adapter: timelock delay").state === "none" && row(prot, "Lending pool: pause power").state === "unknown");
+  check("#813 what sources dispute has no value in the report", ["Utilization, syn-lend:usdc", "Lending pool: multisig threshold"].every((l) => row(prot, l).value == null && row(prot, l).state === "withheld" && /disagree/.test(row(prot, l).reason)));
+  const other = (k) => protocolAttachment(evidenceSection(buildDossier(DOSSIERS[k], { at: RESEARCH_AT }), { cutoff: RESEARCH_AT }), { book_id: BOOK });
+  check("#813 a section of each family builds a revision and prints", Object.keys(DOSSIERS).every((k) => { const x = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [other(k)] })); return x.r.ok && x.html.includes(DOSSIERS[k].protocol); }));
+  check("#813 a figure that does not apply says so, and is not unknown or zero", row(other("dex"), "Debt outstanding").state === "does_not_apply" && row(other("dex"), "Debt outstanding").value == null && row(other("dex"), "Available withdrawals").state === "unknown");
+  check("#813 a dimension without evidence is named in the report", row(other("staking"), "Risk dimension: slashing conditions").reason === "No evidence");
   check("#813 conflicting TVL sources are listed", prot.rows.some((r) => r.state === "conflicting" && /100000000 vs 98000000/.test(r.value)));
 }
 

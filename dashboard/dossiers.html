@@ -18,6 +18,7 @@ noindex: true
 <style>
   #pd-root .pr-table :is(th,td){overflow-wrap:break-word}
   @media(max-width:760px){#panel-news #pd-news-evidence table{min-width:0}}
+  .pd-evidence{list-style:none;margin:0;padding:0;display:grid;gap:4px}
   #panel-news{display:grid;gap:16px}
   #panel-news[hidden]{display:none}
   #panel-news :is(p,dl){margin-block:4px}
@@ -44,12 +45,14 @@ noindex: true
     <p class="pr-muted" id="pd-notice"></p>
     <div class="pr-tabs" role="tablist" aria-label="Dossier views">
       <button class="pr-btn pr-tab" role="tab" id="tab-protocol" aria-controls="panel-protocol" aria-selected="true">Protocol</button>
+      <button class="pr-btn pr-tab" role="tab" id="tab-contracts" aria-controls="panel-contracts" aria-selected="false" tabindex="-1">Contracts</button>
       <button class="pr-btn pr-tab" role="tab" id="tab-class" aria-controls="panel-class" aria-selected="false" tabindex="-1">Asset classes</button>
       <button class="pr-btn pr-tab" role="tab" id="tab-exposure" aria-controls="panel-exposure" aria-selected="false" tabindex="-1">Look-through</button>
       <button class="pr-btn pr-tab" role="tab" id="tab-news" aria-controls="panel-news" aria-selected="false" tabindex="-1">News impact</button>
     </div>
   </section>
   <section class="pr-card" role="tabpanel" id="panel-protocol" aria-labelledby="tab-protocol" tabindex="0"></section>
+  <section class="pr-card" role="tabpanel" id="panel-contracts" aria-labelledby="tab-contracts" tabindex="0" hidden></section>
   <section class="pr-card" role="tabpanel" id="panel-class" aria-labelledby="tab-class" tabindex="0" hidden></section>
   <section class="pr-card" role="tabpanel" id="panel-exposure" aria-labelledby="tab-exposure" tabindex="0" hidden></section>
   <section class="pr-card" role="tabpanel" id="panel-news" aria-labelledby="tab-news" tabindex="0" hidden></section>
