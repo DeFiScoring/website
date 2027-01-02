@@ -41,7 +41,7 @@ export const isLogOf = (l, r) => !!l && l.blockNumber >= r.fromBlock && l.blockN
 const isStr = (s) => typeof s === "string" && s.length > 0;
 const isDec = (s) => typeof s === "string" && /^(0|[1-9][0-9]*)$/.test(s);
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
-const isPlaced = (v) => !!v && isBlockNo(v.blockNumber) && isStr(v.blockHash) && isBlockNo(v.transactionIndex) && !!v.raw && typeof v.raw === "object";
+const isPlaced = (v) => !!v && isBlockNo(v.blockNumber) && isStr(v.blockHash) && isBlockNo(v.transactionIndex) && isBlockNo(v.type) && !!v.raw && typeof v.raw === "object";
 const isIn = (x, b) => x.blockNumber === b.number && same(x.blockHash, b.hash);
 const blockRef = (r) => r && (isBlockNo(r.block) || isStr(r.blockHash));
 

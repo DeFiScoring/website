@@ -17,8 +17,8 @@ Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
 | `getStorageAt` | `{ address, slot, block \| blockHash }` | opaque string: one whole word | `state_at_block` |
 | `getLogs` | `{ fromBlock, toBlock, address?, topics? }` | `[{ blockNumber, blockHash, logIndex, transactionHash?, … }]` | `logs` |
 | `getBlockTransactions` | `{ block }` or `{ blockHash }` | transaction hashes, in order | `bodies` |
-| `getTransaction` | `{ hash }` | `{ hash, blockNumber, blockHash, transactionIndex, from, to, value, nonce, gasLimit, input, raw }` | `transactions` |
-| `getReceipt` | `{ hash }` | `{ transactionHash, blockNumber, blockHash, transactionIndex, from, to, contractAddress, status, gasUsed, cumulativeGasUsed, effectiveGasPrice, logs, raw }` | `receipts` |
+| `getTransaction` | `{ hash }` | `{ hash, blockNumber, blockHash, transactionIndex, type, from, to, value, nonce, gasLimit, input, raw }` | `transactions` |
+| `getReceipt` | `{ hash }` | `{ transactionHash, blockNumber, blockHash, transactionIndex, type, from, to, contractAddress, status, gasUsed, cumulativeGasUsed, effectiveGasPrice, logs, raw }` | `receipts` |
 | `getFeeData` | `{}` | `{ gasPrice, maxPriorityFeePerGas }`, decimal strings; the second is null when the source does not have it | `latest_block` |
 | `indexTokenHoldings` | `{ address }` | `[{ token, amount }]` | `index_token_discovery` |
 | `indexTransfers` | `{ address }` | `[…]` | `index_transfer_history` |
@@ -88,12 +88,18 @@ is off by default.
 
   All receipts of a block together show more: their event numbers start at 0 without a hole, and the `receiptsRoot` of
   the block header covers the events whole.
-- **`checkReceipts(block, receipts)`** in `worker/lib/chain/receipts-root.js` makes that check, with the block from
-  `getBlock` and a receipt for each of its transactions. It sends nothing. It also compares the order, the event numbers
-  and the gas. Three limits:
-  - `from`, `to`, `contractAddress` and `effectiveGasPrice` are not under the root, so they stay the source's word.
-  - The block's own hash is not computed. A source that makes up the header too is found only by a second source.
-  - It knows Ethereum's receipt types 0 to 4. Another type is `unsupported`. Other networks have other rules.
+- **`checkReceipts({ networkId, block, receipts, transactions })`** in `worker/lib/chain/receipts-root.js` makes that
+  check, with the block from `getBlock` and a receipt for each of its transactions. It sends nothing. It also compares
+  the order, the event numbers and the gas.
+  - **Transaction hashes are a separate question.** The receipts root does not name the transactions. Without
+    `transactions` the result says `transaction_hashes: "unchecked"`: the events are the block's, but which transaction
+    made them is the source's word. Such a block is **not fully checked**. With the values of `getTransaction`, every
+    hash and the header's `transactionsRoot` are computed again, and the result says `"checked"`.
+  - **Only networks whose rules are listed.** That is Ethereum's main network now. Every other one is `unsupported`.
+    Polygon's state-sync receipt is outside the root and looks like an ordinary one, so it needs a rule of its own.
+  - **Types 0 to 4.** Another type is `unsupported`.
+  - **Not covered:** the sender, and a receipt's `to`, `contractAddress` and `effectiveGasPrice` stay the source's word.
+    The block's own hash is not computed, so a source that makes up the header too is found only by a second source.
 - **`status` is `null`** for a receipt from before the Byzantium fork. It recorded no result then.
 - **Not routable yet.** The registry table allows eight capability names, and `bodies`, `transactions` and `receipts`
   are not among them. A router finds no eligible endpoint for these reads until a later migration adds the names.

@@ -96,9 +96,9 @@ export function simOperations(endpoint, { expected, timeoutMs = 5000, ChainError
       const t = answer(endpoint.transaction(String(req.hash).toLowerCase(), kind)), at = { blockNumber: t.blockNumber, blockHash: t.blockHash, transactionIndex: t.transactionIndex };
       return { value: view(t, at), block: { number: t.blockNumber, hash: t.blockHash }, finality: "at_block" };
     });
-    ops.getTransaction = mined("transactions", (t, at) => ({ hash: t.hash, ...at, from: t.from, to: t.to, value: t.value, nonce: t.nonce, gasLimit: t.gasLimit, input: t.input, raw: rpcTransaction(t) }));
+    ops.getTransaction = mined("transactions", (t, at) => ({ hash: t.hash, ...at, type: 0, from: t.from, to: t.to, value: t.value, nonce: t.nonce, gasLimit: t.gasLimit, input: t.input, raw: rpcTransaction(t) }));
     ops.getReceipt = mined("receipts", (t, at) => ({
-      transactionHash: t.hash, ...at, from: t.from, to: t.to, contractAddress: t.contractAddress, status: "success", gasUsed: t.gasUsed, cumulativeGasUsed: t.cumulativeGasUsed, effectiveGasPrice: "1500000000",
+      transactionHash: t.hash, ...at, type: 0, from: t.from, to: t.to, contractAddress: t.contractAddress, status: "success", gasUsed: t.gasUsed, cumulativeGasUsed: t.cumulativeGasUsed, effectiveGasPrice: "1500000000",
       logs: t.logs.map((l) => ({ blockNumber: t.blockNumber, blockHash: t.blockHash, logIndex: l.logIndex, address: l.address, topics: logTopics(l), data: logData(l) })), raw: rpcReceipt(t),
     }));
     ops.getNonceAt = async (req) => run(() => {

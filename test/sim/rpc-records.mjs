@@ -60,3 +60,18 @@ export function receiptsRootOf(receipts) {
     seq(r.logs.map((l) => seq([str(l.address.slice(2)), seq(l.topics.map((x) => str(x.slice(2)))), str(l.data.slice(2))]))),
   ])));
 }
+
+/** A signed transaction as it stands in a block, in hex, apart from worker/lib/chain/receipts-root.js. Field lists of EIP-155, 2930, 1559, 4844 and 7702. */
+export function signedTransaction(t) {
+  const n = (k) => str(num(t[k])), b = (v) => str((v ?? "0x").slice(2)), call = [n("gas"), b(t.to), n("value"), b(t.input)];
+  const access = () => seq(t.accessList.map((a) => seq([b(a.address), seq(a.storageKeys.map(b))]))), tip = () => [n("maxPriorityFeePerGas"), n("maxFeePerGas")];
+  const signature = ["v", "r", "s"].map(n), start = () => [n("chainId"), n("nonce")];
+  return [
+    () => seq([n("nonce"), n("gasPrice"), ...call, ...signature]),
+    () => "01" + seq([...start(), n("gasPrice"), ...call, access(), ...signature]),
+    () => "02" + seq([...start(), ...tip(), ...call, access(), ...signature]),
+    () => "03" + seq([...start(), ...tip(), ...call, access(), n("maxFeePerBlobGas"), seq(t.blobVersionedHashes.map(b)), ...signature]),
+    () => "04" + seq([...start(), ...tip(), ...call, access(), seq(t.authorizationList.map((a) => seq([str(num(a.chainId)), b(a.address), ...["nonce", "yParity", "r", "s"].map((k) => str(num(a[k])))]))), ...signature]),
+  ][Number(t.type)]();
+}
+export const hashOf = (h) => "0x" + kec(h);

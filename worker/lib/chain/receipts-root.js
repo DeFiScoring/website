@@ -9,14 +9,20 @@
 //
 // Three things are outside that hash and are checked beside it: the order
 // against the header's own list, the event numbers, and the gas of each
-// receipt. `from`, `to`, `contractAddress` and `effectiveGasPrice` are outside
-// it too and stay the source's word. So does the header: nothing here computes
-// the block's own hash, and a source that makes up both is only found by a
-// second source.
+// receipt. Outside it and not checked: `from`, `to`, `contractAddress` and
+// `effectiveGasPrice`.
 //
-// Ethereum's rules. Another network may leave receipts out of the root or count
-// their gas in another way (Polygon's state-sync receipt does both), so a
-// refusal there does not show that the source is wrong.
+// The receipts root does not name the transactions. Without them a receipt can
+// carry another transaction's hash, and the result says so:
+// `transaction_hashes: "unchecked"`. With the full transactions each hash is
+// computed again, and the header's `transactionsRoot` from all of them.
+//
+// Only for a network whose rules are listed here. Others leave receipts out of
+// the root or count gas in another way: Polygon's state-sync receipt does both
+// and looks like an ordinary one, so a source that hides it would pass.
+//
+// The header stays the source's word: nothing here computes the block's own
+// hash. A source that makes up both is only found by a second source.
 //
 // Pure: no request is sent. The caller reads the block and the receipts.
 // ----------------------------------------------------------------------------
@@ -70,38 +76,76 @@ function node(entries, depth) {
 /** A node of 32 bytes or more is named by its hash, a shorter one stands there itself. */
 function child(entries, depth) { const n = node(entries, depth); return n.length < 32 ? new Encoded(n) : keccak_256(n); }
 
-/** One receipt as the tree holds it. Ethereum's types 0 to 4; another type may have other fields, so it is refused. */
-function encoded(r) {
-  const type = r.raw.type == null ? 0 : /^0x[0-9a-f]{1,2}$/i.test(r.raw.type) ? Number(r.raw.type) : NaN;
-  if (!(type >= 0 && type <= 4)) throw new ChainError("unsupported", "receipt_type");
+// Networks with Ethereum's rules for both roots. Add one only with its own check against real blocks.
+const NETWORKS = Object.freeze(["eip155:1"]);
+const known = (type, detail) => { if (!(type >= 0 && type <= 4)) throw new ChainError("unsupported", detail); return type; };   // another type may have other fields
+const typed = (type, fields) => (type ? join([[type], rlp(fields)]) : rlp(fields));
+
+/** One receipt as the tree holds it. */
+function receiptLeaf(r) {
   const result = r.status === null ? bytesOf(r.raw.root) : r.status === "success" ? Uint8Array.of(1) : new Uint8Array();
-  const body = rlp([result, numberBytes(r.cumulativeGasUsed), bytesOf(bloomOf(r.logs)), r.logs.map((l) => [bytesOf(l.address), l.topics.map(bytesOf), bytesOf(l.data)])]);
-  return type ? join([[type], body]) : body;
+  return typed(known(r.type, "receipt_type"), [result, numberBytes(r.cumulativeGasUsed), bytesOf(bloomOf(r.logs)), r.logs.map((l) => [bytesOf(l.address), l.topics.map(bytesOf), bytesOf(l.data)])]);
+}
+
+/** One signed transaction as the tree holds it, from the node's own record. Its hash is the hash of these bytes. */
+function transactionLeaf({ type, raw: t }) {
+  const n = (v) => { if (typeof v !== "string" || !/^0x[0-9a-f]+$/i.test(v)) throw bad("transaction"); return numberBytes(v); };
+  const b = (v) => { if (typeof v !== "string" || !/^0x([0-9a-f]{2})*$/i.test(v)) throw bad("transaction"); return bytesOf(v); };
+  const to = t.to == null ? new Uint8Array() : b(t.to), call = [n(t.gas), to, n(t.value), b(t.input)], end = [n(t.yParity ?? t.v), n(t.r), n(t.s)];
+  if (known(type, "transaction_type") === 0) return rlp([n(t.nonce), n(t.gasPrice), ...call, n(t.v), n(t.r), n(t.s)]);
+  const access = t.accessList.map((a) => [b(a.address), a.storageKeys.map(b)]);
+  const fee = type === 1 ? [n(t.gasPrice)] : [n(t.maxPriorityFeePerGas), n(t.maxFeePerGas)];
+  const more = type === 3 ? [n(t.maxFeePerBlobGas), t.blobVersionedHashes.map(b)]
+    : type === 4 ? [t.authorizationList.map((a) => [n(a.chainId), b(a.address), n(a.nonce), n(a.yParity), n(a.r), n(a.s)])] : [];
+  return typed(type, [n(t.chainId), n(t.nonce), ...fee, ...call, access, ...more, ...end]);
 }
 
 /**
- * checkReceipts(block, receipts)
- *   block     the value of getBlock, with the node's own header in `raw`
- *   receipts  the values of getReceipt for every transaction of the block, in order
- * Returns { receipts, logs }: how many of each the block has. Throws a
- * ChainError: malformed when they are not the block's receipts, unsupported
- * when this cannot be told.
+ * checkReceipts({ networkId, block, receipts, transactions })
+ *   networkId     the network the source was verified for; one without listed rules is refused
+ *   block         the value of getBlock, with the node's own header in `raw`
+ *   receipts      the values of getReceipt for every transaction of the block, in order
+ *   transactions  the values of getTransaction for the same, or left out
+ * Returns { receipts, logs, transaction_hashes }: how many of each the block
+ * has, and "checked" or "unchecked". Without transactions it is "unchecked":
+ * the events are the block's, but which transaction made them is the source's
+ * word. Throws a ChainError: malformed when they are not the block's,
+ * unsupported when this cannot be told.
  */
-export function checkReceipts(block, receipts) {
+export function checkReceipts({ networkId, block, receipts, transactions = null } = {}) {
+  if (!NETWORKS.includes(networkId)) throw new ChainError("unsupported", "network_rules");
+  try { return check(block, receipts, transactions); }
+  catch (e) { throw e instanceof ChainError ? e : bad("record"); }   // a field that is not there is a record that cannot be read
+}
+
+function check(block, receipts, transactions) {
   const header = block?.raw;
   if (!header || !isHash(header.receiptsRoot)) throw new ChainError("unsupported", "no_receipts_root");
-  if (!same(header.hash, block.hash)) throw bad("foreign_header");
+  if (!same(header.hash, block.hash) || Number(header.number) !== block.number) throw bad("foreign_header");
   const body = readBody(header.transactions);
   if (!Array.isArray(receipts) || receipts.length !== body.length) throw bad("receipt_count");
-  const leaves = receipts.map(encoded);   // first: of a receipt type this does not know, it says nothing
+  const leaves = receipts.map(receiptLeaf);   // first: of a receipt type this does not know, it says nothing
+  const placed = (x, i) => same(x.blockHash, block.hash) && x.blockNumber === block.number && x.transactionIndex === i;
   let logs = 0, gas = 0n;
   receipts.forEach((r, i) => {
-    if (!same(r?.transactionHash, body[i]) || !same(r.blockHash, block.hash) || r.blockNumber !== block.number || r.transactionIndex !== i) throw bad("foreign_receipt");
+    if (!same(r.transactionHash, body[i]) || !placed(r, i)) throw bad("foreign_receipt");
     for (const l of r.logs) if (l.logIndex !== logs++) throw bad("block_log_sequence");
     gas += BigInt(r.gasUsed);
     if (gas !== BigInt(r.cumulativeGasUsed)) throw bad("receipt_gas");
   });
   if (!/^0x[0-9a-f]+$/i.test(header.gasUsed ?? "") || BigInt(header.gasUsed) !== gas) throw bad("block_gas");
   if (!same(listRoot(leaves), header.receiptsRoot)) throw bad("receipts_root");
-  return { receipts: receipts.length, logs };
+  if (transactions !== null) checkTransactions(header, body, transactions, placed);
+  return { receipts: receipts.length, logs, transaction_hashes: transactions === null ? "unchecked" : "checked" };
+}
+
+function checkTransactions(header, body, transactions, placed) {
+  if (!isHash(header.transactionsRoot)) throw new ChainError("unsupported", "no_transactions_root");
+  if (!Array.isArray(transactions) || transactions.length !== body.length) throw bad("transaction_count");
+  const leaves = transactions.map(transactionLeaf);
+  transactions.forEach((t, i) => {
+    if (!same(t.hash, body[i]) || !placed(t, i)) throw bad("foreign_transaction");
+    if (!same(hexOf(keccak_256(leaves[i])), body[i])) throw bad("transaction_hash");
+  });
+  if (!same(listRoot(leaves), header.transactionsRoot)) throw bad("transactions_root");
 }
