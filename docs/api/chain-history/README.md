@@ -54,7 +54,10 @@ transactions, receipts, logs, state and each kind of transfer. Both ends of a
 range are included. Ranges and gaps together fill 0 to the checkpoint.
 
 - One method never vouches for another. Headers from block 0 say nothing about
-  receipts.
+  receipts. An answer needs every method that it carries: a block needs headers
+  and bodies, a block with whole transactions also transactions, and a receipt
+  also logs. That something does not exist needs headers and bodies for a block,
+  transactions for a transaction and receipts for a receipt, each over the whole history.
 - A range needs every block checked against an independent source. One probe or
   a sample is not enough. Nothing measured means `none`.
 - **Stored but not checked is a gap too,** with the reason `not_checked`. Such a
