@@ -7,7 +7,7 @@ Sample: 20,000 requests, 200 customers, seed 1884, scaled to a month. Free allow
 
 ## Platform cost, known part only
 
-**Every amount is a lower bound.** Not in it, because no dated price or measurement exists: `worker_cpu_ms`, `do_duration_gb_s`, `batch_compute_s`, `bandwidth_gb`. Stored data, the source, support and payment fees are also missing.
+**Every amount is a lower bound.** Not in it, because no dated price or measurement exists: `worker_cpu_ms`, `do_duration_gb_s`, `do_rows_written`, `batch_compute_s`, `bandwidth_gb`. Stored data, the source, support and payment fees are also missing.
 
 | Condition | USD a month at 1M requests | USD a month at 10M requests | USD a month at 100M requests | USD per 1,000 requests |
 |---|---:|---:|---:|---:|
@@ -76,7 +76,7 @@ Each of these needs a value, a source and the date it was read:
 - `owned.rebuild_usd_each`
 - `owned.rebuilds_per_year`
 
-**Full cost of one network,** with data, support and payment fees: 12 months, managed: unknown, 14 inputs missing; 36 months, managed: unknown, 14 inputs missing.
+**Full cost of one network,** with data, support and payment fees: 12 months, managed: unknown, 15 inputs missing; 36 months, managed: unknown, 15 inputs missing.
 
 ## Proposed test gates
 

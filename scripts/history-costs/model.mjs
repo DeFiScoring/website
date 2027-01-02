@@ -20,7 +20,7 @@ import { priceOf } from "../../worker/lib/cost-model.js";
 export const TYPES = Object.freeze(["simple_lookup", "historical_state", "dense_log_page", "transfer_index_page", "bulk_job"]);
 export const CONDITIONS = Object.freeze(["cold_cache", "warm_cache", "one_large_payer", "duplicate_deliveries", "upstream_throttled", "on_standby"]);
 /** Meters the model counts. `rpc_calls` is the source and has its own comparison. */
-export const PLATFORM_METERS = Object.freeze(["worker_requests", "worker_cpu_ms", "do_requests", "do_duration_gb_s", "queue_operations", "d1_rows_read", "kv_reads", "kv_writes", "r2_class_a", "r2_class_b", "batch_compute_s", "bandwidth_gb"]);
+export const PLATFORM_METERS = Object.freeze(["worker_requests", "worker_cpu_ms", "do_requests", "do_duration_gb_s", "do_rows_written", "queue_operations", "d1_rows_read", "kv_reads", "kv_writes", "r2_class_a", "r2_class_b", "batch_compute_s", "bandwidth_gb"]);
 const MONTH_S = 30 * 24 * 3600;
 
 const rate = (v) => typeof v === "number" && v >= 0 && v <= 1;
@@ -35,6 +35,7 @@ export function profileProblems(doc) {
   if (Math.abs(Object.values(types).reduce((a, t) => a + t.share, 0) - 1) > 1e-9) p.push("shares do not add up to 1");
   if (Object.keys(doc.conditions || {}).join() !== CONDITIONS.join()) p.push("conditions");
   for (const [k, c] of Object.entries(doc.conditions || {})) if (["repeat_share", "top_payer_share", "duplicate_rate", "throttle_rate", "standby_rate"].some((f) => !rate(c[f]))) p.push(`condition ${k}`);
+  if (!count(doc.ledger_rows_written?.charged) || !count(doc.ledger_rows_written?.released)) p.push("ledger_rows_written");
   const s = doc.sample || {};
   if (["requests", "payers", "hot_keys", "max_attempts"].some((f) => !Number.isSafeInteger(s[f]) || s[f] < 1) || !Number.isSafeInteger(s.seed) || !(s.burst_factor >= 1)) p.push("sample");
   if (!Array.isArray(doc.volumes_per_month) || doc.volumes_per_month.some((v) => !Number.isSafeInteger(v) || v < 1)) p.push("volumes_per_month");
@@ -83,13 +84,13 @@ export function simulate(doc, condition, { settle = (book, id) => book.set(id, (
           if (standby) r.standby_calls++;
           done = next() >= c.throttle_rate;
         }
-        if (!done) { r.failed++; ops.do_requests++; return; } // reservation released, nothing charged
+        if (!done) { r.failed++; ops.do_requests++; ops.do_rows_written += doc.ledger_rows_written.released; return; } // reservation released, nothing charged
       }
       ops.d1_rows_read += t.index_rows; ops.r2_class_b += t.r2_reads; ops.r2_class_a += t.r2_writes; ops.batch_compute_s += t.batch_s;
       cache.add(q.key); ops.kv_writes++;
     }
     r.answered++; answered.add(q.id); bytesKb += t.response_kb;
-    ops.do_requests++; settle(book, q.id);          // the charge
+    ops.do_requests++; settle(book, q.id); ops.do_rows_written += doc.ledger_rows_written.charged; // the charge
     ops.queue_operations += 3;                      // usage event: write, read, delete
   };
 

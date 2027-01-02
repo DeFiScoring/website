@@ -46,7 +46,7 @@ Do not put a private quote here: this repository is public. A total appears only
 
 | What | Who |
 |---|---|
-| Dated prices for Worker CPU time, ledger memory time, batch compute, bandwidth and R2 storage | Someone who reads the official price pages |
+| Dated prices for Worker CPU time, ledger memory time, ledger rows written, batch compute, bandwidth and R2 storage | Someone who reads the official price pages |
 | Size and growth of the history and the indexes, per network | Measured in #1876 to #1880 |
 | Provider fees, or hosts, hosting, operation and rebuild costs | Owner |
 | Support and payment costs, and the accepted margin | Owner |

@@ -41,6 +41,8 @@ check("a failed request is not charged", slow.failed > 0 && slow.charged === slo
 for (const [name, settle] of [["charges twice", (b, id) => b.set(id, 2)], ["forgets every tenth", (b, id) => { if (!id.endsWith("0")) b.set(id, 1); }], ["charges a stranger", (b, id) => b.set("x" + id, 1)]])
   check(`a ledger that ${name} is noticed`, M.simulate(doc, "warm_cache", { settle }).wrongly_charged > 0);
 
+check("each charge and each release writes ledger rows, and their missing price is named", slow.ops.do_rows_written === 11 * slow.answered + 13 * slow.failed && M.requestCost(prices, M.monthlyUsage(slow, 1000000), 1000000).unknown.includes("do_rows_written"));
+
 // ---- scaling and prices ----
 check("usage grows with the volume", doc.volumes_per_month.every((v) => M.monthlyUsage(warm, v).worker_requests === String(v)));
 check("a part of an operation is rounded up", M.monthlyUsage({ requests: 3, ops: { kv_reads: 1 } }, 10).kv_reads === "4");
@@ -96,7 +98,7 @@ const costs = { managed: { usd_per_million_calls: v("10"), usd_per_month: v("100
   check("sensitivity: fewer repeats and more bulk jobs cost more, more repeats cost less", Number(s["no repeated requests"].per_1000_requests_usd) > Number(s["as assumed"].per_1000_requests_usd) && Number(s["ten times as many bulk jobs"].per_1000_requests_usd) > Number(s["as assumed"].per_1000_requests_usd) && Number(s["90% repeated requests"].per_1000_requests_usd) < Number(s["as assumed"].per_1000_requests_usd));
   check("sensitivity: throttling shows in the source calls", s["30% of source calls throttled"].source_calls_per_1000 > 1.3 * s["as assumed"].source_calls_per_1000);
 }
-for (const [name, f] of [["shares above 1", (d) => { d.request_types.simple_lookup.share = 0.9; }], ["a negative count", (d) => { d.request_types.bulk_job.r2_reads = -1; }], ["a rate above 1", (d) => { d.conditions.warm_cache.throttle_rate = 2; }], ["a condition missing", (d) => { delete d.conditions.on_standby; }], ["no seed", (d) => { delete d.sample.seed; }], ["no attempts", (d) => { d.sample.max_attempts = 0; }]])
+for (const [name, f] of [["shares above 1", (d) => { d.request_types.simple_lookup.share = 0.9; }], ["a negative count", (d) => { d.request_types.bulk_job.r2_reads = -1; }], ["a rate above 1", (d) => { d.conditions.warm_cache.throttle_rate = 2; }], ["a condition missing", (d) => { delete d.conditions.on_standby; }], ["no seed", (d) => { delete d.sample.seed; }], ["no ledger rows", (d) => { delete d.ledger_rows_written; }], ["no attempts", (d) => { d.sample.max_attempts = 0; }]])
   check(`invalid profile (${name}) is refused`, M.profileProblems(change(f)).length > 0 && (() => { try { M.simulate(change(f), "warm_cache"); return false; } catch { return true; } })());
 
 // ---- gates ----
