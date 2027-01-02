@@ -587,6 +587,14 @@ const HEAD = makeChain(128);
   await t.feed(o2, ro.resume_from, 31, { generation: ro.generation }); await t.drain(); await t.final(o2, 31, ro.generation);
   await t.s.switchTo(t.lease, { generation: ro.generation, independentDigest: await independentDigest(o2.slice(0, 32)) });
   check("after a freeze every older page ends, also when the agreed blocks are the same", await codeOf(() => t.reader.blocks({ from: 16, to: 23, pin: old })) === "generation_replaced");
+  // The cheap head says what coverage says, before and after a freeze and a switch.
+  const hw = await clean(MAIN, 39), heads = [];
+  const agree = async () => { const { methods, ...c } = await hw.reader.coverage(), x = await hw.reader.head(); heads.push(x.checkpoint.number); return canonical(x) === canonical(c); };
+  const one = await agree();
+  await codeOf(() => hw.s.openRewind(hw.lease, { ancestor: 31 }));
+  check("head() gives generation and checkpoint at once, also after a freeze", one && await agree() && heads.join() === "39,31", heads);
+  check("head() of an unknown chain is refused", await codeOf(() => createReader({ chain: "eip155:424242", db: hw.db, r2: hw.r2 }).head()) === "chain_not_supported");
+
   // The rewound partition is final, and the one below it is not yet.
   const y = await clean(MAIN, 15), f3 = makeChain(72, { forkAt: 41 });
   await y.feed(MAIN, 16, 47); await y.drain();

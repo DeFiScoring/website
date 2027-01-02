@@ -50,6 +50,12 @@ block hash. If a source leaves out the last logs of the last receipt, only the
 receipts root shows it. That check belongs to the source adapter of
 [#1874](https://github.com/DeFiScoring/website/issues/1874), before this store.
 
+**Condition for whoever connects a source.** The root has to be checked before the
+receipts take the shape of the contract. That shape drops the old `root` field, so
+a block from before Byzantium cannot be checked later. A network whose rules for
+the root are not known has no such proof and must not be stored as if it had one.
+Polygon is one: its state-sync receipt is outside the root.
+
 ## Watermarks
 
 | Height | Means |
@@ -93,6 +99,8 @@ digest it is given and cannot tell where that came from.
   freeze that led to a rewind. A fork above the checkpoint ends no page.
 - **The switch moves the checkpoint too,** so its hash always belongs to the
   branch that is served.
+- **`head()` reads one row** and gives only generation and checkpoint. An index
+  or a cache asks for it at every request, so that a freeze works at once.
 - **An unknown hash reads no window.** That the history is whole follows from the
   generations: forward history is published without a gap, and a backfill is
   attached only when it is whole.
@@ -144,9 +152,9 @@ reorganization can cross from one database into the next.
 
 ## Tests
 
-`node test/history-store.mjs`: 154 checks, offline, with a fixed clock. Five
+`node test/history-store.mjs`: 156 checks, offline, with a fixed clock. Five
 crash points, a lost database answer, repeated and reordered messages, dropped
 blocks, truncated receipts, an interrupted backfill, a reorganization across two
 partitions, a replayed dead letter and a rebuild from an empty database all end
-in the output of a clean run. 69 rules were broken one at a time, and each was
+in the output of a clean run. 71 rules were broken one at a time, and each was
 noticed.
