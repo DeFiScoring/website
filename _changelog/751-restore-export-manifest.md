@@ -28,3 +28,4 @@
   re-applied to D1 idempotently. `scripts/restore-rehearsal.mjs
   --revocations r2` rehearses it against an in-memory R2 fake. The R2 binding
   is provisioned by the owner; there is no wrangler change.
+- Revocations are now queued for the R2 ledger in the same database write that revokes (migration `0076_revocation_outbox.sql`), and a job copies them every 15 minutes. It records nothing until the owner creates and binds the bucket.

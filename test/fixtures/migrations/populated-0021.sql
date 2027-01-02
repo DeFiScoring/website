@@ -40,3 +40,8 @@ INSERT INTO model_versions (version_id, family_id, version, class_label, subject
 INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES
   ('fixturefamily@1', 'draft', 'shadow', 'model_steward', 'fixture: start shadow run', '2026-01-02T00:00:00.000Z');
 UPDATE model_versions SET state = 'shadow' WHERE version_id = 'fixturefamily@1';
+
+-- 0015 account identities, so 0076's triggers are created over existing rows
+INSERT INTO account_identities (provider, subject, user_id) VALUES
+  ('email', 'fixture@example.test', 'usr_free'),
+  ('google', 'fixture-subject-1', 'usr_pro');

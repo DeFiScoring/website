@@ -121,6 +121,7 @@ import { handleHealthScore, handleHealthHistory } from "./handlers/health-score.
 import { handleChatbotConsent, handleChatbotMessage } from "./handlers/chatbot.js";
 import { handleAccountExport, handleAccountDelete } from "./handlers/account-data.js";
 import { requireSession } from "./lib/auth.js";
+import { flushRevocations } from "./lib/revocation-outbox.js";
 // Stream B — admin SPA backend. Every handler is SIWE-gated via
 // requireAdmin (lib/admin.js) and writes to admin_audit_log. Distinct from
 // the legacy bearer-token ADMIN_TOKEN flow used by /api/intel/*. The
@@ -400,6 +401,7 @@ export default {
     }
     if (event.cron === "*/15 * * * *") {
       track("rescore", () => runScheduledRescore(env, ctx));
+      if (env.REVOCATION_LEDGER) track("revocation-ledger", () => flushRevocations(env)); // off until the owner binds the bucket (#751)
       return;
     }
     // Asset ingestion (#144): own trigger, budget, job_runs rows and checkpoints. Off (`skipped`) unless INGEST_ENABLED=1.
