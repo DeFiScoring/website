@@ -62,6 +62,8 @@ export const SCHEMAS = {
   Data: S("^0x([0-9a-f]{2})*$", "Bytes in hex. 0x is valid and means no bytes."),
   Hash: S("^0x[0-9a-f]{64}$"),
   Address: S("^0x[0-9a-f]{40}$", "Lower case in every answer."),
+  HashInput: S("^0x[0-9a-fA-F]{64}$", "Any letter case in a request."),
+  AddressInput: S("^0x[0-9a-fA-F]{40}$", "Any letter case in a request. The case is not checked as a checksum."),
   Time: S("^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$", "UTC."),
   ChainId: { type: "string", enum: CHAINS.map((c) => c.id), description: "EIP-155 chain number." },
   Range: obj({ from: int, to: int }, { description: "Both ends are included." }),
@@ -103,8 +105,8 @@ Object.assign(SCHEMAS, {
   RpcReceipt: obj({ transactionHash: h32, blockNumber: qty, blockHash: h32, transactionIndex: qty, type: qty, status: { type: "string", enum: ["0x0", "0x1"] }, root: h32, from: addr, to: nullable("Address"), contractAddress: nullable("Address"), gasUsed: qty, cumulativeGasUsed: qty, effectiveGasPrice: qty, logs: list(ref("RpcLog")) }, { optional: ["status", "root"], open: true }),
   RpcBlockParam: { type: "string", pattern: "^(finalized|earliest|0x(0|[1-9a-f][0-9a-f]*))$" },
   RpcTopics: { type: "array", minItems: 1, maxItems: 4, description: `1 to 4 positions. null leaves a position open; a list of 1 to ${LIMITS.topic_alternatives} accepts any of its values. An empty list is refused, not read as "any".`,
-    items: { oneOf: [ref("Hash"), { type: "null" }, list(ref("Hash"))] } },
-  RpcLogFilter: obj({ fromBlock: ref("RpcBlockParam"), toBlock: ref("RpcBlockParam"), blockHash: h32, address: { oneOf: [ref("Address"), list(ref("Address"))] }, topics: ref("RpcTopics") },
+    items: { oneOf: [ref("HashInput"), { type: "null" }, list(ref("HashInput"))] } },
+  RpcLogFilter: obj({ fromBlock: ref("RpcBlockParam"), toBlock: ref("RpcBlockParam"), blockHash: ref("HashInput"), address: { oneOf: [ref("AddressInput"), list(ref("AddressInput"))] }, topics: ref("RpcTopics") },
     { optional: ["fromBlock", "toBlock", "blockHash", "address", "topics"], description: `Either blockHash, or both fromBlock and toBlock with at most ${LIMITS.log_range_blocks} blocks. An address or a first topic is required. Any other key is refused.` }),
   RpcId: { type: ["string", "integer", "null"], description: "Returned as it was sent. A number must be a whole number below 2^53; use text for a longer id." },
   RpcRequest: obj({ jsonrpc: { type: "string", enum: ["2.0"] }, id: ref("RpcId"), method: { type: "string" }, params: { type: "array" } }, { optional: ["id", "params"] }),
@@ -114,15 +116,15 @@ Object.assign(SCHEMAS, {
 });
 
 const p = (name, schema, description, required = true) => ({ name, required, schema, ...(description ? { description } : {}) });
-const at = p("block", ref("RpcBlockParam")), who = p("address", addr);
+const at = p("block", ref("RpcBlockParam")), who = p("address", ref("AddressInput"));
 const M = (coverage, summary, params, result) => Object.freeze({ coverage, summary, params, result });
 /** The JSON-RPC subset. `coverage` is the measured range that must hold before an answer. */
 export const RPC_METHODS = Object.freeze({
   eth_chainId: M(null, "Chain number.", [], qty),
   eth_getBlockByNumber: M("bodies", "Block at a height.", [at, p("full", { type: "boolean" }, "true gives transaction objects.")], nullable("RpcBlock")),
-  eth_getBlockByHash: M("bodies", "Block with a hash.", [p("hash", h32), p("full", { type: "boolean" })], nullable("RpcBlock")),
-  eth_getTransactionByHash: M("transactions", "Transaction with a hash.", [p("hash", h32)], nullable("RpcTransaction")),
-  eth_getTransactionReceipt: M("receipts", "Receipt of a transaction.", [p("hash", h32)], nullable("RpcReceipt")),
+  eth_getBlockByHash: M("bodies", "Block with a hash.", [p("hash", ref("HashInput")), p("full", { type: "boolean" })], nullable("RpcBlock")),
+  eth_getTransactionByHash: M("transactions", "Transaction with a hash.", [p("hash", ref("HashInput"))], nullable("RpcTransaction")),
+  eth_getTransactionReceipt: M("receipts", "Receipt of a transaction.", [p("hash", ref("HashInput"))], nullable("RpcReceipt")),
   eth_getLogs: M("logs", "Events in a bounded range or one block.", [p("filter", ref("RpcLogFilter"))], list(ref("RpcLog"))),
   eth_getBalance: M("state", "Balance at a height, in the smallest unit.", [who, at], qty),
   eth_getTransactionCount: M("state", "Nonce at a height.", [who, at], qty),

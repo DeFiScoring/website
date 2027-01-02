@@ -88,7 +88,7 @@ export function documents() {
       content: { "application/json": { schema: ref(transport === "rest" ? "ErrorAnswer" : "RpcFailure"), example: list[0][transport + "_example"].response.body } } }]));
   };
   const op = (operationId, summary, parameters, schema, example) => ({ get: { operationId, summary, parameters, responses: { 200: { description: "Answer", content: { "application/json": { schema: ref(schema), example } } }, ...failures("rest") } } });
-  const hash = param("hash", "path", ref("Hash")), topic = (i) => param("topic" + i, "query", { type: "string" }, `One hash, or up to ${C.LIMITS.topic_alternatives} separated by commas: any of them. Left out: any value.`);
+  const hash = param("hash", "path", ref("HashInput")), topic = (i) => param("topic" + i, "query", { type: "string" }, `One hash, or up to ${C.LIMITS.topic_alternatives} separated by commas: any of them. Left out: any value.`);
   const openapi = {
     openapi: "3.1.0",
     info: { title: "DeFi Scoring chain history (proposed)", version: C.API_VERSION, description: NOTICE + " Separate from /api/*, /api/v1 and /v2, which do not change." },
@@ -101,8 +101,8 @@ export function documents() {
       "/v1/chains/{id}/transactions/{hash}": op("getTransaction", "Transaction with a hash", [chain, hash], "TransactionAnswer", sample("transaction that creates a contract")),
       "/v1/chains/{id}/receipts/{hash}": op("getReceipt", "Receipt of a transaction", [chain, hash], "ReceiptAnswer", sample("receipt with a multi-token event")),
       "/v1/chains/{id}/logs": op("listLogs", "Events in a bounded range. An address or topic0 is required.", [chain, { ...param("from_block", "query", ref("Integer")), required: true }, { ...param("to_block", "query", ref("Integer"), `Included. At most ${C.LIMITS.log_range_blocks} blocks.`), required: true },
-        param("address", "query", ref("Address")), ...[0, 1, 2, 3].map(topic), limit, cursor], "LogsAnswer", sample("logs with a topic filter")),
-      "/v1/chains/{id}/addresses/{address}/transfers": op("listTransfers", "Transfers in and out of an address", [chain, param("address", "path", ref("Address")), param("kind", "query", { type: "string" }, `One or more of ${C.TRANSFER_KINDS.join(", ")}, separated by commas. Left out: all of them, and then all of them must be covered.`),
+        param("address", "query", ref("AddressInput")), ...[0, 1, 2, 3].map(topic), limit, cursor], "LogsAnswer", sample("logs with a topic filter")),
+      "/v1/chains/{id}/addresses/{address}/transfers": op("listTransfers", "Transfers in and out of an address", [chain, param("address", "path", ref("AddressInput")), param("kind", "query", { type: "string" }, `One or more of ${C.TRANSFER_KINDS.join(", ")}, separated by commas. Left out: all of them, and then all of them must be covered.`),
         param("from_block", "query", ref("Integer")), param("to_block", "query", ref("Integer")), limit, cursor], "TransfersAnswer", sample("transfers with the largest possible amount, first page")),
       "/rpc/v1/{id}": { post: { operationId: "callRpc", summary: "Read-only JSON-RPC subset. Methods are in rpc-methods.json.", parameters: [chain],
         requestBody: { required: true, content: { "application/json": { schema: { oneOf: [ref("RpcRequest"), { type: "array", minItems: 1, maxItems: C.LIMITS.batch_members, items: ref("RpcRequest") }] }, example: ex["1"].at(-1).request.body } } },

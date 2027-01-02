@@ -79,7 +79,8 @@ Ethereum had a status field gives `status` null with its reason, not success.
 The same rules hold on both transports. A range needs both ends and holds at
 most 2,000 blocks; JSON-RPC takes a block hash instead. An address or a first
 topic is required. A topic position is one value, a list of up to 10 (any of
-them), or open. An empty list is refused and does not mean "any". An unknown key
+them), or open. Addresses and hashes may use any letter case; answers are in
+lower case. An empty list is refused and does not mean "any". An unknown key
 is refused before any source is asked.
 
 ## Pages

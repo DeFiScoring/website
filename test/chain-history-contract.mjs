@@ -120,6 +120,11 @@ console.log("JSON-RPC");
   check("(those calls reached the method, not the transport)", s.dispatched.length > before);
   const T = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", pad = (a) => "0x" + a.slice(2).padStart(64, "0"), n = (topics) => rpc(s, "eth_getLogs", { fromBlock: "0x64", toBlock: "0x12c", topics }).result.length;
   eq("topics: one value, an OR group, an open position, no match", [n([T]), n([T, [pad(ALICE), pad(BOB)]]), n([T, null, pad(BOB)]), n([s.unknown])], [3, 2, 1, 0]);
+  const up = (h) => "0x" + h.slice(2).toUpperCase(), same = (x, y) => JSON.stringify(x) === JSON.stringify(y) && !!x;
+  check("addresses and hashes in any case give the same answer, in lower case", same(rpc(s, "eth_getLogs", { fromBlock: "0x65", toBlock: "0x65", address: up(TOKEN), topics: [up(T)] }).result, rpc(s, "eth_getLogs", { fromBlock: "0x65", toBlock: "0x65", address: TOKEN, topics: [T] }).result)
+    && same(rpc(s, "eth_getTransactionReceipt", up(s.tx("1", 101))).result, rpc(s, "eth_getTransactionReceipt", s.tx("1", 101)).result) && rpc(s, "eth_getCode", up(CODE), "finalized").result === "0x6001"
+    && same(get(s, `${at1}/addresses/${up(ALICE)}/transfers`).body.data, get(s, `${at1}/addresses/${ALICE}/transfers`).body.data) && same(get(s, `${at1}/receipts/${up(s.tx("1", 101))}`).body.data, get(s, `${at1}/receipts/${s.tx("1", 101)}`).body.data)
+    && same(get(s, `${at1}/logs?from_block=101&to_block=101&address=${up(TOKEN)}&topic0=${up(T)}`).body.data, get(s, `${at1}/logs?from_block=101&to_block=101&address=${TOKEN}&topic0=${T}`).body.data));
   const amount = rpc(s, "eth_getLogs", { fromBlock: "0x65", toBlock: "0x65", address: TOKEN }).result[0].data;
   eq("the largest amount is exact in hex", BigInt(amount).toString(), MAX256);
   const ids = ["text", "", 0, 7, Number.MAX_SAFE_INTEGER, null], back = post(s, "1", ids.map((id) => call(id, "eth_chainId"))).body;
@@ -148,6 +153,7 @@ console.log("Cursors");
   eq("a cursor works for its own query", get(s, `${base}&cursor=${c}`).status, 200);
   for (const [name, path, key] of [["another address", `${at1}/addresses/${BOB}/transfers?kind=erc20&limit=2&cursor=${c}`], ["another kind", `${at1}/addresses/${ALICE}/transfers?kind=native&limit=2&cursor=${c}`], ["another chain", base.replace("/1/", "/42161/") + "&cursor=" + c],
     ["another key", `${base}&cursor=${c}`, "other-key"], ["a changed character", `${base}&cursor=${(c[0] === "A" ? "B" : "A") + c.slice(1)}`], ["an empty cursor", `${base}&cursor=`]]) eq("a cursor is refused for " + name, restCode(s, path, key), "cursor_invalid");
+  eq("a cursor survives the same address in another case", get(s, `${base.replace(ALICE, "0x" + ALICE.slice(2).toUpperCase())}&cursor=${c}`).status, 200);
   s.wait(C.LIMITS.cursor_ttl_s * 1000 - 1);
   const last = get(s, `${base}&cursor=${c}`);
   eq("it lives to its last millisecond, and a later page does not extend it", [last.status, typeof last.body.page.next_cursor, last.body.page.cursor_expires_at], [200, "string", "2027-01-02T12:15:00.000Z"]);

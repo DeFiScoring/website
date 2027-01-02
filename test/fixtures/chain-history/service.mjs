@@ -18,6 +18,9 @@ const iso = (ms) => new Date(ms).toISOString();
 const validate = makeValidator({ $defs: SCHEMAS });
 const fits = (schema, v) => { const d = makeValidator({ $defs: { ...SCHEMAS, It: schema } }); return d("It", v).length === 0; };
 
+// Addresses and hashes may arrive in any case; everything after this line is lower case.
+const lower = (v) => (Array.isArray(v) ? v.map(lower) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, lower(x)])) : typeof v === "string" && /^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(v) ? v.toLowerCase() : v);
+
 class Refused extends Error { constructor(code, extra = {}) { super(code); this.code = code; this.extra = extra; } }
 const refuse = (code, extra) => { throw new Refused(code, extra); };
 
@@ -149,7 +152,7 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
   const height = (v) => (INT.test(v) ? Number(v) : refuse("invalid_params"));
   function query(url, allowed) {
     const seen = {};
-    for (const [k, v] of url.searchParams) { if (!allowed.includes(k) || k in seen) refuse("invalid_request"); seen[k] = v; }
+    for (const [k, v] of url.searchParams) { if (!allowed.includes(k) || k in seen) refuse("invalid_request"); seen[k] = /^(address|topic\d)$/.test(k) ? v.split(",").map(lower).join(",") : v; }
     return seen;
   }
   const answer = (c, data, searched) => ({ api_version: API_VERSION, data, absence: data ? null : { proven: true, searched }, meta: meta(c, { charged: true, units: "1" }) });
@@ -157,7 +160,7 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
     const parts = url.pathname.split("/").filter(Boolean);
     if (parts[0] !== "v1" || parts[1] !== "chains") refuse("method_not_supported");
     if (parts.length === 2) { query(url, []); return { api_version: API_VERSION, data: CHAINS.map((c) => ({ chain_id: c.id, caip2: "eip155:" + c.id, name: c.name, native: { symbol: c.symbol, decimals: "18" }, status: "sample_data" })), request_id: "req_" + seq, usage: { charged: false, units: "0" } }; }
-    const c = world.get(parts[2]) || refuse("chain_not_supported"), [what, id, sub] = parts.slice(3), all = { from: "0", to: String(head) };
+    const c = world.get(parts[2]) || refuse("chain_not_supported"), [what, id, sub] = parts.slice(3).map(lower), all = { from: "0", to: String(head) };
     if (what === "coverage" && !id) {
       query(url, []);
       return { api_version: API_VERSION, data: { methods: COVERAGE_METHODS.map((m) => coverageOf(c, m)), quote: { units_per_call: "1", counted_per: "call", price: null, price_reason: "no_tariff_approved" }, cursor_ttl_s: String(LIMITS.cursor_ttl_s), not_included: [...NOT_INCLUDED] }, meta: meta(c, { charged: false, units: "0" }) };
@@ -175,7 +178,7 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
     };
     if (what === "logs" && !id) return paged(["from_block", "to_block", "address", "topic0", "topic1", "topic2", "topic3"], (q, top) => {
       if (q.from_block === undefined || q.to_block === undefined) refuse("invalid_params");
-      const from = height(q.from_block), to = height(q.to_block), A = q.address?.toLowerCase();
+      const from = height(q.from_block), to = height(q.to_block), A = q.address;
       if (from > to || (A !== undefined && !fits(SCHEMAS.Address, A)) || (A === undefined && q.topic0 === undefined)) refuse("invalid_params");
       const topics = [0, 1, 2, 3].map((i) => (q["topic" + i] === undefined ? null : q["topic" + i].split(",")));
       if (topics.some((t) => t && (t.length > LIMITS.topic_alternatives || !t.every((x) => fits(SCHEMAS.Hash, x))))) refuse("invalid_params");
@@ -184,7 +187,7 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
       return { rows: findLogs(c, { from, to, addresses: A && [A], topics }, top), from, to };
     });
     if (what === "addresses" && sub === "transfers" && parts.length === 6) return paged(["kind", "from_block", "to_block"], (q, top) => {
-      const who = id.toLowerCase(), kinds = q.kind === undefined ? [...TRANSFER_KINDS] : q.kind.split(",");
+      const who = id, kinds = q.kind === undefined ? [...TRANSFER_KINDS] : q.kind.split(",");
       if (!fits(SCHEMAS.Address, who) || !kinds.every((k) => TRANSFER_KINDS.includes(k))) refuse("invalid_params");
       const from = q.from_block === undefined ? 0 : height(q.from_block), to = q.to_block === undefined ? top : height(q.to_block);
       if (from > to) refuse("invalid_params");
@@ -202,8 +205,8 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
   function rpcCall(c, { method, params = [] }) {
     const m = Object.hasOwn(RPC_METHODS, method) ? RPC_METHODS[method] : refuse("method_not_supported");
     for (const v of [params].flat(1).concat(Object.values(params[0] && typeof params[0] === "object" ? params[0] : {}))) if (["latest", "safe", "pending"].includes(v)) refuse("unsupported_block_tag");
-    if (params.length !== m.params.length || !m.params.every((x, i) => fits(x.schema, typeof params[i] === "string" && x.name === "address" ? params[i].toLowerCase() : params[i]))) refuse("invalid_params");
-    const [a, b] = params;
+    if (params.length !== m.params.length || !m.params.every((x, i) => fits(x.schema, params[i]))) refuse("invalid_params");
+    const [a, b] = lower(params);
     switch (method) {
       case "eth_chainId": return hex(c.id);
       case "eth_getBlockByNumber": { const n = tag(c, a); need(c, "bodies", n, n); return rawBlock(c, n, b); }
