@@ -112,6 +112,16 @@ const effective = (r, input) => from(r, input).map((s) => s.source.effective);
 
 /* ---------- a failed input ---------- */
 {
+  // A node that answers a balance request with something that is no amount (#1719, #1885).
+  for (const nodeBalance of ["0x", "0x00", "", 0]) {
+    const label = JSON.stringify(nodeBalance);
+    const next = await ask({ mode: "on", set: { nodeBalance } });
+    check(`on: a node balance of ${label} is not zero: the next source answers, and it is named`, same(next, "all_up") && next.persisted && from(next, "native_balance").length === 5 && from(next, "native_balance").every((s) => s.source.reason === "malformed" && s.source.effective.startsWith("legacy_")), [next.json.pillars.portfolio_health, from(next, "native_balance")[0]]);
+    const alone = await ask({ mode: "on", set: { ...SCORE_CASES.outage, nodeBalance } });
+    check(`on: a node balance of ${label} with no other source is a failed input, and no score is stored`, IDS.every((id) => alone.json.inputs_failed.some((f) => f.chain === id && f.source === "native")) && !alone.persisted && !alone.stored.length && from(alone, "native_balance").every((s) => s.read_status === "failed" && s.source.effective === "none"), [alone.json.inputs_failed, from(alone, "native_balance")[0]]);
+  }
+}
+{
   const outage = SCORE_CASES.outage, allDown = { nodes: () => ({ down: true }) };
   const bad = [];
   for (const mode of ["on", "shadow"]) {

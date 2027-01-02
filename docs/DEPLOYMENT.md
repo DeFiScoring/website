@@ -44,6 +44,8 @@ Security headers, CORS, and caching are injected by [`worker/index.js`](../worke
 
 See [`SECRETS.md`](../SECRETS.md). The Worker upload needs `CLOUDFLARE_API_TOKEN`; it should live only in the `production` environment, restricted to `main` (owner step, #78). The Pages uploads need `CLOUDFLARE_PAGES_API_TOKEN` in the `pages-preview` and `pages-production` environments (#134). The production and preview prerequisites, each marked present, missing or unknown, are in the dated record linked above.
 
+Node addresses are not needed for an upload. `ETH_RPC_URL` is a plain variable in `wrangler.jsonc`; an `RPC_URL_<chainId>` is a secret, because an address can contain a key. How they map to registry endpoints is in [the HTTPS adapter's compatibility profile](data-contracts/https-rpc-adapter.md#eth_rpc_url-compatibility-profile-212-scope-item-7) (#212).
+
 ## Local development
 
 ```bash

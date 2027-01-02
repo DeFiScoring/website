@@ -360,6 +360,40 @@ try {
     check("a log from another block than the one the answer names is refused", !other.ok && other.error.detail === "reorged_during_read", other);
   }
 
+  // ------------------------------------------------------------- -32005 and the identity gate (#212)
+  {
+    // Node `a` answers one method with an error; the router may ask node `b`.
+    const at = async (method, code, op, req) => {
+      const nodes = {}, asked = [];
+      for (const id of ["a", "b"]) {
+        const { srv } = await shimFor({ id: "limit-" + id }), inner = loopback(srv.url);
+        nodes[id] = make(srv, { endpointId: id, readClass: "interactive", transport: { async send(b) {
+          if (id === "a" && !Array.isArray(b) && b.method === method) { asked.push(b.method); return { jsonrpc: "2.0", id: b.id, error: { code } }; }
+          return inner.send(b);
+        } } }).adapter;
+      }
+      const registry = simulatorRegistry({ chainId: "sim", chain, endpoints: ["a", "b"].map((id) => createEndpoint(chain, { id })) });
+      return { asked, r: await createRouter({ registry, adapters: nodes, profile: "fixture" }).read("sim", op, req) };
+    };
+    const call = { to: token, data: "0x18160ddd", block: 5 };
+    for (const [method, op, req] of [["eth_call", "callAt", call], ["eth_getBalance", "getBalanceAt", { address: A, block: 5 }], ["eth_getStorageAt", "getStorageAt", { address: A, slot: "0x" + "0".repeat(64), block: 5 }]]) {
+      const { r, asked } = await at(method, -32005, op, req);
+      check(`-32005 to ${method} is a request limit: the second node is asked and answers`, r.ok && asked.length === 1 && r.routing.outcome === "served_by_fallback" && r.routing.attempts[0].code === "rate_limited", r);
+    }
+    const logs = await at("eth_getLogs", -32005, "getLogs", { fromBlock: 1, toBlock: 5 });
+    check("-32005 to eth_getLogs stays range_too_large, so the caller asks for a shorter range", !logs.r.ok && logs.r.error.code === "range_too_large" && logs.r.routing.attempts.length === 1, logs.r);
+    check("rpcErrorCode without a method does not call it a range", rpcErrorCode({ code: -32005 }).code === "rate_limited" && rpcErrorCode({ code: -32005 }, "eth_getLogs").code === "range_too_large");
+
+    const open = [];
+    for (const op of Object.keys(iface.OPERATIONS)) {
+      const { srv, ep } = await shimFor({ id: "gate-" + op, wrongNetwork: true }), { adapter } = make(srv, { readClass: "interactive" });
+      if (!adapter.supports(op)) continue;
+      const r = await adapter[op](op === "getLogs" ? { fromBlock: 1, toBlock: 3 } : { tag: "latest", address: A, to: token, data: "0x18160ddd", slot: "0x" + "0".repeat(64), hash: chain.transactions(3)[0].hash, block: 3 });
+      if (r.ok || r.error.code !== "wrong_network" || Object.keys(ep.stats.byOp).some((k) => !["identity", "block"].includes(k)) || ep.stats.requests !== 2) open.push([op, r, ep.stats]);
+    }
+    check("every operation checks the network first: on a wrong one only the two identity calls are sent", open.length === 0, open);
+  }
+
   // ------------------------------------------------------------- amounts and capability answers that cannot be read (#1885)
   {
     const h = (c) => "0x" + c.repeat(64), x = (n) => "0x" + n.toString(16), who = "0x" + "11".repeat(20);
@@ -468,7 +502,7 @@ try {
       [mk("rate_exhausted", { endpoint_id: "e" }), "rate_limited"],
       [mk("concurrency_exhausted", { endpoint_id: "e" }), "rate_limited"],
       [mk("upstream_error", { endpoint_id: "e", status: 429 }), "rate_limited"],
-      [mk("rpc_error", { endpoint_id: "e", rpc_code: -32005 }), "range_too_large"],
+      [mk("rpc_error", { endpoint_id: "e", rpc_code: -32005 }), "rate_limited"],
       [mk("rpc_error", { endpoint_id: "e", rpc_code: -32601 }), "unsupported"],
       [mk("unavailable", { endpoint_id: "e", reason: "credential_revoked" }), "unavailable"],
     ];
