@@ -81,7 +81,7 @@ globalThis.fetch = async (input) => {
     if (a === "eth_call") return json({ jsonrpc: "2.0", id: 1, result: word(UNIT) });
     return json({ status: "0", message: "NOTOK", result: "Invalid API Key" });
   }
-  if (u.hostname.endsWith("coingecko.com") && u.pathname.includes("/simple/token_price/")) {
+  if (u.hostname === "api.coingecko.com" && u.pathname.includes("/simple/token_price/")) {
     const asked = (u.searchParams.get("contract_addresses") || "").toLowerCase().split(",");
     return json(Object.fromEntries(asked.map((c) => [c, { usd: c === YFI.contract ? 5000 : 100 }])));
   }
