@@ -23,6 +23,12 @@
   "ledger_rows_written": { "charged": 11, "released": 13 },
   "storage_gb": { "raw_history_start": null, "raw_history_per_month": null, "index_start": null, "index_per_month": null },
   "networks": ["ethereum", "optimism", "base", "arbitrum", "polygon"],
+  "collection": {
+    "source_calls_per_month": null,
+    "backfill_source_calls": null,
+    "writes_usd_per_month": null,
+    "backfill_writes_usd": null
+  },
   "source_costs": {
     "managed": {
       "usd_per_million_calls": null,

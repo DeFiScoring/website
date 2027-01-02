@@ -19,7 +19,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // ---- committed files ----
 check("the profile is valid", M.profileProblems(doc).length === 0, M.profileProblems(doc));
 check("the report is current", fs.readFileSync(REPORT_FILE, "utf8") === renderReport(doc, prices));
-check("no source, storage or business cost is filled in", [doc.source_costs.managed, doc.source_costs.owned, doc.storage_gb, doc.business_costs].every((o) => Object.values(o).every((v) => v === null)) && doc.accepted_margin === null);
+check("no source, collection, storage or business cost is filled in", [doc.source_costs.managed, doc.source_costs.owned, doc.collection, doc.storage_gb, doc.business_costs].every((o) => Object.values(o).every((v) => v === null)) && doc.accepted_margin === null);
 check("every platform price used has a source and a date", M.PLATFORM_METERS.every((m) => !prices.units[m] || (prices.units[m].read_on && prices.units[m].source_url)));
 
 // ---- repeatable traffic ----
@@ -46,6 +46,8 @@ check("each charge and each release writes ledger rows, and their missing price 
 // ---- scaling and prices ----
 check("usage grows with the volume", doc.volumes_per_month.every((v) => M.monthlyUsage(warm, v).worker_requests === String(v)));
 check("a part of an operation is rounded up", M.monthlyUsage({ requests: 3, ops: { kv_reads: 1 } }, 10).kv_reads === "4");
+check("a very small use is scaled first and never becomes none", M.monthlyUsage({ requests: 20000, ops: { batch_compute_s: 0.18 } }, 100000000).batch_compute_s === "900" && M.monthlyUsage({ requests: 20000, ops: { batch_compute_s: 1e-9, bandwidth_gb: "0.000000001" } }, 1).batch_compute_s === "1" && M.monthlyUsage({ requests: 20000, ops: { bandwidth_gb: "0.000000001" } }, 1).bandwidth_gb === "0.000001" && M.monthlyUsage({ requests: 20000, ops: { batch_compute_s: 0 } }, 1e8).batch_compute_s === "0");
+check("so its missing price is still named", M.requestCost(prices, M.monthlyUsage({ requests: 20000, ops: { ...warm.ops, batch_compute_s: 0.18 } }, 100000000), 100000000).unknown.includes("batch_compute_s"));
 check("what was not measured stays unmeasured", M.monthlyUsage(warm, 1000000).do_duration_gb_s === null);
 const sheet = (units) => ({ units: Object.fromEntries(Object.entries(units).map(([k, v]) => [k, { usd_per_million: v, read_on: "2027-01-01", source_url: "https://prices.example/" }])) });
 {
@@ -57,6 +59,12 @@ const sheet = (units) => ({ units: Object.fromEntries(Object.entries(units).map(
   const undated = sheet({ worker_requests: 0.3, kv_reads: 0.5 }); delete undated.units.kv_reads.read_on;
   check("a price without a date does not count", M.requestCost(undated, { ...rest, ...use }, 2000000).unknown.join() === "kv_reads");
   check("usage nobody measured is unknown too", M.requestCost(sheet({ kv_reads: 0.5 }), { ...rest, worker_requests: "0", kv_reads: null }, 1).unknown.join() === "kv_reads");
+  for (const [name, bad] of [["below 0", { usd_per_million: -1 }], ["of text", { usd_per_million: "cheap" }], ["with the date 'tbd'", { read_on: "tbd" }], ["with a day that does not exist", { read_on: "2026-02-30" }], ["read in the future", { read_on: "2999-01-01" }], ["without a link", { source_url: "a colleague" }]]) {
+    const s = sheet({ worker_requests: 0.3, kv_reads: 0.5 }); Object.assign(s.units.kv_reads, bad); const c = M.requestCost(s, { ...rest, ...use }, 2000000);
+    check(`a price ${name} does not count and is named`, c.known_usd === "0.6" && c.unknown.join() === "kv_reads", c);
+  }
+  const steps = sheet({ do_requests: 1 }); steps.units.do_requests.round_up_to = 1000000;
+  check("usage billed in steps counts as full steps", M.requestCost(steps, { ...rest, do_requests: "1000001" }, 1).known_usd === "2" && M.requestCost(steps, { ...rest, do_requests: "1000000" }, 1).known_usd === "1" && M.requestCost(steps, { ...rest, do_requests: "0" }, 1).known_usd === "0");
   const allowance = sheet({ worker_requests: 0.3 }); allowance.units.worker_requests.included_per_month = 10000000;
   check("free allowances are not used up again", M.requestCost(allowance, { ...rest, worker_requests: "1000000" }, 1000000).known_usd === "0.3");
 }
@@ -64,22 +72,25 @@ check("today's result is a lower bound with the missing prices named", (() => { 
 
 // ---- managed or owned ----
 const v = (value) => ({ value, source: "synthetic", read_on: "2027-01-01" });
-const costs = { managed: { usd_per_million_calls: v("10"), usd_per_month: v("100"), standby_usd_per_month: v("50") },
-  owned: { hardware_usd_per_host: v("6000"), hosts_with_redundancy: v("2"), hosting_and_network_usd_per_host_month: v("200"), operator_usd_per_month: v("300"), rebuild_usd_each: v("600"), rebuilds_per_year: v("2") } };
+const costs = { collection: { source_calls_per_month: v("10000000"), backfill_source_calls: v("120000000"), writes_usd_per_month: v("4"), backfill_writes_usd: v("30") }, source_costs: { managed: { usd_per_million_calls: v("10"), usd_per_month: v("100"), standby_usd_per_month: v("50") },
+  owned: { hardware_usd_per_host: v("6000"), hosts_with_redundancy: v("2"), hosting_and_network_usd_per_host_month: v("200"), operator_usd_per_month: v("300"), rebuild_usd_each: v("600"), rebuilds_per_year: v("2") } } };
 {
   const [y1, y3] = M.compareSources(costs, 50000000);
-  // managed 150 + 50 × 10 = 650 a month. Owned 12,000 once, then 400 + 300 + 100 = 800 a month.
-  check("hand-checked over 12 months: 7,800 and 21,600", y1.managed.usd === "7800" && y1.owned.usd === "21600" && y1.cheaper === "managed", y1);
-  check("hand-checked over 36 months: 23,400 and 40,800", y3.managed.usd === "23400" && y3.owned.usd === "40800", y3);
-  check("break-even: 165 million calls a month over one year", y1.break_even_calls_per_month === "165000000", y1);
-  const at = M.compareSources(costs, 165000000)[0];
+  // Managed 150 + (50 + 10 collecting) × 10 = 750 a month, and 120 × 10 = 1,200 once for the backfill. Owned 12,000 once, then 400 + 300 + 100 = 800 a month.
+  check("hand-checked over 12 months: 10,200 and 21,600", y1.managed.usd === "10200" && y1.owned.usd === "21600" && y1.cheaper === "managed", y1);
+  check("hand-checked over 36 months: 28,200 and 40,800", y3.managed.usd === "28200" && y3.owned.usd === "40800", y3);
+  check("break-even: 145 million calls a month over one year", y1.break_even_calls_per_month === "145000000", y1);
+  const at = M.compareSources(costs, 145000000)[0];
   check("at the break-even both cost the same", at.managed.usd === at.owned.usd && at.cheaper === "equal", at);
   check("above it own hosts are cheaper", M.compareSources(costs, 200000000)[0].cheaper === "owned");
-  for (const [side, key] of [["managed", "usd_per_million_calls"], ["owned", "rebuilds_per_year"]]) for (const [name, bad] of [["missing", null], ["without a source", { value: "1", read_on: "2027-01-01" }], ["without a date", { value: "1", source: "x" }], ["a bare number", 5], ["negative", v("-1")]]) {
-    const d = structuredClone(costs); d[side][key] = bad; const r = M.compareSources(d, 1)[0];
+  for (const [side, key] of [["managed", "usd_per_million_calls"], ["owned", "rebuilds_per_year"], ["owned", "hosts_with_redundancy"]]) for (const [name, bad] of [["missing", null], ["without a source", { value: "1", read_on: "2027-01-01" }], ["without a date", { value: "1", source: "x" }], ["a bare number", 5], ["0 without a reason", v("0")], ["with the date 2099-99-99", { ...v("3"), read_on: "2099-99-99" }], ["negative", v("-1")]]) {
+    const d = structuredClone(costs); d.source_costs[side][key] = bad; const r = M.compareSources(d, 1)[0];
     check(`${side}.${key} ${name}: no total, no winner, no break-even`, r[side].usd === null && r[side].missing.join() === `${side}.${key}` && r.cheaper === null && r.break_even_calls_per_month === null, r);
   }
 }
+for (const hosts of ["0", "1", "2.5"]) check(`own hosts with ${hosts} of them: no total`, M.compareSources({ ...costs, source_costs: { ...costs.source_costs, owned: { ...costs.source_costs.owned, hosts_with_redundancy: { ...v(hosts), why_zero: "rented" } } } }, 1)[0].owned.usd === null);
+check("a 0 with a reason counts", M.compareSources({ ...costs, source_costs: { ...costs.source_costs, owned: { ...costs.source_costs.owned, hardware_usd_per_host: { ...v("0"), why_zero: "rented" } } } }, 1)[0].owned.usd === "9600");
+for (const k of ["source_calls_per_month", "backfill_source_calls"]) check(`without collection.${k} a provider has no total and nobody wins`, (() => { const r = M.compareSources({ ...costs, collection: { ...costs.collection, [k]: null } }, 1)[0]; return r.managed.usd === null && r.managed.missing.join() === `collection.${k}` && r.owned.usd !== null && r.cheaper === null; })());
 {
   const stored = { raw_history_start: v("1000"), raw_history_per_month: v("10"), index_start: v("100"), index_per_month: v("5") };
   const p = { units: { r2_storage_gb: { usd_per_unit: "0.01", read_on: "2027-01-01", source_url: "https://prices.example/" } } };
@@ -87,11 +98,12 @@ const costs = { managed: { usd_per_million_calls: v("10"), usd_per_month: v("100
   check("hand-checked storage with growth: 143.70 in the first year", M.storageCost(stored, p, 12).usd === "143.7", M.storageCost(stored, p, 12));
   check("storage without sizes or a price is unknown", M.storageCost(doc.storage_gb, prices, 12).usd === null && M.storageCost(stored, { units: {} }, 12).missing.join() === "price of r2_storage_gb");
   const all = { units: { ...sheet(Object.fromEntries(M.PLATFORM_METERS.map((m) => [m, 0]))).units, ...p.units, bandwidth_gb: { ...p.units.r2_storage_gb, usd_per_unit: "0" }, worker_requests: sheet({ worker_requests: 1 }).units.worker_requests } };
-  const d = { source_costs: costs, storage_gb: stored, business_costs: { support_usd_per_month: v("20"), payment_usd_per_month: v("3") } };
+  const d = { ...costs, storage_gb: stored, business_costs: { support_usd_per_month: v("20"), payment_usd_per_month: v("3") } };
   const usage = { ...M.monthlyUsage(warm, 1000000), do_duration_gb_s: "0", rpc_calls: "50000000" };
-  // 12 × (1 + 20 + 3) + 7,800 + 143.70
-  check("hand-checked full cost: 8,231.70", M.fullCost({ doc: d, prices: all, usage, perMonth: 1000000, months: 12, source: "managed" }).usd === "8231.7", M.fullCost({ doc: d, prices: all, usage, perMonth: 1000000, months: 12, source: "managed" }));
-  check("today's full cost is unknown, with names", (() => { const f = M.fullCost({ doc, prices, usage: M.monthlyUsage(warm, 1000000), perMonth: 1000000, months: 12, source: "owned" }); return f.usd === null && f.missing.includes("owned.hardware_usd_per_host") && f.missing.includes("business.support_usd_per_month"); })());
+  // 12 × (1 + 20 + 3 + 4 collecting) + 30 once + 10,200 + 143.70
+  check("hand-checked full cost: 10,709.70", M.fullCost({ doc: d, prices: all, usage, perMonth: 1000000, months: 12, source: "managed" }).usd === "10709.7", M.fullCost({ doc: d, prices: all, usage, perMonth: 1000000, months: 12, source: "managed" }));
+  for (const k of ["writes_usd_per_month", "backfill_writes_usd"]) check(`without collection.${k} there is no full cost`, (() => { const f = M.fullCost({ doc: { ...d, collection: { ...d.collection, [k]: null } }, prices: all, usage, perMonth: 1000000, months: 12, source: "owned" }); return f.usd === null && f.missing.join() === `collection.${k}`; })());
+  check("today's full cost is unknown, with names", (() => { const f = M.fullCost({ doc, prices, usage: M.monthlyUsage(warm, 1000000), perMonth: 1000000, months: 12, source: "owned" }); return f.usd === null && ["writes_usd_per_month", "backfill_writes_usd"].every((k) => f.missing.includes(`collection.${k}`)) && f.missing.includes("owned.hardware_usd_per_host") && f.missing.includes("business.support_usd_per_month"); })());
 }
 {
   const s = Object.fromEntries(M.sensitivity(doc, prices, 10000000).map((r) => [r.name, r]));

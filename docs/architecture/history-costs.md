@@ -7,14 +7,14 @@ Sample: 20,000 requests, 200 customers, seed 1884, scaled to a month. Free allow
 
 ## Platform cost, known part only
 
-**Every amount is a lower bound.** Not in it, because no dated price or measurement exists: `worker_cpu_ms`, `do_duration_gb_s`, `do_rows_written`, `batch_compute_s`, `bandwidth_gb`. Stored data, the source, support and payment fees are also missing.
+**Every amount is a lower bound.** Not in it, because no dated price or measurement exists: `worker_cpu_ms`, `do_duration_gb_s`, `do_rows_written`, `batch_compute_s`, `bandwidth_gb`. Stored data, the source, support and payment fees are also missing. So is **collecting the history**: following each chain, the first backfill and writing the data. That runs all day, also without a customer.
 
 | Condition | USD a month at 1M requests | USD a month at 10M requests | USD a month at 100M requests | USD per 1,000 requests |
 |---|---:|---:|---:|---:|
 | Cold cache | ≥ 7.58 | ≥ 75.80 | ≥ 758.03 | ≥ 0.0076 |
 | Warm cache | ≥ 4.42 | ≥ 44.25 | ≥ 442.48 | ≥ 0.0044 |
 | One large payer | ≥ 4.48 | ≥ 44.76 | ≥ 447.58 | ≥ 0.0045 |
-| Duplicate deliveries | ≥ 4.47 | ≥ 44.71 | ≥ 447.10 | ≥ 0.0045 |
+| Duplicate deliveries | ≥ 4.61 | ≥ 44.86 | ≥ 447.21 | ≥ 0.0045 |
 | Upstream throttled | ≥ 4.34 | ≥ 43.38 | ≥ 433.79 | ≥ 0.0043 |
 | On standby | ≥ 4.42 | ≥ 44.25 | ≥ 442.48 | ≥ 0.0044 |
 
@@ -64,19 +64,35 @@ For each of Ethereum, Optimism, Base, Arbitrum, Polygon:
 | 12 | unknown | unknown | not decided |
 | 36 | unknown | unknown | not decided |
 
-Each of these needs a value, a source and the date it was read:
+Each of these needs a value, a source and the date it was read. A 0 also needs a reason:
 
 - `managed.usd_per_million_calls`
 - `managed.usd_per_month`
 - `managed.standby_usd_per_month`
+- `collection.source_calls_per_month`
+- `collection.backfill_source_calls`
 - `owned.hardware_usd_per_host`
 - `owned.hosts_with_redundancy`
 - `owned.hosting_and_network_usd_per_host_month`
 - `owned.operator_usd_per_month`
 - `owned.rebuild_usd_each`
 - `owned.rebuilds_per_year`
+- `price or measurement of worker_cpu_ms`
+- `price or measurement of do_duration_gb_s`
+- `price or measurement of do_rows_written`
+- `price or measurement of batch_compute_s`
+- `price or measurement of bandwidth_gb`
+- `business.support_usd_per_month`
+- `business.payment_usd_per_month`
+- `collection.writes_usd_per_month`
+- `collection.backfill_writes_usd`
+- `storage_gb.raw_history_start`
+- `storage_gb.raw_history_per_month`
+- `storage_gb.index_start`
+- `storage_gb.index_per_month`
+- `price of r2_storage_gb`
 
-**Full cost of one network,** with data, support and payment fees: 12 months, managed: unknown, 15 inputs missing; 36 months, managed: unknown, 15 inputs missing.
+**Full cost of one network,** with collecting, data, support and payment fees: 12 months, managed: unknown, 19 inputs missing; 36 months, managed: unknown, 19 inputs missing.
 
 ## Proposed test gates
 

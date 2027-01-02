@@ -109,20 +109,34 @@ export function simulate(doc, condition, { settle = (book, id) => book.set(id, (
     top_payer_share: Math.max(...perPayer.values()) / s.requests, retry_amplification: r.source_calls_first ? ops.rpc_calls / r.source_calls_first : null, ops };
 }
 
-/** Operations of a sample scaled to a monthly volume. Whole operations are rounded up; null stays null. */
+/** Operations of a sample scaled to a monthly volume: scaled first, rounded up last, so that a small use never becomes none. null stays null. */
 export function monthlyUsage(sim, perMonth) {
   return Object.fromEntries(Object.entries(sim.ops).map(([k, v]) => {
     if (v === null) return [k, null];
-    if (k === "bandwidth_gb") return [k, div(mul(String(v), String(perMonth)), String(sim.requests), 6)];
-    const n = BigInt(Math.round(v)) * BigInt(perMonth), d = BigInt(sim.requests);
+    if (k === "bandwidth_gb") { const gb = div(mul(String(v), String(perMonth)), String(sim.requests), 6); return [k, cmp(gb, "0") === 0 && cmp(String(v), "0") > 0 ? "0.000001" : gb]; }
+    const millionths = v > 0 ? Math.max(1, Math.round(v * 1e6)) : 0;
+    const n = BigInt(millionths) * BigInt(perMonth), d = BigInt(sim.requests) * 1000000n;
     return [k, String((n + d - 1n) / d)];
   }));
 }
 /** The busiest customer's requests per second at `burst` times the average. One ledger object has to take them all. */
 export const peakPayerPerSecond = (sim, perMonth, burst) => (perMonth / MONTH_S) * burst * sim.top_payer_share;
 
+const amount = (s) => typeof s === "string" && /^\d+(\.\d+)?$/.test(s);
+/** A real day that is not in the future. */
+export function readOn(s) {
+  const t = typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T00:00:00Z`) : NaN;
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === s && t <= Date.now();
+}
+/** Price of a meter (#793), or null when it is missing, negative or not a number, or its source or date is not usable. */
+export function datedPrice(prices, meter) {
+  const p = priceOf(prices, meter), from = prices.units?.[meter];
+  if (!p || !amount(p.price) || !readOn(from.read_on) || !/^https:\/\/\S+$/.test(from.source_url)) return null;
+  return p.round_up_to == null || (Number.isSafeInteger(p.round_up_to) && p.round_up_to > 0) ? p : null;
+}
+
 /**
- * List price of a month's platform usage. Free allowances are left out: scoring
+ * List price of a month's platform usage. Usage billed in steps counts as full steps. Free allowances are left out: scoring
  * uses the same account, so the allowance may already be gone.
  */
 export function requestCost(prices, usage, perMonth) {
@@ -130,35 +144,43 @@ export function requestCost(prices, usage, perMonth) {
   for (const m of PLATFORM_METERS) {
     const used = usage[m];
     if (used === "0") { lines[m] = "0"; continue; }
-    const p = used == null ? null : priceOf(prices, m);
+    const p = used == null ? null : datedPrice(prices, m);
     if (!p) { unknown.push(m); lines[m] = null; continue; }
-    lines[m] = div(mul(used, p.price), p.per, 6);
+    const step = p.round_up_to ? BigInt(p.round_up_to) : null, billed = step ? String(((BigInt(used) + step - 1n) / step) * step) : used;
+    lines[m] = div(mul(billed, p.price), p.per, 12);
   }
   const known = sum(Object.values(lines).filter((v) => v !== null));
   return { known_usd: known, per_1000_requests_usd: div(mul(known, "1000"), String(perMonth), 9), lines, unknown, is_lower_bound: unknown.length > 0 };
 }
 
-// A business input counts once it names where and when it was read.
-const input = (v, name, missing) => {
-  const ok = v && typeof v === "object" && typeof v.value === "string" && /^\d+(\.\d+)?$/.test(v.value) && typeof v.source === "string" && v.source && /^\d{4}-\d{2}-\d{2}$/.test(v.read_on || "");
+// A business input counts once it names where and when it was read. A 0 must also say why.
+const input = (v, name, missing, valid = () => true) => {
+  const ok = v && typeof v === "object" && amount(v.value) && typeof v.source === "string" && v.source && readOn(v.read_on) && (cmp(v.value, "0") > 0 || (typeof v.why_zero === "string" && v.why_zero.trim())) && valid(v.value);
   if (!ok) missing.push(name);
   return ok ? v.value : "0";
 };
 const total = (missing, value) => (missing.length ? { usd: null, missing } : { usd: value(), missing });
 
-/** Managed provider against own hosts for one network. Unknown inputs are named, and no winner is given without both totals. */
-export function compareSources(costs, callsPerMonth, months = [12, 36]) {
+/**
+ * Managed provider against own hosts for one network. doc = { source_costs,
+ * collection }. Collecting the history calls the source all day, also without a
+ * customer: a provider charges for those calls, own hosts do not. Unknown inputs are named, and no winner is given
+ * without both totals.
+ */
+export function compareSources({ source_costs: costs, collection }, callsPerMonth, months = [12, 36]) {
   const mm = [], mo = [], m = costs.managed || {}, o = costs.owned || {};
   const perMillion = input(m.usd_per_million_calls, "managed.usd_per_million_calls", mm), fee = add(input(m.usd_per_month, "managed.usd_per_month", mm), input(m.standby_usd_per_month, "managed.standby_usd_per_month", mm));
-  const v = Object.fromEntries(["hardware_usd_per_host", "hosts_with_redundancy", "hosting_and_network_usd_per_host_month", "operator_usd_per_month", "rebuild_usd_each", "rebuilds_per_year"].map((k) => [k, input(o[k], `owned.${k}`, mo)]));
+  const following = input(collection?.source_calls_per_month, "collection.source_calls_per_month", mm), backfill = input(collection?.backfill_source_calls, "collection.backfill_source_calls", mm);
+  const usdFor = (calls) => div(mul(String(calls), perMillion), "1000000", 6);
+  const v = Object.fromEntries(["hardware_usd_per_host", "hosts_with_redundancy", "hosting_and_network_usd_per_host_month", "operator_usd_per_month", "rebuild_usd_each", "rebuilds_per_year"].map((k) => [k, input(o[k], `owned.${k}`, mo, k === "hosts_with_redundancy" ? (n) => /^\d+$/.test(n) && cmp(n, "2") >= 0 : undefined)]));
   const once = mul(v.hardware_usd_per_host, v.hosts_with_redundancy);
   const running = add(add(mul(v.hosting_and_network_usd_per_host_month, v.hosts_with_redundancy), v.operator_usd_per_month), div(mul(v.rebuild_usd_each, v.rebuilds_per_year), "12", 6));
   const rows = months.map((n) => {
-    const managed = total(mm, () => mul(String(n), add(fee, div(mul(String(callsPerMonth), perMillion), "1000000", 6))));
+    const managed = total(mm, () => add(usdFor(backfill), mul(String(n), add(fee, usdFor(add(String(callsPerMonth), following))))));
     const owned = total(mo, () => add(once, mul(String(n), running)));
     const both = managed.usd !== null && owned.usd !== null;
-    // Calls a month at which both cost the same over n months.
-    const gap = both ? sub(add(div(once, String(n), 6), running), fee) : null;
+    // Calls a month by customers at which both cost the same over n months.
+    const gap = both ? sub(add(div(once, String(n), 6), running), add(add(fee, usdFor(following)), div(usdFor(backfill), String(n), 6))) : null;
     return { months: n, managed, owned, cheaper: !both ? null : cmp(managed.usd, owned.usd) === 0 ? "equal" : cmp(managed.usd, owned.usd) < 0 ? "managed" : "owned",
       break_even_calls_per_month: gap === null || cmp(perMillion, "0") === 0 ? null : cmp(gap, "0") <= 0 ? "0" : div(mul(gap, "1000000"), perMillion, 0) };
   });
@@ -168,7 +190,7 @@ export function compareSources(costs, callsPerMonth, months = [12, 36]) {
 /** Cost of keeping the data for `months`: what is there at the start plus each month's growth, all kept. */
 export function storageCost(storage, prices, months) {
   const missing = [], v = Object.fromEntries(["raw_history_start", "raw_history_per_month", "index_start", "index_per_month"].map((k) => [k, input(storage?.[k], `storage_gb.${k}`, missing)]));
-  const p = priceOf(prices, "r2_storage_gb");
+  const p = datedPrice(prices, "r2_storage_gb");
   if (!p) missing.push("price of r2_storage_gb");
   const n = BigInt(months), gbMonths = add(mul(String(n), add(v.raw_history_start, v.index_start)), mul(String((n * (n + 1n)) / 2n), add(v.raw_history_per_month, v.index_per_month)));
   return total(missing, () => mul(gbMonths, p.price));
@@ -176,11 +198,12 @@ export function storageCost(storage, prices, months) {
 
 /** Everything one network costs over `months` with one source, or the names of what is missing. */
 export function fullCost({ doc, prices, usage, perMonth, months, source }) {
-  const platform = requestCost(prices, usage, perMonth), missing = platform.unknown.map((u) => `price or measurement of ${u}`), b = doc.business_costs || {};
-  const monthly = sum([platform.known_usd, input(b.support_usd_per_month, "business.support_usd_per_month", missing), input(b.payment_usd_per_month, "business.payment_usd_per_month", missing)]);
-  const src = compareSources(doc.source_costs, usage.rpc_calls, [months])[0][source], store = storageCost(doc.storage_gb, prices, months);
+  const platform = requestCost(prices, usage, perMonth), missing = platform.unknown.map((u) => `price or measurement of ${u}`), b = doc.business_costs || {}, c = doc.collection || {};
+  const monthly = sum([platform.known_usd, input(b.support_usd_per_month, "business.support_usd_per_month", missing), input(b.payment_usd_per_month, "business.payment_usd_per_month", missing), input(c.writes_usd_per_month, "collection.writes_usd_per_month", missing)]);
+  const once = input(c.backfill_writes_usd, "collection.backfill_writes_usd", missing);
+  const src = compareSources(doc, usage.rpc_calls, [months])[0][source], store = storageCost(doc.storage_gb, prices, months);
   missing.push(...src.missing, ...store.missing);
-  return total(missing, () => sum([mul(String(months), monthly), src.usd, store.usd]));
+  return total(missing, () => sum([mul(String(months), monthly), once, src.usd, store.usd]));
 }
 
 /** What each changed assumption does to the cost of 1,000 requests, one at a time, from the warm cache. */
