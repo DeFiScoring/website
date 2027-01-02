@@ -15,6 +15,7 @@ import { coverageSeries, WORDING, CHAIN_RULE, COVERAGE_RULES_VERSION } from '../
 import { coverageSummary } from '../../lib/crosswalk-store.js';
 import { clearedSums, permission, sumWithheld } from './rankings.js';
 import { registryAvailable } from '../../lib/registry.js';
+import { publicationsReadable } from '../../lib/publication-fence.js';
 
 const METRICS = new Set(['entity', 'entity_catalogued', 'cap_weighted']);
 const METHODOLOGY_URL = '/methodology/capitalization/#coverage';
@@ -46,6 +47,7 @@ export async function handleV1Coverage(request, env, opts = {}) {
       ).bind(snapshotId).first();
       if (!header) return fail('not_found', 'no published snapshot with this id');
     }
+    if (!(await publicationsReadable(db))) throw new Error('a database restore is being checked');
     rows = await coverageSeries(db, {
       snapshotId, cohort: q.get('cohort'), chain: q.get('chain') || '*', metric,
       from: q.get('from'), to: q.get('to'),

@@ -13,6 +13,8 @@ import { addRelationship } from "../../worker/lib/registry.js";
 import { assertLabel } from "../../worker/lib/classification.js";
 import { recordDecision, evaluate } from "../../worker/lib/inclusion.js";
 import { appendEscrow, appendPrice, appendSupply } from "../../worker/lib/observations.js";
+import { createControlRecord } from "../../worker/lib/recovery-fence.js";
+import { syncWriteFence } from "../../worker/lib/publication-fence.js";
 import { SOURCE_POLICY_V1 } from "../../worker/lib/source-policy.js";
 
 export const MIN = 60000, H = 60 * MIN, DAY = 24 * H;
@@ -38,8 +40,12 @@ export const account = (n) => `eip155:1:0x${String(n).padStart(2, "0").repeat(20
 export const S = (id) => ({ subject_type: "asset", subject_id: id });
 const ok = (r, what) => { if (!["applied", "recorded"].includes(r.status ?? r.result)) throw new Error(`${what}: ${JSON.stringify(r)}`); return r; };
 
+// The D1 copy of a new recovery control record: generation 1, open (#755).
+export const openWriteFence = (db, control = createControlRecord()) => syncWriteFence(db, control, { now: new Date(T).toISOString() });
+
 export async function cohortWorld({ ordinary = 125 } = {}) {
   const db = new D1(fileURLToPath(new URL("../../migrations", import.meta.url)));
+  await openWriteFence(db);
   const seeded = (k) => () => new Uint8Array(createHash("sha256").update(`cohort-world:${k}`).digest().subarray(0, 16));
   const truth = new Map(), ids = {}, deps = {};
   let n = 0;

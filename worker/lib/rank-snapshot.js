@@ -431,8 +431,10 @@ async function latestRevision(db, cohort_id, snapshot_at) {
  * `reconcile: false` skips that check; it is for builds from declared inputs
  * that were never stored (fixtures, replays of archives), not for the
  * publishing job.
+ * `guard(snapshotId)` returns statements that run first in the same batch
+ * (publication-fence.js): if one fails, nothing is written.
  */
-export async function persistSnapshot(db, built, { now = new Date().toISOString(), reconcile = true } = {}) {
+export async function persistSnapshot(db, built, { now = new Date().toISOString(), reconcile = true, guard = () => [] } = {}) {
   const breach = await sealBreach(built) || (reconcile !== false ? await reconcileBreach(db, built) : null);
   if (breach) return breach;
   const { cohort_id, snapshot_at } = built.header;
@@ -450,7 +452,7 @@ export async function persistSnapshot(db, built, { now = new Date().toISOString(
   if (prev) {
     stmts.push(db.prepare('UPDATE rank_snapshots SET superseded_by = ? WHERE snapshot_id = ?').bind(id, prev.snapshot_id));
   }
-  await db.batch(stmts);
+  await db.batch([...guard(id), ...stmts]);
   return { result: 'applied', snapshot_id: id, status: built.header.complete ? 'published' : 'incomplete' };
 }
 
@@ -461,7 +463,7 @@ export async function persistSnapshot(db, built, { now = new Date().toISOString(
  * `now` may not lie before the original's publication: a correction dated
  * earlier would change what a read of the past says was public then.
  */
-export async function restateSnapshot(db, originalId, built, { note, now = new Date().toISOString(), reconcile = true } = {}) {
+export async function restateSnapshot(db, originalId, built, { note, now = new Date().toISOString(), reconcile = true, guard = () => [] } = {}) {
   if (typeof note !== 'string' || !note.trim()) return { result: 'rejected-missing-evidence', reason: 'restatement note required' };
   const breach = await sealBreach(built) || (reconcile !== false ? await reconcileBreach(db, built) : null);
   if (breach) return breach;
@@ -488,7 +490,7 @@ export async function restateSnapshot(db, originalId, built, { note, now = new D
   stmts.push(db.prepare(
     `UPDATE rank_snapshots SET status = 'restated', superseded_by = ? WHERE snapshot_id = ?`,
   ).bind(id, originalId));
-  await db.batch(stmts);
+  await db.batch([...guard(id), ...stmts]);
   return { result: 'applied', snapshot_id: id, supersedes: originalId };
 }
 

@@ -87,7 +87,7 @@ const H = 3600_000;
   const at = "2026-12-16T00:00:00Z";
   const state = { e1: "ok", e2: "tampered", e3: "missing", e4: "expired" };
   const run = (refs, over = {}) => reconcile({ rows: refs.map((ref) => ({ ref, generation: 6 })), restoredRefs: refs, currentGeneration: 7, inventory: { complete: true },
-    release: { generation: 6, refs }, publications: { lost: [], stale: [], unexplained: [], unknown: [] }, verify: async (ref) => state[ref], at, ...over });
+    release: { generation: 6, refs }, publications: { lost: [], stale: [], unexplained: [], unknown: [], write_fence: { generation: 7, state: "closed" } }, verify: async (ref) => state[ref], at, ...over });
   const m = await run(["e1", "e2", "e3", "e4"]);
   check("14: missing and altered evidence close publication with distinct reasons; expired is reported, not damage",
     !m.ok && m.problems.map((p) => p.kind).join() === "evidence_tampered,evidence_missing" && m.outcomes.expired === 1, m);
