@@ -63,10 +63,21 @@ export function rpcResult(op, { data }) {
 export const restData = (op, { data }) => (op.kind === "block" && data ? data.block : data);
 
 // ---- coverage
-/** The list of the contract, or null when the parts do not fill 0 to the checkpoint or a range has no measurement. */
-export function coverageList(methods, checkpoint) {
+/** One question for each coverage method, whose rights decide whether its ranges are shown. Any of them is enough. */
+const state = ["eth_getBalance", "eth_getTransactionCount", "eth_getCode", "eth_getStorageAt"].map((method) => ({ kind: "state", method }));
+const blocks = (full) => ["eth_getBlockByNumber", "eth_getBlockByHash"].map((method) => ({ kind: "block", method, full }));
+const ASKED_AS = Object.freeze({
+  headers: blocks(false), bodies: blocks(true), transactions: [{ kind: "transaction", method: "eth_getTransactionByHash" }], receipts: [{ kind: "receipt", method: "eth_getTransactionReceipt" }], logs: [{ kind: "logs", method: "eth_getLogs" }], state,
+});
+export const askedAs = (method) => ASKED_AS[method] ?? [{ kind: "transfers", method: "transfers" }];
+/**
+ * The list of the contract, or null when the parts do not fill 0 to the checkpoint or a range has no measurement.
+ * A method that `allowed` refuses is shown as one gap, whatever the store has.
+ */
+export function coverageList(methods, checkpoint, allowed) {
   const end = BigInt(checkpoint.number), out = [];
   for (const method of COVERAGE_METHODS) {
+    if (!allowed(method)) { out.push({ method, status: "none", ranges: [], gaps: [{ from: "0", to: String(end), reason: "no_right" }], measured: null }); continue; }
     const m = methods?.[method];
     if (!m || !Array.isArray(m.ranges) || !Array.isArray(m.gaps)) return null;
     let at = 0n;

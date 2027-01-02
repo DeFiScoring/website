@@ -17,16 +17,17 @@ export function world({ limits = {}, switches = {}, environment = "sandbox", cre
   const ledgers = new Map(["a", "b"].map((o) => { const t = newLedger({ credits, caps: caps ?? { org: 1e6, [`prj_${o}`]: 1e6 }, doc: doc ?? tariff({ methods }) }); t.L.now = () => clock.at; return [`org_${o}`, t.L]; }));
   const config = { environment, switches: { on: true, paid: true, chains: all(IDS), methods: all(METHODS), ...switches }, limits: { ...LIMITS, ...limits } };
   const chains = Object.fromEntries(CHAINS.map((c) => {
-    const s = storeParts(service, c.id), chain = storeChain(s), source = (id, name, artifact) => { const x = storeSource({ id, source: name, artifact, ...s }); return { ...x, read: async (...a) => { const early = await step("source:" + id, ...a); return early === undefined ? x.read(...a) : early; } }; };
-    const made = { store: "raw_history", environment, chain: NAMES[c.id], stored_at: T0 - DAY, grants: ["client", "snapshot"].map((k) => ({ grant_id: `store.${NAMES[c.id]}.${k}`, version: 1 })) };
+    const s = storeParts(service, c.id), chain = storeChain(s), source = (id, name, artifact) => { const x = storeSource({ id, source: name, live: artifact ? undefined : true, artifact, ...s }); return { ...x, read: async (...a) => { const early = await step("source:" + id, ...a); return early === undefined ? x.read(...a) : early; } }; };
+    const TYPES = { block: ["block"], transaction: ["transaction"], receipt: ["receipt", "log"], logs: ["log"], transfers: ["transfer"], state: ["state"] };
+    const made = (op) => ({ parts: [...TYPES[op.kind], ...(op.full ? ["transaction"] : [])].map((data_type) => ({ source: "store", method: op.method, data_type })), store: "raw_history", environment, chain: NAMES[c.id], stored_at: T0 - DAY, grants: ["client", "snapshot"].map((k) => ({ grant_id: `store.${NAMES[c.id]}.${k}`, version: 1 })) });
     return [c.id, { finality: { method: "finalized_tag", rollup_notion: c.rollup, policy_version: "1" }, head: async () => { const early = await step("head"); return early ?? chain.head(); }, coverage: async () => (await step("coverage")) ?? chain.coverage(),
       sources: [stored ? source("store", "store", made) : source("live", "live", null), ...(second ? [source("second", "second", null)] : [])] }];
   }));
   const take = (name) => { state.pools.asked = [...(state.pools.asked ?? []), name]; if (!(state.pools[name] > 0)) return null; state.pools[name]--; return () => { state.pools[name]++; }; };
   let n = 0;
   const fetch = createGateway({ config, now: () => clock.at, randomId: () => (++n).toString(16).padStart(8, "0"), cursorSecret: secret, policy: () => state.policy, chains, pools: { take },
-    authority: { resolve: async (d) => { const early = await step("authority", d); return early === undefined ? state.records.get(d) ?? null : early; } },
-    ledgerFor: (org) => Object.fromEntries(["reserve", "capture", "release", "reverse", "status"].map((op) => [op, async (a) => { const early = await step(op, a); return early === undefined ? ledgers.get(org)[op](a) : early; }])),
+    authority: { resolve: async (d) => { const early = await step("authority", d); return early === undefined ? structuredClone(state.records.get(d) ?? null) : early; /* as over a binding: each answer is its own copy */ } },
+    ledgerFor: (org) => Object.fromEntries(["reserve", "capture", "release", "reverse", "status"].map((op) => [op, async (a) => { const early = await step(op, a); return early === undefined ? ledgers.get(org)[op](op === "status" ? a.key : a) : early; }])),
     limiter: createLimiter({ limits: config.limits, now: () => clock.at }), cache: cached ? { get: async (k) => { await step("cache"); return structuredClone(state.cache.get(k)) ?? null; }, put: async (k, v) => { state.cache.set(k, structuredClone(v)); } } : null,
     observe: (e) => state.seen.push(e), ...parts });
   const ask = async (path, { key = KEYS.a, body, method, headers = {} } = {}) => {

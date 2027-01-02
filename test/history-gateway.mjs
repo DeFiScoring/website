@@ -8,6 +8,7 @@ import * as C from "../scripts/chain-history-spec.mjs";
 import { answers } from "../tools/history/gateway/answers.js";
 import { createLimiter, LIMIT_NAMES, limitProblems } from "../tools/history/gateway/limits.js";
 import { METHODS } from "../tools/history/gateway/request.js";
+import { storeSource } from "../tools/history/gateway/store-source.js";
 import { RIGHTS, policyProblems } from "../worker/lib/history/commercial-policy.js";
 import { PUBLIC_CODE } from "../worker/lib/history/credit-ledger.js";
 import { ALICE, BOB, EMPTY, TOKEN, createService } from "./fixtures/chain-history/service.mjs";
@@ -69,6 +70,7 @@ console.log("Off unless everything says on");
   eq("a missing limit keeps it off", [await off({ limits: { response_bytes: undefined } }), await off({ limits: { global_open: 0 } }), await off({ environment: "staging" })], Array(3).fill([503, "not_enabled", 0, 0]));
   eq("no limit has a default", limitProblems({}), [...LIMIT_NAMES]);
   check("a request may not outlive the hold of the ledger", limitProblems({ ...LIMITS, deadline_ms: 99_000 }).includes("deadline_ms"));
+  eq("nor may a limit that counts running work be below the places of one customer", limitProblems({ ...LIMITS, organization_open: 51 }), ["peer_refused_per_minute"]);
   const w = world({ switches: { on: false } }); await w.ask(block);
   eq("when it is off, not even the key is looked up", w.steps, []);
   const src = readdirSync(new URL("../tools/history/gateway/", import.meta.url)).map((f) => read("tools/history/gateway/" + f)).join("\n");
@@ -207,7 +209,7 @@ console.log("Limits");
   eq("an answer over the byte limit is refused and free", [r.status, code(r), w.spent()], [422, "result_too_large", { used: 0, held: 0 }]);
   const b = world({ limits: { response_bytes: 900 } }), s = await batch(b, [1, 2, 3].map((i) => call(i, "eth_getBlockByNumber", "0x" + i, false)));
   check("in a batch the bytes of all members count, and only those that fit are charged", s.body.filter((x) => x.result).length === b.spent().used && b.spent().used > 0 && s.body.at(-1).error?.data.code === "result_too_large", [s.headers, b.spent()]);
-  const l = world(), logs = Array.from({ length: C.LIMITS.log_results + 1 }, (_, i) => i); l.hooks["source:live"] = (op) => ({ generation: "gen_1", value: { data: [], next: logs.length > op.limit ? "more" : null } });
+  const l = world(), logs = Array.from({ length: C.LIMITS.log_results + 1 }, (_, i) => i); l.hooks["source:live"] = (op) => ({ generation: "gen_1", checkpoint: { number: "1000" }, value: { data: [], next: logs.length > op.limit ? "more" : null } });
   eq("logs that do not fit one JSON-RPC answer are refused, not cut", [code(await l.rpc("eth_getLogs", [{ fromBlock: "0x1", toBlock: "0x2", address: TOKEN }])), l.spent().used], ["result_too_large", 0]);
 }
 {
@@ -217,9 +219,9 @@ console.log("Limits");
   w.clock.at += 60_000; eq("the next minute is free again", (await w.ask(block)).status, 200);
   eq("a batch counts each member", code(await batch(w, [1, 2, 3].map((i) => call(i, "eth_chainId")))), "rate_limited");
   const j = world({ limits: { project_per_minute: 2 } }); await j.ask("/rpc/v1/1", { body: "{" }); await j.ask(block + "?x=1"); eq("a broken request counts too", (await j.ask(block)).status, 429);
-  const f = world({ limits: { organization_failed_per_minute: 2 } }); f.hooks["source:live"] = down; const t = []; for (let i = 0; i < 4; i++) t.push((await f.ask(block)).status);
+  const f = world({ limits: { organization_open: 2, organization_failed_per_minute: 2 } }); f.hooks["source:live"] = down; const t = []; for (let i = 0; i < 4; i++) t.push((await f.ask(block)).status);
   eq("free failures are limited, because each costs a source read", [t, f.sources(), f.spent().used], [[503, 503, 429, 429], 2, 0]);
-  const p = world({ limits: { peer_refused_per_minute: 2 } }), from = (ip) => ({ key: KEYS.nobody, headers: { "cf-connecting-ip": ip } }), u = []; for (let i = 0; i < 3; i++) u.push((await p.ask(block, from("192.0.2.1"))).status);
+  const p = world({ limits: { organization_open: 2, peer_refused_per_minute: 2 } }), from = (ip) => ({ key: KEYS.nobody, headers: { "cf-connecting-ip": ip } }), u = []; for (let i = 0; i < 3; i++) u.push((await p.ask(block, from("192.0.2.1"))).status);
   eq("guessing keys from one address is stopped before the key is looked up", [u, p.steps.length, (await p.ask(block, from("192.0.2.2"))).status], [[401, 401, 429], 2, 401]);
   const g = world({ limits: { global_per_minute: 1 } }); await g.ask(block); const q = await g.ask(block, { key: KEYS.b }); eq("a full service says so, and does not blame the customer", [q.status, code(q), "retry-after" in q.headers], [503, "at_capacity", true]);
 }
@@ -236,7 +238,7 @@ console.log("Capacity");
   const o = world({ limits: { organization_open: 1 } }); let go; const wait = new Promise((ok) => { go = ok; }); o.hooks["source:live"] = () => wait; const first = o.ask(block); await new Promise((ok) => setTimeout(ok, 10)); const second = await o.ask(block), other = o.ask(block, { key: KEYS.b }); go();
   eq("one organization cannot take every place", [second.status, (await other).status, (await first).status, (await o.ask(block)).status], [429, 200, 200, 200]);
   const x = world(); x.hooks["source:live"] = down; for (let i = 0; i < 5; i++) await x.ask(block); x.hooks.head = down; await x.ask(block); eq("failures give every slot back", x.state.pools.user_reads, 3);
-  const L = createLimiter({ limits: LIMITS, now: () => 0 }), a = await L.open({ organization: "o" }); a.close(); a.close(); const b = await L.open({ organization: "o" }), c = await L.open({ organization: "o" }); b.close(); b.close(); const all = []; for (let i = 0; i < 4; i++) all.push((await L.open({ organization: "o" })).ok); eq("a place given back twice counts once", [c.ok, ...all], [true, true, true, true, false]);
+  const L = createLimiter({ limits: LIMITS, now: () => 0 }), a = await L.open({ organization: "o" }); a.back(); a.back(); const b = await L.open({ organization: "o" }), c = await L.open({ organization: "o" }); b.back(); b.back(); const all = []; for (let i = 0; i < 4; i++) all.push((await L.open({ organization: "o" })).ok); eq("a place given back twice counts once", [c.ok, ...all], [true, true, true, true, false]);
 }
 
 console.log("Time");
@@ -263,9 +265,9 @@ console.log("Sources that fail or lie");
   const n = world({ second: true }); n.hooks["source:live"] = down; for (const g of n.state.policy.grants) if (g.source === "second") g.state = "withdrawn"; eq("one without a right is not asked", [(await n.ask(block)).status, n.steps.includes("source:second")], [503, false]);
   const lies = { "another block": (v) => { v.data.block.number = "251"; }, "no hash": (v) => { delete v.data.block.hash; }, "an absence at a final height": (v) => { v.data = null; }, "a surprise page": (v) => { v.next = "1"; } };
   const honest = { data: { block: (await world().ask(block)).body.data } };
-  for (const [name, change] of Object.entries(lies)) { const x = world(), v = structuredClone(honest); change(v); x.hooks["source:live"] = () => ({ generation: "gen_1", value: v }); const a = await x.ask(block); eq(`${name}: refused as inconsistent, free`, [a.status, code(a), x.spent()], [502, "inconsistent_source", { used: 0, held: 0 }]); }
+  for (const [name, change] of Object.entries(lies)) { const x = world(), v = structuredClone(honest); change(v); x.hooks["source:live"] = () => ({ generation: "gen_1", checkpoint: { number: "1000" }, searched: { from: "0", to: "1000" }, value: v }); const a = await x.ask(block); eq(`${name}: refused as inconsistent, free`, [a.status, code(a), x.spent()], [502, "inconsistent_source", { used: 0, held: 0 }]); }
   const h = world(); eq("a height above the checkpoint is refused without asking the source", [code(await h.ask(one + "/blocks/1001")), h.sources()], ["height_not_final", 0]);
-  const g = world(); g.hooks["source:live"] = () => ({ generation: "gen_9", value: honest }); eq("an answer of another generation is refused", code(await g.ask(block)), "generation_replaced");
+  const g = world(); g.hooks["source:live"] = () => ({ generation: "gen_9", checkpoint: { number: "1000" }, value: honest }); eq("an answer of another generation is refused, and worth asking again, because no cursor is involved", code(await g.ask(block)), "source_unavailable");
   const st = world({ stored: true }); eq("stored history is served under its own right", (await st.ask(block)).status, 200); for (const x of st.state.policy.grants) x.version = 2; eq("and not after the grant it was built under has changed", code(await st.ask(block)), "rights_denied");
 }
 {
@@ -282,7 +284,7 @@ console.log("Charges");
   const w = world(), a = await w.ask(block, once("k")), b = await w.ask(block, once("k"));
   eq("the same key and request: the answer again, charged once", [a.body.meta.usage, JSON.stringify(a.body.data) === JSON.stringify(b.body.data), w.spent().used], [{ charged: true, units: "1" }, true, 1]);
   const c = await w.ask(one + "/blocks/251", once("k")); eq("the same key, another request: a conflict", [c.status, code(c), w.spent().used], [409, "idempotency_conflict", 1]);
-  await w.ask(block, once("k")); await w.ask(block, once("k")); const d = await w.ask(block, once("k")); eq("free repeats end", [d.status, code(d), d.body.usage.charged, w.spent().used], [409, "repeat_ended", false, 1]);
+  await w.ask(block, once("k")); await w.ask(block, once("k")); const d = await w.ask(block, once("k")); eq("free repeats end", [d.status, code(d), d.body.usage.charged, w.spent().used], [409, "repeat_ended", true, 1]);
   eq("a key with # or a space, or a long one, is refused", await Promise.all(["k#0", "a b", "x".repeat(65)].map(async (k) => code(await w.ask(block, once(k))))), Array(3).fill("invalid_request"));
   await w.ask(block); await w.ask(block); eq("without a key each request is its own", w.spent().used, 3);
 }
@@ -302,12 +304,120 @@ console.log("Charges");
   eq("nobody confirms the charge: nothing is sent, and the usage is open", [r.status, code(r), r.body.usage, validate("ErrorAnswer", r.body)], [503, "charge_unconfirmed", null, []]);
   const t = await l.ask(block, once("lost")); eq("the same key then gets the answer, charged once", [t.status, l.spent(), clean(l)], [200, { used: 1, held: 0 }, true]);
   const two = world(); let go; const wait = new Promise((ok) => { go = ok; }); two.hooks["source:live"] = () => wait; const first = two.ask(block, once("x")); await new Promise((ok) => setTimeout(ok, 10)); const second = await two.ask(block, once("x")); go();
-  eq("the same key twice at once: the second waits, one charge", [second.status, code(second), Number(second.headers["retry-after"]) > 0, (await first).status, two.spent().used], [409, "request_in_progress", true, 200, 1]);
-  const c = world({ credits: 10, limits: { organization_open: 200, global_open: 200 } }); c.state.pools.user_reads = 200; const all = await Promise.all(Array.from({ length: 100 }, () => c.ask(block)));
+  eq("the same key twice at once: the second waits, one charge, and its usage is open", [second.body.usage, second.status, code(second), Number(second.headers["retry-after"]) > 0, (await first).status, two.spent().used], [null, 409, "request_in_progress", true, 200, 1]);
+  const c = world({ credits: 10, limits: { organization_open: 200, global_open: 200, peer_refused_per_minute: 200 } }); c.state.pools.user_reads = 200; const all = await Promise.all(Array.from({ length: 100 }, () => c.ask(block)));
   eq("100 requests at once with 10 credits: 10 answers", [all.filter((x) => x.status === 200).length, all.filter((x) => x.status === 402).length, c.spent(), clean(c)], [10, 90, { used: 10, held: 0 }, true]);
   check("every refusal of the ledger has a code of the contract", Object.keys(PUBLIC_CODE).every((k) => ["spend_limit_reached", "access_denied", "idempotency_conflict", "request_in_progress", "price_changed", "repeat_ended", "billing_unavailable"].some((c2) => c2 in C.ERRORS)));
   eq("a chain number is free and asks nobody", await (async () => { const w = world(); const x = await w.rpc("eth_chainId", []); return [x.body.result, x.headers["x-history-units"], w.sources(), w.spent().used]; })(), ["0x1", "0", 0, 0]);
 }
+
+// Found by the independent review of 2 January. Each part runs alone, so that one that throws does not hide the next.
+const part = async (name, run) => { try { await run(); } catch (e) { check(`${name}: runs to its end`, false, String(e?.stack ?? e).slice(0, 400)); } };
+const refuseType = (...types) => rights((g) => ({ ...g, data_types: g.data_types.filter((t) => !types.includes(t)) }));
+const coverage = one + "/coverage", tx = (w, n = 101) => w.service.tx("1", n);
+
+console.log("Every kind of data in an answer needs its own right");
+await part("coverage", async () => {
+  const w = world(); w.state.policy = json("docs/decisions/commercial-history-rights.json");
+  const r = await w.ask(coverage); eq("without any right coverage is refused, and the store is not asked", [r.status, code(r), w.steps.filter((s) => s !== "authority")], [403, "rights_denied", []]);
+  const p = world(); p.state.policy = refuseType("log"); const q = await p.ask(coverage), of = (m) => q.body.data?.methods.find((x) => x.method === m);
+  eq("without a right for logs, logs and receipts are shown as not available, and the rest as before", [of("logs"), of("receipts")?.status, of("headers")?.status, validate("CoverageAnswer", q.body)], [{ method: "logs", status: "none", ranges: [], gaps: [{ from: "0", to: "1000", reason: "no_right" }], measured: null }, "none", "complete", []]);
+  const e = world(); e.hooks.coverage = () => { for (const g of e.state.policy.grants) g.state = "withdrawn"; }; eq("a right that ends while coverage is read", code(await e.ask(coverage)), "rights_denied");
+});
+await part("types", async () => {
+  const f = async (type, ask) => { const w = world(); w.state.policy = refuseType(type); const r = await ask(w); return [code(r), w.sources(), w.spent().used]; };
+  eq("a block with its transactions needs the right for transactions; one with their hashes does not", [await f("transaction", (w) => w.rpc("eth_getBlockByNumber", ["0x65", true])), await f("transaction", (w) => w.rpc("eth_getBlockByNumber", ["0x65", false]))], [["rights_denied", 0, 0], [null, 1, 1]]);
+  eq("a receipt needs the right for its logs", [await f("log", (w) => w.ask(`${one}/receipts/${tx(w)}`)), await f("log", (w) => w.ask(`${one}/transactions/${tx(w)}`))], [["rights_denied", 0, 0], [null, 1, 1]]);
+  const s = world({ stored: true }); eq("stored: a full block and a receipt are served under the rights of what was stored", [(await s.rpc("eth_getBlockByNumber", ["0x65", true])).body.result?.number, (await s.ask(`${one}/receipts/${tx(s)}`)).status], ["0x65", 200]);
+});
+await part("changed grant", async () => {
+  for (const [what, change] of [["country", (r) => { r.grant.territory = "US"; }], ["permitted use", (r) => { r.grant.tenant_use = "anything"; }]]) for (const hook of ["head", "source:live", "capture"]) {
+    const w = world(); w.hooks[hook] = () => w.edit("a", change); const r = await w.ask(block);
+    eq(`the ${what} of the grant changes during ${hook}: judged by the new one`, [code(r), r.body.usage, w.spent().used, w.sources()], ["rights_denied", { charged: false, units: "0" }, 0, hook === "head" ? 0 : 1]);
+  }
+});
+
+console.log("A checkpoint that goes back");
+await part("freeze", async () => {
+  // The store froze at 500 after the gateway had read 1000. Its generation stays the same.
+  const low = { number: "500", hash: "0x" + "5".repeat(64) }, frozen = (data) => () => ({ generation: "gen_1", checkpoint: low, searched: { from: "0", to: "500" }, value: { data } });
+  const w = world(); w.hooks["source:live"] = frozen(null); const r = await w.ask(`${one}/transactions/${w.service.unknown}`);
+  eq("an absence that was searched to 500 is not called absent to 1000", [r.status, code(r), w.spent().used], [503, "source_unavailable", 0]);
+  const b = world(), data = { block: (await world().ask(one + "/blocks/250")).body.data }; b.hooks["source:live"] = frozen(data); eq("nor is another answer given at a checkpoint that no longer holds", code(await b.ask(block)), "source_unavailable");
+  const u = world(); u.hooks["source:live"] = () => ({ generation: "gen_1", checkpoint: { number: "1000", hash: low.hash }, value: { data: null } }); eq("an absence that does not say how far it searched is refused", code(await u.ask(`${one}/transactions/${u.service.unknown}`)), "inconsistent_source");
+  for (const searched of [{ from: "0", to: "999" }, { from: "1", to: "1000" }]) { u.hooks["source:live"] = () => ({ generation: "gen_1", checkpoint: { number: "1000", hash: low.hash }, searched, value: { data: null } }); eq(`or that searched only ${searched.from} to ${searched.to}`, code(await u.ask(`${one}/transactions/${u.service.unknown}`)), "inconsistent_source"); }
+  const c = world(), base = `${one}/addresses/${ALICE}/transfers?limit=2`, next = (await c.ask(base)).body.page.next_cursor; c.hooks.head = () => ({ generation: "gen_1", checkpoint: low });
+  const d = await c.ask(`${base}&cursor=${next}`); eq("a cursor above the lowered checkpoint ends", [code(d), d.body.error.retryable, c.sources()], ["generation_replaced", false, 1]);
+  const s = world(); let n = 0; s.hooks.head = () => (n++ ? undefined : { generation: "gen_1", checkpoint: { ...low, number: "200" } }); eq("a transaction that became final a moment later is not an error of the source", code(await s.ask(`${one}/transactions/${tx(s, 250)}`)), "source_unavailable");
+});
+
+console.log("A charge that exists is never denied");
+await part("earlier charge", async () => {
+  const lost = async (o) => { const w = world(o); let n = 0; w.hooks.capture = (a) => { if (++n <= 2) { w.ledgers.get("org_a").capture(a); down(); } }; const r = await w.ask(block, once("k")); eq("…the charge is booked and its reply lost", [code(r), r.body.usage, w.spent().used], ["charge_unconfirmed", null, 1]); return w; };
+  const PAID = { charged: true, units: "1" };
+  for (const [name, change, want] of [["the right has ended", (w) => { for (const g of w.state.policy.grants) g.state = "withdrawn"; }, "rights_denied"], ["the source is down", (w) => { w.hooks["source:live"] = down; }, "source_unavailable"], ["the plan lost the method", (w) => w.edit("a", (r) => { r.grant.methods = ["eth_getLogs"]; }), "access_denied"],
+    ["the checkpoint is not readable", (w) => { w.hooks.head = down; }, "source_unavailable"], ["the answer is another one", (w) => { w.hooks["source:live"] = async (op, c) => { const v = JSON.parse(JSON.stringify((await world().ask(block)).body.data)); v.gas_used = "1"; return { generation: "gen_1", checkpoint: c.pin.checkpoint, value: { data: { block: v } } }; }; }, "answer_changed"], ["no place is free", (w) => { w.state.pools.user_reads = 0; }, "at_capacity"]]) {
+    const w = await lost(); change(w); const r = await w.ask(block, once("k")); eq(`repeated while ${name}: the refusal names the earlier charge`, [code(r), r.body.usage, w.spent().used, validate("ErrorAnswer", r.body)], [want, PAID, 1, []]);
+  }
+  const q = await lost(); q.hooks["source:live"] = down; q.hooks.status = down; eq("if the ledger cannot say, the usage is unknown", (await q.ask(block, once("k"))).body.usage, null);
+  q.hooks.status = () => ({ ok: false, code: "no_account" }); eq("also when it answers with a problem of its own", (await q.ask(block, once("k"))).body.usage, null);
+  const l = await lost({ limits: { project_per_minute: 1 } }), r = await l.ask(block, once("k")); eq("a request that is over its limit does not cost a question to the ledger, and is unknown too", [code(r), r.body.usage, l.steps.includes("status")], ["rate_limited", null, false]);
+  eq("the same without a key of its own is free", (await l.ask(block)).body.usage, { charged: false, units: "0" });
+  const b = world(), m = [call(1, "eth_getBlockByNumber", "0x1", false)]; await batch(b, m, once("b")); b.hooks["source:live"] = down; const t = await batch(b, m, once("b")); eq("in a batch the header says it", [t.body[0].error?.data.code, t.headers["x-history-units"]], ["source_unavailable", "1"]);
+  const e = world(); await e.ask(block, once("k")); let n = 0; e.hooks.authority = () => { if (++n === 3) e.edit("a", (x) => { x.grant.paid = false; }); };
+  const z = await e.ask(block, once("k")); eq("a permission that ends during a free repeat does not give back what was delivered before", [code(z), z.body.usage, e.spent().used], ["access_denied", PAID, 1]);
+  const y = world(); await y.ask(block, once("k")); n = 0; y.hooks["source:live"] = () => { for (const g of y.state.policy.grants) g.state = "withdrawn"; };
+  const held = [];
+  for (let at = 0; at < 14; at++) {
+    const v = world(); await v.ask(block, once("k")); const good = v.state.policy, bad = structuredClone(good); for (const g of bad.grants) g.state = "withdrawn";
+    let asked = 0; Object.defineProperty(v.state, "policy", { get: () => (asked++ < at ? good : bad) }); const r = await v.ask(block, once("k")); held.push([r.status === 200 || JSON.stringify(r.body.usage) === JSON.stringify(PAID), v.spent().used]);
+  }
+  check("at whatever step the right ends during a free repeat, the earlier charge stays and is named", held.every(([ok, used]) => ok && used === 1), held);
+  const x = await y.ask(block, once("k")); eq("nor does a right that ends then", [code(x), x.body.usage, y.spent().used], ["rights_denied", PAID, 1]);
+});
+await part("shapes", async () => {
+  const w = world(), a = await w.rpc("eth_getBlockByNumber", ["0x1", false], once("k")), b = await batch(w, [call(1, "eth_getBlockByNumber", "0x1", false)], once("k"));
+  eq("one key for a call and for a batch of one is a conflict, not a second charge", [a.body.result?.number, b.body[0].error?.data.code, w.spent().used], ["0x1", "idempotency_conflict", 1]);
+  const c = world(), m = [call(1, "eth_sendRawTransaction", "0x"), call(2, "eth_getBlockByNumber", "0x1", false)]; await batch(c, m, once("k")); eq("also when another member stands before it", [code(await c.rpc("eth_getBlockByNumber", ["0x1", false], once("k"))), c.spent().used], ["idempotency_conflict", 1]);
+  const h = world({ limits: { deadline_ms: 60, settle_ms: 30 } }); h.hooks.reserve = () => new Promise((ok) => setTimeout(ok, 90)); const r = await h.ask(block); await new Promise((ok) => setTimeout(ok, 80)); eq("a hold whose reply came too late is given back", [code(r), h.spent(), clean(h)], ["billing_unavailable", { used: 0, held: 0 }, true]);
+  const l = world(); l.hooks.reserve = () => ({ ok: false, code: "wrong_mode" }); eq("test credits for production data: no access", code(await l.ask(block)), "access_denied");
+});
+
+console.log("Limits that could be passed");
+await part("limits", async () => {
+  const none = world({ limits: { organization_open: 2, peer_refused_per_minute: 2, project_per_minute: 3 } }); none.edit("a", (r) => { r.grant = null; }); const s = []; for (let i = 0; i < 6; i++) s.push((await none.ask(block)).status);
+  eq("a valid key without a plan is counted like a wrong one", [s, none.steps.length], [[403, 403, 429, 429, 429, 429], 2]);
+  const many = world({ limits: { organization_open: 2, peer_refused_per_minute: 2 } }); many.hooks.authority = () => new Promise((ok) => setTimeout(ok, 15)); const r = await Promise.all(Array.from({ length: 50 }, () => many.ask(block, { key: KEYS.nobody })));
+  eq("50 wrong keys at the same moment are two lookups", [many.steps.length, r.filter((x) => x.status === 429).length], [2, 48]);
+  const good = world({ limits: { organization_open: 2, peer_refused_per_minute: 2 } }), g = []; for (let i = 0; i < 5; i++) g.push((await good.ask(block)).status); eq("a key that works uses nothing of that limit", g, Array(5).fill(200));
+  const out = world({ limits: { organization_open: 2, peer_refused_per_minute: 2 } }); out.hooks.authority = down; for (let i = 0; i < 3; i++) await out.ask(block); out.hooks.authority = null; eq("nor does a key check that is down", (await out.ask(block)).status, 200);
+  const b = world({ limits: { organization_open: 2, organization_failed_per_minute: 2 } }); b.hooks["source:live"] = down; const t = await batch(b, Array.from({ length: 20 }, (_, i) => call(i, "eth_getBlockByNumber", "0x1", false)));
+  eq("one batch cannot pass the limit of free failures", [b.sources(), t.body.map((x) => x.error?.data.code).slice(0, 4), t.body[3].error?.data.retry_after_s, b.spent()], [2, ["source_unavailable", "source_unavailable", "rate_limited", "rate_limited"], "60", { used: 0, held: 0 }]);
+  const ok = world({ limits: { organization_open: 2, organization_failed_per_minute: 2 } }); eq("answers use nothing of it", (await batch(ok, Array.from({ length: 5 }, (_, i) => call(i, "eth_getBlockByNumber", "0x1", false)))).body.filter((x) => x.result).length, 5);
+});
+await part("parts that wait", async () => {
+  const quick = { deadline_ms: 60, settle_ms: 30 }, L = createLimiter({ limits: { ...LIMITS, ...quick }, now: () => 0 });
+  for (const name of Object.keys(L)) { const w = world({ limits: quick, parts: { limiter: { ...L, [name]: never } } }); const t = Date.now(), r = await Promise.race([w.ask(block), new Promise((ok) => setTimeout(ok, 900, { status: "hangs" }))]); check(`a limiter whose "${name}" never answers ends the request in time, free`, r.status === 503 && code(r) === "at_capacity" && Date.now() - t < 800 && w.spent().used === 0, [r.status, code(r), w.spent()]); }
+  for (const [name, take, want] of [["a promise of a place", async () => () => {}, 200], ["a promise of null", async () => null, 503], ["something else", () => true, 503], ["nothing, ever", never, 503]]) { const w = world({ limits: quick, parts: { pools: { take } } }); const r = await Promise.race([w.ask(block), new Promise((ok) => setTimeout(ok, 900, { status: "hangs" }))]); eq(`a pool that gives ${name}`, [r.status, want === 200 ? null : code(r), w.sources()], [want, want === 200 ? null : "at_capacity", want === 200 ? 1 : 0]); }
+  let back = 0; const w = world({ limits: quick, parts: { pools: { take: () => new Promise((ok) => setTimeout(ok, 90, () => { back++; })) } } }); await w.ask(block); await new Promise((ok) => setTimeout(ok, 60)); eq("a place that comes too late is given back", back, 1);
+  const slow = world({ limits: quick, parts: { pools: { take: () => never } } }); eq("a pool that never takes its place back does not hold the answer", (await Promise.race([slow.ask(block), new Promise((ok) => setTimeout(ok, 900, { status: "hangs" }))])).status, 200);
+});
+
+console.log("Faults that no test had noticed");
+await part("unnoticed", async () => {
+  const w = world({ cached: true }), x = await w.ask(block), y = await w.ask("/v1/chains/10/blocks/250"); await w.ask(block); eq("the cache keeps two chains apart, and neither replaces the other", [x.body.data.hash === w.service.world.get("1").bh(250), y.body.data?.hash === w.service.world.get("10").bh(250), w.sources()], [true, true, 2]);
+  const p = world({ cached: true }), base = `${one}/addresses/${ALICE}/transfers?limit=2`, a = await p.ask(base), b = await p.ask(`${base}&cursor=${a.body.page.next_cursor}`); eq("and two pages of one query", [a.body.data[0].id === b.body.data?.[0].id, p.sources()], [false, 2]);
+  for (const path of [coverage, "/v1/chains"]) { const v = world(); let n = 0; v.hooks.authority = () => { if (++n === 2) v.edit("a", (r) => { r.key.state = "revoked"; }); }; const r = await v.ask(path); eq(`${path}: a key that ends during the request gets nothing`, [r.status, "data" in r.body], [401, false]); }
+  const q = world(), two = record("a", { project: { id: "prj_2", state: "active" } }); q.put("a_old", two); q.ledgers.get("org_a").setCap({ project: "prj_2", credits: 100 });
+  const c = (await q.ask(base, once("k"))).body.page.next_cursor, r = await q.ask(`${base}&cursor=${c}`, { key: KEYS.a_old }); eq("a cursor of another project in the same organization is refused", [r.status, code(r)], [422, "cursor_invalid"]);
+  const s = await q.ask(base, { key: KEYS.a_old, ...once("k") }); eq("the same key of two projects is two requests", [s.status, q.spent().used], [200, 2]);
+  const m = world(); m.hooks.head = () => m.edit("a", (z) => { z.grant.methods = ["eth_getLogs"]; }); eq("a method taken away before the source is read", [code(await m.ask(block)), m.sources(), m.steps.includes("reserve")], ["access_denied", 0, false]);
+  const f = world(), full = { block: (await f.ask(one + "/blocks/101")).body.data }; const t = f.service.handle({ path: `${one}/transactions/${tx(f)}` }).body.data, bad = (v) => { f.hooks["source:live"] = (op, ctx) => ({ generation: "gen_1", checkpoint: ctx.pin.checkpoint, value: { data: v } }); };
+  bad({ ...full, transactions: full.block.transactions.map((h) => ({ ...t, hash: h, block_hash: "0x" + "9".repeat(64) })) }); eq("a full block with transactions of another block", code(await f.rpc("eth_getBlockByNumber", ["0x65", true])), "inconsistent_source");
+  const rec = f.service.handle({ path: `${one}/receipts/${tx(f)}` }).body.data; for (const k of ["transaction_hash", "block_hash"]) { bad({ ...rec, logs: [{ ...rec.logs[0], [k]: "0x" + "9".repeat(64) }] }); eq(`a receipt with a log of another ${k}`, code(await f.ask(`${one}/receipts/${tx(f)}`)), "inconsistent_source"); }
+  const d = world(); eq("a parameter given twice is refused", [code(await d.ask(`${base}&limit=3`)), d.sources()], ["invalid_request", 0]);
+  const i = storeSource({ id: "s", source: "s", live: true, reader: {} }); eq("without an index, lists are not switched on, and never empty", await Promise.all(["logs", "transfers"].map((kind) => i.read({ kind, topics: [] }, { pin: {}, after: null }).then(() => "answered", (e) => e.code))), ["not_enabled", "not_enabled"]);
+});
 
 console.log("What is written down");
 {

@@ -31,7 +31,7 @@ const ORG = 'organization';
 /** Codes of the public contract (#1873) for a refusal here. null: the contract has no code for it yet. */
 export const PUBLIC_CODE = Object.freeze({
   insufficient_credits: 'spend_limit_reached', over_organization_cap: 'spend_limit_reached', over_project_cap: 'spend_limit_reached',
-  cap_not_set: 'access_denied', idempotency_conflict: null, in_progress: null, repeat_not_set: null, repeats_used: null, repeat_too_late: null, ledger_stopped: null, no_tariff: null, not_priced: null, quote_changed: null,
+  cap_not_set: 'access_denied', idempotency_conflict: null, in_progress: null, repeat_not_set: null, repeats_used: null, repeat_too_late: null, ledger_stopped: null, no_tariff: null, not_priced: null, wrong_mode: 'access_denied', quote_changed: null,
 });
 
 const TABLES = [
@@ -176,11 +176,12 @@ export class CreditLedger {
    * read, and ends after the number and the time set in the tariff. Other input under that key conflicts. After a release, which charged
    * nothing, the same key may try again as the next attempt.
    */
-  reserve({ key, fingerprint, project, method, tariff_version }) {
+  reserve({ key, environment, fingerprint, project, method, tariff_version }) {
     if (!id(key) || !digest(fingerprint) || !id(project) || typeof method !== 'string') return no('invalid_reservation');
     return this.step((now) => {
       const before = this.account();
       if (!before) return no('no_account');
+      if (environment !== (before.mode === 'live' ? 'production' : 'sandbox')) return no('wrong_mode'); // test credits never pay for production data
       this.expire(now);
       const old = this.one('SELECT * FROM holds WHERE key = ?', key);
       if (old) {

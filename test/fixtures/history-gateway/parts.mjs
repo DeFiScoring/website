@@ -31,24 +31,25 @@ export const LIMITS = Object.freeze({ deadline_ms: 2000, settle_ms: 500, respons
 export function storeParts(service, id) {
   const c = service.world.get(id), oops = (code, detail) => { throw Object.assign(new Error(code), { code, detail }); };
   const get = (path) => { const r = service.handle({ path: `/v1/chains/${id}${path}` }).body; return r.error ? oops(r.error.code, { missing: r.error.missing }) : r; };
-  const generation = () => get("/coverage").meta.generation.slice(4), coverage = () => get("/coverage");
+  const under = () => { const { generation, checkpoint } = get("/coverage").meta; return { generation, checkpoint }; }, whole = () => ({ absence: { proven: true, searched: { from: "0", to: String(service.head()) } } }), coverage = () => get("/coverage");
   const covered = (m, from, to) => { const missing = coverage().data.methods.find((x) => x.method === m).gaps.filter((g) => +g.from <= to && +g.to >= from); if (missing.length) oops("history_unavailable", { missing }); };
-  const page = (rows, { limit, after }) => { const at = Number(after ?? 0), more = at + limit < rows.length; return { data: rows.slice(at, at + limit), next: more ? String(at + limit) : null, generation: generation() }; };
+  const page = (rows, { limit, after }) => { const at = Number(after ?? 0), more = at + limit < rows.length; return { data: rows.slice(at, at + limit), next: more ? String(at + limit) : null, ...under() }; };
   return {
     reader: {
-      async coverage() { const r = coverage(); return { checkpoint: r.meta.checkpoint, generation: generation(), methods: Object.fromEntries(r.data.methods.map((m) => [m.method, m])) }; },
+      async head() { return under(); },
+      async coverage() { const r = coverage(); return { ...under(), methods: Object.fromEntries(r.data.methods.map((m) => [m.method, m])) }; },
       async blocks({ from, to }) {
         const data = [];
         for (let n = from; n <= to; n++) { const block = get("/blocks/" + n).data; data.push({ block, get transactions() { return block.transactions.map((h) => get("/transactions/" + h).data); } }); }
-        return { data, generation: generation() };
+        return { data, ...under() };
       },
-      async transaction(h) { const t = get("/transactions/" + h).data; return { data: t && { transaction: t, get receipt() { return get("/receipts/" + h).data; } }, generation: generation() }; },
+      async transaction(h) { const t = get("/transactions/" + h).data; return { data: t && { transaction: t, get receipt() { return get("/receipts/" + h).data; } }, ...(t ? {} : whole()), ...under() }; },
     },
     index: {
       async blockByHash(h) {
         if (h === c.orphan) oops("not_canonical");
-        for (let n = 0; n <= service.head(); n++) if (c.bh(n) === h) return { number: n, generation: generation() };
-        covered("bodies", 0, service.head()); return { number: null, generation: generation() };
+        for (let n = 0; n <= service.head(); n++) if (c.bh(n) === h) return { number: n, ...under() };
+        covered("bodies", 0, service.head()); return { number: null, ...whole(), ...under() };
       },
       async logs({ from, to, block_hash, addresses, topics, ...p }) {
         if (block_hash) { const b = await this.blockByHash(block_hash); if (b.number === null) oops("history_unavailable", { missing: [] }); from = to = b.number; }
@@ -64,8 +65,7 @@ export function storeParts(service, id) {
       const method = { balance: "eth_getBalance", nonce: "eth_getTransactionCount", code: "eth_getCode", storage: "eth_getStorageAt" }[what], h = "0x" + height.toString(16);
       const r = service.handle({ method: "POST", path: "/rpc/v1/" + id, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: slot === null ? [address, h] : [address, slot, h] }) }).body;
       if (r.error) oops(r.error.data.code, { missing: r.error.data.missing });
-      return { data: what === "code" || what === "storage" ? r.result : BigInt(r.result).toString(), generation: generation() };
+      return { data: what === "code" || what === "storage" ? r.result : BigInt(r.result).toString(), ...under() };
     } },
   };
 }
-

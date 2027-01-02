@@ -38,7 +38,7 @@ export function createPaidRead({ ledger, policy, cache = null, check, now = () =
       if (refused) throw new Error(refused.code);
       if (hold || paid) return;
       let r;
-      try { r = await ledger.reserve({ key: input.key, fingerprint, project: input.project, method: input.method, tariff_version: input.tariff_version }); }
+      try { r = await ledger.reserve({ key: input.key, environment: input.request.environment, fingerprint, project: input.project, method: input.method, tariff_version: input.tariff_version }); }
       catch { refused = { code: 'ledger_unavailable' }; throw new Error(refused.code); }
       if (!r.ok) { refused = r; throw new Error(r.code); }
       if (r.replay) { if (r.receipt.state === 'captured') paid = r.receipt; else { refused = { code: 'charge_reversed', receipt: r.receipt }; throw new Error(refused.code); } } else hold = r;

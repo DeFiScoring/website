@@ -665,9 +665,9 @@
    "code": "generation_replaced",
    "http": 409,
    "rpc": -32021,
-   "retryable": true,
+   "retryable": false,
    "charged": false,
-   "meaning": "The data behind this cursor was replaced. Start again without a cursor.",
+   "meaning": "The stored history was replaced. Start again without a cursor: the same request with this cursor never works again.",
    "rest_example": {
     "request": {
      "method": "GET",
@@ -683,8 +683,8 @@
       "api_version": "chain-history/1-proposed",
       "error": {
        "code": "generation_replaced",
-       "message": "The data behind this cursor was replaced. Start again without a cursor.",
-       "retryable": true,
+       "message": "The stored history was replaced. Start again without a cursor: the same request with this cursor never works again.",
+       "retryable": false,
        "retry_after_s": null,
        "missing": [],
        "checkpoint": null
