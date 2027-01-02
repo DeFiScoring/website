@@ -18,7 +18,7 @@ Parent: #1871. Rights: [commercial-history-rights.md](commercial-history-rights.
 3. **Source or cache.** Trying several sources does not change the price.
 4. **Check.** An incomplete or invalid answer is not charged.
 5. **Charge,** once.
-6. **Rights again.** If the right ended meanwhile, the charge is given back.
+6. **Rights again.** If the right ended meanwhile, a charge made in this call is given back. A repeat is only stopped: its first answer was sent, so that charge stays.
 7. **Send.**
 
 **The answer leaves only after the charge is booked.** After a crash or a lost reply, the customer can repeat the request with the same key.
@@ -28,6 +28,7 @@ Parent: #1871. Rights: [commercial-history-rights.md](commercial-history-rights.
 | Refusal, gap, timeout, source failure | None. The hold is given back |
 | Worker disappears | None. The hold ends after two minutes, and a late charge is refused |
 | Reply of the ledger lost | The charge is asked for again and counts once |
+| Reply to the hold lost | No source is asked. The hold ends after two minutes. Until then, the same key gets `in_progress` |
 | Lost again | Nothing is sent. The result is `charge_unconfirmed` with no usage figure. The same key clears it up |
 | Same key, same request, already paid | The answer again without a charge, as often and as long as the tariff's `repeats` allows. Each try counts, also one that fails |
 | No repeats left, too late, or `repeats` not decided | `repeats_used`, `repeat_too_late` or `repeat_not_set`, with the receipt. No source is asked |
@@ -36,6 +37,16 @@ Parent: #1871. Rights: [commercial-history-rights.md](commercial-history-rights.
 | Paid answer has changed since | `result_changed` with the receipt. A person decides about a refund |
 | Answer from the cache | As the tariff says: `same_price` or `free` |
 | Damaged cache entry | Counts as a miss. A source is asked, at one price |
+
+**What a refusal says about money** comes from the ledger, never from the kind of failure:
+
+| `usage` | Means |
+|---|---|
+| `charged: false` | This key has no charge, or it was given back |
+| `charged: true`, with the receipt | The key was charged before, and this repeat failed. It costs nothing more |
+| `null` | Nobody could say, or an attempt is still open |
+
+For a refusal without a receipt or a confirmed release, the ledger is asked once more (`status`). A receipt of another project is not shown.
 
 **Batch:** each member has its own key, price and outcome. Its fingerprint covers the whole batch, so a changed batch conflicts. **A customer's own key must not contain `#`:** `k#0` is member 0 of batch `k`. The gateway (#1881) refuses it. Without that, two requests could conflict, but never be charged wrongly.
 
@@ -79,9 +90,9 @@ A full audit reads every row. On a very large ledger it needs to run in parts, w
 
 Statements across organizations need a copy in D1. **No migration is included.** Proposed: `history_ledger_entries` with `payer_ref`, `seq`, `effect` (unique with `payer_ref`), `kind`, `ref`, the four amounts and `at`. The outbox fills it. The ledger stays the authority.
 
-## Codes missing in the contract (#1873)
+## Public codes (#1873)
 
-`idempotency_conflict`, `in_progress`, `quote_changed`, one for a repeat that has ended, and one code for "billing is stopped". `PUBLIC_CODE` maps the others and marks these as `null`. The contract also needs a header for the customer's key.
+`PUBLIC_CODE` gives each refusal of a paid read its code in the contract. A test reads the possible codes from the source, so a new one cannot be forgotten. A refusal by the rights gate is `rights_denied`. The gateway may name a source failure more exactly, for example `timeout`.
 
 ## Open
 

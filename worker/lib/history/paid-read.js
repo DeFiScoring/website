@@ -44,6 +44,20 @@ export function createPaidRead({ ledger, policy, cache = null, check, now = () =
       if (r.replay) { if (r.receipt.state === 'captured') paid = r.receipt; else { refused = { code: 'charge_reversed', receipt: r.receipt }; throw new Error(refused.code); } } else hold = r;
     };
 
+    /** What the ledger knows about this key. A failed repeat must not say "not charged". null: nobody could say, or an attempt is still open. */
+    const known = async () => {
+      let r = paid ?? refused?.receipt;
+      if (!r) {
+        let s;
+        try { s = await ledger.status({ key: input.key }); } catch { return { usage: null }; }
+        if (!s?.ok) return { usage: s?.code === 'hold_unknown' ? NOT_CHARGED : null };
+        r = s.receipt;
+      }
+      if (r.state === 'held') return { usage: null };
+      // Another project's receipt is not shown, also when the key is the same.
+      return { usage: r.usage, ...(r.state !== 'released' && r.project === input.project ? { receipt: r } : {}) };
+    };
+
     const gate = createRightsGate({
       policy, cache, now, usable: check,
       charge: async ({ from }, value) => {
@@ -72,17 +86,18 @@ export function createPaidRead({ ledger, policy, cache = null, check, now = () =
     });
 
     if (out.ok) return { ok: true, value: out.value, usage: receipt.usage, receipt, replay: paid !== null };
-    if (out.reverse_charge) {
+    if (out.reverse_charge && !paid) {
       // The right ended while the charge was booked. If this fails, the answer stays unsent and the charge is listed for a person.
-      let done = false;
-      try { done = (await ledger.reverse({ key: input.key, reason: out.reason })).ok; } catch { /* reported below */ }
-      return { ok: false, reason: out.reason, usage: done ? NOT_CHARGED : receipt.usage, ...(done ? {} : { reversal_pending: true }), receipt };
+      let back = null;
+      try { back = await ledger.reverse({ key: input.key, reason: out.reason }); } catch { /* reported below */ }
+      return { ok: false, reason: out.reason, ...(back?.ok ? { usage: NOT_CHARGED, receipt: back.receipt } : { usage: receipt.usage, reversal_pending: true, receipt }) };
     }
     // If this is lost too, the hold ends by itself after its lifetime.
     let released = false;
     if (hold) { try { released = (await ledger.release({ key: input.key, attempt: hold.attempt, reason: refused?.code ?? out.reason })).ok; } catch { /* expires */ } }
     // Nobody confirmed whether the charge was booked. Nothing was sent, and the same key finds out without a second charge.
     if (unsure && !released) return { ok: false, reason: 'charge_unconfirmed', usage: null, retry_same_key: true };
-    return { ok: false, reason: refused?.code ?? out.reason, usage: NOT_CHARGED, ...(refused?.receipt ? { receipt: refused.receipt } : {}), ...(refused?.quote ? { quote: refused.quote } : {}) };
+    // A right that ends during a repeat stops the repeat. The first answer was sent, so its charge stays.
+    return { ok: false, reason: refused?.code ?? out.reason, ...(released ? { usage: NOT_CHARGED } : await known()), ...(refused?.quote ? { quote: refused.quote } : {}), ...(refused?.retry_at ? { retry_at: refused.retry_at } : {}) };
   };
 }

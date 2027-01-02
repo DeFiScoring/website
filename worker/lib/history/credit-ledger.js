@@ -28,10 +28,14 @@ export const CHECKPOINT_EVERY = 500;
 export const EXPIRE_PER_CALL = 50;
 const ORG = 'organization';
 
-/** Codes of the public contract (#1873) for a refusal here. null: the contract has no code for it yet. */
+/** Code of the public contract (#1873) for each refusal of a paid read. A refusal by the rights gate has its own reason, and is `rights_denied`. */
 export const PUBLIC_CODE = Object.freeze({
   insufficient_credits: 'spend_limit_reached', over_organization_cap: 'spend_limit_reached', over_project_cap: 'spend_limit_reached',
-  cap_not_set: 'access_denied', idempotency_conflict: null, in_progress: null, repeat_not_set: null, repeats_used: null, repeat_too_late: null, ledger_stopped: null, no_tariff: null, not_priced: null, wrong_mode: 'access_denied', quote_changed: null,
+  cap_not_set: 'access_denied', wrong_mode: 'access_denied', idempotency_conflict: 'idempotency_conflict', in_progress: 'request_in_progress', quote_changed: 'price_changed',
+  repeat_not_set: 'repeat_ended', repeats_used: 'repeat_ended', repeat_too_late: 'repeat_ended', charge_reversed: 'repeat_ended', result_changed: 'answer_changed', charge_unconfirmed: 'charge_unconfirmed',
+  ledger_stopped: 'billing_unavailable', ledger_unavailable: 'billing_unavailable', no_tariff: 'billing_unavailable', not_priced: 'billing_unavailable', no_account: 'billing_unavailable', hold_closed: 'billing_unavailable', hold_unknown: 'billing_unavailable',
+  result_conflict: 'billing_unavailable', invalid_reservation: 'billing_unavailable', invalid_result: 'billing_unavailable', charge_failed: 'billing_unavailable',
+  result_invalid: 'inconsistent_source', source_failed: 'source_unavailable',
 });
 
 const TABLES = [
