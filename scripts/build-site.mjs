@@ -509,6 +509,14 @@ export async function build({
     for (const [name, , body] of await sandboxFiles()) fs.writeFileSync(path.join(dir, name), body);
   }
 
+  // The chain history sandbox (#1883), in the same way. Written only when it is on.
+  if (config.history_sandbox === true) {
+    const { historySandboxFiles } = await import("./history-sandbox/page.mjs");
+    const dir = path.join(OUT, "developers", "chain-history");
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [name, , body] of await historySandboxFiles()) fs.writeFileSync(path.join(dir, name), body);
+  }
+
   // Identifies this build to the production canary (scripts/smoke.mjs) and
   // to scripts/verify-pages.mjs.
   const release = releaseIdentity();

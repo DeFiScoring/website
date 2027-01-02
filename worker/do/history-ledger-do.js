@@ -10,7 +10,7 @@ import { CreditLedger } from '../lib/history/credit-ledger.js';
 
 const USE = { quote: (L, a) => L.quote(a.method), reserve: (L, a) => L.reserve(a), capture: (L, a) => L.capture(a), release: (L, a) => L.release(a), reverse: (L, a) => L.reverse(a), status: (L, a) => L.status(a.key) };
 const CONTROL = { open: (L, a) => L.open(a), set_tariff: (L, a) => L.setTariff(a), set_cap: (L, a) => L.setCap(a), fund: (L, a) => L.fund(a), refund: (L, a) => L.refund(a), chargeback: (L, a) => L.chargeback(a), chargeback_won: (L, a) => L.chargebackWon(a),
-  expire: (L) => L.expireHolds(), audit: (L, a) => L.audit(a), clear_stop: (L, a) => L.clearStop(a), outbox: (L, a) => ({ ok: true, entries: L.outbox(a.limit) }), acknowledge: (L, a) => L.acknowledge(a.seq),
+  expire: (L) => L.expireHolds(), audit: (L, a) => L.audit(a), clear_stop: (L, a) => L.clearStop(a), spending: (L) => L.spending(), movements: (L, a) => L.movements(a), outbox: (L, a) => ({ ok: true, entries: L.outbox(a.limit) }), acknowledge: (L, a) => L.acknowledge(a.seq),
   state: (L) => ({ ok: true, account: L.account(), database_bytes: L.sql.databaseSize }) };
 
 export class HistoryLedgerDO {

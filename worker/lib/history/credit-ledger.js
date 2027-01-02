@@ -54,6 +54,11 @@ const no = (code, extra = {}) => ({ ok: false, code, charged: false, ...extra })
 const id = (v) => typeof v === 'string' && /^[\w.:#-]{1,160}$/.test(v);
 const digest = (v) => typeof v === 'string' && /^sha256:[0-9a-f]{64}$/.test(v);
 export const periodOf = (ms) => new Date(ms).toISOString().slice(0, 7);
+/** { from, to } of a month such as 2027-03 in UTC, else null. `to` belongs to the next month. */
+export function monthOf(period) {
+  const m = /^(20\d\d)-(0[1-9]|1[0-2])$/.exec(period ?? '');
+  return m && { from: Date.UTC(+m[1], m[2] - 1), to: Date.UTC(+m[1], +m[2]) };
+}
 
 export class CreditLedger {
   /** `now` belongs to the object that runs the ledger. No caller can choose the time. */
@@ -276,6 +281,27 @@ export class CreditLedger {
       if (seq > a.exported) this.sql.exec('UPDATE account SET exported = ? WHERE id = 1', seq);
       return { ok: true, exported: Math.max(seq, a.exported) };
     });
+  }
+
+  // ---- what the customer may see of this account (#1883). Read only ----
+
+  /** Use of this month against each limit. A scope that is not listed has no limit, so its reads are refused. */
+  spending() {
+    const a = this.account(), period = periodOf(this.now());
+    if (!a) return no('no_account');
+    const scopes = this.rows('SELECT c.scope, COALESCE(s.credits, 0) AS credits, c.credits AS cap FROM caps c LEFT JOIN spend s ON s.scope = c.scope AND s.period = ? ORDER BY c.scope', period);
+    return { ok: true, period, available: a.available, held: a.held, stopped: a.stopped !== null, scopes };
+  }
+
+  /** Movements booked in one calendar month (UTC), page by page, with the balance at its start and end. */
+  movements({ period, after = 0, limit = 200 }) {
+    const a = this.account(), range = monthOf(period);
+    if (!a) return no('no_account');
+    if (!range || !whole(after) || !whole(limit, 1) || limit > 500) return no('invalid_period');
+    const balance = (t) => this.one('SELECT COALESCE(SUM(available), 0) AS available, COALESCE(SUM(held), 0) AS held FROM entries WHERE at < ?', t);
+    const entries = this.rows(`SELECT e.seq, e.kind, e.ref, e.captured, e.funded, e.at, e.note, h.project, h.method, h.units, h.tariff_version FROM entries e
+      LEFT JOIN holds h ON h.key = e.ref AND e.kind IN ('hold', 'capture', 'release', 'reverse') WHERE e.at >= ? AND e.at < ? AND e.seq > ? ORDER BY e.seq LIMIT ?`, range.from, range.to, after, limit);
+    return { ok: true, payer: a.payer, mode: a.mode, period, closed: this.now() >= range.to, opening: balance(range.from), closing: balance(range.to), entries, next: entries.length === limit ? entries.at(-1).seq : null };
   }
 
   /** Recompute the balance from the rows since the last checkpoint. full: from the first row, with every hold, cap and purchase. */

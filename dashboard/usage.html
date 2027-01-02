@@ -90,6 +90,7 @@ noindex: true
     </details>
     <h3 class="pr-h3" id="pu-ext-h">Assistants you bring</h3>
     <p class="pr-muted" id="pu-ext">An assistant you subscribe to or run yourself (for example ChatGPT, Claude or a local agent) can read your data through MCP. Those reads use no hosted AI here and never appear on this statement. Its subscription and any fees are billed by its provider, not by DeFi Scoring.</p>
+    {% if site.history_sandbox %}<p class="pr-muted">The planned chain history API has its own credits, limits and statement. They never count here. <a class="pu-link" href="{{ '/developers/chain-history/' | relative_url }}">See it on invented data</a></p>{% endif %}
     <p class="pr-warn" id="pu-invoice-boundary">Checkout is unresolved. The monthly plan, legacy allowance, API request quota and metered hosted runs are listed separately. Provider payments are disabled in this rehearsal.</p>
   </section>
 
