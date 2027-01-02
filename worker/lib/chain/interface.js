@@ -67,10 +67,11 @@ export const OPERATIONS = Object.freeze({
     value: (v) => v && isBlockNo(v.number) && isStr(v.hash),
     pinned: true,
   },
+  // `raw` is the source's own header, from a source that gives one (#1874).
   getBlock: {
     capability: "latest_block",
     request: (r) => blockRef(r),
-    value: (v) => v && isBlockNo(v.number) && isStr(v.hash) && isStr(v.parentHash) && Number.isFinite(v.timestamp),
+    value: (v) => v && isBlockNo(v.number) && isStr(v.hash) && isStr(v.parentHash) && Number.isFinite(v.timestamp) && (v.raw === undefined || (!!v.raw && typeof v.raw === "object")),
     pinned: true,
   },
   // The transactions of a block, in order, by hash.

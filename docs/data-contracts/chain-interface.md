@@ -9,7 +9,7 @@ Code: `worker/lib/chain/interface.js` (operations, errors, envelope,
 |---|---|---|---|
 | `identifyNetwork` | `{}` | `{ networkId, genesisHash }` | `latest_block` |
 | `getHead` | `{ tag: "latest" \| "finalized" }` | `{ number, hash }` | `latest_block` / `finalized_block` |
-| `getBlock` | `{ block }` or `{ blockHash }` | `{ number, hash, parentHash, timestamp }` | `latest_block` |
+| `getBlock` | `{ block }` or `{ blockHash }` | `{ number, hash, parentHash, timestamp }`, and `raw` where the source gives its own header | `latest_block` |
 | `callAt` | `{ to, data, block \| blockHash }` | opaque string | `state_at_block` |
 | `getBalanceAt` | `{ address, block \| blockHash }` | decimal string | `state_at_block` |
 | `getNonceAt` | `{ address, block \| blockHash }` | integer | `state_at_block` |
@@ -87,7 +87,13 @@ is off by default.
   - a missing first or last event whose address and topics all occur in the events that are left.
 
   All receipts of a block together show more: their event numbers start at 0 without a hole, and the `receiptsRoot` of
-  the block header covers every field. A second source shows it too. Nothing checks the root yet.
+  the block header covers the events whole.
+- **`checkReceipts(block, receipts)`** in `worker/lib/chain/receipts-root.js` makes that check, with the block from
+  `getBlock` and a receipt for each of its transactions. It sends nothing. It also compares the order, the event numbers
+  and the gas. Three limits:
+  - `from`, `to`, `contractAddress` and `effectiveGasPrice` are not under the root, so they stay the source's word.
+  - The block's own hash is not computed. A source that makes up the header too is found only by a second source.
+  - It knows Ethereum's receipt types 0 to 4. Another type is `unsupported`. Other networks have other rules.
 - **`status` is `null`** for a receipt from before the Byzantium fork. It recorded no result then.
 - **Not routable yet.** The registry table allows eight capability names, and `bodies`, `transactions` and `receipts`
   are not among them. A router finds no eligible endpoint for these reads until a later migration adds the names.

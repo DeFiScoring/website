@@ -20,6 +20,8 @@ const place = (t) => ({ blockHash: t.blockHash, blockNumber: hex(t.blockNumber),
 export const logTopics = (l) => [TRANSFER_TOPIC, topicAddr(l.from), topicAddr(l.to)];
 export const logData = (l) => word(l.amount);
 
+/** A node that deleted a block's body still gives the header; the list is then absent, not empty. */
+export const rpcBlock = (b, hashes) => ({ number: hex(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: hex(b.timestamp), ...(hashes ? { transactions: hashes } : {}) });
 export const rpcTransaction = (t) => ({ hash: t.hash, ...place(t), from: t.from, to: t.to, value: hex(t.value), nonce: hex(t.nonce), gas: hex(t.gasLimit), gasPrice: "0x59682f00", input: t.input, type: "0x0" });
 export function rpcReceipt(t) {
   const logs = t.logs.map((l) => ({ address: l.address, topics: logTopics(l), data: logData(l), ...place(t), transactionHash: t.hash, logIndex: hex(l.logIndex), removed: false }));
@@ -27,4 +29,34 @@ export function rpcReceipt(t) {
     transactionHash: t.hash, ...place(t), from: t.from, to: t.to, contractAddress: t.contractAddress, status: "0x1", type: "0x0",
     gasUsed: hex(t.gasUsed), cumulativeGasUsed: hex(t.cumulativeGasUsed), effectiveGasPrice: "0x59682f00", logs, logsBloom: bloom(logs),
   };
+}
+
+// The receipts root, computed apart from worker/lib/chain/receipts-root.js: the tree grows by one insertion at a
+// time, as strings of hex digits, where the other builds it from the whole list.
+const even = (h) => (h.length % 2 ? "0" + h : h);
+const num = (q) => (BigInt(q) === 0n ? "" : even(BigInt(q).toString(16)));
+const kec = (h) => Buffer.from(keccak_256(Buffer.from(h, "hex"))).toString("hex");
+const head = (n, base) => (n < 56 ? (base + n).toString(16) : (base + 55 + num(n).length / 2).toString(16) + num(n));
+const str = (h) => (h.length === 2 && parseInt(h, 16) < 128 ? h : head(h.length / 2, 128) + h);
+const seq = (items) => { const b = items.join(""); return head(b.length / 2, 192) + b; };
+const shared = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
+function insert(t, key, value) {
+  if (!t) return { key, value };
+  if (t.kids) { if (t.key) { const n = shared(t.key, key); if (n < t.key.length) return insert({ key: t.key.slice(0, n), kids: { [t.key[n]]: { ...t, key: t.key.slice(n + 1) } } }, key, value); } const rest = key.slice(t.key.length); return { ...t, kids: { ...t.kids, [rest[0]]: insert(t.kids[rest[0]], rest.slice(1), value) } }; }
+  const n = shared(t.key, key);
+  return { key: key.slice(0, n), kids: { [t.key[n]]: { key: t.key.slice(n + 1), value: t.value }, [key[n]]: { key: key.slice(n + 1), value } } };
+}
+const path = (k, leaf) => str((k.length % 2 ? (leaf ? "3" : "1") : leaf ? "20" : "00") + k);
+const ref = (h) => (h.length < 64 ? h : str(kec(h)));
+function write(t) {
+  if (!t.kids) return seq([path(t.key, true), str(t.value)]);
+  const branch = seq([..."0123456789abcdef"].map((d) => (t.kids[d] ? ref(write(t.kids[d])) : "80")).concat("80"));
+  return t.key ? seq([path(t.key, false), ref(branch)]) : branch;
+}
+export function treeRoot(values) { let t = null; values.forEach((v, i) => { t = insert(t, str(num(i)), v); }); return "0x" + kec(t ? write(t) : "80"); }
+export function receiptsRootOf(receipts) {
+  return treeRoot(receipts.map((r) => (Number(r.type) ? num(r.type) : "") + seq([
+    str(r.status == null ? r.root.slice(2) : num(r.status)), str(num(r.cumulativeGasUsed)), str(r.logsBloom.slice(2)),
+    seq(r.logs.map((l) => seq([str(l.address.slice(2)), seq(l.topics.map((x) => str(x.slice(2)))), str(l.data.slice(2))]))),
+  ])));
 }

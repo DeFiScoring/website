@@ -236,7 +236,7 @@ export function createHttpsRpcAdapter({
 
   const blockOf = (b) => {
     if (!b || !isHash(b.hash) || !isHash(b.parentHash)) throw new ChainError("malformed", "block");
-    return { number: num(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: num(b.timestamp), transactions: b.transactions };
+    return { number: num(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: num(b.timestamp), transactions: b.transactions, raw: b };
   };
   const pin = (b) => ({ number: b.number, hash: b.hash });
 
@@ -312,7 +312,7 @@ export function createHttpsRpcAdapter({
     async getBlock(req) {
       await gate();
       const b = await resolve(req);
-      return { value: { number: b.number, hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp }, block: pin(b), finality: "at_block" };
+      return { value: { number: b.number, hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp, raw: b.raw }, block: pin(b), finality: "at_block" };
     },
     async getBlockTransactions(req) {
       await gate();

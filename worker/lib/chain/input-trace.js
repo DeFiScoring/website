@@ -34,7 +34,8 @@ function canonical(v) {
   if (v && typeof v === "object") return "{" + Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
   return JSON.stringify(v);
 }
-export const valueDigest = (v) => "sha256:" + bytesToHex(sha256(utf8ToBytes(canonical(v))));
+/** Over the fields every source gives in one form. `raw`, a source's own record, differs between sources that agree (#1874). */
+export const valueDigest = (v) => "sha256:" + bytesToHex(sha256(utf8ToBytes(canonical(v && typeof v === "object" && !Array.isArray(v) ? { ...v, raw: undefined } : v))));
 
 /**
  * Build a trace record from a policy-router result (#258 createPolicyRouter

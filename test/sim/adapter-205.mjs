@@ -10,7 +10,7 @@
 // (utxo) profile `callAt`, `getNonceAt` and `getLogs` are absent, so the
 // interface answers `unsupported` for them rather than an empty value.
 import { SimNodeError } from "./endpoints.mjs";
-import { rpcTransaction, rpcReceipt, logTopics, logData } from "./rpc-records.mjs";
+import { rpcBlock, rpcTransaction, rpcReceipt, logTopics, logData } from "./rpc-records.mjs";
 
 const SELECTORS = { "0x70a08231": "balanceOf", "0x18160ddd": "totalSupply", "0x313ce567": "decimals" };
 const word = (v) => "0x" + BigInt(v).toString(16).padStart(64, "0");
@@ -76,7 +76,7 @@ export function simOperations(endpoint, { expected, timeoutMs = 5000, ChainError
     async getBlock(req) {
       return run(() => {
         const b = blockOf(req);
-        return { value: { number: b.number, hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp }, block: pin(b), finality: "at_block" };
+        return { value: { number: b.number, hash: b.hash, parentHash: b.parentHash, timestamp: b.timestamp, ...(evm ? { raw: rpcBlock(b, endpoint.bodyOf(b.number)) } : {}) }, block: pin(b), finality: "at_block" };
       });
     },
     async getBalanceAt(req) {
