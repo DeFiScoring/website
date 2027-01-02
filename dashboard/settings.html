@@ -71,6 +71,7 @@ sitemap: false
         Call the scoring API from your own systems. Requests made with a key are
         metered against your plan's daily budget instead of the shared public
         rate limit. See the <a href="/api/">API documentation</a>.
+        {% if site.history_sandbox %}These keys do not open the planned chain history API. <a href="{{ '/developers/chain-history/' | relative_url }}">Try that on invented data</a>.{% endif %}
       </p>
     </div>
   </header>

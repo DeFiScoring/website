@@ -22,6 +22,9 @@ Every request shown in a `http` block on this page, and the response beneath it,
 
 - [Scoring methodology](/methodology/): how both scores are computed, and when there is none.
 - [API migration notes](/api/migration/): the frozen score fields and the versioning rules.
+{%- if site.history_sandbox %}
+- [Chain history sandbox]({{ '/developers/chain-history/' | relative_url }}): a planned API, on invented data. It is not on sale, and keys of this API do not open it.
+{%- endif %}
 
 ## 1. General Information
 

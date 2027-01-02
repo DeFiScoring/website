@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chain history sandbox · DeFi Scoring</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="sandbox.css">
+  <script defer src="sandbox.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand">DeFi Scoring</span>
+      <h1>Chain history sandbox</h1>
+      <p class="notice"><strong>Sample.</strong> The network names are real. Every block, transaction, address, price, limit and amount here is invented. The service is not on sale, and no price is decided.</p>
+      <p>Try a planned API for the final history of five networks. Everything runs in this tab. No request leaves it, and a reload starts again.</p>
+      <label for="member">View as</label>
+      <select id="member"></select>
+      <p id="member-note" role="status"></p>
+    </header>
+
+    <div class="layout">
+      <section aria-labelledby="coverage-h">
+        <h2 id="coverage-h">1. Networks and what is measured</h2>
+        <h3>Outside this sample</h3>
+        <ul id="real"><!--REAL--></ul>
+        <h3>In this sample</h3>
+        <label for="network">Sample network</label>
+        <select id="network"></select>
+        <label><input type="checkbox" id="old"> Show an old measurement</label>
+        <dl id="facts"></dl>
+        <ul id="methods" aria-label="Measured ranges by kind of data"></ul>
+        <h3>What wallet activity leaves out</h3>
+        <p>An activity list shows transfers that the chain records as a payment or an event. It does not show these, so an empty list does not mean that nothing happened:</p>
+        <ul><!--LEFTOUT--></ul>
+      </section>
+
+      <section aria-labelledby="price-h">
+        <h2 id="price-h">2. Cost before you call</h2>
+        <p>Example prices in credits, from the code that books a charge. What a credit will cost is not decided.</p>
+        <label for="price-method">Kind of read</label>
+        <select id="price-method"></select>
+        <label for="calls">Number of answers</label>
+        <input id="calls" type="number" min="1" max="1000000" step="1" value="1000" inputmode="numeric">
+        <p id="cost" role="status"></p>
+        <h3>When you pay nothing</h3>
+        <p>You pay for an answer, and only once it has passed its check. “This does not exist” is an answer if the whole history was searched. A refusal is free. Only a charge that nobody confirmed stays open, until you repeat the request:</p>
+        <!--FREE-->
+      </section>
+
+      <section aria-labelledby="key-h">
+        <h2 id="key-h">3. Project key</h2>
+        <form id="key-form">
+          <label for="key-label">Name of the key</label>
+          <input id="key-label" maxlength="60" value="First key" autocomplete="off" required>
+          <label for="key-project">Project</label>
+          <select id="key-project"></select>
+          <fieldset id="key-chains"><legend>Networks it may read</legend></fieldset>
+          <fieldset id="key-methods"><legend>Reads it may make</legend>
+            <label><input type="checkbox" value="basic" checked> Blocks, transactions and receipts</label>
+            <label><input type="checkbox" value="events" checked> Events and transfers</label>
+            <label><input type="checkbox" value="state" checked> Balances and contract state</label>
+          </fieldset>
+          <div class="actions"><button id="key-create">Create key</button></div>
+        </form>
+        <div id="key-confirm" hidden>
+          <p id="key-ask" tabindex="-1"></p>
+          <div class="actions"><button id="key-yes" type="button" class="primary">Confirm</button><button id="key-no" type="button">Cancel</button></div>
+        </div>
+        <p id="key-status" role="status">No key yet.</p>
+        <div id="once" hidden>
+          <p><strong>Copy it now.</strong> Only a fingerprint is kept, so nobody can show it again.</p>
+          <output id="secret" aria-label="New key"></output>
+          <div class="actions"><button id="hide-key" type="button">I have stored it</button></div>
+        </div>
+        <ul id="keys" aria-label="Keys"></ul>
+        <div class="actions"><button id="hour" type="button">Let one hour pass</button></div>
+      </section>
+
+      <section aria-labelledby="request-h">
+        <h2 id="request-h">4. First request</h2>
+        <label for="use-key">Key</label>
+        <select id="use-key"></select>
+        <label for="example">Request</label>
+        <select id="example"></select>
+        <label for="trouble">What goes wrong</label>
+        <select id="trouble">
+          <option value="">Nothing</option>
+          <option value="conflict">Two sources disagree</option>
+          <option value="ends_while_reading">The key is revoked while the answer is read</option>
+        </select>
+        <label><input type="checkbox" id="again"> Repeat with the last Idempotency-Key</label>
+        <p id="before" role="status"></p>
+        <div class="actions"><button id="send" type="button" class="primary">Send sample request</button></div>
+        <p id="result" role="status">Nothing sent yet.</p>
+        <dl id="receipt" aria-label="Receipt"></dl>
+        <div class="actions"><button id="reverse" type="button" hidden>Have support reverse this charge</button></div>
+        <details><summary>Show the answer</summary><pre id="answer" tabindex="0" aria-label="Answer as JSON">Nothing sent yet.</pre></details>
+        <h3>Copy it</h3>
+        <label for="language">Language</label>
+        <select id="language"></select>
+        <pre id="code" tabindex="0" aria-label="Code for this request"></pre>
+        <div class="actions"><button id="copy" type="button">Copy code</button></div>
+        <p id="copy-status" role="status"></p>
+        <p>Set <code>HISTORY_KEY</code> from your secret store. <code>HISTORY_URL</code> has no value yet: no address is decided.</p>
+      </section>
+
+      <section aria-labelledby="spend-h">
+        <h2 id="spend-h">5. Limits and alerts</h2>
+        <p>A limit stops reads for the rest of the month. It never turns into a debt.</p>
+        <p id="left"></p>
+        <ul id="limits" aria-label="Use of each limit"></ul>
+        <p id="alerts" role="status">No alert yet.</p>
+        <form id="budget">
+          <label for="budget-scope">Limit for</label>
+          <select id="budget-scope"></select>
+          <label for="budget-credits">Credits per month</label>
+          <input id="budget-credits" type="number" min="0" step="1" value="10" inputmode="numeric" required>
+          <div class="actions"><button>Set limit</button><button id="stop" type="button">Stop all reads</button></div>
+        </form>
+        <form id="alert-form">
+          <label for="alert-shares">Alert at these shares of a limit, in percent</label>
+          <input id="alert-shares" value="50, 80, 100" inputmode="numeric" autocomplete="off" required>
+          <div class="actions"><button>Set alerts</button></div>
+        </form>
+        <p id="budget-status" role="status"></p>
+      </section>
+
+      <section aria-labelledby="people-h">
+        <h2 id="people-h">6. People</h2>
+        <ul id="people" aria-label="Members"></ul>
+        <p id="people-status" role="status"></p>
+        <h3>Who may do what</h3>
+        <!--ROLES-->
+      </section>
+
+      <section aria-labelledby="statement-h" class="wide">
+        <h2 id="statement-h">7. Statement</h2>
+        <p>One statement for all projects. It is not a tax invoice: who issues invoices, and with which tax, is not decided.</p>
+        <div class="actions"><button id="make-statement" type="button">Show this month</button><button id="csv" type="button" hidden>Download CSV</button></div>
+        <p id="statement-status" role="status"></p>
+        <div id="statement" role="region" aria-label="Statement" tabindex="0" hidden>
+          <table><caption>Use by project</caption><thead><tr><th scope="col">Project</th><th scope="col">Read</th><th scope="col">Answers</th><th scope="col">Charged</th><th scope="col">Given back</th></tr></thead><tbody id="groups"></tbody></table>
+          <table><caption>Every line</caption><thead><tr><th scope="col">Time (UTC)</th><th scope="col">What</th><th scope="col">Project</th><th scope="col">Credits</th></tr></thead><tbody id="lines"></tbody></table>
+        </div>
+      </section>
+
+      <section aria-labelledby="support-h" class="wide">
+        <h2 id="support-h">8. Ask support about a request</h2>
+        <p>Support finds a request by its ID. They see the result and the charge. They do not see the key, the address you asked about or the answer.</p>
+        <form id="lookup"><label for="request-id">Request ID</label>
+          <input id="request-id" autocomplete="off" spellcheck="false" required>
+          <div class="actions"><button>Look up</button></div></form>
+        <p id="lookup-status" role="status"></p>
+        <dl id="found" aria-label="Request found"></dl>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

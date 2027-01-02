@@ -225,7 +225,7 @@ export function restoreKeys(snapshot, { revocations } = {}) {
 // Matches our key shapes and common provider tokens. A placeholder such as
 // dfs_sbx_<your key> or dfs_sbx_xxxxxxxx… does not match.
 const CREDENTIAL_PATTERNS = Object.freeze([
-  /dfs_(?:sbx|prd|live)_[0-9a-f]{20,}/g,
+  /dfs_(?:sbx|prd|live|hst)_[0-9a-f]{20,}/g,
   /\bsk_(?:live|test)_[0-9A-Za-z]{16,}/g,
   /\bgh[pousr]_[0-9A-Za-z]{30,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
