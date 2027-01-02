@@ -244,6 +244,15 @@ console.log("damage and limits");
   const other = W.createWorld({ plan: W.mixedPlan(7), branch: () => "fork" }), no = async (f) => { try { await f; return "taken"; } catch (e) { return e.message; } };
   const holed = await appendBlocks({ store, manifest: emptyManifest({ chain: "1", generation: "gen_1", ...SMALL }), blocks: [...world.blocks(0, 10), { number: 11, missing: "source_pruned" }, ...other.blocks(12, 20)] });
   s.manifest = holed;
+  {
+    const t = (h, at) => h.read.transaction("1", at.hash), ask = (from, to) => s.read.logs("1", ME, { addresses: [W.COIN], from, to }), low = world.txs(0, 10)[0], high = other.txs(12, 20)[0];
+    check("an answer below an unproven link names it, because its checkpoint is above", same([(await ask(5, 10)).unlinked, (await t(s, low)).unlinked], [["12"], ["12"]]), [(await ask(5, 10)).unlinked, (await t(s, low)).unlinked]);
+    check("an answer above it has nothing to name", same([(await ask(12, 20)).unlinked, (await t(s, high)).unlinked], [[], []]));
+    const back = serve({ store, manifest: { ...holed, checkpoint: { number: "9", hash: world.bh(9) } } });
+    check("neither has one whose checkpoint is below it too, nor its coverage", same([(await t(back, low)).unlinked, (await back.read.coverage("1")).unlinked, (await back.read.logs("1", ME, { addresses: [W.COIN], from: 0, to: 9 })).unlinked], [[], [], []]));
+    const edge = serve({ store, manifest: { ...holed, checkpoint: { number: "12", hash: other.bh(12) } } });
+    check("a checkpoint exactly at that height counts", same((await t(edge, low)).unlinked, ["12"]));
+  }
   check("after a missing height the link is named as not proven", same((await s.read.coverage("1")).unlinked, ["12"]), (await s.read.coverage("1")).unlinked);
   check("the missing height cannot be filled when the two sides are different branches", /do not connect/.test(await no(fillGap({ store, manifest: holed, blocks: world.blocks(11, 11) }))) && /do not connect/.test(await no(fillGap({ store, manifest: holed, blocks: other.blocks(11, 11) }))));
   const fair = await appendBlocks({ store, manifest: emptyManifest({ chain: "1", generation: "gen_1", ...SMALL }), blocks: [...world.blocks(0, 10), { number: 11, missing: "source_pruned" }, ...world.blocks(12, 20)] });
