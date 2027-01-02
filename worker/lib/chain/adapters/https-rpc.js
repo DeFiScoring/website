@@ -142,6 +142,10 @@ export function createHttpsRpcAdapter({
   let broken = new Set();    // capabilities the last probe got a malformed answer for
   let unmet = false;         // a required capability is not verified; no identity check or read clears this
 
+  /** "revoked" wins over every later state. It can come while an answer is awaited, so each state set after a wait goes through here. */
+  const live = () => { if (state === "revoked") throw new ChainError("unavailable", "revoked"); };
+  const become = (next) => { live(); state = next; };
+
   const dayOf = (t) => Math.floor(t / DAY_MS);
   function reserve(n) {
     const t = clock();
@@ -162,7 +166,7 @@ export function createHttpsRpcAdapter({
   };
 
   async function send(calls) {
-    if (state === "revoked") throw new ChainError("unavailable", "revoked");
+    live();
     for (const c of calls) if (!READ_METHODS.includes(c.method)) throw new ChainError("unsupported", "method_not_allowed");
     const max = budget && budget.batchMax;
     if (calls.length > 1 && max != null && calls.length > max) throw new ChainError("range_too_large", "batch_max");
@@ -172,11 +176,13 @@ export function createHttpsRpcAdapter({
     let body;
     try { body = await withTimeout(Promise.resolve().then(() => transport.send(reqs.length === 1 ? reqs[0] : reqs))); }
     catch (e) {
+      live();
       verifiedAt = null;   // a failed transport session must re-verify identity before the next data read
       if (state === "verified") state = "unavailable";
       if (e instanceof ChainError) throw e;
       throw new ChainError(e instanceof TransportError ? e.code : "unavailable", e instanceof TransportError ? e.reason : "transport");
     }
+    live();
     const list = reqs.length === 1 ? [body] : body;
     if (!Array.isArray(list) || list.length !== reqs.length) throw new ChainError("malformed", "batch_shape");
     const byId = new Map();
@@ -210,18 +216,18 @@ export function createHttpsRpcAdapter({
       throw e;
     });
     if (!genesis || !isHash(genesis.hash)) throw new ChainError("malformed", "no_genesis");
-    if ("eip155:" + num(chainIdHex) !== expected.networkId) { state = "wrong-network"; throw new ChainError("wrong_network", "wrong_network_id"); }
-    if (lower(genesis.hash) !== lower(expected.genesisHash)) { state = "wrong-network"; throw new ChainError("wrong_network", "wrong_genesis"); }
+    if ("eip155:" + num(chainIdHex) !== expected.networkId) { become("wrong-network"); throw new ChainError("wrong_network", "wrong_network_id"); }
+    if (lower(genesis.hash) !== lower(expected.genesisHash)) { become("wrong-network"); throw new ChainError("wrong_network", "wrong_genesis"); }
+    become(unmet ? "capability-missing" : "verified");
     verifiedAt = clock();
-    state = unmet ? "capability-missing" : "verified";
   }
 
   /** Identity gate in front of every data read. A wrong-network endpoint stays refused. */
   async function gate() {
-    if (state === "revoked") throw new ChainError("unavailable", "revoked");
+    live();
     if (state === "wrong-network") throw new ChainError("wrong_network", "quarantined");
     if (verifiedAt == null || clock() - verifiedAt >= reverifyMs) await verifyIdentity();
-    if (state === "rate-limited" || state === "unavailable") state = unmet ? "capability-missing" : "verified";
+    if (state === "rate-limited" || state === "unavailable") become(unmet ? "capability-missing" : "verified");
   }
 
   const blockOf = (b) => {
@@ -419,7 +425,7 @@ export function createHttpsRpcAdapter({
     broken = bad;
     const missing = required.filter((c) => !caps[c]);
     unmet = missing.length > 0;
-    state = unmet ? "capability-missing" : "verified";
+    become(unmet ? "capability-missing" : "verified");
     return { capabilities: { ...caps }, missing };
   }
 
