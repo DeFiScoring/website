@@ -1,0 +1,102 @@
+// Wrangler configuration of the Chain History Worker (#1875). A DESIGN: no
+// resource named here exists, and nothing may be created from this file
+// without the owner's approval (docs/architecture/chain-history-platform.md).
+//
+// SEPARATE from ./wrangler.jsonc of the site: no shared name, route, database,
+// bucket or queue. The one exception is listed in manifest.v1.json under
+// `shared_services`: in production the Worker asks the site who may read.
+//
+// Checked by scripts/history-infra-check.mjs against manifest.v1.json. The top
+// level binds nothing, so a deploy without --env gives a Worker that refuses
+// every request. Wrangler inherits neither bindings nor vars, so each
+// environment repeats its own.
+//
+// No routes, no workers.dev URL, no cron, no account id, no secret.
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "chain-history",
+  "main": "../worker/index.js",
+  "compatibility_date": "2025-04-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "env": {
+    "dev": {
+      "name": "chain-history-dev",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "triggers": { "crons": [] },
+      "vars": { "HISTORY_ENVIRONMENT": "dev", "HISTORY_DISPATCH": "off", "HISTORY_BACKFILL_STATE": "stopped" },
+      "d1_databases": [{ "binding": "HISTORY_META", "database_name": "chain-history-meta-dev", "database_id": "UNPROVISIONED-chain-history-meta-dev" }],
+      "r2_buckets": [
+        { "binding": "HISTORY_SEGMENTS", "bucket_name": "chain-history-segments-dev" },
+        { "binding": "HISTORY_EXPORTS", "bucket_name": "chain-history-exports-dev" }
+      ],
+      "queues": {
+        "producers": [
+          { "binding": "HISTORY_INGEST", "queue": "chain-history-ingest-dev" },
+          { "binding": "HISTORY_BACKFILL", "queue": "chain-history-backfill-dev" }
+        ],
+        "consumers": [
+          { "queue": "chain-history-ingest-dev", "dead_letter_queue": "chain-history-ingest-dlq-dev", "max_batch_size": 10, "max_retries": 3 },
+          { "queue": "chain-history-backfill-dev", "dead_letter_queue": "chain-history-backfill-dlq-dev", "max_batch_size": 10, "max_retries": 3, "max_concurrency": 1 }
+        ]
+      },
+      "durable_objects": { "bindings": [{ "name": "HISTORY_PAYER", "class_name": "HistoryPayer" }, { "name": "HISTORY_CHAIN", "class_name": "HistoryChain" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HistoryPayer", "HistoryChain"] }],
+      "services": [{ "binding": "HISTORY_AUTHORITY", "service": "chain-history-authority-dev", "entrypoint": "HistoryAuthority" }]
+    },
+    "staging": {
+      "name": "chain-history-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "triggers": { "crons": [] },
+      "vars": { "HISTORY_ENVIRONMENT": "staging", "HISTORY_DISPATCH": "off", "HISTORY_BACKFILL_STATE": "stopped" },
+      "d1_databases": [{ "binding": "HISTORY_META", "database_name": "chain-history-meta-staging", "database_id": "UNPROVISIONED-chain-history-meta-staging" }],
+      "r2_buckets": [
+        { "binding": "HISTORY_SEGMENTS", "bucket_name": "chain-history-segments-staging" },
+        { "binding": "HISTORY_EXPORTS", "bucket_name": "chain-history-exports-staging" }
+      ],
+      "queues": {
+        "producers": [
+          { "binding": "HISTORY_INGEST", "queue": "chain-history-ingest-staging" },
+          { "binding": "HISTORY_BACKFILL", "queue": "chain-history-backfill-staging" }
+        ],
+        "consumers": [
+          { "queue": "chain-history-ingest-staging", "dead_letter_queue": "chain-history-ingest-dlq-staging", "max_batch_size": 10, "max_retries": 3 },
+          { "queue": "chain-history-backfill-staging", "dead_letter_queue": "chain-history-backfill-dlq-staging", "max_batch_size": 10, "max_retries": 3, "max_concurrency": 1 }
+        ]
+      },
+      "durable_objects": { "bindings": [{ "name": "HISTORY_PAYER", "class_name": "HistoryPayer" }, { "name": "HISTORY_CHAIN", "class_name": "HistoryChain" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HistoryPayer", "HistoryChain"] }],
+      "services": [{ "binding": "HISTORY_AUTHORITY", "service": "chain-history-authority-staging", "entrypoint": "HistoryAuthority" }]
+    },
+    "production": {
+      "name": "chain-history-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "triggers": { "crons": [] },
+      "vars": { "HISTORY_ENVIRONMENT": "production", "HISTORY_DISPATCH": "off", "HISTORY_BACKFILL_STATE": "stopped" },
+      "d1_databases": [{ "binding": "HISTORY_META", "database_name": "chain-history-meta-production", "database_id": "UNPROVISIONED-chain-history-meta-production" }],
+      "r2_buckets": [
+        { "binding": "HISTORY_SEGMENTS", "bucket_name": "chain-history-segments-production" },
+        { "binding": "HISTORY_EXPORTS", "bucket_name": "chain-history-exports-production" }
+      ],
+      "queues": {
+        "producers": [
+          { "binding": "HISTORY_INGEST", "queue": "chain-history-ingest-production" },
+          { "binding": "HISTORY_BACKFILL", "queue": "chain-history-backfill-production" }
+        ],
+        "consumers": [
+          { "queue": "chain-history-ingest-production", "dead_letter_queue": "chain-history-ingest-dlq-production", "max_batch_size": 10, "max_retries": 3 },
+          { "queue": "chain-history-backfill-production", "dead_letter_queue": "chain-history-backfill-dlq-production", "max_batch_size": 10, "max_retries": 3, "max_concurrency": 1 }
+        ]
+      },
+      "durable_objects": { "bindings": [{ "name": "HISTORY_PAYER", "class_name": "HistoryPayer" }, { "name": "HISTORY_CHAIN", "class_name": "HistoryChain" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HistoryPayer", "HistoryChain"] }],
+      "services": [{ "binding": "HISTORY_AUTHORITY", "service": "defiscoring", "entrypoint": "HistoryAuthority" }]
+    }
+  }
+}
