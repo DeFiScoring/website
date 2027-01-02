@@ -731,6 +731,15 @@ them with `fiat`, never as dollars. A holding no source could price has
 `price_status: "unpriced"`, a null price and value, and is left out of every
 total.
 
+**Tokens left out as likely spam.** Tokens whose name or symbol looks like a
+phishing lure are in no list and no total. `chains[].hiddenTokenCount` says how
+many of the wallet's tokens that was. It is `null`, never `0`, when the chain's
+tokens could not be read, or when the source lists received tokens without
+their balances. The top-level `hiddenTokenCount` adds up the chains with a
+count. `hiddenTokenStatus` is `complete`, `partial` (at least one chain has no
+count) or `unavailable` (none has). Real tokens that look like spam are allowed
+by contract, so a copy at another address is still left out.
+
 ```http
 GET /api/portfolio?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f&chains=ethereum&fiat=JPY
 ```

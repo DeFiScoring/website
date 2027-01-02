@@ -20,7 +20,7 @@
 
 import { evidenceTypeOf } from '../lib/evidence-labels.js';
 import { CHAINS, CHAINS_BY_ID, TIER1_IDS } from '../lib/chains.js';
-import { getNativeBalance, getErc20Balances } from '../lib/providers.js';
+import { getNativeBalance, getErc20Balances, hiddenTokenCount } from '../lib/providers.js';
 import { priceTokensWithFallback, priceMultipleNatives } from '../lib/prices.js';
 import { getUsdFxRate, FIAT_RE } from '../lib/fx.js';
 import { chainReader, inputSources } from '../lib/chain/reader.js';
@@ -53,6 +53,18 @@ export function countUnpriced(rows) {
 export function pricingSummary(chainRows) {
   const unpricedCount = (chainRows || []).reduce((n, c) => n + (c.unpricedCount ?? countUnpriced(c.tokens)), 0);
   return { unpricedCount, pricingStatus: unpricedCount ? 'partial' : 'complete' };
+}
+
+// Tokens the spam filter left out (worker/lib/spam-filter.js), so that a holding
+// that is not listed is explained. The count covers the chains where it is known;
+// `partial` says that at least one chain has none (null there, never 0).
+export function hiddenSummary(chainRows) {
+  const counts = (chainRows || []).map((c) => c.hiddenTokenCount ?? null);
+  const known = counts.filter((n) => n !== null);
+  return {
+    hiddenTokenCount: known.length ? known.reduce((s, n) => s + n, 0) : null,
+    hiddenTokenStatus: !known.length ? 'unavailable' : known.length < counts.length ? 'partial' : 'complete',
+  };
 }
 
 // The indexer lists every token of a wallet. The explorer finds only tokens that
@@ -150,6 +162,7 @@ async function scanChain(chain, env, address, fiat, nativePxMap, reader) {
     tokens: allTokens.sort((a, b) => (b.valueFiat || 0) - (a.valueFiat || 0)),
     totalFiat: allTokens.reduce((s, t) => s + (t.valueFiat || 0), 0),
     unpricedCount: countUnpriced(allTokens),
+    hiddenTokenCount: hiddenTokenCount(tokens),
     sources: Array.from(sources),
     // 'complete', 'recent_only' (a token that is not listed may still be held) or null (not read).
     token_list: list,
@@ -205,7 +218,7 @@ export async function handlePortfolio(request, env, baseHeaders = {}, { reader: 
   const perChain = await Promise.all(chainsToScan.map((c) =>
     scanChain(c, env, address, fiat, nativePxMap, reader).catch((err) => ({
       chain: c.id, chainName: c.name, chainId: c.chainId, tier: c.tier,
-      tokens: [], totalFiat: 0, sources: [],
+      tokens: [], totalFiat: 0, hiddenTokenCount: null, sources: [],
       errors: [{ source: 'scan', message: String(err.message || err) }],
     }))
   ));
@@ -277,6 +290,8 @@ export async function handlePortfolio(request, env, baseHeaders = {}, { reader: 
     // priceStatus 'unpriced' and excluded from portfolioFiat.
     unpricedCount,
     pricingStatus,
+    // Held tokens left out as likely spam: in no list and no total above.
+    ...hiddenSummary(perChain),
     chains: perChain,
     providerHealth, // { moralis: 5, etherscan: 6, native: 1, ... }
 

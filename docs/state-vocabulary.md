@@ -102,6 +102,11 @@ Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
 | Score answer with `scored: false` or `score: null` | `insufficient` |
 | No score answer | `unavailable` |
 
+A token left out as likely spam is not a state: it was read, and it is left out
+on purpose. The portfolio page says how many there are and that they are not in
+the total (`hiddenTokenCount`). A chain with no count is named and never shown
+as 0.
+
 `DefiStatus.freshness(asOf, now, budgetMs)` returns `stale` past a budget the
 caller supplies; it holds no thresholds of its own.
 
