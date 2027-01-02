@@ -24,7 +24,7 @@ Order: block, transaction, log, place in the log. The native transfer of a trans
   manifest holds the digest of the top. Every page that is read is checked on the way down.
 - When 8 runs have the same level, they become one run of the next level. A lookup therefore opens a few runs, at most
   7 for each level.
-- The **manifest** is the only part that changes: runs, gaps per view and checkpoint. About 2 KB in the measurement
+- The **manifest** is the only part that changes: runs, gaps per view and checkpoint. About 3 KB in the measurement
   below. Objects are written first, so a crash leaves at most unused objects.
 
 ## Rules for entries
@@ -59,12 +59,17 @@ stores the block has to check it (#1874, #1879).
 - A cursor is signed and bound to query, chain, generation, checkpoint, caller and revision of its rights. It lives
   15 minutes from the first page. It shows neither the caller nor the address.
 - One request examines at most 2,000 entries and about 200 pages. If that is not enough, the page is short and has a
-  cursor. **A short or empty page is the end only when `next_cursor` is null.**
+  cursor. **A short or empty page is the end only when `next_cursor` is null.** Its `searched` names only the blocks it
+  reached, and the last of them may go on with the next page.
+- A cursor also holds the hash of the last block of its range and of its checkpoint. If the index no longer has them, the
+  answer is `generation_replaced`, also when the generation kept its name.
 
 ## What it expects from stored history (#1879)
 
 - Final blocks in order, in the shapes of the contract (#1873), or a height with a reason why it is missing. Blocks that
-  do not connect are refused.
+  do not connect are refused. What stands on both sides of a missing height may be two branches. No answer spans it,
+  coverage names the height in `unlinked`, and filling it proves the link or is refused.
+- The index checks the branch itself and does not rely on a new name for each replacement.
 - A store with `put(key, bytes)` and `getRange(key, offset, length)`.
 - `current(chain)`: the manifest that is served now. Switching it is the switch of the generation. Its checkpoint may be
   lower than the last indexed block, for example after a freeze. Nothing above it is then shown. It is asked again before
@@ -80,16 +85,19 @@ page kept between requests ("cold"). Reads and bytes are exact for this data.
 
 | Query | Row under each key: reads, MB | Row stored once: reads, MB |
 |---|---|---|
-| Transfers, ordinary address | 18,222, 204 | 23,328, 351 |
-| Transfers, busy address | 8,069, 115 | 10,291, 156 |
-| Logs of one contract, 100 blocks | 5,213, 70 | 6,929, 101 |
-| Transaction by hash | 14,827, 157 | 10,925, 159 |
-| Index size | 57.0 MB | 36.6 MB |
+| Transfers, ordinary address | 18,232, 204 | 27,300, 352 |
+| Transfers, busy address | 8,061, 115 | 10,494, 155 |
+| Logs of one contract, 100 blocks | 8,209, 105 | 10,093, 135 |
+| Transaction by hash | 14,830, 157 | 14,612, 160 |
+| Index size | 57.3 MB | 36.9 MB |
 
 With all pages kept in memory ("warm") each query needs fewer than 100 reads per 1,000 calls. The times of the script
 are of one computer with a store in memory, so they are not repeated here: **they say nothing about R2**.
 
-**Proposal:** the row under each key. It reads less for lists and costs about 56 % more space on this data.
+**Proposal:** the row under each key. It reads less for lists and costs about 55 % more space on this data.
+
+A query that ends below the checkpoint also reads the hash of its last block, about 3 reads. That shows in the log
+query of 100 blocks.
 
 An ordinary address costs about 18 reads per call, because its few rows can be in any run. If measured latency on R2
 misses the target, the alternatives are: keep the upper pages in a cache, merge more runs at once, or keep a small

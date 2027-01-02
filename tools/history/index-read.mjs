@@ -8,7 +8,7 @@
 // page is short and has a cursor, so nobody can start an unbounded scan.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { before, INDEX_METHODS, INDEX_SCHEMA, readPage } from "./index-build.mjs";
+import { before, blockKey, INDEX_METHODS, INDEX_SCHEMA, readPage } from "./index-build.mjs";
 
 export const READ_LIMITS = Object.freeze({ page_default: 50, page_max: 200, cursor_ttl_s: 900, log_range_blocks: 2000, log_addresses: 10, topic_alternatives: 10, scan_entries: 2000, page_reads: 200 });
 const KINDS = ["native", "erc20", "erc721", "erc1155"];
@@ -118,16 +118,34 @@ export function createReader({ store, current, secret, clock, cache = null, limi
   const served = async (chain) => {
     const m = await current(chain);
     if (!m) refuse("chain_not_supported");
-    if (m.schema !== INDEX_SCHEMA || m.chain !== chain || !m.checkpoint) refuse("source_unavailable");
+    if (m.schema !== INDEX_SCHEMA || m.chain !== chain || !m.checkpoint || !(await holds(m, m.checkpoint))) refuse("source_unavailable");
     return m;
   };
-  /** A freeze or a replacement while the pages were read makes the answer old. */
-  const still = async (chain, m, top) => { const now = await served(chain); if (now.generation !== m.generation || Number(now.checkpoint.number) < top) refuse("generation_replaced"); };
+  /** The hash that the index has for a height, or null. */
+  async function hashAt(m, n, meter = { reads: 0, bytes: 0 }) {
+    const run = m.runs.find((r) => r.from <= n && r.to >= n);
+    if (!run || run.to === n) return run?.last ?? null;
+    for await (const e of entriesOf(pager(store, meter, cache), run, blockKey(n), "", "~")) return e[2];
+    return null;
+  }
+  const holds = async (m, { number, hash }, meter) => (await hashAt(m, Number(number), meter)) === hash;
+  /**
+   * A freeze or a replacement while the pages were read makes the answer old. `end` is the last block
+   * of the answer. The name of the generation is not enough: its hash has to be in what is served now.
+   */
+  const still = async (chain, m, end) => {
+    const now = await served(chain), top = Number(now.checkpoint.number);
+    if (now === m) return;
+    if (now.generation !== m.generation || top < Number(end.number) || !(await holds(now, end)) || (top >= Number(m.checkpoint.number) && !(await holds(now, m.checkpoint)))) refuse("generation_replaced");
+  };
   const missing = (m, method, from, to) => m.gaps[method].filter(([a, b]) => a <= to && b >= from).map(([a, b, reason]) => ({ from: String(a), to: String(Math.min(b, to)), reason }));
   const need = (m, methods, from, to, checkpoint) => {
     const gaps = methods.flatMap((k) => missing(m, k, from, to).map((g) => ({ method: k, ...g })));
     if (gaps.length) refuse("history_unavailable", { missing: gaps, checkpoint });
   };
+
+  /** Heights where a part begins whose link to the part below is not proven. */
+  const unlinked = (m) => m.runs.filter((r, i) => r.from > 0 && m.runs[i - 1]?.to !== r.from - 1).map((r) => String(r.from));
 
   /** Ranges and gaps of each view. Together they fill 0 to the checkpoint. */
   function coverageOf(m, top) {
@@ -152,6 +170,9 @@ export function createReader({ store, current, secret, clock, cache = null, limi
     if (from > to) refuse("invalid_params");
     if (to > top) refuse("height_not_final", { checkpoint });
     need(m, plan.methods, from, to, checkpoint);
+    // No gap lies between from and to, so the hash of the last block stands for every block of the range.
+    const proof = { reads: 0, bytes: 0 }, end = { number: String(to), hash: await hashAt(m, to, proof) };
+    if (c && (c.h !== end.hash || !(await holds(m, checkpoint, proof)))) refuse("generation_replaced");
 
     const meter = { reads: 0, bytes: 0, entries: 0 }, read = pager(store, meter, cache);
     const until = before(to + 1), rows = []; let after = c ? c.p : before(from), done = true;
@@ -169,26 +190,30 @@ export function createReader({ store, current, secret, clock, cache = null, limi
       }
       after = before(run.to + 1);
     }
-    await still(chain, m, to);
+    await still(chain, m, end);
     const e = c ? c.e : now + L.cursor_ttl_s * 1000;   // a later page does not extend the life
+    // A page that ends early names only the blocks it reached. The last of them may go on with the next page.
+    const height = (at) => (at.length > 12 ? Number(at.slice(0, 12)) : Number(at)), first = c ? height(c.p) : from, last = done ? to : after.length > 12 ? height(after) : height(after) - 1;
+    meter.reads += proof.reads; meter.bytes += proof.bytes;
     return {
       data: rows, generation: m.generation, checkpoint, coverage: coverageOf(m, top).filter((x) => plan.methods.includes(x.method)),
-      page: { limit: String(limit), searched: { from: String(from), to: String(to) }, next_cursor: done ? null : sealCursor(secret, { b: binding, g: m.generation, t: checkpoint, e, p: after }), cursor_expires_at: done ? null : new Date(e).toISOString() },
+      page: { limit: String(limit), searched: { from: String(first), to: String(last) }, next_cursor: done ? null : sealCursor(secret, { b: binding, g: m.generation, t: checkpoint, h: end.hash, e, p: after }), cursor_expires_at: done ? null : new Date(e).toISOString() },
       cost: meter,
     };
   }
 
   return {
-    coverage: async (chain) => { const m = await served(chain); return { generation: m.generation, checkpoint: m.checkpoint, methods: coverageOf(m, Number(m.checkpoint.number)), undecoded: m.undecoded }; },
+    coverage: async (chain) => { const m = await served(chain); return { generation: m.generation, checkpoint: m.checkpoint, methods: coverageOf(m, Number(m.checkpoint.number)), unlinked: unlinked(m), undecoded: m.undecoded }; },
 
     /** Where a transaction is. null only when the whole history was searched. */
-    async transaction(chain, hash) {
+    async transaction(chain, given) {
+      const hash = String(given).toLowerCase();
       if (!HASH.test(hash)) refuse("invalid_params");
       const m = await served(chain), meter = { reads: 0, bytes: 0, entries: 0 }, read = pager(store, meter, cache), top = Number(m.checkpoint.number);
       const answer = (data) => ({ data, absence: data ? null : { proven: true, searched: { from: "0", to: String(top) } }, generation: m.generation, checkpoint: m.checkpoint, cost: meter });
-      for (const run of [...m.runs].reverse()) for await (const e of entriesOf(read, run, "x/" + hash, "", before(top + 1))) { await still(chain, m, Number(e[2].block_number)); return answer(e[2]); }
+      for (const run of [...m.runs].reverse()) for await (const e of entriesOf(read, run, "x/" + hash, "", before(top + 1))) { await still(chain, m, { number: e[2].block_number, hash: e[2].block_hash }); return answer(e[2]); }
       need(m, ["transactions"], 0, top, m.checkpoint);
-      await still(chain, m, top);
+      await still(chain, m, m.checkpoint);
       return answer(null);
     },
 
@@ -204,7 +229,7 @@ export function createReader({ store, current, secret, clock, cache = null, limi
 
     /** Logs of a bounded range. topics: up to four positions, each null or a list of alternatives. */
     async logs(chain, caller, { addresses = null, topics = [], from, to, limit, cursor }) {
-      const A = addresses && [...new Set(addresses.map((a) => String(a).toLowerCase()))].sort(), T = topics.map((t) => t && [...new Set(t)].sort());
+      const A = addresses && [...new Set(addresses.map((a) => String(a).toLowerCase()))].sort(), T = topics.map((t) => t && [...new Set(t.map((x) => String(x).toLowerCase()))].sort());
       const bad = (A && (!A.length || A.length > L.log_addresses || !A.every((a) => ADDRESS.test(a)))) || T.length > 4
         || T.some((t) => t && (!t.length || t.length > L.topic_alternatives || !t.every((x) => HASH.test(x)))) || (!A && !T[0]) || !natural(from) || !natural(to) || from > to;
       if (bad) refuse("invalid_params");
