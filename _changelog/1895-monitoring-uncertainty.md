@@ -1,4 +1,4 @@
-## Unreleased — The staff Health view says when a job's state is no longer confirmed (#1894, #753, 2 January 2027)
+## Unreleased — The staff Health view says when a job's state is no longer confirmed (#1895, #753, 2 January 2027)
 
 - **Two intervals without a completed run** now make a job's monitoring `uncertain`. Before, the page kept showing HEALTHY until the alarm at three intervals. It now reads NOT CONFIRMED with the time of the last completed run, and Health adds a warning. The alarms themselves did not change.
 - **A disabled job shows its reason** on the page.
