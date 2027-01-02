@@ -144,8 +144,11 @@ export function createReader({ store, current, secret, clock, cache = null, limi
     if (gaps.length) refuse("history_unavailable", { missing: gaps, checkpoint });
   };
 
-  /** Heights where a part begins whose link to the part below is not proven. */
-  const unlinked = (m) => m.runs.filter((r, i) => r.from > 0 && m.runs[i - 1]?.to !== r.from - 1).map((r) => String(r.from));
+  /**
+   * Heights after `end` and up to the checkpoint where a part begins whose link to the part below is not proven.
+   * An answer that ends at `end` is only known to be on the branch of its checkpoint when there is none.
+   */
+  const unlinked = (m, top, end = 0) => m.runs.filter((r, i) => r.from > end && r.from <= top && m.runs[i - 1]?.to !== r.from - 1).map((r) => String(r.from));
 
   /** Ranges and gaps of each view. Together they fill 0 to the checkpoint. */
   function coverageOf(m, top) {
@@ -196,21 +199,21 @@ export function createReader({ store, current, secret, clock, cache = null, limi
     const height = (at) => (at.length > 12 ? Number(at.slice(0, 12)) : Number(at)), first = c ? height(c.p) : from, last = done ? to : after.length > 12 ? height(after) : height(after) - 1;
     meter.reads += proof.reads; meter.bytes += proof.bytes;
     return {
-      data: rows, generation: m.generation, checkpoint, coverage: coverageOf(m, top).filter((x) => plan.methods.includes(x.method)),
+      data: rows, generation: m.generation, checkpoint, unlinked: unlinked(m, top, to), coverage: coverageOf(m, top).filter((x) => plan.methods.includes(x.method)),
       page: { limit: String(limit), searched: { from: String(first), to: String(last) }, next_cursor: done ? null : sealCursor(secret, { b: binding, g: m.generation, t: checkpoint, h: end.hash, e, p: after }), cursor_expires_at: done ? null : new Date(e).toISOString() },
       cost: meter,
     };
   }
 
   return {
-    coverage: async (chain) => { const m = await served(chain); return { generation: m.generation, checkpoint: m.checkpoint, methods: coverageOf(m, Number(m.checkpoint.number)), unlinked: unlinked(m), undecoded: m.undecoded }; },
+    coverage: async (chain) => { const m = await served(chain); return { generation: m.generation, checkpoint: m.checkpoint, methods: coverageOf(m, Number(m.checkpoint.number)), unlinked: unlinked(m, Number(m.checkpoint.number)), undecoded: m.undecoded }; },
 
     /** Where a transaction is. null only when the whole history was searched. */
     async transaction(chain, given) {
       const hash = String(given).toLowerCase();
       if (!HASH.test(hash)) refuse("invalid_params");
       const m = await served(chain), meter = { reads: 0, bytes: 0, entries: 0 }, read = pager(store, meter, cache), top = Number(m.checkpoint.number);
-      const answer = (data) => ({ data, absence: data ? null : { proven: true, searched: { from: "0", to: String(top) } }, generation: m.generation, checkpoint: m.checkpoint, cost: meter });
+      const answer = (data) => ({ data, absence: data ? null : { proven: true, searched: { from: "0", to: String(top) } }, generation: m.generation, checkpoint: m.checkpoint, unlinked: data ? unlinked(m, top, Number(data.block_number)) : [], cost: meter });
       for (const run of [...m.runs].reverse()) for await (const e of entriesOf(read, run, "x/" + hash, "", before(top + 1))) { await still(chain, m, { number: e[2].block_number, hash: e[2].block_hash }); return answer(e[2]); }
       need(m, ["transactions"], 0, top, m.checkpoint);
       await still(chain, m, m.checkpoint);

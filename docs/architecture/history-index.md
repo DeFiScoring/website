@@ -68,7 +68,8 @@ stores the block has to check it (#1874, #1879).
 
 - Final blocks in order, in the shapes of the contract (#1873), or a height with a reason why it is missing. Blocks that
   do not connect are refused. What stands on both sides of a missing height may be two branches. No answer spans it,
-  coverage names the height in `unlinked`, and filling it proves the link or is refused.
+  and filling it proves the link or is refused. Coverage names the height after it in `unlinked`. So does each answer that
+  lies below it while its checkpoint is above: until the gap is filled, nobody has proven that both are one branch.
 - The index checks the branch itself and does not rely on a new name for each replacement.
 - A store with `put(key, bytes)` and `getRange(key, offset, length)`.
 - `current(chain)`: the manifest that is served now. Switching it is the switch of the generation. Its checkpoint may be
