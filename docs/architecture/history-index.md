@@ -82,7 +82,7 @@ final, which branch is right or what is missing.
   and can go on later. If the history was replaced or taken back during the run, it gives back the manifest it got.
 - **Another generation** of the history means a new index from the start. Until it is built, the index answers
   `source_unavailable`. A fork above the checkpoint does not change the generation, so it costs nothing.
-- **`followHistory`** asks the history at each request which generation and checkpoint are served. So a freeze takes the
+- **`followHistory`** asks the head of the history, one row, at each request which generation and checkpoint are served. So a freeze takes the
   index back at once, without a run.
 - **One manifest has one writer.** Where it is saved, and how a second writer is refused, is not decided here.
 
@@ -115,7 +115,5 @@ filter per run that says which addresses are not in it. None is built.
 - Latency and cost on R2, on a real chain. Nothing was measured there.
 - Merging holds the merged runs in memory. A real chain needs a merge that streams.
 - Compression.
-- `followHistory` needs only the generation and the checkpoint, but `coverage()` of the store reads every served window.
-  A cheap read of the head is needed before this answers requests.
 - After a replaced final block the whole index is built again. Keeping the runs below the fork would save that.
 - Replaced block hashes (`not_canonical`) are known to the fork rules, not to this index.

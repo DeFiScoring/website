@@ -75,6 +75,8 @@ const right = async (x, world, from, to) => {
   check("with everything there, all answers equal what happened and an unknown hash is a proven absence", await right(x, MAIN, 0, 127) && same(none.absence, { proven: true, searched: { from: "0", to: "127" } }) && x.saved.generation === "gen_1", none);
   const later = (await all(x, { from: 64, cursor })).map(key);
   check("a cursor from before all that goes on at the same place", same(later, truth(MAIN, 64, 111).slice(5)), later.length);
+  const asked = createReader({ store: x.store, secret: "fixture", clock: () => NOW, current: followHistory({ load: async () => x.saved, history: { head: () => x.history.head() } }) });
+  check("a request asks the history for its head only", (await asked.transaction("1", old.hash)).data !== null);
   const writes = x.index_r2.count.writes; x.saved = null; await x.sync();
   check("a rebuild from nothing gives the same answers, and no index object was read whole", await right(x, MAIN, 0, 127) && x.index_r2.count.whole === 0 && x.index_r2.count.writes > writes);
 }

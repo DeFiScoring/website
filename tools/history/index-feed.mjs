@@ -36,7 +36,7 @@ function unindexed(runs, ranges) {
  *
  * One manifest has one writer. Saving it is the caller's, and only a saved manifest is served.
  *
- * @param history  the reader of the store: blocks({ from, to, pin }), coverage()
+ * @param history  the reader of the store: head(), coverage(), blocks({ from, to, pin })
  * @param manifest the saved one, or null. One of another generation is not continued
  */
 export async function syncIndex({ chain, history, store, manifest = null, options = {}, batch = 256, max_blocks = Infinity }) {
@@ -74,7 +74,7 @@ export function followHistory({ history, load }) {
   return async (chain) => {
     const m = await load(chain);
     if (!m?.checkpoint) return m;
-    const { generation, checkpoint } = await history.coverage();
+    const { generation, checkpoint } = await history.head();
     if (!checkpoint || generation !== m.generation) return { ...m, checkpoint: null };
     return Number(checkpoint.number) < Number(m.checkpoint.number) ? { ...m, checkpoint } : m;
   };
