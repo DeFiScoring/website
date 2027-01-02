@@ -12,8 +12,10 @@ import { Refused } from "../../../worker/lib/chain/ingest-outbox.js";
 import { readSegment } from "./segment.js";
 import { BUDGETS, IN_VIEW } from "./core.js";
 
-/** A window is stored only whole, so these five always have the same ranges. State and transfers have none here. */
+/** A window is stored only whole, so these five always have the same ranges. */
 export const METHODS = Object.freeze(["headers", "bodies", "transactions", "receipts", "logs"]);
+/** Methods of the contract that other parts answer (#1880). Here each is one gap. */
+export const ELSEWHERE = Object.freeze(["transfers.native", "transfers.erc20", "transfers.erc721", "transfers.erc1155", "state"]);
 const SERVED = `w.chain = h.chain AND w.stage = 3 AND w.to_block <= h.published_number AND ${IN_VIEW}`;
 
 /** A stored object that is gone or damaged, in the codes of the contract. */
@@ -114,7 +116,10 @@ export function createReader({ chain, db, r2, budgets = BUDGETS }) {
     return viewOf(h);
   }
 
-  /** Per method the ranges that are served and the gaps. Together they fill 0 to the checkpoint. */
+  /**
+   * Per method the ranges that are served and the gaps. Together they fill 0 to the checkpoint. `measured` is null:
+   * it is the proof that a second source checked every block (#1874), and the store has none.
+   */
   async function coverage() {
     const { checkpoint, generation, windows } = await served(0, Number.MAX_SAFE_INTEGER);
     const ranges = [];
@@ -122,8 +127,8 @@ export function createReader({ chain, db, r2, budgets = BUDGETS }) {
       const last = ranges.at(-1);
       if (last && last[1] + 1 === a) last[1] = b; else ranges.push([a, b]);
     }
-    const one = () => ({ ranges: ranges.map(([a, b]) => ({ from: String(a), to: String(b) })), gaps: checkpoint ? gaps(ranges, 0, Number(checkpoint.number)) : [] });
-    return { checkpoint, generation, methods: Object.fromEntries(METHODS.map((m) => [m, one()])) };
+    const row = (held) => ({ ranges: held.map(([a, b]) => ({ from: String(a), to: String(b) })), gaps: checkpoint ? gaps(held, 0, Number(checkpoint.number)) : [], measured: null });
+    return { checkpoint, generation, methods: Object.fromEntries([...METHODS.map((m) => [m, row(ranges)]), ...ELSEWHERE.map((m) => [m, row([])])]) };
   }
 
   return { head, blocks, transaction, coverage };

@@ -104,6 +104,11 @@ digest it is given and cannot tell where that came from.
 - **An unknown hash reads no window.** That the history is whole follows from the
   generations: forward history is published without a gap, and a backfill is
   attached only when it is whole.
+- **`coverage()` has a row for every method of the contract.** Transfers and state
+  are one gap, because other parts answer them. `measured` is always null: it is
+  the proof that a second source checked every block
+  ([#1874](https://github.com/DeFiScoring/website/issues/1874)), and the store has
+  none. Until a reader can ask for that proof, stored history counts as unchecked.
 - Gaps, absences, generations and refusals have the shapes and codes of the
   contract. The reader knows one reason for a gap: `not_ingested`.
 
@@ -152,7 +157,7 @@ reorganization can cross from one database into the next.
 
 ## Tests
 
-`node test/history-store.mjs`: 156 checks, offline, with a fixed clock. Five
+`node test/history-store.mjs`: 158 checks, offline, with a fixed clock. Five
 crash points, a lost database answer, repeated and reordered messages, dropped
 blocks, truncated receipts, an interrupted backfill, a reorganization across two
 partitions, a replayed dead letter and a rebuild from an empty database all end
