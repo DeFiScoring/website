@@ -44,6 +44,7 @@ try {
 
     // Coverage: the real networks are blocked, a gap and an old measurement say so.
     assert.equal((await text("real")).match(/blocked/g).length, 5);
+    assert.match(await text("facts"), /Source\s+contracted provider \(sample\)[\s\S]*\(sample\)[\s\S]*\(sample\)/); assert.match(await text("real"), /rights record on \d{4}-\d\d-\d\d/);
     assert.match(await text("methods"), /Missing 500 to 599: not loaded/);
     await page.getByLabel("Show an old measurement").check(); await says("methods", /\(stale\)/);
     await pick("Sample network", "10"); await says("methods", /nothing measured, so nothing is served/); await pick("Sample network", "1");
@@ -86,7 +87,7 @@ try {
     const [file] = await Promise.all([page.waitForEvent("download"), button("Download CSV").click()]), csv = await readFile(await file.path(), "utf8");
     assert.match(csv, /charge_reversed/); assert.equal(findCredentials(csv).length, 0); assert.match(csv.trimEnd().split("\r\n").at(-1), /balance_so_far.*,482,/);
     await page.getByLabel("Request ID", { exact: true }).fill(first); await button("Look up").click(); await says("found", /given back in full/);
-    await page.getByLabel("Request ID", { exact: true }).fill("req_0"); await button("Look up").click(); await says("lookup-status", /Not found/); assert.equal(await text("found"), "");
+    await page.getByLabel("Request ID", { exact: true }).fill("req_0"); await button("Look up").click(); await says("lookup-status", /Not found/); assert.equal(await text("found"), ""); assert.match(await text("left"), /^482 credits left\.$/);
     await clean("in use"); if (shots) await page.screenshot({ path: path.join(shots, `chain-history-${width}.png`), fullPage: true });
 
     // Replace, overlap, revoke.
@@ -96,10 +97,14 @@ try {
     await page.getByRole("button", { name: /^Revoke First key/ }).click(); await says("key-status", /is revoked/); assert.equal(await focus(), "key-status");
 
     // Roles and a removed person.
-    await pick("View as", "mem_fin"); await button("Look up").click(); await says("lookup-status", /may not do that/); await button("Show this month").click(); await says("statement-status", /Sample for/);
+    await pick("View as", "mem_fin"); await page.getByLabel("Request ID", { exact: true }).fill(first); await button("Look up").click(); await says("lookup-status", /may not do that/); await button("Show this month").click(); await says("statement-status", /Sample for/);
     await pick("View as", "mem_dev"); assert.equal(await page.locator("#statement").isVisible(), false, "a statement does not stay for the next role"); await button("Stop all reads").click(); await says("budget-status", /may not do that/);
     await button("Create key").click(); await button("Confirm").click(); await says("key-status", /Key made/); await button("I have stored it").click(); await send(/Answered/);
-    await pick("View as", "mem_owner"); await page.getByRole("button", { name: "Remove Developer (sample)" }).click(); await says("people-status", /Keys ended: 1/); await send(/HTTP 401/);
+    await pick("Request", "transfers"); await send(/Answered/); assert.match(await page.locator("#answer").textContent(), /0x[0-9a-f]{40}/);
+    const asked_id = await page.locator("#request-id").inputValue(); await pick("View as", "mem_fin");
+    assert.deepEqual([await text("result"), await page.locator("#answer").textContent(), await text("receipt"), await page.locator("#request-id").inputValue(), await button("Have support reverse this charge").count(), await page.locator("#use-key option").count()], ["Nothing sent yet.", "Nothing sent yet.", "", "", 0, 1], "finance sees no earlier request and is offered no key");
+    await send(/HTTP 401/); await page.getByLabel("Request ID", { exact: true }).fill(asked_id); await button("Look up").click(); await says("lookup-status", /may not do that/);
+    await pick("View as", "mem_owner"); await page.getByRole("button", { name: "Remove Developer (sample)" }).click(); await says("people-status", /Keys ended: 1/); assert.match(await text("keys"), /its maker lost the right/); await send(/HTTP 401/);
 
     assert.ok(asked.every((u) => u.startsWith(url)), "no request leaves the page"); assert.equal(asked.length, 3);
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length + document.cookie.length), 0); assert.equal(page.url(), url);

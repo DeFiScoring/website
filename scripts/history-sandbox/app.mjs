@@ -48,8 +48,8 @@ function showRequest() {
   $("copy-status").textContent = "";
 }
 function showKeys() {
-  const r = s.account.keys(s.actor), list = r.ok ? r.keys : [], chosen = $("use-key").value;
-  const words = { active: "active", ending: "ends soon", expired: "ended", revoked: "revoked", maker_removed: "ended, because its maker may not manage keys any more" };
+  const may = s.account.can(s.actor, "manage_keys"), r = s.account.keys(s.actor), list = r.ok ? r.keys : [], chosen = $("use-key").value;
+  const words = { active: "active", ending: "ends soon", expired: "ended", revoked: "revoked", maker_removed: "ended, because its maker lost the right to manage keys" };
   fill("keys", list.map((k) => {
     const li = el("li"), act = el("div", "", { className: "actions" }), name = `${k.label}, ending in ${k.ending_in}`;
     li.append(el("strong", k.label), ` …${k.ending_in}: ${words[k.state]}. ${project(k.project)}. ${k.chains.map(chain).join(", ")}. Until ${utc(k.expires_at)}.`);
@@ -59,8 +59,10 @@ function showKeys() {
     return li;
   }));
   // The page keeps every key it made, so that an ended one can be tried too.
-  fill("use-key", [...[...raw.keys()].reverse().map((id) => { const k = list.find((x) => x.id === id); return option(id, k ? `${k.label} …${k.ending_in}` : `Key …${raw.get(id).key.slice(-4)}`); }), option("", "No key")]);
-  if ([...raw.keys(), ""].includes(chosen) && chosen !== "") $("use-key").value = chosen;
+  // A role without key rights is offered none.
+  const ids = may ? [...raw.keys()].reverse() : [];
+  fill("use-key", [...ids.map((id) => { const k = list.find((x) => x.id === id); return option(id, k ? `${k.label} …${k.ending_in}` : `Key …${raw.get(id).key.slice(-4)}`); }), option("", "No key")]);
+  if (ids.includes(chosen)) $("use-key").value = chosen;
 }
 function hideSecret() { $("once").hidden = true; $("secret").textContent = ""; }
 function issued(r, text) {
@@ -73,6 +75,7 @@ const replace = async (id) => issued(await s.account.rotateKey(s.actor, id, { ov
 
 function showSpend() {
   const r = s.spending(), word = { ok: "within the limit", alert: "alert reached", stopped: "stopped: no read fits any more", no_limit_set: "no limit set, so reads are refused" };
+  $("left").textContent = `${credits(r.available)} left.${r.enough ? "" : " That pays for no read, so every read is refused, whatever the limits say."}`;
   fill("limits", r.scopes.map(({ scope, view: v }) => {
     const li = el("li"), m = el("meter", "", { min: 0, max: Math.max(v.cap ?? 0, 1), value: v.cap ? Math.min(v.used, v.cap) : 1 });
     m.setAttribute("aria-label", `${scopeName(scope)}: ${v.used} of ${v.cap} credits used`);
@@ -99,8 +102,9 @@ async function send() {
   s.flags.conflict = trouble === "conflict"; s.flags.ends_while_reading = trouble === "ends_while_reading";
   const idempotency = $("again").checked && last ? last.idempotency : crypto.randomUUID();
   $("send").disabled = true;
-  const r = await s.send({ ...e, key: k?.key, project: k?.project, key_id: id, chain: $("network").value, idempotency });
+  const asker = s.actor, r = await s.send({ ...e, key: k?.key, project: k?.project, key_id: id, chain: $("network").value, idempotency });
   $("send").disabled = false; $("send").focus();
+  if (s.actor !== asker) { showSpend(); return; }   // somebody else looks at the page now
   last = { ...r, idempotency };
   $("result").textContent = r.code ? `Refused (HTTP ${r.status}, ${r.code}). ${ERRORS[r.code].meaning} ${r.body?.error?.data?.missing?.length || r.body?.error?.missing?.length ? "The answer names the missing blocks. " : ""}${paid(r.usage)}` : `Answered (HTTP ${r.status}).${(r.body.data === null || r.body.result === null) ? " It does not exist. The whole history was searched." : ""}`;
   $("answer").textContent = JSON.stringify(r.body, null, 2);
@@ -127,10 +131,15 @@ async function find() {
   facts("found", r.ok ? [["Time", utc(Date.parse(q.at))], ["Network", chain(q.chain)], ["Read", READ[q.method]], ["Project", q.project ? project(q.project) : "not known, because no valid key was sent"], ["Result", q.code ? `HTTP ${q.status}, ${q.code}` : `HTTP ${q.status}`], ...(q.advice ? [["Advice", ADVICE[q.advice]]] : []),
     ["Charge", r.charges.length ? r.charges.map((c) => `${c.credits === null ? "" : credits(c.credits) + ", "}${CHARGE[c.state]}`).join("; ") : "nothing"]] : []);
 }
+/** What one person asked is not for the next one. */
+function forget() {
+  last = null; $("again").checked = false; $("reverse").hidden = true;
+  facts("receipt", []); $("result").textContent = $("answer").textContent = "Nothing sent yet."; $("request-id").value = "";
+}
 function showRole() {
   const may = (a) => s.account.can(s.actor, a);
   $("member-note").textContent = s.account.role(s.actor) ? `You see what ${s.account.role(s.actor) === "owner" ? "an owner" : s.account.role(s.actor) === "finance" ? "finance" : "a developer"} sees.` : "This person was removed and may do nothing.";
-  hideSecret(); cancel(); statement = null; $("statement").hidden = $("csv").hidden = true; $("statement-status").textContent = ""; facts("found", []); $("lookup-status").textContent = "";
+  hideSecret(); cancel(); forget(); statement = null; $("statement").hidden = $("csv").hidden = true; $("statement-status").textContent = ""; facts("found", []); $("lookup-status").textContent = "";
   if (!may("manage_keys")) $("key-status").textContent = SAY.not_allowed; else $("key-status").textContent = "";
   showKeys();
 }

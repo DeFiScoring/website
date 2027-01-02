@@ -20,9 +20,15 @@ export const alertsOk = (list) => Array.isArray(list) && list.length <= 5 && lis
  */
 export function limitView({ credits, cap }, { alerts, tariff }) {
   if (cap === null) return { used: credits, cap, left: null, percent: null, crossed: [], state: "no_limit_set" };
-  const left = cap - credits, prices = Object.keys(tariff?.methods ?? {}).map((m) => quote(tariff, m).max_credits);
+  const left = cap - credits;
   const crossed = alerts.filter((a) => cap > 0 && credits * 100 >= a * cap);
-  return { used: credits, cap, left: Math.max(0, left), percent: cap > 0 ? Math.floor((credits * 100) / cap) : 100, crossed, state: !prices.length || left < Math.min(...prices) ? "stopped" : crossed.length ? "alert" : "ok" };
+  return { used: credits, cap, left: Math.max(0, left), percent: cap > 0 ? Math.floor((credits * 100) / cap) : 100, crossed, state: !enoughLeft(left, tariff) ? "stopped" : crossed.length ? "alert" : "ok" };
+}
+
+/** Whether the credits left pay for the cheapest read. Without them every read is refused, whatever the limits say. */
+export function enoughLeft(available, tariff) {
+  const prices = Object.keys(tariff?.methods ?? {}).map((m) => quote(tariff, m).max_credits);
+  return prices.length > 0 && available >= Math.min(...prices);
 }
 
 /** Alerts to send now. Each share is sent once per month and limit; `sent` is the set of what went out. */

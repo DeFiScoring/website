@@ -3,7 +3,8 @@
 // It lists what changed the balance: credits bought, answers charged, charges
 // given back. A refused request is free, so it has no line. A charge is never
 // edited: its reversal is a line of its own, in the month it happened.
-// A statement that does not add up is refused, never shown.
+// A statement that does not add up is refused, never shown. So is one from a
+// ledger that is stopped, or whose full audit finds a difference.
 //
 // It is not a tax invoice. Who issues invoices, and with which tax, is open.
 
@@ -17,6 +18,8 @@ export async function buildStatement(read, period) {
   do {
     const p = await read({ period, after, limit: 500 });
     if (!p?.ok) return fail(p?.code ?? "ledger_unavailable");
+    if (p.stopped !== false) return fail("ledger_stopped");
+    if (!first && p.differences?.length !== 0) return fail("books_differ");
     first ??= p;
     // A movement between two pages would give a list and a balance that do not belong together.
     if (p.closing.available !== first.closing.available || p.closing.held !== first.closing.held) return fail("changed_while_reading");

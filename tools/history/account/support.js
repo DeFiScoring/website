@@ -15,10 +15,10 @@ export function adviceFor(code) {
   if (!e) return null;
   return e.charged === null ? "repeat_same_key" : e.retryable ? "try_again_later" : "change_or_ask";
 }
-/** ledger.status is asked now, so a reversal after the answer shows too. Another organization's id looks like one that never existed. */
+/** ledger.status is asked now, so a reversal after the answer shows too. Another organization's id looks like one that never existed, and so does a record that names none. */
 export async function lookUp({ find, status }, { id, organization }) {
   const r = REQUEST_ID.test(id ?? "") ? await find(id) : null;
-  if (!r || r.organization !== organization) return { ok: false, code: "not_found" };
+  if (!r || !organization || r.organization !== organization) return { ok: false, code: "not_found" };
   const charges = [];
   for (const key of r.charges) {
     const s = await status(key);

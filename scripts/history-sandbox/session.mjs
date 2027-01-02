@@ -6,7 +6,7 @@ import { ALICE, T0, createService } from "../../test/fixtures/chain-history/serv
 import { DAY, IDS, LIMITS, all, rights, storeParts } from "../../test/fixtures/history-gateway/parts.mjs";
 import { createAccount } from "../../tools/history/account/account.js";
 import { coverageView } from "../../tools/history/account/coverage.js";
-import { alertsOk, limitView, newAlerts, previewCost } from "../../tools/history/account/spend.js";
+import { alertsOk, enoughLeft, limitView, newAlerts, previewCost } from "../../tools/history/account/spend.js";
 import { buildStatement } from "../../tools/history/account/statement.js";
 import { lookUp } from "../../tools/history/account/support.js";
 import { createGateway } from "../../tools/history/gateway/gateway.js";
@@ -101,7 +101,7 @@ export function createSession() {
       const s = ledger.spending(), scopes = s.scopes.map((x) => ({ scope: x.scope, view: limitView(x, { alerts, tariff: SAMPLE_TARIFF }) }));
       const due = scopes.flatMap((x) => newAlerts({ period: s.period, ...x }, sent));
       for (const a of due) sent.add(a.id);
-      return { period: s.period, available: s.available, scopes, alerts: due };
+      return { period: s.period, available: s.available, enough: enoughLeft(s.available, SAMPLE_TARIFF), scopes, alerts: due };
     },
     setBudget(project, credits) { return account.can(actor, "set_budget") ? ledger.setCap({ project, credits }) : { ok: false, code: "not_allowed" }; },
     alerts: () => [...alerts],

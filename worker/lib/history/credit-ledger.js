@@ -25,7 +25,7 @@ import { MAX_CREDITS, quote, tariffProblems, whole } from './tariff.js';
 
 export const HOLD_TTL_MS = 120_000;
 export const CHECKPOINT_EVERY = 500;
-const EXPIRE_PER_CALL = 50;
+export const EXPIRE_PER_CALL = 50;
 const ORG = 'organization';
 
 /** Codes of the public contract (#1873) for a refusal here. null: the contract has no code for it yet. */
@@ -294,7 +294,12 @@ export class CreditLedger {
     return { ok: true, period, available: a.available, held: a.held, stopped: a.stopped !== null, scopes };
   }
 
-  /** Movements booked in one calendar month (UTC), page by page, with the balance at its start and end. */
+  /**
+   * Movements booked in one calendar month (UTC), page by page, with the balance
+   * at its start and end. The first page also runs the full audit without
+   * writing anything: a list and a balance from the same rows always agree, so
+   * only this shows that the rows themselves are wrong.
+   */
   movements({ period, after = 0, limit = 200 }) {
     const a = this.account(), range = monthOf(period);
     if (!a) return no('no_account');
@@ -302,7 +307,8 @@ export class CreditLedger {
     const balance = (t) => this.one('SELECT COALESCE(SUM(available), 0) AS available, COALESCE(SUM(held), 0) AS held FROM entries WHERE at < ?', t);
     const entries = this.rows(`SELECT e.seq, e.kind, e.ref, e.captured, e.funded, e.at, e.note, h.project, h.method, h.units, h.tariff_version FROM entries e
       LEFT JOIN holds h ON h.key = e.ref AND e.kind IN ('hold', 'capture', 'release', 'reverse') WHERE e.at >= ? AND e.at < ? AND e.seq > ? ORDER BY e.seq LIMIT ?`, range.from, range.to, after, limit);
-    return { ok: true, payer: a.payer, mode: a.mode, period, closed: this.now() >= range.to, opening: balance(range.from), closing: balance(range.to), entries, next: entries.length === limit ? entries.at(-1).seq : null };
+    return { ok: true, payer: a.payer, mode: a.mode, period, closed: this.now() >= range.to, opening: balance(range.from), closing: balance(range.to), entries, next: entries.length === limit ? entries.at(-1).seq : null,
+      stopped: a.stopped !== null, differences: after === 0 ? this.differences(true, a) : null };
   }
 
   /** Recompute the balance from the rows since the last checkpoint. full: from the first row, with every hold, cap and purchase. */

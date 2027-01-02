@@ -2,7 +2,7 @@
 // which a browser does not have. This one keeps the same movements in arrays.
 // test/history-account.mjs runs both on the same random steps and compares every
 // answer, so a rule that changes in one of them fails there. Only for samples.
-import { HOLD_TTL_MS, monthOf, periodOf } from "../../worker/lib/history/credit-ledger.js";
+import { EXPIRE_PER_CALL, HOLD_TTL_MS, monthOf, periodOf } from "../../worker/lib/history/credit-ledger.js";
 import { MAX_CREDITS, quote, tariffProblems, whole } from "../../worker/lib/history/tariff.js";
 
 const no = (code, extra = {}) => ({ ok: false, code, charged: false, ...extra });
@@ -18,7 +18,7 @@ export function createMemoryLedger({ payer, tariff, now }) {
   const use = (h, by) => { for (const s of [ORG, `project:${h.project}`]) spend.set(`${h.period} ${s}`, used(h.period, s) + by); };
   const receipt = (h) => { const charged = h.state === "captured" && h.charged > 0; return { key: h.key, state: h.state, project: h.project, method: h.method, period: h.period, tariff_version: h.tariff_version, credits: h.state === "captured" ? h.charged : 0, usage: { charged, units: charged ? String(h.units) : "0" }, settled_at: h.settled_at, result: h.result, reason: h.reason }; };
   const free = (h, reason, at) => { Object.assign(h, { state: "released", settled_at: at, reason }); use(h, -h.max); post("release", h.key, { available: h.max, held: -h.max }, at, { reason }); };
-  const expire = (t) => { const late = [...holds.values()].filter((h) => h.state === "held" && h.expires_at <= t).sort((x, y) => x.expires_at - y.expires_at); for (const h of late) free(h, "expired", t); };
+  const expire = (t) => { const late = [...holds.values()].filter((h) => h.state === "held" && h.expires_at <= t).sort((x, y) => x.expires_at - y.expires_at || (x.key < y.key ? -1 : 1)).slice(0, EXPIRE_PER_CALL); for (const h of late) free(h, "expired", t); };
 
   return {
     fund({ payment_ref, credits, minor, currency }) {
@@ -99,7 +99,7 @@ export function createMemoryLedger({ payer, tariff, now }) {
         const h = USE.has(e.kind) ? holds.get(e.ref) : null;
         return { seq: e.seq, kind: e.kind, ref: e.ref, captured: e.captured, funded: e.funded, at: e.at, note: e.note, project: h?.project ?? null, method: h?.method ?? null, units: h?.units ?? null, tariff_version: h?.tariff_version ?? null };
       });
-      return { ok: true, payer, mode: "test", period, closed: now() >= range.to, opening: balance(range.from), closing: balance(range.to), entries: rows, next: rows.length === limit ? rows.at(-1).seq : null };
+      return { ok: true, payer, mode: "test", period, closed: now() >= range.to, opening: balance(range.from), closing: balance(range.to), entries: rows, next: rows.length === limit ? rows.at(-1).seq : null, stopped: false, differences: after === 0 ? [] : null };
     },
   };
 }

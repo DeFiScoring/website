@@ -16,7 +16,8 @@ const POLICY_CHAIN = { 1: "ethereum", 10: "optimism", 8453: "base", 42161: "arbi
 
 /** What the committed rights record (#1872) allows per network. It is asked, so the page cannot claim more. */
 export function realHtml(policy, now) {
-  return CHAINS.map((c) => {
+  // The page is static, so a right that ends later still shows until the next build. The date says so.
+  return `<li>Checked against the rights record on ${new Date(now).toISOString().slice(0, 10)}, when this page was built.</li>\n          ` + CHAINS.map((c) => {
     const ok = Object.entries(policy.sources).some(([source, s]) => s.chains.includes(POLICY_CHAIN[c.id]) && CHAIN_TYPES.some((data_type) => METHODS.some((method) =>
       historyDecision(policy, { environment: "production", chain: POLICY_CHAIN[c.id], tenant_use: "personal", territory: "CH", delivery: "response", parts: [{ source, method, data_type }], store: null }, now).permitted)));
     // Rights alone do not open a network, so this never says "available".

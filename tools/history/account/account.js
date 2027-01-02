@@ -6,7 +6,8 @@
 //
 //   draftKey → confirmKey, which returns the key once | cancelDraft
 //   rotateKey → a new key; the old one ends after an overlap that the caller names
-//   revokeKey, removeMember → refused from the next question on
+//   revokeKey, closeProject → refused from the next question on
+//   setRole, removeMember → the person's keys end for good when they lose key rights
 //
 // Only the SHA-256 of a key is kept, so nobody can read one back.
 // A project, key or member that does not exist, or that the person may not
@@ -31,7 +32,7 @@ export function createAccount({ organization, grant, members, projects, now, ran
   const allowed = (actor, action) => can(people.get(actor), action);
   const note = (actor, action, id) => log.push({ at: now(), actor, action, id });
   const live = (k) => k.revoked_at === null && now() < k.expires_at;
-  const state = (k) => (k.revoked_at !== null ? "revoked" : now() >= k.expires_at ? "expired" : !can(people.get(k.made_by), "manage_keys") ? "maker_removed" : k.rotated_to ? "ending" : "active");
+  const state = (k) => (k.maker_ended ? "maker_removed" : k.revoked_at !== null ? "revoked" : now() >= k.expires_at ? "expired" : k.rotated_to ? "ending" : "active");
   // No digest and no part of the key beyond its last four characters.
   const shown = (k) => ({ id: k.id, label: k.label, project: k.project, chains: [...k.chains], methods: [...k.methods], ending_in: k.ending_in, made_by: k.made_by, made_at: k.made_at, expires_at: k.expires_at, state: state(k) });
 
@@ -45,7 +46,11 @@ export function createAccount({ organization, grant, members, projects, now, ran
   async function make(r, actor) {
     const raw = KEY_PREFIX + random(20);
     if (!KEY.test(raw)) throw new TypeError("random() must return hex");
-    const k = { id: "key_" + random(6), digest: await sha256(raw), ending_in: raw.slice(-4), label: r.label.trim(), project: r.project, chains: [...r.chains], methods: [...r.methods], expires_at: r.expires_at, made_by: actor, made_at: now(), revoked_at: null, rotated_to: null };
+    const digest = await sha256(raw);
+    // Asked here, because a draft and hashing both wait. Who lost the right meanwhile gets no key.
+    if (!allowed(actor, "manage_keys")) return no("not_allowed");
+    if (places.get(r.project)?.state !== "active") return no("not_found");
+    const k = { id: "key_" + random(6), digest, ending_in: raw.slice(-4), label: r.label.trim(), project: r.project, chains: [...r.chains], methods: [...r.methods], expires_at: r.expires_at, made_by: actor, made_at: now(), revoked_at: null, maker_ended: false, rotated_to: null };
     keys.set(k.id, k);
     return { ok: true, key_once: raw, key: shown(k) };
   }
@@ -71,12 +76,11 @@ export function createAccount({ organization, grant, members, projects, now, ran
       const d = drafts.get(id);
       if (!d || d.actor !== actor) return no("not_found");
       drafts.delete(id);   // before anything waits, so a second click makes no second key
-      if (!allowed(actor, "manage_keys")) return no("not_allowed");
       if (now() >= d.ends) return no("draft_ended");
       const why = problem(d);
       if (why) return no(why);
       const made = await make(d, actor);
-      note(actor, "key_made", made.key.id);
+      if (made.ok) note(actor, "key_made", made.key.id);
       return made;
     },
     async rotateKey(actor, id, { overlap_ms }) {
@@ -87,6 +91,7 @@ export function createAccount({ organization, grant, members, projects, now, ran
       if (!Number.isSafeInteger(overlap_ms) || overlap_ms < 0 || overlap_ms > MAX_OVERLAP_MS) return no("invalid_overlap");
       old.rotated_to = "pending";
       const made = await make(old, actor);   // same project, networks, methods and end date
+      if (!made.ok) { old.rotated_to = null; return made; }
       old.rotated_to = made.key.id; old.expires_at = Math.min(old.expires_at, now() + overlap_ms);
       note(actor, "key_rotated", id);
       return made;
@@ -106,7 +111,7 @@ export function createAccount({ organization, grant, members, projects, now, ran
       if (!ROLES.includes(role)) return no("invalid_role");
       if (m.role === "owner" && role !== "owner" && lastOwner(id)) return no("last_owner");
       m.role = role; note(actor, "role_set", id);
-      return { ok: true };
+      return { ok: true, keys_ended: endKeys(actor, m) };
     },
     removeMember(actor, id) {
       const m = people.get(id);
@@ -114,18 +119,32 @@ export function createAccount({ organization, grant, members, projects, now, ran
       if (m?.state !== "active") return no("not_found");
       if (m.role === "owner" && lastOwner(id)) return no("last_owner");
       m.state = "removed"; note(actor, "member_removed", id);
-      return { ok: true, keys_ended: [...keys.values()].filter((k) => k.made_by === id && live(k)).length };
+      return { ok: true, keys_ended: endKeys(actor, m) };
+    },
+    /** There is no way back: a new project gets new keys. */
+    closeProject(actor, id) {
+      if (!allowed(actor, "manage_members")) return no("not_allowed");
+      if (places.get(id)?.state !== "active") return no("not_found");
+      places.get(id).state = "closed"; note(actor, "project_closed", id);
+      return { ok: true };
     },
 
     /** For the gateway: the record of authority.js, or null. The key's own networks and methods narrow the grant. */
     async resolve(digest) {
       const k = [...keys.values()].find((x) => x.digest === digest), m = k && people.get(k.made_by);
       if (!k) return null;
-      // A maker who may no longer manage keys ends theirs too.
+      // endKeys() has ended these already. This asks again, so that one missed write opens nothing.
       const maker = can(m, "manage_keys") ? "active" : "ended";
       return { key: { id: k.id, state: k.revoked_at === null ? "active" : "revoked", expires_at: k.expires_at }, organization: { ...organization }, project: { id: k.project, state: places.get(k.project)?.state ?? "closed" }, member: { id: k.made_by, state: maker },
         grant: { ...grant, chains: grant.chains.filter((c) => k.chains.includes(c)), methods: grant.methods.filter((x) => k.methods.includes(x)) } };
     },
   };
+  /** Kept as an end, with a log entry, so that a key does not work again when its maker gets the right back. */
+  function endKeys(actor, m) {
+    if (can(m, "manage_keys")) return 0;
+    const mine = [...keys.values()].filter((k) => k.made_by === m.id && live(k));
+    for (const k of mine) { k.revoked_at = now(); k.maker_ended = true; note(actor, "key_ended", k.id); }
+    return mine.length;
+  }
   function lastOwner(id) { return ![...people.values()].some((m) => m.id !== id && m.role === "owner" && m.state === "active"); }
 }

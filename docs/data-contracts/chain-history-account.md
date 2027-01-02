@@ -23,7 +23,8 @@ A key belongs to one project, and to some of the networks and reads that the
 organization bought. It is shown once. Only its SHA-256 is kept, so nobody can read
 it back. A replaced key works until the end of an overlap of at most seven days.
 A key ends at once when it is revoked, or when its maker leaves or moves to a role
-that may not manage keys.
+that may not manage keys. That end is final and has a log entry: the key does not
+work again when its maker gets the role back. The keys of a closed project end too.
 
 ## Roles (proposal)
 
@@ -40,7 +41,7 @@ The last owner cannot be removed.
 
 The ledger refuses a read that would pass a monthly limit, for a project or for the
 organization. A limit that nobody set refuses too. Alerts are shares of a limit that
-the customer chooses. Each is due once per month and limit. **Nothing sends them yet.**
+the customer chooses. An empty balance refuses every read too, whatever the limits say. Each is due once per month and limit. **Nothing sends them yet.**
 
 ## Statement
 
@@ -48,6 +49,8 @@ the customer chooses. Each is due once per month and limit. **Nothing sends them
 - Every charge, reversal, purchase and refund is a line. A free refusal has no line.
 - A reversal is a line in the month it happens. A closed month never changes.
 - If the lines and the balances do not agree, there is no statement.
+- **The books are checked each time.** The first page of `movements` runs the full audit, without writing. If it finds a difference, or the ledger is stopped, there is no statement for any month. Stopping the ledger is the job of `audit`: it runs every 500 rows by itself (since the last checkpoint), and in full when the back office asks. When, is not decided. A very large ledger needs a full audit in parts, which is not built.
+- `reference` in the CSV holds the customer's own `Idempotency-Key`, if they sent one, so that they can match a charge with their order. Finance therefore sees it, and support does not. It must not hold a secret or personal data.
 - The CSV has both balances, so it adds up by itself. Text that a spreadsheet would run as a formula is made harmless.
 - It is not a tax invoice.
 
@@ -64,11 +67,12 @@ looks like one that does not exist.
 
 The gateway, rights check, price code and account code on the page are the real ones.
 The blocks, prices and limits are invented. The ledger needs SQLite, so the page has a small copy of it
-in memory. `test/history-account.mjs` runs both on the same 7,200 random steps and
-compares every answer.
+in memory. `test/history-account.mjs` runs both on the same random steps and
+compares every answer, also when more holds end than one call frees.
 
 "Outside this sample" on the page asks the committed rights record. It says "blocked"
-for all five networks today.
+for all five networks today. It is asked when the page is built, and the page shows that date.
+A right that ends later shows after the next build, so a page that is online needs one on that day.
 
 ```bash
 node scripts/history-sandbox/check.mjs
