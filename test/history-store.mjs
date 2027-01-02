@@ -267,7 +267,7 @@ const FORK = makeChain(72, { forkAt: 27 });
   check("the rewind starts at whole windows below the fork, in a generation of its own", c.generation === 2 && c.from === 0 && c.resume_from === 24 && c.kept === 3, c);
   check("a second rewind at the same time is refused", await codeOf(() => w.s.openRewind(w.lease, { ancestor: 20 })) === "rewind_open");
   await w.feed(FORK, 24, 63, { generation: 2 });
-  check("while it is built, a reader sees what it saw before", await w.output(0, 15) === shown && (await w.reader.coverage()).generation === "1");
+  check("while it is built, a reader sees what it saw before", await w.output(0, 15) === shown && (await w.reader.coverage()).generation === "gen_1");
   check("it is not switched before its index is whole", await codeOf(() => w.s.switchTo(w.lease, { generation: 2, independentDigest: "x" })) === "not_reconciled");
   await w.drain();
   const good = await independentDigest(FORK.slice(0, 64));
@@ -287,7 +287,7 @@ const FORK = makeChain(72, { forkAt: 27 });
   check("the served history is exactly that of a clean run of the new branch", await w.output(0, 63) === await (await clean(FORK, 63)).output(0, 63));
   check("no transaction of the orphaned branch is found", await codeOf(() => w.reader.transaction(MAIN[30].block.transactions[0])) === "no_refusal" && (await w.reader.transaction(MAIN[30].block.transactions[0])).data === null);
   check("one of the new branch is", (await w.reader.transaction(FORK[30].block.transactions[1])).data.receipt.block_hash === FORK[30].block.hash);
-  check("a page of the old generation is not continued", await codeOf(() => w.reader.blocks({ from: 8, to: 15, pin: { generation: "1", checkpoint: { number: "15" } } })) === "generation_replaced");
+  check("a fork that touched nothing served ends no page", sw.served_changed === false && (await w.reader.blocks({ from: 8, to: 15, pin: { generation: "gen_1", checkpoint: { number: "15" } } })).data.length === 8);
   check("nothing new happened to the old one", w.q("SELECT COUNT(*) n FROM history_effects")[0].n === effects);
 }
 {
@@ -368,7 +368,7 @@ const FORK = makeChain(72, { forkAt: 27 });
   check("a window that is not final is not served, whatever the head says", await codeOf(() => p.reader.blocks({ from: 8, to: 15 })) === "history_unavailable");
   check("what is served goes back to the last height both agree on", c.checkpoint.number === "23" && c.checkpoint.hash === MAIN[23].block.hash, c.checkpoint);
   check("a height above it is refused, not answered", await codeOf(() => w.reader.blocks({ from: 24, to: 31 })) === "height_not_final");
-  check("a page that began higher is not continued", await codeOf(() => w.reader.blocks({ from: 0, to: 7, pin: { generation: "1", checkpoint: { number: "39" } } })) === "generation_replaced");
+  check("a page that began higher is not continued", await codeOf(() => w.reader.blocks({ from: 0, to: 7, pin: { generation: "gen_1", checkpoint: { number: "39" } } })) === "generation_replaced");
   check("ingestion, publication and rewind are refused", (await Promise.all([codeOf(() => w.feed(MAIN, 48, 55)), codeOf(() => w.s.publish(w.lease)), codeOf(() => w.s.openRewind(w.lease, { ancestor: 23 }))])).join() === "frozen,frozen,frozen");
   const sent = w.queues.forward.ready.length, t = await w.drain();
   check("a queued message keeps its work for later and uses no retries", sent === 1 && t.held === 1 && w.q("SELECT state FROM history_outbox WHERE op_id LIKE '%:40-47:%'")[0].state === "pending", t);
@@ -383,6 +383,9 @@ const FORK = makeChain(72, { forkAt: 27 });
   await w.s.publish(w.lease);
   check("the switch ends the freeze, and the output is that of a clean run", await w.output(0, 63) === await (await clean(other, 63)).output(0, 63));
 
+  await w.feed(other, 64, 71);
+  check("and ingestion goes on", (await w.s.watermarks()).decoded === 71);
+
   const k = await clean(MAIN, 39);
   await codeOf(() => k.final(other, 39));
   await k.s.releaseFreeze({ reviewer: "reviewer", decision: "release", outcome: "held_stands", reason: "the source was on a stale branch" });
@@ -392,7 +395,7 @@ const FORK = makeChain(72, { forkAt: 27 });
   const all = await clean(MAIN, 15);
   const alien = makeChain(16, { forkAt: 0 });
   await codeOf(() => all.final(alien, 15));
-  check("without any agreed height nothing stays served", (await all.reader.coverage()).checkpoint === null && await codeOf(() => all.reader.blocks({ from: 0, to: 7 })) === "history_unavailable");
+  check("without any agreed height nothing stays served", (await all.reader.coverage()).checkpoint === null && await codeOf(() => all.reader.blocks({ from: 0, to: 7 })) === "history_unavailable" && await codeOf(() => all.reader.transaction(h("none"))) === "history_unavailable");
 
   const d = await clean(MAIN, 39);
   check("a rewind below a final block freezes as well", await codeOf(() => d.s.openRewind(d.lease, { ancestor: 26 })) === "finalized_conflict" && (await d.reader.coverage()).checkpoint.number === "23");
@@ -410,8 +413,8 @@ const HEAD = makeChain(128);
   const w = await world({ start: 64, anchor: HEAD[63].block.hash });
   await w.feed(HEAD, 64, 95); await w.drain(); await w.final(HEAD, 95); await w.s.publish(w.lease);
   let c = await w.reader.coverage();
-  check("before the backfill the lower half is a gap", canonical(c.methods.receipts) === canonical({ ranges: [{ from: "64", to: "95" }], gaps: [{ from: "0", to: "63" }] }), c.methods.receipts);
-  check("a range that reaches into the gap is refused with the gap", await codeOf(async () => { try { await w.reader.blocks({ from: 60, to: 70 }); } catch (e) { throw canonical(e.detail.missing) === canonical([{ from: "60", to: "63" }]) ? e : new Error("gap"); } }) === "history_unavailable");
+  check("before the backfill the lower half is a gap", canonical(c.methods.receipts) === canonical({ ranges: [{ from: "64", to: "95" }], gaps: [{ from: "0", to: "63", reason: "not_ingested" }] }), c.methods.receipts);
+  check("a range that reaches into the gap is refused with the gap", await codeOf(async () => { try { await w.reader.blocks({ from: 60, to: 70 }); } catch (e) { throw canonical(e.detail.missing) === canonical([{ from: "60", to: "63", reason: "not_ingested" }]) ? e : new Error("gap"); } }) === "history_unavailable");
   check("an unknown transaction is then not called absent", await codeOf(() => w.reader.transaction(h("none"))) === "history_unavailable");
   const bl = await w.s.acquire("backfill", "backfill-a");
   check("a backfill covers whole partitions", await codeOf(() => w.s.openBackfill(bl, { from: 8, to: 63, anchor_hash: HEAD[7].block.hash })) === "not_a_partition_boundary");
@@ -493,6 +496,120 @@ const HEAD = makeChain(128);
   check("a full journal stops ingestion before anything is stored", await codeOf(() => j.feed(MAIN, 0, 7)) === "journal_full" && j.r2.m.size === 0);
   const sm = await world({ budgets: { ...B, segment_bytes: 500 } });
   check("a segment over its size is refused", await codeOf(() => sm.feed(MAIN, 0, 7)) === "segment_too_large" && sm.r2.m.size === 0);
+}
+
+// ---- reads while the store moves (found by the review of Session 04) ----
+{
+  // `during` runs right after the nth statement of one read.
+  const between = async (w, nth, during, ask) => {
+    const prepare = w.db.prepare.bind(w.db);
+    let n = 0;
+    w.db.prepare = (sql) => { const wrap = (st) => ({ bind: (...b) => wrap(st.bind(...b)), first: (...a) => st.first(...a), run: () => st.run(), all: async () => { const r = await st.all(); if (++n === nth) { w.db.prepare = prepare; await during(); } return r; } }); return wrap(prepare(sql)); };
+    try { return await ask(); } finally { w.db.prepare = prepare; }
+  };
+  const tried = async (make, during, ask) => { const out = []; for (const nth of [1, 2, 3]) { const w = await make(); out.push(await between(w, nth, () => during(w), () => ask(w)).catch((e) => e.code ?? String(e))); } return out; };
+  const part = async () => { const w = await clean(MAIN, 15); await w.feed(MAIN, 16, 31); await w.drain(); await w.final(MAIN, 31); return w; };
+  const hash = MAIN[21].block.transactions[0];
+  const a = await tried(part, (w) => w.s.publish(w.lease), (w) => w.reader.transaction(hash));
+  check("a transaction published during the read is found, or absent only up to the older checkpoint", a.every((r) => r.data?.transaction.hash === hash || (r.data === null && r.absence.searched.to === "15" && r.checkpoint.number === "15")), a);
+  const c = await tried(part, (w) => w.s.publish(w.lease), (w) => w.reader.coverage());
+  check("coverage during a publication shows no gap that does not exist", c.every((r) => r.methods.logs.gaps.length === 0), c);
+  const lower = async () => {
+    const w = await world({ start: 32, anchor: MAIN[31].block.hash });
+    await w.feed(MAIN, 32, 63); await w.drain(); await w.final(MAIN, 63); await w.s.publish(w.lease);
+    w.bl = await w.s.acquire("backfill", "backfill-a");
+    w.bg = (await w.s.openBackfill(w.bl, { from: 0, to: 31, anchor_hash: ZERO })).generation;
+    await w.feed(MAIN, 0, 31, { lease: w.bl, generation: w.bg }); await w.drain("backfill"); await w.final(MAIN, 31, w.bg, w.bl);
+    return w;
+  };
+  const attach = async (w) => w.s.attach(w.bl, { generation: w.bg, independentDigest: await independentDigest(MAIN.slice(0, 32)) });
+  const b = await tried(lower, attach, (w) => w.reader.transaction(hash));
+  check("a backfill attached during the read never makes its transaction absent", b.every((r) => r === "history_unavailable" || r.data?.transaction.hash === hash), b);
+  const lw = await lower();
+  const before = await lw.reader.transaction(h("none")).catch((e) => e.detail.missing);
+  check("the gaps of an unknown transaction are those of the coverage", canonical(before) === canonical((await lw.reader.coverage()).methods.transactions.gaps) && before.length === 1, before);
+  await attach(lw);
+  check("after the backfill it is proven absent", canonical((await lw.reader.transaction(h("none"))).absence) === canonical({ proven: true, searched: { from: "0", to: "63" } }));
+  // Two halves, so that the order and the place of a gap matter.
+  const halves = await world({ start: 64, anchor: MAIN[63].block.hash });
+  await halves.feed(MAIN, 64, 95); await halves.drain(); await halves.final(MAIN, 95); await halves.s.publish(halves.lease);
+  const hl = await halves.s.acquire("backfill", "backfill-a");
+  for (const [from, to, anchor_hash, gap] of [[32, 63, MAIN[31].block.hash, [["0", "31"]]], [0, 31, ZERO, []]]) {
+    const { generation } = await halves.s.openBackfill(hl, { from, to, anchor_hash });
+    await halves.feed(MAIN, from, to, { lease: hl, generation }); await halves.drain("backfill"); await halves.final(MAIN, to, generation, hl);
+    await halves.s.attach(hl, { generation, independentDigest: await independentDigest(MAIN.slice(from, to + 1)) });
+    const m = await halves.reader.transaction(h("none")).then((r) => (r.absence.proven ? [] : null), (e) => e.detail.missing.map((g) => [g.from, g.to]));
+    check(`backfill ${from}-${to}: the gaps that are left are named`, JSON.stringify(m) === JSON.stringify(gap), m);
+  }
+
+  // Final blocks that are not published, and blocks a freeze took back.
+  const p = await part();
+  check("a final block that is not published is not found", (await p.reader.transaction(hash)).data === null && (await p.reader.transaction(hash)).absence.searched.to === "15");
+  const fz = await clean(MAIN, 31);
+  await fz.s.freeze({ raised_by: "ingest-a", ancestor: 15 });
+  check("nor one that a freeze took back", (await fz.reader.transaction(hash)).absence.searched.to === "15");
+  const over = await clean(MAIN, 31), get = over.r2.get.bind(over.r2);
+  over.r2.get = async (k) => { over.r2.get = get; await over.s.freeze({ raised_by: "ingest-a", ancestor: 7 }); return get(k); };
+  check("a transaction that a freeze overtakes is not given", await codeOf(() => over.reader.transaction(hash)) === "generation_replaced");
+  check("a hash is looked up by an index and not by a scan", (() => { const plan = w0plan(over); return plan.length > 0 && !plan.some((x) => /^SCAN (i|w|x)\b/.test(x)) && plan.some((x) => /i USING .*tx_hash=\?/.test(x)); })(), w0plan(over));
+
+  // Pages.
+  const g = await clean(MAIN, 15), first = await g.reader.blocks({ from: 0, to: 7 }), pin = { generation: first.generation, checkpoint: first.checkpoint };
+  await g.feed(MAIN, 16, 31); await g.drain(); await g.final(MAIN, 31); await g.s.publish(g.lease);
+  check("a later page keeps the checkpoint of the first", canonical((await g.reader.blocks({ from: 8, to: 15, pin })).checkpoint) === canonical(first.checkpoint) && (await g.reader.blocks({ from: 8, to: 15 })).checkpoint.number === "31");
+  check("and does not go above it", await codeOf(() => g.reader.blocks({ from: 16, to: 23, pin })) === "height_not_final");
+  const few = createReader({ chain: "eip155:1", db: g.db, r2: g.r2, budgets: { ...B, read_blocks: 16 } });
+  check("one read has a limit", (await few.blocks({ from: 0, to: 15 })).data.length === 16 && await codeOf(() => few.blocks({ from: 0, to: 16 })) === "range_too_large");
+  const key = [...g.r2.m.keys()].find((k) => k.includes(g.q("SELECT digest FROM history_windows WHERE from_block = 0")[0].digest)), bytes = g.r2.m.get(key);
+  g.r2.m.set(key, bytes.slice(0, 40));
+  const damaged = await codeOf(() => g.reader.blocks({ from: 0, to: 7 })); g.r2.m.delete(key);
+  check("damaged and missing segments have codes of the contract", damaged === "inconsistent_source" && await codeOf(() => g.reader.blocks({ from: 0, to: 7 })) === "source_unavailable", damaged);
+
+  // A rewind below the served checkpoint, also with windows of other sizes.
+  for (const size of [8, 5]) {
+    const r = await clean(MAIN, 31), other = makeChain(72, { forkAt: 8 });
+    const old = { generation: "gen_1", checkpoint: { number: "31", hash: MAIN[31].block.hash } };
+    await r.s.freeze({ raised_by: "ingest-a", ancestor: 15 });
+    await r.s.releaseFreeze({ reviewer: "reviewer", decision: "release", outcome: "source_stands", reason: "two other sources agree" });
+    const o = await r.s.openRewind(r.lease, { ancestor: 7 });
+    await r.feed(other, o.resume_from, 31, { generation: o.generation, size }); await r.drain(); await r.final(other, 31, o.generation);
+    await r.s.switchTo(r.lease, { generation: o.generation, independentDigest: await independentDigest(other.slice(0, 32)) });
+    const at = await r.reader.blocks({ from: 15, to: 15 });
+    check(`windows of ${size}: right after the switch the checkpoint is a block of the new branch, and nothing below it is missing`,
+      at.checkpoint.hash === other[Number(at.checkpoint.number)].block.hash && at.data[0].block.hash === other[15].block.hash && at.generation === "gen_2" && (await r.reader.coverage()).methods.logs.gaps.length === 0, at.checkpoint);
+    check("  and a page of the replaced branch is not continued", await codeOf(() => r.reader.blocks({ from: 0, to: 7, pin: old })) === "generation_replaced");
+  }
+  // A freeze takes back what was served above the agreed height; a rewind from there replaces it.
+  const t = await clean(MAIN, 31), o2 = makeChain(72, { forkAt: 16 }), old = { generation: "gen_1", checkpoint: { number: "31" } };
+  await t.s.freeze({ raised_by: "ingest-a", ancestor: 15 });
+  await t.s.releaseFreeze({ reviewer: "reviewer", decision: "release", outcome: "source_stands", reason: "two other sources agree" });
+  const ro = await t.s.openRewind(t.lease, { ancestor: 15 });
+  await t.feed(o2, ro.resume_from, 31, { generation: ro.generation }); await t.drain(); await t.final(o2, 31, ro.generation);
+  await t.s.switchTo(t.lease, { generation: ro.generation, independentDigest: await independentDigest(o2.slice(0, 32)) });
+  check("after a freeze every older page ends, also when the agreed blocks are the same", await codeOf(() => t.reader.blocks({ from: 16, to: 23, pin: old })) === "generation_replaced");
+  // The rewound partition is final, and the one below it is not yet.
+  const y = await clean(MAIN, 15), f3 = makeChain(72, { forkAt: 41 });
+  await y.feed(MAIN, 16, 47); await y.drain();
+  const yo = await y.s.openRewind(y.lease, { ancestor: 40 });
+  await y.feed(f3, yo.resume_from, 47, { generation: yo.generation }); await y.drain(); await y.final(f3, 47, yo.generation);
+  await y.s.switchTo(y.lease, { generation: yo.generation, independentDigest: await independentDigest(f3.slice(32, 48)) });
+  const yc = (await y.reader.coverage()).checkpoint.number;
+  await y.final(f3, 47); await y.s.publish(y.lease);
+  check("a switch does not publish over blocks that are not final", yo.from === 32 && yc === "15" && (await y.reader.coverage()).checkpoint.number === "47", yc);
+  // The old branch became final and was served while the new one was being built, and then the source changed its mind.
+  const v = await clean(MAIN, 15);
+  await v.feed(MAIN, 16, 31); await v.drain();
+  const vo = await v.s.openRewind(v.lease, { ancestor: 15 });
+  await v.final(MAIN, 31); await v.s.publish(v.lease);
+  await v.feed(o2, vo.resume_from, 31, { generation: vo.generation }); await v.drain(); await v.final(o2, 31, vo.generation);
+  const vs = await v.s.switchTo(v.lease, { generation: vo.generation, independentDigest: await independentDigest(o2.slice(0, 32)) });
+  check("served blocks that are replaced without a freeze end the pages as well", vs.served_changed && await codeOf(() => v.reader.blocks({ from: 16, to: 23, pin: old })) === "generation_replaced" && (await v.reader.blocks({ from: 31, to: 31 })).checkpoint.hash === o2[31].block.hash, vs);
+}
+function w0plan(w) {
+  let sql; const prepare = w.db.prepare.bind(w.db);
+  w.db.prepare = (s) => { sql = s; return prepare(s); };
+  w.reader.transaction(h("none")).catch(() => {}); w.db.prepare = prepare;
+  return w.q("EXPLAIN QUERY PLAN " + sql, h("none"), "eip155:1").map((r) => r.detail);
 }
 
 // ---- apart from scoring ----

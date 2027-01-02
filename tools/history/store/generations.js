@@ -247,14 +247,24 @@ export function createGenerations(core) {
     const wm = await watermarks(generation);
     if (h.published_number != null && wm.finalized < h.published_number && h.published_number >= g.from_block) throw new Refused("behind_published", { finalized: wm.finalized, published: h.published_number });
     if (!g.tip) throw new Refused("nothing_to_switch", { generation });
+    // The checkpoint has to be a block of the new branch, at the end of one of its windows.
+    const reaches = h.published_number != null && h.published_number >= g.from_block;
+    const point = reaches ? await one("SELECT to_block, last_hash FROM history_windows WHERE chain = ? AND generation = ? AND to_block = ?", chain, generation, wm.finalized) : null;
+    // Readers keep their pages unless a block they could have read was replaced. After a freeze that is assumed:
+    // what was served above the agreed height is no longer on record as served.
+    const replaced = !!h.frozen || (reaches && !!(await one(
+      `SELECT 1 AS x FROM history_windows w WHERE w.chain = ? AND w.from_block >= ? AND w.to_block <= ? AND ${IN_VIEW}
+         AND NOT EXISTS (SELECT 1 FROM history_windows n WHERE n.chain = w.chain AND n.generation = ? AND n.from_block = w.from_block AND n.digest = w.digest) LIMIT 1`,
+      chain, g.from_block, h.published_number, generation)));
     await commit(lease, version, (guard, G) => [
       db.prepare(`DELETE FROM history_view WHERE chain = ? AND partition >= ? AND ${guard}`).bind(chain, partitionOf(g.from_block), ...G),
       db.prepare(`INSERT INTO history_view (chain, partition, generation) SELECT DISTINCT chain, partition, generation FROM history_windows WHERE chain = ? AND generation = ? AND ${guard}`).bind(chain, generation, ...G),
       db.prepare(`UPDATE history_generations SET state = 'stale' WHERE chain = ? AND generation = ? AND ${guard}`).bind(chain, g.base_generation, ...G),
       db.prepare(`UPDATE history_generations SET state = 'current', digest = ? WHERE chain = ? AND generation = ? AND ${guard}`).bind(g.digest, chain, generation, ...G),
-      db.prepare(`UPDATE history_heads SET current_generation = ?, frozen_json = NULL WHERE chain = ? AND ${guard}`).bind(generation, chain, ...G),
+      db.prepare(`UPDATE history_heads SET current_generation = ?, served_generation = ?, published_number = ?, published_hash = ?, frozen_json = NULL WHERE chain = ? AND ${guard}`)
+        .bind(generation, replaced ? generation : h.served_generation, point?.to_block ?? h.published_number, point?.last_hash ?? h.published_hash, chain, ...G),
     ], { repair: true, when: [stillAt(g), { sql: "EXISTS (SELECT 1 FROM history_heads WHERE chain = ? AND current_generation = ? AND published_number IS ?)", binds: [chain, g.base_generation, h.published_number] }] });
-    return { generation, replaced: g.base_generation, through: g.tip.to_block };
+    return { generation, replaced: g.base_generation, through: g.tip.to_block, served_changed: replaced };
   }
 
   /** Serve a finished backfill. It has to be whole, final, equal to an independent rebuild, and linked to its neighbours. */

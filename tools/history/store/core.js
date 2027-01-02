@@ -20,6 +20,7 @@ export const BUDGETS = Object.freeze({
   window_blocks: 128,
   windows_per_partition: 512,
   segment_bytes: 32 * 1024 * 1024,
+  read_blocks: 1024,
   journal_entries: 64,
   shard_windows_soft: 1_800_000,
   shard_windows_hard: 2_000_000,

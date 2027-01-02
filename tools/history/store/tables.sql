@@ -10,6 +10,7 @@ CREATE TABLE history_heads (
   start_block        INTEGER NOT NULL CHECK (start_block >= 0),
   current_generation INTEGER NOT NULL,
   next_generation    INTEGER NOT NULL,
+  served_generation  INTEGER NOT NULL DEFAULT 1, -- what readers are told; changes only when served blocks were replaced
   published_number   INTEGER,            -- NULL: nothing is served
   published_hash     TEXT,
   frozen_json        TEXT,               -- set on a disagreement about a final block
@@ -100,7 +101,7 @@ CREATE TABLE history_index (
   tx_hash      TEXT NOT NULL,
   block_number INTEGER NOT NULL,
   position     INTEGER NOT NULL,
-  PRIMARY KEY (chain, generation, tx_hash)
+  PRIMARY KEY (chain, tx_hash, generation)
 );
 CREATE INDEX history_index_block ON history_index (chain, generation, block_number);
 

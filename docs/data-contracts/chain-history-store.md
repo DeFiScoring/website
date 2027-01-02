@@ -83,6 +83,22 @@ generation for each partition, and that is all a reader follows.
 The independent rebuild has to come from a second source. The store compares the
 digest it is given and cannot tell where that came from.
 
+## What a reader sees
+
+- **One statement decides each answer,** so a publication, a backfill or a
+  switch cannot fall between two reads and make a stored transaction look absent.
+  After the segment was read, the reader asks once more whether the answer still
+  holds.
+- **`generation` changes only when served blocks were replaced,** and after every
+  freeze that led to a rewind. A fork above the checkpoint ends no page.
+- **The switch moves the checkpoint too,** so its hash always belongs to the
+  branch that is served.
+- **An unknown hash reads no window.** That the history is whole follows from the
+  generations: forward history is published without a gap, and a backfill is
+  attached only when it is whole.
+- Gaps, absences, generations and refusals have the shapes and codes of the
+  contract. The reader knows one reason for a gap: `not_ingested`.
+
 ## Effect on scoring
 
 Backfill asks how far forward ingestion is behind before every read, and stops
@@ -104,6 +120,7 @@ limits of the plan before anything is created.
 | Windows per partition | 512 | Windows too small to finish the partition are refused |
 | Segment | 32 MiB before compression | Memory of one consumer |
 | Journal | 64 entries | Full means: ingestion waits |
+| One read | 1,024 blocks | Segments opened for one answer |
 | Windows per database | warning at 1.8 million, stop at 2 million | Size of one D1 database |
 
 When a database is full, `seal` closes it at a partition boundary that is final
@@ -127,9 +144,9 @@ reorganization can cross from one database into the next.
 
 ## Tests
 
-`node test/history-store.mjs`: 131 checks, offline, with a fixed clock. Five
+`node test/history-store.mjs`: 154 checks, offline, with a fixed clock. Five
 crash points, a lost database answer, repeated and reordered messages, dropped
 blocks, truncated receipts, an interrupted backfill, a reorganization across two
 partitions, a replayed dead letter and a rebuild from an empty database all end
-in the output of a clean run. 50 rules were broken one at a time, and each was
+in the output of a clean run. 69 rules were broken one at a time, and each was
 noticed.
