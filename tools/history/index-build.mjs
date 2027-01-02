@@ -34,6 +34,8 @@ const pad = (n, width) => String(n).padStart(width, "0");
 export const position = (block, tx = 0, log = null, sub = 0) => `${pad(block, 12)}.${pad(tx, 7)}.${log === null ? "-------" : pad(log, 7)}.${pad(sub, 6)}`;
 /** Everything in lower blocks sorts before this, and everything in the block after it. */
 export const before = (block) => pad(block, 12);
+/** Each indexed block has its hash here, so a reader can tell on which branch a manifest stands. */
+export const blockKey = (block) => `b/${pad(block, 12)}`;
 
 /* ---------- decoding ---------- */
 
@@ -87,7 +89,7 @@ function logsOf(b, receipts) {
 
 /** One block → { entries: [[key, position, row]], gaps: { method: reason }, undecoded } */
 function indexBlock(chain, x) {
-  const b = x.block, entries = [], gaps = {}, n = Number(b.number);
+  const b = x.block, n = Number(b.number), entries = [[blockKey(n), position(n), b.hash]], gaps = {};
   const lose = (reason, ...methods) => { for (const m of methods) gaps[m] ??= reason; };
   const [, ...fromReceipts] = INDEX_METHODS;
   const txs = x.transactions;
@@ -169,14 +171,14 @@ function buildTree(entries, pageBytes) {
 function layOut(entries, covering) {
   const out = [], rows = new Map();
   for (const [key, at, row] of entries) {
-    if (covering || key[0] === "x") { out.push([key, at, row]); continue; }
+    if (covering || key[0] === "x" || key[0] === "b") { out.push([key, at, row]); continue; }
     out.push([key, at]);
     rows.set(`${key[0] === "m" ? "rm" : "rl"}/|${at}`, [key[0] === "m" ? "rm/" : "rl/", at, row]);
   }
   return [...out, ...rows.values()].sort(cmp);
 }
 
-/** `parent` is the hash of the block before the run and `last` that of its last block; null where a height is missing. */
+/** `parent` is the hash of the block before the run and `last` that of its last block. */
 async function writeRun(store, entries, { from, to, level, parent, last }, options) {
   const { bytes, root } = buildTree(entries.sort(cmp), options.page_bytes);
   const key = `index/${digest(bytes)}`;
@@ -205,12 +207,12 @@ async function allEntries(store, run) {
 
 /* ---------- the manifest ---------- */
 
-/** `start` is the first height that will be indexed. Everything below it is a gap. */
-export function emptyManifest({ chain, generation, start = 0, ...options }) {
+/** `start` is the first height that will be indexed. Everything below it is a gap. `anchor` is the hash of the block before it, when that is known. */
+export function emptyManifest({ chain, generation, start = 0, anchor = null, ...options }) {
   if (!INT.test(chain) || !/^gen_[a-z0-9]+$/.test(generation) || !Number.isSafeInteger(start) || start < 0) throw new TypeError("history-index: chain, generation and start required");
   const o = { ...DEFAULTS, ...options };
   if (!(o.fanout >= 2) || !(o.page_bytes >= 256)) throw new TypeError("history-index: fanout of 2 and pages of 256 bytes at least");
-  return { schema: INDEX_SCHEMA, chain, generation, options: o, next: start, checkpoint: null, tip: null, undecoded: 0, runs: [],
+  return { schema: INDEX_SCHEMA, chain, generation, options: o, next: start, checkpoint: null, tip: anchor, undecoded: 0, runs: [],
     gaps: Object.fromEntries(INDEX_METHODS.map((m) => [m, start ? [[0, start - 1, "not_ingested"]] : []])) };
 }
 
@@ -219,7 +221,7 @@ export function emptyManifest({ chain, generation, start = 0, ...options }) {
  * it points to is changed. Objects are written first, so a crash leaves at most unused objects.
  */
 export async function appendBlocks({ store, manifest, blocks }) {
-  const m = structuredClone(manifest), from = m.next, entries = [];
+  const m = structuredClone(manifest), parts = []; let part = null;
   if (!blocks.length) return m;
   for (const x of blocks) {
     const n = x.missing ? x.number : Number(x.block?.number);
@@ -227,13 +229,16 @@ export async function appendBlocks({ store, manifest, blocks }) {
     let gaps;
     if (x.missing) {
       if (!GAP_REASONS.has(x.missing)) throw new Error("history-index: unknown gap reason");
-      gaps = Object.fromEntries(INDEX_METHODS.map((k) => [k, x.missing])); m.tip = null;
+      gaps = Object.fromEntries(INDEX_METHODS.map((k) => [k, x.missing])); m.tip = part = null;
     } else {
       if (!HASH.test(x.block.hash)) throw new Error(`history-index: block ${n} has no hash`);
       // Blocks that do not connect are two histories. That is for the fork rules, not for an index.
       if (m.tip && x.block.parent_hash !== m.tip) throw new Error(`history-index: block ${n} does not follow the block before it`);
       const r = indexBlock(m.chain, x);
-      for (const e of r.entries) entries.push(e);
+      // A run never spans a missing height. What is on both sides may be two branches until it is filled.
+      if (!part) parts.push(part = { from: n, parent: x.block.parent_hash, entries: [] });
+      for (const e of r.entries) part.entries.push(e);
+      part.to = n; part.last = x.block.hash;
       gaps = r.gaps; m.undecoded += r.undecoded; m.tip = x.block.hash;
       m.checkpoint = { number: x.block.number, hash: x.block.hash };
     }
@@ -246,7 +251,7 @@ export async function appendBlocks({ store, manifest, blocks }) {
   }
   // The checkpoint is a block that was read. The last height cannot be unknown.
   if (blocks.at(-1).missing) throw new Error("history-index: the last block of a batch must be known");
-  m.runs.push(await writeRun(store, layOut(entries, m.options.covering), { from, to: m.next - 1, level: 0, parent: blocks[0].block?.parent_hash ?? null, last: m.tip }, m.options));
+  for (const { entries, ...p } of parts) m.runs.push(await writeRun(store, layOut(entries, m.options.covering), { ...p, level: 0 }, m.options));
   return compact(store, m);
 }
 
@@ -275,7 +280,7 @@ export async function fillGap({ store, manifest, blocks }) {
   if (to >= manifest.next || manifest.runs.some((r) => r.from <= to && r.to >= from)) throw new Error("history-index: these heights are not in a gap between runs");
   const part = await appendBlocks({ store, manifest: emptyManifest({ chain, generation, start: from, ...options }), blocks });
   const below = manifest.runs.find((r) => r.to === from - 1), above = manifest.runs.find((r) => r.from === to + 1);
-  if ((below?.last && below.last !== blocks[0].block.parent_hash) || (above?.parent && above.parent !== part.tip)) throw new Error("history-index: these blocks do not connect to the blocks beside them");
+  if ((below && below.last !== blocks[0].block.parent_hash) || (above && above.parent !== part.tip)) throw new Error("history-index: these blocks do not connect to the blocks beside them");
   const m = structuredClone(manifest);
   for (const k of INDEX_METHODS) {
     const rest = m.gaps[k].flatMap(([a, b, why]) => (b < from || a > to ? [[a, b, why]] : [[a, from - 1, why], [to + 1, b, why]].filter(([x, y]) => x <= y)));

@@ -226,6 +226,62 @@ console.log("damage and limits");
   check("a lower checkpoint above the range that was read changes nothing", await code(turn(low).transaction("1", under.hash)) === "answered" && await code(turn(low).logs("1", ME, { addresses: [W.COIN], from: 0, to: 49 })) === "answered");
 }
 
+{
+  // Found in the independent check of #1907: two branches may never stand behind one query or in one index unseen.
+  const store = W.memoryStore(), mixed = W.createWorld({ plan: (n) => W.mixedPlan(n < 12 ? 1880 : 7)(n), branch: (n) => (n < 12 ? "main" : "fork") });
+  const a = (await build(world.blocks(0, 40), { store })).manifest, b = (await build(mixed.blocks(0, 60), { store })).manifest, s = serve({ store, manifest: a }), ask = (q = {}) => s.read.transfers("1", ME, { address: W.USERS[1], limit: 3, ...q });
+  const cursor = (await ask()).page.next_cursor; s.manifest = b;
+  check("replaced blocks under the same generation name: a cursor is refused", await code(ask({ cursor })) === "generation_replaced", await code(ask({ cursor })));
+  s.manifest = (await build(mixed.blocks(0, 40), { store })).manifest;
+  check("also when the height is the same", await code(ask({ cursor })) === "generation_replaced");
+  s.manifest = await appendBlocks({ store, manifest: a, blocks: world.blocks(41, 90) });
+  check("a cursor goes on when the same branch grew", await code(ask({ cursor })) === "answered");
+  const swap = (from, to) => { let n = 0; return createReader({ store, secret: "fixture", clock: () => T0, current: async () => (n++ ? to : from) }); };
+  check("replaced during the read under the same name: the answer is withdrawn", same(await Promise.all([b, { ...b, checkpoint: { number: "20", hash: mixed.bh(20) } }].map((m) => code(swap(a, m).transfers("1", ME, { address: W.USERS[1], to: 15 })))), ["generation_replaced", "generation_replaced"]));
+  s.manifest = { ...a, checkpoint: { number: "20", hash: mixed.bh(20) } };
+  check("a checkpoint that is not on the indexed branch is not served", await code(ask()) === "source_unavailable");
+
+  const other = W.createWorld({ plan: W.mixedPlan(7), branch: () => "fork" }), no = async (f) => { try { await f; return "taken"; } catch (e) { return e.message; } };
+  const holed = await appendBlocks({ store, manifest: emptyManifest({ chain: "1", generation: "gen_1", ...SMALL }), blocks: [...world.blocks(0, 10), { number: 11, missing: "source_pruned" }, ...other.blocks(12, 20)] });
+  s.manifest = holed;
+  check("after a missing height the link is named as not proven", same((await s.read.coverage("1")).unlinked, ["12"]), (await s.read.coverage("1")).unlinked);
+  check("the missing height cannot be filled when the two sides are different branches", /do not connect/.test(await no(fillGap({ store, manifest: holed, blocks: world.blocks(11, 11) }))) && /do not connect/.test(await no(fillGap({ store, manifest: holed, blocks: other.blocks(11, 11) }))));
+  const fair = await appendBlocks({ store, manifest: emptyManifest({ chain: "1", generation: "gen_1", ...SMALL }), blocks: [...world.blocks(0, 10), { number: 11, missing: "source_pruned" }, ...world.blocks(12, 20)] });
+  s.manifest = await fillGap({ store, manifest: fair, blocks: world.blocks(11, 11) });
+  check("when it is filled, the link is proven and the answers are whole", same((await s.read.coverage("1")).unlinked, []) && same(rowsOf(await pages((q) => s.read.transfers("1", ME, q), { address: W.USERS[1], limit: 9 })).map(bare), world.moves(0, 20).filter((m) => [m.from, m.to].includes(W.USERS[1])).map(shown("1", world, W.USERS[1]))), s.manifest.runs);
+  const at = (anchor, w) => no(appendBlocks({ store, manifest: emptyManifest({ chain: "1", generation: "gen_1", start: 12, anchor, ...SMALL }), blocks: w.blocks(12, 14) }));
+  check("a start above 0 takes the hash of the block before it", await at(world.bh(11), world) === "taken" && /does not follow/.test(await at(world.bh(11), other)));
+}
+{
+  // What a page says it searched, letter case, and limits.
+  const store = W.memoryStore(), tail = W.createWorld({ plan: (n) => W.mixedPlan(n < 30 ? 1880 : 7)(n), branch: (n) => (n < 30 ? "main" : "tail") }), one = (await build(world.blocks(0, 40), { store })).manifest, two = (await build(tail.blocks(0, 45), { store })).manifest;
+  const low = { address: W.USERS[1], to: 15, limit: 2 }, h = serve({ store, manifest: one }), held = (await h.read.transfers("1", ME, low)).page.next_cursor; h.manifest = two;
+  check("blocks replaced above the range: the cursor is refused, because its checkpoint is gone", await code(h.read.transfers("1", ME, { ...low, cursor: held })) === "generation_replaced");
+  let turns = 0; const moving = createReader({ store, secret: "fixture", clock: () => T0, current: async () => (turns++ ? two : one) });
+  check("the same during the read", await code(moving.transfers("1", ME, low)) === "generation_replaced");
+  const side = W.createWorld({ plan: W.mixedPlan(7), branch: () => "side" }), hole = { number: 21, missing: "source_pruned" }, parts = (w) => appendBlocks({ store, manifest: emptyManifest({ chain: "1", generation: "gen_1", ...SMALL }), blocks: [...w.blocks(0, 20), hole, ...world.blocks(22, 40)] });
+  h.manifest = await parts(world); const under = (await h.read.transfers("1", ME, low)).page.next_cursor; h.manifest = await parts(side);
+  check("blocks replaced below a missing height, under the same checkpoint: the cursor is refused", await code(h.read.transfers("1", ME, { ...low, cursor: under })) === "generation_replaced");
+  for (const layout of [covering, pointer]) check("each layout knows the hash of a block inside a run", await code(serve({ store: layout.store, manifest: { ...layout.manifest, checkpoint: { number: "150", hash: world.bh(150) } } }).read.coverage("1")) === "answered");
+  const halves = (await build(world.blocks(0, 39), { store })).manifest, first = halves.runs[0], n = world.logs(0, first.to).filter((l) => l.address === W.COIN).length, full = await serve({ store, manifest: halves }).read.logs("1", ME, { addresses: [W.COIN], from: 0, to: 39, limit: n });
+  check("a page that is full at the end of a run names that run's last block", full.data.length === n && full.page.next_cursor && full.page.searched.to === String(first.to), [n, first.to, full.page]);
+  const nobody = await pages((x) => serve(covering, { page_reads: 2 }).read.transfers("1", ME, x), { address: W.account(0x77) });
+  check("an address without entries is searched in steps too", nobody.length > 1 && !rowsOf(nobody).length && nobody.at(-1).page.searched.to === String(LAST), nobody.length);
+  const s = serve(covering, { scan_entries: 5 }), q = { addresses: [W.COIN], topics: [null, [W.hash("no such thing")]], from: 10, to: 60 }, ps = await pages((x) => s.read.logs("1", ME, x), q);
+  const spans = ps.map((p) => [Number(p.page.searched.from), Number(p.page.searched.to)]);
+  check("an empty page with a cursor does not claim the blocks it did not reach", ps[0].data.length === 0 && ps.length > 3 && spans[0][0] === 10 && spans[0][1] < 60 && spans.at(-1)[1] === 60 && spans.every(([a, b], i) => a <= b && (!i || a === spans[i - 1][1] || a === spans[i - 1][1] + 1)), spans);
+  const r = serve(covering), up = (h) => "0x" + h.slice(2).toUpperCase(), t = world.txs(0, LAST)[3];
+  check("hashes and topics are accepted in any letter case", same((await r.read.transaction("1", up(t.hash))).data, (await r.read.transaction("1", t.hash)).data) && same((await r.read.logs("1", ME, { addresses: null, topics: [[up(TOPICS.transfer)]], from: 0, to: 50 })).data, (await r.read.logs("1", ME, { addresses: null, topics: [[TOPICS.transfer]], from: 0, to: 50 })).data));
+  const few = serve(covering, { page_reads: 6 }), list = await pages((x) => few.read.transfers("1", ME, x), { address: W.USERS[0], limit: 200 });
+  const free = await pages((x) => r.read.transfers("1", ME, x), { address: W.USERS[0], limit: 200 });
+  // It is looked at between steps, so a page can go over it by the way down one run for each of the four kinds.
+  check("the limit on page reads ends a page, and nothing is lost", list.length > 10 * free.length && list.every((p) => p.cost.reads <= 26) && same(rowsOf(list), rowsOf(free)), [list.length, free.length, Math.max(...list.map((p) => p.cost.reads))]);
+  const c = (await r.read.transfers("1", ME, { address: W.USERS[0], limit: 3 })).page.next_cursor; r.manifest = { ...covering.manifest, checkpoint: { number: "100", hash: world.bh(100) } };
+  check("a cursor above the current checkpoint is refused", await code(r.read.transfers("1", ME, { address: W.USERS[0], limit: 3, cursor: c })) === "source_unavailable");
+  const wrong = structuredClone(world.blocks(0, 5)), k = wrong.findIndex((x) => x.transactions.length); wrong[k].transactions[0].block_hash = W.hash("elsewhere");
+  check("a transaction that names another block is a gap", (await build(wrong)).manifest.gaps.transactions.some(([a]) => a === k));
+}
+
 // The contract of #1873 is in a pull request of its own. Its schemas are used as soon as they are there.
 const spec = new URL("../scripts/chain-history-spec.mjs", import.meta.url);
 if (existsSync(spec)) {
