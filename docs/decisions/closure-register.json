@@ -4339,10 +4339,10 @@
      ],
      "blockers": [
       {
-       "kind": "engineering",
-       "missing": "The page is built (/dashboard/analysis/, off by default) with the included calculation on an own portfolio. Its two suites are not in the required run yet, and hosted specialists are not offered.",
-       "owner": "integration coordinator, then product owner",
-       "next": "Add the runner line and the browser step, then decide whether to switch analysis_studio on. Hosted runs wait for the price book and settlement terms of #860."
+       "kind": "owner_decision",
+       "missing": "The page is built (/dashboard/analysis/, off by default) with the included calculation on an own portfolio. Both suites run in CI. Hosted specialists are not offered.",
+       "owner": "product owner",
+       "next": "Decide whether to switch analysis_studio on. Hosted runs wait for the price book and settlement terms of #860."
       }
      ]
     },

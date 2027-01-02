@@ -10,12 +10,12 @@ This register closes nothing and approves nothing. A criterion is met only when 
 
 | Kind | Criteria waiting |
 |---|---|
-| Owner decision | 23 |
+| Owner decision | 24 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
 | Another issue | 8 |
-| Unbuilt work | 7 |
+| Unbuilt work | 6 |
 | Assistive technology | 4 |
 | Physical device | 3 |
 | Emulated browser | 1 |
@@ -286,8 +286,8 @@ Queue growth was missing from the usage board and is added with this register.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` (not in `npm test` yet) | Nothing. Met. |
-| 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` | Nothing. Met. |
+| 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` | Nothing. Met. |
 | 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Fixture test: `test/channel-policy.mjs` | **Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
@@ -297,7 +297,7 @@ Queue growth was missing from the usage board and is added with this register.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/workerd-distribution.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 1 | A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/workerd-distribution.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` | Nothing. Met. |
 | 2 | No identity, address, note or file shared by default; the exact fields shown first | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
 | 3 | Compatibility table by host, protocol and device, with untested cases marked; no key asked for in chat | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-hosts.mjs` | Nothing. Met. |
 | 4 | A mock connect, ask, inspect, revoke and retry; a host never changes publication or permissions | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
@@ -487,7 +487,7 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Included scenario at 390x844 with no payment or AI setup; every control reachable at 320 px | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md`<br>Fixture test: `test/analysis-page.mjs` (not in `npm test` yet)<br>Emulated browser: `test/analysis-page-browser.mjs` | **Unbuilt work:** The page is built (/dashboard/analysis/, off by default) with the included calculation on an own portfolio. Its two suites are not in the required run yet, and hosted specialists are not offered. *Owner: integration coordinator, then product owner.* Next: Add the runner line and the browser step, then decide whether to switch analysis_studio on. Hosted runs wait for the price book and settlement terms of #860. |
+| 1 | Included scenario at 390x844 with no payment or AI setup; every control reachable at 320 px | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md`<br>Fixture test: `test/analysis-page.mjs`<br>Emulated browser: `test/analysis-page-browser.mjs` | **Owner decision:** The page is built (/dashboard/analysis/, off by default) with the included calculation on an own portfolio. Both suites run in CI. Hosted specialists are not offered. *Owner: product owner.* Next: Decide whether to switch analysis_studio on. Hosted runs wait for the price book and settlement terms of #860. |
 | 2 | Status, evidence, disagreement, gaps and cost per specialist; a viewer cannot pay; hidden reasoning never shown | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md` | Nothing. Met. |
 | 3 | Cancel, leave, resume, expired quote, denied source, interruption and stale revision; no silent spending | Fixture test: `test/analysis-studio.mjs`<br>Emulated browser: `docs/design/analysis-studio/README.md` | Nothing. Met. |
 | 4 | A supported claim is pinned with its evidence; a rejected text cannot enter the summary | Fixture test: `test/analysis-studio.mjs` | Nothing. Met. |
@@ -510,7 +510,7 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 |---|---|---|---|
 | 1 | Each tool states schema, scope, budget, status, coverage, cutoff, revision and origin; no raw notes | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | Nothing. Met. |
 | 2 | Comparing finished scenarios needs no AI binding or budget and moves no money | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/cross-channel.mjs` | Nothing. Met. |
-| 3 | An expired, withdrawn, other-book or restricted grant cannot recover earlier data | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 3 | An expired, withdrawn, other-book or restricted grant cannot recover earlier data | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/channel-policy.mjs`<br>Fixture test: `test/distribution-store-d1.mjs` | Nothing. Met. |
 | 4 | Stale evidence or a spent quota gives a typed result and never starts a paid run | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | Nothing. Met. |
 
 ### #868 Connectors H2: ChatGPT and Claude connections
