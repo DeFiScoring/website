@@ -84,8 +84,8 @@ function renderProtocol() {
   const aff = affectedPositions(event, DOSSIER_BOOKS, protoState.viewer);
   const evidenceText = (x) => `${x.value == null ? `${tag("warn", "Withheld: sources disagree")} ${x.values.map(esc).join(" vs ")}` : esc([x.value, x.unit].filter(Boolean).join(" "))}${[x.market, x.detail].filter(Boolean).length ? ` — ${esc([x.market, x.detail].filter(Boolean).join(", "))}` : ""}${x.at ? ` <span class="pr-muted">(${esc(dateText(x.at))})</span>` : ""}${x.state === "before_current_version" ? ` ${tag("warn", "Before the current version")}` : ""}`;
   const applies = { unknown: tag("unknown", "Unknown"), not_applicable: "Does not apply", applies: "Applies" };
-  const paramState = (p) => ({ effective: tag("good", "In effect"), scheduled: tag("warn", "Scheduled — not in effect"), replaced: tag("unknown", "Replaced"), proposed: tag("warn", "Proposed — not in effect") })[p.state];
-  const deployState = { current: tag("good", "Current"), scheduled: tag("warn", "Scheduled — not in effect"), superseded: tag("unknown", "Superseded") };
+  const paramState = (p) => ({ effective: tag("good", "In effect"), scheduled: tag("warn", "Scheduled — not in effect"), replaced: tag("unknown", "Replaced"), proposed: tag("warn", "Proposed — not in effect"), conflicting: tag("warn", "Withheld: records disagree") })[p.state];
+  const deployState = { current: tag("good", "Current"), scheduled: tag("warn", "Scheduled — not in effect"), superseded: tag("unknown", "Superseded"), conflicting: tag("warn", "Withheld: sources disagree") };
   const figure = (k) => d.liquidity[k] != null ? esc(d.liquidity[k]) : d.figures_not_applicable.includes(k) ? "Does not apply" : d.conflicts.some((c) => c.field === k) ? tag("warn", "Withheld: sources disagree") : tag("unknown", "Unknown");
   const affectedBooks = [...new Set(aff.affected.map((a) => a.book_id))].map((id) => openBook(id, DOSSIER_BOOKS, protoState.viewer, event)).filter(Boolean);
   $("#panel-protocol").innerHTML = `
@@ -94,9 +94,9 @@ function renderProtocol() {
   <p class="pr-muted">Current implementation: <code>${esc(d.current_implementation || "unknown")}</code>. Assurance made against an earlier implementation is withheld, not carried forward.</p>
   ${table("Deployment intervals", ["Implementation", "From", "To", "Status"], d.deployments.map((x) => tr([`<code>${esc(x.implementation)}</code>`, esc(x.effective_from), esc(x.effective_to || "—"), deployState[x.state]])))}
   ${table("Assessments", ["Assessment", "Implementation", "Date", "Status"], d.assessments.map((a) => tr([esc(a.id), `<code>${esc(a.implementation)}</code>`, esc(a.date), a.status === "withheld" ? `${tag("unknown", "Withheld")} ${esc(label(a.reason))}` : tag("good", "Current")])))}
-  ${table("Parameters", ["Parameter", "Value", "Date", "State"], d.parameters.map((p) => tr([esc(p.name), esc(p.value), esc(p.effective_at || p.proposed_at || "—"), paramState(p)])))}
+  ${table("Parameters", ["Parameter", "Market", "Value", "Date", "State"], d.parameters.map((p) => tr([esc(p.name), esc(p.market ?? "All"), esc(p.value), esc(p.effective_at || p.proposed_at || "—"), paramState(p)])))}
   ${table("Size and liquidity — separate figures, not interchangeable", ["Figure", "Value (USD)"], [["TVL", "tvl"], ["Available withdrawals", "available_withdrawals"], ["Credit limits", "credit_limits"], ["Debt outstanding", "debt_outstanding"]].map(([k, id]) => tr([esc(k), figure(id)])))}
-  <p class="pr-muted">${esc(d.liquidity.note)}</p>
+  <p class="pr-muted">${d.liquidity.at ? `As of ${esc(dateText(d.liquidity.at))}. ` : ""}${esc(d.liquidity.note)}</p>
   ${d.conflicts.length ? `<p class="pr-warn" id="pd-conflict">Sources disagree: ${d.conflicts.map((c) => `${esc(label(c.field))} ${c.values.map(esc).join(" vs ")}`).join("; ")}. No single value is chosen.</p>` : ""}
   ${table("Audits", ["Reference", "Date", "Covers the current version?"], d.audits.map((a) => tr([esc(a.ref), esc(a.date), a.covers_current ? tag("good", "Yes") : tag("unknown", "No — earlier implementation")])))}
   <p class="pr-muted">${esc(AUDIT_NOTE)}</p>
@@ -136,7 +136,7 @@ function renderContracts() {
   $("#panel-contracts").innerHTML = `
   ${familySelect("pd-contract-family")}
   <h3 class="pr-h3" id="pd-contracts-h">${esc(d.protocol)} · contracts and who can change them</h3>
-  ${table("Contracts", ["Contract", "Address", "Can be replaced?", "Version in use"], d.contracts.map((c) => tr([esc(c.role), `<code style="overflow-wrap:anywhere">${esc(c.address)}</code>`, proxy(c), version(c)])))}
+  ${table("Contracts", ["Contract", "Address", "Can be replaced?", "Version in use", "Observed"], d.contracts.map((c) => tr([esc(c.role), `<code style="overflow-wrap:anywhere">${esc(c.address)}</code>`, proxy(c), version(c), c.observed_at ? esc(dateText(c.observed_at)) : "—"])))}
   ${table("Controls", ["Contract", "Control", "What is known", "Observed", "Sources"], d.controls.map((c) => tr([esc(c.role), esc(codeText(c.facet)), reading(c), c.observed_at ? esc(dateText(c.observed_at.slice(0, 10))) : "—", esc(c.sources.join(", "))])))}
   <p class="pr-muted">“Checked and absent” and “not assessed” are different. The number of signers says nothing about whether they are independent of each other.</p>
   <p class="pr-muted">A change of any of these is on the control timeline of the Protocol tab, with the positions it touches.</p>`;

@@ -527,6 +527,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const r = await open("/dashboard/dossiers/#protocol", 390, 844);
       const P = r.page, affected = () => P.locator("#pd-affected").innerText();
       const pick = (text) => P.locator("#pd-event option", { hasText: text }).first().getAttribute("value").then((v) => P.locator("#pd-event").selectOption(v));
+      const lend = await P.locator("#panel-protocol").innerText();
+      ok("#813 dossier: two price sources from one date read as a dispute; each parameter names its market", /feed-D[\s\S]{0,80}Withheld: sources disagree/.test(lend) && /feed-D vs feed-E/.test(lend) && /syn-lend:usdc\s+0\.90/.test(lend), lend.slice(0, 1500));
       await pick("0ximplB");
       ok("#813 dossier: an event of the whole protocol touches both of its markets; focus stays", /2 position\(s\)/.test(await affected()) && /p1[\s\S]*p2/.test(await affected()) && !/p3|p9|bk_other/.test(await affected()) && (await P.evaluate(() => document.activeElement.id)) === "pd-event", await affected());
       await P.locator("#pd-family").focus(); await P.keyboard.press("ArrowDown");

@@ -91,6 +91,7 @@ const dossier = buildDossier(DOSSIER_INPUT, { at: RESEARCH_AT });
 const prot = protocolAttachment(evidenceSection(dossier, { cutoff: RESEARCH_AT }), { book_id: BOOK });
 {
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [prot] }));
+  check("#813 in a report, sources in dispute are withheld with the reason, and each parameter names its market", prot.rows.filter((r) => r.label === "Price source of syn-lend:dai").map((r) => `${r.state}|${r.reason}`).join() === "conflicting|Sources disagree,conflicting|Sources disagree" && prot.rows.find((r) => r.label === "Parameter Liquidation threshold, syn-lend:usdc")?.value === "0.90" && !prot.rows.some((r) => /Second lending pool/.test(r.label)));
   check("#813 protocol evidence: revision built, dated at the dossier cutoff", R.r.ok && prot.as_of === "2026-12-10T00:00:00Z");
   check("#813 renders in the appendix with its date and source route", R.model.attachments[0].section === "appendix" && /as of 10 Dec 2026, 00:00 UTC · from \/dashboard\/dossiers\/#protocol/.test(R.html));
   check("#813 stale assessment withheld; proposed threshold not in effect", prot.rows.some((r) => /Assessment as1/.test(r.label) && r.state === "withheld") && prot.rows.some((r) => r.state === "proposed" && r.reason === "Proposed — not in effect"));

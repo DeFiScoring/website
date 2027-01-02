@@ -29,12 +29,17 @@ const ms = (v) => (typeof v === "string" ? Date.parse(v) : NaN);
 const by = (v, at) => ms(v) <= ms(at);
 const order = (f) => (a, b) => ms(f(a)) - ms(f(b));
 const groups = (rows, key) => { const m = new Map(); for (const r of rows) m.set(key(r), [...(m.get(key(r)) || []), r]); return [...m.values()]; };
-/** Dated rows of one thing, each in effect until the next one starts. */
-const intervals = (rows, at) => [...rows].sort(order((d) => d.effective_from)).map((d, i, arr) => {
-  const effective_to = arr[i + 1]?.effective_from || null;
-  const state = !by(d.effective_from, at) ? "scheduled" : effective_to && by(effective_to, at) ? "superseded" : "current";
-  return { ...d, effective_to, state, current: state === "current" };
-});
+/** Dated rows of one thing, each in effect until the next one starts. Rows that differ and start together are in dispute: none of them is current. */
+const intervals = (rows, at, what) => {
+  const starts = groups([...rows].sort(order((d) => d.effective_from)), (d) => ms(d.effective_from));
+  return starts.flatMap((same, i) => {
+    const distinct = groups(same, (d) => d[what]).map((g) => g[0]), effective_to = starts[i + 1]?.[0].effective_from || null;
+    return distinct.map((d) => {
+      const state = !by(d.effective_from, at) ? "scheduled" : effective_to && by(effective_to, at) ? "superseded" : distinct.length > 1 ? "conflicting" : "current";
+      return { ...d, effective_to, state, current: state === "current" };
+    });
+  });
+};
 
 const reading = (o) => (o.value_state === "value" ? `value:${JSON.stringify(o.value)}:${o.holder_type ?? ""}` : o.value_state);
 /**
@@ -60,41 +65,53 @@ export function controlFact(observations, at) {
 }
 
 // Dimensions whose evidence is a figure of the liquidity block.
+const FIGURES = ["tvl", "available_withdrawals", "credit_limits", "debt_outstanding"];
 const FIGURE_OF = { liquidity_available: "available_withdrawals", credit_limits: "credit_limits", debt_outstanding: "debt_outstanding" };
 
 export function buildDossier(input, { at }) {
   if (!Number.isFinite(ms(at))) throw new TypeError("dossier: `at` must be a date");
-  const deployments = intervals(input.deployments, at);
+  const deployments = intervals(input.deployments, at, "implementation");
   const current = deployments.filter((d) => d.current).pop() || null;
   const covers = (x) => !!current?.implementation && x.implementation === current.implementation;
   // Evidence dated after `at` was not known then.
   const assessments = (input.assessments || []).filter((a) => by(a.date, at)).map((a) =>
     ({ ...a, status: covers(a) ? "current" : "withheld", reason: covers(a) ? null : a.implementation && current?.implementation ? "implementation_changed_since_assessment" : "implementation_unknown" }));
-  // One value of a parameter is in effect: the latest that has started. The ones before it were replaced.
+  // One value of a parameter is in effect in one market: the latest that has started. The ones before it were replaced.
+  const slot = (p) => JSON.stringify([p.name, p.market ?? null]);
   const listed = (input.parameters || []).filter((p) => p.proposed_at == null || by(p.proposed_at, at));
   const latest = new Map();
-  for (const p of listed) if (by(p.effective_at, at) && !(ms(latest.get(p.name)) > ms(p.effective_at))) latest.set(p.name, p.effective_at);
+  for (const p of listed) if (by(p.effective_at, at) && !(ms(latest.get(slot(p))?.[0].effective_at) > ms(p.effective_at))) latest.set(slot(p), [...(ms(latest.get(slot(p))?.[0].effective_at) === ms(p.effective_at) ? latest.get(slot(p)) : []), p]);
+  const disputed = (rows) => new Set(rows.map((p) => p.value)).size > 1;
   const parameters = listed.map((p) => ({
-    ...p, state: !p.effective_at ? "proposed" : !by(p.effective_at, at) ? "scheduled" : ms(p.effective_at) === ms(latest.get(p.name)) ? "effective" : "replaced",
+    ...p, state: !p.effective_at ? "proposed" : !by(p.effective_at, at) ? "scheduled" : !latest.get(slot(p)).includes(p) ? "replaced" : disputed(latest.get(slot(p))) ? "conflicting" : "effective",
   }));
   const incidents = (input.incidents || []).filter((x) => by(x.at, at)).sort(order((x) => x.at));
-  const liq = input.liquidity || {};
+  // Figures without a date, or from after `at`, say nothing about this dossier. What does not apply needs no date.
+  const given = input.liquidity || {}, liq = by(given.at, at) ? given : {};
   const conflicts = [];
-  for (const k of ["tvl", "debt_outstanding"]) {
+  for (const k of FIGURES) {
     const vals = new Set((liq.sources || []).map((s) => s[k]).filter((v) => v != null));
     if (vals.size > 1) conflicts.push({ field: k, values: [...vals] });
   }
   // Where sources disagree no single value is chosen, so none is shown as the figure.
   const figure = (k) => (conflicts.some((c) => c.field === k) ? null : liq[k] ?? null);
-  const oracles = groups(input.oracles || [], (o) => o.market).flatMap((rows) => intervals(rows, at));
+  const oracles = groups(input.oracles || [], (o) => o.market).flatMap((rows) => intervals(rows, at, "source"));
   // The newest reading of each thing. Two sources that differ at the same time give no value.
   const measures = groups((input.measures || []).filter((m) => by(m.at, at)), (m) => JSON.stringify([m.dimension, m.market ?? null, m.detail ?? null])).map((rows) => {
-    const last = Math.max(...rows.map((m) => ms(m.at))), now = rows.filter((m) => ms(m.at) === last), values = [...new Set(now.map((m) => m.value))], m = now[0];
-    return { dimension: m.dimension, market: m.market ?? null, detail: m.detail ?? null, unit: m.unit ?? null, at: m.at, sources: now.map((x) => x.source), value: values.length > 1 ? null : m.value, values,
+    const last = Math.max(...rows.map((m) => ms(m.at))), now = rows.filter((m) => ms(m.at) === last), m = now[0];
+    // 83 % and 83 bps are not one reading.
+    const units = new Set(now.map((m) => m.unit ?? null)), values = [...new Set(now.map((m) => (units.size > 1 ? [m.value, m.unit ?? "no unit"].join(" ") : m.value)))];
+    return { dimension: m.dimension, market: m.market ?? null, detail: m.detail ?? null, unit: units.size > 1 ? null : m.unit ?? null, at: m.at, sources: now.map((x) => x.source), value: values.length > 1 ? null : m.value, values,
       state: values.length > 1 ? "conflicting" : current && last < ms(current.effective_from) ? "before_current_version" : "measured" };
   });
-  const contracts = (input.contracts || []).map((c) => ({ ...c, proxy_pattern: c.proxy_pattern ?? "unknown", implementation: c.proxy_pattern === "not_a_proxy" ? "not_applicable" : c.implementation ?? "unknown" }));
-  const roleOf = (id) => contracts.find((c) => c.id === id)?.role ?? id;
+  // A record from after `at` was not known then. One without a date names the contract and nothing about it.
+  // A version that the deployments do not have in effect at `at` is not the one in use.
+  const contracts = (input.contracts || []).filter((c) => c.observed_at == null || by(c.observed_at, at)).map((c) => {
+    const dated = c.observed_at != null, other = deployments.some((d) => d.implementation === c.implementation && !d.current) && c.implementation !== current?.implementation;
+    const proxy_pattern = (dated && c.proxy_pattern) || "unknown";
+    return { ...c, observed_at: c.observed_at ?? null, proxy_pattern, implementation: proxy_pattern === "not_a_proxy" ? "not_applicable" : !dated || other ? "unknown" : c.implementation ?? "unknown" };
+  });
+  const roleOf = (id) => (input.contracts || []).find((c) => c.id === id)?.role ?? id;
   const observed = groups(input.controls || [], (o) => JSON.stringify([o.contract, o.facet]));
   const controls = observed.map((rows) => ({ contract: rows[0].contract, role: roleOf(rows[0].contract), facet: rows[0].facet, ...controlFact(rows, at) }));
   // A control is an event each time what is known of it changes. Sources that differ are one event, not two changes.
@@ -103,16 +120,19 @@ export function buildDossier(input, { at }) {
     let before = null;
     for (const t of times) {
       const f = controlFact(rows, t), key = JSON.stringify([f.state, f.value, f.holder_type]);
-      if (key !== before && !(before === null && f.state === "unknown")) out.push({ at: f.observed_at ?? t, kind: "control_observed", market: contracts.find((c) => c.id === rows[0].contract)?.market ?? null, detail: `${roleOf(rows[0].contract)}, ${rows[0].facet.replace(/_/g, " ")}: ${controlText(rows[0].facet, f)}` });
+      if (key !== before && !(before === null && f.state === "unknown")) out.push({ at: f.observed_at ?? t, kind: "control_observed", market: (input.contracts || []).find((c) => c.id === rows[0].contract)?.market ?? null, detail: `${roleOf(rows[0].contract)}, ${rows[0].facet.replace(/_/g, " ")}: ${controlText(rows[0].facet, f)}` });
       if (!(before === null && f.state === "unknown")) before = key;
     }
     return out;
   });
+  const disputes = (rows, key, row) => groups(rows.filter((r) => r.state === "conflicting"), key).map((g) => ({ market: g[0].market ?? null, unit: null, value: null, state: "conflicting", ...row(g) }));
   const evidenceFor = (id) => [
     ...measures.filter((m) => m.dimension === id),
     ...(id === "oracle" ? oracles.filter((o) => o.current).map((o) => ({ market: o.market, detail: null, unit: null, at: o.effective_from, value: o.source, values: [o.source], state: "measured" })) : []),
+    ...(id === "oracle" ? disputes(oracles, (o) => o.market, (g) => ({ detail: null, at: g[0].effective_from, values: g.map((o) => o.source) })) : []),
     ...parameters.filter((p) => p.dimension === id && p.state === "effective").map((p) => ({ market: p.market ?? null, detail: p.name, unit: null, at: p.effective_at, value: p.value, values: [p.value], state: "measured" })),
-    ...(id === "curator_authority" ? controls.filter((c) => c.facet === "admin_role" && (c.state === "value" || c.state === "conflicting")).map((c) => ({ market: null, detail: c.role, unit: null, at: c.observed_at, value: c.state === "value" ? controlText(c.facet, c) : null, values: [], state: c.state === "value" ? "measured" : "conflicting" })) : []),
+    ...disputes(parameters.filter((p) => p.dimension === id), slot, (g) => ({ detail: g[0].name, at: g[0].effective_at, values: [...new Set(g.map((p) => p.value))] })),
+    ...(id === "curator_authority" ? controls.filter((c) => c.facet === "admin_role" && c.state !== "unknown").map((c) => ({ market: null, detail: c.role, unit: null, at: c.observed_at, value: c.state === "conflicting" ? null : controlText(c.facet, c), values: [], state: { value: "measured", none: "absent" }[c.state] ?? "conflicting" })) : []),
     ...(FIGURE_OF[id] && (figure(FIGURE_OF[id]) != null || conflicts.some((c) => c.field === FIGURE_OF[id])) ? [{ market: null, detail: null, unit: "USD", at: liq.at ?? null, value: figure(FIGURE_OF[id]), values: conflicts.find((c) => c.field === FIGURE_OF[id])?.values ?? [figure(FIGURE_OF[id])], state: figure(FIGURE_OF[id]) == null ? "conflicting" : "measured" }] : []),
   ];
   const dims = DIMENSIONS[input.kind] || [];
@@ -122,25 +142,26 @@ export function buildDossier(input, { at }) {
     assessments, parameters,
     liquidity: {
       tvl: figure("tvl"),
-      available_withdrawals: liq.available_withdrawals ?? null,
-      credit_limits: liq.credit_limits ?? null,
+      available_withdrawals: figure("available_withdrawals"),
+      credit_limits: figure("credit_limits"),
       debt_outstanding: figure("debt_outstanding"),
+      at: liq.at ?? null,
       note: "TVL is not withdrawable liquidity. Each figure is reported separately with its own source.",
     },
-    figures_not_applicable: [...(liq.not_applicable || [])],
+    figures_not_applicable: [...(given.not_applicable || [])],
     oracles, measures, contracts, controls,
     // A record that says "does not apply" beside evidence that it does is a conflict to look at, not a zero.
-    dimensions: dims.map((d) => { const applicability = (input.applicability || {})[d] ?? "unknown", evidence = evidenceFor(d); return { id: d, applicability, evidence, contradicted: applicability === "not_applicable" && evidence.length > 0 }; }),
+    dimensions: dims.map((d) => { const applicability = (input.applicability || {})[d] ?? "unknown", evidence = evidenceFor(d); return { id: d, applicability, evidence, contradicted: applicability === "not_applicable" && evidence.some((e) => e.state !== "absent") }; }),
     ownership_concentration: input.ownership_concentration ?? { state: "uncertain", reason: "holder_data_incomplete" },
     conflicts,
     audits: (input.audits || []).filter((a) => by(a.date, at)).map((a) => ({ ...a, covers_current: covers(a), note: AUDIT_NOTE })),
     incidents,
     // `market: null` concerns the whole protocol.
     control_timeline: [
-      ...deployments.map((d) => ({ market: null, at: d.effective_from, kind: d.state === "scheduled" ? "implementation_scheduled" : "implementation", detail: d.implementation })),
+      ...deployments.map((d) => ({ market: null, at: d.effective_from, kind: d.state === "scheduled" ? "implementation_scheduled" : d.state === "conflicting" ? "implementation_disputed" : "implementation", detail: d.implementation })),
       ...incidents.map((x) => ({ market: x.market ?? null, at: x.at, kind: "incident", detail: x.title })),
       ...parameters.map((p) => ({ market: p.market ?? null, at: p.effective_at || p.proposed_at, kind: `parameter_${p.state}`, detail: `${p.name}: ${p.value}` })),
-      ...oracles.map((o) => ({ market: o.market, at: o.effective_from, kind: o.state === "scheduled" ? "price_source_scheduled" : "price_source", detail: o.source })),
+      ...oracles.map((o) => ({ market: o.market, at: o.effective_from, kind: o.state === "scheduled" ? "price_source_scheduled" : o.state === "conflicting" ? "price_source_disputed" : "price_source", detail: o.source })),
       ...controlEvents,
     ].sort(order((e) => e.at)).map((e) => ({ ...e, protocol: input.protocol })),
   };
@@ -153,8 +174,8 @@ export function controlText(facet, c) {
   return c.holder_type ? `${c.value} (${c.holder_type === "eoa" ? "single key" : c.holder_type.replace(/_/g, " ")})` : String(c.value);
 }
 
-/** Does the event touch this market? One without a market concerns every market of its protocol. */
-const touches = (event, market) => (event?.market ? market === event.market : !!event?.protocol && String(market).startsWith(event.protocol + ":"));
+/** Does the event touch this market? One without a market concerns every market of its protocol. A market is "protocol:name", and a protocol may have a colon of its own. */
+const touches = (event, market) => (event?.market ? market === event.market : !!event?.protocol && String(market).slice(0, Math.max(0, String(market).lastIndexOf(":"))) === event.protocol);
 
 export function affectedPositions(event, books, viewer) {
   const allowed = books.filter((b) => b.members.includes(viewer));
@@ -168,7 +189,7 @@ export function openBook(book_id, books, viewer, event) {
   return b ? { book_id: b.id, positions: b.positions.map((p) => ({ position_id: p.id, market: p.market, affected: touches(event, p.market) })) } : null;
 }
 
-const PARAMETER_LABEL = { proposed: "Proposed — not in effect", scheduled: "Scheduled — not in effect", replaced: "Replaced — no longer in effect", effective: "effective" };
+const PARAMETER_LABEL = { proposed: "Proposed — not in effect", scheduled: "Scheduled — not in effect", replaced: "Replaced — no longer in effect", conflicting: "Withheld — records disagree", effective: "effective" };
 
 /** The dossier's own date is the section's cutoff. For an earlier one, build the dossier at that date: this one may hold what came later. */
 export function evidenceSection(d, { cutoff }) {

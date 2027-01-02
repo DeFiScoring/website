@@ -11,3 +11,7 @@ Sample data only, behind `pro_shell`, which stays off.
 - Any entry of the control timeline can be chosen to see which positions in a
   book you can open it touches. Before, one fixed event was shown.
 - The report section carries the same facts.
+- Two price sources, versions or parameter values from the same date are shown
+  as a dispute, and none counts. The same holds for all four liquidity figures.
+- A parameter belongs to its market. A record from after the dossier's date is
+  left out, and one without a date proves nothing.
