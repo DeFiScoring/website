@@ -154,6 +154,7 @@ const CALLER_TARGET_KEYS = ["url", "target", "host", "endpoint_url", "rpc_url", 
 /**
  * One read-only JSON-RPC call to a registry endpoint.
  *   rpcCall(env, { endpointId, method, params }, { fetch, budget, now })
+ * `budget.acquire(row)` gives a release function, or throws; it may be asynchronous (request-limits.js).
  * → { ok: true, endpointId, result } or throws EgressError / CredentialError("unavailable").
  */
 export async function rpcCall(env, request, { fetch: fetchImpl = globalThis.fetch, budget, now = Date.now() } = {}) {
@@ -167,7 +168,7 @@ export async function rpcCall(env, request, { fetch: fetchImpl = globalThis.fetc
   if (!ep) throw new EgressError("endpoint_not_found", { endpoint_id: endpointId }, 404);
   if (!EGRESS_STATES.includes(ep.enrollment_state)) throw new EgressError("endpoint_not_allowed", { endpoint_id: ep.id }, 503);
   const url = checkTarget(resolveLocator(env, ep.locator_ref, ep.id), await allowedHosts(env), ep.id);
-  const release = budget ? budget.acquire(ep) : () => {};
+  const release = budget ? await budget.acquire(ep) : () => {};
   try {
     return await withCredential(env, ep.id, async (secret) => {
       let res;

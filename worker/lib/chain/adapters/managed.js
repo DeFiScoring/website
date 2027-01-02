@@ -86,11 +86,21 @@ function holdingsOf(rows) {
  *   chain     the registry's chain row: id, expected_network_id, expected_genesis_hash
  *   head      for moralis: () => the envelope of a getHead(latest) from a source of this chain
  *   fetch     sends every request; a caller with an allowance counts them here
+ *   acquire   () => the release function of one request, or throws an EgressError: the limits of the registry row
  */
-export function createManagedAdapter(env, { provider, chain, endpointId = `${provider}:${chain?.id}`, head = null, fetch = scoringFetch, timeoutMs = 10_000, clock = () => Date.now(), verified = identities } = {}) {
+export function createManagedAdapter(env, { provider, chain, endpointId = `${provider}:${chain?.id}`, head = null, fetch: fetchIn = scoringFetch, acquire = null, timeoutMs = 10_000, clock = () => Date.now(), verified = identities } = {}) {
   if (!MANAGED_PROVIDERS.includes(provider)) throw new TypeError("no managed adapter for provider " + provider);
   const config = CHAINS.find((c) => c.id === chain?.id);
   if (!config || chain.expected_network_id !== `eip155:${config.chainId}` || !isHash(chain.expected_genesis_hash)) throw new TypeError("expected identity required");
+
+  /** Every request passes the endpoint's own limits first. A spent one is the source's, and another source may answer. */
+  async function fetch(...args) {
+    if (!acquire) return fetchIn(...args);
+    let release;
+    try { release = await acquire(); }
+    catch (e) { throw new ChainError("rate_limited", ["rate_exhausted", "concurrency_exhausted", "daily_ceiling"].includes(e?.code) ? e.code : "limit_unreadable"); }
+    try { return await fetchIn(...args); } finally { release(); }
+  }
 
   /** One request within the time limit, with the key in place before anything is sent. */
   async function ask(name, send) {

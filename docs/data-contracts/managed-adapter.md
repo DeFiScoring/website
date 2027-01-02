@@ -79,3 +79,9 @@ off by default.
   address with very many tokens has not been checked against the live service.
 - **Real answers.** The tests use synthetic payloads. They show that the adapter
   agrees with the present code, not that a live provider answers so.
+
+## Request limits
+
+The chain reader gives the adapter `acquire`, which holds every request to the limits of its registry row (#212). A spent
+limit is `rate_limited` with the reason (`rate_exhausted`, `concurrency_exhausted`, `daily_ceiling`), and nothing is sent.
+Each chain has its own row, but a provider has one key for all of them: the limits do not add up over chains.

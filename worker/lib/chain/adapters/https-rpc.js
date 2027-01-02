@@ -95,14 +95,21 @@ export function egressTransport(rpcCall, env, endpointId, opts = {}) {
       const code = e && e.code;
       const rpc = e && e.detail && e.detail.rpc_code;
       if (code === "rpc_error" && rpc != null) return { jsonrpc: "2.0", id: req.id, error: { code: rpc } };
+      if (code === "daily_ceiling") throw new TransportError("rate_limited", "daily_ceiling");
       if (code === "rate_exhausted" || code === "concurrency_exhausted") return { jsonrpc: "2.0", id: req.id, error: { code: 429 } };
       if (code === "upstream_error" && e.detail && e.detail.status === 429) return { jsonrpc: "2.0", id: req.id, error: { code: 429 } };
       throw new TransportError(code === "upstream_malformed" ? "malformed" : "unavailable", typeof code === "string" ? code : "transport");
     }
   };
   // egress has no batch call; a batch is sent as sequential single calls, so
-  // the batch capability is never verified through this transport.
-  return { batch: false, async send(body) { return Array.isArray(body) ? Promise.all(body.map(one)) : one(body); } };
+  // the batch capability is never verified through this transport. One after the
+  // other: at once, an endpoint limited to one request could not even be identified.
+  return { batch: false, async send(body) {
+    if (!Array.isArray(body)) return one(body);
+    const out = [];
+    for (const req of body) out.push(await one(req));
+    return out;
+  } };
 }
 
 /** A transport failure with a closed-set code and a code-only reason. */

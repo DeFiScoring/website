@@ -21,3 +21,6 @@ No migration, binding or `wrangler.jsonc` change.
 - No production endpoint is routable yet: that needs recorded chain identities,
   verified endpoints and a published routing revision (#214).
 - A node that refuses a read with the error "limit exceeded" (`-32005`) no longer ends the read: the next node is asked. For a log query the error still means that the range is too long.
+- The request limits of an endpoint's registry row now also hold for the managed providers, not only for nodes. The endpoint's status names each limit, and the ones nobody set.
+- A daily ceiling is prepared: a spent one, or one that cannot be counted, sends the read to the next source. It cannot be set yet; the field and the shared counter need a migration.
+- A node limited to one request at a time could never be identified. It can now.

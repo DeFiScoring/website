@@ -32,7 +32,8 @@ import { scoringFetch } from "../scoring-fetch.js";
 import { capabilityFor } from "./interface.js";
 import { attemptOrder, createPolicyCache, createPolicyRouter, resolveEffective } from "./routing-policy.js";
 import { resolveCredential } from "./credentials.js";
-import { createBudget, rpcCall } from "./egress.js";
+import { rpcCall } from "./egress.js";
+import { createLimits } from "./request-limits.js";
 import { createCompatAdapter } from "./adapters/https-rpc.js";
 import { publishable, targetPointer } from "./finality.js";
 import { traceInput, valueDigest } from "./input-trace.js";
@@ -54,8 +55,8 @@ const LEGACY_TIERS = Object.freeze(["legacy_public", "legacy_etherscan", "legacy
 // Reads that are not made at the block of the chain's other reads.
 const OWN_BLOCK = new Set(["getHead", "getLogs", "getFeeData"]);
 
-// Per-isolate request budgets from the registry rows. Limits only, never an answer.
-const EGRESS_BUDGET = createBudget();
+// The request limits of the registry rows, for every reader of this instance. Limits only, never an answer.
+const LIMITS = createLimits();
 
 // Finality rules by chain. None is stored yet (#208), so no chain can serve a
 // published read: the depth of a chain is a decision, not a default.
@@ -143,6 +144,7 @@ export async function chainReader(env, {
   family, readClass = "interactive", now = () => Date.now(), record = RECORD, profile = "production",
   isHealthy = () => true, fetch = scoringFetch, buildAdapter = null, limits: limitsIn = {}, log: logIn = writeLog,
   routingKey: keyIn = null, random = Math.random, finalityPolicies = NO_POLICIES,
+  requestLimits = LIMITS, requestCounter = null,
 } = {}) {
   const off = (reason) => Object.freeze({ mode: "off", reason });
   const asked = env && env.CHAIN_READER_MODE;
@@ -181,12 +183,13 @@ export async function chainReader(env, {
   const deferred = [];
   let reads = 0;
 
+  const acquire = (endpoint) => requestLimits.acquire(endpoint, { counter: requestCounter });
   // A managed provider names no final block, so it has no adapter for a published read.
   const managed = (endpoint, provider, chain) => (readClass !== "interactive" || !MANAGED_PROVIDERS.includes(provider.id) ? null
-    : createManagedAdapter(env, { provider: provider.id, chain, fetch, endpointId: endpoint.id, head: () => read(chain.id, "getHead", { tag: "latest" }) }));
+    : createManagedAdapter(env, { provider: provider.id, chain, fetch, endpointId: endpoint.id, acquire: () => acquire(endpoint), head: () => read(chain.id, "getHead", { tag: "latest" }) }));
   const build = buildAdapter || ((endpoint, provider, chain) => (provider.kind === "managed" ? managed(endpoint, provider, chain) : provider.kind !== "https_rpc" || !endpoint.locator_ref || chain.family !== "evm" ? null
     : createCompatAdapter(env, { endpoint_id: endpoint.id, read_class: readClass }, {
-      rpcCall, fetch, budget: EGRESS_BUDGET, expected: { networkId: chain.expected_network_id, genesisHash: chain.expected_genesis_hash },
+      rpcCall, fetch, budget: { acquire }, expected: { networkId: chain.expected_network_id, genesisHash: chain.expected_genesis_hash },
     }).adapter));
 
   /** Egress takes an endpoint without credential rows for a keyless one. Here it is not, when its provider declares a credential. */
