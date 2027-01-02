@@ -656,10 +656,10 @@
   {
    "slot": "0077",
    "file": "0077_snapshot_selection_version.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 169,
-   "pr": 1544,
-   "note": "claimed by DFS-20261224-S04R on #200 (issuecomment-8030009149), first free after 0076; one nullable column on rank_snapshots and the 0023 frozen-content trigger recreated with it; additive"
+   "note": "claimed by DFS-20261224-S04R on #200 (issuecomment-8030009149), first free after 0076; one nullable column on rank_snapshots and the 0023 frozen-content trigger recreated with it; additive",
+   "sha256": "0e6659a8aeacce4864d3f4bd1702d6895637a58c8082d87c29099fd3170395ea"
   },
   {
    "slot": "0078",

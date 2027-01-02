@@ -40,7 +40,7 @@ Code: `worker/lib/cohort-selection.js` (`SELECTION_VERSION = '1.0.0'`). End-to-e
   - the netting applied;
   - the published cap and the cap recomputed from the observations.
 
-  Every other row carries its exception. The worksheet cites the snapshot id, content hash and this selection version.
+  Every other row carries its exception. The worksheet cites the snapshot id, content hash and this selection version. An assembled snapshot also cites it in its own header (`selection_version`, migration 0077), and the public ranking shows it as `policy_versions.selection`; null means none was recorded.
 - **Coverage** (#167): entity coverage with numerator and denominator. Candidates that pass inclusion but fall outside the 25 count in the eligible denominator (owner decision, 10 December 2026), so the ratio shows how much of the eligible catalogue the first 25 cover. Cap-weighted coverage is `not-available` until a licensed reference total is named.
 - **Shadow comparison** (`explainShadowDiff`). Between consecutive snapshots, every rank change must be explained:
   - by a change in the subject's own inputs; or
@@ -55,5 +55,4 @@ A reviewer who uses only the public endpoints (`/api/v1/rankings/fungible`, `/ap
 ## Not decided here
 
 - **Live data waits on owner decisions.** The feed, its licence class and redistribution rights (#114, #195) are owner decisions. No live ingestion or publication happens before they are made.
-- **The snapshot header does not yet cite the selection version.** The #165 header has no field for it, so the citation is carried by the worksheet. Adding `selection_version` to the header is a later #165 revision.
 - **Re-evaluation cadence and the run-book thresholds** are set after a baseline is measured.
