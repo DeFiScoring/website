@@ -404,7 +404,7 @@ export function formatAlertWebhook(rule, evaluation) {
   };
 }
 
-function titleFor(kind) {
+export function titleFor(kind) {
   return {
     health_factor:    "Health Factor alert",
     price:            "Price alert",
@@ -415,6 +415,6 @@ function titleFor(kind) {
   }[kind] || "DeFi Scoring alert";
 }
 
-function escapeHtml(s) {
+export function escapeHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

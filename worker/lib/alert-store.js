@@ -41,6 +41,8 @@
  * @property {(rows: object[]) => Promise<{inserted: string[], existing: string[]}>} insertDeliveries
  * @property {(id: string, expectedStatus: string, patch: object) => Promise<boolean>} updateDelivery
  *   Compare-and-set on status. false when the row is missing or its status moved.
+ * @property {(changes: {id: string, expected: string, patch: object}[]) => Promise<string[]>} updateDeliveries
+ *   updateDelivery for many rows in one call; the ids that changed.
  * @property {(ids: string[], now: number) => Promise<boolean>} claim
  *   All-or-nothing: every row is queued, or retry_scheduled with next_at <= now,
  *   and becomes sending with claimed_at = now.
@@ -157,6 +159,12 @@ export class MemoryAlertStore {
     return true;
   }
 
+  async updateDeliveries(changes) {
+    const changed = [];
+    for (const c of changes) if (await this.updateDelivery(c.id, c.expected, c.patch)) changed.push(c.id);
+    return changed;
+  }
+
   async claim(ids, now) {
     const rows = ids.map((id) => this.deliveries.get(id));
     const ok = rows.every((r) => r && CLAIMABLE.has(r.status) &&
@@ -254,6 +262,15 @@ export async function checkRepositoryContract(makeRepo) {
     const again = await repo.updateDelivery("d1", "deferred", { status: "queued" });
     const missing = await repo.updateDelivery("nope", "queued", { status: "sent" });
     return (ok && !again && !missing) || JSON.stringify({ ok, again, missing });
+  });
+
+  await check("updateDeliveries compares and sets each row on its own", async (repo) => {
+    await repo.insertDeliveries([dl("d1", { status: "deferred" }), dl("d2", { status: "sent" })]);
+    const to = (id) => ({ id, expected: "deferred", patch: { status: "queued" } });
+    const first = await repo.updateDeliveries([to("d1"), to("d2"), to("nope")]);
+    const again = await repo.updateDeliveries([to("d1")]);
+    const none = await repo.updateDeliveries([]);
+    return (first.join() === "d1" && !again.length && !none.length && repo.get("d1").status === "queued") || JSON.stringify({ first, again, none });
   });
 
   await check("claim is all-or-nothing and at most once", async (repo) => {

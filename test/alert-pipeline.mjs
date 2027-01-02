@@ -243,6 +243,17 @@ const tick = (store, i, status, value, extra = {}) =>
     lost.reconciled.length === 1 && lost.waiting === 1 && lost.oldest_waiting_at === later + DEFAULT_POLICY.sending_lease_ms, lost);
   const rest = await run(later + 12 * MIN, 6);
   check("the next run settles it; three sends in all, none repeated", rest.reconciled.length === 1 && rest.waiting === 0 && sender.sent.length === 3, rest);
+  // Retries that fall into quiet hours are held within the same limit.
+  const held = new MemoryAlertStore(), mail = new FakeSender();
+  mail.failNext = 3;
+  for (const [i, rule] of rules.entries()) {
+    await runTick(held, { rule, observation: { at: T0, status: "observed", value: 2 }, now: T0, channels: MAIL, sender: mail });
+    await runTick(held, { rule, observation: { at: at(i), status: "observed", value: 1 }, now: at(i), channels: MAIL, sender: mail });
+  }
+  const hhmm = (t) => new Date(t).toISOString().slice(11, 16), prefs = { timezone: "UTC", quiet_start: hhmm(later - 3600_000), quiet_end: hhmm(later + 3600_000) };
+  const quiet = await sweep(held, { user_id: HF_RULE.user_id, channels: MAIL, prefs, now: later, sender: mail, d1_budget: 8 });
+  check("room for two rows: two retries are held for quiet hours, one waits unchanged, nothing is sent",
+    quiet.held.length === 2 && quiet.waiting === 1 && mail.sent.length === 0 && id.filter((x) => held.get(x).status === STATUS.DEFERRED).length === 2, quiet);
   check("a budget that is not a number is refused", await run(later, "60").then(() => false, (e) => e instanceof TypeError));
 }
 

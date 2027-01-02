@@ -197,6 +197,7 @@
     $("#subs-status").addEventListener("change", loadSubs);
     $("#alerts-refresh").addEventListener("click", loadAlerts);
     $("#alerts-status").addEventListener("change", loadAlerts);
+    $("#alerts-source").addEventListener("change", loadAlerts);
     $("#leads-refresh").addEventListener("click", loadLeads);
     $("#leads-q").addEventListener("input", debounce(loadLeads, 300));
     $("#leads-opted").addEventListener("change", loadLeads);
@@ -446,13 +447,19 @@
   const DELIVERY_NOTE = {
     confirmed_delivered: "Staff confirmed that it arrived", confirmed_not_delivered: "Staff confirmed that it did not arrive",
     quiet_period: "Held for quiet hours", rate_limited: "Channel limit reached", no_verified_channel: "No confirmed channel",
+    webhook_not_in_plan: "Webhooks are not part of the plan", rejected: "The channel refused it", outcome_unknown: "It may have arrived",
+    send_error: "Sending failed, it will be tried again", max_attempts: "Given up after the last try", already_delivered: "Already delivered",
+    digest: "Sent in a digest", digest_overflow: "Counted in the summary of a digest", grouped: "Sent with related alerts",
+    expired: "Found too late to send", recipient_removed: "The channel was removed from the rule",
   };
   async function loadAlerts() {
     const status = $("#alerts-status").value;
+    const source = $("#alerts-source").value;
     const tbody  = $("#alerts-table tbody");
     tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-muted)">Loading…</td></tr>`;
     const qs = new URLSearchParams({ limit: "100" });
     if (status) qs.set("status", status);
+    if (source) qs.set("source", source);
     let body;
     try { body = await api(`/api/admin/alerts/deliveries?${qs.toString()}`); }
     catch (e) { if (gated) return; tbody.innerHTML = `<tr><td colspan="7" style="color:var(--ds-red)">${escapeHtml(e.message)}</td></tr>`; return; }
@@ -486,9 +493,9 @@
       if (!reason) return;
       btn.disabled = true;
       try {
-        await api(`/api/admin/alerts/deliveries/${encodeURIComponent(tr.dataset.id)}/reconcile`,
+        const r = await api(`/api/admin/alerts/deliveries/${encodeURIComponent(tr.dataset.id)}/reconcile`,
           { method: "POST", body: JSON.stringify({ outcome: btn.dataset.act, reason }) });
-        toast("Outcome recorded");
+        toast(r.alerts > 1 ? `Outcome recorded for the ${r.alerts} alerts of that message` : "Outcome recorded");
         loadAlerts();
       } catch (err) { toast(err.message, true); btn.disabled = false; }
       return;

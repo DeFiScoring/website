@@ -123,6 +123,23 @@ export const SECTIONS = {
       "SELECT id, target_type AS subject_type, target_id AS subject_id, metric, comparator, trigger_level, clear_level, dwell_json, channels_json, notify_coverage_loss, status, version, state, coverage, state_since, last_value, last_observed_at, created_at, updated_at FROM subject_alert_rules WHERE user_id = ? ORDER BY created_at, id", u,
     )).map(({ dwell_json, channels_json, trigger_level, clear_level, ...r }) => ({ ...r, trigger: trigger_level, clear: clear_level, dwell: dwell_json === null ? null : parse(dwell_json), channels: parse(channels_json) })),
   },
+  // What those rules recorded and what was sent (migration 0071). Channel ids only.
+  subject_alert_events: {
+    tables: ["subject_alert_events"],
+    read: async (db, u) => (await all(db,
+      "SELECT e.id, e.rule_id, e.type, e.at, e.event_json FROM subject_alert_events e JOIN subject_alert_rules r ON r.id = e.rule_id WHERE r.user_id = ? ORDER BY e.at, e.id", u,
+    )).map(({ event_json, ...r }) => ({ ...r, content: parse(event_json)?.content ?? null })),
+  },
+  subject_alert_deliveries: {
+    tables: ["subject_alert_deliveries"],
+    read: (db, u) => all(db,
+      "SELECT id, event_id, rule_id, channel_id, fired_at, status, reason, attempt, delivered_at FROM subject_alert_deliveries WHERE user_id = ? ORDER BY fired_at, id", u),
+  },
+  // When an alert was acknowledged (#721, migration 0075).
+  subject_alert_acks: {
+    tables: ["subject_alert_acks"],
+    read: (db, u) => all(db, "SELECT event_id, at FROM subject_alert_acks WHERE user_id = ? ORDER BY at, event_id", u),
+  },
   // Quiet period and per-channel overrides (#228, migration 0060).
   alert_preferences: {
     tables: ["alert_preferences"],

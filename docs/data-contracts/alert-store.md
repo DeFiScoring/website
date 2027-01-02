@@ -55,13 +55,20 @@ Run per user on the same schedule:
 - `sending` claims older than the lease become `failed: outcome_unknown` and are never resent.
 - Deferred rows whose quiet period has ended go out as digests of at most `digest_max_items`.
 - Due retries are sent. Retries are bounded by `max_attempts`.
+- `queued` rows that no run claimed within the lease are sent.
+- Retries and such rows wait (`held`) when a quiet period has started since.
 
 `d1_budget` limits the storage calls of one run. Work is taken oldest first and
 only when its claim and its outcome still fit, so nothing is sent that cannot be
 recorded. The rest waits for the next run: the report has `waiting` and
 `oldest_waiting_at`. `waiting: null` means that not even the reads fitted, so
 nothing was read or written. Without `d1_budget` there is no limit. A digest of
-120 alerts takes about 250 calls.
+120 alerts reserves about 250 calls. It takes fewer, because each step writes its
+rows in one batch.
+
+`more()` is for a caller that shares one budget between several steps
+(`subject-alerts.js`): it is asked before each send. A message it refuses is
+listed as `waiting` in `digest` or `retried`, and its rows are not claimed.
 
 ## Replay (`verifyReplay`)
 

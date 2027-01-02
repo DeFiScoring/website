@@ -56,9 +56,11 @@ function quietWindow(src, fields, prefix) {
 
 /**
  * body: the preferences object. channels: the user's channels [{ id }].
+ * stored: the preferences now stored. A channel named there that has since
+ * been removed is dropped, so that it cannot block every later save.
  * Returns { ok: true, prefs } or { ok: false, status: 422, error: "invalid_preferences", fields }.
  */
-export function validatePreferences(body, { channels = [] } = {}) {
+export function validatePreferences(body, { channels = [], stored = null } = {}) {
   const b = body && typeof body === "object" && !Array.isArray(body) ? body : null;
   if (!b) return { ok: false, status: 422, error: "invalid_preferences", fields: { body: "object_required" } };
   const fields = {};
@@ -79,7 +81,7 @@ export function validatePreferences(body, { channels = [] } = {}) {
       else {
         const out = {};
         for (const id of ids) {
-          if (!channels.some((c) => c.id === id)) { fields["channels." + id] = "unknown_channel"; continue; }
+          if (!channels.some((c) => c.id === id)) { if (stored?.channels && Object.hasOwn(stored.channels, id)) continue; fields["channels." + id] = "unknown_channel"; continue; }
           const o = b.channels[id];
           if (!o || typeof o !== "object") { fields["channels." + id] = "invalid"; continue; }
           if (o.quiet === false) { out[id] = { quiet: false }; continue; }

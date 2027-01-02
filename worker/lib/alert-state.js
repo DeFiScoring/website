@@ -190,6 +190,8 @@ export function memoryFromLegacy(rule, legacyAt = null) {
  *   at     — epoch milliseconds or ISO-8601 string (the time the tick ran)
  *   status — #119 data-status word; a missing or unknown status is a gap
  *   value  — number, or null for "observed none" (e.g. no leveraged position)
+ *   beyond, missing — lists only: ids of the members not on the clear side, and
+ *            of the members without a usable value
  *
  * Returns { memory, events, outcome } where outcome is one of
  *   "evaluated" | "gap" | "duplicate" | "out_of_order".
@@ -209,13 +211,18 @@ export function step(rule, memory, obs) {
   const mem = { ...prev, last_tick_at: at };
   const events = [];
   const status = obs.status;
-  const usable = USABLE_FOR_ALERTS.includes(status) &&
+  const readable = USABLE_FOR_ALERTS.includes(status) &&
     (obs.value === null || obs.value === undefined || Number.isFinite(obs.value));
+  // A list whose member past the limit has lost its data has not recovered,
+  // whatever the other members say: that tick is a gap (#811).
+  const lostMember = readable && prev.state === STATE.BREACHED && THRESHOLD_KINDS.includes(cfg.kind) &&
+    isClear(cfg, obs.value ?? null) && (prev.beyond || []).some((id) => obs.missing?.includes(id));
+  const usable = readable && !lostMember;
 
   if (!usable) {
     // Gap: memory of the last observation and the condition are untouched.
-    mem.last_status = typeof status === "string" ? status : "unknown";
-    mem.last_reason = obs.reason ?? (GAP_STATUSES.includes(status) ? status : "missing_status");
+    mem.last_status = lostMember ? "insufficient" : typeof status === "string" ? status : "unknown";
+    mem.last_reason = lostMember ? "past_limit_member_missing" : obs.reason ?? (GAP_STATUSES.includes(status) ? status : "missing_status");
     if (mem.gap_since == null) mem.gap_since = at;
     if (mem.coverage !== COVERAGE.LOST) {
       if ((at - mem.gap_since) >= cfg.coverage_grace_secs * 1000) {
@@ -239,6 +246,9 @@ export function step(rule, memory, obs) {
   mem.gap_since = null;
   mem.last_status = status;
   mem.last_reason = obs.reason ?? null;
+  if (Array.isArray(obs.beyond)) {
+    mem.beyond = [...new Set([...obs.beyond, ...(prev.beyond || []).filter((id) => obs.missing?.includes(id))])].sort();
+  }
 
   const value = obs.value ?? null;
   if (DELTA_KINDS.includes(cfg.kind)) {

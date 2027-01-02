@@ -47,7 +47,7 @@ const d1Store = async (hooks) => new D1AlertStore(await freshDb(), { clock: () =
 {
   const res = await checkRepositoryContract(() => d1Store());
   for (const r of res) check("D1 contract: " + r.name, r.ok, r.detail);
-  check("D1 contract: all 12 checks ran", res.length === 12, res.length);
+  check("D1 contract: all 13 checks ran", res.length === 13, res.length);
 }
 
 /* ---------- parity: one scenario, both stores, identical outcomes ---------- */

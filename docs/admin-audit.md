@@ -63,7 +63,7 @@ entries through `presentAuditRow` is requested from the owner of
 | `sub.refund` | `POST /api/admin/subscriptions/{id}/refund` | critical | Stripe |
 | `sub.tier_override` | `PATCH /api/admin/subscriptions/{id}` | critical | — |
 | `alert.replay` | `POST /api/admin/alerts/deliveries/{id}/replay` | routine | email / Telegram / webhook |
-| `alert.reconcile` | `POST /api/admin/alerts/deliveries/{id}/reconcile` | critical | none: records whether a send with no known outcome arrived (#757) |
+| `alert.reconcile` | `POST /api/admin/alerts/deliveries/{id}/reconcile` | critical | none: records whether a send with no known outcome arrived (#757). `alerts` counts the subject alerts in that message |
 | `lead.opt_out` | `PATCH /api/admin/leads/{email}` | routine | — |
 | `lead.delete` | `DELETE /api/admin/leads/{email}` | critical | — |
 | `retention.run` | `POST /api/admin/retention/run` | critical | deletes in statements the handler does not own |

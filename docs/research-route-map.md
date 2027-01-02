@@ -20,6 +20,7 @@ issue bodies.
 | `/research/watchlists/` | S12/S13 | account | asset-watchlist | account API | not S11 |
 | `/research/views/` | S12/S13 | account | views-list, view-state | account API | not S11 |
 | `/research/portfolio/`, `/research/portfolio/import/` | S12 | account | portfolio-analysis, portfolio-import | account API | not S11 |
+| `/research/alerts/` | S02N | account | alert-inbox | account API | not S11 |
 | `/research/alerts/rule/` | S12 | account | threshold-rule | account API | not S11 |
 | `/research/review/incident/`, `/research/review/report/` | S13 | reviewer | reviewer-incident, reviewer-report | reviewer API | not S11 |
 | `/research/review/verify/` | S13 | public | reviewer-report | reviewer API | not S11 |

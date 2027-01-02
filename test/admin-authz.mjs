@@ -150,7 +150,7 @@ const assign = (p, role, extra = {}) => db.prepare(
   await db.prepare("UPDATE subscriptions SET stripe_customer_id='cus_fx', stripe_subscription_id='sub_fx' WHERE user_id = ?").bind(customer.id).run();
   await db.prepare("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, is_active, created_at, updated_at) VALUES ('r_fx', ?, ?, 'health_factor', '{}', 1, ?, ?)").bind(customer.id, customer.address, now, now).run();
   await db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c_fx', ?, 'telegram', '1', 1, ?)").bind(customer.id, now).run();
-  await db.prepare("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx', 'r_fx', 'c_fx', ?, ?, 'failed', '{}')").bind(customer.id, now).run();
+  await db.prepare("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx', 'r_fx', 'c_fx', ?, ?, 'failed', '{\"text\":\"fixture\"}')").bind(customer.id, now).run();
   await db.prepare("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx_open', 'r_fx', 'c_fx', ?, 1000, 'sending', '{}')").bind(customer.id).run();
   // A planned backfill: the one principal allowed backfill.run starts it.
   await planBackfill(env, { id: "bf_fx", source_id: "fixture-prices", adapter: "fixture", partitions: ["a"], pages_hint: 1, pages_per_invocation: 1 });

@@ -132,6 +132,10 @@ export function isConfigured() {
 // limit: an endpoint that could be confirmed is quick enough for alerts.
 export const TIMEOUT_MS = 5000;
 
+// Answers of a gateway that got none in time: the endpoint behind it may have
+// acted on the request, so the outcome is unknown and nothing is sent again (#757).
+export const NO_ANSWER_BEHIND = new Set([502, 504, 520, 522, 524]);
+
 /**
  * The first `length` characters of an answer, and nothing after them: the
  * receiver decides how long its answer is, and it can be endless.

@@ -182,7 +182,11 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   check("quiet hours: nothing is sent during the window", sender.sent.length === 0, sender.sent);
   check("deferred rows say why and until when",
     ledger.all().every((r) => r.status === STATUS.DEFERRED && r.reason === REASON.QUIET_PERIOD && r.until === Z("2026-03-08T11:00:00Z")));
-  await tick(ledger, sender, { now: Z("2026-03-08T11:00:00Z"), prefs: NY });
+  // The end moves from 07:00 to 09:00 local time while the alerts wait.
+  await tick(ledger, sender, { now: Z("2026-03-08T11:00:00Z"), prefs: { ...NY, quiet_end: "09:00" } });
+  check("quiet hours made longer meanwhile: still held, until the new end",
+    sender.sent.length === 0 && ledger.all().every((r) => r.status === STATUS.DEFERRED && r.until === Z("2026-03-08T13:00:00Z")), ledger.all());
+  await tick(ledger, sender, { now: Z("2026-03-08T13:00:00Z"), prefs: NY });
   const mail = sender.sent.filter((m) => m.channel_id === "ch_mail");
   check("after the window: one digest per channel listing each deferred event with its original time",
     sender.sent.length === 2 && mail.length === 1 && mail[0].digest &&
@@ -311,6 +315,14 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   const sup = ledger.all().filter((r) => r.status === STATUS.SUPPRESSED);
   check("rate ceiling 3/h: three sent, two recorded suppressed: rate_limited",
     sender.sent.length === 3 && sup.length === 2 && sup.every((r) => r.reason === REASON.RATE_LIMITED), ledger.all().map((r) => r.status));
+}
+{
+  // Five alerts on one subject are one message, so the ceiling of 3 is not reached.
+  const ledger = new Ledger(), sender = new Sender();
+  const policy = { ...DEFAULT_POLICY, rate_ceiling_per_hour: 3 };
+  await tick(ledger, sender, { events: [0, 1, 2, 3, 4].map((i) => ev(`r_${i}`, "breached", T0, { subject: "asset:one" })), now: T0, channels: [CHANNELS[0]], policy });
+  await tick(ledger, sender, { events: [ev("r_9", "breached", T0 + 10 * MIN, { subject: "asset:two" })], now: T0 + 10 * MIN, channels: [CHANNELS[0]], policy });
+  check("the ceiling counts messages: a grouped message does not use it up", sender.sent.length === 2 && ledger.all().every((r) => r.status === STATUS.SENT), ledger.all().map((r) => [r.status, r.reason]));
 }
 {
   const ledger = new Ledger(), sender = new Sender();
