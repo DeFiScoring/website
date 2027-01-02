@@ -358,6 +358,143 @@ try {
     check("a log from another block than the one the answer names is refused", !other.ok && other.error.detail === "reorged_during_read", other);
   }
 
+  // ------------------------------------------------------------- -32005 and the identity gate (#212)
+  {
+    // Node `a` answers one method with an error; the router may ask node `b`.
+    const at = async (method, code, op, req) => {
+      const nodes = {}, asked = [];
+      for (const id of ["a", "b"]) {
+        const { srv } = await shimFor({ id: "limit-" + id }), inner = loopback(srv.url);
+        nodes[id] = make(srv, { endpointId: id, readClass: "interactive", transport: { async send(b) {
+          if (id === "a" && !Array.isArray(b) && b.method === method) { asked.push(b.method); return { jsonrpc: "2.0", id: b.id, error: { code } }; }
+          return inner.send(b);
+        } } }).adapter;
+      }
+      const registry = simulatorRegistry({ chainId: "sim", chain, endpoints: ["a", "b"].map((id) => createEndpoint(chain, { id })) });
+      return { asked, r: await createRouter({ registry, adapters: nodes, profile: "fixture" }).read("sim", op, req) };
+    };
+    const call = { to: token, data: "0x18160ddd", block: 5 };
+    for (const [method, op, req] of [["eth_call", "callAt", call], ["eth_getBalance", "getBalanceAt", { address: A, block: 5 }], ["eth_getStorageAt", "getStorageAt", { address: A, slot: "0x" + "0".repeat(64), block: 5 }]]) {
+      const { r, asked } = await at(method, -32005, op, req);
+      check(`-32005 to ${method} is a request limit: the second node is asked and answers`, r.ok && asked.length === 1 && r.routing.outcome === "served_by_fallback" && r.routing.attempts[0].code === "rate_limited", r);
+    }
+    const logs = await at("eth_getLogs", -32005, "getLogs", { fromBlock: 1, toBlock: 5 });
+    check("-32005 to eth_getLogs stays range_too_large, so the caller asks for a shorter range", !logs.r.ok && logs.r.error.code === "range_too_large" && logs.r.routing.attempts.length === 1, logs.r);
+    check("rpcErrorCode without a method does not call it a range", rpcErrorCode({ code: -32005 }).code === "rate_limited" && rpcErrorCode({ code: -32005 }, "eth_getLogs").code === "range_too_large");
+
+    const open = [];
+    for (const op of Object.keys(iface.OPERATIONS)) {
+      const { srv, ep } = await shimFor({ id: "gate-" + op, wrongNetwork: true }), { adapter } = make(srv, { readClass: "interactive" });
+      if (!adapter.supports(op)) continue;
+      const r = await adapter[op](op === "getLogs" ? { fromBlock: 1, toBlock: 3 } : { tag: "latest", address: A, to: token, data: "0x18160ddd", slot: "0x" + "0".repeat(64), block: 3 });
+      if (r.ok || r.error.code !== "wrong_network" || Object.keys(ep.stats.byOp).some((k) => !["identity", "block"].includes(k)) || ep.stats.requests !== 2) open.push([op, r, ep.stats]);
+    }
+    check("every operation checks the network first: on a wrong one only the two identity calls are sent", open.length === 0, open);
+  }
+
+  // ------------------------------------------------------------- a revoked endpoint stays revoked (#212)
+  {
+    // Hold one answer, revoke while it is under way, then let it through or fail it.
+    const late = async (held, run, { fail = false, before = null } = {}) => {
+      const { srv } = await shimFor({ id: "late" }), inner = loopback(srv.url);
+      let open, seen, hold = false, sent = 0;
+      const gate = new Promise((r) => { open = r; }), reached = new Promise((r) => { seen = r; });
+      const { adapter, control } = make(srv, { readClass: "interactive", transport: { async send(b) {
+        sent++;
+        if (hold && [].concat(b).some((q) => q.method === held)) { hold = false; seen(); await gate; if (fail) throw new TransportError("timeout", "timeout"); }
+        return inner.send(b);
+      } } });
+      if (before) await before(adapter, control);
+      hold = true;
+      const going = run(adapter, control).then((r) => r, (e) => ({ ok: false, error: { code: e.code, detail: e.detail } }));
+      await reached; control.revoke(); open();
+      const r = await going, n = sent, next = await adapter.getHead({ tag: "latest" }), again = await control.verify().catch((e) => e);
+      return { r, next, again, state: control.state, more: sent - n };
+    };
+    const bal = (a) => a.getBalanceAt({ address: A, block: 5 }), first = (a) => a.getHead({ tag: "latest" });
+    for (const [name, held, run, opts] of [
+      ["the identity check", "eth_chainId", bal], ["the identity check, which then fails", "eth_chainId", bal, { fail: true }], ["the read itself", "eth_getBalance", bal, { before: first }],
+      ["the last block check", "eth_getBlockByNumber", bal, { before: first }], ["a read that then fails", "eth_getBalance", bal, { before: first, fail: true }],
+      ["a capability check", "eth_getLogs", (_a, c) => c.probeCapabilities({ required: ["logs"] })], ["a repeated identity check", "eth_chainId", (_a, c) => c.verify(), { before: first }],
+    ]) {
+      const o = await late(held, run, opts);
+      check(`a revoked endpoint stays revoked: revoked during ${name}`, o.r.ok === false && o.r.error.detail === "revoked" && !("value" in o.r) && o.state === "revoked" && o.next.error?.detail === "revoked" && o.again.detail === "revoked" && o.more === 0, o);
+    }
+  }
+
+  // ------------------------------------------------------------- amounts and capability answers that cannot be read (#1885)
+  {
+    const h = (c) => "0x" + c.repeat(64), x = (n) => "0x" + n.toString(16), who = "0x" + "11".repeat(20);
+    const blk = (n) => ({ number: x(n), hash: n ? "0x" + x(n).slice(2).padStart(64, "1") : h("a"), parentHash: h("0"), timestamp: "0x1" });
+    // Head 12. `recent` answers a balance at the head, `old` any earlier one; both can change between probes.
+    const node = (o) => {
+      const now = { recent: "0x1", old: "0x1", logs: [], number: "0xc", down: false, ...o };
+      const transport = { async send(r) {
+        if (Array.isArray(r)) return Promise.all(r.map((q) => this.send(q)));
+        const p = r.params, ok = (result) => ({ jsonrpc: "2.0", id: r.id, result });
+        if (now.down && r.method === "eth_getLogs") throw new TransportError("unavailable", "upstream_unreachable");
+        if (now.limited && r.method === "eth_getLogs") return { jsonrpc: "2.0", id: r.id, error: { code: 429 } };
+        if (r.method === "eth_chainId") return ok("0x1");
+        if (r.method === "eth_blockNumber") return ok(now.number);
+        if (r.method === "eth_getLogs") return ok(now.logs);
+        if (r.method === "eth_getBlockByNumber") return ok(blk(p[0] === "latest" || p[0] === "finalized" ? 12 : Number(p[0])));
+        if (r.method === "eth_getBalance") return ok(p[1] === "0xc" ? now.recent : now.old);
+        return ok("0x");
+      } };
+      return { now, ...createHttpsRpcAdapter({ endpointId: "fx", expected: { networkId: "eip155:1", genesisHash: h("a") }, transport }) };
+    };
+    const probe = (n) => n.control.probeCapabilities({ archiveBlock: 1, required: ["archive"] });
+    const row = (n, c) => n.control.capabilityRows().find((r) => r.capability === c);
+    const read = (n, block) => n.adapter.getBalanceAt({ address: who, block });
+    const MAX = (1n << 256n) - 1n;
+    for (const [given, amount] of [["0x0", "0"], ["0x1", "1"], ["0xAb", "171"], [x(MAX), String(MAX)]]) {
+      const n = node({ recent: given, old: given }), p = await probe(n), r = await read(n, 5);
+      check(`balance ${given.slice(0, 12)}: archive verified, and the amount is exact`, p.capabilities.archive && p.capabilities.earliest_block === 1 && !p.missing.length && n.control.state === "verified" && r.ok && r.value === amount, { p, r });
+    }
+    for (const given of [null, "0x", "", "0", 0, 5, true, {}, [], "0xzz", "1", "0x01", "0x00", "-0x1", "0x1 ", "0x1" + "0".repeat(64)]) {
+      const label = JSON.stringify(given).slice(0, 14);
+      const both = node({ recent: given, old: given }), old = node({ old: given }), recent = node({ recent: given });
+      const [pb, po, pr] = [await probe(both), await probe(old), await probe(recent)];
+      const r = await read(both, 5);
+      check(`balance ${label}: malformed, never an amount`, !r.ok && r.error.code === "malformed" && !("value" in r), r);
+      check(`balance ${label}: no state and no archive is verified`, [pb, pr].every((p) => p.capabilities.state_at_block === false) && [pb, po, pr].every((p) => p.capabilities.archive === false && p.capabilities.earliest_block === null && p.missing.join() === "archive")
+        && [both, old, recent].every((n) => n.control.state === "capability-missing" && row(n, "archive").state !== "verified" && row(n, "archive").verified_at === null), [pb, po, pr]);
+      check(`balance ${label} at an old block only: recent state stays verified, and the row says the archive check failed`, po.capabilities.state_at_block === true && row(old, "state_at_block").state === "verified" && row(old, "archive").state === "failed_verification" && (await read(old, 12)).ok, old.control.capabilityRows());
+    }
+    // A probe after a good one.
+    const worse = node();
+    await probe(worse);
+    worse.now.old = "0x";
+    const again = await probe(worse);
+    check("a second probe with a malformed answer takes back what the first one verified", again.missing.join() === "archive" && row(worse, "archive").state === "failed_verification" && worse.control.state === "capability-missing", again);
+    worse.now.old = "0x7";
+    const healed = await probe(worse);
+    check("once the answers can be read again, the next probe verifies them", !healed.missing.length && row(worse, "archive").state === "verified" && worse.control.state === "verified", healed);
+    worse.now.down = true;
+    const cut = await probe(worse).catch((e) => e);
+    check("a probe that cannot finish leaves nothing verified from an earlier one", cut.code === "unavailable" && worse.control.capabilityRows().every((r) => r.state === "declared" && r.verified_at === null && r.max_log_range === null && r.earliest_block === null) && worse.control.capabilities.batch === null, worse.control.capabilityRows());
+    worse.now.down = false;
+    const after = await read(worse, 12);
+    check("a read after that works, and does not make the required capability count as met", after.ok && worse.control.state === "capability-missing", { after, state: worse.control.state });
+    const limited = node({ limited: true }), hit = await probe(limited).catch((e) => e), next = await read(limited, 12);
+    check("the same after a probe that ran into a rate limit", hit.code === "rate_limited" && next.ok && limited.control.state === "capability-missing" && row(limited, "archive").state === "declared", { hit, state: limited.control.state });
+    const logs = node({ logs: null }), pl = await logs.control.probeCapabilities({ required: ["logs"] });
+    check("an eth_getLogs answer that is no list verifies no log range", pl.missing.join() === "logs" && pl.capabilities.max_log_range === null && row(logs, "logs").state === "failed_verification", pl);
+    check("a batch whose answers are no numbers is not a verified batch", (await node({ number: null }).control.probeCapabilities()).capabilities.batch === false && (await node().control.probeCapabilities()).capabilities.batch === true, null);
+    // Byte data keeps its own rule: empty is a valid answer there.
+    const call = await node().adapter.callAt({ to: who, data: "0x", block: 5 }), code = await node().adapter.getCodeAt({ address: who, block: 5 });
+    check("an empty eth_call result and an account without code stay valid answers", call.ok && call.value === "0x" && code.ok && code.value.none === true, { call, code });
+    // A Transfer's amount is a word of data, not a quantity.
+    const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", word = (n) => "0x" + n.toString(16).padStart(64, "0");
+    const transfer = (data) => ({ blockNumber: "0x5", blockHash: blk(5).hash, logIndex: "0x0", address: who, topics: [TRANSFER, h("1"), h("2")], data });
+    const ask = async (data, extra) => node({ logs: [transfer(data)] }).adapter.getLogs({ fromBlock: 5, toBlock: 5, ...extra });
+    const [zero, some, empty, none] = [await ask(word(0)), await ask(word(300)), await ask("0x"), await ask(undefined)];
+    check("a Transfer of 0 and of 300 give those amounts", zero.ok && zero.value[0].amount === "0" && some.ok && some.value[0].amount === "300" && !("topics" in some.value[0]), { zero, some });
+    check("a Transfer without an amount is handed over as it came, not as 0; one without data is malformed", empty.ok && !("amount" in empty.value[0]) && empty.value[0].data === "0x" && empty.value[0].topics[0] === TRANSFER && !none.ok && none.error.code === "malformed", { empty, none });
+    const filtered = await ask(word(300), { topics: [TRANSFER] }), stray = await ask(word(300), { topics: [TRANSFER, h("3")] });
+    check("Transfers can be asked for by topic, and one that does not match is refused", filtered.ok && filtered.value[0].amount === "300" && !stray.ok && stray.error.detail === "log_outside_request", { filtered, stray });
+  }
+
   // ------------------------------------------------------------- hostile transports
   {
     const { srv } = await shimFor({ id: "hostile" });
@@ -393,7 +530,7 @@ try {
       [mk("rate_exhausted", { endpoint_id: "e" }), "rate_limited"],
       [mk("concurrency_exhausted", { endpoint_id: "e" }), "rate_limited"],
       [mk("upstream_error", { endpoint_id: "e", status: 429 }), "rate_limited"],
-      [mk("rpc_error", { endpoint_id: "e", rpc_code: -32005 }), "range_too_large"],
+      [mk("rpc_error", { endpoint_id: "e", rpc_code: -32005 }), "rate_limited"],
       [mk("rpc_error", { endpoint_id: "e", rpc_code: -32601 }), "unsupported"],
       [mk("unavailable", { endpoint_id: "e", reason: "credential_revoked" }), "unavailable"],
     ];

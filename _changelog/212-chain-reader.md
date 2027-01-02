@@ -20,3 +20,5 @@ No migration, binding or `wrangler.jsonc` change.
   chain. The owner has not approved it, and until then `on` runs as shadow.
 - No production endpoint is routable yet: that needs recorded chain identities,
   verified endpoints and a published routing revision (#214).
+- A node that refuses a read with the error "limit exceeded" (`-32005`) no longer ends the read: the next node is asked. For a log query the error still means that the range is too long.
+- An endpoint that is revoked while one of its answers is awaited stays revoked, and the read under way is refused.

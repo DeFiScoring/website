@@ -22,6 +22,8 @@
 // expectation; the reader then checks that expectation against the network it
 // was built for, so an adapter configured for Sepolia never answers as chain 1.
 
+import { isLogOf, isLogRequest } from "./interface.js";
+
 export const FAILURE_CLASSES = Object.freeze([
   "http_200_rpc_error", "http_429", "rpc_rate_limit", "unsupported_method", "malformed",
   "incomplete_history", "range_too_large", "timeout", "wrong_network", "transport_unavailable",
@@ -145,12 +147,17 @@ export function createStrictReader(opts = {}) {
     return { ...r, pinned: { number: request.block, hash: before.value.hash, rechecked: true } };
   }
 
-  /** Logs over [fromBlock, toBlock], paged at the demonstrated range. */
-  async function getLogsPaged({ fromBlock, toBlock, address } = {}, { maxRange }) {
+  /**
+   * Logs over [fromBlock, toBlock], paged at the demonstrated range. Every page
+   * carries the whole filter; a filter no page could carry is refused unsent.
+   */
+  async function getLogsPaged(request = {}, { maxRange }) {
+    const { fromBlock, toBlock, address, topics } = request ?? {};
     let ranges;
     try { ranges = planLogRanges(fromBlock, toBlock, maxRange); }
     catch (e) { return { ok: false, network, failure_class: "range_too_large", error: { code: "range_too_large", detail: e.message }, pages: 0, alternate_provider: false }; }
     if (ranges.length > maxPages) return { ok: false, network, failure_class: "range_too_large", error: { code: "range_too_large", detail: "max_pages" }, pages: 0, alternate_provider: false };
+    if (!isLogRequest(request)) return refuse("malformed", "malformed", "log_filter", { pages: 0 });
     // Pages are read one after another, so they are one history only if the
     // last block is the same before the first page and after the last one.
     const before = await headerAt(toBlock);
@@ -159,10 +166,12 @@ export function createStrictReader(opts = {}) {
     const hashes = new Map([[toBlock, before.value.hash]]);
     let pages = 0;
     for (const [a, b] of ranges) {
-      const r = await read("getLogs", { fromBlock: a, toBlock: b, ...(address ? { address } : {}) });
+      const page = { fromBlock: a, toBlock: b, ...(address != null ? { address } : {}), ...(topics != null ? { topics } : {}) };
+      const r = await read("getLogs", page);
       if (!r.ok) return { ...r, pages, partial: true };
       for (const l of r.value) {
         if (!Number.isSafeInteger(l.blockNumber) || l.blockNumber < a || l.blockNumber > b) return refuse("malformed", "malformed", "log_outside_range", { pages, partial: true });
+        if (!isLogOf(l, page)) return refuse("malformed", "malformed", "log_outside_request", { pages, partial: true });
         if ((hashes.get(l.blockNumber) ?? l.blockHash) !== l.blockHash) return refuse("hash_disagreement", "unavailable", "hash_disagreement", { pages, partial: true });
         hashes.set(l.blockNumber, l.blockHash);
       }

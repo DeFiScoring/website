@@ -49,9 +49,10 @@ const num = (h) => {
   if (!Number.isSafeInteger(n)) throw new ChainError("malformed", "quantity_range");
   return n;
 };
+/** An amount as EIP-1474 writes a quantity: no bare prefix, no leading zero, at most 256 bits. */
 const dec = (h) => {
-  if (typeof h !== "string" || !/^0x[0-9a-f]*$/i.test(h)) throw new ChainError("malformed", "quantity");
-  return h === "0x" ? "0" : BigInt(h).toString();
+  if (typeof h !== "string" || !/^0x(0|[1-9a-f][0-9a-f]{0,63})$/i.test(h)) throw new ChainError("malformed", "quantity");
+  return BigInt(h).toString();
 };
 /** A fee. Unlike `dec`, an empty answer is no zero. */
 const feeOf = (h) => {
@@ -59,14 +60,20 @@ const feeOf = (h) => {
   return BigInt(h).toString();
 };
 const isHash = (s) => typeof s === "string" && /^0x[0-9a-f]{64}$/i.test(s);
+const isData = (s) => typeof s === "string" && /^0x([0-9a-f]{2})*$/i.test(s);
 const isAddr = (s) => typeof s === "string" && /^0x[0-9a-f]{40}$/i.test(s);
 const lower = (s) => String(s).toLowerCase();
 
-/** Map a JSON-RPC error object to the closed set. Detail is the numeric code only. */
-export function rpcErrorCode(error) {
+/**
+ * Map a JSON-RPC error object to the closed set. Detail is the numeric code only.
+ * -32005 is "limit exceeded" (EIP-1474). For a log query the limit is the range,
+ * and the caller asks for a shorter one. Any other read has no range: there it
+ * is the node's request limit, and another node may answer.
+ */
+export function rpcErrorCode(error, method = null) {
   const c = Number(error && error.code);
   if (c === -32601) return new ChainError("unsupported", "rpc_" + c);
-  if (c === -32005) return new ChainError("range_too_large", "rpc_" + c);
+  if (c === -32005) return new ChainError(method === "eth_getLogs" ? "range_too_large" : "rate_limited", "rpc_" + c);
   if (c === 429 || c === -32029) return new ChainError("rate_limited", "rpc_" + c);
   if (c === -32602 || c === -32600 || c === -32700) return new ChainError("malformed", "rpc_" + c);
   return new ChainError("unavailable", Number.isFinite(c) ? "rpc_" + c : "rpc_error");
@@ -132,6 +139,12 @@ export function createHttpsRpcAdapter({
   const caps = { latest_block: null, finalized_block: null, state_at_block: null, archive: null, logs: null, batch: null, max_log_range: null, earliest_block: null, verified_at: null };
   let knownHead = null;      // last head seen (number), for the archive guard
   let knownFinal = null;     // last finalized number seen, for published pinning
+  let broken = new Set();    // capabilities the last probe got a malformed answer for
+  let unmet = false;         // a required capability is not verified; no identity check or read clears this
+
+  /** "revoked" wins over every later state. It can come while an answer is awaited, so each state set after a wait goes through here. */
+  const live = () => { if (state === "revoked") throw new ChainError("unavailable", "revoked"); };
+  const become = (next) => { live(); state = next; };
 
   const dayOf = (t) => Math.floor(t / DAY_MS);
   function reserve(n) {
@@ -153,7 +166,7 @@ export function createHttpsRpcAdapter({
   };
 
   async function send(calls) {
-    if (state === "revoked") throw new ChainError("unavailable", "revoked");
+    live();
     for (const c of calls) if (!READ_METHODS.includes(c.method)) throw new ChainError("unsupported", "method_not_allowed");
     const max = budget && budget.batchMax;
     if (calls.length > 1 && max != null && calls.length > max) throw new ChainError("range_too_large", "batch_max");
@@ -163,11 +176,13 @@ export function createHttpsRpcAdapter({
     let body;
     try { body = await withTimeout(Promise.resolve().then(() => transport.send(reqs.length === 1 ? reqs[0] : reqs))); }
     catch (e) {
+      live();
       verifiedAt = null;   // a failed transport session must re-verify identity before the next data read
       if (state === "verified") state = "unavailable";
       if (e instanceof ChainError) throw e;
       throw new ChainError(e instanceof TransportError ? e.code : "unavailable", e instanceof TransportError ? e.reason : "transport");
     }
+    live();
     const list = reqs.length === 1 ? [body] : body;
     if (!Array.isArray(list) || list.length !== reqs.length) throw new ChainError("malformed", "batch_shape");
     const byId = new Map();
@@ -179,7 +194,7 @@ export function createHttpsRpcAdapter({
       const r = byId.get(q.id);
       if (!r) throw new ChainError("malformed", "response_id_mismatch");
       if (r.error) {
-        const err = rpcErrorCode(r.error);
+        const err = rpcErrorCode(r.error, q.method);
         if (err.code === "rate_limited" && state === "verified") state = "rate-limited";
         throw err;
       }
@@ -201,18 +216,18 @@ export function createHttpsRpcAdapter({
       throw e;
     });
     if (!genesis || !isHash(genesis.hash)) throw new ChainError("malformed", "no_genesis");
-    if ("eip155:" + num(chainIdHex) !== expected.networkId) { state = "wrong-network"; throw new ChainError("wrong_network", "wrong_network_id"); }
-    if (lower(genesis.hash) !== lower(expected.genesisHash)) { state = "wrong-network"; throw new ChainError("wrong_network", "wrong_genesis"); }
+    if ("eip155:" + num(chainIdHex) !== expected.networkId) { become("wrong-network"); throw new ChainError("wrong_network", "wrong_network_id"); }
+    if (lower(genesis.hash) !== lower(expected.genesisHash)) { become("wrong-network"); throw new ChainError("wrong_network", "wrong_genesis"); }
+    become(unmet ? "capability-missing" : "verified");
     verifiedAt = clock();
-    if (state !== "capability-missing") state = "verified";
   }
 
   /** Identity gate in front of every data read. A wrong-network endpoint stays refused. */
   async function gate() {
-    if (state === "revoked") throw new ChainError("unavailable", "revoked");
+    live();
     if (state === "wrong-network") throw new ChainError("wrong_network", "quarantined");
     if (verifiedAt == null || clock() - verifiedAt >= reverifyMs) await verifyIdentity();
-    if (state === "rate-limited" || state === "unavailable") state = "verified";
+    if (state === "rate-limited" || state === "unavailable") become(unmet ? "capability-missing" : "verified");
   }
 
   const blockOf = (b) => {
@@ -334,12 +349,14 @@ export function createHttpsRpcAdapter({
       const raw = await call("eth_getLogs", [{ fromBlock: hexN(req.fromBlock), toBlock: hexN(req.toBlock), ...(req.address ? { address: lower(req.address) } : {}), ...(req.topics ? { topics: req.topics.map((t) => (t === null ? null : Array.isArray(t) ? t.map(lower) : lower(t))) } : {}) }]);
       if (!Array.isArray(raw)) throw new ChainError("malformed", "logs");
       const value = raw.map((l) => {
-        if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics)) throw new ChainError("malformed", "log");
+        if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics) || !isData(l.data)) throw new ChainError("malformed", "log");
         const out = { blockNumber: num(l.blockNumber), blockHash: l.blockHash, logIndex: num(l.logIndex), address: lower(l.address) };
         if (out.blockNumber < req.fromBlock || out.blockNumber > req.toBlock || (req.address && out.address !== lower(req.address))) throw new ChainError("malformed", "log_outside_request");
         if (out.blockNumber === to.number && lower(out.blockHash) !== lower(to.hash)) throw new ChainError("unavailable", "reorged_during_read");
-        if (l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3) {
-          Object.assign(out, { event: "Transfer", from: "0x" + lower(l.topics[1]).slice(-40), to: "0x" + lower(l.topics[2]).slice(-40), amount: dec(l.data) });
+        // An amount is one whole word. A Transfer with other data stays as the node gave it: "0x" is not an amount of 0.
+        if (l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3 && isHash(l.data)) {
+          Object.assign(out, { event: "Transfer", from: "0x" + lower(l.topics[1]).slice(-40), to: "0x" + lower(l.topics[2]).slice(-40), amount: BigInt(l.data).toString() });
+          if (req.topics) out.topics = l.topics.map(lower);   // the interface checks the answer against the filter
         } else {
           Object.assign(out, { topics: l.topics.map(lower), data: l.data });
         }
@@ -354,23 +371,37 @@ export function createHttpsRpcAdapter({
 
   /**
    * Capability probes. Each sets the matching flag from an observed answer,
-   * never from a declaration. `required` names capabilities the registry row
-   * needs; a missing one moves the endpoint to capability-missing.
+   * never from a declaration, and only when the answer can be read: an envelope
+   * without an error proves nothing. `required` names capabilities the registry
+   * row needs; a missing one moves the endpoint to capability-missing. What an
+   * earlier probe verified does not outlive a probe that could not finish.
    */
-  async function probeCapabilities({ archiveBlock = 1, required = [] } = {}) {
+  async function probeCapabilities(options) {
+    try { return await probe(options); }
+    catch (e) {
+      for (const c of Object.keys(caps)) caps[c] = null;
+      broken = new Set();
+      unmet = !!options?.required?.length;
+      if (unmet && state === "verified") state = "capability-missing";
+      throw e;
+    }
+  }
+  async function probe({ archiveBlock = 1, required = [] } = {}) {
     await gate();
     const head = await headOf("latest");
+    const bad = new Set();
     caps.latest_block = true;
     try { await headOf("finalized"); caps.finalized_block = true; }
     catch (e) { if (e.code !== "unsupported") throw e; caps.finalized_block = false; }
     // state at a recent block, then at an old block for archival depth
-    const probeAddr = "0x" + "00".repeat(20);
-    try { await call("eth_getBalance", [probeAddr, hexN(head.number)]); caps.state_at_block = true; }
-    catch (e) { if (e.code !== "unavailable") throw e; caps.state_at_block = false; }
-    if (caps.state_at_block) {
-      try { await call("eth_getBalance", [probeAddr, hexN(Math.min(archiveBlock, head.number))]); caps.archive = true; caps.earliest_block = Math.min(archiveBlock, head.number); }
-      catch (e) { if (e.code !== "unavailable") throw e; caps.archive = false; caps.earliest_block = null; }
-    } else caps.archive = false;
+    const stateAnswers = async (capability, block) => {
+      try { dec(await call("eth_getBalance", ["0x" + "00".repeat(20), hexN(block)])); return true; }
+      catch (e) { if (e.code === "malformed") bad.add(capability); else if (e.code !== "unavailable") throw e; return false; }
+    };
+    const old = Math.min(archiveBlock, head.number);
+    caps.state_at_block = await stateAnswers("state_at_block", head.number);
+    caps.archive = caps.state_at_block && await stateAnswers("archive", old);
+    caps.earliest_block = caps.archive ? old : null;
     // log range: the widest range on the ladder the node accepts
     caps.logs = false; caps.max_log_range = null;
     // A span wider than the chain is tested as the whole chain and recorded as
@@ -378,18 +409,23 @@ export function createHttpsRpcAdapter({
     const spans = [...new Set(LOG_RANGE_LADDER.map((s) => Math.min(s, head.number + 1)))];
     for (const span of spans) {
       const from = head.number - span + 1;
-      try { await call("eth_getLogs", [{ fromBlock: hexN(from), toBlock: hexN(head.number) }]); caps.logs = true; caps.max_log_range = span; break; }
-      catch (e) { if (e.code !== "range_too_large") { if (e.code === "unsupported") break; throw e; } }
+      try {
+        const logs = await call("eth_getLogs", [{ fromBlock: hexN(from), toBlock: hexN(head.number) }]);
+        if (!Array.isArray(logs)) { bad.add("logs"); break; }
+        caps.logs = true; caps.max_log_range = span; break;
+      } catch (e) { if (e.code !== "range_too_large") { if (e.code === "unsupported") break; throw e; } }
     }
     // batch: two calls in one body, answered by id
     caps.batch = false;
     if (transport.batch !== false && (budget.batchMax == null || budget.batchMax >= 2)) {
-      try { await send([{ method: "eth_chainId", params: [] }, { method: "eth_blockNumber", params: [] }]); caps.batch = true; }
+      try { (await send([{ method: "eth_chainId", params: [] }, { method: "eth_blockNumber", params: [] }])).forEach(num); caps.batch = true; }
       catch (e) { if (!["malformed", "unsupported", "range_too_large"].includes(e.code)) throw e; }
     }
     caps.verified_at = clock();
+    broken = bad;
     const missing = required.filter((c) => !caps[c]);
-    state = missing.length ? "capability-missing" : "verified";
+    unmet = missing.length > 0;
+    become(unmet ? "capability-missing" : "verified");
     return { capabilities: { ...caps }, missing };
   }
 
@@ -400,7 +436,7 @@ export function createHttpsRpcAdapter({
       const v = caps[c];
       rows.push({
         endpoint_id: endpointId, capability: c,
-        state: v === true ? "verified" : v === false ? "not_offered" : "declared",
+        state: v === true ? "verified" : broken.has(c) ? "failed_verification" : v === false ? "not_offered" : "declared",
         earliest_block: c === "archive" && v ? caps.earliest_block : null,
         max_log_range: c === "logs" && v ? caps.max_log_range : null,
         verified_at: v === true ? caps.verified_at : null,
