@@ -206,6 +206,11 @@ export function describeChange(action, resource = {}, payload = {}) {
   if (action === "users.admin_flag" && typeof payload.is_admin === "boolean") {
     return (payload.is_admin ? "Give admin access to account " : "Remove admin access from account ") + word(resource.user_id);
   }
+  if (["roles.grant", "roles.revoke"].includes(action) && only(resource, "principal_id") && only(payload, "identity_link", "version")) {
+    const who = "account " + word(resource.principal_id) + " (version " + word(payload.version) + ")";
+    if (payload.identity_link === "activate" && action === "roles.grant") return "Confirm that I verified the person behind " + who;
+    if (["suspended", "revoked"].includes(payload.identity_link) && action === "roles.revoke") return (payload.identity_link === "revoked" ? "Revoke" : "Suspend") + " the verified identity of " + who;
+  }
   if (action === "roles.grant" && only(resource, "principal_id")) {
     const to = " to account " + word(resource.principal_id);
     if (only(payload, "role_id", "bootstrap")) return "Give role " + word(payload.role_id) + to + " (first owner)";

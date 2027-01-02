@@ -148,7 +148,8 @@ built.
 `CONSOLE_SECTIONS` maps each console section to the permission that shows it
 and the actions it may offer. `consoleView(permissions)` returns only the
 sections the caller may read and, within them, only the actions the caller
-holds. The node console (`nodes`, `admin/nodes.html`) offers no action for any
+holds. `identity` has no read permission: everyone with a role reaches their own
+passkey there (#238). The node console (`nodes`, `admin/nodes.html`) offers no action for any
 role (owner decision on #244). The console is meant to render from
 `GET /api/admin/roles/me` through `consoleView`; the server still decides
 every request.
@@ -196,6 +197,12 @@ The switch grants nothing. `AUTHZ_MODE` still decides, and in `legacy` and
 
 Changing requests are limited to 30 a minute from one address, because some
 refusals are written to the append-only audit log.
+
+The identity-link routes (#238, `worker/handlers/admin/identity.js`) are behind
+the same switch. When `IDENTITY_LINK_MODE` is `enforce`, `authorize()` also
+refuses every action that changes something unless the caller's identity link
+is active and their passkey was used in this session. The reasons start with
+`identity_`. See `docs/architecture/verified-identity.md`.
 
 Not wired: effective permissions on `/api/auth/me`, and a console page for
 roles.

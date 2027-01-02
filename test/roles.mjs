@@ -185,6 +185,7 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     // Owner recovery (#243): the beneficiary holds no role yet (like the
     // nominee); requestRecovery authorizes with a fixed rule in lib/owner.js.
     handleAdminRecoveryRequest: "requestRecovery",
+    handleAdminRecoveryNotices: "self",   // the caller's own notices
     // Source enrollment (#214): each operation authorizes inside
     // lib/chain/enrollment.js with the permission of its transition.
     handleAdminNodeRegister: "register", handleAdminNodeTransition: "applyNodeOperation",

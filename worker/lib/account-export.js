@@ -26,6 +26,10 @@ const parse = (v) => {
 export const NOT_EXPORTED = {
   users: "the profile is exported from the session's user record",
   sessions: "session records are credentials, not account data",
+  owner_recovery_notices: "fixed notice text to staff about a recovery request; no data about the reader",
+  passkey_challenges: "one-use sign-in challenges, like sessions",
+  passkey_sessions: "session records are credentials, not account data",
+  principal_passkeys: "staff sign-in credentials: a public key, no account data",
   admin_notes: "staff notes; inclusion is a separate owner decision (#255)",
   wallet_proof_challenges: "one-use proof-of-control challenges are nonces, like sessions; each verified outcome is exported under wallet_proofs and the membership history (#846)",
 };

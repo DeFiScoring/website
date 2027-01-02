@@ -26,6 +26,7 @@ import { reapplyRevocationsAfterRestore, endPrincipalAccess } from "./roles.js";
 import { reapplyCredentialEndsAfterRestore } from "./chain/credentials.js";
 import { endpointUpdateStatements } from "./provider-registry.js";
 import { recoveryAuditRow } from "./owner.js";
+import { identityStoreReady, reapplyIdentityLinksAfterRestore } from "./identity-store.js";
 
 // Audited change times only (last_used_at is written on use, without audit).
 const NEWEST_DATA = [
@@ -44,7 +45,8 @@ export async function checkAuditTrust(db) {
   if (!v.ok) return { ok: false, refused: "audit_chain_invalid", problems: v.problems };
   const newestAudit = (await db.prepare("SELECT MAX(created_at) AS t FROM admin_audit_log").first())?.t ?? null;
   let newestData = null;
-  for (const q of [...NEWEST_DATA, ...((await hasRecoveryStore(db)) ? [RECOVERY_NEWEST] : [])]) {
+  for (const q of [...NEWEST_DATA, ...((await hasRecoveryStore(db)) ? [RECOVERY_NEWEST] : []),
+    ...((await identityStoreReady(db)) ? ["SELECT MAX(updated_at) AS t FROM verified_identity"] : [])]) {
     const t = (await db.prepare(q).first())?.t ?? null;
     if (t != null && (newestData == null || t > newestData)) newestData = t;
   }
@@ -62,8 +64,9 @@ export async function runRestoreGuards(env, { now = Date.now(), request = null }
   const recovery = await reapplyRecoveryAfterRestore(env, { now, request });
   const accounts = await reapplyAccountEndsAfterRestore(env, { now, request });
   const endpoints = await reapplyEndpointEndsAfterRestore(env, { now, request });
+  const identity = await reapplyIdentityLinksAfterRestore(env, { now, request });
   const undecided = [roles, recovery, accounts].some((x) => x.needs_owner_decision?.length);
-  return { ok: !roles.refused && !undecided, trust, roles, credentials, recovery, endpoints, accounts };
+  return { ok: !roles.refused && !undecided, trust, roles, credentials, recovery, endpoints, accounts, identity };
 }
 
 /**

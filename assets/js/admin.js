@@ -67,8 +67,17 @@
       const err = new Error(msg);
       err.status = res.status;
       err.body = body;
-      // A step-up refusal is about this one change, not about access (#242).
-      if (!opts.probe && (res.status === 401 || (res.status === 403 && !window.AdminStepUp?.isStepUpError(body))) && String(path).startsWith("/api/admin/")) {
+      // A step-up refusal is about this one change, not about access (#242). So is
+      // an identity refusal: the way on is the Identity section (#238). And with
+      // staff roles, not_permitted means a role without this one action: other
+      // sections still work (#239). A caller that shows a 403 itself passes `stay`.
+      const why = res.status === 403 ? String(body?.reason || "") : "";
+      const identity = /^identity_/.test(why) ? window.AdminIdentity?.say(body) : "";
+      const oneAction = /^(not_permitted$|scope_mismatch$|separation_of_duties:)/.test(why);
+      if (identity) { err.message = err.said = identity; if (!opts.stay) toast(identity, true); }
+      else if (oneAction) err.message = err.said = "Your role does not include this.";
+      const aboutThis = identity || oneAction || opts.stay || window.AdminStepUp?.isStepUpError(body);
+      if (!opts.probe && (res.status === 401 || (res.status === 403 && !aboutThis)) && String(path).startsWith("/api/admin/")) {
         authLost(res.status);
       }
       throw err;
@@ -77,6 +86,7 @@
   }
 
   // -- session bootstrap ---------------------------------------------------
+  let loadIdentity = () => {};
   async function bootstrap() {
     let me;
     try { me = await api("/api/auth/me"); }
@@ -95,6 +105,7 @@
       return;
     }
     renderMe(me.user);
+    loadIdentity = () => window.AdminIdentity.load({ api, toast, askReason, user: me.user });
     wireTabs();
     wireFilters();
     showPages();
@@ -141,6 +152,7 @@
     gated = true;
     $$(".ds-admin__panel tbody").forEach((tb) => { tb.innerHTML = ""; });
     $("#health-body").innerHTML = "";
+    window.AdminIdentity?.clear();
     closeModal();
     if (status === 401) {
       showGate("Sign in required", SIGNED_OUT, "Sign in", SIGN_IN);
@@ -172,7 +184,7 @@
   function renderMe(user) {
     $("#admin-me").innerHTML =
       `<strong>${escapeHtml(shortAddr(user.primary_wallet))}</strong>` +
-      `<span>admin · ${escapeHtml(user.email || "no email")}</span>`;
+      "<span>admin</span>";   // no email here: it is a contact address, never proof of who someone is (#238)
   }
 
   // -- tab switching -------------------------------------------------------
@@ -203,6 +215,7 @@
     $("#audit-refresh").addEventListener("click", loadAudit);
     $("#audit-action").addEventListener("input", debounce(loadAudit, 300));
     $("#audit-target").addEventListener("input", debounce(loadAudit, 300));
+    $("#identity-refresh").addEventListener("click", () => loadIdentity());
     $("#retention-run").addEventListener("click", runRetention);
     // Modal close
     $("#admin-modal").addEventListener("click", (e) => {
@@ -699,6 +712,7 @@
     const code = (err.body && err.body.error) || "";
     console.warn("[admin] change not saved:", err.status || "no answer", code);
     if (window.AdminStepUp?.isStepUpError(err.body)) return err.message;   // already in words
+    if (err.said) return /nothing was changed/i.test(err.said) ? err.said : err.said + " Nothing was changed.";   // names the way on (#238, #239)
     if (Object.hasOwn(REFUSED, code)) return REFUSED[code] + " Nothing was changed.";
     // Stripe's own status is passed on, so there a 4xx is not proof of "nothing changed".
     if (err.status >= 400 && err.status < 500 && !code.startsWith("stripe_")) return "The server refused this change. Nothing was changed.";
@@ -895,6 +909,7 @@
     retention: () => {},
     audit: loadAudit,
     health: loadHealth,
+    identity: () => loadIdentity(),
   };
 
   // -- go ------------------------------------------------------------------

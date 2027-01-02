@@ -156,8 +156,12 @@ export const USER_SCOPED = [
   // Before the identities, which say which address that is.
   ["chatbot_leads", "DELETE FROM chatbot_leads WHERE email IN (SELECT LOWER(subject) FROM account_identities WHERE user_id = ? AND provider = 'email')"],
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
+  ["passkey_sessions", "DELETE FROM passkey_sessions WHERE principal_id = ?"],
+  ["passkey_challenges", "DELETE FROM passkey_challenges WHERE principal_id = ?"],
+  ["principal_passkeys", "DELETE FROM principal_passkeys WHERE principal_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
+  ["owner_recovery_notices", "DELETE FROM owner_recovery_notices WHERE principal_id = ?"],
   ...ACCOUNT_RISK_DELETES,
   ...SAVED_VIEW_DELETES,
   ...REPORT_RECORD_DELETES,
