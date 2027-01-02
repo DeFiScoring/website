@@ -225,7 +225,7 @@ export function listIncidents(incidents, query, { session, now, inScope }) {
  * on; those carry `permissions.reason` (#235 "shown, not actionable").
  * → { rows, next_cursor, matched }
  */
-export function listItems(items, query, { role, user_id, authorize, now, registry = null, evidenceLookup = null }) {
+export function listItems(items, query, { role, user_id, authorize, now, registry = null, evidenceLookup = null, lapsed = null }) {
   const q = query;
   const holder = q.holder === "me" ? user_id : q.holder;
   const matched = items.filter((i) =>
@@ -240,7 +240,7 @@ export function listItems(items, query, { role, user_id, authorize, now, registr
       id: i.id, type: i.type, subject_id: i.subject_id, reason: i.reason, source: i.source,
       state: i.state, holder: i.holder, created_at: i.created_at, due_at: i.due_at,
       age_ms: Math.max(0, now - i.created_at), links: i.links, resolution: i.resolution, version: i.version,
-      permissions: itemPermissions(i, role, authorize, now, { user_id, registry }),
+      permissions: itemPermissions(i, role, authorize, now, { user_id, registry, holder_lapsed: !!lapsed?.has(i.id) }),
       // Only when the route injects the lookups: merged/retired subject and
       // superseded linked evidence, shown on the row rather than discovered on claim.
       ...(registry ? { subject: subjectView(i, registry) } : {}),

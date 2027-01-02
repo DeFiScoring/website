@@ -27,6 +27,10 @@
  * Without `opts.reportSources`: the member's own stored look-through and scenario runs
  * (runSources below), and published ratings for asset and comparison reports
  * (lib/report-ratings-source.js).
+ *
+ * An incident report is made at POST /api/v1/review/incidents/{id}/reports and
+ * read here, by its owner, while they are a reviewer for that subject. Anyone
+ * else gets the 404 of a report that does not exist.
  */
 
 import { requireSession } from "../lib/auth.js";
@@ -38,6 +42,8 @@ import { D1PortfolioStore } from "../lib/portfolio-store-d1.js";
 import { computeScenario } from "./portfolio-risk-v1.js";
 import { ratingSources, reportAssets } from "../lib/report-ratings-source.js";
 import { D1ReportRecords, digest } from "../lib/report-records-d1.js";
+import { retentionDays } from "../lib/report-retention.js";
+import { incidentReportAccess } from "./review-incidents.js";
 
 export const REPORT_RECORD_ROUTES = Object.freeze([
   { method: "POST", path: "/api/v1/reports", issue: 234 },
@@ -49,6 +55,7 @@ export const REPORT_RECORD_ROUTES = Object.freeze([
   { method: "POST", path: "/api/v1/reports/{id}/verify", issue: 234 },
 ]);
 
+const MADE_HERE = SUPPORTED_TYPES.filter((t) => t !== "incident");
 const MAX_BODY = 2 * 1024 * 1024; // a downloaded copy can be sent back for checking
 const DAY = 864e5;
 const HEADERS = { "cache-control": "no-store, private", "x-content-type-options": "nosniff" };
@@ -98,12 +105,6 @@ export function builtInSources(env, opts = {}) {
 }
 const canOpen = (sources, type) => typeof sources?.open === "function" && (!sources.types || sources.types.includes(type));
 
-/** Days a report is kept. The owner has set none (#234), and undefined never means "for ever". */
-export function retentionDays(env) {
-  const v = env?.REPORT_RETENTION_DAYS;
-  return /^[1-9]\d{0,3}$/.test(String(v ?? "")) ? Number(v) : undefined;
-}
-
 const idsOf = (r) => [...(r.inputs?.snapshot_ids ?? []), ...(r.inputs?.price_snapshot_id ? [r.inputs.price_snapshot_id] : [])];
 
 /** Whether each input is still kept and what replaced it, or null when no source can say. */
@@ -133,7 +134,7 @@ async function create(request, store, { user, env, sources, now }) {
   if (extra) return err(400, "unknown_field", { field: extra }); // a figure sent by the page is refused, not ignored
   if (typeof request_key !== "string" || !/^[A-Za-z0-9_-]{8,80}$/.test(request_key)) return err(400, "invalid_request", { field: "request_key" });
   if (!Object.hasOwn(REPORT_TYPES, type ?? "")) return err(400, "unknown_report_type");
-  if (!SUPPORTED_TYPES.includes(type)) return err(422, "unsupported_type", { supported: SUPPORTED_TYPES });
+  if (!MADE_HERE.includes(type)) return err(422, "unsupported_type", { supported: MADE_HERE });
   const idOk = (v) => typeof v === "string" && /^[A-Za-z0-9_.:-]{1,130}$/.test(v); // four asset ids and their separators are 123
   if (!subject || !idOk(subject.type) || !idOk(subject.id)) return err(400, "invalid_request", { field: "subject" });
   if (as_of !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(as_of))) return err(400, "invalid_request", { field: "as_of" });
@@ -191,7 +192,11 @@ export async function handleReportRecords(request, env, opts = {}) {
     if (!id) {
       if (method === "POST") return await create(request, store, { user, env, sources, now });
       if (method !== "GET") return methodNotAllowed("GET, POST");
-      const records = await store.listFor(user, at);
+      let records = await store.listFor(user, at);
+      if (records.some((r) => r.type === "incident")) {
+        const access = await incidentReportAccess(request, env, opts);
+        records = records.filter((r) => r.type !== "incident" || access?.may(r.subject));
+      }
       const state = await inputState(sources, records);
       if (!state && url.searchParams.has("status")) return err(503, "status_unavailable");
       const r = await listReports({ scanReports: async () => records }, { params: url.searchParams, session: { user_id: user, expires_at: Infinity }, now, statusOf: (x) => statusOf(x, state) });
@@ -204,6 +209,8 @@ export async function handleReportRecords(request, env, opts = {}) {
     if (!record || record.requested_by !== user) return err(404, "not_found");
     if (record.deleted_at) return err(410, "deleted", { report_id: id, deleted_at: record.deleted_at });
     if (record.expires_at <= at) return err(410, "expired", { report_id: id, expired_at: record.expires_at });
+    const access = record.type === "incident" && method !== "DELETE" ? await incidentReportAccess(request, env, opts) : null;
+    if (record.type === "incident" && method !== "DELETE" && !access?.may(record.subject)) return err(404, "not_found");
     if (method === "DELETE") return await store.remove(record, at) ? json({ report_id: id, deleted: true, deleted_at: at }) : err(410, "deleted", { report_id: id });
 
     if (action === "verify") {
@@ -211,8 +218,8 @@ export async function handleReportRecords(request, env, opts = {}) {
       if (b.error) return b.error;
       const { format, artifact } = b.body;
       if ((format !== undefined && !FORMATS.includes(format)) || (artifact !== undefined && (typeof artifact !== "string" || format === undefined))) return err(400, "invalid_request", { field: format !== undefined && FORMATS.includes(format) ? "artifact" : "format" });
-      if (!canOpen(sources, record.type)) return err(503, "source_unavailable");
-      const src = await sources.open({ type: record.type, subject: record.subject, as_of: null, inputs: record.inputs, created_at: record.created_at, user_id: user });
+      if (!access && !canOpen(sources, record.type)) return err(503, "source_unavailable");
+      const src = access ? { ...await access.open(record), permitted: true } : await sources.open({ type: record.type, subject: record.subject, as_of: null, inputs: record.inputs, created_at: record.created_at, user_id: user });
       if (!src || src.permitted !== true) return err(409, "inputs_not_retained");
       const status = statusOf(record, await inputState(sources, [record]));
       const v = regenerateAndVerify(record, src, { status, ...(format && { formats: [format], artifacts: artifact === undefined ? {} : { [format]: artifact } }) });

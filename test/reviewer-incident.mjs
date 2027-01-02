@@ -20,6 +20,10 @@ import { fileURLToPath } from "node:url";
 import { attribute, DISPOSITION_CODES, STATUS } from "../worker/lib/incidents.js";
 import { MemoryReviewerStore } from "../worker/lib/reviewer-store.js";
 import { buildReportRecord } from "../worker/lib/report-record.js";
+import { REASON_CODES } from "../worker/lib/asset-bands.js";
+import { ROLES } from "../worker/lib/permissions.js";
+import { groupIncidents, evidenceDiff } from "../worker/lib/incidents.js";
+import { ACTOR, publishedAs } from "../worker/lib/review-incident-scan.js";
 import { assignIncident, attachReport, incidentAction, recordHistory, replayAttribution } from "../worker/lib/reviewer-api.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -158,6 +162,53 @@ const odd = [text(V.header({ ...inc, status: "new_status", kind: "new_kind", sev
 ok("a code without words gets a true general sentence, named in the console only", /Status Not recognised/.test(odd) && /Attribution not available\. The reason was not recognised\./.test(odd) && /u_rev: Action not recognised/.test(odd) &&
   /Action refused; the reason was not recognised/.test(odd) && /did not accept this action/.test(odd) && /did not accept these entries/.test(odd) && /as a code that was not recognised/.test(odd) && !/new_|new (status|kind|reason|action)/.test(odd) &&
   ["status", "kind", "severity", "reason", "method", "action", "role", "try", "refusal", "conflict", "field", "code"].every((c) => warned.some((w) => w.endsWith("new_" + c))), [odd, warned]);
+
+// What the staff routes and the daily scan add (#232): events, evidence, assignment, reports.
+warned.length = 0;
+const file = (f) => readFileSync(path.join(ROOT, "worker", f), "utf8");
+const scan = file("lib/review-incident-scan.js"), routes = file("handlers/review-incidents.js");
+const types = [...new Set(all(scan, /type(?: =|:) "([a-z_]+)"/g))], lost = [...REASON_CODES, "not_in_snapshot"];
+const shown = types.map((type) => text(V.events([{ type, at: NOW, reasons: [] }])));
+ok("events: every type the scan raises has words", types.length === 4 && shown.every((s) => plain(s) && !/not recognised/.test(s)) && new Set(shown).size === 4 && !warned.length, [types, shown, warned]);
+const why = lost.map((c) => text(V.events([{ type: "coverage_lost", at: NOW, reasons: [c] }])));
+ok("events: every reason a rating is lost has words", scan.includes('["not_in_snapshot"]') && why.every((s) => /Rating lost: data is missing \([a-z].+\)$/.test(s) && plain(s) && !/not recognised/.test(s)) && new Set(why).size === lost.length && !warned.length, [why, warned]);
+const over = { id: "e1", type: "override_expired", subject: "ast_x", at: NOW, severity: "info" };
+for (const [e, kind, label] of [[over, "override", "Override expired"], [{ ...over, type: "coverage_lost" }, "coverage", "Data coverage change"]]) {
+  const [g] = groupIncidents([e]);
+  ok(`${kind} incident: its kind has words, and it claims nothing about the rating`, g.kind === kind && text(V.header({ ...inc, kind: g.kind })).includes("Kind " + label) && /data-attribution="not-asserted"/.test(V.attribution(null, g.kind)) && /does not say that the rating changed/.test(V.attribution(null, g.kind)) && !warned.length);
+}
+const how = [publishedAs({ snapshot: { snapshot_id: "s2", revision_of: "s1", revision_reason: "<b>late</b> filing" } }), publishedAs({ snapshot: { snapshot_id: "s1" } }, ["s1"])];
+const ph = V.publishedAs(how.map((x) => ({ ...x, at: NOW })));
+ok("a figure we restated or put back says so, with the published reason as text", /Correction\. A published figure was restated: “<b>late/.test(text(ph).replace(/&lt;/g, "<").replace(/&gt;/g, ">")) && !ph.includes("<b>late") && /Rolled back\./.test(text(ph)) && !warned.length, [text(ph), warned]);
+const ev = (id, value, status = "observed") => ({ id, value, status });
+const ed = evidenceDiff([ev("a", 1), ev("b", 1), ev("c", 1)], [ev("a", 2), ev("c", 1, "stale"), ev("d", 1, "conflicting")]);
+ok("evidence: every kind of difference has words", Object.values(ed).every((l) => l.length === 1) && !/Other difference/.test(V.evidence(ed)) && !warned.length && /The same evidence/.test(V.evidence(evidenceDiff([], []))) && /No evidence comparison/.test(V.evidence(null)), [ed, warned]);
+const entry = (e) => text(V.history({ entries: [{ seq: 1, entry: { at: NOW, actor: "u_rev", ...e } }], chain: { ok: true, length: 1 } })).split(" UTC ")[1].split(" Append-only")[0];
+ok("history: what the daily scan writes is told in words", entry({ action: "create", actor: ACTOR, after: { status: "open", version: 1 } }) === "The daily check: Opened" && entry({ action: "event_added", actor: ACTOR, before: { status: "open" }, after: { status: "open" } }) === "The daily check: Event added" && !warned.length, [entry({ action: "create", actor: ACTOR }), warned]);
+ok("history: every staff role has words, also several at once", [...Object.keys(ROLES), "legacy_admin", "analyst+owner"].every((role) => { const t = entry({ action: "acknowledge", role }); return /^u_rev \([A-Za-z ,]+\): Acknowledged$/.test(t); }) && /\(analyst, Super Admin\)/.test(entry({ action: "acknowledge", role: "analyst+owner" })) && !warned.length, warned);
+ok("history: a takeover says why", machine.includes('takeover: "holder_without_access"') && entry({ action: "assign", takeover: "holder_without_access", before: { assignee: "u_a" }, after: { assignee: "u_rev" } }) === "u_rev: Reassigned from u_a to u_rev, because the reviewer who held it no longer has access" && !warned.length, warned);
+
+const statuses = [...new Set([...api.slice(api.indexOf("export async function incidentReports")).split("export async function recordHistory")[0].matchAll(/status = "([a-z_]+)"/g)].map((m) => m[1]))];
+const reps = (status, can_make = "yes") => V.reports({ reports: status ? [{ report_id: "rpt_1", status, attached_at: NOW, attached_by: "u_a", yours: true }] : [], can_make });
+ok("reports: every state has words, and only a checked one can be downloaded", statuses.length === 5 && statuses.every((s) => plain(text(reps(s))) && !/not recognised/.test(text(reps(s))) && /class="ri-dl"/.test(reps(s)) === (s === "verified")) && !warned.length, [statuses, warned]);
+const cannot = [...new Set(all(routes.slice(routes.indexOf("function blocked"), routes.indexOf("async function makeReport")), /"((?!true)[a-z]+(?:_[a-z]+)+)"/g))];
+ok("reports: every reason none can be made has words", cannot.length === 3 && cannot.every((c) => /data-cannot/.test(reps(null, c)) && !/data-make-report/.test(reps(null, c)) && !/No report can be made now/.test(reps(null, c))) && !warned.length, [cannot, warned]);
+const make = routes.slice(routes.indexOf("async function makeReport"), routes.indexOf("export async function incidentReportAccess"));
+const regen = file("lib/report-regenerate.js"), regenOwn = regen.slice(regen.indexOf("function regenerateIncident"), regen.indexOf("function regenerateComparison")), attachOwn = api.slice(api.indexOf("export async function attachReport"), api.indexOf("export async function incidentReports"));
+const reportCodes = [...new Set([...cannot, "if_match_required", "regeneration_failed", "inputs_incomplete", ...all(make, /no\(\d+, "([a-z_]+)"/g), ...all(file("handlers/review-queue.js").split("export async function readBody")[1].split("export const ifMatch")[0], /error: "([a-z_]+)"/g),
+  ...all(regenOwn, /fail\("([a-z_]+)"/g).filter((c) => c !== "producer_missing"), ...all(attachOwn, /err\(\d+, "([a-z_]+)"/g), ...all(machine.slice(machine.indexOf('"report_required"') - 40, machine.indexOf('"already_attached"') + 20), /fail\(4\d\d, "([a-z_]+)"/g),
+  ...all(file("lib/report-records-d1.js"), /error: "([a-z_]+)"/g)])];
+const reportSaid = reportCodes.map((error) => text(V.reportFailed({ status: 409, body: { error } })));
+ok("reports: every refusal has words", reportCodes.length >= 24 && reportSaid.every((s) => /^No report was attached\. [A-Z].+\.$/.test(s) && plain(s) && !/did not accept the request/.test(s)) && !warned.length, [reportCodes, reportSaid, warned]);
+ok("reports: no clear answer is not called a failure", [[0, "network"], [500], [503, "store_unavailable"]].every(([status, error]) => /^We cannot tell whether the report was made\./.test(text(V.reportFailed({ status, body: { error } })))) && ["reports_off", "retention_not_set"].every((error) => /^No report was attached\./.test(text(V.reportFailed({ status: 503, body: { error } })))));
+
+const actionRoute = [...new Set([...all(routes.split("export async function handleReviewIncidents")[1].split("function blocked")[0], /error: "([a-z_]+)" \}, 4(?!05|03)\d\d/g), ...all(file("handlers/review-queue.js").split("export async function readBody")[1].split("export const ifMatch")[0], /error: "([a-z_]+)"/g),
+  "no_change", "assigned_to_other", "assign_not_permitted", "assignee_not_eligible", "assignee_invalid"])];
+ok("not saved: every refusal of the action route has words, and an assignment held by someone else says so", ["not_found", "if_match_required", "json_required"].every((c) => actionRoute.includes(c)) && actionRoute.every((c) => plain(told(409, c)) && !/did not accept this action/.test(told(409, c))) && /Another reviewer holds this incident/.test(told(409, "assigned_to_other")) &&
+  routes.includes('error: "invalid_reason"') && Object.keys(V.fieldErrors("invalid_reason")).join() === "reason" && !warned.length, [actionRoute, warned]);
+const odder = [V.events([{ type: "new_event", at: NOW, reasons: ["new_loss"] }]), V.publishedAs([{ published_as: "new_way" }]), V.evidence({ new_diff: ["a"] }).replace(/data-evidence-kind="[^"]*"/, ""), reps("new_state"), reps(null, "new_cannot"), V.reportFailed({ status: 409, body: { error: "new_report_error" } }), entry({ action: "assign", takeover: "new_takeover", after: { assignee: "u_a" } })].map(text).join(" ");
+ok("new parts: a code without words gets a true general sentence, named in the console only", !/new_/.test(odder) && ["event", "loss", "way", "diff", "state", "cannot", "report_error", "takeover"].every((c) => warned.some((w) => w.endsWith("new_" + c))), [odder, warned]);
+ok("escaping: evidence, assignee, report id and reasons", ![V.evidence({ added: ["<img>"] }), V.header({ ...inc, assignee: "<img>" }), V.reports({ reports: [{ report_id: "<img>", status: "verified", attached_by: "<img>" }], can_make: "<img>" }), V.events([{ type: "<img>", at: NOW, reasons: ["<img>"] }])].join("").includes("<img"));
 
 console.log(`\n${passed}/${passed + failed} passed`);
 if (failed) process.exit(1);

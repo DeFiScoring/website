@@ -101,7 +101,8 @@
   #ri-dims td { flex-basis: auto; }
   .pf-scroll > #ri-dims [data-label]::before { letter-spacing: 0; text-transform: none; }
 }
-.ri-change { font-size: 1.05rem; }
+.ri-change { font-size: 1.05rem; overflow-wrap: anywhere; }
+.ri-dl { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 .ri-note { color: var(--ds-text-dim); font-size: .875rem; }
 .ri-error { color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }
 .ri-history { padding-left: 1.25rem; }

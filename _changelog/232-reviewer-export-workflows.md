@@ -7,3 +7,15 @@
 - **Curated stress figures (#231):** the yield module's "95% VaR" drawdown figures and "Stress-test scenarios" chart are captioned as illustrative curated values with their date and source; `test/claims.mjs` fails an uncaptioned VaR, projected-drawdown or stress-test figure.
 - **Journeys (#224, #225):** `docs/portfolio-journey.md` and `docs/reviewer-journey.md` map each step to its module and suite. The owner walkthroughs and sign-offs are outstanding.
 - `docs/data-contracts/reviewer-api.md`: the store contract runs 11 checks (the text said 9).
+- Reviewers get incidents. A daily scan opens one when a published rating
+  changes band, when a rating is lost to missing data, or when an override
+  expires. Each shows what the model, the coverage and the inputs contributed,
+  or says that this cannot be determined.
+- Two pages: a list with filters and bulk acknowledge at
+  `/admin/review-incidents/`, and one incident at `/research/review/incident/`,
+  now with its events, its evidence before and after, and assignment.
+- An incident says when its figure changed because we restated it, with the published reason, or put an earlier one back.
+- A reviewer can make a report from an incident. It records how the incident stood at that time, is attached to it, and can be rebuilt byte for byte later. Off until `REPORT_RECORDS_ENABLED` and `REPORT_RETENTION_DAYS` are set too.
+- Off until `REVIEW_INCIDENTS_ENABLED` is `"true"`, migration
+  `0073_review_incidents.sql` is applied and roles are in force.
+- Work held by someone who was suspended or lost their role no longer stays locked: another reviewer with the right role can take it over, and the record says why.

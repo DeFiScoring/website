@@ -104,8 +104,6 @@
   {"path":"worker/lib/reliability/version-compat.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #756."},
   {"path":"worker/lib/request-identity.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #194."},
   {"path":"worker/lib/restore-guard.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #357."},
-  {"path":"worker/lib/reviewer-api.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #200."},
-  {"path":"worker/lib/reviewer-list.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #232."},
   {"path":"worker/lib/revocation-ledger.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #531."},
   {"path":"worker/lib/risk/bridge-ledger.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #765."},
   {"path":"worker/lib/risk/claim-dossier.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #764."},
