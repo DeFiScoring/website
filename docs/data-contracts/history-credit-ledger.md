@@ -85,7 +85,7 @@ Statements across organizations need a copy in D1. **No migration is included.**
 
 ## Open
 
-- Tariff, cache rule, number and time of free repeats, credit expiry, refund rules and limits: owner.
+- Tariff, cache rule, number and time of free repeats (an approved tariff must have them, because a repeat is the only way to an answer whose charge was unconfirmed), credit expiry, refund rules and limits: owner.
 - How long rows and keys are kept. Nothing is deleted today.
 - Invoiced customers: not built. An organization has prepaid credits only.
 - Binding, payment provider and live use: separate approval.

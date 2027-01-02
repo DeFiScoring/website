@@ -8,7 +8,8 @@
 //     methods: { [method]: { units, credits_per_unit } } }
 //
 // `repeats` is { free, within_s }: how often, and for how long after the charge, a
-// paid key gets its answer again. null: not decided, so no repeat is served.
+// paid key gets its answer again. null: not decided, so no repeat
+// is served. Only a test tariff may leave it so.
 // `cache_hits` is the disclosed cache rule: 'same_price' or 'free'. How many
 // sources were asked never changes a price.
 // ----------------------------------------------------------------------------
@@ -24,7 +25,8 @@ export function tariffProblems(t, mode) {
   const p = [];
   if (!whole(t.version, 1)) p.push('version');
   if (t.cache_hits !== 'same_price' && t.cache_hits !== 'free') p.push('cache_hits');
-  if (t.repeats !== null && !(whole(t.repeats?.free, 1) && whole(t.repeats?.within_s, 1))) p.push('repeats');
+  // A customer whose charge was unconfirmed gets the answer only by a repeat, so a real tariff needs one.
+  if ((t.repeats !== null || t.state !== 'test') && !(whole(t.repeats?.free, 1) && whole(t.repeats?.within_s, 1))) p.push('repeats');
   if (mode === 'test' ? t.state !== 'test' : t.state !== 'approved') p.push('state');
   const a = t.approval;
   if (t.state === 'approved' && !(a && /^role:[a-z][a-z-]*$/.test(a.by || '') && /^\d{4}-\d{2}-\d{2}$/.test(a.on || '') && a.reference)) p.push('approval');
