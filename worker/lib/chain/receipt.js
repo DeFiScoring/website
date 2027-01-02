@@ -30,6 +30,8 @@ const isData = (s) => typeof s === "string" && /^0x([0-9a-f]{2})*$/i.test(s);
 function amount(v, name) { if (typeof v !== "string" || !QUANTITY.test(v)) throw bad(name); return BigInt(v).toString(); }
 function whole(v, name) { const n = Number(amount(v, name)); if (!Number.isSafeInteger(n)) throw bad(name); return n; }
 const optional = (v, read, name) => (v == null ? null : read(v, name));
+/** The record's type. Before the Berlin fork there was one type, and a node may leave it out. */
+const typeOf = (raw) => (raw.type == null ? 0 : whole(raw.type, "type"));
 function address(v, name) { if (!isAddress(v)) throw bad(name); return low(v); }
 
 /** The 2048-bit filter over the addresses and topics of events, as block headers and receipts carry it. */
@@ -57,7 +59,7 @@ export function readTransaction(raw, hash) {
   const at = place(raw, hash, "hash");
   if (!isData(raw.input)) throw bad("input");
   return {
-    hash: low(hash), ...at, from: address(raw.from, "from"), to: optional(raw.to, address, "to"),   // null: it creates a contract
+    hash: low(hash), ...at, type: typeOf(raw), from: address(raw.from, "from"), to: optional(raw.to, address, "to"),   // null: it creates a contract
     value: amount(raw.value, "value"), nonce: whole(raw.nonce, "nonce"), gasLimit: amount(raw.gas, "gas"), input: low(raw.input), raw,
   };
 }
@@ -81,7 +83,7 @@ export function readReceipt(raw, hash) {
   if (status === "reverted" && logs.length) throw bad("logs_of_a_reverted_transaction");
   if (!isBloom(raw.logsBloom) || !same(raw.logsBloom, bloomOf(logs))) throw bad("logs_bloom");
   return {
-    transactionHash: low(hash), ...at, from: address(raw.from, "from"), to: optional(raw.to, address, "to"), contractAddress: optional(raw.contractAddress, address, "contract_address"),
+    transactionHash: low(hash), ...at, type: typeOf(raw), from: address(raw.from, "from"), to: optional(raw.to, address, "to"), contractAddress: optional(raw.contractAddress, address, "contract_address"),
     status, gasUsed: amount(raw.gasUsed, "gas_used"), cumulativeGasUsed: amount(raw.cumulativeGasUsed, "cumulative_gas_used"), effectiveGasPrice: optional(raw.effectiveGasPrice, amount, "effective_gas_price"),
     logs, raw,
   };

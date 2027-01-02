@@ -199,7 +199,8 @@ export function datasetTransport(dataset) {
  *   `answered` counts reads both adapters answered with a value.
  */
 export async function parity(a, b, queries) {
-  const view = (r) => (r.ok ? { ok: true, value: r.value, block: r.block } : { ok: false, code: r.error.code });
+  const common = (v) => { if (!v || typeof v !== "object" || !("raw" in v)) return v; const { raw, ...rest } = v; return rest; };   // `raw` is each source's own record
+  const view = (r) => (r.ok ? { ok: true, value: common(r.value), block: r.block } : { ok: false, code: r.error.code });
   const diffs = [];
   let answered = 0;
   for (const [op, req] of queries) {

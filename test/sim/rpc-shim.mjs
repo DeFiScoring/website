@@ -8,7 +8,7 @@
 // path by accident.
 import http from "node:http";
 import { SimNodeError } from "./endpoints.mjs";
-import { rpcTransaction, rpcReceipt } from "./rpc-records.mjs";
+import { rpcBlock, rpcTransaction, rpcReceipt } from "./rpc-records.mjs";
 
 export const READ_METHODS = Object.freeze([
   "eth_chainId", "net_version", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
@@ -48,8 +48,7 @@ export function handleRpc(endpoint, req) {
       if (a.missing) return err(id, -32000, a.missing === "pruned" ? "missing trie node" : "header not found");
       return ok(f(a.value));
     };
-    // A node that deleted a block's body still gives the header; the list is then absent, not empty.
-    const block = (b) => b && ({ number: hex(b.number), hash: b.hash, parentHash: b.parentHash, timestamp: hex(b.timestamp), transactions: endpoint.bodyOf(b.number) });
+    const block = (b) => b && rpcBlock(b, endpoint.bodyOf(b.number));
     switch (method) {
       case "eth_chainId": case "net_version": {
         const net = endpoint.identity().value.networkId;

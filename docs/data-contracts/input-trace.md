@@ -19,7 +19,7 @@ Owner: #258.
 | `fallback_reason`, `attempts[]` | Why the first choice did not serve, and every attempt made |
 | `op`, `request`, `block` {number, hash} | The typed read, pinned to a block |
 | `checkpoint` {number, hash} | The verified checkpoint. Published inputs must be at or below it; otherwise the record is refused with `beyond_verified_checkpoint`. At the checkpoint's own height the hashes must match (`checkpoint_hash_mismatch`). |
-| `value_digest` | `sha256` of the canonical value. The record never holds the raw value. |
+| `value_digest` | `sha256` of the canonical value, without `raw`: a source's own record differs between sources that agree. The record never holds the raw value. |
 
 The record holds no URL, credential or locator.
 
