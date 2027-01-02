@@ -13,7 +13,9 @@ export const refuse = (code, extra) => { throw new Refusal(code, extra); };
 const HASH = /^0x[0-9a-fA-F]{64}$/, ADDRESS = /^0x[0-9a-fA-F]{40}$/, QUANTITY = /^0x(0|[1-9a-f][0-9a-f]{0,63})$/, WHOLE = /^(0|[1-9][0-9]{0,77})$/;
 /** Rights, tariff and key grants name the REST routes by the same words as the RPC methods. */
 export const METHODS = Object.freeze([...Object.keys(RPC_METHODS).filter((m) => m !== "eth_chainId"), "transfers"]);
-export const DATA_TYPE = Object.freeze({ block: "block", transaction: "transaction", receipt: "receipt", logs: "log", transfers: "transfer", state: "state" });
+const DATA_TYPES = Object.freeze({ block: ["block"], transaction: ["transaction"], receipt: ["receipt", "log"], logs: ["log"], transfers: ["transfer"], state: ["state"] });
+/** Every type of data that the answer to this operation carries. Each needs its own right. */
+export const dataTypes = (op) => (op.kind === "block" && op.full ? [...DATA_TYPES.block, "transaction"] : DATA_TYPES[op.kind]);
 const KNOWN = new Set(CHAINS.map((c) => c.id));
 
 const hash = (v) => (typeof v === "string" && HASH.test(v) ? v.toLowerCase() : refuse("invalid_params"));

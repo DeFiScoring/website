@@ -23,10 +23,14 @@ key, limit or switch for it, and with the committed rights it refuses everyone.
 2. **Key, maker, project, grant.** Asked from the site, never kept.
 3. **Limits,** before anything is parsed.
 4. **For each member:** switches, grant, rights, then the checkpoint. Up to here no
-   source is asked.
+   source is asked. **Every type of data in the answer needs its own right:** a
+   block with its transactions needs the one for transactions, a receipt the one
+   for its logs. Coverage follows the same rule and shows a method without a right
+   as one gap, `no_right`.
 5. **Key and grant again,** then the hold, the source or cache, the check and the charge.
-6. **Key, grant and rights once more** for everything that is about to be sent. What
-   has ended is not sent, and its charge is given back. If that fails, `usage` is null.
+6. **Key, grant and rights once more** for everything that is about to be sent, with
+   the grant just read. What has ended is not sent, and its charge is given back.
+   If that fails, `usage` is null.
 
 A cached answer goes through steps 5 and 6 too. If the site cannot answer, the
 request ends with `authority_unavailable`.
@@ -40,6 +44,20 @@ sandbox key and every other plan give nothing.
 A revoked, expired or unknown key, a deleted member and a closed organization all
 get the same `unauthenticated`, so that nobody learns which keys exist.
 
+## What a refusal says about money
+
+If the customer sent an `Idempotency-Key`, the gateway asks the ledger about that
+key before it refuses. A charge from an earlier try is named (`charged: true`). If the
+ledger does not answer, or the request was over a limit, `usage` is null. It never
+says "not charged" without knowing.
+
+A free repeat that is refused gives nothing back, because the answer may have been
+delivered before. One key covers one form of a request, so a call and a batch of one
+under the same key are a conflict.
+
+**Known effect:** if the key check is down at step 6, the charge is given back and that
+`Idempotency-Key` is used up. The next try needs a new one.
+
 ## Limits
 
 None has a default, and a missing one keeps the gateway off. Numbers need the
@@ -52,13 +70,20 @@ measurement of #1884 and the owner.
 | `organization_open`, `global_open` | Requests at the same time |
 | `project_`, `organization_`, `global_per_minute` | Members asked, charged or not. A broken request counts as one |
 | `organization_failed_per_minute` | Free failures, because each can cost a source read |
-| `peer_refused_per_minute` | Guessing keys from one address |
+| `peer_refused_per_minute` | Keys from one address that are wrong or have no plan |
+
+The last two are counted before the work and taken back when it succeeds. Otherwise
+many requests at one moment, or one batch, could pass them. So they also count what
+is still running and may not be lower than `organization_open`. Customers who share
+one address share the last one.
 
 Body size, batch length, range and filter width come from the contract.
 `rate_limited` is the customer's own limit. `at_capacity` is ours.
 
 **Scoring keeps its capacity.** The gateway asks only for the pool `user_reads` of
-#1875 and never for `scoring`. One request holds one slot, and a batch runs its
+#1875 and never for `scoring`. Pool and limiter may answer later, as they do from a
+Durable Object. None is waited for without an end. Without an answer the request is
+refused, and a place that comes too late is given back. One request holds one slot, and a batch runs its
 members one after the other.
 
 ## Cache
@@ -71,8 +96,12 @@ checkpoint.
 
 ## What the parts must provide
 
+- **Every source** says `live: true`, or gives the `artifact` it reads with its own
+  parts. Each answer names its generation and checkpoint, and an absence the range it
+  searched. A store that froze during the read is refused, because its checkpoint is
+  then below that of the answer.
 - **#1879, store:** `createReader` fits as it is. Tried with the code of #1906 at
-  `bfef959a`: blocks, transactions, receipts and absences are served unchanged.
+  `f410f9f3`: blocks, transactions, receipts and absences are served unchanged.
   Missing for the coverage route: `measured` for each method, and rows for state
   and transfers. Until then that route refuses.
 - **#1880, indexes:** `blockByHash(hash, pin)`, `logs(…)` and `transfers(…)` as
