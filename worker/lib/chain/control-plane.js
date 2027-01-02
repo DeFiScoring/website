@@ -38,6 +38,9 @@ const isFn = (o, ...names) => !!o && (typeof o === "object" || typeof o === "fun
 
 /** Binding type by duck typing; null if the value is not a binding (plain vars, secrets). */
 export function bindingType(v) {
+  // workerd answers a service binding's every property with an RPC method, so
+  // it looks like each of the types below. No other binding has this name.
+  if (isFn(v, "fetch", "noSuchBindingMethod")) return "service";
   if (isFn(v, "prepare", "batch")) return "d1";
   if (isFn(v, "send", "sendBatch")) return "queue_producer";
   if (isFn(v, "head", "createMultipartUpload")) return "r2";
@@ -151,8 +154,23 @@ export function dispatchGate(observation, desired) {
     if (b && markable.has(b.type)) reasons.push("identity_unverified:" + name);
   }
   for (const name of desired.required_bindings || []) if (!m.bindings.some((b) => b.name === name)) reasons.push("missing_binding:" + name);
+  // Two entries for one name do not say which one stands, and a lookup would see
+  // only one of them: a revoked credential could pass as active.
+  for (const [k, key] of [["bindings", "name"], ["credential_refs", "ref"], ["network_targets", "endpoint"]]) {
+    if ([m, desired].some((x) => new Set((x[k] || []).map((e) => e[key])).size !== (x[k] || []).length)) reasons.push("duplicate_entry:" + k);
+  }
   const dcr = new Map((desired.credential_refs || []).map((c) => [c.ref, c.state]));
-  for (const c of m.credential_refs) if (dcr.get(c.ref) === "retired" && c.state === "active") reasons.push("retired_credential_active:" + c.ref);
+  // Only a credential the reviewed manifest calls active may be active; a retired,
+  // revoked or unlisted one may not.
+  for (const c of m.credential_refs) if (c.state === "active" && dcr.get(c.ref) !== "active") reasons.push(`${dcr.get(c.ref) ?? "unexpected"}_credential_active:${c.ref}`);
+  for (const [ref, state] of dcr) if (state === "active" && !m.credential_refs.some((c) => c.ref === ref && c.state === "active")) reasons.push("credential_not_active:" + ref);
+  // Consumers, triggers and targets are exactly the reviewed ones.
+  for (const [k, key] of [["consumers", (c) => `${c.queue} ${c.service}`], ["triggers", (t) => `${t.cron} ${t.job}`], ["network_targets", (t) => `${t.endpoint} ${t.via}`]]) {
+    const want = new Set((desired[k] || []).map(key)), have = new Set((m[k] || []).map(key));
+    if (want.size !== have.size || [...have].some((x) => !want.has(x))) reasons.push(`${k}_differ`);
+  }
+  if (m.service_identity !== desired.service_identity) reasons.push("service_identity_mismatch");
+  for (const b of m.bindings) if (!(desired.bindings || []).some((x) => x.name === b.name && x.type === b.type && x.ref === b.ref) && !DISPATCH_TYPES.has(b.type)) reasons.push("binding_differs:" + b.name);
   if (!m.network_targets.some((t) => t.via !== "simulator")) reasons.push("no_real_target");
   if ((m.migrations.latest || "0000") < (desired.migrations?.latest || "9999")) reasons.push("migrations_behind");
   return { allowed: reasons.length === 0, reasons };

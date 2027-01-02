@@ -555,6 +555,20 @@ try {
 }
 
 
+// The design's walk-through table (§9) and this suite name the same scenarios:
+// every row has a check whose name starts with its number, and every numbered
+// check has a row (#207 "each walk-through scenario has an expected outcome
+// that can be asserted on the simulator").
+{
+  const doc = (await import("node:fs")).readFileSync(new URL("../docs/architecture/node-connector.md", import.meta.url), "utf8");
+  const section = doc.slice(doc.indexOf("## 9. Walk-throughs"), doc.indexOf("## 10."));
+  const rows = [...section.matchAll(/^\| (\d+) \|/gm)].map((m) => m[1]);
+  const numbered = new Set(results.map((r) => (/^(\d+) /.exec(r.name) || [])[1]).filter(Boolean));
+  const noCheck = rows.filter((n) => !numbered.has(n));
+  const noRow = [...numbered].filter((n) => !rows.includes(n));
+  check("design walk-throughs and suite agree: every §9 row has a check, and every numbered check has a row", rows.length >= 9 && noCheck.length === 0 && noRow.length === 0, { noCheck, noRow });
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 process.exit(failed.length ? 1 : 0);

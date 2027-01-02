@@ -263,6 +263,22 @@ const slowSamples = [];
   check("p95 recorded by the recorder equals an independent reference over the in-window, in-ring samples only",
     got.p95_ms === ref && got.samples === inRing.length && inRing.length < 60, { got, ref, n: inRing.length });
 }
+{ // #209: a window that is saved and loaded again is the same window; a damaged entry is no measurement.
+  const T1 = 2_000_000_000, make = (saved) => createHealthRecorder({ clock: () => T1, saved });
+  const a = make();
+  for (const id of ["e1", "e2"]) {
+    a.observeHeads(id, CH, { latest: { number: id === "e1" ? 9 : 7, hash: "h" }, finalized: { number: 5, hash: "f" } }, T1);
+    for (let i = 0; i < 300; i++) a.record({ ok: i % 10 !== 0, error: { code: "timeout" }, endpointId: id, observedAt: T1 - i * 1000 }, { op: "getHead", latencyMs: i, chainId: CH });
+  }
+  a.compareFinalized("e2", CH, { block: 5, hash: "x" }, { hash: "y", endpointId: "e1" });
+  const saved = JSON.parse(JSON.stringify(a.dump())), b = make(saved), same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  check("a saved window gives the same metrics and health after loading", ["e1", "e2"].every((id) => same(a.metrics(id), b.metrics(id)) && same(a.evaluate(id, { max_head_lag_blocks: 1 }), b.evaluate(id, { max_head_lag_blocks: 1 }))) && b.evaluate("e2").reasons.includes("divergence"), b.evaluate("e2"));
+  check("…and an incident that was already open is not announced again", b.compareFinalized("e2", CH, { block: 5, hash: "x" }, { hash: "y", endpointId: "e1" }) === true && !b.notifications.some((n) => n.type === "divergence"), b.notifications);
+  const damage = [(e) => { e.head.number = "9"; }, (e) => { e.probeOk = "yes"; }, (e) => { e.errors[0][1].ok = 1e6; }, (e) => { e.latency.head[0] = [T1, "1"]; }, (e) => { e.latency.shell = []; }, (e) => { e.fallback.state = "best"; }, (e) => { delete e.divergence; }, (e) => { e.id = "e2"; }];
+  const left = damage.map((f) => { const s = structuredClone(saved); f(s.endpoints.e1); const r = make(s); return [r.evaluate("e1").state, r.evaluate("e2").metrics?.errors.requests]; });
+  check("a damaged entry reads unknown, and the other endpoint is kept", left.every(([x, n]) => x === "unknown" && n === 300), left);
+  check("nothing saved, or not an object: an empty recorder", [null, undefined, {}, "x", { endpoints: null, incidents: "x" }].every((s) => make(s).endpoints().length === 0));
+}
 check("slow: p95 for state reads recorded and above the 300 ms threshold → degraded", by.slow.metrics.latency.state.p95_ms > 300 && by.slow.health === "degraded" && by.slow.reasons.includes("p95:state"), by.slow.metrics.latency);
 check("divergent at a finalized block: divergence counted with a latest example → unhealthy", by.divergent.metrics.divergence.count === 3 && by.divergent.metrics.divergence.latest.block === 50 && by.divergent.health === "unhealthy", by.divergent.metrics.divergence);
 const divNotes = sent.filter((n) => n.type === "divergence");

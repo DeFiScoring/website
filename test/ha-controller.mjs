@@ -97,6 +97,7 @@ async function runScenario(sc, kind) {
         const n = fixtureNodes.get(step.node);
         if ("stall_at_head" in step) n.ep.stallAt(step.stall_at_head ? chain.head.number : null);
         if ("diverge_from" in step) n.ep.configure({ divergeFrom: step.diverge_from });
+        if ("wrong_network" in step) n.ep.configure({ wrongNetwork: step.wrong_network });
         break;
       }
       case "dispatch": r = co.dispatch(HOLDERS[step.key]); if (step.as) refs[step.as] = r.id; break;
@@ -166,7 +167,7 @@ async function runScenario(sc, kind) {
 for (const sc of scenarios) {
   const live = await runScenario(sc, "live");
   const spec = await runScenario(sc, "oracle");
-  const routeEv = (co) => co.events.filter((e) => ["promoted", "failback", "no_eligible_instance", "drain_started", "drain_blocked", "reply_rejected", "connect_refused"].includes(e.type))
+  const routeEv = (co) => co.events.filter((e) => ["promoted", "failback", "no_eligible_instance", "drain_started", "drain_blocked", "returned", "return_refused", "reply_rejected", "connect_refused"].includes(e.type))
     .map((e) => [e.type, e.instance ?? null, e.reason ?? null].join(":"));
   check(`agreement ${sc.name}: same route decisions, drains and rejections as the specification`, JSON.stringify(routeEv(live.co)) === JSON.stringify(routeEv(spec.co)), { live: routeEv(live.co), spec: routeEv(spec.co) });
   const acc = (a) => a.map((r) => [r.key, r.checkpoint, r.instance, r.value].join("@"));
@@ -316,6 +317,68 @@ const baseLive = (seed) => {
   await co.disconnect("a2"); await co.disconnect("a1");
   check("a stale standby is never promoted: serving none, standby_stale and no_eligible_instance recorded",
     co.route.serving === null && co.events.some((e) => e.type === "standby_stale" && e.instance === "b1") && co.events.at(-1).type === "no_eligible_instance", co.events.slice(-3));
+}
+{
+  // The evidence is read from the node, so everything can change meanwhile (#259, failback decision).
+  const drained = async (seed) => {
+    const w = baseLive(seed);
+    for (const id of ["a1", "b1"]) await w.co.connect(id);
+    await w.co.startDrain("a1", { reason: "disk" }); w.co.completeDrain("a1");
+    const adapter = w.fixtureNodes.get("node-a").adapter;
+    return { ...w, during: (fn) => w.fixtureNodes.get("node-a").ep.configure({ latencyMs: (op) => { const f = fn; fn = null; f?.(op); return 0; } }), adapter };
+  };
+  const states = [];
+  for (const [name, act] of [["drained again", (co) => { co.startDrain("a1", { reason: "again" }); }], ["disconnected", (co) => { co.disconnect("a1"); }]]) {
+    const w = await drained("return-" + name);
+    w.during(() => act(w.co));
+    await w.co.tick();
+    states.push([name, w.store.dump().drains.a1.state, w.co.events.some((e) => e.type === "returned")]);
+  }
+  check("an instance drained again, or gone, while its evidence is read does not come back on that evidence", states.every(([, s, r]) => s !== "returned" && !r) && states[0][1] === "draining" && states[1][1] === "complete", states);
+
+  const w = await drained("return-spare"), before = await w.co.startDrain("b1", { reason: "x" });
+  await w.co.tick();
+  const after = await w.co.startDrain("b1", { reason: "x" });
+  check("a drained replica counts as a spare only after its evidence", !before.ok && before.reason === "no_independent_spare" && after.ok && w.co.route.serving === "a1", { before, after });
+
+  const q = await drained("return-quiet");
+  q.fixtureNodes.get("node-a").ep.configure({ divergeFrom: 1 });
+  for (let k = 0; k < 4; k++) await q.co.tick();
+  check("the same refusal is recorded once, not at every tick", q.co.events.filter((e) => e.type === "return_refused").length === 1 && q.store.dump().drains.a1.refused === "parity_mismatch", q.co.events);
+
+  const p = await drained("return-restart"), again = makeLive({ chain: p.chain, nodes: p.nodes.map((n) => ({ ...n, endpoint: n.id === "node-a" ? { divergeFrom: 1 } : {} })), instances: topology.instances, minVersion: 2, leaseSeconds: 30, credentials: p.credentials, store: p.store });
+  await again.co.connect("a1");
+  check("a restart does not make a drained replica eligible: it reconnects, fails the check and nothing serves", again.co.route.serving === null && again.co.events.some((e) => e.type === "return_refused"), again.co.events);
+
+  // The canonical block is replaced, or the checkpoint moves on, while a node answers.
+  const moved = [];
+  for (const [name, next, diverge] of [["replaced", (cp) => ({ number: cp.number, hash: "0xother" }), null], ["advanced", (cp) => ({ number: cp.number + 1, hash: "0xnext" }), 1]]) {
+    const { chain } = steady("ha-return-cp-" + name);
+    let cp = { number: chain.finalizedNumber, hash: chain.blockByNumber(chain.finalizedNumber).hash }, armed = false;
+    const expected = { networkId: chain.networkId, genesisHash: chain.genesisHash };
+    const nodes = topology.nodes.map((n) => { const ep = createEndpoint(chain, { id: n.id, ...(n.id === "node-a" ? { divergeFrom: diverge } : {}) }); const ad = createSimulator205Adapter(iface, ep, { expected });
+      return { id: n.id, site: n.site, adapter: { ...ad, getBlock: async (q) => { const r = await ad.getBlock(q); if (armed) { armed = false; cp = next(cp); } return r; } } }; });
+    const co = createHaController({ nodes, instances: topology.instances, expected, checkpoint: () => cp, credentialState: () => "active", readValue: async () => ({ ok: false, error: { code: "unavailable" } }), clock: () => chain.clock.now() });
+    for (const id of ["a1", "b1"]) await co.connect(id);
+    await co.startDrain("a1", { reason: "disk" }); co.completeDrain("a1");
+    armed = true; await co.tick();
+    moved.push([name, co.store.dump().drains.a1.refused]);
+  }
+  check("a checkpoint that is replaced or moves on during the check never lets another block pass", moved.every(([, r]) => r === "parity_mismatch"), moved);
+
+  const f = await drained("return-by-operator"), fb = await f.co.failback("a1");
+  check("an operator's failback is evidence too: the replica is marked as returned", fb.ok && f.store.dump().drains.a1.state === "returned" && f.store.dump().drains.a1.hash === fb.evidence.hash, f.store.dump().drains);
+
+  // It returned, serves, and is asked for as a spare after its node diverged.
+  const v = await drained("return-serving"); await v.co.tick(); await v.co.failback("a1");
+  v.fixtureNodes.get("node-a").ep.configure({ divergeFrom: 1 });
+  const sp = await v.co.startDrain("b1", { reason: "x" });
+  await v.co.tick();
+  check("a serving replica that fails a later check is no spare, and the next tick moves the route off it", !sp.ok && v.co.route.serving === "b1", { sp, route: v.co.route });
+
+  const two = await drained("return-parallel");
+  await Promise.all([two.co.tick(), two.co.tick(), two.co.disconnect("b1")]);
+  check("checks in parallel give one route and one return", two.co.route.serving === "a1" && two.co.events.filter((e) => e.type === "returned").length === 1, two.co.events);
 }
 {
   // A draining instance is never promoted again while the drain is in force.

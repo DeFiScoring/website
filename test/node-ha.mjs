@@ -75,6 +75,7 @@ async function runScenario(sc, makeController = createOracle) {
         const n = (co.fixtureNodes || nodeControl).get(step.node);
         if ("stall_at_head" in step) n.ep.stallAt(step.stall_at_head ? chain.head.number : null);
         if ("diverge_from" in step) n.ep.configure({ divergeFrom: step.diverge_from });
+        if ("wrong_network" in step) n.ep.configure({ wrongNetwork: step.wrong_network });
         break;
       }
       case "dispatch": r = co.dispatch(HOLDERS[step.key]); if (step.as) refs[step.as] = r.id; break;

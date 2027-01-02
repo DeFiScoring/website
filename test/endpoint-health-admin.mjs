@@ -8,7 +8,7 @@ import { consoleWorld } from "./lib/console-world.mjs";
 import { sample } from "./lib/health-samples.mjs";
 import * as H from "../scripts/workerd-harness.mjs";
 import { D1 } from "./d1.mjs";
-import { createHealthRecorder, healthGate, LATENCY_CLASSES, REASON_CODES } from "../worker/lib/chain/health.js";
+import { createHealthRecorder, healthGate, DEFAULTS, LATENCY_CLASSES, REASON_CODES } from "../worker/lib/chain/health.js";
 import { createD1HealthStore, recordHealthSnapshot, HEALTH_TABLE, dayOf } from "../worker/lib/chain/health-store-d1.js";
 import { storedHealthView, servedHealth } from "../worker/lib/chain/health-view.js";
 import { ERROR_CODES } from "../worker/lib/chain/interface.js";
@@ -222,7 +222,7 @@ check("the shim and workerd give the same results", same(shim, workerd));
     check(`page ${n}: no control`, !/<(button|form|input|select|a)\b/i.test(html));
   }
   for (const [n, render] of [["list", fleet], ["detail", node]]) {
-    const old = render(served({}, now + MIN + 1)), gone = render(null, "unavailable"), empty = render(servedHealth(ID, null, now), "not_recorded");
+    const old = render(served({}, now + DEFAULTS.probeIntervalMs + 1)), gone = render(null, "unavailable"), empty = render(servedHealth(ID, null, now), "not_recorded");
     check(`page ${n}: an old measurement reads Unknown, never healthy, connected or 0 blocks behind`, /pill--unknown/.test(old) && !/pill--(healthy|connected)|0 blocks|Last switch/.test(old) && old.includes("Not probed recently") && old.includes("Block 1200"), old);
     check(`page ${n}: unavailable is said, and nothing reads healthy`, gone.includes('data-health="unavailable"') && gone.includes("Unknown") && !/pill--healthy/.test(gone), gone);
     check(`page ${n}: nothing stored is said`, empty.includes('data-health="not_recorded"') && !/pill--healthy/.test(empty), empty);

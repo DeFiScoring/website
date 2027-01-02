@@ -704,18 +704,18 @@
   {
    "slot": "0083",
    "file": "0083_ha_controller_state.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 259,
-   "pr": 1713,
-   "note": "claimed by DFS-20261223-S08N on #200 (issuecomment-8067262920); ha_routes, ha_drains, ha_drain_events: durable state of the replica controller; additive, nothing in the Worker writes it yet"
+   "note": "claimed by DFS-20261223-S08N on #200 (issuecomment-8067262920); ha_routes, ha_drains, ha_drain_events: durable state of the replica controller; additive, nothing in the Worker writes it yet",
+   "sha256": "211f842440bf0eb7f9bc07f3a52b0de4ebda5504ab4b1c769087edf42ccdca5f"
   },
   {
    "slot": "0084",
    "file": "0084_endpoint_notices.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 214,
-   "pr": 1713,
-   "note": "claimed by DFS-20261224-S08V on #200 (issuecomment-8067647961); endpoint_notices: delivery state of operator notices for the automatic guard; additive, nothing in the Worker writes it yet"
+   "note": "claimed by DFS-20261224-S08V on #200 (issuecomment-8067647961); endpoint_notices: delivery state of operator notices for the automatic guard; additive, nothing in the Worker writes it yet",
+   "sha256": "292ddf68b7db7b7ce824f14ec2f5065b7bb0aaf5c0973a679ccad460714d0f41"
   },
   {
    "slot": "0085",
@@ -728,10 +728,10 @@
   {
    "slot": "0086",
    "file": "0086_ha_controller_guards.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 259,
-   "pr": 1713,
-   "note": "claimed by DFS-20261225-S03 on #200; triggers only, needs 0083: a route keeps its chain id, and a drain cannot be removed, renamed or given another ending"
+   "note": "claimed by DFS-20261225-S03 on #200; triggers only, needs 0083: a route keeps its chain id, and a drain cannot be removed, renamed or given another ending",
+   "sha256": "804bece147fd903deabd636959602ccbb57ecaba1e6bb8e4874b75995b4503be"
   },
   {
    "slot": "0087",
@@ -1298,6 +1298,12 @@
    "status": "implemented"
   },
   {
+   "name": "endpoint_notices",
+   "owner_issue": 214,
+   "migration": "0084",
+   "status": "implemented"
+  },
+  {
    "name": "endpoint_health_daily",
    "owner_issue": 209,
    "migration": "0089",
@@ -1732,6 +1738,24 @@
    "name": "report_record_events",
    "owner_issue": 234,
    "migration": "0072",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_routes",
+   "owner_issue": 259,
+   "migration": "0083",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_drains",
+   "owner_issue": 259,
+   "migration": "0083",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_drain_events",
+   "owner_issue": 259,
+   "migration": "0083",
    "status": "implemented"
   },
   {

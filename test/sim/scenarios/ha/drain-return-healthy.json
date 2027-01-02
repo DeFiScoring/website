@@ -1,0 +1,17 @@
+{
+  "name": "drain-return-healthy",
+  "title": "After a drain, a healthy replica is checked by the controller, is then a spare again, and takes over when the other one is lost",
+  "steps": [
+    {"do": "connect", "instance": "a1", "expect": {"ok": true}},
+    {"do": "connect", "instance": "b1", "expect": {"ok": true}},
+    {"expect_route": {"serving": "a1"}},
+    {"do": "drain", "instance": "a1", "reason": "os-update", "expect": {"ok": true}},
+    {"expect_route": {"serving": "b1"}},
+    {"do": "complete_drain", "instance": "a1", "expect": {"ok": true}},
+    {"do": "tick", "seconds": 10, "expect_event": {"type": "returned", "instance": "a1"}},
+    {"expect_route": {"serving": "b1"}},
+    {"do": "disconnect", "instance": "b1"},
+    {"expect_route": {"serving": "a1"}},
+    {"do": "read", "key": "C", "expect": {"ok": true, "instance": "a1"}}
+  ]
+}

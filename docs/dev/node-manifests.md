@@ -110,9 +110,40 @@ rehearsal's credential states downgrade-only and through the table's own edges
 NODE_RESTORE_CRED_OUT=restore-cred-ledger.json node test/node-restore-credentials.mjs
 ```
 
+### CI preflight over every reviewed manifest
+
+`scripts/node-manifest-preflight.mjs` runs the validator above over a whole
+directory of reviewed manifests (default `test/fixtures/node-manifests`). It is
+read-only and offline. It fails (exit 1) when:
+
+- a `*.desired.json` fails preflight;
+- two desired manifests name the same environment;
+- an `*.effective.json` has no desired manifest for its environment, or two of
+  them name the same environment;
+- a reconcile is `blocked` (for example a retired credential still active);
+- a desired migration level has no file in `migrations/`;
+- a file is unreadable JSON, is not an object (`null` included), writes one key
+  twice, or has neither suffix;
+- a credential, target or binding is listed twice, in either manifest;
+- the directory has no desired manifest.
+
+`drifted` and `awaiting_binding` are reported and do not fail, because an
+unbound environment is the normal state until the owner provisions it.
+`--strict` fails on them too (exit 2). Errors name a file, a path and a code,
+never the value.
+
+```bash
+node scripts/node-manifest-preflight.mjs            # the reviewed fixtures
+node scripts/node-manifest-preflight.mjs --strict path/to/manifests
+```
+
+`test/control-plane-observe.mjs` runs it as its own process and over scratch
+copies with one defect each, so `npm test` in CI already covers the reviewed
+manifests. No separate workflow step is needed.
+
 **Limits.** The manifest format (`node-control-plane-manifest/1`) is a
 proposal. The real manifests, bindings, credential handling, the read-only
-reconciliation job, the authorized apply path and CI wiring belong to the
+reconciliation job, the authorized apply path belong to the
 control-plane implementation (session 08 and the release-lane owners). This
 tool is meant to be what that job calls, and its format will follow theirs.
 Real-infrastructure prerequisites are tracked in #202.

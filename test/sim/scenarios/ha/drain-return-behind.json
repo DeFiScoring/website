@@ -1,0 +1,32 @@
+{
+  "name": "drain-return-behind",
+  "title": "After a drain, a replica behind the finalized checkpoint stays out, and comes back by itself once it has caught up",
+  "steps": [
+    {"do": "connect", "instance": "a1", "expect": {"ok": true}},
+    {"do": "connect", "instance": "b1", "expect": {"ok": true}},
+    {"expect_route": {"serving": "a1"}},
+    {"do": "drain", "instance": "a1", "reason": "os-update", "expect": {"ok": true}},
+    {"expect_route": {"serving": "b1"}},
+    {"do": "node", "node": "node-a", "stall_at_head": true},
+    {"do": "chain_advance", "blocks": 1, "finalize": 1},
+    {"do": "heartbeat", "instance": ["a1", "b1"]},
+    {"do": "chain_advance", "blocks": 1, "finalize": 1},
+    {"do": "heartbeat", "instance": ["a1", "b1"]},
+    {"do": "chain_advance", "blocks": 1, "finalize": 1},
+    {"do": "heartbeat", "instance": ["a1", "b1"]},
+    {"do": "chain_advance", "blocks": 1, "finalize": 1},
+    {"do": "heartbeat", "instance": ["a1", "b1"]},
+    {"do": "chain_advance", "blocks": 1, "finalize": 1},
+    {"do": "heartbeat", "instance": ["a1", "b1"]},
+    {"do": "complete_drain", "instance": "a1", "expect": {"ok": true}},
+    {"do": "heartbeat", "instance": ["a1", "b1"]},
+    {"do": "tick", "seconds": 10, "expect_event": {"type": "return_refused", "instance": "a1", "reason": "not_caught_up"}},
+    {"do": "disconnect", "instance": "b1"},
+    {"expect_route": {"serving": null}},
+    {"do": "read", "key": "C", "expect": {"ok": false, "reason": "no_eligible_instance"}},
+    {"do": "node", "node": "node-a", "stall_at_head": false},
+    {"do": "tick", "seconds": 10},
+    {"expect_route": {"serving": "a1"}},
+    {"do": "read", "key": "C", "expect": {"ok": true, "instance": "a1"}}
+  ]
+}
