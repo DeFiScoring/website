@@ -71,6 +71,8 @@ console.log("keys");
   const fresh = async (over = {}) => A.confirmKey("d", A.draftKey("d", { ...want, ...over }).draft);
   const short = await fresh({ expires_at: clock.at + HOUR }); await A.rotateKey("d", short.key.id, { overlap_ms: 7 * DAY });
   check("an overlap never gives the old key a later end", (await A.resolve(await digest(short.key_once))).key.expires_at === clock.at + HOUR);
+  A.setRole("o", "d", "owner"); const kept2 = await fresh(); const up = [A.setRole("o", "d", "developer"), A.setRole("o", "d", "owner"), A.setRole("o", "d", "developer")];
+  check("a move between two roles with key rights ends no key", up.every((r) => r.ok && r.keys_ended === 0) && (await A.resolve(await digest(kept2.key_once))).key.state === "active"); A.revokeKey("o", kept2.key.id);
   const owned = await A.confirmKey("o", A.draftKey("o", want).draft), k4 = await fresh(); await fresh();
   // In the middle of the work: the draft is confirmed, or the key replaced, while the person loses the right.
   const d1 = A.draftKey("d", want), d2 = A.draftKey("d", want), count = A.keys("o").keys.length, busy = [A.confirmKey("d", d1.draft), A.rotateKey("d", owned.key.id, { overlap_ms: 0 })];
@@ -83,7 +85,7 @@ console.log("keys");
   const C = createAccount({ organization: { id: "org_3", state: "active" }, grant: { chains: ["1"], methods: ["eth_getLogs"] }, now: () => T, random: (b) => "1".repeat(b * 2), members: [{ id: "a", role: "owner" }], projects: [{ id: "p1" }] }), half = C.confirmKey("a", C.draftKey("a", want).draft); C.closeProject("a", "p1");
   check("nor does a project that closes meanwhile", (await half).code === "not_found" && C.keys("a").keys.length === 0);
   const d3 = A.draftKey("o", want); check("only an owner closes a project", A.closeProject("f", "p1").code === "not_allowed" && A.closeProject("o", "x").code === "not_found" && A.closeProject("o", "p1").ok && A.closeProject("o", "p1").code === "not_found" && A.log().at(-1).action === "project_closed");
-  check("a closed project gets no key, and its keys say so to the gateway", (await A.confirmKey("o", d3.draft)).code === "not_found" && (await A.resolve(await digest(owned.key_once))).project.state === "closed");
+  check("a closed project gets no key, and its keys say so to the gateway", (await A.confirmKey("o", d3.draft)).code === "not_found" && (await A.resolve(await digest(owned.key_once))).project.state === "closed" && A.keys("o").keys.find((k) => k.id === owned.key.id).state === "project_closed" && (await A.rotateKey("o", owned.key.id, { overlap_ms: 0 })).code === "not_found");
   const B = createAccount({ organization: { id: "org_2", state: "active" }, grant: { chains: [], methods: [] }, now: () => T, random: (b) => "0".repeat(b * 2), members: [{ id: "a", role: "owner" }, { id: "b", role: "owner" }], projects: [] });
   check("a removed owner does not count: the last real one stays", B.removeMember("a", "b").ok && B.removeMember("a", "a").code === "last_owner" && B.setRole("a", "a", "developer").code === "last_owner");
 }

@@ -106,6 +106,9 @@ try {
     await pick("Request", "transfers"); await send(/Answered/); assert.match(await page.locator("#answer").textContent(), /0x[0-9a-f]{40}/);
     const asked_id = await page.locator("#request-id").inputValue(); await pick("View as", "mem_fin");
     assert.deepEqual([await text("result"), await page.locator("#answer").textContent(), await text("receipt"), await page.locator("#request-id").inputValue(), await button("Have support reverse this charge").count(), await page.locator("#use-key option").count()], ["Nothing sent yet.", "Nothing sent yet.", "", "", 0, 1], "finance sees no earlier request and is offered no key");
+    // The role changes while the answer is on its way.
+    await pick("View as", "mem_dev"); await page.evaluate(() => { document.getElementById("send").click(); const m = document.getElementById("member"); m.value = "mem_fin"; m.dispatchEvent(new Event("change")); });
+    await page.waitForFunction(() => !document.getElementById("send").disabled); await page.waitForTimeout(50); assert.deepEqual([await text("result"), await page.locator("#answer").textContent(), await text("receipt")], ["Nothing sent yet.", "Nothing sent yet.", ""], "a late answer is not shown to the next role");
     await send(/HTTP 401/); await page.getByLabel("Request ID", { exact: true }).fill(asked_id); await button("Look up").click(); await says("lookup-status", /may not do that/);
     await pick("View as", "mem_owner"); await page.getByRole("button", { name: "Remove Developer (sample)" }).click(); await says("people-status", /Keys ended: 1/); assert.match(await text("keys"), /its maker lost the right/); await send(/HTTP 401/);
 

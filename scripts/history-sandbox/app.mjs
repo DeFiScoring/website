@@ -49,7 +49,7 @@ function showRequest() {
 }
 function showKeys() {
   const may = s.account.can(s.actor, "manage_keys"), r = s.account.keys(s.actor), list = r.ok ? r.keys : [], chosen = $("use-key").value;
-  const words = { active: "active", ending: "ends soon", expired: "ended", revoked: "revoked", maker_removed: "ended, because its maker lost the right to manage keys" };
+  const words = { active: "active", ending: "ends soon", expired: "ended", revoked: "revoked", maker_removed: "ended, because its maker lost the right to manage keys", project_closed: "ended, because its project is closed" };
   fill("keys", list.map((k) => {
     const li = el("li"), act = el("div", "", { className: "actions" }), name = `${k.label}, ending in ${k.ending_in}`;
     li.append(el("strong", k.label), ` …${k.ending_in}: ${words[k.state]}. ${project(k.project)}. ${k.chains.map(chain).join(", ")}. Until ${utc(k.expires_at)}.`);

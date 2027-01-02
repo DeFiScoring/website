@@ -32,7 +32,7 @@ export function createAccount({ organization, grant, members, projects, now, ran
   const allowed = (actor, action) => can(people.get(actor), action);
   const note = (actor, action, id) => log.push({ at: now(), actor, action, id });
   const live = (k) => k.revoked_at === null && now() < k.expires_at;
-  const state = (k) => (k.maker_ended ? "maker_removed" : k.revoked_at !== null ? "revoked" : now() >= k.expires_at ? "expired" : k.rotated_to ? "ending" : "active");
+  const state = (k) => (k.maker_ended ? "maker_removed" : k.revoked_at !== null ? "revoked" : now() >= k.expires_at ? "expired" : places.get(k.project)?.state !== "active" ? "project_closed" : k.rotated_to ? "ending" : "active");
   // No digest and no part of the key beyond its last four characters.
   const shown = (k) => ({ id: k.id, label: k.label, project: k.project, chains: [...k.chains], methods: [...k.methods], ending_in: k.ending_in, made_by: k.made_by, made_at: k.made_at, expires_at: k.expires_at, state: state(k) });
 
@@ -86,7 +86,7 @@ export function createAccount({ organization, grant, members, projects, now, ran
     async rotateKey(actor, id, { overlap_ms }) {
       const old = keys.get(id);
       if (!allowed(actor, "manage_keys")) return no("not_allowed");
-      if (!old || !live(old)) return no("not_found");
+      if (!old || !live(old) || places.get(old.project)?.state !== "active") return no("not_found");
       if (old.rotated_to) return no("already_rotated");
       if (!Number.isSafeInteger(overlap_ms) || overlap_ms < 0 || overlap_ms > MAX_OVERLAP_MS) return no("invalid_overlap");
       old.rotated_to = "pending";
