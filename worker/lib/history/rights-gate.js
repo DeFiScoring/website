@@ -7,7 +7,8 @@
 //
 //   policy()           the current record (never a copy the caller kept)
 //   cache              { get(key), put(key, { value, artifact }) } or null
-//   charge(receipt)    books one successful answer; #1882 owns what it does
+//   usable(value)      false for a cached answer that is damaged: a miss
+//   charge(receipt, value)  books one successful answer (paid-read.js, #1882)
 //
 // candidates: [{ id, parts, read(), live | artifact }] in order of preference. `parts`
 // names every source of the answer, enrichment included. Each candidate says what
@@ -20,7 +21,7 @@ import { historyDecision, storedDecision } from './commercial-policy.js';
 
 const refusal = (reason, refused = []) => ({ ok: false, reason, refused, charged: false });
 
-export function createRightsGate({ policy, charge, cache = null, now = () => Date.now() }) {
+export function createRightsGate({ policy, charge, cache = null, usable = async () => true, now = () => Date.now() }) {
   const current = () => { try { return policy(); } catch { return null; } };
   const sameParts = (a, b) => { const k = (ps) => JSON.stringify(ps.map((p) => JSON.stringify([p?.source, p?.method, p?.data_type])).sort()); return Array.isArray(a) && Array.isArray(b) && k(a) === k(b); };
   const decide = (c, request) => {
@@ -32,7 +33,7 @@ export function createRightsGate({ policy, charge, cache = null, now = () => Dat
 
   async function deliver(value, decision, from, allowed) {
     const receipt = { from, grants: decision.grants };
-    try { await charge(receipt); } catch { return refusal('charge_failed'); }
+    try { await charge(receipt, value); } catch { return refusal('charge_failed'); }
     // Charging waits too. A grant that ended meanwhile is reported, so that the charge can be reversed.
     const still = allowed();
     return still.permitted ? { ok: true, value, charged: true, ...receipt } : { ...refusal(still.reason), charged: true, reverse_charge: receipt };
@@ -54,8 +55,12 @@ export function createRightsGate({ policy, charge, cache = null, now = () => Dat
       // Only what a permitted candidate could have answered: a cache never widens the choice of sources.
       if (hit?.artifact?.store === 'cache' && open.some((c) => sameParts(parts, c.parts))) {
         const allowed = () => storedDecision(current(), hit.artifact, request, now());
-        const d = allowed();
-        if (d.permitted) return deliver(hit.value, d, 'cache', allowed);
+        if (allowed().permitted) {
+          let good = false;
+          try { good = await usable(hit.value); } catch { /* not readable: a miss */ }
+          const d = allowed(); // checking waits too
+          if (good && d.permitted) return deliver(hit.value, d, 'cache', allowed);
+        }
       }
     }
 

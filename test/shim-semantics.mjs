@@ -184,6 +184,7 @@ const rejects = async (fn) => { try { await fn(); return null; } catch (e) { ret
     "test/intel-channel-store.mjs": "other", "test/intel-collector.mjs": "other", "test/intel-ingest.mjs": "other", "test/intel-pipeline.mjs": "other", "test/intel-quarantine.mjs": "other", "test/intel-r2-cas.mjs": "other",
     "test/pro-revocation-restore.mjs": "other", "test/revocation-ledger.mjs": "other", "test/security-authz-sharing.mjs": "other",
     "test/commercial-history-rights.mjs": "other",
+    "test/history-ledger.mjs": "other",
     "test/d1.mjs": "shared",
   };
   const files = [];
