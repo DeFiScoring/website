@@ -57,6 +57,11 @@ as `shadow`, with the reason `record_not_approved` or `shadow_only`.
 | One routed read, `on` | 2,500 ms |
 | All routed reads of a request, `on` | 8,000 ms and 300 reads |
 
+A bound ends the requests too. At the limit every request that the read started
+is aborted, no further one is sent, and its slot under the endpoint's
+concurrency limit is free again. The same holds for reads still under way when
+`settle()` returns.
+
 After a timeout, a wrong network, a replaced block or a missing route, the chain
 is not tried again in that request.
 

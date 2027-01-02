@@ -86,33 +86,41 @@ function holdingsOf(rows) {
  *   chain     the registry's chain row: id, expected_network_id, expected_genesis_hash
  *   head      for moralis: () => the envelope of a getHead(latest) from a source of this chain
  *   fetch     sends every request; a caller with an allowance counts them here
- *   acquire   () => the release function of one request, or throws an EgressError: the limits of the registry row
+ *   acquire   (signal) => the release function of one request, or throws an EgressError: the limits of the registry row
  */
 export function createManagedAdapter(env, { provider, chain, endpointId = `${provider}:${chain?.id}`, head = null, fetch: send = scoringFetch, acquire = null, timeoutMs = 10_000, clock = () => Date.now(), verified = identities } = {}) {
   if (!MANAGED_PROVIDERS.includes(provider)) throw new TypeError("no managed adapter for provider " + provider);
   const config = CHAINS.find((c) => c.id === chain?.id);
   if (!config || chain.expected_network_id !== `eip155:${config.chainId}` || !isHash(chain.expected_genesis_hash)) throw new TypeError("expected identity required");
 
-  /** Every request passes the endpoint's own limits first. A spent one is the source's, and another source may answer. */
-  async function limited(...args) {
-    if (!acquire) return send(...args);
-    let release;
-    try { release = await acquire(); }
-    catch (e) { throw new ChainError("rate_limited", ["rate_exhausted", "concurrency_exhausted", "daily_ceiling"].includes(e?.code) ? e.code : "limit_unreadable"); }
-    try { return await send(...args); } finally { release(); }
+  /** The endpoint's own limits. A spent one is the source's, and another source may answer. */
+  async function slot(signal) {
+    if (!acquire) return () => {};
+    try { return await acquire(signal); }
+    catch (e) { throw e?.code === "timeout" ? new ChainError("timeout", "timeout") : new ChainError("rate_limited", ["rate_exhausted", "concurrency_exhausted", "daily_ceiling"].includes(e?.code) ? e.code : "limit_unreadable"); }
   }
 
-  /** One request within the time limit, with the key in place before anything is sent. */
+  /**
+   * One request within the time limit, with the key in place before anything is sent. It holds its slot until the
+   * whole answer was read. `request` sends through the fetch it is given, which ends with the time limit.
+   */
   async function ask(name, request) {
     if (!managedKey(env, name)) throw new ChainError("unavailable", "no_credential");
     const limit = new AbortController();
     let timer;
     const late = new Promise((_, no) => { timer = setTimeout(() => { no(new ChainError("timeout", "timeout")); limit.abort(); }, timeoutMs); });
-    try { return await Promise.race([request(limit.signal), late]); }
+    const held = async () => {
+      const release = await slot(limit.signal);
+      try {
+        if (limit.signal.aborted) throw new ChainError("timeout", "timeout");
+        return await request((url, init) => send(url, { ...init, signal: limit.signal }));
+      } finally { release(); }
+    };
+    try { return await Promise.race([held(), late]); }
     catch (e) { throw managedError(e); }
     finally { clearTimeout(timer); }
   }
-  const explorer = (params) => ask("etherscan", (signal) => etherscanCall(config, env, params, signal, limited));
+  const explorer = (params) => ask("etherscan", (via) => etherscanCall(config, env, params, undefined, via));
 
   async function blockAt(number) {
     const b = await explorer({ module: "proxy", action: "eth_getBlockByNumber", tag: "0x" + number.toString(16), boolean: "false" });
@@ -148,7 +156,7 @@ export function createManagedAdapter(env, { provider, chain, endpointId = `${pro
       try { h = await head?.(); } catch { /* no head; its text is not passed on */ }
       if (!h?.ok || h.finality !== "latest") throw new ChainError("unavailable", "no_head");
       const block = { number: h.value.number, hash: h.value.hash };
-      return { value: holdingsOf(await ask("moralis", () => moralisTokens(config, env, who, limited))), block, finality: "latest" };
+      return { value: holdingsOf(await ask("moralis", (via) => moralisTokens(config, env, who, via))), block, finality: "latest" };
     },
   } : {
     async identifyNetwork() {

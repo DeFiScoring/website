@@ -84,4 +84,6 @@ off by default.
 
 The chain reader gives the adapter `acquire`, which holds every request to the limits of its registry row (#212). A spent
 limit is `rate_limited` with the reason (`rate_exhausted`, `concurrency_exhausted`, `daily_ceiling`), and nothing is sent.
+A request holds its slot until its whole answer was read, and gives it up at the time limit. A slot that comes after the
+time limit is given back and nothing is sent.
 Each chain has its own row, but a provider has one key for all of them: the limits do not add up over chains.

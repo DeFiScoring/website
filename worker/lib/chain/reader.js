@@ -24,6 +24,7 @@
 // never a wallet, call data, an answer, a URL or a credential.
 // ----------------------------------------------------------------------------
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { MANAGED_PROVIDERS, createManagedAdapter, managedKey } from "./adapters/managed.js";
 import RECORD from "../../../docs/decisions/rating-source-modes.json" with { type: "json" };
 import { candidates, loadRegistry } from "../provider-registry.js";
@@ -67,6 +68,16 @@ function within(promise, ms) {
   let timer;
   const limit = new Promise((resolve) => { timer = setTimeout(() => resolve(TIMED_OUT), Math.max(0, ms)); });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+// The end of the routed read that is running. What it started is not waited for after its time limit, so its
+// requests have to end with it: they would hold their slots, and more would be sent for an answer nobody reads.
+const reading = new AsyncLocalStorage();
+const both = (...signals) => { const s = signals.filter(Boolean); return s.length > 1 ? AbortSignal.any(s) : s[0] ?? null; };
+/** `start` within `ms`. Once that is over, for any reason, every request it started is ended and no further one is sent. */
+function bounded(start, ms) {
+  const end = new AbortController();
+  return reading.run(both(reading.getStore(), end.signal), () => within((async () => start())(), ms).finally(() => end.abort()));
 }
 
 const listOf = (v) => (typeof v === "string" ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
@@ -142,7 +153,7 @@ export function inputSources(reader, inputs, chains) {
  */
 export async function chainReader(env, {
   family, readClass = "interactive", now = () => Date.now(), record = RECORD, profile = "production",
-  isHealthy = () => true, fetch = scoringFetch, buildAdapter = null, limits: limitsIn = {}, log: logIn = writeLog,
+  isHealthy = () => true, fetch: via = scoringFetch, buildAdapter = null, limits: limitsIn = {}, log: logIn = writeLog,
   routingKey: keyIn = null, random = Math.random, finalityPolicies = NO_POLICIES,
   requestLimits = LIMITS, requestCounter = null,
 } = {}) {
@@ -183,13 +194,18 @@ export async function chainReader(env, {
   const deferred = [];
   let reads = 0;
 
-  const acquire = (endpoint) => requestLimits.acquire(endpoint, { counter: requestCounter });
+  const acquire = (endpoint, signal) => requestLimits.acquire(endpoint, { counter: requestCounter, signal: both(signal, reading.getStore()) });
+  const send = async (url, init) => {
+    const signal = both(init?.signal, reading.getStore());
+    signal?.throwIfAborted();
+    return via(url, signal ? { ...init, signal } : init);
+  };
   // A managed provider names no final block, so it has no adapter for a published read.
   const managed = (endpoint, provider, chain) => (readClass !== "interactive" || !MANAGED_PROVIDERS.includes(provider.id) ? null
-    : createManagedAdapter(env, { provider: provider.id, chain, fetch, endpointId: endpoint.id, acquire: () => acquire(endpoint), head: () => read(chain.id, "getHead", { tag: "latest" }) }));
+    : createManagedAdapter(env, { provider: provider.id, chain, fetch: send, endpointId: endpoint.id, acquire: (signal) => acquire(endpoint, signal), head: () => read(chain.id, "getHead", { tag: "latest" }) }));
   const build = buildAdapter || ((endpoint, provider, chain) => (provider.kind === "managed" ? managed(endpoint, provider, chain) : provider.kind !== "https_rpc" || !endpoint.locator_ref || chain.family !== "evm" ? null
     : createCompatAdapter(env, { endpoint_id: endpoint.id, read_class: readClass }, {
-      rpcCall, fetch, budget: { acquire }, expected: { networkId: chain.expected_network_id, genesisHash: chain.expected_genesis_hash },
+      rpcCall, fetch: send, budget: { acquire: (row, { signal } = {}) => acquire(row, signal) }, expected: { networkId: chain.expected_network_id, genesisHash: chain.expected_genesis_hash },
     }).adapter));
 
   /** Egress takes an endpoint without credential rows for a keyless one. Here it is not, when its provider declares a credential. */
@@ -252,10 +268,10 @@ export async function chainReader(env, {
     reads++;
     let r;
     try {
-      r = await within((async () => {
+      r = await bounded(async () => {
         const route = await routeOf(capability);
         return route.router ? route.router.read(op, request, { routingKey }) : refused(route.reason);
-      })(), Math.min(limits.readMs, left));
+      }, Math.min(limits.readMs, left));
     } catch { r = refused("reader_error"); }
     if (r === TIMED_OUT) r = refused("timeout");
     if (r.ok) return r;
@@ -464,7 +480,7 @@ export async function chainReader(env, {
       const queue = deferred.splice(0), end = now() + limits.shadowMs;
       for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }
       const lane = async () => { while (queue.length && now() < end && reads < limits.maxShadowReads) await queue.shift()(end - now()); };
-      try { await within(Promise.all([lane(), lane(), lane(), lane()]), limits.shadowMs); } catch { /* a comparison never throws */ }
+      try { await bounded(() => Promise.all([lane(), lane(), lane(), lane()]), limits.shadowMs); } catch { /* a comparison never throws */ }
       const skipped = queue.splice(0).length;
       if (skipped) log({ event: "chain_reader_shadow_skipped", family, skipped, reason: reads >= limits.maxShadowReads ? "read_limit" : "time_limit" });
     },

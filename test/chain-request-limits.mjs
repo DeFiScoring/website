@@ -7,6 +7,7 @@ import { createEndpoint } from "./sim/endpoints.mjs";
 import { handleRpc } from "./sim/rpc-shim.mjs";
 import { chainReader } from "../worker/lib/chain/reader.js";
 import { createLimits, limitsOf } from "../worker/lib/chain/request-limits.js";
+import { createBudget, rpcCall } from "../worker/lib/chain/egress.js";
 import { createManagedAdapter } from "../worker/lib/chain/adapters/managed.js";
 import { createHttpsRpcAdapter, egressTransport } from "../worker/lib/chain/adapters/https-rpc.js";
 import { endpointSummary } from "../worker/lib/chain/enrollment.js";
@@ -141,6 +142,118 @@ async function one(limits, opts) { await set("fx-a:ethereum", { ...FREE, ...limi
   const ad = (acquire) => createManagedAdapter(env, { provider: "etherscan", chain: genesis, fetch: fetchStub, acquire, verified: new Map() });
   const ok = await ad(async () => { out++; return () => { out--; }; }).getHead({ tag: "latest" }), no = await ad(async () => { throw new Error("synthetic text"); }).getHead({ tag: "latest" });
   check("every slot is given back, and a limit that fails otherwise is rate_limited without its text", ok.ok && out === 0 && no.error.code === "rate_limited" && no.error.detail === "limit_unreadable", { ok, no, out });
+}
+
+/* ---------- time limits, slots and who may send ---------- */
+{
+  const wait = (ms) => new Promise((d) => setTimeout(d, ms)), never = () => new Promise(() => {});
+  // A source that never answers and does not listen to the end of the request either.
+  for (const [id, op, req] of [["fx-a:ethereum", "getBalanceAt", { address: A, block: 3 }], ["moralis:ethereum", "indexTokenHoldings", { address: A }], ["etherscan:ethereum", "indexFirstTransaction", { address: A }]]) {
+    const own = (u) => (id.startsWith("fx-a") ? u.hostname === host("fx-a") : u.hostname.includes(id.split(":")[0])), lim = instance();
+    await set(id, { ...FREE, rate_concurrency: 1 });
+    let hangs = true, signals = [];
+    const fetch = (url, init) => { if (hangs && own(new URL(String(url)))) { signals.push(init?.signal); return never(); } return fetchStub(url, init); };
+    const opts = { requestLimits: lim, fetch, limits: { readMs: 60 } };
+    const r = await (await reader(opts)).read("ethereum", op, req);
+    check(`${id}: a source that hangs ends with the read, and its slot is free at once`, !r.ok && r.reason === "timeout" && signals.length === 1 && signals[0]?.aborted === true && lim.inflight(id) === 0, { r, n: signals.length, held: lim.inflight(id) });
+    hangs = false; sent = [];
+    const again = await (await reader(opts)).read("ethereum", op, req);
+    check(`${id}: the next reader of the instance is served by it`, again.ok && again.endpointId === id, again);
+    await set(id, FREE);
+  }
+  // A node whose first identity answer comes too late: the second call is not sent any more.
+  {
+    await set("fx-b:ethereum", { rate_concurrency: 1 }); await set("fx-a:ethereum", FREE); sent = [];
+    const slow = async (url, init) => { const r = await fetchStub(url, init); await wait(50); return r; }, lim = instance();
+    const r = await (await reader({ requestLimits: lim, fetch: slow, limits: { readMs: 25 } })).read("ethereum", "getBalanceAt", { address: A, block: 3 });
+    await wait(120);
+    check("after the time limit of a read neither its node nor the next one is asked", !r.ok && r.reason === "timeout" && to("fx-a") === 1 && to("fx-b") === 0, { r, sent });
+    await set("fx-b:ethereum", FREE);
+  }
+  // The same within one adapter, whose own limit is shorter than the reader's.
+  {
+    const order = [], t = egressTransport(async (_e, q, o) => { order.push(q.method); await wait(40); if (o.signal?.aborted) order.push("ended"); return { result: null }; }, {}, "e");
+    const { adapter } = createHttpsRpcAdapter({ endpointId: "slow", expected: { networkId: "eip155:1", genesisHash: chain.genesisHash }, readClass: "interactive", transport: t, timeoutMs: 15 });
+    const r = await adapter.getHead({ tag: "latest" }); await wait(90);
+    check("an adapter's own time limit stops the rest of its batch", r.error?.code === "timeout" && order.join() === "eth_chainId,ended", { r, order });
+  }
+  // A limiter that is slow itself.
+  {
+    const genesis = { id: "ethereum", expected_network_id: "eip155:1", expected_genesis_hash: chain.genesisHash }, head = async () => ({ ok: true, finality: "latest", value: { number: 5, hash: chain.blockByNumber(5).hash } });
+    let out = 0; sent = [];
+    const ad = createManagedAdapter(env, { provider: "moralis", chain: genesis, fetch: fetchStub, head, timeoutMs: 15, acquire: async () => { await wait(40); out++; return () => { out--; }; } });
+    const r = await ad.indexTokenHoldings({ address: A }); await wait(60);
+    check("a slot that comes after the time limit is given back and nothing is sent", r.error?.code === "timeout" && sent.length === 0 && out === 0, { r, sent, out });
+    const slowCounter = counterOf(), add = slowCounter.add.bind(slowCounter); slowCounter.add = async (q) => { await wait(20); return add(q); };
+    const end = new AbortController(), lim = instance(), got = lim.acquire({ id: "x", rate_concurrency: 1, daily_request_ceiling: 5 }, { counter: slowCounter, signal: end.signal }).then(() => "slot", (e) => e.code);
+    end.abort();
+    check("a count that ends after the time limit gives no slot", await got === "timeout" && lim.inflight("x") === 0, await got);
+    check("nor does a request that begins after it, and nothing is counted", await lim.acquire({ id: "x", daily_request_ceiling: 5 }, { counter: slowCounter, signal: end.signal }).then(() => "slot", (e) => e.code) === "timeout" && slowCounter.calls === 1, slowCounter.calls);
+  }
+  // The time limit of the adapter and of egress reach the request itself, also without a reader around them.
+  {
+    const genesis = { id: "ethereum", expected_network_id: "eip155:1", expected_genesis_hash: chain.genesisHash }, seen = [], hang = (_u, init) => { seen.push(init?.signal); return never(); };
+    const r = await createManagedAdapter(env, { provider: "etherscan", chain: genesis, fetch: hang, timeoutMs: 10, verified: new Map() }).getHead({ tag: "latest" });
+    check("a managed adapter ends its request at its own time limit", r.error?.code === "timeout" && seen.length === 1 && seen[0]?.aborted === true, { r, seen: seen.length });
+    const end = new AbortController(), ask = (o) => rpcCall(env, { endpointId: "fx-a:ethereum", method: "eth_blockNumber" }, { signal: end.signal, ...o }).then(() => "sent", (e) => e.code); seen.length = 0;
+    void ask({ fetch: hang }); while (!seen.length) await wait(1);
+    const before = seen[0]?.aborted; end.abort();
+    check("egress hands the end of a request to its fetch", before === false && seen[0].aborted === true, before);
+    seen.length = 0;
+    check("egress sends nothing after the end, whoever holds the slots", await ask({ fetch: hang, budget: { acquire: () => () => {} } }) === "timeout" && seen.length === 0, seen.length);
+  }
+  // Shadow reads that are still under way when settle() ends.
+  {
+    const lim = instance(); sent = []; await set("fx-a:ethereum", { ...FREE, rate_concurrency: 8 });
+    const slow = async (url, init) => { const r = await fetchStub(url, init); await wait(12); return r; };
+    const r = await chainReader({ ...env, CHAIN_READER_MODE: "shadow" }, { family: "lending", record: approvedRecord({ uses: { external_rpc: "publish" } }), now: () => Date.now(), log: () => {}, fetch: slow, requestLimits: lim, limits: { shadowMs: 100 } });
+    for (let i = 0; i < 12; i++) await r.call("ethereum", A, "0x1234567" + (i % 8), async () => "0x01");
+    await r.settle(); const n = sent.length; await wait(150);
+    check("after settle() no shadow request is sent any more, and no slot is held", r.mode === "shadow" && n > 0 && sent.length === n && lim.inflight("fx-a:ethereum") === 0, { mode: r.mode, reason: r.reason, n, later: sent.length });
+    await set("fx-a:ethereum", FREE);
+  }
+  // The slot lasts until the whole answer was read, for every kind of source.
+  for (const [id, op, req] of [["moralis:ethereum", "indexTokenHoldings", { address: A }], ["etherscan:ethereum", "indexFirstTransaction", { address: A }], ["fx-a:ethereum", "getBalanceAt", { address: A, block: 3 }]]) {
+    const own = (u) => (id.startsWith("fx-a") ? u.hostname === host("fx-a") : u.hostname.includes(id.split(":")[0])), lim = instance(); let most = 0, now = 0; const atSend = [], atBody = [];
+    await set(id, { ...FREE, rate_concurrency: 1 });
+    const fetch = async (url, init) => {
+      if (!own(new URL(String(url)))) return fetchStub(url, init);
+      atSend.push(lim.inflight(id)); const r = await fetchStub(url, init), body = await r.json();
+      return { ok: true, status: 200, json: async () => { most = Math.max(most, ++now); await wait(5); atBody.push(lim.inflight(id)); now--; return body; } };
+    };
+    await Promise.all(Array.from({ length: 4 }, async () => (await reader({ requestLimits: lim, fetch })).read("ethereum", op, req)));
+    check(`${id}: with a limit of one, one answer is read at a time, and its slot is held throughout`, most === 1 && atSend.every((n) => n === 1) && atBody.every((n) => n === 1) && lim.inflight(id) === 0, { most, atSend, atBody });
+    // A request that fails gives its slot back.
+    const broken = async (url, init) => (own(new URL(String(url))) ? new Response("no", { status: 500 }) : fetchStub(url, init));
+    await (await reader({ requestLimits: lim, fetch: broken })).read("ethereum", op, req);
+    const thrown = async (url, init) => { if (own(new URL(String(url)))) throw new Error("synthetic"); return fetchStub(url, init); };
+    await (await reader({ requestLimits: lim, fetch: thrown })).read("ethereum", op, req);
+    check(`${id}: a request that fails gives its slot back`, lim.inflight(id) === 0, lim.inflight(id));
+    await set(id, FREE);
+  }
+  // One limiter for all readers of an instance, without being asked for.
+  {
+    await set("fx-a:ethereum", { ...FREE, rate_requests: 4, rate_interval_s: 86_400 }); sent = [];
+    for (let i = 0; i < 3; i++) await balance(await reader());
+    check("readers share the limits of their instance by default", to("fx-a") === 4, to("fx-a"));
+    await set("fx-a:ethereum", FREE);
+  }
+}
+{
+  // The budget itself, on a clock of its own.
+  let t = 0; const code = (f) => { try { f(); return "ok"; } catch (e) { return e.code; } }, b = createBudget({ clock: () => t, slotMs: 1000 }), two = { id: "s", rate_concurrency: 2 };
+  const first = b.acquire(two); b.acquire(two); first(); first();
+  check("a slot is given back once, however often that is asked", b.inflight("s") === 1, b.inflight("s"));
+  t = 999; const still = b.inflight("s"); t = 1000;
+  check("a slot that nobody gives back ends by itself after its time", still === 1 && b.inflight("s") === 0 && code(() => b.acquire(two)) === "ok" && code(() => b.acquire(two)) === "ok" && code(() => b.acquire(two)) === "concurrency_exhausted");
+  const d = createBudget({ clock: () => t }); t = 0; d.acquire({ id: "d" }); t = 29_999; const held = d.inflight("d"); t = 30_000;
+  check("without a time given that is 30 seconds, more than any request may take", held === 1 && d.inflight("d") === 0);
+  const rate = { id: "r", rate_requests: 2, rate_interval_s: 10, rate_burst: 3 }, take = (n) => Array.from({ length: n }, () => code(() => b.acquire(rate))).filter((x) => x === "ok").length;
+  t = 0; const burst = take(5); t = 4_999; const early = take(5); t = 5_000; const next = take(5); t = 1_000_000; const full = take(9);
+  check("the burst first, then one request for each part of the interval, and never more than the burst", burst === 3 && early === 0 && next === 1 && full === 3, { burst, early, next, full });
+  const plain = { id: "p", rate_requests: 2, rate_interval_s: 10 }; check("without a burst the rate is the burst", Array.from({ length: 5 }, () => code(() => b.acquire(plain))).filter((x) => x === "ok").length === 2);
+  const from = performance.now(), slow = await createLimits().acquire({ id: "c", daily_request_ceiling: 5 }, { counter: { add: () => new Promise(() => {}) } }).then(() => "slot", (e) => e.detail.reason), took = performance.now() - from;
+  check("a counter that hangs is waited for a quarter of a second and no longer", slow === "counter_unreadable" && took > 200 && took < 2000, took);
 }
 
 /* ---------- the adapter keeps its own ceiling ---------- */

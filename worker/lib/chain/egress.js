@@ -117,19 +117,24 @@ export async function allowedHosts(env) {
   return out;
 }
 
+const SLOT_MS = 30_000;
+
 // ---- budgets --------------------------------------------------------------------------------
 
 /**
  * Per-endpoint token bucket and concurrency cap, per isolate. Limits come from
  * the registry row (rate_requests / rate_interval_s / rate_burst /
  * rate_concurrency); a null limit is not enforced here (set after baseline).
+ * A slot counts until it is released, once, or for `slotMs`: when the request
+ * that holds it ends, its `finally` may never run. No call may take that long.
  */
-export function createBudget({ clock = Date.now } = {}) {
+export function createBudget({ clock = Date.now, slotMs = SLOT_MS } = {}) {
   const state = new Map();
+  const held = (s) => { const t = clock(); for (const slot of s.slots) if (t >= slot.until) s.slots.delete(slot); return s.slots.size; };
   return {
     acquire(ep) {
-      const s = state.get(ep.id) || { tokens: null, at: clock(), inflight: 0 };
-      if (ep.rate_concurrency != null && s.inflight >= ep.rate_concurrency) throw new EgressError("concurrency_exhausted", { endpoint_id: ep.id }, 429);
+      const s = state.get(ep.id) || { tokens: null, at: clock(), slots: new Set() };
+      if (ep.rate_concurrency != null && held(s) >= ep.rate_concurrency) throw new EgressError("concurrency_exhausted", { endpoint_id: ep.id }, 429);
       if (ep.rate_requests != null && ep.rate_interval_s != null) {
         const cap = ep.rate_burst != null ? ep.rate_burst : ep.rate_requests;
         const t = clock();
@@ -139,11 +144,12 @@ export function createBudget({ clock = Date.now } = {}) {
         if (s.tokens < 1) { state.set(ep.id, s); throw new EgressError("rate_exhausted", { endpoint_id: ep.id }, 429); }
         s.tokens -= 1;
       }
-      s.inflight++;
+      const slot = { until: clock() + slotMs };
+      s.slots.add(slot);
       state.set(ep.id, s);
-      return () => { s.inflight = Math.max(0, s.inflight - 1); };
+      return () => { s.slots.delete(slot); };
     },
-    inflight: (id) => (state.get(id) || { inflight: 0 }).inflight,
+    inflight: (id) => (state.has(id) ? held(state.get(id)) : 0),
   };
 }
 
@@ -153,11 +159,12 @@ const CALLER_TARGET_KEYS = ["url", "target", "host", "endpoint_url", "rpc_url", 
 
 /**
  * One read-only JSON-RPC call to a registry endpoint.
- *   rpcCall(env, { endpointId, method, params }, { fetch, budget, now })
- * `budget.acquire(row)` gives a release function, or throws; it may be asynchronous (request-limits.js).
+ *   rpcCall(env, { endpointId, method, params }, { fetch, budget, now, signal })
+ * `budget.acquire(row, { signal })` gives a release function, or throws; it may be asynchronous (request-limits.js).
+ * After `signal` has ended nothing more is sent (EgressError timeout).
  * → { ok: true, endpointId, result } or throws EgressError / CredentialError("unavailable").
  */
-export async function rpcCall(env, request, { fetch: fetchImpl = globalThis.fetch, budget, now = Date.now() } = {}) {
+export async function rpcCall(env, request, { fetch: fetchImpl = globalThis.fetch, budget, now = Date.now(), signal = null } = {}) {
   const req = request || {};
   for (const k of CALLER_TARGET_KEYS) {
     if (Object.prototype.hasOwnProperty.call(req, k)) throw new EgressError("caller_target_refused", { endpoint_id: req.endpointId || null }, 400);
@@ -168,13 +175,14 @@ export async function rpcCall(env, request, { fetch: fetchImpl = globalThis.fetc
   if (!ep) throw new EgressError("endpoint_not_found", { endpoint_id: endpointId }, 404);
   if (!EGRESS_STATES.includes(ep.enrollment_state)) throw new EgressError("endpoint_not_allowed", { endpoint_id: ep.id }, 503);
   const url = checkTarget(resolveLocator(env, ep.locator_ref, ep.id), await allowedHosts(env), ep.id);
-  const release = budget ? await budget.acquire(ep) : () => {};
+  const release = budget ? await budget.acquire(ep, { signal }) : () => {};
   try {
     return await withCredential(env, ep.id, async (secret) => {
       let res;
+      if (signal?.aborted) throw new EgressError("timeout", { endpoint_id: ep.id }, 504);
       try {
         res = await fetchImpl(url.toString(), {
-          method: "POST", redirect: "manual",
+          method: "POST", redirect: "manual", ...(signal ? { signal } : {}),
           headers: { "content-type": "application/json", ...(secret ? { authorization: "Bearer " + secret } : {}) },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: Array.isArray(req.params) ? req.params : [] }),
         });

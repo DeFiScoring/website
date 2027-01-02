@@ -27,9 +27,12 @@ export function limitsOf(ep) {
 }
 
 /**
- * createLimits({ clock, counterMs }) → { acquire(ep, { counter }) → release }
- * One request: `acquire` before it, `release` after it. Throws an EgressError
- * rate_exhausted, concurrency_exhausted or daily_ceiling, and then nothing is sent.
+ * createLimits({ clock, counterMs }) → { acquire(ep, { counter, signal }) → release }
+ * One request: `acquire` before it, `release` after its whole answer was read.
+ * The slot also ends with `signal`, the time limit of the request, and by
+ * itself after a fixed time (egress.js createBudget). Throws an EgressError
+ * rate_exhausted, concurrency_exhausted, daily_ceiling or timeout, and then
+ * nothing may be sent.
  */
 export function createLimits({ clock = Date.now, counterMs = COUNTER_MS } = {}) {
   const budget = createBudget({ clock });
@@ -48,10 +51,13 @@ export function createLimits({ clock = Date.now, counterMs = COUNTER_MS } = {}) 
     if (total > ceiling) { spent.set(ep.id, { day, ceiling }); refuse("spent"); }
   }
   return {
-    async acquire(ep, { counter = null } = {}) {
+    async acquire(ep, { counter = null, signal = null } = {}) {
+      const late = () => { if (signal?.aborted) throw new EgressError("timeout", { endpoint_id: ep.id }, 504); };
+      late();
       const release = budget.acquire(ep);
-      try { if (ep.daily_request_ceiling != null) await count(ep, counter); }
+      try { if (ep.daily_request_ceiling != null) await count(ep, counter); late(); }
       catch (e) { release(); throw e; }
+      signal?.addEventListener("abort", release, { once: true });
       return release;
     },
     inflight: budget.inflight,
