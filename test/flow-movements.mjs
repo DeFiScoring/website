@@ -11,11 +11,11 @@ let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d)?.slice(0, 900)}`); };
 const A = (n) => "0x" + n.toString(16).padStart(40, "0"), H = (n) => "0x" + n.toString(16).padStart(64, "0");
 const CHAIN = "eip155:1", W1 = A(0xa1), W2 = A(0xa2), EXT = A(0xe0), ROUTER = A(0xf0), P1 = A(0xf1), P2 = A(0xf2), USD = A(0xc1), DAI = A(0xc2), FOT = A(0xc3);
-const SWAP = H(0x51), SYNC = H(0x52), MINT = H(0x53);
+const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef", SWAP = H(0x51), SYNC = H(0x52), MINT = H(0x53);
 const members = [W1, W2];
 const assets = [
-  { chain: CHAIN, native: true, asset_id: "ast_eth", decimals: 18 }, { chain: CHAIN, address: USD, asset_id: "ast_usd", decimals: 6 },
-  { chain: CHAIN, address: DAI, asset_id: "ast_dai", decimals: 18 }, { chain: CHAIN, address: FOT, asset_id: "ast_fot", decimals: 2, takes_fee: true },
+  { chain: CHAIN, native: true, asset_id: "ast_eth", decimals: 18 }, { chain: CHAIN, address: USD, asset_id: "ast_usd", decimals: 6, takes_fee: false },
+  { chain: CHAIN, address: DAI, asset_id: "ast_dai", decimals: 18, takes_fee: false }, { chain: CHAIN, address: FOT, asset_id: "ast_fot", decimals: 2, takes_fee: true },
 ];
 const venues = [P1, P2].map((address) => ({ chain: CHAIN, address, swap_topic: SWAP, neutral_topics: [SYNC], evidence_ref: "ev_pool" }));
 const block = { number: 100, hash: H(0xb100) };
@@ -66,6 +66,10 @@ console.log("trace coverage");
     "a call of an unknown type": [(t) => { t.trace.calls[1].type = "teleport"; }, "trace has an unreadable call"],
     "two calls at one position": [(t) => { t.trace.calls.push({ ...t.trace.calls[1], value: "9" }); }, "trace has two calls at one position"],
     "logs from a filtered read": [(t) => { t.logs_complete = undefined; }, "receipt logs incomplete"],
+    "a hole in the log numbers": [(t) => { t.logs.push({ ...t.logs[0], logIndex: 9 }); }, "a log is missing"],
+    "an unreadable transfer of a verified token": [(t) => { t.logs.push({ ...t.logs[0], event: undefined, logIndex: 8, topics: [TRANSFER], data: "0x" }); }, "a transfer of a verified token cannot be read"],
+    "a call from a contract that is not running": [(t) => { t.trace.calls[1].from = EXT; }, "trace has a call from another contract"],
+    "a reverted transaction that says ok": [(t) => { t.trace.calls[0].reverted = true; }, "trace does not match the transaction"],
     "a log of a replaced block": [(t) => { t.logs[0].blockHash = H(0xdead); }, "a log belongs to another block"],
     "a removed log": [(t) => { t.logs[0].removed = true; }, "a log belongs to another block"],
     "a log without its transaction": [(t) => { delete t.logs[0].transactionHash; }, "a log belongs to another transaction"],
@@ -99,6 +103,8 @@ console.log("call tree");
   check("a contract creation sends its value to the new contract", of(run(made), "transfer")[0].to === A(0x77), run(made));
   const failed = tx({ status: "failed", value: "1000", trace: null });
   const f = run(failed);
+  const odd = run(tx({ status: "failed", trace: null, logs: [T(USD, W1, W2, "1")] }));
+  check("a failed transaction that has logs is a contradiction: it is listed and nothing but the fee counts", odd.movements.length === 1 && odd.gaps.some((g) => g.reason === "a failed transaction has logs"), odd);
   check("a failed transaction costs its fee and moves nothing, and needs no trace", f.movements.length === 1 && f.movements[0].kind === "fee" && f.gaps.length === 0, f);
 }
 
@@ -120,21 +126,30 @@ console.log("missing values are never 0");
 
 console.log("routes");
 {
-  const WETH = A(0xc4), withOut = [...assets, { chain: CHAIN, address: WETH, asset_id: "ast_weth", decimals: 18 }];
+  const WETH = A(0xc4), withOut = [...assets, { chain: CHAIN, address: WETH, asset_id: "ast_weth", decimals: 18, takes_fee: false }];
   const direct = tx({ to: ROUTER, logs: [T(USD, W1, P1, "200000000"), T(DAI, P1, P2, "199500000000000000000"), E(P1, SYNC), E(P1, SWAP), T(WETH, P2, W1, "65500000000000000"), E(P2, SWAP)] });
   const r = run(direct, { assets: withOut }), b = book(r), e = b.economic[0];
   check("200 in, 0.0655 out is one swap; the 399.50 of pool inputs stay venue activity", b.economic.length === 1 && e.gave.amount === "200" && e.received.amount === "0.0655" && e.pool_leg_inputs_total === "399.50" && e.hops === 3 && !b.unresolved.length, b);
   const held = structuredClone(direct);
-  held.logs.splice(1, 1, { ...held.logs[1], to: ROUTER }, { ...held.logs[1], from: ROUTER, logIndex: 30 });
+  held.logs.splice(1, 1, { ...held.logs[1], to: ROUTER }, { ...held.logs[1], from: ROUTER });
+  held.logs.forEach((l, i) => { l.logIndex = 7 + i; });
   const h = book(run(held, { assets: withOut }));
   check("a router that holds the token between two pools does not count it twice", h.economic[0]?.pool_leg_inputs_total === "399.50" && h.unresolved.length === 1 && h.unresolved[0].direction === "none", h);
-  const lp = structuredClone(direct); lp.logs.push({ ...E(P2, MINT), blockNumber: 100, blockHash: block.hash, transactionHash: lp.hash, logIndex: 40 });
+  const lp = structuredClone(direct); lp.logs.push({ ...E(P2, MINT), blockNumber: 100, blockHash: block.hash, transactionHash: lp.hash, logIndex: 13 });
   check("a pool that also had liquidity added is not taken as a swap", !book(run(lp, { assets: withOut })).economic.length);
   check("without a verified venue nothing is a swap: every transfer stays unresolved", !book(run(direct, { assets: withOut, venues: [] })).economic.length && book(run(direct, { assets: withOut, venues: [] })).unresolved.length === 3);
   check("a venue without evidence, or of another chain, is not used", [{ evidence_ref: "" }, { chain: "eip155:10" }].every((o) => !of(run(direct, { assets: withOut, venues: venues.map((v) => ({ ...v, ...o })) }), "swap_leg").length));
   const blind = structuredClone(direct); blind.trace = null;
   const q = book(run(blind, { assets: withOut }));
   check("a swap without its trace is no swap yet", !q.economic.length && !q.legs.length && q.quarantine.length === 3, q);
+  const unreadable = structuredClone(direct); unreadable.logs.push({ ...E(DAI, TRANSFER), blockNumber: 100, blockHash: block.hash, transactionHash: unreadable.hash, logIndex: 13 });
+  check("a swap with a transfer that cannot be read is no swap", !book(run(unreadable, { assets: withOut })).economic.length);
+  for (const [name, change] of [["pays a native part", (t) => { t.value = t.trace.calls[0].value = "1000000000000000000"; }], ["gets a native part", (t) => { t.trace.calls.push({ path: [0], type: "call", from: ROUTER, to: W1, value: "7" }); }]]) {
+    const t = structuredClone(direct); change(t); const x = run(t, { assets: withOut }), y = book(x);
+    check(`a member who also ${name}: the swap is left open, because its amount would be too low`, !y.economic.length && y.quarantine.some((q) => /ambiguous route/.test(q.reason)) && x.gaps.some((g) => /native asset/.test(g.reason)) && y.unresolved.length === 1, y);
+  }
+  const inside = structuredClone(direct); inside.trace.calls.push({ path: [0], type: "call", from: ROUTER, to: P1, value: "7" });
+  check("native value between contracts does not touch the swap of the member", book(run(inside, { assets: withOut })).economic.length === 1);
   const via = book(run(tx({ to: ROUTER, logs: [T(USD, W1, ROUTER, "1"), T(USD, ROUTER, P1, "1"), E(P1, SWAP), T(DAI, P1, W1, "1")] })));
   check("a member who paid the router and not the pool: left open with the reason, not guessed", !via.economic.length && via.unresolved.length === 1 && via.quarantine.some((x) => /0 member inputs/.test(x.reason)), via);
 }
@@ -152,6 +167,12 @@ console.log("purposes and tokens that take a fee");
   const f = tx({ logs: [T(FOT, W1, W2, "10000")] });
   const open = run(f);
   check("a token that takes a fee: what arrived must be proven", book(open).quarantine.length === 1 && open.gaps.some((g) => /what arrived is not proven/.test(g.reason)), open);
+  const unproven = run(f, { arrivals: { [refOf(f, 7)]: { units: "9800" } } });
+  check("an arrived amount without its evidence is not used", book(unproven).quarantine.length === 1 && unproven.movements.every((m) => m.received_amount === undefined), unproven);
+  for (const takes_fee of [undefined, null, "no"]) {
+    const un = run(tx({ logs: [T(USD, W1, W2, "5")] }), { assets: [assets[0], { chain: CHAIN, address: USD, asset_id: "ast_usd", decimals: 6, takes_fee }] });
+    check(`takes_fee ${takes_fee}: not known is not "no fee"`, book(un).quarantine.length === 1 && !book(un).internal.length && un.gaps.some((g) => /not known whether the token takes a fee/.test(g.reason)), un);
+  }
   const known = book(run(f, { arrivals: { [refOf(f, 7)]: { units: "9800", evidence_ref: "ev_3" } } }));
   check("with proof, 100 sent and 98 arrived is a 2.00 cost", known.internal[0]?.received === "98" && known.costs.some((c) => c.kind === "fee_on_transfer" && c.amount === "2.00"), known);
   const more = book(run(f, { arrivals: { [refOf(f, 7)]: { units: "10001", evidence_ref: "ev_3" } } }));
@@ -189,24 +210,24 @@ console.log("against a ledger that executes the calls");
     const shift = (from, to, asset, n) => { bal.set(key(from, asset), (bal.get(key(from, asset)) ?? 0n) - n); if (to) bal.set(key(to, asset), (bal.get(key(to, asset)) ?? 0n) + n); };
     const records = [];
     for (let k = 0; k < 3; k++) {
-      let logs = [], index = rnd(50); const calls = [];
+      let logs = []; const first = rnd(50); const calls = [];
       const pick = () => people[rnd(people.length)];
       // Runs one call: value first, then events and inner calls; a revert restores both.
-      const exec = (path, from, to, value, type, depth, mayRevert) => {
+      const exec = (path, from, to, value, type, depth, mayRevert, self = to) => {
         const saved = new Map(bal), savedLogs = logs.slice(), c = { path, type, from, to, value: String(value) };
         calls.push(c);
         if (type === "call") shift(from, to, "ast_eth", value);
         let child = 0;
         for (let i = rnd(4); i > 0; i--) {
-          if (rnd(2)) { const token = [USD, DAI][rnd(2)], a = pick(), b = pick(), n = BigInt(rnd(1e6)); shift(a, b, token === USD ? "ast_usd" : "ast_dai", n); logs.push({ ...T(token, a, b, String(n)), logIndex: index++ }); }
-          else if (depth < 3) { const t = ["call", "call", "delegatecall"][rnd(3)]; exec([...path, child++], to, pick(), t === "call" ? BigInt(rnd(1e6)) : value, t, depth + 1, true); }
+          if (rnd(2)) { const token = [USD, DAI][rnd(2)], a = pick(), b = pick(), n = BigInt(rnd(1e6)); shift(a, b, token === USD ? "ast_usd" : "ast_dai", n); logs.push(T(token, a, b, String(n))); }
+          else if (depth < 3) { const t = ["call", "call", "delegatecall"][rnd(3)]; const next = pick(); exec([...path, child++], self, next, t === "call" ? BigInt(rnd(1e6)) : value, t, depth + 1, true, t === "call" ? next : self); }
         }
         if (mayRevert && rnd(4) === 0) { c.reverted = true; bal.clear(); for (const [x, y] of saved) bal.set(x, y); logs = savedLogs; }
       };
       const from = pick(), to = pick(), value = BigInt(rnd(3) ? rnd(1e6) : 0), fee = BigInt(1 + rnd(1e6));
       shift(from, null, "ast_eth", fee);
       if (rnd(6) === 0) records.push(tx({ from, to, value: String(value), fee: String(fee), status: "failed", trace: null }));
-      else { exec([], from, to, value, "call", 0, false); records.push(tx({ from, to, value: String(value), fee: String(fee), logs, trace: { complete: true, calls } })); }
+      else { exec([], from, to, value, "call", 0, false); records.push(tx({ from, to, value: String(value), fee: String(fee), logs: logs.map((l, i) => ({ ...l, logIndex: first + i })), trace: { complete: true, calls } })); }
     }
     const scale = { ast_eth: 18, ast_dai: 18, ast_usd: 6 };
     const units = (text, asset) => { const [i, f = ""] = text.replace("-", "").split("."); const n = BigInt(i + f.padEnd(18, "0").slice(0, scale[asset])); return text.startsWith("-") ? -n : n; };
@@ -242,7 +263,7 @@ console.log("rows as the RPC adapter returns them, on the simulated chain");
     return { l, record: { chain: chain.networkId, hash: l.transactionHash, block: { number: l.blockNumber, hash: l.blockHash }, from: l.from, to: l.address, value: "0", fee: "1", status: "ok", logs: r.value, logs_complete: true, trace: { complete: true, calls: [{ path: [], type: "call", from: l.from, to: l.address, value: "0" }] } } };
   };
   const before = await read();
-  const own = [{ chain: chain.networkId, native: true, asset_id: "ast_eth", decimals: 18 }, { chain: chain.networkId, address: before.l.address, asset_id: "ast_sim", decimals: 6 }];
+  const own = [{ chain: chain.networkId, native: true, asset_id: "ast_eth", decimals: 18 }, { chain: chain.networkId, address: before.l.address, asset_id: "ast_sim", decimals: 6, takes_fee: false }];
   const go = (t) => book(movementsFrom({ transactions: [t], members, assets: own }));
   const b = go(before.record);
   check("a transfer read through the adapter becomes one internal movement of 0.25", b.internal.length === 1 && b.internal[0].amount === "0.25" && !b.quarantine.length, b);

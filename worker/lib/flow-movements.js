@@ -85,6 +85,9 @@ function readTrace(t) {
     if (!at.has(parent.join('.')) || (i > 0 && !at.has([...parent, i - 1].join('.')))) return { problem: 'trace has a gap' };
   }
   const order = (a, b) => { for (let i = 0; ; i++) { if (i === a.path.length || i === b.path.length) return a.path.length - b.path.length; if (a.path[i] !== b.path[i]) return a.path[i] - b.path[i]; } };
+  // A call is made by the contract whose code runs. A delegate call runs other code in the name of the one that made it.
+  const runs = (c) => (!c.path.length || !['delegatecall', 'callcode'].includes(low(c.type)) ? low(c.to) : runs(at.get(c.path.slice(0, -1).join('.'))));
+  for (const c of at.values()) if (c.path.length && low(c.from) !== runs(at.get(c.path.slice(0, -1).join('.')))) return { problem: 'trace has a call from another contract' };
   // A reverted call takes everything below it back.
   const undone = (c) => c.path.some((_, i) => at.get(c.path.slice(0, i + 1).join('.')).reverted);
   return { calls: [...at.values()].filter((c) => c.path.length).sort(order).map((c) => ({ ...c, undone: undone(c) })) };
@@ -101,7 +104,9 @@ function readLogs(t) {
     if (seen.has(l.logIndex) && seen.get(l.logIndex).d !== d) return { problem: 'two logs share one index' };
     seen.set(l.logIndex, { d, l });
   }
-  return { logs: [...seen.values()].map((x) => x.l).sort((a, b) => a.logIndex - b.logIndex) };
+  const logs = [...seen.values()].map((x) => x.l).sort((a, b) => a.logIndex - b.logIndex);
+  // The logs of one transaction are numbered without holes.
+  return logs.some((l, i) => l.logIndex !== logs[0].logIndex + i) ? { problem: 'a log is missing' } : { logs };
 }
 
 /**
@@ -124,7 +129,7 @@ function swapVenues(logs, venues, chain) {
 /**
  * @param transactions  transaction records, in any order
  * @param members       the wallets of the book (the same list reconcile() gets)
- * @param assets        [{ chain, address | native: true, asset_id, decimals, takes_fee? }]: verified contracts only
+ * @param assets        [{ chain, address | native: true, asset_id, decimals, takes_fee }]: verified contracts only. takes_fee is false only when that is known
  * @param venues        [{ chain, address, swap_topic, neutral_topics?, evidence_ref }]: verified pools only
  * @param purposes      { [reference]: { purpose, on_behalf_of?, evidence_ref } }
  * @param arrivals      { [reference]: { units, evidence_ref } }: what arrived, for a token that takes a fee
@@ -148,7 +153,10 @@ export function movementsFrom({ transactions, members, assets = [], venues = [],
     const { logs, problem: logProblem } = readLogs(t);
     const moved = t.status === 'ok';
     const { calls, problem: traceProblem } = moved ? readTrace(t) : { calls: [] };
+    // A transfer of a verified token that cannot be read moved an unknown amount, so the rest is not the whole story.
+    const unread = (logs ?? []).filter((l) => l.event !== 'Transfer' && Array.isArray(l.topics) && low(l.topics[0]) === TRANSFER_TOPIC);
     const untraced = [
+      ...(unread.some((l) => assetAt.has(`${chain}|${low(l.address)}`)) ? ['a transfer of a verified token cannot be read'] : []),
       ...(logProblem ? [logProblem] : []),
       ...(moved && t.logs_complete !== true ? ['receipt logs incomplete'] : []),
       ...(traceProblem ? [traceProblem] : []),
@@ -194,10 +202,11 @@ export function movementsFrom({ transactions, members, assets = [], venues = [],
       const passing = pools.has(from) && !pools.has(to) && !book.has(to) && transfers.some((x) => low(x.address) === low(l.address) && low(x.from) === to && pools.has(low(x.to)));
       const leg = (pools.has(from) || pools.has(to)) && !passing;
       const m = add(l.logIndex, leg ? 'swap_leg' : 'transfer', l.from, l.to, asset, l.amount, leg ? { route_id: txRef } : {});
-      if (asset?.takes_fee) {
+      // Only a clear "no" means that what was sent also arrived.
+      if (asset && asset.takes_fee !== false) {
         const got = arrivals[ref];
         const amount = got && filled(got.evidence_ref) ? fromUnits(got.units, asset.decimals) : null;
-        if (amount === null) { m.traced = false; gaps.push({ ref, reason: 'the token takes a fee and what arrived is not proven' }); }
+        if (amount === null) { m.traced = false; gaps.push({ ref, reason: asset.takes_fee === true ? 'the token takes a fee and what arrived is not proven' : 'it is not known whether the token takes a fee' }); }
         else { m.received_amount = amount; m.arrival_evidence = got.evidence_ref; }
       }
       const why = purposes[ref];
@@ -206,9 +215,14 @@ export function movementsFrom({ transactions, members, assets = [], venues = [],
         else Object.assign(m, { purpose: why.purpose, purpose_evidence: why.evidence_ref, ...(isAddress(why.on_behalf_of) ? { on_behalf_of: low(why.on_behalf_of) } : {}) });
       }
     }
-    // Transfers this module cannot read as an amount: an NFT, or a token that breaks the standard.
-    for (const l of logs ?? []) {
-      if (l.event !== 'Transfer' && Array.isArray(l.topics) && low(l.topics[0]) === TRANSFER_TOPIC) gaps.push({ ref: `${txRef}:${l.logIndex}`, reason: 'transfer without a fungible amount' });
+    // An NFT, or a token that breaks the standard.
+    for (const l of unread) gaps.push({ ref: `${txRef}:${l.logIndex}`, reason: 'transfer without a fungible amount' });
+    // A member who also paid or received the native asset gave or got more than the legs say. Which part belongs
+    // to the swap is not known, so the route stays open.
+    const legs = movements.filter((m) => m.route_id === txRef && m.tx_hash === hash);
+    if (legs.length && movements.some((m) => m.chain === chain && m.tx_hash === hash && m.kind === 'transfer' && m.event_index >= NO_LOG_INDEX.value && (book.has(m.from) !== book.has(m.to)))) {
+      for (const m of legs) m.route_candidates = [txRef, `${txRef}:native`];
+      gaps.push({ ref: txRef, reason: 'part of the swap may be in the native asset' });
     }
   }
   const sortKey = (m) => `${m.chain}:${m.tx_hash}:${String(m.event_index).padStart(16, '0')}:${m.evidence_revision}`;

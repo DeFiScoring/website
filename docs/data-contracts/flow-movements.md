@@ -37,16 +37,19 @@ Each movement has `chain`, `tx_hash`, `event_index`, `kind`, `from`, `to`, `asse
 | Case | Result |
 |---|---|
 | The trace is missing, incomplete, has a gap or belongs to another transaction | Every movement of the transaction except the fee gets `traced: false`. `reconcile()` keeps it out of all totals. Value moved inside a call leaves no event, so without the trace nobody knows whether the events are the whole story |
-| The logs are filtered, removed, or belong to another block or transaction | The same |
+| The logs are filtered, removed, belong to another block or transaction, or have a hole in their numbers | The same |
+| A transfer of a verified token cannot be read | The same. It moved an unknown amount |
+| A call in the trace comes from a contract that was not running | The same |
 | A failed transaction | Only the fee moved. No trace is needed |
 | A reverted call | It moves nothing, and neither does anything below it |
 | A delegate call, static call or callcode | It moves nothing |
 | The token is not verified, or the amount or fee is not stated | The movement has no amount and is quarantined. It is never 0 |
 | More than 18 decimals are needed | Refused, not rounded |
-| A token takes a fee on transfer | What arrived needs evidence. Until then the movement is not counted |
+| A token takes a fee on transfer, or it is not known whether it does | What arrived needs evidence. Until then the movement is not counted. Only `takes_fee: false` means that there is no fee |
 | One transaction in two competing blocks | Neither is taken. The caller replays each branch on its own |
 | A transfer to or from a verified venue that emitted only its swap event (and events named as neutral) | A `swap_leg`. The route is the transaction |
 | A router holds a token between two venues | That stop is no leg, so a venue input is not counted twice |
+| A member also pays or gets the native asset in the transaction of a swap | The swap is left open. Which part belongs to it is not known, and without it the swap amount would be too low |
 | A purpose (deposit, withdrawal or repayment) | Used only with an `evidence_ref` |
 
 ## Still waiting for an admitted source
