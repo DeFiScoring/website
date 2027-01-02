@@ -107,6 +107,13 @@ export function createReader({ chain, db, r2, budgets = BUDGETS }) {
     return { data: null, absence: { proven: true, searched: { from: "0", to: view.checkpoint.number } }, ...view };
   }
 
+  /** Checkpoint and generation only, from one row. Ask before serving from a cache or an index: a freeze lowers the checkpoint at once. */
+  async function head() {
+    const [h] = await all("SELECT served_generation, published_number, published_hash FROM history_heads WHERE chain = ?", chain);
+    if (!h) throw new Refused("chain_not_supported", { chain });
+    return viewOf(h);
+  }
+
   /** Per method the ranges that are served and the gaps. Together they fill 0 to the checkpoint. */
   async function coverage() {
     const { checkpoint, generation, windows } = await served(0, Number.MAX_SAFE_INTEGER);
@@ -119,5 +126,5 @@ export function createReader({ chain, db, r2, budgets = BUDGETS }) {
     return { checkpoint, generation, methods: Object.fromEntries(METHODS.map((m) => [m, one()])) };
   }
 
-  return { blocks, transaction, coverage };
+  return { head, blocks, transaction, coverage };
 }
