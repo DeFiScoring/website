@@ -1,7 +1,7 @@
 // #1880: the Chain History index against a full reconstruction of an invented chain.
 import { existsSync } from "node:fs";
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { appendBlocks, decodeTransfers, emptyManifest, INDEX_METHODS, TOPICS } from "../tools/history/index-build.mjs";
+import { appendBlocks, decodeTransfers, fillGap, emptyManifest, INDEX_METHODS, TOPICS } from "../tools/history/index-build.mjs";
 import { createReader, READ_LIMITS } from "../tools/history/index-read.mjs";
 import * as W from "./fixtures/history-index-world.mjs";
 
@@ -184,6 +184,46 @@ console.log("damage and limits");
   check("a filter that matches almost nothing ends each page at its budget, goes on with the cursor and finds it", rowsOf(rare).length === 1 && rare.length >= 15 && rare.every((p) => p.cost.entries <= READ_LIMITS.scan_entries && p.cost.reads <= READ_LIMITS.page_reads), [rare.length, rowsOf(rare).length]);
   const tight = serve({ store: covering.store, manifest: covering.manifest }, { page_reads: 1, scan_entries: 1 }), slow = rowsOf(await pages((x) => tight.read.transfers("1", ME, x), { address: W.USERS[0], limit: 50 }));
   check("with the smallest budget every page still goes forward and nothing is lost", same(slow, rowsOf(await pages((x) => serve(covering).read.transfers("1", ME, x), { address: W.USERS[0] }))));
+}
+
+{
+  // Older history that arrives later, in pieces and out of order, under the same generation.
+  const store = W.memoryStore(); let { manifest } = await build(world.blocks(120, LAST), { store, start: 120, batch: 20 });
+  const s = serve({ store, manifest }), ask = (q = {}) => s.read.transfers("1", ME, { address: W.USERS[1], from: 120, limit: 9, ...q }), first = await ask(), early = world.txs(0, 39)[0];
+  check("before it is filled, the gap is named and an old transaction is not called absent", await code(ask({ from: 0 })) === "history_unavailable" && await code(s.read.transaction("1", early.hash)) === "history_unavailable");
+  for (const [from, to] of [[40, 79], [100, 119], [0, 39], [80, 99]]) {
+    const was = JSON.stringify(s.manifest), next = await fillGap({ store, manifest: s.manifest, blocks: world.blocks(from, to) });
+    if (JSON.stringify(s.manifest) !== was) check("the manifest before stays as it was", false);
+    s.manifest = next;
+    const c = (await s.read.coverage("1")).methods[0], bad = s.manifest.runs.some((r, i, a) => i && r.from <= a[i - 1].to);
+    if (from === 40) check("one filled piece is served between two gaps", same(c.ranges, [{ from: "40", to: "79" }, { from: "120", to: "299" }]) && same(c.gaps.map((g) => [g.from, g.to, g.reason]), [["0", "39", "not_ingested"], ["80", "119", "not_ingested"]]), c);
+    if (bad) check("runs never overlap", false, s.manifest.runs);
+  }
+  const all = (await pages((q) => s.read.transfers("1", ME, q), { address: W.USERS[1], limit: 200 })), want = world.moves(0, LAST).filter((m) => [m.from, m.to].includes(W.USERS[1])).map(shown("1", world, W.USERS[1]));
+  check("filled completely, every answer is that of an index built in one go", same(rowsOf(all).map(bare), want) && INDEX_METHODS.every((k) => !s.manifest.gaps[k].length) && (await s.read.transaction("1", early.hash)).data?.block_number === early.block_number && s.manifest.undecoded === covering.manifest.undecoded, s.manifest.gaps);
+  const rest = [...first.data, ...rowsOf(await pages((q) => ask({ ...q, cursor: q.cursor ?? first.page.next_cursor }), {}))];
+  check("a cursor from before goes on over the same rows", same(rest.map(bare), want.filter((m) => Number(m.block_number) >= 120)), rest.length);
+
+  const hole = await build(world.blocks(40, 79), { store, start: 40 }), other = W.createWorld({ plan: W.mixedPlan(7), branch: () => "fork" }), no = async (f) => { try { await f; return "taken"; } catch (e) { return e.message; } };
+  const join = await appendBlocks({ store, manifest: hole.manifest, blocks: world.blocks(80, 99) });
+  check("blocks of another branch do not connect above", /do not connect/.test(await no(fillGap({ store, manifest: join, blocks: other.blocks(20, 39) }))));
+  check("heights that are indexed, or above the last one, are not filled again", /not in a gap/.test(await no(fillGap({ store, manifest: join, blocks: world.blocks(30, 40) }))) && /not in a gap/.test(await no(fillGap({ store, manifest: join, blocks: world.blocks(100, 101) }))));
+  const low = await fillGap({ store, manifest: join, blocks: world.blocks(0, 9) });
+  check("nor below", /do not connect/.test(await no(fillGap({ store, manifest: low, blocks: other.blocks(10, 19) }))));
+  check("a run never spans what is still missing", low.runs.every((r) => r.to < 10 || r.from >= 40), low.runs.map((r) => [r.from, r.to]));
+  const old = await fillGap({ store, manifest: join, blocks: world.blocks(20, 39).map((x, i) => (i === 4 ? { ...x, receipts: null } : x)) });
+  const strange = W.createWorld({ plan: (n) => (n < 2 ? [{ from: W.USERS[0], to: W.COIN, input: "0x01", logs: [W.event(W.COIN, [TOPICS.transfer])] }] : []) }), late = await build(strange.blocks(1, 3), { store, start: 1 });
+  check("events that could not be read are counted in a filled gap too", (await fillGap({ store, manifest: late.manifest, blocks: strange.blocks(0, 0) })).undecoded === 2 && late.manifest.undecoded === 1);
+  check("a filled block without receipts is a gap of its own", same(old.gaps.logs, [[0, 19, "not_ingested"], [24, 24, "not_ingested"]]) && same(old.gaps.transactions, [[0, 19, "not_ingested"]]), old.gaps);
+}
+{
+  // The history may take its checkpoint back, and it may change while the pages are read.
+  const built = await build(world.blocks(0, 99)), low = { ...built.manifest, checkpoint: { number: "49", hash: world.bh(49) } }, s = serve({ store: built.store, manifest: low });
+  const above = world.txs(50, 99)[0], under = world.txs(0, 49).at(-1), r = await s.read.transaction("1", above.hash), list = rowsOf(await pages((q) => s.read.transfers("1", ME, q), { address: W.USERS[1], limit: 20 }));
+  check("nothing above a checkpoint that went back is shown", r.data === null && r.absence.searched.to === "49" && (await s.read.transaction("1", under.hash)).data && list.length && list.every((m) => Number(m.block_number) < 50) && await code(s.read.transfers("1", ME, { address: W.USERS[1], to: 50 })) === "height_not_final", r);
+  const turn = (to) => { let n = 0; return createReader({ store: built.store, secret: "fixture", clock: () => T0, current: async () => (n++ ? to : built.manifest) }); }, asks = [(x) => x.transfers("1", ME, { address: W.USERS[1], limit: 5 }), (x) => x.logs("1", ME, { addresses: [W.COIN], from: 0, to: 60 }), (x) => x.transaction("1", above.hash), (x) => x.transaction("1", W.hash("nobody"))];
+  for (const [name, to] of [["another generation", { ...built.manifest, generation: "gen_2" }], ["a lower checkpoint", low]]) check(`${name} during the read: the answer is withdrawn`, same(await Promise.all(asks.map((f) => code(f(turn(to))))), Array(4).fill("generation_replaced")));
+  check("a lower checkpoint above the range that was read changes nothing", await code(turn(low).transaction("1", under.hash)) === "answered" && await code(turn(low).logs("1", ME, { addresses: [W.COIN], from: 0, to: 49 })) === "answered");
 }
 
 // The contract of #1873 is in a pull request of its own. Its schemas are used as soon as they are there.

@@ -105,7 +105,8 @@ async function* merged(read, run, keys, after, until) {
 
 /**
  * @param store    { getRange(key, offset, length) }
- * @param current  (chain) → the manifest that is served now, or null. #1879 decides which one that is
+ * @param current  (chain) → the manifest that is served now, or null. #1879 decides which one that is. Its checkpoint may be
+ *                 lower than the last indexed block. It is asked again before an answer leaves
  * @param secret   signs the cursors
  * @param clock    () → ms
  * @param cache    optional { get, set } for pages shared between requests. Pages never change
@@ -120,6 +121,8 @@ export function createReader({ store, current, secret, clock, cache = null, limi
     if (m.schema !== INDEX_SCHEMA || m.chain !== chain || !m.checkpoint) refuse("source_unavailable");
     return m;
   };
+  /** A freeze or a replacement while the pages were read makes the answer old. */
+  const still = async (chain, m, top) => { const now = await served(chain); if (now.generation !== m.generation || Number(now.checkpoint.number) < top) refuse("generation_replaced"); };
   const missing = (m, method, from, to) => m.gaps[method].filter(([a, b]) => a <= to && b >= from).map(([a, b, reason]) => ({ from: String(a), to: String(Math.min(b, to)), reason }));
   const need = (m, methods, from, to, checkpoint) => {
     const gaps = methods.flatMap((k) => missing(m, k, from, to).map((g) => ({ method: k, ...g })));
@@ -166,6 +169,7 @@ export function createReader({ store, current, secret, clock, cache = null, limi
       }
       after = before(run.to + 1);
     }
+    await still(chain, m, to);
     const e = c ? c.e : now + L.cursor_ttl_s * 1000;   // a later page does not extend the life
     return {
       data: rows, generation: m.generation, checkpoint, coverage: coverageOf(m, top).filter((x) => plan.methods.includes(x.method)),
@@ -182,8 +186,9 @@ export function createReader({ store, current, secret, clock, cache = null, limi
       if (!HASH.test(hash)) refuse("invalid_params");
       const m = await served(chain), meter = { reads: 0, bytes: 0, entries: 0 }, read = pager(store, meter, cache), top = Number(m.checkpoint.number);
       const answer = (data) => ({ data, absence: data ? null : { proven: true, searched: { from: "0", to: String(top) } }, generation: m.generation, checkpoint: m.checkpoint, cost: meter });
-      for (const run of [...m.runs].reverse()) for await (const e of entriesOf(read, run, "x/" + hash, "", "~")) return answer(e[2]);
+      for (const run of [...m.runs].reverse()) for await (const e of entriesOf(read, run, "x/" + hash, "", before(top + 1))) { await still(chain, m, Number(e[2].block_number)); return answer(e[2]); }
       need(m, ["transactions"], 0, top, m.checkpoint);
+      await still(chain, m, top);
       return answer(null);
     },
 

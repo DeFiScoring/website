@@ -66,8 +66,12 @@ stores the block has to check it (#1874, #1879).
 - Final blocks in order, in the shapes of the contract (#1873), or a height with a reason why it is missing. Blocks that
   do not connect are refused.
 - A store with `put(key, bytes)` and `getRange(key, offset, length)`.
-- `current(chain)`: the manifest that is served now. Switching it is the switch of the generation.
-- Filling a gap or replacing a block is a new generation with its own manifest. The old one stays whole.
+- `current(chain)`: the manifest that is served now. Switching it is the switch of the generation. Its checkpoint may be
+  lower than the last indexed block, for example after a freeze. Nothing above it is then shown. It is asked again before
+  an answer leaves, so a switch during the read gives `generation_replaced` and not an old answer.
+- Replacing a block is a new generation with its own manifest. The old one stays whole.
+- Filling a gap (`fillGap`) keeps the generation. No answer given before changes, because a range with a gap was refused.
+  The new blocks have to connect to the runs they touch.
 
 ## Measured
 

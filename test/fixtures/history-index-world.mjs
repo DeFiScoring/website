@@ -40,7 +40,7 @@ export function createWorld({ chain = "1", plan, branch = () => "main" }) {
       receipts.push({ transaction_hash: h, block_number: number, block_hash, transaction_index: String(i), type: "2", status: t.old ? null : t.failed ? "0" : "1", status_reason: t.old ? "predates_status_field" : null,
         from: t.from, to: t.to, contract_address: t.to ? null : MADE, gas_used: "21000", cumulative_gas_used: "21000", effective_gas_price: "7", logs: own, chain_fields: {} });
     });
-    const block = { number, hash: block_hash, parent_hash: bh(n - 1), timestamp, producer: ZERO, gas_limit: "30000000", gas_used: "21000", base_fee_per_gas: "7", transactions: transactions.map((t) => t.hash) };
+    const block = { number, hash: block_hash, parent_hash: bh(n - 1), timestamp, producer: ZERO, gas_limit: "30000000", gas_used: transactions.length ? "21000" : "0", base_fee_per_gas: "7", transactions: transactions.map((t) => t.hash) };
     made.set(n, { block, transactions, receipts, moves, logs });
     return made.get(n);
   }

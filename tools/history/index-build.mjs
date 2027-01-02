@@ -6,9 +6,9 @@
 // are merged, so a lookup opens a few runs and never all of them.
 //
 // The store is injected: { put(key, bytes), getRange(key, offset, length) }.
-// Stored history, forks and generations are #1879's. This module takes blocks that
-// are already final and checks that they connect. Replaced or refilled history is a
-// new generation with a manifest of its own.
+// Stored history, forks and generations are #1879's. This module takes blocks that are
+// already final and checks that they connect. Replaced history is a new generation
+// with a manifest of its own. A gap is filled with `fillGap` in the same generation.
 //
 // A block: { block: Block, transactions: [Transaction] | null, receipts: [Receipt] | null }
 // in the REST shapes of the Chain History contract (#1873), or
@@ -176,11 +176,12 @@ function layOut(entries, covering) {
   return [...out, ...rows.values()].sort(cmp);
 }
 
-async function writeRun(store, entries, { from, to, level }, options) {
+/** `parent` is the hash of the block before the run and `last` that of its last block; null where a height is missing. */
+async function writeRun(store, entries, { from, to, level, parent, last }, options) {
   const { bytes, root } = buildTree(entries.sort(cmp), options.page_bytes);
   const key = `index/${digest(bytes)}`;
   if (root) await store.put(key, bytes);
-  return { key, from, to, level, entries: entries.length, bytes: bytes.length, root };
+  return { key, from, to, level, parent, last, entries: entries.length, bytes: bytes.length, root };
 }
 
 /** Reads one page and checks it. Any difference is an error, never an empty page. */
@@ -245,12 +246,43 @@ export async function appendBlocks({ store, manifest, blocks }) {
   }
   // The checkpoint is a block that was read. The last height cannot be unknown.
   if (blocks.at(-1).missing) throw new Error("history-index: the last block of a batch must be known");
-  m.runs.push(await writeRun(store, layOut(entries, m.options.covering), { from, to: m.next - 1, level: 0 }, m.options));
-  for (;;) {
-    const last = m.runs.slice(-m.options.fanout), level = last[0].level;
-    if (last.length < m.options.fanout || last.some((r) => r.level !== level)) return m;
+  m.runs.push(await writeRun(store, layOut(entries, m.options.covering), { from, to: m.next - 1, level: 0, parent: blocks[0].block?.parent_hash ?? null, last: m.tip }, m.options));
+  return compact(store, m);
+}
+
+/** Merges neighbours of one level. A run never spans a gap between runs, so the gap can still be filled. */
+async function compact(store, m) {
+  const size = m.options.fanout;
+  for (let i = 0; i + size <= m.runs.length;) {
+    const some = m.runs.slice(i, i + size);
+    if (some.some((r, k) => r.level !== some[0].level || (k && r.from !== some[k - 1].to + 1))) { i++; continue; }
     const merged = [];
-    for (const r of last) for (const e of await allEntries(store, r)) merged.push(e);
-    m.runs.splice(-last.length, last.length, await writeRun(store, merged, { from: last[0].from, to: last.at(-1).to, level: level + 1 }, m.options));
+    for (const r of some) for (const e of await allEntries(store, r)) merged.push(e);
+    m.runs.splice(i, size, await writeRun(store, merged, { from: some[0].from, to: some.at(-1).to, level: some[0].level + 1, parent: some[0].parent, last: some.at(-1).last }, m.options));
+    i = 0;
   }
+  return m;
+}
+
+/**
+ * Adds older blocks that were not there before, and returns the next manifest. They have to lie
+ * between the runs and connect to the run on each side that they touch. The generation stays: no
+ * answer that was given before changes, because a range with a gap was refused.
+ */
+export async function fillGap({ store, manifest, blocks }) {
+  if (!blocks.length || blocks.some((x) => x.missing)) throw new Error("history-index: a gap is filled with known blocks");
+  const from = Number(blocks[0].block.number), to = from + blocks.length - 1, { chain, generation, options } = manifest;
+  if (to >= manifest.next || manifest.runs.some((r) => r.from <= to && r.to >= from)) throw new Error("history-index: these heights are not in a gap between runs");
+  const part = await appendBlocks({ store, manifest: emptyManifest({ chain, generation, start: from, ...options }), blocks });
+  const below = manifest.runs.find((r) => r.to === from - 1), above = manifest.runs.find((r) => r.from === to + 1);
+  if ((below?.last && below.last !== blocks[0].block.parent_hash) || (above?.parent && above.parent !== part.tip)) throw new Error("history-index: these blocks do not connect to the blocks beside them");
+  const m = structuredClone(manifest);
+  for (const k of INDEX_METHODS) {
+    const rest = m.gaps[k].flatMap(([a, b, why]) => (b < from || a > to ? [[a, b, why]] : [[a, from - 1, why], [to + 1, b, why]].filter(([x, y]) => x <= y)));
+    m.gaps[k] = [...rest, ...part.gaps[k].filter(([a]) => a >= from)].sort((a, b) => a[0] - b[0]);
+    if (m.gaps[k].length > options.max_gaps) throw new Error(`history-index: more than ${options.max_gaps} gaps for ${k}`);
+  }
+  m.undecoded += part.undecoded;
+  m.runs = [...m.runs, ...part.runs].sort((a, b) => a.from - b.from);
+  return compact(store, m);
 }
