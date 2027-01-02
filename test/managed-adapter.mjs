@@ -75,13 +75,16 @@ for (const id of ["ethereum", "base", "polygon"]) {
   const amounts = (held.value || []).map((t) => [t.token, t.symbol, t.decimals, Number(t.amount) / 10 ** t.decimals]).sort();
   check(`${id}: the tokens are those of the present function, in base units`, held.ok && held.value.every((t) => /^[0-9]+$/.test(t.amount)) && amounts.length === 2
     && JSON.stringify(amounts) === JSON.stringify(present.map((t) => [t.contract, t.symbol, t.decimals, t.amount]).sort()) && held.finality === "latest" && held.block.hash === at.hash, { held, present });
+  // The present function builds the same address, so equal answers alone do not show which chain was asked.
+  const asked = holdingsFor(own.moralis).filter((t) => t.balance !== "0").map((t) => t.balance).sort();
+  check(`${id}: both asked Moralis for this chain`, JSON.stringify(held.value.map((t) => t.amount).sort()) === JSON.stringify(asked), { held, asked });
   const head = await make("etherscan", id).getHead({ tag: "latest" }), newest = await getLatestBlockNumber(chain, KEYS);
   check(`${id}: the head is the newest block of the present function`, head.ok && head.value.number === newest && newest === own.head && head.value.hash === at.hash, { head, newest });
   const price = await make("etherscan", id).getFeeData({}), today2 = gas.find((c) => c.chain === id);
   check(`${id}: the fee is ${today2 ? "the one /api/gas gives for the same answer of a node" : "the chain's own"}`, price.ok && price.value.gasPrice === String(own.price) && (!today2 || Math.round(Number(price.value.gasPrice) / 1e7) / 100 === today2.gwei), { price, today2 });
-  answers.add(JSON.stringify([first.value, held.value, head.value, price.value]));
+  for (const [k, v] of Object.entries({ first, held, head, price })) answers.add(k + JSON.stringify(v.value));
 }
-check("the three chains gave three different answers, so each was asked for itself", answers.size === 3);
+check("each of the four reads gave three different answers on the three chains", answers.size === 12, [...answers]);
 
 /* ---------- the conformance kit ---------- */
 world();
