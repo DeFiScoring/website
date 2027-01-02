@@ -1,0 +1,5000 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "DeFi Scoring chain history (proposed)",
+  "version": "chain-history/1-proposed",
+  "description": "PROPOSED (#1873). No service exists: no host, key, node, price or date. Every value is invented. Separate from /api/*, /api/v1 and /v2, which do not change."
+ },
+ "servers": [
+  {
+   "url": "https://history.invalid",
+   "description": "Placeholder. No server is published."
+  }
+ ],
+ "security": [
+  {
+   "bearer": []
+  }
+ ],
+ "x-limits": {
+  "log_range_blocks": 2000,
+  "log_results": 1000,
+  "log_addresses": 10,
+  "topic_alternatives": 10,
+  "page_default": 50,
+  "page_max": 200,
+  "cursor_ttl_s": 900,
+  "batch_members": 20,
+  "body_bytes": 65536
+ },
+ "paths": {
+  "/v1/chains": {
+   "get": {
+    "operationId": "listChains",
+    "summary": "Chains of this contract",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChainsAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "data": [
+          {
+           "chain_id": "1",
+           "caip2": "eip155:1",
+           "name": "Ethereum",
+           "native": {
+            "symbol": "ETH",
+            "decimals": "18"
+           },
+           "status": "sample_data"
+          },
+          {
+           "chain_id": "10",
+           "caip2": "eip155:10",
+           "name": "OP Mainnet",
+           "native": {
+            "symbol": "ETH",
+            "decimals": "18"
+           },
+           "status": "sample_data"
+          },
+          {
+           "chain_id": "8453",
+           "caip2": "eip155:8453",
+           "name": "Base",
+           "native": {
+            "symbol": "ETH",
+            "decimals": "18"
+           },
+           "status": "sample_data"
+          },
+          {
+           "chain_id": "42161",
+           "caip2": "eip155:42161",
+           "name": "Arbitrum One",
+           "native": {
+            "symbol": "ETH",
+            "decimals": "18"
+           },
+           "status": "sample_data"
+          },
+          {
+           "chain_id": "137",
+           "caip2": "eip155:137",
+           "name": "Polygon PoS",
+           "native": {
+            "symbol": "POL",
+            "decimals": "18"
+           },
+           "status": "sample_data"
+          }
+         ],
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "invalid_request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_request",
+          "message": "Not a valid request object, or an unknown or repeated query parameter.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "unauthenticated",
+          "message": "No valid key.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "402": {
+      "description": "spend_limit_reached",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "spend_limit_reached",
+          "message": "The spending ceiling of the account or project is reached.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "access_denied | rights_denied",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "access_denied",
+          "message": "The key does not cover this chain, method or environment.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "chain_not_supported | method_not_supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "chain_not_supported",
+          "message": "The chain is not in this contract.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "height_not_final | generation_replaced",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "height_not_final",
+          "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          }
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "410": {
+      "description": "cursor_expired",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "cursor_expired",
+          "message": "The cursor is past its lifetime. Start again without a cursor.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_2",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "invalid_params | cursor_invalid | range_too_large | history_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_params",
+          "message": "A parameter has the wrong form.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "rate_limited",
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many requests. Wait for retry_after_s.",
+          "retryable": true,
+          "retry_after_s": "5",
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "inconsistent_source",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "inconsistent_source",
+          "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "source_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "source_unavailable",
+          "message": "The source did not answer.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "504": {
+      "description": "timeout",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "timeout",
+          "message": "The read took too long.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/chains/{id}/coverage": {
+   "get": {
+    "operationId": "getCoverage",
+    "summary": "What has been measured, per method",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ChainId"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CoverageAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "data": {
+          "methods": [
+           {
+            "method": "headers",
+            "status": "complete",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "1000"
+             }
+            ],
+            "gaps": [],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_1955036275c9",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "bodies",
+            "status": "complete",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "1000"
+             }
+            ],
+            "gaps": [],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_a11ea54b43ff",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "transactions",
+            "status": "complete",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "1000"
+             }
+            ],
+            "gaps": [],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_b159794ae582",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "receipts",
+            "status": "complete",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "1000"
+             }
+            ],
+            "gaps": [],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_01102daa5346",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "logs",
+            "status": "partial",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "499"
+             },
+             {
+              "from": "600",
+              "to": "1000"
+             }
+            ],
+            "gaps": [
+             {
+              "from": "500",
+              "to": "599",
+              "reason": "not_ingested"
+             }
+            ],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_c2841489ef9b",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "transfers.native",
+            "status": "complete",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "1000"
+             }
+            ],
+            "gaps": [],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_9ca95fdb8609",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "transfers.erc20",
+            "status": "complete",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "1000"
+             }
+            ],
+            "gaps": [],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_23dd7036e705",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "transfers.erc721",
+            "status": "complete",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "1000"
+             }
+            ],
+            "gaps": [],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_ffd4cf71612c",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "transfers.erc1155",
+            "status": "complete",
+            "ranges": [
+             {
+              "from": "0",
+              "to": "1000"
+             }
+            ],
+            "gaps": [],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_36688d78e229",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           },
+           {
+            "method": "state",
+            "status": "partial",
+            "ranges": [
+             {
+              "from": "900",
+              "to": "1000"
+             }
+            ],
+            "gaps": [
+             {
+              "from": "0",
+              "to": "899",
+              "reason": "source_pruned"
+             }
+            ],
+            "measured": {
+             "basis": "every_block_checked",
+             "independent_source": true,
+             "evidence_id": "ev_0e91c0513575",
+             "observed_at": "2027-01-02T12:00:00.000Z"
+            }
+           }
+          ],
+          "quote": {
+           "units_per_call": "1",
+           "counted_per": "call",
+           "price": null,
+           "price_reason": "no_tariff_approved"
+          },
+          "cursor_ttl_s": "900",
+          "not_included": [
+           "internal calls",
+           "movements that only a trace shows",
+           "bridge matching",
+           "prices in another currency"
+          ]
+         },
+         "meta": {
+          "chain_id": "1",
+          "caip2": "eip155:1",
+          "generation": "gen_1",
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          },
+          "finality": {
+           "method": "finalized_tag",
+           "rollup_notion": null,
+           "policy_version": "1"
+          },
+          "observed_at": "2027-01-02T12:00:00.000Z",
+          "request_id": "req_1",
+          "usage": {
+           "charged": false,
+           "units": "0"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "invalid_request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_request",
+          "message": "Not a valid request object, or an unknown or repeated query parameter.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "unauthenticated",
+          "message": "No valid key.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "402": {
+      "description": "spend_limit_reached",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "spend_limit_reached",
+          "message": "The spending ceiling of the account or project is reached.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "access_denied | rights_denied",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "access_denied",
+          "message": "The key does not cover this chain, method or environment.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "chain_not_supported | method_not_supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "chain_not_supported",
+          "message": "The chain is not in this contract.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "height_not_final | generation_replaced",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "height_not_final",
+          "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          }
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "410": {
+      "description": "cursor_expired",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "cursor_expired",
+          "message": "The cursor is past its lifetime. Start again without a cursor.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_2",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "invalid_params | cursor_invalid | range_too_large | history_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_params",
+          "message": "A parameter has the wrong form.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "rate_limited",
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many requests. Wait for retry_after_s.",
+          "retryable": true,
+          "retry_after_s": "5",
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "inconsistent_source",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "inconsistent_source",
+          "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "source_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "source_unavailable",
+          "message": "The source did not answer.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "504": {
+      "description": "timeout",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "timeout",
+          "message": "The read took too long.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/chains/{id}/blocks/{height}": {
+   "get": {
+    "operationId": "getBlock",
+    "summary": "Block at a height",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ChainId"
+      }
+     },
+     {
+      "name": "height",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/Integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BlockAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "data": {
+          "number": "0",
+          "hash": "0x5aecc9112da69100beb260b81b860a2d49221ed34364b8c3f35a19001dd4aa5e",
+          "parent_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "timestamp": "1600000000",
+          "producer": "0x0000000000000000000000000000000000000000",
+          "gas_limit": "30000000",
+          "gas_used": "0",
+          "base_fee_per_gas": null,
+          "transactions": []
+         },
+         "absence": null,
+         "meta": {
+          "chain_id": "1",
+          "caip2": "eip155:1",
+          "generation": "gen_1",
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          },
+          "finality": {
+           "method": "finalized_tag",
+           "rollup_notion": null,
+           "policy_version": "1"
+          },
+          "observed_at": "2027-01-02T12:00:00.000Z",
+          "request_id": "req_2",
+          "usage": {
+           "charged": true,
+           "units": "1"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "invalid_request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_request",
+          "message": "Not a valid request object, or an unknown or repeated query parameter.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "unauthenticated",
+          "message": "No valid key.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "402": {
+      "description": "spend_limit_reached",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "spend_limit_reached",
+          "message": "The spending ceiling of the account or project is reached.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "access_denied | rights_denied",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "access_denied",
+          "message": "The key does not cover this chain, method or environment.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "chain_not_supported | method_not_supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "chain_not_supported",
+          "message": "The chain is not in this contract.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "height_not_final | generation_replaced",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "height_not_final",
+          "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          }
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "410": {
+      "description": "cursor_expired",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "cursor_expired",
+          "message": "The cursor is past its lifetime. Start again without a cursor.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_2",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "invalid_params | cursor_invalid | range_too_large | history_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_params",
+          "message": "A parameter has the wrong form.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "rate_limited",
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many requests. Wait for retry_after_s.",
+          "retryable": true,
+          "retry_after_s": "5",
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "inconsistent_source",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "inconsistent_source",
+          "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "source_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "source_unavailable",
+          "message": "The source did not answer.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "504": {
+      "description": "timeout",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "timeout",
+          "message": "The read took too long.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/chains/{id}/transactions/{hash}": {
+   "get": {
+    "operationId": "getTransaction",
+    "summary": "Transaction with a hash",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ChainId"
+      }
+     },
+     {
+      "name": "hash",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/HashInput"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TransactionAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "data": {
+          "hash": "0xf3230d4c1a4b546f2e392f510c5ca76ac5b7cd8f6c40e40cee3ff65b2a21257e",
+          "type": "2",
+          "block_number": "1000",
+          "block_hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498",
+          "transaction_index": "0",
+          "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+          "to": null,
+          "value": "0",
+          "nonce": "1000",
+          "gas_limit": "90000",
+          "gas_price": "1000000007",
+          "input": "0x6001"
+         },
+         "absence": null,
+         "meta": {
+          "chain_id": "1",
+          "caip2": "eip155:1",
+          "generation": "gen_1",
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          },
+          "finality": {
+           "method": "finalized_tag",
+           "rollup_notion": null,
+           "policy_version": "1"
+          },
+          "observed_at": "2027-01-02T12:00:00.000Z",
+          "request_id": "req_4",
+          "usage": {
+           "charged": true,
+           "units": "1"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "invalid_request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_request",
+          "message": "Not a valid request object, or an unknown or repeated query parameter.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "unauthenticated",
+          "message": "No valid key.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "402": {
+      "description": "spend_limit_reached",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "spend_limit_reached",
+          "message": "The spending ceiling of the account or project is reached.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "access_denied | rights_denied",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "access_denied",
+          "message": "The key does not cover this chain, method or environment.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "chain_not_supported | method_not_supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "chain_not_supported",
+          "message": "The chain is not in this contract.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "height_not_final | generation_replaced",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "height_not_final",
+          "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          }
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "410": {
+      "description": "cursor_expired",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "cursor_expired",
+          "message": "The cursor is past its lifetime. Start again without a cursor.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_2",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "invalid_params | cursor_invalid | range_too_large | history_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_params",
+          "message": "A parameter has the wrong form.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "rate_limited",
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many requests. Wait for retry_after_s.",
+          "retryable": true,
+          "retry_after_s": "5",
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "inconsistent_source",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "inconsistent_source",
+          "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "source_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "source_unavailable",
+          "message": "The source did not answer.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "504": {
+      "description": "timeout",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "timeout",
+          "message": "The read took too long.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/chains/{id}/receipts/{hash}": {
+   "get": {
+    "operationId": "getReceipt",
+    "summary": "Receipt of a transaction",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ChainId"
+      }
+     },
+     {
+      "name": "hash",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/HashInput"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReceiptAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "data": {
+          "transaction_hash": "0x234c24ebacb5dd7cafc8da793cff6fcca999b26b7447bffeb0571182f31cc796",
+          "block_number": "250",
+          "block_hash": "0x8538ca3892d916596c6b7ae1bf90791d999a92863739427f0ff64aac1a41a51e",
+          "transaction_index": "0",
+          "type": "2",
+          "status": "1",
+          "status_reason": null,
+          "from": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "to": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+          "contract_address": null,
+          "gas_used": "21000",
+          "cumulative_gas_used": "21000",
+          "effective_gas_price": "1000000007",
+          "logs": [
+           {
+            "block_number": "250",
+            "block_hash": "0x8538ca3892d916596c6b7ae1bf90791d999a92863739427f0ff64aac1a41a51e",
+            "transaction_hash": "0x234c24ebacb5dd7cafc8da793cff6fcca999b26b7447bffeb0571182f31cc796",
+            "transaction_index": "0",
+            "log_index": "0",
+            "address": "0xe5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+            "topics": [
+             "0x4be47770dfb7f5ff312ef897368e89f6d2738c24d752d2b3f2c4db98c999df4d",
+             "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+             "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+             "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+            ],
+            "data": "0x01"
+           }
+          ],
+          "chain_fields": {}
+         },
+         "absence": null,
+         "meta": {
+          "chain_id": "1",
+          "caip2": "eip155:1",
+          "generation": "gen_1",
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          },
+          "finality": {
+           "method": "finalized_tag",
+           "rollup_notion": null,
+           "policy_version": "1"
+          },
+          "observed_at": "2027-01-02T12:00:00.000Z",
+          "request_id": "req_5",
+          "usage": {
+           "charged": true,
+           "units": "1"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "invalid_request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_request",
+          "message": "Not a valid request object, or an unknown or repeated query parameter.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "unauthenticated",
+          "message": "No valid key.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "402": {
+      "description": "spend_limit_reached",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "spend_limit_reached",
+          "message": "The spending ceiling of the account or project is reached.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "access_denied | rights_denied",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "access_denied",
+          "message": "The key does not cover this chain, method or environment.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "chain_not_supported | method_not_supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "chain_not_supported",
+          "message": "The chain is not in this contract.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "height_not_final | generation_replaced",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "height_not_final",
+          "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          }
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "410": {
+      "description": "cursor_expired",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "cursor_expired",
+          "message": "The cursor is past its lifetime. Start again without a cursor.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_2",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "invalid_params | cursor_invalid | range_too_large | history_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_params",
+          "message": "A parameter has the wrong form.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "rate_limited",
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many requests. Wait for retry_after_s.",
+          "retryable": true,
+          "retry_after_s": "5",
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "inconsistent_source",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "inconsistent_source",
+          "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "source_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "source_unavailable",
+          "message": "The source did not answer.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "504": {
+      "description": "timeout",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "timeout",
+          "message": "The read took too long.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/chains/{id}/logs": {
+   "get": {
+    "operationId": "listLogs",
+    "summary": "Events in a bounded range. An address or topic0 is required.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ChainId"
+      }
+     },
+     {
+      "name": "from_block",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/Integer"
+      }
+     },
+     {
+      "name": "to_block",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/Integer"
+      },
+      "description": "Included. At most 2000 blocks."
+     },
+     {
+      "name": "address",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "$ref": "#/components/schemas/AddressInput"
+      }
+     },
+     {
+      "name": "topic0",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "One hash, or up to 10 separated by commas: any of them. Left out: any value."
+     },
+     {
+      "name": "topic1",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "One hash, or up to 10 separated by commas: any of them. Left out: any value."
+     },
+     {
+      "name": "topic2",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "One hash, or up to 10 separated by commas: any of them. Left out: any value."
+     },
+     {
+      "name": "topic3",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "One hash, or up to 10 separated by commas: any of them. Left out: any value."
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "$ref": "#/components/schemas/Integer"
+      },
+      "description": "1 to 200, 50 by default."
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "From next_cursor. Repeat the other parameters unchanged. Lives 900 seconds from the first page."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LogsAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "data": [
+          {
+           "block_number": "600",
+           "block_hash": "0x1f8164ce8321667a47db574eadc497b2b49aa42a5f3029434cdf47037e5fd66c",
+           "transaction_hash": "0x9304ab59b666627737b0ed3494cf4eb1d53e7244639ac3631788fdba7b082322",
+           "transaction_index": "0",
+           "log_index": "0",
+           "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+           "topics": [
+            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+            "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+            "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+           ],
+           "data": "0x0000000000000000000000000000000000000000000000000000000000000258"
+          }
+         ],
+         "page": {
+          "limit": "50",
+          "searched": {
+           "from": "600",
+           "to": "1000"
+          },
+          "next_cursor": null,
+          "cursor_expires_at": null
+         },
+         "meta": {
+          "chain_id": "1",
+          "caip2": "eip155:1",
+          "generation": "gen_1",
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          },
+          "finality": {
+           "method": "finalized_tag",
+           "rollup_notion": null,
+           "policy_version": "1"
+          },
+          "observed_at": "2027-01-02T12:00:00.000Z",
+          "request_id": "req_6",
+          "usage": {
+           "charged": true,
+           "units": "1"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "invalid_request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_request",
+          "message": "Not a valid request object, or an unknown or repeated query parameter.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "unauthenticated",
+          "message": "No valid key.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "402": {
+      "description": "spend_limit_reached",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "spend_limit_reached",
+          "message": "The spending ceiling of the account or project is reached.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "access_denied | rights_denied",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "access_denied",
+          "message": "The key does not cover this chain, method or environment.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "chain_not_supported | method_not_supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "chain_not_supported",
+          "message": "The chain is not in this contract.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "height_not_final | generation_replaced",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "height_not_final",
+          "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          }
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "410": {
+      "description": "cursor_expired",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "cursor_expired",
+          "message": "The cursor is past its lifetime. Start again without a cursor.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_2",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "invalid_params | cursor_invalid | range_too_large | history_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_params",
+          "message": "A parameter has the wrong form.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "rate_limited",
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many requests. Wait for retry_after_s.",
+          "retryable": true,
+          "retry_after_s": "5",
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "inconsistent_source",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "inconsistent_source",
+          "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "source_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "source_unavailable",
+          "message": "The source did not answer.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "504": {
+      "description": "timeout",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "timeout",
+          "message": "The read took too long.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/chains/{id}/addresses/{address}/transfers": {
+   "get": {
+    "operationId": "listTransfers",
+    "summary": "Transfers in and out of an address",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ChainId"
+      }
+     },
+     {
+      "name": "address",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/AddressInput"
+      }
+     },
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "One or more of native, erc20, erc721, erc1155, separated by commas. Left out: all of them, and then all of them must be covered."
+     },
+     {
+      "name": "from_block",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "$ref": "#/components/schemas/Integer"
+      }
+     },
+     {
+      "name": "to_block",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "$ref": "#/components/schemas/Integer"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "$ref": "#/components/schemas/Integer"
+      },
+      "description": "1 to 200, 50 by default."
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      },
+      "description": "From next_cursor. Repeat the other parameters unchanged. Lives 900 seconds from the first page."
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TransfersAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "data": [
+          {
+           "id": "1-101-0-0-0",
+           "kind": "erc20",
+           "direction": "out",
+           "block_number": "101",
+           "block_hash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+           "timestamp": "1600001212",
+           "transaction_hash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+           "transaction_index": "0",
+           "log_index": "0",
+           "sub_index": "0",
+           "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+           "token_id": null,
+           "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "to": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+           "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+          },
+          {
+           "id": "1-101-0-1-0",
+           "kind": "erc20",
+           "direction": "self",
+           "block_number": "101",
+           "block_hash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+           "timestamp": "1600001212",
+           "transaction_hash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+           "transaction_index": "0",
+           "log_index": "1",
+           "sub_index": "0",
+           "token": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+           "token_id": null,
+           "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "to": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "amount": "7"
+          }
+         ],
+         "page": {
+          "limit": "2",
+          "searched": {
+           "from": "0",
+           "to": "1000"
+          },
+          "next_cursor": "eyJxIjoiW1wiYWRkcmVzc2VzXCIsXCIweGExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFhMWExYTFcIixbXCJraW5kXCIsXCJlcmMyMFwiXV0iLCJjIjoiMSIsInMiOiJzY29wZV9hIiwiZyI6MSwidCI6MTAwMCwibyI6MiwiZSI6MTc5ODg5MjEwMDAwMH0.fd452c29716895034cc14624b3e6c765",
+          "cursor_expires_at": "2027-01-02T12:15:00.000Z"
+         },
+         "meta": {
+          "chain_id": "1",
+          "caip2": "eip155:1",
+          "generation": "gen_1",
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          },
+          "finality": {
+           "method": "finalized_tag",
+           "rollup_notion": null,
+           "policy_version": "1"
+          },
+          "observed_at": "2027-01-02T12:00:00.000Z",
+          "request_id": "req_8",
+          "usage": {
+           "charged": true,
+           "units": "1"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "invalid_request",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_request",
+          "message": "Not a valid request object, or an unknown or repeated query parameter.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "unauthenticated",
+          "message": "No valid key.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "402": {
+      "description": "spend_limit_reached",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "spend_limit_reached",
+          "message": "The spending ceiling of the account or project is reached.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "access_denied | rights_denied",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "access_denied",
+          "message": "The key does not cover this chain, method or environment.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "chain_not_supported | method_not_supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "chain_not_supported",
+          "message": "The chain is not in this contract.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "height_not_final | generation_replaced",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "height_not_final",
+          "message": "The height is above the checkpoint. It is not final yet, so it is not an absence.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": {
+           "number": "1000",
+           "hash": "0x08dab5130672e331d73b68e2107a64730eb44bbaa548090aea2a97595c988498"
+          }
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "410": {
+      "description": "cursor_expired",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "cursor_expired",
+          "message": "The cursor is past its lifetime. Start again without a cursor.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_2",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "invalid_params | cursor_invalid | range_too_large | history_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "invalid_params",
+          "message": "A parameter has the wrong form.",
+          "retryable": false,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "rate_limited",
+      "headers": {
+       "Retry-After": {
+        "schema": {
+         "type": "integer"
+        }
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "rate_limited",
+          "message": "Too many requests. Wait for retry_after_s.",
+          "retryable": true,
+          "retry_after_s": "5",
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "inconsistent_source",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "inconsistent_source",
+          "message": "Two sources disagreed, or an answer failed its check. Nothing is returned.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "source_unavailable",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "source_unavailable",
+          "message": "The source did not answer.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     },
+     "504": {
+      "description": "timeout",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ErrorAnswer"
+        },
+        "example": {
+         "api_version": "chain-history/1-proposed",
+         "error": {
+          "code": "timeout",
+          "message": "The read took too long.",
+          "retryable": true,
+          "retry_after_s": null,
+          "missing": [],
+          "checkpoint": null
+         },
+         "request_id": "req_1",
+         "usage": {
+          "charged": false,
+          "units": "0"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/rpc/v1/{id}": {
+   "post": {
+    "operationId": "callRpc",
+    "summary": "Read-only JSON-RPC subset. Methods are in rpc-methods.json.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/ChainId"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/RpcRequest"
+         },
+         {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+           "$ref": "#/components/schemas/RpcRequest"
+          }
+         }
+        ]
+       },
+       "example": [
+        {
+         "jsonrpc": "2.0",
+         "id": "chain",
+         "method": "eth_chainId",
+         "params": []
+        },
+        {
+         "jsonrpc": "2.0",
+         "id": 7,
+         "method": "eth_getTransactionReceipt",
+         "params": [
+          "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616"
+         ]
+        },
+        {
+         "jsonrpc": "2.0",
+         "id": "no",
+         "method": "eth_sendRawTransaction",
+         "params": [
+          "0x"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "One answer per member, in the order of the request. A refused member is an error inside the 200.",
+      "headers": {
+       "X-History-Generation": {
+        "schema": {
+         "type": "string"
+        }
+       },
+       "X-History-Checkpoint": {
+        "schema": {
+         "type": "string"
+        },
+        "description": "height:hash"
+       },
+       "X-History-Units": {
+        "schema": {
+         "type": "string"
+        },
+        "description": "Units per member, separated by commas."
+       }
+      },
+      "content": {
+       "application/json": {
+        "schema": {
+         "oneOf": [
+          {
+           "$ref": "#/components/schemas/RpcSuccess"
+          },
+          {
+           "$ref": "#/components/schemas/RpcFailure"
+          },
+          {
+           "$ref": "#/components/schemas/RpcBatch"
+          }
+         ]
+        },
+        "example": [
+         {
+          "jsonrpc": "2.0",
+          "id": "chain",
+          "result": "0x1"
+         },
+         {
+          "jsonrpc": "2.0",
+          "id": 7,
+          "result": {
+           "transactionHash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+           "blockNumber": "0x65",
+           "blockHash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+           "transactionIndex": "0x0",
+           "type": "0x2",
+           "status": "0x1",
+           "from": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+           "to": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+           "contractAddress": null,
+           "gasUsed": "0x5208",
+           "cumulativeGasUsed": "0x5208",
+           "effectiveGasPrice": "0x3b9aca07",
+           "logs": [
+            {
+             "blockNumber": "0x65",
+             "blockHash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+             "transactionHash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+             "transactionIndex": "0x0",
+             "logIndex": "0x0",
+             "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+             "topics": [
+              "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+              "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "0x000000000000000000000000b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+             ],
+             "data": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+             "removed": false
+            },
+            {
+             "blockNumber": "0x65",
+             "blockHash": "0x0d49ebcb8a915081068eb629dda48b61eb1549b40cf7886501a6e6eb59339abb",
+             "transactionHash": "0x451a3b4f7de5374b1835f9eccc154969d4b09cff39164f9b4896aa31a3110616",
+             "transactionIndex": "0x0",
+             "logIndex": "0x1",
+             "address": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+             "topics": [
+              "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+              "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+              "0x000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+             ],
+             "data": "0x0000000000000000000000000000000000000000000000000000000000000007",
+             "removed": false
+            }
+           ]
+          }
+         },
+         {
+          "jsonrpc": "2.0",
+          "id": "no",
+          "error": {
+           "code": -32601,
+           "message": "The path or the JSON-RPC method is not in this contract.",
+           "data": {
+            "code": "method_not_supported",
+            "message": "The path or the JSON-RPC method is not in this contract.",
+            "retryable": false,
+            "retry_after_s": null,
+            "missing": [],
+            "checkpoint": null
+           }
+          }
+         }
+        ]
+       }
+      }
+     },
+     "204": {
+      "description": "Only notifications were sent. They are not run."
+     },
+     "400": {
+      "description": "parse_error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RpcFailure"
+        },
+        "example": {
+         "jsonrpc": "2.0",
+         "id": null,
+         "error": {
+          "code": -32700,
+          "message": "The body is not JSON.",
+          "data": {
+           "code": "parse_error",
+           "message": "The body is not JSON.",
+           "retryable": false,
+           "retry_after_s": null,
+           "missing": [],
+           "checkpoint": null
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "unauthenticated",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RpcFailure"
+        },
+        "example": {
+         "jsonrpc": "2.0",
+         "id": null,
+         "error": {
+          "code": -32010,
+          "message": "No valid key.",
+          "data": {
+           "code": "unauthenticated",
+           "message": "No valid key.",
+           "retryable": false,
+           "retry_after_s": null,
+           "missing": [],
+           "checkpoint": null
+          }
+         }
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "chain_not_supported",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RpcFailure"
+        },
+        "example": {
+         "jsonrpc": "2.0",
+         "id": null,
+         "error": {
+          "code": -32001,
+          "message": "The chain is not in this contract.",
+          "data": {
+           "code": "chain_not_supported",
+           "message": "The chain is not in this contract.",
+           "retryable": false,
+           "retry_after_s": null,
+           "missing": [],
+           "checkpoint": null
+          }
+         }
+        }
+       }
+      }
+     },
+     "413": {
+      "description": "request_too_large | batch_too_large",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RpcFailure"
+        },
+        "example": {
+         "jsonrpc": "2.0",
+         "id": null,
+         "error": {
+          "code": -32600,
+          "message": "The body is over the limit.",
+          "data": {
+           "code": "request_too_large",
+           "message": "The body is over the limit.",
+           "retryable": false,
+           "retry_after_s": null,
+           "missing": [],
+           "checkpoint": null
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "bearer": {
+    "type": "http",
+    "scheme": "bearer",
+    "description": "Key of one project. None can be issued today. Never in a URL."
+   }
+  },
+  "schemas": {
+   "Integer": {
+    "type": "string",
+    "pattern": "^(0|[1-9][0-9]*)$",
+    "description": "A whole number as a decimal string, exact at any size."
+   },
+   "Quantity": {
+    "type": "string",
+    "pattern": "^0x(0|[1-9a-f][0-9a-f]*)$",
+    "description": "A whole number in canonical hex: lower case, no leading zero, zero is 0x0."
+   },
+   "Data": {
+    "type": "string",
+    "pattern": "^0x([0-9a-f]{2})*$",
+    "description": "Bytes in hex. 0x is valid and means no bytes."
+   },
+   "Hash": {
+    "type": "string",
+    "pattern": "^0x[0-9a-f]{64}$"
+   },
+   "Address": {
+    "type": "string",
+    "pattern": "^0x[0-9a-f]{40}$",
+    "description": "Lower case in every answer."
+   },
+   "HashInput": {
+    "type": "string",
+    "pattern": "^0x[0-9a-fA-F]{64}$",
+    "description": "Any letter case in a request."
+   },
+   "AddressInput": {
+    "type": "string",
+    "pattern": "^0x[0-9a-fA-F]{40}$",
+    "description": "Any letter case in a request. The case is not checked as a checksum."
+   },
+   "Time": {
+    "type": "string",
+    "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+    "description": "UTC."
+   },
+   "ChainId": {
+    "type": "string",
+    "enum": [
+     "1",
+     "10",
+     "8453",
+     "42161",
+     "137"
+    ],
+    "description": "EIP-155 chain number."
+   },
+   "Range": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "from",
+     "to"
+    ],
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "to": {
+      "$ref": "#/components/schemas/Integer"
+     }
+    },
+    "description": "Both ends are included."
+   },
+   "Gap": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "from",
+     "to",
+     "reason"
+    ],
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "to": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "reason": {
+      "type": "string",
+      "enum": [
+       "not_ingested",
+       "source_pruned",
+       "sources_disagree",
+       "no_right",
+       "expired"
+      ]
+     }
+    }
+   },
+   "Checkpoint": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "number",
+     "hash"
+    ],
+    "properties": {
+     "number": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "hash": {
+      "$ref": "#/components/schemas/Hash"
+     }
+    },
+    "description": "The final block that bounds every answer."
+   },
+   "Finality": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "method",
+     "rollup_notion",
+     "policy_version"
+    ],
+    "properties": {
+     "method": {
+      "type": "string",
+      "enum": [
+       "finalized_tag",
+       "confirmation_depth"
+      ]
+     },
+     "rollup_notion": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "l2_finalized",
+       "l1_finalized",
+       null
+      ]
+     },
+     "policy_version": {
+      "$ref": "#/components/schemas/Integer"
+     }
+    },
+    "description": "Terms of docs/data-contracts/finality-and-checkpoints.md. sequencer_soft is never served."
+   },
+   "Usage": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "charged",
+     "units"
+    ],
+    "properties": {
+     "charged": {
+      "type": "boolean"
+     },
+     "units": {
+      "$ref": "#/components/schemas/Integer"
+     }
+    }
+   },
+   "Meta": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "chain_id",
+     "caip2",
+     "generation",
+     "checkpoint",
+     "finality",
+     "observed_at",
+     "request_id",
+     "usage"
+    ],
+    "properties": {
+     "chain_id": {
+      "$ref": "#/components/schemas/ChainId"
+     },
+     "caip2": {
+      "type": "string",
+      "pattern": "^eip155:[1-9][0-9]*$"
+     },
+     "generation": {
+      "type": "string",
+      "pattern": "^gen_[a-z0-9]+$",
+      "description": "Changes when stored history is replaced."
+     },
+     "checkpoint": {
+      "$ref": "#/components/schemas/Checkpoint"
+     },
+     "finality": {
+      "$ref": "#/components/schemas/Finality"
+     },
+     "observed_at": {
+      "$ref": "#/components/schemas/Time"
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^req_[a-z0-9]+$"
+     },
+     "usage": {
+      "$ref": "#/components/schemas/Usage"
+     }
+    }
+   },
+   "Quote": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "units_per_call",
+     "counted_per",
+     "price",
+     "price_reason"
+    ],
+    "properties": {
+     "units_per_call": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "counted_per": {
+      "type": "string",
+      "enum": [
+       "call",
+       "page",
+       "batch_member"
+      ]
+     },
+     "price": {
+      "type": "null"
+     },
+     "price_reason": {
+      "type": "string",
+      "enum": [
+       "no_tariff_approved"
+      ]
+     }
+    },
+    "description": "Units are known before a call. No price exists."
+   },
+   "Measured": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "basis",
+     "independent_source",
+     "evidence_id",
+     "observed_at"
+    ],
+    "properties": {
+     "basis": {
+      "type": "string",
+      "enum": [
+       "every_block_checked"
+      ]
+     },
+     "independent_source": {
+      "type": "boolean",
+      "enum": [
+       true
+      ]
+     },
+     "evidence_id": {
+      "type": "string",
+      "pattern": "^ev_[a-z0-9]+$"
+     },
+     "observed_at": {
+      "$ref": "#/components/schemas/Time"
+     }
+    },
+    "description": "A single probe or a sample never makes a range."
+   },
+   "MethodCoverage": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "method",
+     "status",
+     "ranges",
+     "gaps",
+     "measured"
+    ],
+    "properties": {
+     "method": {
+      "type": "string",
+      "enum": [
+       "headers",
+       "bodies",
+       "transactions",
+       "receipts",
+       "logs",
+       "transfers.native",
+       "transfers.erc20",
+       "transfers.erc721",
+       "transfers.erc1155",
+       "state"
+      ]
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "complete",
+       "partial",
+       "none"
+      ]
+     },
+     "ranges": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Range"
+      }
+     },
+     "gaps": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Gap"
+      }
+     },
+     "measured": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Measured"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "description": "Ranges and gaps together are exactly 0 to the checkpoint."
+   },
+   "Chain": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "chain_id",
+     "caip2",
+     "name",
+     "native",
+     "status"
+    ],
+    "properties": {
+     "chain_id": {
+      "$ref": "#/components/schemas/ChainId"
+     },
+     "caip2": {
+      "type": "string",
+      "pattern": "^eip155:[1-9][0-9]*$"
+     },
+     "name": {
+      "type": "string"
+     },
+     "native": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "symbol",
+       "decimals"
+      ],
+      "properties": {
+       "symbol": {
+        "type": "string"
+       },
+       "decimals": {
+        "$ref": "#/components/schemas/Integer"
+       }
+      }
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "sample_data"
+      ]
+     }
+    }
+   },
+   "ChainsAnswer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "api_version",
+     "data",
+     "request_id",
+     "usage"
+    ],
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "data": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Chain"
+      }
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^req_[a-z0-9]+$"
+     },
+     "usage": {
+      "$ref": "#/components/schemas/Usage"
+     }
+    }
+   },
+   "CoverageAnswer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "api_version",
+     "data",
+     "meta"
+    ],
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "methods",
+       "quote",
+       "cursor_ttl_s",
+       "not_included"
+      ],
+      "properties": {
+       "methods": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/MethodCoverage"
+        }
+       },
+       "quote": {
+        "$ref": "#/components/schemas/Quote"
+       },
+       "cursor_ttl_s": {
+        "$ref": "#/components/schemas/Integer"
+       },
+       "not_included": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    }
+   },
+   "Block": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "number",
+     "hash",
+     "parent_hash",
+     "timestamp",
+     "producer",
+     "gas_limit",
+     "gas_used",
+     "base_fee_per_gas",
+     "transactions"
+    ],
+    "properties": {
+     "number": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "parent_hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "timestamp": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "producer": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "gas_limit": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "gas_used": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "base_fee_per_gas": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "transactions": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Hash"
+      }
+     }
+    }
+   },
+   "Transaction": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "hash",
+     "type",
+     "block_number",
+     "block_hash",
+     "transaction_index",
+     "from",
+     "to",
+     "value",
+     "nonce",
+     "gas_limit",
+     "gas_price",
+     "input"
+    ],
+    "properties": {
+     "hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "type": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "block_number": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "block_hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transaction_index": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "from": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "to": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "value": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "nonce": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "gas_limit": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "gas_price": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "input": {
+      "$ref": "#/components/schemas/Data"
+     }
+    }
+   },
+   "Log": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "block_number",
+     "block_hash",
+     "transaction_hash",
+     "transaction_index",
+     "log_index",
+     "address",
+     "topics",
+     "data"
+    ],
+    "properties": {
+     "block_number": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "block_hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transaction_hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transaction_index": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "log_index": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "address": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "topics": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Hash"
+      }
+     },
+     "data": {
+      "$ref": "#/components/schemas/Data"
+     }
+    }
+   },
+   "Receipt": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "transaction_hash",
+     "block_number",
+     "block_hash",
+     "transaction_index",
+     "type",
+     "status",
+     "status_reason",
+     "from",
+     "to",
+     "contract_address",
+     "gas_used",
+     "cumulative_gas_used",
+     "effective_gas_price",
+     "logs",
+     "chain_fields"
+    ],
+    "properties": {
+     "transaction_hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "block_number": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "block_hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transaction_index": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "type": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "status": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "1",
+       "0",
+       null
+      ]
+     },
+     "status_reason": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "enum": [
+       "predates_status_field",
+       null
+      ]
+     },
+     "from": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "to": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "contract_address": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "gas_used": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "cumulative_gas_used": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "effective_gas_price": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "logs": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Log"
+      }
+     },
+     "chain_fields": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Integer"
+      },
+      "description": "Fee fields that only this chain has."
+     }
+    }
+   },
+   "Transfer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "id",
+     "kind",
+     "direction",
+     "block_number",
+     "block_hash",
+     "timestamp",
+     "transaction_hash",
+     "transaction_index",
+     "log_index",
+     "sub_index",
+     "token",
+     "token_id",
+     "from",
+     "to",
+     "amount"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "Stable across pages and generations of the same block."
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "native",
+       "erc20",
+       "erc721",
+       "erc1155"
+      ]
+     },
+     "direction": {
+      "type": "string",
+      "enum": [
+       "in",
+       "out",
+       "self"
+      ]
+     },
+     "block_number": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "block_hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "timestamp": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "transaction_hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transaction_index": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "log_index": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "sub_index": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "token": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "token_id": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "from": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "to": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "amount": {
+      "$ref": "#/components/schemas/Integer"
+     }
+    }
+   },
+   "Page": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "limit",
+     "searched",
+     "next_cursor",
+     "cursor_expires_at"
+    ],
+    "properties": {
+     "limit": {
+      "$ref": "#/components/schemas/Integer"
+     },
+     "searched": {
+      "$ref": "#/components/schemas/Range"
+     },
+     "next_cursor": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "cursor_expires_at": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "description": "next_cursor null is the end. An empty page with a searched range is a full answer."
+   },
+   "Absence": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "proven",
+     "searched"
+    ],
+    "properties": {
+     "proven": {
+      "type": "boolean",
+      "enum": [
+       true
+      ]
+     },
+     "searched": {
+      "$ref": "#/components/schemas/Range"
+     }
+    },
+    "description": "data null is given only when the whole history to the checkpoint is measured for this method."
+   },
+   "BlockAnswer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "api_version",
+     "data",
+     "absence",
+     "meta"
+    ],
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "data": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Block"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "absence": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Absence"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    }
+   },
+   "TransactionAnswer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "api_version",
+     "data",
+     "absence",
+     "meta"
+    ],
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "data": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Transaction"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "absence": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Absence"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    }
+   },
+   "ReceiptAnswer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "api_version",
+     "data",
+     "absence",
+     "meta"
+    ],
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "data": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Receipt"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "absence": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Absence"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    }
+   },
+   "LogsAnswer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "api_version",
+     "data",
+     "page",
+     "meta"
+    ],
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "data": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Log"
+      }
+     },
+     "page": {
+      "$ref": "#/components/schemas/Page"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    }
+   },
+   "TransfersAnswer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "api_version",
+     "data",
+     "page",
+     "meta"
+    ],
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "data": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Transfer"
+      }
+     },
+     "page": {
+      "$ref": "#/components/schemas/Page"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/Meta"
+     }
+    }
+   },
+   "ErrorDetail": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "code",
+     "message",
+     "retryable",
+     "retry_after_s",
+     "missing",
+     "checkpoint"
+    ],
+    "properties": {
+     "code": {
+      "type": "string",
+      "enum": [
+       "invalid_request",
+       "parse_error",
+       "unauthenticated",
+       "spend_limit_reached",
+       "access_denied",
+       "rights_denied",
+       "chain_not_supported",
+       "method_not_supported",
+       "height_not_final",
+       "generation_replaced",
+       "not_canonical",
+       "cursor_expired",
+       "request_too_large",
+       "batch_too_large",
+       "invalid_params",
+       "unsupported_block_tag",
+       "cursor_invalid",
+       "range_too_large",
+       "result_too_large",
+       "history_unavailable",
+       "rate_limited",
+       "inconsistent_source",
+       "source_unavailable",
+       "timeout"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "retryable": {
+      "type": "boolean"
+     },
+     "retry_after_s": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Integer"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "missing": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Gap"
+      }
+     },
+     "checkpoint": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Checkpoint"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    }
+   },
+   "ErrorAnswer": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "api_version",
+     "error",
+     "request_id",
+     "usage"
+    ],
+    "properties": {
+     "api_version": {
+      "type": "string"
+     },
+     "error": {
+      "$ref": "#/components/schemas/ErrorDetail"
+     },
+     "request_id": {
+      "type": "string",
+      "pattern": "^req_[a-z0-9]+$"
+     },
+     "usage": {
+      "$ref": "#/components/schemas/Usage"
+     }
+    }
+   },
+   "RpcBlock": {
+    "type": "object",
+    "required": [
+     "number",
+     "hash",
+     "parentHash",
+     "timestamp",
+     "miner",
+     "gasLimit",
+     "gasUsed",
+     "transactions"
+    ],
+    "properties": {
+     "number": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "parentHash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "timestamp": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "miner": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "gasLimit": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "gasUsed": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "baseFeePerGas": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "transactions": {
+      "type": "array",
+      "items": {
+       "oneOf": [
+        {
+         "$ref": "#/components/schemas/Hash"
+        },
+        {
+         "$ref": "#/components/schemas/RpcTransaction"
+        }
+       ]
+      }
+     }
+    }
+   },
+   "RpcTransaction": {
+    "type": "object",
+    "required": [
+     "hash",
+     "type",
+     "blockNumber",
+     "blockHash",
+     "transactionIndex",
+     "from",
+     "to",
+     "value",
+     "nonce",
+     "gas",
+     "gasPrice",
+     "input"
+    ],
+    "properties": {
+     "hash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "type": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "blockNumber": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "blockHash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transactionIndex": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "from": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "to": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "value": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "nonce": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "gas": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "gasPrice": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "input": {
+      "$ref": "#/components/schemas/Data"
+     }
+    }
+   },
+   "RpcLog": {
+    "type": "object",
+    "required": [
+     "blockNumber",
+     "blockHash",
+     "transactionHash",
+     "transactionIndex",
+     "logIndex",
+     "address",
+     "topics",
+     "data",
+     "removed"
+    ],
+    "properties": {
+     "blockNumber": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "blockHash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transactionHash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transactionIndex": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "logIndex": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "address": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "topics": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Hash"
+      }
+     },
+     "data": {
+      "$ref": "#/components/schemas/Data"
+     },
+     "removed": {
+      "type": "boolean",
+      "enum": [
+       false
+      ]
+     }
+    }
+   },
+   "RpcReceipt": {
+    "type": "object",
+    "required": [
+     "transactionHash",
+     "blockNumber",
+     "blockHash",
+     "transactionIndex",
+     "type",
+     "from",
+     "to",
+     "contractAddress",
+     "gasUsed",
+     "cumulativeGasUsed",
+     "effectiveGasPrice",
+     "logs"
+    ],
+    "properties": {
+     "transactionHash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "blockNumber": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "blockHash": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "transactionIndex": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "type": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "0x0",
+       "0x1"
+      ]
+     },
+     "root": {
+      "$ref": "#/components/schemas/Hash"
+     },
+     "from": {
+      "$ref": "#/components/schemas/Address"
+     },
+     "to": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "contractAddress": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/Address"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "gasUsed": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "cumulativeGasUsed": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "effectiveGasPrice": {
+      "$ref": "#/components/schemas/Quantity"
+     },
+     "logs": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/RpcLog"
+      }
+     }
+    }
+   },
+   "RpcBlockParam": {
+    "type": "string",
+    "pattern": "^(finalized|earliest|0x(0|[1-9a-f][0-9a-f]*))$"
+   },
+   "RpcTopics": {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 4,
+    "description": "1 to 4 positions. null leaves a position open; a list of 1 to 10 accepts any of its values. An empty list is refused, not read as \"any\".",
+    "items": {
+     "oneOf": [
+      {
+       "$ref": "#/components/schemas/HashInput"
+      },
+      {
+       "type": "null"
+      },
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/components/schemas/HashInput"
+       }
+      }
+     ]
+    }
+   },
+   "RpcLogFilter": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [],
+    "properties": {
+     "fromBlock": {
+      "$ref": "#/components/schemas/RpcBlockParam"
+     },
+     "toBlock": {
+      "$ref": "#/components/schemas/RpcBlockParam"
+     },
+     "blockHash": {
+      "$ref": "#/components/schemas/HashInput"
+     },
+     "address": {
+      "oneOf": [
+       {
+        "$ref": "#/components/schemas/AddressInput"
+       },
+       {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/AddressInput"
+        }
+       }
+      ]
+     },
+     "topics": {
+      "$ref": "#/components/schemas/RpcTopics"
+     }
+    },
+    "description": "Either blockHash, or both fromBlock and toBlock with at most 2000 blocks. An address or a first topic is required. Any other key is refused."
+   },
+   "RpcId": {
+    "type": [
+     "string",
+     "integer",
+     "null"
+    ],
+    "description": "Returned as it was sent. A number must be a whole number below 2^53; use text for a longer id."
+   },
+   "RpcRequest": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "jsonrpc",
+     "method"
+    ],
+    "properties": {
+     "jsonrpc": {
+      "type": "string",
+      "enum": [
+       "2.0"
+      ]
+     },
+     "id": {
+      "$ref": "#/components/schemas/RpcId"
+     },
+     "method": {
+      "type": "string"
+     },
+     "params": {
+      "type": "array"
+     }
+    }
+   },
+   "RpcSuccess": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "jsonrpc",
+     "id",
+     "result"
+    ],
+    "properties": {
+     "jsonrpc": {
+      "type": "string",
+      "enum": [
+       "2.0"
+      ]
+     },
+     "id": {
+      "$ref": "#/components/schemas/RpcId"
+     },
+     "result": {}
+    }
+   },
+   "RpcBatch": {
+    "type": "array",
+    "items": {
+     "oneOf": [
+      {
+       "$ref": "#/components/schemas/RpcSuccess"
+      },
+      {
+       "$ref": "#/components/schemas/RpcFailure"
+      }
+     ]
+    }
+   },
+   "RpcFailure": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "jsonrpc",
+     "id",
+     "error"
+    ],
+    "properties": {
+     "jsonrpc": {
+      "type": "string",
+      "enum": [
+       "2.0"
+      ]
+     },
+     "id": {
+      "$ref": "#/components/schemas/RpcId"
+     },
+     "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "code",
+       "message",
+       "data"
+      ],
+      "properties": {
+       "code": {
+        "type": "integer"
+       },
+       "message": {
+        "type": "string"
+       },
+       "data": {
+        "$ref": "#/components/schemas/ErrorDetail"
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
