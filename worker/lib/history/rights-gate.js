@@ -9,9 +9,11 @@
 //   cache              { get(key), put(key, { value, artifact }) } or null
 //   charge(receipt)    books one successful answer; #1882 owns what it does
 //
-// candidates: [{ id, parts, read(), artifact? }] in order of preference. `parts`
-// names every source of the answer, enrichment included. `artifact` is set when
-// the candidate reads a stored generation instead of a live source.
+// candidates: [{ id, parts, read(), live | artifact }] in order of preference. `parts`
+// names every source of the answer, enrichment included. Each candidate says what
+// it is: `live: true`, or the `artifact` of the stored generation it reads, with
+// the same parts. Anything else is refused, so that forgotten provenance cannot
+// pass as a live source.
 // ----------------------------------------------------------------------------
 
 import { historyDecision, storedDecision } from './commercial-policy.js';
@@ -20,10 +22,13 @@ const refusal = (reason, refused = []) => ({ ok: false, reason, refused, charged
 
 export function createRightsGate({ policy, charge, cache = null, now = () => Date.now() }) {
   const current = () => { try { return policy(); } catch { return null; } };
-  const decide = (c, request) => (c.artifact
-    ? storedDecision(current(), { ...c.artifact, parts: c.parts }, request, now())
-    : historyDecision(current(), { ...request, parts: c.parts, store: null }, now()));
-  const sameParts = (a, b) => { const k = (ps) => JSON.stringify(ps.map((p) => `${p?.source}|${p?.method}|${p?.data_type}`).sort()); return k(a) === k(b); };
+  const sameParts = (a, b) => { const k = (ps) => JSON.stringify(ps.map((p) => JSON.stringify([p?.source, p?.method, p?.data_type])).sort()); return Array.isArray(a) && Array.isArray(b) && k(a) === k(b); };
+  const decide = (c, request) => {
+    if (c.artifact ? c.live !== undefined : c.live !== true) return { permitted: false, reason: 'origin_not_stated' };
+    if (!c.artifact) return historyDecision(current(), { ...request, parts: c.parts, store: null }, now());
+    // What the stored thing says about itself is judged, never the candidate's own list.
+    return sameParts(c.artifact.parts, c.parts) ? storedDecision(current(), c.artifact, request, now()) : { permitted: false, reason: 'parts_mismatch' };
+  };
 
   async function deliver(value, decision, from, allowed) {
     const receipt = { from, grants: decision.grants };
@@ -47,7 +52,7 @@ export function createRightsGate({ policy, charge, cache = null, now = () => Dat
       try { hit = await cache.get(key); } catch { /* an unreadable cache is a miss */ }
       const parts = hit?.artifact?.parts;
       // Only what a permitted candidate could have answered: a cache never widens the choice of sources.
-      if (hit?.artifact?.store === 'cache' && Array.isArray(parts) && open.some((c) => sameParts(parts, c.parts))) {
+      if (hit?.artifact?.store === 'cache' && open.some((c) => sameParts(parts, c.parts))) {
         const allowed = () => storedDecision(current(), hit.artifact, request, now());
         const d = allowed();
         if (d.permitted) return deliver(hit.value, d, 'cache', allowed);
