@@ -28,7 +28,7 @@ const refuse = (code, extra) => { throw new Refused(code, extra); };
 const GAPS = {
   1: { logs: [[500, 599, "not_ingested"]], state: [[0, 899, "source_pruned"]] },
   10: { transactions: [[0, 99, "not_ingested"]], receipts: [[0, 199, "source_pruned"]], state: [[0, HEAD, "not_ingested"]] },
-  8453: { "transfers.erc1155": [[300, 399, "sources_disagree"]], state: [[0, HEAD, "not_ingested"]] },
+  8453: { bodies: [[900, 949, "not_checked"]], logs: [[499, 499, "not_checked"]], "transfers.erc1155": [[300, 399, "sources_disagree"]], state: [[0, HEAD, "not_ingested"]] },
   42161: { receipts: [[0, 99, "not_ingested"]], logs: [[0, 99, "not_ingested"]], state: [[0, HEAD, "not_ingested"]] },
   137: { "transfers.native": [[0, HEAD, "no_right"]], state: [[0, HEAD, "not_ingested"]] },
 };
@@ -71,6 +71,9 @@ function buildChain(c) {
   return { ...c, bh, blocks, txs, logs, transfers, orphan: hash(c.id, "orphaned", 700) };
 }
 
+// An answer needs every method that it carries.
+const BLOCK = ["headers", "bodies"], FULL = [...BLOCK, "transactions"], CARRIES = { transactions: ["transactions"], receipts: ["receipts", "logs"] };
+
 /**
  * `fault(name, index)` may return an error code for one call or batch member.
  * `stall(n)` makes the next n pages end before they find anything.
@@ -93,7 +96,7 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
       measured: ranges.length ? { basis: "every_block_checked", independent_source: true, evidence_id: "ev_" + sha(c.id, m).slice(0, 12), observed_at: iso(now) } : null };
   }
   const need = (c, m, from, to, top = head) => {
-    const missing = gapsOf(c, m, top).filter((g) => +g.from <= to && +g.to >= from);
+    const missing = [m].flat().flatMap((x) => gapsOf(c, x, top)).filter((g) => +g.from <= to && +g.to >= from);
     if (missing.length) refuse("history_unavailable", { missing, checkpoint: checkpoint(c, top) });
   };
   const final = (c, n) => { if (n > head) refuse("height_not_final", { checkpoint: checkpoint(c) }); };
@@ -123,7 +126,7 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
     const x = c.txs.get(h);
     if (x && x.n <= top) { need(c, m, x.n, x.n); return x; }
     if (x) refuse("height_not_final", { checkpoint: checkpoint(c) });
-    need(c, m, 0, head); return null;
+    need(c, m[0], 0, head); return null;   // an absence carries no logs
   }
   const hasTopics = (l, want) => want.every((t, i) => t === null || [t].flat().includes(l.topics[i]));
   function findLogs(c, { from, to, addresses, topics }, top = head) {
@@ -169,8 +172,8 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
       return { api_version: API_VERSION, data: { methods: COVERAGE_METHODS.map((m) => coverageOf(c, m)), quote: { units_per_call: "1", counted_per: "call", price: null, price_reason: "no_tariff_approved" }, cursor_ttl_s: String(LIMITS.cursor_ttl_s), not_included: [...NOT_INCLUDED] }, meta: meta(c, { charged: false, units: "0" }) };
     }
     const wanted = (re) => (re.test(id || "") ? id : refuse("invalid_params"));
-    if (what === "blocks" && id && !sub) { query(url, []); const n = height(id); final(c, n); need(c, "bodies", n, n); return answer(c, block(c, n)); }
-    if (["transactions", "receipts"].includes(what) && id && !sub) { query(url, []); const x = lookup(c, what, wanted(/^0x[0-9a-f]{64}$/)); return answer(c, x && (what === "receipts" ? receipt : transaction)(c, x), all); }
+    if (what === "blocks" && id && !sub) { query(url, []); const n = height(id); final(c, n); need(c, BLOCK, n, n); return answer(c, block(c, n)); }
+    if (["transactions", "receipts"].includes(what) && id && !sub) { query(url, []); const x = lookup(c, CARRIES[what], wanted(/^0x[0-9a-f]{64}$/)); return answer(c, x && (what === "receipts" ? receipt : transaction)(c, x), all); }
     const paged = (names, run) => {
       const q = query(url, [...names, "limit", "cursor"]), limit = q.limit === undefined ? LIMITS.page_default : height(q.limit);
       if (limit < 1 || limit > LIMITS.page_max) refuse("invalid_params");
@@ -212,14 +215,14 @@ export function createService({ now = T0, fault = () => null, keys = { "sample-k
     const [a, b] = lower(params);
     switch (method) {
       case "eth_chainId": return hex(c.id);
-      case "eth_getBlockByNumber": { const n = tag(c, a); need(c, "bodies", n, n); return rawBlock(c, n, b); }
+      case "eth_getBlockByNumber": { const n = tag(c, a); need(c, b ? FULL : BLOCK, n, n); return rawBlock(c, n, b); }
       case "eth_getBlockByHash": {
         if (a === c.orphan) refuse("not_canonical");
-        for (let n = 0; n <= head + 1; n++) if (c.bh(n) === a) { final(c, n); need(c, "bodies", n, n); return rawBlock(c, n, b); }
-        need(c, "bodies", 0, head); return null;
+        for (let n = 0; n <= head + 1; n++) if (c.bh(n) === a) { final(c, n); need(c, b ? FULL : BLOCK, n, n); return rawBlock(c, n, b); }
+        need(c, BLOCK, 0, head); return null;
       }
-      case "eth_getTransactionByHash": { const x = lookup(c, "transactions", a); return x && rawTx(c, x); }
-      case "eth_getTransactionReceipt": { const x = lookup(c, "receipts", a); return x && rawReceipt(c, x); }
+      case "eth_getTransactionByHash": { const x = lookup(c, CARRIES.transactions, a); return x && rawTx(c, x); }
+      case "eth_getTransactionReceipt": { const x = lookup(c, CARRIES.receipts, a); return x && rawReceipt(c, x); }
       case "eth_getLogs": {
         const addresses = a.address && [a.address].flat(), topics = a.topics ?? [];
         if (a.topics && (!a.topics.length || a.topics.length > 4 || a.topics.some((t) => Array.isArray(t) && (!t.length || t.length > LIMITS.topic_alternatives)))) refuse("invalid_params");

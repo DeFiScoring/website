@@ -47,7 +47,15 @@ export function storeSource({ id, source, live, artifact = null, reader, index =
         if (found && BigInt(found.block_number) > BigInt(pin.checkpoint.number)) refuse("source_unavailable");
         return { ...under(r), value: { data: found } };
       }
-      case "logs": case "transfers": { const r = await part(index, op.kind)({ ...op, after, pin }); return { ...under(r), value: { data: r.data, next: r.next } }; }
+      case "logs": case "transfers": {
+        // The height of a block asked for by its hash: without it nobody can tell whether that block was checked.
+        if (op.block_hash) {
+          const b = await part(index, "blockByHash")(op.block_hash, pin);
+          if (b.number === null) refuse("history_unavailable");
+          const r = await part(index, "logs")({ ...op, after, pin });
+          return { ...under(r), value: { data: r.data, next: r.next, height: String(b.number) } };
+        }
+        const r = await part(index, op.kind)({ ...op, after, pin }); return { ...under(r), value: { data: r.data, next: r.next } }; }
       default: { const r = await part(state, "read")({ what: op.what, address: op.address, slot: op.slot, height: op.height, pin }); return { ...under(r), value: { data: r.data } }; }
     }
   }

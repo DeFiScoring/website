@@ -19,7 +19,7 @@
 import { API_VERSION, CHAINS, COVERAGE_METHODS, ERRORS, IDEMPOTENCY, LIMITS, NOT_INCLUDED, RETRY_AFTER } from "../../../scripts/chain-history-spec.mjs";
 import { historyDecision, storedDecision } from "../../../worker/lib/history/commercial-policy.js";
 import { createPaidRead, digestOf, memberKey } from "../../../worker/lib/history/paid-read.js";
-import { answers, askedAs, coverageList, hex, restData, rpcResult } from "./answers.js";
+import { answers, askedAs, coverageList, hex, restData, rpcResult, gapsBetween, heightsOf, servedFrom } from "./answers.js";
 import { covers, identityProblem, keyDigest, sameParty } from "./authority.js";
 import { createCursors } from "./cursor.js";
 import { limitProblems } from "./limits.js";
@@ -37,7 +37,7 @@ const FROM_LEDGER = Object.freeze({
   wrong_mode: "access_denied", idempotency_conflict: "idempotency_conflict", in_progress: "request_in_progress", quote_changed: "price_changed", charge_reversed: "repeat_ended",
   repeat_not_set: "repeat_ended", repeats_used: "repeat_ended", repeat_too_late: "repeat_ended", result_changed: "answer_changed",
 });
-const GAP_REASONS = new Set(["not_ingested", "source_pruned", "sources_disagree", "no_right", "expired"]);
+const GAP_REASONS = new Set(["not_ingested", "source_pruned", "sources_disagree", "no_right", "expired", "not_checked"]);
 const gapList = (v) => (Array.isArray(v) ? v.filter((g) => /^\d{1,20}$/.test(g?.from) && /^\d{1,20}$/.test(g?.to)).slice(0, 100).map((g) => ({ from: String(g.from), to: String(g.to), reason: GAP_REASONS.has(g.reason) ? g.reason : "not_ingested" })) : []);
 const HEADERS = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
 const bytes = (v) => new TextEncoder().encode(JSON.stringify(v)).length;
@@ -111,10 +111,13 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
 
   // ---- rights: one source is permitted only when every type of data in the answer is
   function candidatesOf(op) {
-    return chains[op.chain].sources.map((s) => {
-      const artifact = typeof s.artifact === "function" ? s.artifact(op) : s.artifact;
-      return { id: s.id, source: s, parts: dataTypes(op).map((data_type) => ({ source: s.source, method: op.method, data_type })), ...(artifact ? { artifact } : s.live === true ? { live: true } : {}) };
-    });
+    const { sources } = chains[op.chain], out = [];
+    for (const s of sources) {
+      let artifact;
+      try { artifact = typeof s.artifact === "function" ? s.artifact(op) : s.artifact; } catch { continue; }   // it cannot say what it is: the others may still answer
+      out.push({ id: s.id, source: s, parts: dataTypes(op).map((data_type) => ({ source: s.source, method: op.method, data_type })), ...(artifact ? { artifact } : s.live === true ? { live: true } : {}) });
+    }
+    return out.length || !sources.length ? out : refuse("source_unavailable");
   }
   const purpose = (chain, grant) => ({ environment, chain: POLICY_CHAIN[chain], tenant_use: grant.tenant_use, territory: grant.territory, delivery: "response" });
   const permitted = (x, chain, grant) => (x.artifact ? storedDecision(currentPolicy(), x.artifact, purpose(chain, grant), now())
@@ -134,10 +137,13 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
     } catch { return OPEN; }
   }
 
-  /** One paid answer, not sent yet: { value, head, usage, … } or { refused, usage }. */
+  /**
+   * One paid answer, not sent yet: { value, head, usage, … } or { refused, usage }. Never throws: in a batch, the members
+   * before it are charged already. A refusal without `usage` has its charge looked up by release(), for all members at once.
+   */
   async function readOne(ctx, op, { key, call }) {
     const { who, digest, signal } = ctx;
-    let failure = null, detail = null, from = null, denial = null, ledgerSays = null, sourceFailure = null, reading = null, replay = false, retry = null, head = null;
+    let failure = null, detail = null, from = null, denial = null, ledgerSays = null, sourceFailure = null, reading = null, replay = false, retry = null, head = null, missing = [];
     try {
       if (!METHODS.includes(op.method) || !on(op.chain, op.method)) refuse("not_enabled");
       if (!covers(who, op)) refuse("access_denied");
@@ -155,20 +161,33 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
       const { page } = op, reaches = (n) => /^\d{1,20}$/.test(n ?? "") && BigInt(n) >= BigInt(head.checkpoint.number);
       const at = { ...resolve(op, head.checkpoint), ...(op.kind === "logs" || op.kind === "transfers" ? { limit: page?.limit ?? LIMITS.log_results } : {}) }, after = begun?.after ?? null;
       const shown = (v) => (ctx.rpc ? rpcResult(at, v) : restData(at, v));
+      // What no second source has checked is not served, from no source and no cache, and is never called absent.
+      // One question for all members of a request, and a second one only when the chain has moved since.
+      const fits = (x) => x?.generation === head.generation && reaches(x.checkpoint?.number);
+      if (!fits(ctx.coverage)) { try { ctx.coverage = await until(signal, () => c.coverage()); } catch (e) { refuse(e.code === "timeout" ? "timeout" : "source_unavailable"); } }
+      const coverage = fits(ctx.coverage) ? ctx.coverage : refuse("source_unavailable");
+      const gaps = (heights, absent) => gapsBetween(coverage, servedFrom(at, absent), heights) ?? refuse("inconsistent_source");
+      const asked = at.height !== undefined || at.from !== undefined ? gaps(heightsOf(at, {}, head.checkpoint.number)) : [];
+      if (asked.length) refuse("history_unavailable", { missing: asked, checkpoint: head.checkpoint });
       const good = (v) => {
         if (!answers(at, v, head.checkpoint)) { failure = "inconsistent_source"; return false; }
+        const heights = heightsOf(at, v, head.checkpoint.number);
+        if (!heights) { failure = "inconsistent_source"; return false; }
+        missing = gaps(heights, v.data === null);
+        if (missing.length) { failure = "history_unavailable"; return false; }
         if (ctx.bytes + bytes(shown(v)) > limits.response_bytes) { failure = "result_too_large"; return false; }
         return true;
       };
 
-      const ledger = ledgerFor(who.organization.id);
+      let ledger;
+      try { ledger = ledgerFor(who.organization.id); } catch { refuse("billing_unavailable"); }
       const note = (r) => { if (!r.ok) ledgerSays = r; return r; };
       const run = createPaidRead({
         policy: currentPolicy, now, check: async (v) => good(v),
         ledger: {
           // The first step that costs something. A cached answer passes here too, so neither goes by an old permission.
           reserve: async (a) => {
-            try { const r = await ask(digest, signal); if (!sameParty(r, who)) refuse("unauthenticated"); if (!covers(r, op)) refuse("access_denied"); if (!anyPermitted(op, r.grant)) refuse("rights_denied"); } catch (e) { denial = e.code; return { ok: false, code: "authority" }; }
+            try { const r = await ask(digest, signal); if (!sameParty(r, who)) refuse("unauthenticated"); if (!covers(r, op)) refuse("access_denied"); if (!anyPermitted(op, r.grant)) refuse("rights_denied"); } catch (e) { denial = e instanceof Refusal ? e.code : "source_unavailable"; return { ok: false, code: "authority" }; }
             // A hold whose reply comes after the end is of no use to anyone.
             const r = note(await within(signal, () => ledger.reserve(a), (x) => { if (x?.ok && !x.replay) quiet(() => ledger.release({ key: a.key, attempt: x.attempt, reason: "timeout" })); }));
             replay = r.replay === true;
@@ -199,7 +218,7 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
             if (r.generation !== head.generation) refuse("generation_replaced");
             if (!reaches(r.checkpoint?.number)) refuse(r.checkpoint ? "generation_replaced" : "inconsistent_source");
             if (r.value?.data === null && !(r.searched?.from === "0" && reaches(r.searched.to))) refuse("inconsistent_source");
-            if (!good(r.value)) refuse(failure);
+            if (!good(r.value)) refuse(failure, { missing });
             if (at.kind === "logs" && !page && r.value.next !== null) refuse("result_too_large");
             return r.value;
           } catch (e) {
@@ -213,10 +232,10 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
         const ledgerCode = ledgerSays && (FROM_LEDGER[ledgerSays.code] ?? "billing_unavailable");
         const code = out.reason === "charge_unconfirmed" ? out.reason : denial ?? ledgerCode
           ?? (out.reason === "result_changed" || out.reason === "charge_reversed" ? FROM_LEDGER[out.reason] : out.reason === "ledger_unavailable" ? "billing_unavailable" : out.reason === "source_failed" || out.reason === "result_invalid" ? sourceFailure ?? failure ?? "source_unavailable" : "rights_denied");
-        const usage = (out.reversal_pending && !replay) || out.reason === "charge_unconfirmed" ? OPEN : await chargeOf(ctx, key);
-        const said = sourceFailure === code ? detail : null;
+        const usage = (out.reversal_pending && !replay) || out.reason === "charge_unconfirmed" ? OPEN : undefined;
+        const said = sourceFailure === code ? detail : failure === code ? { missing } : null;
         if (ledgerSays?.retry_at) retry = Math.max(1, Math.ceil((ledgerSays.retry_at - now()) / 1000));
-        return { refused: new Refusal(code, { missing: gapList(said?.missing), checkpoint: code === "height_not_final" || code === "history_unavailable" ? head.checkpoint : null, retry }), usage, head };
+        return { refused: new Refusal(code, { missing: gapList(said?.missing), checkpoint: code === "height_not_final" || code === "history_unavailable" ? head.checkpoint : null, retry }), usage, key, head };
       }
       await quiet(reading?.back);
       const look = shown(out.value), used = from;
@@ -224,8 +243,8 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
       return { op: at, value: out.value, head, usage: out.usage, page, bound, expires: begun?.expires, shown: look, finality: c.finality,
         stillAllowed: (grant) => permitted(used, op.chain, grant), undo: out.replay ? null : (reason) => settle(() => ledger.reverse({ key, reason })) };
     } catch (e) {
-      if (e instanceof Refusal) return { refused: e, usage: await chargeOf(ctx, key), head };
-      throw e;
+      // An error nobody expected says nothing about money, and its text stays here.
+      return e instanceof Refusal ? { refused: e, usage: undefined, key, head } : { refused: new Refusal("source_unavailable"), usage: ctx.own ? undefined : OPEN, key };
     }
   }
 
@@ -234,7 +253,10 @@ export function createGateway({ config, authority, ledgerFor, policy, chains, po
   /** Nothing is sent on a permission that has ended meanwhile. What this request charged for it is given back. */
   async function release(ctx, results) {
     let who = null, lost = null;
+    // All at the same time, so that a ledger that hangs costs one settle_ms and not one for each member.
+    const looked = Promise.all(results.map(async (r) => { if (r?.refused && r.usage === undefined) r.usage = await chargeOf(ctx, r.key); }));
     try { who = await lastCheck(ctx); } catch (e) { lost = e; }
+    await looked;
     return Promise.all(results.map(async (r) => {
       if (!r || r.refused) return lost && r ? { refused: lost, usage: r.usage, whole: true } : r;
       let why = lost;

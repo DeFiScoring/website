@@ -36,6 +36,6 @@ export function world({ limits = {}, switches = {}, environment = "sandbox", cre
     return { status: r.status, headers: Object.fromEntries(r.headers), text, body: text ? JSON.parse(text) : null };
   };
   const spent = (o = "a") => { const a = ledgers.get(`org_${o}`).account(); return { used: a.captured, held: a.held }; };
-  return { service, clock, steps, hooks, state, ledgers, ask, spent, fetch, edit: (key, change) => change(state.records.get(sha(KEYS[key]))), put: (key, r) => state.records.set(sha(KEYS[key]), r),
+  return { service, clock, steps, parts: { chains }, hooks, state, ledgers, ask, spent, fetch, edit: (key, change) => change(state.records.get(sha(KEYS[key]))), put: (key, r) => state.records.set(sha(KEYS[key]), r),
     rpc: (method, params, o) => ask("/rpc/v1/1", { body: { jsonrpc: "2.0", id: 1, method, params }, ...o }), sources: () => steps.filter((s) => s.startsWith("source:")).length };
 }

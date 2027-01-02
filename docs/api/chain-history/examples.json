@@ -2561,14 +2561,24 @@
         },
         {
          "method": "bodies",
-         "status": "complete",
+         "status": "partial",
          "ranges": [
           {
            "from": "0",
+           "to": "899"
+          },
+          {
+           "from": "950",
            "to": "1000"
           }
          ],
-         "gaps": [],
+         "gaps": [
+          {
+           "from": "900",
+           "to": "949",
+           "reason": "not_checked"
+          }
+         ],
          "measured": {
           "basis": "every_block_checked",
           "independent_source": true,
@@ -2612,14 +2622,24 @@
         },
         {
          "method": "logs",
-         "status": "complete",
+         "status": "partial",
          "ranges": [
           {
            "from": "0",
+           "to": "498"
+          },
+          {
+           "from": "500",
            "to": "1000"
           }
          ],
-         "gaps": [],
+         "gaps": [
+          {
+           "from": "499",
+           "to": "499",
+           "reason": "not_checked"
+          }
+         ],
          "measured": {
           "basis": "every_block_checked",
           "independent_source": true,
