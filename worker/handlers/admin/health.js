@@ -222,6 +222,8 @@ export async function handleAdminHealth(request, env) {
       // The shipped default (ingestion off, nothing due) needs no action today.
       const byDefault = j.state === "disabled" && !configured[j.job] && !j.depth;
       if (j.warning && j.state !== "unknown" && !byDefault) warnings.push(j.warning);
+      // Two intervals without a completed run: the state is no longer confirmed (#753).
+      else if (j.monitoring?.state === "uncertain" && j.state !== "unknown") warnings.push(`${j.job}: no completed run for two scheduled intervals — its state is not confirmed since ${j.monitoring.last_good_at?.replace("T", " ").slice(0, 16) ?? "(no completed run)"}${j.monitoring.last_good_at ? "Z" : ""}.`);
     }
   } catch (e) {
     console.error("[admin/health] job lag unavailable:", (e && e.message) || e);

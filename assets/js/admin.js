@@ -734,6 +734,21 @@
     capped: ["#facc15", "CAPPED"], lagging: ["#facc15", "LAGGING"], stalled: ["#ff5d6c", "STALLED"],
     failing: ["#ff5d6c", "FAILING"], not_firing: ["#ff5d6c", "NOT FIRING"],
   };
+  JOB_STATE.disabled = [JOB_STATE.idle[0], "DISABLED"];
+  JOB_STATE.unconfirmed = [JOB_STATE.capped[0], "NOT CONFIRMED"];
+  // Why a state reads as it does, in words (#753): the reason a job is off, or
+  // since when no run has completed. A good state that is out of date is not
+  // shown as good.
+  function jobStateCell(q) {
+    const m = q.monitoring, uncertain = m && m.state === "uncertain";
+    const key = uncertain && (q.state === "healthy" || q.state === "idle") ? "unconfirmed" : q.state;
+    const [color, label] = JOB_STATE[key] || ["#9ca3af", String(key || "unknown").toUpperCase()];
+    const at = uncertain && Date.parse(m.last_good_at);
+    const why = q.state === "disabled" ? (q.disabled && q.disabled.reason) || "No reason recorded"
+      : !uncertain ? "" : at ? "Last completed run " + fmtTs(at) : "No completed run recorded";
+    return '<span class="ds-admin__pill" style="color:' + color + ";border-color:" + color + "33;background:" + color + '14">' +
+      escapeHtml(label) + "</span>" + (why ? '<small class="ds-admin__why">' + escapeHtml(why) + "</small>" : "");
+  }
   function fmtAge(ms) {
     if (ms == null || !isFinite(ms)) return "—";
     const m = Math.round(ms / 60000);
@@ -753,18 +768,16 @@
     if (!Array.isArray(rows) || !rows.length) {
       return '<h3>Job queues</h3><p>Queue state is unavailable (job tables not migrated).</p>';
     }
-    let out = '<h3>Job queues</h3><div class="ds-admin__table-wrap"><table class="ds-admin__table" id="job-queues-table">' +
+    let out = '<h3 id="job-queues-title">Job queues</h3><div class="ds-admin__table-wrap" role="region" tabindex="0" aria-labelledby="job-queues-title"><table class="ds-admin__table" id="job-queues-table">' +
       "<thead><tr><th>Job</th><th>State</th><th>Due</th><th>Oldest due</th><th>In progress</th><th>Parked</th>" +
       '<th title="Due items never attempted: not started yet, not given up">Never started</th>' +
       '<th title="Failed, waiting for a scheduled retry">Retrying</th>' +
       "<th>Last run</th><th>Last success</th><th>Recent runs</th>" +
       '<th title="Expected runs of the last 24 hours that never happened, or ran without success">Missed / failed slots</th></tr></thead><tbody>';
     rows.forEach((q) => {
-      const [color, label] = JOB_STATE[q.state] || ["#9ca3af", String(q.state || "unknown").toUpperCase()];
       const recent = (q.recent_runs || []).map((r) => escapeHtml(r.status)).join(" · ") || "—";
       out += '<tr data-job="' + escapeHtml(q.job) + '"><td>' + escapeHtml(q.job) + "</td>" +
-        '<td><span class="ds-admin__pill" style="color:' + color + ";border-color:" + color + "33;background:" + color + '14">' +
-          escapeHtml(label) + "</span></td>" +
+        "<td>" + jobStateCell(q) + "</td>" +
         "<td>" + (q.available === false ? "—" : Number(q.depth || 0)) + "</td>" +
         "<td>" + fmtAge(q.oldest_due_age_ms) + "</td>" +
         "<td>" + Number(q.in_progress || 0) + "</td><td>" + Number(q.parked || 0) + "</td>" +

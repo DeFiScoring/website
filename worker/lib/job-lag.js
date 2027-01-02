@@ -22,9 +22,14 @@
 //
 // Thresholds are configuration; the defaults are provisional until the
 // one-week baseline #148 asks for is recorded.
+//
+// Beside the state, `monitoring` says whether it can still be trusted (#753):
+// `uncertain` once no run has completed for two intervals. It comes before the
+// alarm (not_firing and stalled wait for missed_intervals) and changes no state.
 // ----------------------------------------------------------------------------
 
 import { runStatus } from "./jobs.js";
+import { monitoringState } from "./reliability/coverage-reconcile.js";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
@@ -78,6 +83,18 @@ function alertFields(job, state) {
   return { owner_issue: JOB_CATALOG[job]?.owner_issue ?? null, recovery_action: action };
 }
 
+// Each recorded run is one evaluation; one that failed or never finished is not
+// a good one. A run still inside its lease says nothing yet. `completedAt` is
+// the last completed run, which may be older than the recent runs read.
+function monitoringOf(runs, completedAt, interval, now) {
+  const at = (ms) => new Date(Number(ms)).toISOString();
+  const evaluations = runs.filter((r) => r.status !== "running")
+    .map((r) => ({ at: at(r.started_at + (r.duration_ms ?? 0)), ok: r.status !== "failed" && r.status !== "unfinished", rows: 1 }));
+  if (completedAt != null) evaluations.push({ at: at(completedAt), ok: true, rows: 1 });
+  const { state, last_good_at, age_ms, reasons } = monitoringState(evaluations, { interval_ms: interval, now: at(now) });
+  return { state, last_good_at, age_ms, reasons };
+}
+
 export async function jobLag(env, job, { now = Date.now(), thresholds = {}, intervalMs, queue: queueOf, disabled = null } = {}) {
   const t = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const interval = intervalMs ?? JOB_CATALOG[job]?.interval_ms ?? DAY;
@@ -109,7 +126,7 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
       ).bind(job, now - t.window_ms).first(),
     ]);
   } catch (e) {
-    if (/no such table/i.test(String(e && e.message))) return { job, state: "unknown", available: false, reason: "tables_missing", ...alertFields(job, "unknown") };
+    if (/no such table/i.test(String(e && e.message))) return { job, state: "unknown", available: false, reason: "tables_missing", monitoring: disabled ? null : monitoringOf([], null, interval, now), ...alertFields(job, "unknown") };
     throw e;
   }
 
@@ -123,9 +140,10 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
     error_class: r.error_class,
   }));
   lastInvocation = runs[0]?.started_at ?? null;
-  const lastFinished = (await db.prepare(
-    `SELECT MAX(finished_at) AS at FROM job_runs WHERE job = ? AND finished_at IS NOT NULL`,
-  ).bind(job).first()).at;
+  const { at: lastFinished, completed_at: lastCompleted } = await db.prepare(
+    `SELECT MAX(finished_at) AS at, MAX(CASE WHEN outcome <> 'failed' THEN finished_at END) AS completed_at
+       FROM job_runs WHERE job = ? AND finished_at IS NOT NULL`,
+  ).bind(job).first();
 
   const depth = n(queue?.depth);
   const oldestDueAge = queue?.oldest_due_at != null ? Math.max(0, now - queue.oldest_due_at) : null;
@@ -171,6 +189,8 @@ export async function jobLag(env, job, { now = Date.now(), thresholds = {}, inte
     warning,
     ...(disabled ? { disabled: { reason: disabled.reason || null, since: disabled.since ?? null } } : {}),
     ...(warning ? alertFields(job, state) : { owner_issue: JOB_CATALOG[job]?.owner_issue ?? null, recovery_action: null }),
+    // Null for a job that is off: no run is expected, so none is missing.
+    monitoring: disabled ? null : monitoringOf(runs, lastCompleted, interval, now),
     schedule_interval_ms: interval,
     depth,
     oldest_due_age_ms: oldestDueAge,

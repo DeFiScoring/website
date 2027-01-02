@@ -59,9 +59,25 @@ Version 1.1.0 (2026-12-16) adds:
 
 A slot whose observation time is unreadable or in the future is not covered (`slotCoverage`).
 
-**No deployed code uses these three modules.** `job-lag.js` serves its own slot view.
+**What is connected (2 January 2027).**
 
-Not covered: the 48-slot disabled-versus-stalled ledger (draft PR #906, `job-lag.js`), wiring into the job-run and metric paths, and the Design frames.
+| Module | Used by | What it does there |
+|---|---|---|
+| `coverage-reconcile.js`, `monitoringState` only | `job-lag.js`, read by `GET /api/admin/health` and by the log line of each run | Each row of `job_queues` has `monitoring`: `{ state, last_good_at, age_ms, reasons }`, or null for a job that is off |
+| `slot-coverage.js` | tests only, on purpose | `slotLedger` in `job-lag.js` is the served slot view. `test/job-lag.mjs` holds it against this second calculation over 300 random 48-slot histories |
+| `slo-budget.js`, and the request totals of `coverage-reconcile.js` | tests only | They need a stored outcome per request (good, bad, withheld or excluded). Nothing records that yet |
+
+How `monitoring` reads a job:
+
+- An evaluation is a recorded run that completed (`ok`, `partial`, `aborted` or `skipped`). A failed run, or one that never finished, is no evidence. A run still inside its lease changes nothing.
+- It is `uncertain` from exactly two intervals after the last completed run. The alarms `not_firing` and `stalled` keep their own threshold, three intervals (`missed_intervals`). So the uncertainty shows first, and it changes no alarm.
+- The staff page does not show `healthy` or `idle` as good while it is uncertain: it reads NOT CONFIRMED, with the time of the last completed run. Health adds a warning.
+- The public status (#820) is unchanged. It still gives the time of the last evidence and its maximum age, three intervals.
+- The blind spot stays: when the Worker, its cron or D1 is down, this view cannot be read at all. Only the external check (#573) sees that.
+
+**Still open for #753:** stored request outcomes, and the service level and error budget built on them. A durable count needs a table, and no migration may be added during the hold (#82).
+
+Frames: [`docs/design/issue-713/operator-health/`](../design/issue-713/operator-health/README.md).
 
 ## E2 · Publication authority (#754)
 
@@ -220,7 +236,8 @@ held. Every hold reason and every failing route class has an entry, and
 
 ## Operator frames
 
-Phone (390 px) and desktop (1440 px) frames for the Health view, the
+The Health view has phone and desktop frames since 2 January 2027
+([`operator-health`](../design/issue-713/operator-health/README.md)). Frames for the
 publication-authority denial, the alert-claim recovery and the release-gate
 hold are **not run**. They belong to the #713 / #716 design boards. This
 record does not treat a missing frame as a passing keyboard, reflow or
