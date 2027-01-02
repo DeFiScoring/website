@@ -3,6 +3,7 @@
 //   node test/history-ledger.mjs
 //
 // Offline, fixed clock. Every credit, price and payment here is synthetic.
+import { readFileSync } from "node:fs";
 import { CHECKPOINT_EVERY, CreditLedger, HOLD_TTL_MS, PUBLIC_CODE, periodOf } from "../worker/lib/history/credit-ledger.js";
 import { createPaidRead, digestOf, memberKey } from "../worker/lib/history/paid-read.js";
 import { quote, tariffProblems } from "../worker/lib/history/tariff.js";
@@ -28,7 +29,7 @@ check("price = units × credits per unit; an unknown method has none", quote(tar
   const { L, clock } = newLedger({ credits: 100 });
   const h = L.reserve(ask("a", { method: "eth_getBalance" }));
   check("a hold moves the full price out of the balance", h.ok && h.max_credits === 10 && bal(L) === "90/10/0/100", bal(L));
-  check("the same key while it runs: in progress, no second hold", L.reserve(ask("a", { method: "eth_getBalance" })).code === "in_progress" && bal(L) === "90/10/0/100");
+  check("the same key while it runs: in progress until the hold ends, no second hold", (({ code, retry_at }) => code === "in_progress" && retry_at === clock.at + HOLD_TTL_MS)(L.reserve(ask("a", { method: "eth_getBalance" }))) && bal(L) === "90/10/0/100");
   const c = L.capture({ key: "a", attempt: 1, result: sha(2) });
   check("a charge takes exactly the hold, with units for the answer", c.ok && c.receipt.credits === 10 && c.receipt.usage.charged && c.receipt.usage.units === "2" && bal(L) === "90/0/10/100", c);
   check("the same charge again is a repeat with the same receipt", JSON.stringify(L.capture({ key: "a", attempt: 1, result: sha(2) }).receipt) === JSON.stringify(c.receipt) && bal(L) === "90/0/10/100");
@@ -69,6 +70,8 @@ for (const [name, over] of [["no key", { key: "" }], ["a key with a slash", { ke
   const o = newLedger({ caps: { org: 3, p1: 2, p2: 100 } }).L;
   check("the project limit holds on its own, the organization's for all", pay(o, "a").ok && pay(o, "b").ok && pay(o, "c").code === "over_project_cap" && pay(o, "d", { project: "p2" }).ok && pay(o, "e", { project: "p2" }).code === "over_organization_cap");
   check("no limit set means no call", newLedger({ caps: { org: 5 } }).L.reserve(ask("a")).code === "cap_not_set" && newLedger({ caps: { p1: 5 } }).L.reserve(ask("a")).code === "cap_not_set");
+  const two = newLedger({ credits: 2 }).L; two.reserve(ask("a")); two.reserve(ask("b"));
+  check("held credits cannot be spent a second time", two.reserve(ask("c")).code === "insufficient_credits" && bal(two) === "0/2/0/2");
   const h = newLedger({ caps: { org: 1, p1: 1 } }).L; h.reserve(ask("a"));
   check("an open hold counts against the limit, a released one does not", h.reserve(ask("b")).code === "over_organization_cap" && h.release({ key: "a", attempt: 1 }).ok && h.reserve(ask("b")).ok);
   h.setCap({ credits: 0 });
@@ -82,6 +85,8 @@ for (const [name, over] of [["no key", { key: "" }], ["a key with a slash", { ke
   check("a hold from March charged in April counts for March", c.ok && c.receipt.period === "2027-03" && pay(L, "a1").ok && pay(L, "a2").ok && pay(L, "a3").code === "over_organization_cap" && clean(L));
   L.reverse({ key: "march" });
   check("giving March back leaves April's limit used", pay(L, "a4").code === "over_organization_cap" && clean(L));
+  L.reverse({ key: "a1" }); L.reserve(ask("late")); L.release({ key: "late", attempt: 1 }); clock.at = Date.parse("2027-05-01T00:00:00Z"); L.reserve(ask("late"));
+  check("a second attempt counts for the month in which it is made", L.capture({ key: "late", attempt: 2, result: sha(2) }).receipt.period === "2027-05" && pay(L, "may2").ok && pay(L, "may3").code === "over_organization_cap" && clean(L));
   check("months are in UTC", periodOf(Date.parse("2027-03-31T23:59:59Z")) === "2027-03" && periodOf(Date.parse("2027-04-01T00:00:00Z")) === "2027-04");
 }
 
@@ -200,7 +205,7 @@ const policy = (over = {}) => ({ schema: P.SCHEMA, issue: 1872, revision: "test"
 check("the synthetic policy is valid", P.policyProblems(policy()).length === 0, P.policyProblems(policy()));
 function paidPath({ rec = policy(), read = {}, cached = false, ledger = {}, ...rest } = {}) {
   const t = newLedger({ credits: 100, ...rest }), state = { rec, calls: [], order: [] }, store = new Map();
-  const real = Object.fromEntries(["reserve", "capture", "release", "reverse", "status"].map((op) => [op, async (a) => { state.order.push(op); return t.L[op](a); }]));
+  const real = Object.fromEntries(["reserve", "capture", "release", "reverse", "status"].map((op) => [op, async (a) => { state.order.push(op); return t.L[op](op === "status" ? a.key : a); }]));
   const run = createPaidRead({ ledger: { ...real, ...Object.fromEntries(Object.entries(ledger).map(([k, f]) => [k, (a) => f(real[k], a, state)])) }, policy: () => state.rec, now: () => t.clock.at, check: async (v) => { if (v === "crash") throw new Error("unreadable"); return Array.isArray(v?.logs); },
     cache: cached ? { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } } : null });
   const source = (id) => ({ id, live: true, parts: [{ source: id, method: "eth_getLogs", data_type: "log" }], read: async () => { state.calls.push(id); state.order.push(`source:${id}`); return read[id] ? read[id](state) : { logs: [1] }; } });
@@ -217,18 +222,18 @@ const fail = () => { throw new Error("down"); };
 }
 for (const [name, rec] of [["no right", policy({ grants: [] })], ["an ended right", policy({ grants: policy().grants.map((g) => ({ ...g, expires: "2027-03-01" })) })], ["a broken policy", null]]) {
   const t = paidPath({ rec }), r = await t.go("a");
-  check(`${name}: no hold, no source call, no charge`, !r.ok && r.usage.charged === false && t.state.order.length === 0 && t.L.account().seq === 1, { r, o: t.state.order });
+  check(`${name}: no hold, no source call, no charge; the ledger is only asked what it knows`, !r.ok && r.usage.charged === false && t.state.order.join() === "status" && t.L.account().seq === 1, { r, o: t.state.order });
 }
 for (const [name, opts, want] of [["no credits", { credits: 0 }, "insufficient_credits"], ["no limit set", { caps: {} }, "cap_not_set"], ["no tariff", { doc: null }, "no_tariff"]]) {
   const t = paidPath(opts), r = await t.go("a");
-  check(`${name}: refused before any source, asked once`, r.reason === want && r.usage.charged === false && t.state.order.join() === "reserve", { r, o: t.state.order });
+  check(`${name}: refused before any source, asked once`, r.reason === want && r.usage.charged === false && t.state.order.join() === "reserve,status", { r, o: t.state.order });
 }
 {
   const t = paidPath({ read: { one: fail } }), r = await t.go("a");
   check("the first source fails and the second answers: one price", r.ok && t.state.calls.join() === "one,two" && bal(t.L) === "99/0/1/100");
   for (const [name, read] of [["all sources fail", { one: fail, two: fail }], ["a gap instead of an answer", { one: () => null, two: () => ({ gap: true }) }]]) { const u = paidPath({ read }), x = await u.go("a"); check(`${name}: hold given back, nothing charged`, !x.ok && x.usage.charged === false && bal(u.L) === "100/0/0/100" && u.state.order.at(-1) === "release", { x, o: u.state.order }); }
   const late = paidPath({ read: { one: () => { late.clock.at += HOLD_TTL_MS; return { logs: [] }; } } }), x = await late.go("a");
-  check("an answer after the hold's lifetime is not sent and not charged", x.reason === "hold_closed" && x.usage.charged === false && late.L.account().captured === 0);
+  check("an answer after the hold's lifetime is not sent and not charged", x.reason === "hold_closed" && x.usage.charged === false && PUBLIC_CODE[x.reason] === "billing_unavailable" && late.L.account().captured === 0);
   const empty = paidPath({ read: { one: () => ({ logs: [] }) } });
   check("an empty list from a covered range is an answer", (await empty.go("a")).usage.charged === true);
 }
@@ -237,7 +242,7 @@ for (const [name, opts, want] of [["no credits", { credits: 0 }, "insufficient_c
   check("the right ends while the source answers: nothing sent, nothing charged", !r.ok && bal(t.L) === "100/0/0/100");
   const end = async (real, a, s) => { const c = await real(a); s.rec = policy({ grants: [] }); return c; };
   const u = paidPath({ ledger: { capture: end } }), x = await u.go("a");
-  check("the right ends while the charge is booked: nothing sent, charge given back", !x.ok && x.usage.charged === false && u.state.order.at(-1) === "reverse" && bal(u.L) === "100/0/0/100", x);
+  check("the right ends while the charge is booked: nothing sent, charge given back", !x.ok && x.usage.charged === false && u.state.order.at(-1) === "reverse" && x.receipt.state === "reversed" && bal(u.L) === "100/0/0/100", x);
   const v = paidPath({ ledger: { capture: end, reverse: fail } }), y = await v.go("a");
   check("and if that fails, it says so and never says 'not charged'", y.reversal_pending === true && y.usage.charged === true && y.value === undefined, y);
 }
@@ -254,6 +259,47 @@ for (const [name, opts, want] of [["no credits", { credits: 0 }, "insufficient_c
   check("no ledger, no source call", z.reason === "ledger_unavailable" && gone.state.calls.length === 0);
   const changed = paidPath({ read: { one: (s) => ({ logs: [s.calls.length] }) } }); await changed.go("a"); const w = await changed.go("a");
   check("a paid answer that has changed is not sent as the same one; the receipt is shown", w.reason === "result_changed" && w.receipt.credits === 1 && bal(changed.L) === "99/0/1/100", w);
+}
+{
+  // A repeat that fails, after an answer that was paid and sent.
+  const paidThen = async (ledger, then, over) => { const t = paidPath({ ledger }); await t.go("a"); then?.(t); return { t, r: await t.go("a", over) }; };
+  const told = ({ t, r }) => !r.ok && r.usage?.charged === true && r.receipt?.state === "captured" && r.receipt.credits === 1 && r.value === undefined && !t.state.order.includes("reverse") && bal(t.L) === "99/0/1/100";
+  const second = (f) => (real, a, s) => ((s.n = (s.n ?? 0) + 1) > 1 ? f(real, a, s) : real(a));
+  const noRight = (t) => { t.state.rec = policy({ grants: [] }); };
+  for (const [name, x, reason] of [
+    ["the right has ended", await paidThen({}, noRight), "grant_missing"],
+    ["the right ends while the ledger answers", await paidThen({ reserve: second(async (real, a, s) => { const r = await real(a); s.rec = policy({ grants: [] }); return r; }) }), "rights_changed"],
+    ["the ledger does not take the request", await paidThen({ reserve: second(fail) }), "ledger_unavailable"],
+    ["another question", await paidThen({}, null, { call: { from: 2, to: 9 } }), "idempotency_conflict"],
+  ]) check(`a repeat fails (${name}): it says what was paid, with the receipt, and nothing is given back`, x.r.reason === reason && told(x), x.r);
+  const src = paidPath({ read: { one: (s) => (s.calls.length > 1 ? fail() : { logs: [1] }), two: fail } }); await src.go("a"); const s = { t: src, r: await src.go("a") };
+  check("a repeat fails (all sources fail): the same, and the next one can still answer", s.r.reason === "source_failed" && told(s), s.r);
+  // Right ends at the last look, after the charge step of the repeat.
+  const late = paidPath(); await late.go("a"); let looks = 0; const rec = late.state.rec; Object.defineProperty(late.state, "rec", { get: () => (++looks > 4 ? policy({ grants: [] }) : rec) }); const l = { t: late, r: await late.go("a") };
+  check("a repeat fails (the right ends at the last look): the first answer was sent, so its charge stays", l.r.reason === "grant_missing" && told(l) && looks === 5, { r: l.r, looks });
+  const hit = paidPath({ cached: true, ledger: { reserve: second(async (real, a, s) => { const r = await real(a); s.rec = policy({ grants: [] }); return r; }) } }); await hit.go("a"); const c = { t: hit, r: await hit.go("a") };
+  check("the same for a repeat from the cache, when the right ends while the ledger answers", c.r.reason === "grant_missing" && told(c), c.r);
+  const used = paidPath(); for (let i = 0; i < 4; i++) await used.go("a"); const u = { t: used, r: await used.go("a") };
+  check("no repeats left: the usage says what the receipt says", u.r.reason === "repeats_used" && told(u), u.r);
+  const silent = await paidThen({ reserve: second(fail), status: fail });
+  check("nobody can be asked: the usage is not known, never 'not charged'", silent.r.reason === "ledger_unavailable" && silent.r.usage === null && silent.r.receipt === undefined, silent.r);
+  const deaf = paidPath({ ledger: { status: fail }, read: { one: (s) => (s.calls.length > 1 ? fail() : { logs: [1] }), two: fail } }), heard = []; await deaf.go("a"); for (let i = 0; i < 4; i++) heard.push({ t: deaf, r: await deaf.go("a") });
+  check("what the ledger said in this call counts, also when it cannot be asked again", heard.every(told) && heard.map((x) => x.r.reason).join() === "source_failed,source_failed,source_failed,repeats_used", heard.map((x) => x.r));
+  const dear = await paidPath().go("q", { tariff_version: 9 });
+  check("a changed price reaches the caller with the new quote", dear.reason === "quote_changed" && dear.quote.max_credits === 1 && dear.usage.charged === false, dear);
+  const other = await paidThen({}, null, { project: "p2" });
+  check("the same key from another project: charged, but that receipt is not shown", other.r.reason === "idempotency_conflict" && other.r.usage.charged === true && other.r.receipt === undefined, other.r);
+  const back = await paidThen({}, (t) => t.L.reverse({ key: "a" }));
+  check("a key whose charge was given back says so", back.r.reason === "charge_reversed" && back.r.usage.charged === false && back.r.receipt.state === "reversed", back.r);
+  const open = paidPath(); open.L.reserve(ask("a", { fingerprint: await digestOf({ method: "eth_getLogs", project: "p1", request: { environment: "sandbox", chain: "ethereum", tenant_use: "personal", territory: "CH", delivery: "response" }, call: { from: 1, to: 9 } }) })); const o = await open.go("a");
+  check("another attempt is still open: not known, and when to come back", o.reason === "in_progress" && o.usage === null && o.retry_at === open.clock.at + HOLD_TTL_MS, o);
+}
+{
+  // The reply of the ledger is lost before the charge: nothing was booked, and the release says so.
+  const t = paidPath({ ledger: { capture: fail } }), r = await t.go("a");
+  check("no charge was booked and the hold is confirmed back: 'not charged', and the key is free again", r.reason === "charge_failed" && r.usage.charged === false && bal(t.L) === "100/0/0/100" && t.L.status("a").receipt.state === "released", r);
+  const u = paidPath({ ledger: { reserve: async (real, a) => { await real(a); throw new Error("reply lost"); } } }), x = await u.go("a");
+  check("the reply to the hold is lost: not known, and the hold ends by itself after two minutes", x.reason === "ledger_unavailable" && x.usage === null && bal(u.L) === "99/1/0/100" && (u.clock.at += HOLD_TTL_MS, u.L.expireHolds().released === 1), x);
 }
 for (const [rule, want] of [["same_price", "98/0/2/100"], ["free", "99/0/1/100"]]) {
   const t = paidPath({ cached: true, doc: tariff({ cache_hits: rule }) }); await t.go("a"); const r = await t.go("b");
@@ -286,7 +332,13 @@ for (const [rule, want] of [["same_price", "98/0/2/100"], ["free", "99/0/1/100"]
   check("the same key with a changed batch conflicts", changed.reason === "idempotency_conflict");
 }
 check("the fingerprint ignores key order and nothing else", (await digestOf({ a: 1, b: { c: 2, d: 3 } })) === (await digestOf({ b: { d: 3, c: 2 }, a: 1 })) && (await digestOf([1, 2])) !== (await digestOf([2, 1])) && (await digestOf({ a: 1 })) !== (await digestOf({ a: "1" })));
-check("each refusal is listed with its public code, or as missing one", ["insufficient_credits", "over_organization_cap", "over_project_cap"].every((c) => PUBLIC_CODE[c] === "spend_limit_reached") && PUBLIC_CODE.idempotency_conflict === null);
+{
+  // Every code that reserve, capture or the paid path can return, read from the code itself.
+  const text = (f) => readFileSync(new URL(`../worker/lib/history/${f}`, import.meta.url), "utf8"), L = text("credit-ledger.js");
+  const part = (from, to) => L.slice(L.indexOf(from), L.indexOf(to)), use = part("  reserve({", "  release({");
+  const codes = new Set([...use.matchAll(/no\('(\w+)'|, '(over_\w+)'\]/g), ...text("paid-read.js").matchAll(/code: '(\w+)'|reason: '(\w+)'|Error\('(\w+)'\)/g), ...text("rights-gate.js").matchAll(/'(source_failed|charge_failed)'/g)].map((m) => m.slice(1).find(Boolean)));
+  check("each refusal has a public code, and no code is listed that cannot happen", codes.size === 27 && [...codes].every((c) => typeof PUBLIC_CODE[c] === "string") && Object.keys(PUBLIC_CODE).every((c) => codes.has(c)), { n: codes.size, missing: [...codes].filter((c) => !PUBLIC_CODE[c]), extra: Object.keys(PUBLIC_CODE).filter((c) => !codes.has(c)) });
+}
 check("the ledger opens once, for one payer", (() => { const { L } = newLedger(); return L.open({ payer: "org_1", mode: "test" }).replay && L.open({ payer: "org_2", mode: "test" }).code === "account_conflict" && L.open({ payer: "org_1", mode: "live" }).code === "account_conflict"; })() && CreditLedger.length === 1);
 
 const passed = results.filter(Boolean).length;
