@@ -16,6 +16,7 @@ import { featuresAsOf, decideFor, runPublicationJob, getSnapshot, evaluationStat
 import { recordEvaluation, resolvedWeightsFor } from './lineage.js';
 import { activationMissing, governanceCutover } from './model-monitoring.js';
 import { promotionValidationMissing } from './model-validation.js';
+import { deciderStatement, authorMissing } from './model-people.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
@@ -28,6 +29,7 @@ export class ChangeControlError extends Error {
 const nowIso = () => new Date().toISOString();
 // Role names only (never people), and public text without contact details: registry errors become typed change-control errors.
 function role(r, field) { try { return assertRole(r, field); } catch (e) { throw new ChangeControlError(e.code, e.message); } }
+async function decider(...a) { try { return await deciderStatement(...a); } catch (e) { throw new ChangeControlError(e.code || 'person_check_failed'); } }
 function publicText(t) { try { return assertPublicReason(t); } catch (e) { throw new ChangeControlError(e.code, e.message); } }
 const hex = (s) => bytesToHex(sha256(new TextEncoder().encode(s)));
 
@@ -86,14 +88,19 @@ export async function candidateState(db, version_id) {
 
 // ── 1. reviewed change ─────────────────────────────────────────────────────
 
-/** Record the review of a candidate against the version it would replace. Self-approval is rejected (also by the database). */
-export async function reviewChange(db, { version_id, previous_version_id, fixtures, decision, reviewer_role, reason, at = nowIso() }) {
+/**
+ * Record the review of a candidate against the version it would replace.
+ * Self-approval is rejected (also by the database): by role, and by person when
+ * the version has a recorded author (`reviewer_ref`, see model-people.js).
+ */
+export async function reviewChange(db, { version_id, previous_version_id, fixtures, decision, reviewer_role, reviewer_ref, reason, at = nowIso() }) {
   role(reviewer_role, 'reviewer_role');
   publicText(reason);
   const v = await version(db, version_id);
   const prev = await version(db, previous_version_id);
   if (v.family_id !== prev.family_id || v.class_label !== prev.class_label) throw new ChangeControlError('different_family_or_class');
   if (reviewer_role === v.author_role) throw new ChangeControlError('self_approval', reviewer_role);
+  const person = await decider(db, version_id, 'review', reviewer_ref, at);
   if (!v.card_ref) throw new ChangeControlError('card_required', 'an updated model card (#186) is part of the change');
   // "Updated" is checked, not assumed: the candidate's latest card artifact must exist and differ from the replaced version's.
   const cardHash = async (id) => (await db.prepare("SELECT content_hash FROM model_gate_artifacts WHERE version_id = ? AND artifact = 'model_card' ORDER BY artifact_row_id DESC LIMIT 1").bind(id).first())?.content_hash || null;
@@ -103,8 +110,8 @@ export async function reviewChange(db, { version_id, previous_version_id, fixtur
   if (!fixtures || typeof fixtures !== 'object') throw new ChangeControlError('fixture_results_required');
   const diff = paramDiff(prev.params, v.params);
   if (!diff.length) throw new ChangeControlError('no_parameter_change');
-  await db.prepare(`INSERT INTO model_change_reviews (version_id, previous_version_id, param_diff_json, card_ref, fixtures_hash, decision, reviewer_role, reason, at)
-    VALUES (?,?,?,?,?,?,?,?,?)`).bind(version_id, previous_version_id, canonicalJson(diff), v.card_ref, paramsHash(fixtures).replace(/^sha256:/, ''), decision, reviewer_role, reason, at).run();
+  await db.batch([...person, db.prepare(`INSERT INTO model_change_reviews (version_id, previous_version_id, param_diff_json, card_ref, fixtures_hash, decision, reviewer_role, reason, at)
+    VALUES (?,?,?,?,?,?,?,?,?)`).bind(version_id, previous_version_id, canonicalJson(diff), v.card_ref, paramsHash(fixtures).replace(/^sha256:/, ''), decision, reviewer_role, reason, at)]);
   if (decision === 'rejected') await transition(db, version_id, 'retired', { actor_role: reviewer_role, reason: `rejected in review: ${reason}`, at });
   return { version_id, decision, diff };
 }
@@ -312,6 +319,7 @@ export async function promotionGateMissing(db, version_id, { now = nowIso() } = 
   if (cutover_at) {
     missing.push(...await activationMissing(db, version_id, { cutover_at }));
     missing.push(...await promotionValidationMissing(db, version_id, { cutover_at, now }));
+    if (await authorMissing(db, version_id)) missing.push('author_unrecorded (registered without author_ref)');
   }
   return missing;
 }
@@ -320,7 +328,7 @@ export async function promotionGateMissing(db, version_id, { now = nowIso() } = 
  * Atomic switch: previous active → retired and candidate canary → active in
  * one batch, with a changelog row and a class-gate event naming the new version.
  */
-export async function promote(db, { version_id, changelog, actor_role, at = nowIso() }) {
+export async function promote(db, { version_id, changelog, actor_role, actor_ref, at = nowIso() }) {
   role(actor_role, 'actor_role');
   const v = await version(db, version_id);
   if (v.state !== 'canary') throw new ChangeControlError('not_in_canary', v.state);
@@ -328,6 +336,7 @@ export async function promote(db, { version_id, changelog, actor_role, at = nowI
   for (const k of ['what', 'why', 'expected_effect']) publicText(changelog[k]);
   // The role that authored the parameters does not promote them (the reviewer check covers review; this covers the switch).
   if (actor_role === v.author_role) throw new ChangeControlError('self_promotion', actor_role);
+  const person = await decider(db, version_id, 'promote', actor_ref, at);
   const halted = await db.prepare('SELECT 1 FROM model_guardrail_events WHERE version_id = ? LIMIT 1').bind(version_id).first();
   if (halted) throw new ChangeControlError('halted_by_guardrail');
   await refuseSuspended(db, v.class_label);
@@ -352,6 +361,7 @@ export async function promote(db, { version_id, changelog, actor_role, at = nowI
     }
   }
   const stmts = [
+    ...person,
     db.prepare('INSERT INTO model_promotions (version_id, previous_version_id, changelog_json, actor_role, at) VALUES (?,?,?,?,?)')
       .bind(version_id, prev?.version_id || null, canonicalJson(changelog), actor_role, at),
   ];

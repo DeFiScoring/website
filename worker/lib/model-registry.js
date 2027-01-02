@@ -20,6 +20,7 @@
  * must not carry contact details or links.
  */
 
+import { authorOf, authorStatement } from './model-people.js';
 import { onboardingProblems } from './asset-bands.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
@@ -270,6 +271,10 @@ export async function registerVersion(db, v, at = nowIso()) {
   if (cutover && !(Date.parse(at) >= Math.min(Date.parse(cutover.cutover_at), Date.parse(cutover.recorded_at)))) {
     throw new RegistryError('registration_backdated', `${v.family_id}@${v.version}: dated ${at}, before the recorded governance cutover`);
   }
+  // Since the cutover every version but a legacy one names the person who wrote it, or nobody could check that another one reviews it (0088).
+  if (cutover && !LEGACY_MODELS.some((m) => m.family.family_id === v.family_id) && v.author_ref == null && !(Date.parse(at) < Date.parse(cutover.cutover_at))) {
+    throw new RegistryError('author_ref_required', `${v.family_id}@${v.version}: after the governance cutover the author is recorded with the version`);
+  }
   assertRole(v.author_role, 'author_role');
   if (v.reviewer_role != null) assertRole(v.reviewer_role, 'reviewer_role');
   const params_json = canonicalJson(v.params);
@@ -286,12 +291,14 @@ export async function registerVersion(db, v, at = nowIso()) {
     .bind(v.family_id, v.class_label, params_hash).all() : { results: [] };
   const dup = (same.results || []).find((r) => !legacy || !v.code_revision || r.code_revision === v.code_revision);
   if (dup) throw new RegistryError('duplicate_parameters', `${version_id} has the same parameter hash as ${dup.version_id}`);
-  await db.prepare(
+  const person = authorStatement(db, version_id, v.author_ref, at);
+  const row = db.prepare(
     `INSERT INTO model_versions (version_id, family_id, version, class_label, subject_types, quantity,
        params_json, params_hash, code_revision, card_ref, author_role, reviewer_role, state, created_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'draft', ?)`,
   ).bind(version_id, v.family_id, v.version, v.class_label, JSON.stringify(v.subject_types), quantity,
-    params_json, params_hash, v.code_revision || null, v.card_ref || null, v.author_role, v.reviewer_role || null, at).run();
+    params_json, params_hash, v.code_revision || null, v.card_ref || null, v.author_role, v.reviewer_role || null, at);
+  if (person.length) await db.batch([row, ...person]); else await row.run();
   return { version_id, params_hash };
 }
 
@@ -323,6 +330,8 @@ export async function transition(db, version_id, to, { actor_role, reason, at = 
       "SELECT version_id FROM model_versions WHERE family_id = ? AND class_label = ? AND state = 'active' AND version_id <> ?",
     ).bind(row.family_id, row.class_label, version_id).first();
     if (other) throw new RegistryError('active_exists', `${other.version_id} is active for ${row.family_id}/${row.class_label}; retire or roll it back first`);
+    // transition() names no person, so it cannot tell whether the author activates their own version (0088).
+    if (await authorOf(db, version_id)) throw new RegistryError('change_control_required', `${version_id} ${edge}: a version with a recorded author becomes active only through promote()`);
     // Once the governance cutover (#526) is recorded, promote() is the only way a rated model becomes active: it holds
     // every activation rule and writes the changelog entry. A second path would have to repeat them, and would fall behind.
     // The registered legacy models are the only exception: a new family cannot leave the rules by calling itself outside the gate.
