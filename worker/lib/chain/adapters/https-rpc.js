@@ -64,11 +64,16 @@ const isData = (s) => typeof s === "string" && /^0x([0-9a-f]{2})*$/i.test(s);
 const isAddr = (s) => typeof s === "string" && /^0x[0-9a-f]{40}$/i.test(s);
 const lower = (s) => String(s).toLowerCase();
 
-/** Map a JSON-RPC error object to the closed set. Detail is the numeric code only. */
-export function rpcErrorCode(error) {
+/**
+ * Map a JSON-RPC error object to the closed set. Detail is the numeric code only.
+ * -32005 is "limit exceeded" (EIP-1474). For a log query the limit is the range,
+ * and the caller asks for a shorter one. Any other read has no range: there it
+ * is the node's request limit, and another node may answer.
+ */
+export function rpcErrorCode(error, method = null) {
   const c = Number(error && error.code);
   if (c === -32601) return new ChainError("unsupported", "rpc_" + c);
-  if (c === -32005) return new ChainError("range_too_large", "rpc_" + c);
+  if (c === -32005) return new ChainError(method === "eth_getLogs" ? "range_too_large" : "rate_limited", "rpc_" + c);
   if (c === 429 || c === -32029) return new ChainError("rate_limited", "rpc_" + c);
   if (c === -32602 || c === -32600 || c === -32700) return new ChainError("malformed", "rpc_" + c);
   return new ChainError("unavailable", Number.isFinite(c) ? "rpc_" + c : "rpc_error");
@@ -183,7 +188,7 @@ export function createHttpsRpcAdapter({
       const r = byId.get(q.id);
       if (!r) throw new ChainError("malformed", "response_id_mismatch");
       if (r.error) {
-        const err = rpcErrorCode(r.error);
+        const err = rpcErrorCode(r.error, q.method);
         if (err.code === "rate_limited" && state === "verified") state = "rate-limited";
         throw err;
       }

@@ -238,8 +238,8 @@ Snapshot votes and prices are not chain reads and stay as they are.
 **Scheduled rescores stay on the present path.** One score may cost 300 routed
 reads of 3 requests, and a rescore has 80 requests in all. A scan with fewer than
 1,000 requests left gets no reader (`READER_MIN_BUDGET`). To use the reader there,
-raise `RESCORE_SUBREQUEST_BUDGET` first. For the fixture wallet a score takes 97
-requests without the reader and 352 in `on`.
+raise `RESCORE_SUBREQUEST_BUDGET` first. For the fixture wallet a score takes 91
+requests without the reader and 326 in `on`.
 
 The two index reads cannot be routed yet: each has one provider, and a routing
 revision needs two ([managed-adapter](managed-adapter.md)).
