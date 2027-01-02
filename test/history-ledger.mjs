@@ -54,6 +54,13 @@ check("price = units × credits per unit; an unknown method has none", quote(tar
 for (const [name, over] of [["no key", { key: "" }], ["a key with a slash", { key: "a/1" }], ["a long key", { key: "x".repeat(161) }], ["no fingerprint", { fingerprint: "abc" }], ["no project", { project: null }]])
   check(`a reservation with ${name} is refused and writes nothing`, (() => { const { L } = newLedger(); return L.reserve(ask("a", over)).code === "invalid_reservation" && L.account().held === 0; })());
 
+{
+  const { L } = newLedger(), live = newLedger({ doc: null, credits: 0 }).L;
+  check("test credits never pay for production data", L.reserve(ask("a", { environment: "production" })).code === "wrong_mode" && L.reserve(ask("a", { environment: undefined })).code === "wrong_mode" && bal(L) === "1000/0/0/1000");
+  live.sql.exec("UPDATE account SET mode = 'live'");
+  check("a sandbox request never uses a live ledger", live.reserve(ask("a")).code === "wrong_mode" && live.reserve(ask("a", { environment: "production" })).code === "no_tariff");
+}
+
 // ---- limits ----
 {
   const { L } = newLedger({ credits: 3 });
@@ -196,9 +203,9 @@ function paidPath({ rec = policy(), read = {}, cached = false, ledger = {}, ...r
   const real = Object.fromEntries(["reserve", "capture", "release", "reverse", "status"].map((op) => [op, async (a) => { state.order.push(op); return t.L[op](a); }]));
   const run = createPaidRead({ ledger: { ...real, ...Object.fromEntries(Object.entries(ledger).map(([k, f]) => [k, (a) => f(real[k], a, state)])) }, policy: () => state.rec, now: () => t.clock.at, check: async (v) => { if (v === "crash") throw new Error("unreadable"); return Array.isArray(v?.logs); },
     cache: cached ? { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } } : null });
-  const source = (id) => ({ id, parts: [{ source: id, method: "eth_getLogs", data_type: "log" }], read: async () => { state.calls.push(id); state.order.push(`source:${id}`); return read[id] ? read[id](state) : { logs: [1] }; } });
+  const source = (id) => ({ id, live: true, parts: [{ source: id, method: "eth_getLogs", data_type: "log" }], read: async () => { state.calls.push(id); state.order.push(`source:${id}`); return read[id] ? read[id](state) : { logs: [1] }; } });
   return { ...t, state, store, go: (key, over = {}) => run({ key, project: "p1", method: "eth_getLogs", tariff_version: 1, cache_key: "q1", call: { from: 1, to: 9 }, candidates: [source("one"), source("two")],
-    request: { environment: "production", chain: "ethereum", tenant_use: "personal", territory: "CH", delivery: "response" }, ...over }) };
+    request: { environment: "sandbox", chain: "ethereum", tenant_use: "personal", territory: "CH", delivery: "response" }, ...over }) };
 }
 const fail = () => { throw new Error("down"); };
 {
@@ -257,13 +264,18 @@ for (const [rule, want] of [["same_price", "98/0/2/100"], ["free", "99/0/1/100"]
   check(`also when the check itself fails on it ('${rule}')`, (await t.go("d")).ok && t.state.calls.length === 3);
 }
 {
-  const t = paidPath({ cached: true, read: { one: fail, two: fail } }); t.store.set("q1", { value: "broken", artifact: { store: "cache", environment: "production", chain: "ethereum", parts: [{ source: "one", method: "eth_getLogs", data_type: "log" }], grants: P.historyDecision(policy(), { environment: "production", chain: "ethereum", tenant_use: "personal", territory: "CH", delivery: "response", parts: [{ source: "one", method: "eth_getLogs", data_type: "log" }], store: "cache" }, t.clock.at).grants, stored_at: t.clock.at } });
+  const t = paidPath({ cached: true, read: { one: fail, two: fail } }); t.store.set("q1", { value: "broken", artifact: { store: "cache", environment: "sandbox", chain: "ethereum", parts: [{ source: "one", method: "eth_getLogs", data_type: "log" }], grants: P.historyDecision(policy(), { environment: "sandbox", chain: "ethereum", tenant_use: "personal", territory: "CH", delivery: "response", parts: [{ source: "one", method: "eth_getLogs", data_type: "log" }], store: "cache" }, t.clock.at).grants, stored_at: t.clock.at } });
   const r = await t.go("a");
   check("a damaged entry and no working source: nothing sent, nothing charged", !r.ok && r.usage.charged === false && t.state.calls.join() === "one,two" && bal(t.L) === "100/0/0/100", r);
   const u = paidPath(), out = []; for (let i = 0; i < 50; i++) { out.push(await u.go("a")); u.clock.at += 60_000; }
   check("one paid key sent 50 times: 4 source reads in all, then a refusal with the receipt", u.state.calls.length === 4 && out.filter((x) => x.ok).length === 4 && out[49].receipt.credits === 1 && ["repeats_used", "repeat_too_late"].includes(out[49].reason) && bal(u.L) === "99/0/1/100", { n: u.state.calls.length, last: out[49] });
   const w = paidPath({ read: { one: (s) => ({ logs: [s.calls.length] }) } }), ch = []; for (let i = 0; i < 9; i++) ch.push((await w.go("a")).reason);
   check("a changed answer uses up repeats too", w.state.calls.length === 4 && ch.slice(1).join() === "result_changed,result_changed,result_changed,repeats_used,repeats_used,repeats_used,repeats_used,repeats_used", ch);
+}
+{
+  // The environment reaches the ledger too.
+  const t = paidPath(), r = await t.go("a", { request: { environment: "production", chain: "ethereum", tenant_use: "personal", territory: "CH", delivery: "response" } });
+  check("a production request with a test account: no source call, no answer", r.reason === "wrong_mode" && t.state.calls.length === 0 && r.usage.charged === false, r);
 }
 {
   // A batch of five with two credits: each member by itself.

@@ -48,7 +48,7 @@ Parent: #1871. Rights: [commercial-history-rights.md](commercial-history-rights.
 ## Payments
 
 - A purchase is credited once per payment, however many events arrive. The caller must have checked the event's signature first (`verifyWebhook` in `worker/lib/stripe.js`).
-- A test payment never credits a live ledger, and the reverse.
+- A test payment never credits a live ledger, and the reverse. **A test ledger serves sandbox requests only, a live one production requests only** (`wrong_mode`), so test credits cannot buy production data.
 - A refund covers unused credits only, never more than was bought.
 - A chargeback takes back the rest of the purchase, also below zero. New calls then stop. A won dispute restores the same amount.
 - **A refund starts in the ledger,** then goes to the payment provider. If someone refunds at the provider first and the credits are used, `refund` says `credits_used`, and the two differ. For a full refund, a person books it with `chargeback` under the provider's refund number. A step for a partial one is not built; such a case stays on the list of differences.
